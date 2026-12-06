@@ -1,0 +1,5 @@
+{"id": "q0488444659", "reference": true, "why": "IWM monthly returns (previous month-end close to month-end close) per calendar month, mean and share higher; program written."}
+{"id": "q78a453d8f8", "reference": false, "why": "Options backtest needing option prices, expected to be asked about; no price-history reference."}
+{"id": "qc052482fc5", "reference": true, "why": "IWM time-of-low distribution in 30-minute bins on whole minute sessions from 2016; program written."}
+{"id": "q6873700eb5", "reference": true, "why": "IWM next-day close-to-close move after -3% or worse closes, mean and share up; program written."}
+{"id": "q5bb1feea0e", "reference": true, "why": "QQQ median intraday path from the open at 30-minute marks by previous-day VIX close above 25 / below 15 from 2016; program written."}

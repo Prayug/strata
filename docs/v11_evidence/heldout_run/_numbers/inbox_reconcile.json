@@ -1,0 +1,28 @@
+{
+ "inbox": "/private/tmp/claude-501/-Users-prayugsigdel/933fc6e8-8ed8-4560-b611-d85a5d318c01/scratchpad/v11/inbox/0bbfec40f4",
+ "batches": [
+  "reconcile_01",
+  "reconcile_02",
+  "reconcile_03",
+  "reconcile_04",
+  "reconcile_05",
+  "reconcile_06",
+  "reconcile_07"
+ ],
+ "documents_sha256": {
+  "reference_instructions.md": "dcbc1b503c5101872c12e3d8ab760d0507663fd45c07ec8d06e8e391216277fb",
+  "PLAN_CALCULATION.md": "67a69251a91cee8f542e8be9c0c67444b094b9a5f87f8607d66cead41286130f",
+  "refrun.py": "8099f0cb921e05cf70693ec1dfd022fd7fe574397375328c64c8c06d91ba6e21"
+ },
+ "batches_sha256": {
+  "reconcile_01": "0eba3ef7cb1e503728ac129e3a6a47018c75504f0de122f638e48a25efbf06b8",
+  "reconcile_02": "67f1781bd3d7f43040b35670086361db52be9c7c336d03b8ec95b296a146027a",
+  "reconcile_03": "07eee22313d1475855a3bb3ddf890ee467bf47eabbcc059c70b596ccfce668af",
+  "reconcile_04": "2affd7325f8abdcd5f15df9df9f382132a910557f2cdb32b142d6081cd1c58d0",
+  "reconcile_05": "f06a1a57934fd406bdd9aa26d8a64ddf28c56c3f790cc50c6b05f652f1f2b860",
+  "reconcile_06": "50aa343b4ef3e8034b4391668170f3b9bff3d3e21482613eafbf1662b8776c51",
+  "reconcile_07": "67e8aaecfd37a511ddb32bacd65e707bbd5dfc72e34b623cbe494de97bba7d1d"
+ },
+ "refrun_sha256": "8099f0cb921e05cf70693ec1dfd022fd7fe574397375328c64c8c06d91ba6e21",
+ "refrun_replaced_in": []
+}

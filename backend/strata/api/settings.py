@@ -56,7 +56,23 @@ DEFAULTS = {
     # small model can fill, every value checked against the sentence | auto = form for a local model, tools for a hosted one
     "llm.planner": "auto",
     "llm.ollama.context_tokens": 12288,  # context asked of a local model; left to the server it is the model's maximum
-    "llm.timeout_seconds": 90, "llm.max_retries": 2,
+    # seconds allowed for one model request; 0 = the default coded for each provider (90 for OpenAI, OpenRouter and Gemini,
+    # 120 for Anthropic, 180 for a local model)
+    "llm.timeout_seconds": 0, "llm.max_retries": 2,
+    # V11: US dollars of hosted-model use allowed in any 30 days. 0 = no hosted call is made (a local model needs no limit).
+    # The estimate uses the recorded token counts and the price table in strata/ai/llm.py; "llm.prices" replaces or adds
+    # prices as {"provider:model": [input, output]} in US$ per million tokens.
+    "llm.spend_limit_usd": 0, "llm.prices": "",
+    # V11: seconds allowed for one tool-planning request of the research agent (0 = 300 for a local model, 180 for a hosted one)
+    "llm.agent.timeout_seconds": 0,
+    "llm.agent.context_tokens": 0,  # context asked of a local model for the tool agent; 0 = 20,480 (the tools, one guide and a few plans)
+    # V11: limits of one turn of the research agent (strata.ai.toolagent); when one is reached the turn ends with a message
+    # that says so, never with a guess
+    "llm.agent.max_model_calls": 12, "llm.agent.max_tool_calls": 24, "llm.agent.max_seconds": 300,
+    # V11: who reads a message in the research notebook. auto = the tool-using research agent when the model chosen under
+    # Settings can use tools, otherwise the built-in rules | rules = always the built-in rules (the path before V11) |
+    # tools = always the research agent (with no usable model it says how to set one up)
+    "ai.engine": "auto",
     "ai.exec_mode": "quick",  # quick | review (default for new research sessions)
     "ui.timezone": "America/Los_Angeles", "data.default_symbol": "SPY",
     # V10: has the user said which zone their times are in? Until they have, a time with no zone that could be in more than
@@ -337,6 +353,8 @@ def _lookup(name: str) -> tuple[str | None, str | None]:
 
 
 def get_secret(name: str) -> str | None:
+    if os.environ.get("STRATA_SEALED") == "1":
+        return None  # a process that serves tools to an AI client (the MCP server and its workers) holds no credential and can read none
     v, _ = _lookup(name)
     if v:
         return v

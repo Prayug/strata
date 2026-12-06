@@ -1,0 +1,18 @@
+{
+ "reference_failed_over_the_stated_period": {},
+ "no_reference_accepted_from_a_comparer": [],
+ "compared_with_an_alternative": [
+  "t00a57a4df9",
+  "t03a9d74928",
+  "t18b5bb0dc1",
+  "t1fb67f189c",
+  "t4be9a5f145",
+  "t9c5624b792",
+  "tabd8b73768",
+  "tf002516a11"
+ ],
+ "also_fine_reading_not_in_the_reference": [
+  "t43a346214d",
+  "t4a2366cf95"
+ ]
+}

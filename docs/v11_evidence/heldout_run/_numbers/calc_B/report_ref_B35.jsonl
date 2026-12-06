@@ -1,0 +1,2 @@
+{"id": "q3cec14166a", "reference": true, "why": "Determinate price-history count: SPY sessions per year since 2020 with close at least 2% below the previous close, plus total; program out/q3cec14166a.py."}
+{"id": "qa0ebcbf185", "reference": false, "why": "Options backtest; needs option prices, no reference from the price files."}

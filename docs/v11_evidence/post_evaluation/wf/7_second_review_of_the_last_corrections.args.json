@@ -1,0 +1,51 @@
+{
+ "parts": [
+  {
+   "key": "limits",
+   "title": "the spending limit on hosted models when the stored table of prices (the setting llm.prices) cannot be read",
+   "files": [
+    "backend/strata/ai/llm.py",
+    "backend/tests/test_v11_spend.py"
+   ],
+   "changes": [
+    "A new helper _custom_prices() returns (table or None, readable). Nothing stored, empty or blank text, JSON null and an (empty or non-empty) object are readable; text that Python's json.loads does not accept (including JSON it refuses: an integer of thousands of digits, nesting too deep) and any value that is not an object (a list, a number, true/false, text inside text) are a stored table that cannot be read.",
+    "When a stored table cannot be read, spent_usd() returns usd None with error PRICES_UNREADABLE (also when no use is recorded), and spend_guard() refuses every hosted call with a message that names the setting llm.prices. Before these changes such a table was costed at UNKNOWN_PRICE for every hosted model, which let a call through that a valid stored entry above UNKNOWN_PRICE would have refused.",
+    "price() answers, for an unreadable table, (max(listed, UNKNOWN_PRICE) on each side, False) for every hosted model, so that a cost shown beside a turn is never below the listed price; a local model stays ((0, 0), True) and is never refused.",
+    "The docstrings of _custom_prices(), price() and spent_usd() were rewritten to say what the code does.",
+    "Tests: test_a_stored_table_of_prices_that_cannot_be_read_refuses_every_hosted_call (12 forms of an unreadable table) replaces the test of the previous behaviour; test_a_prices_setting_that_is_absent_or_empty_changes_no_price is kept."
+   ],
+   "look": [
+    "Any value of the setting llm.prices (stored through strata.api.settings.set_setting, which stores any JSON value; also what the settings HTTP endpoint would store) with which a hosted call goes through although the amount spent, at the prices the user stored, is at or above the limit or cannot be known. Compare with the tree before: is anything that was refused before now let through?",
+    "Any path that calls a hosted model without spend_guard seeing the unreadable table (callers of spend_guard, active(), the tool agent in backend/strata/ai/toolagent.py, cost_usd).",
+    "What status() and the Settings page (frontend/src/pages/Settings.tsx, read only) say in that state, and whether any sentence shown is untrue (for example an amount used of $0.00).",
+    "Whether a local model (Ollama) is ever refused or costed because of the setting.",
+    "What happens when _custom_prices() itself raises (for example get_setting raising), in price(), spent_usd() and spend_guard().",
+    "Whether each docstring sentence changed in the diff is true of the code, including what it says the code used to do (the tree before these changes and, for older behaviour, only what the diff itself shows).",
+    "Whether the tests fail when each change is undone (try it in a copy)."
+   ]
+  },
+  {
+   "key": "older_answer",
+   "title": "the older lab's answer to 'How much is explained by volatility?' (strata.research.reasoning.volatility_explained) and the challenge that reads its fact",
+   "files": [
+    "backend/strata/research/reasoning.py",
+    "backend/strata/research/challenge.py",
+    "backend/tests/test_v11_posteval_tail.py"
+   ],
+   "changes": [
+    "within = 0.0 if abs(adj) < 0.0005 else adj: a difference inside the volatility bands that shows as 0.0 pts counts as zero for the wording and for the share explained (an exact zero came out of the weighted mean as -1.1e-17 and was read as a difference of the opposite sign). The sentence and the fact 'Within volatility bands' now show that value, so '+0.0 pts'.",
+    "The sentence for a within-band difference of the opposite sign was reworded to: 'Inside the volatility bands the difference has the opposite sign from the overall one: the overall difference does not hold when sessions at similar levels of volatility are compared.'",
+    "In 'About N% of the raw difference is therefore explained by WHEN these sessions occur ..., not by the condition itself.' the kind of period is named by direction: '(volatile periods)' when the qualifying sessions have the volatility index at 20 or more far more often than the other sessions (shares differ by more than 0.15), '(calm periods)' when far less often, and nothing otherwise. Before, '(volatile periods)' was always said.",
+    "Tests added in backend/tests/test_v11_posteval_tail.py: the exact-zero case, the calm-periods case, a case where no period is named, the full sentences, and the challenge's grading of a fact that cannot be read as a share ('garbage', '', '%'). backend/strata/research/challenge.py itself is not changed by this diff."
+   ],
+   "look": [
+    "Inputs for which one sentence of the answer contradicts another sentence, a fact or a figure shown: a tiny raw difference, a within-band difference just below and just above 0.0005 in size, a negative raw difference, the share explained exactly at 1.0, 0.6, 0.25 and -0.25, and whether 'opposite sign' can still appear beside a within-band figure displayed as +0.0 or -0.0 pts.",
+    "Whether the fact 'Explained by volatility' agrees with the sentence in every branch, and how strata.research.challenge reads each value the fact can take ('100%', 'more than 100%', a negative share, 'n/a') and whether its grading then fits the sentence.",
+    "Whether '(calm periods)' or '(volatile periods)' can be untrue of the sessions, or be missing where it should be said.",
+    "Whether the tolerance changes any other figure that is shown (the table rows, the facts).",
+    "Whether the reworded sentence is true whenever it is said.",
+    "Whether the tests fail when each change is undone (try it in a copy), and whether a change is held by no test."
+   ]
+  }
+ ]
+}

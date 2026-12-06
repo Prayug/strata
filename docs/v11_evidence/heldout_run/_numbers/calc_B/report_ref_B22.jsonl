@@ -1,0 +1,4 @@
+{"id": "q5bb1feea0e", "reference": true, "why": "Determinate intraday path: median percent change from the open at each 30-minute mark, split by previous-session VIX close; program written."}
+{"id": "q4c3ca8ea1e", "reference": false, "why": "Options backtest (buying puts on stored option prices); not a price-history question on the underlying's price files."}
+{"id": "qb2c0ae1fe4", "reference": false, "why": "Options backtest (0DTE put credit spreads with delta selection and sizing); not a price-history question on the underlying's price files."}
+{"id": "q0488444659", "reference": true, "why": "Determinate monthly statistics from daily closes: mean month return and share of years up per calendar month; program written."}

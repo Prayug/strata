@@ -1,0 +1,1683 @@
+{
+ "transcript_folders": 4,
+ "transcript_folder_names": [
+  "wf_bca8573b-8ab",
+  "wf_3a556cb6-476",
+  "wf_b9a6802e-a76",
+  "wf_5c43a272-771"
+ ],
+ "agents": 79,
+ "tool_calls": 1418,
+ "lines_that_do_not_parse": 0,
+ "agent_transcripts_in_subfolders_not_read": 0,
+ "agent_transcripts_not_read": 0,
+ "sub_agent_transcripts_read": 0,
+ "sub_agent_transcripts_not_attributed": 0,
+ "inbox_roots": 1,
+ "allowed_prefixes": 0,
+ "forbidden_words": {
+  "built_in": 6,
+  "given": 18
+ },
+ "flagged_classes": [
+  "forbidden",
+  "relative",
+  "other",
+  "inbox_root",
+  "above",
+  "elsewhere"
+ ],
+ "classes": {
+  "own": {
+   "paths": 1513,
+   "tool_calls": 1339,
+   "agents": 79,
+   "by_kind": {
+    "file tool path": 1178,
+    "command": 335
+   }
+  },
+  "own_output": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "forbidden": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "relative": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "other": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "inbox_root": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "above": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "allowed": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "system": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "temp": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "elsewhere": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "unplaced": {
+   "paths": 8,
+   "tool_calls": 7,
+   "agents": 7,
+   "by_kind": {
+    "command": 6,
+    "written content": 2
+   }
+  }
+ },
+ "counts": {
+  "relative_paths_resolved": 93,
+  "tool_calls_on_lines_without_a_working_folder": 0,
+  "tool_calls_climbing": 0,
+  "tool_calls_naming_home": 0,
+  "tool_calls_naming_a_url": 0,
+  "file_tool_calls_with_a_relative_path": 0,
+  "searches_without_a_path": 0
+ },
+ "working_folder_classes": {
+  "elsewhere": 79
+ },
+ "models": {
+  "claude-opus-5-5": 79
+ },
+ "efforts": {
+  "high": 79
+ },
+ "by_role": {
+  "judge": {
+   "agents": 79,
+   "models": {
+    "claude-opus-5-5": 79
+   },
+   "asked_models": {
+    "opus": 79
+   },
+   "efforts": {
+    "high": 79
+   }
+  }
+ },
+ "tools": {
+  "Bash": {
+   "calls": 161,
+   "agents": 79
+  },
+  "Read": {
+   "calls": 1167,
+   "agents": 79
+  },
+  "StructuredOutput": {
+   "calls": 79,
+   "agents": 79
+  },
+  "Write": {
+   "calls": 11,
+   "agents": 11
+  }
+ },
+ "by_agent": [
+  {
+   "label": "judge:067e7ba104",
+   "models": {
+    "claude-opus-5-5": 29
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 29
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:03bfb3196c",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 14,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 18
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:1c29d43d3a",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:1833b3424b",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:215132ae09",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:1a11ae7fc4",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:332be27a34",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:2a0d7f6781",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:4138e89814",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:2b930e9821",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:238e96cc6a",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 31
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 18,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 22
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:39c125d94e",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:41964a6045",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:214f60c909",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 16,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:446d4ff108",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:2cffe8e1f2",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:48b13be896",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:3e5b517f82",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:1aedd80fa0",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:08778e9356",
+   "models": {
+    "claude-opus-5-5": 33
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 33
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 17,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 22,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:49d58b914a",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:5eb6af98f9",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:971a4805da",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 14,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 18
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:9432e5adcf",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 31
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 16,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 21,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:63165fb8ed",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:86a5eb1460",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:71ece20443",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 16,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:685570776d",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 12,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 17
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:534df7273d",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:743dc1da5d",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:8efb4966eb",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:5d7cc6fa1a",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:5d81b2e2ea",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:6291d7a280",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:877673d26e",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:708376c179",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:7b2f4e430f",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:7d045b5409",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:72710e3efa",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:93a5ddeddb",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:9fe1c37b6c",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:c7f0402388",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:c9d4290304",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:a1fb926eaf",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 31
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 17,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 22
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:a699cd6866",
+   "models": {
+    "claude-opus-5-5": 22
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 22
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 12,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 16
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:a14188d83e",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d2f6584317",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:ce1cea9a4b",
+   "models": {
+    "claude-opus-5-5": 21
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 21
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 11,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 15
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:c59a8f37f2",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 14,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d3e252898d",
+   "models": {
+    "claude-opus-5-5": 21
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 21
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 10,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 14
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:9ecd9defa7",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:b8c00c0673",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:b376784afd",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:b4b2704484",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d9a6e6b4ac",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:a3e038dabb",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d27277a76b",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:ae03eeab74",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:c31d03f664",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 14,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 18
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d07d48f127",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:ef215f4d38",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19,
+    "unplaced": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e76744e84e",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 13,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 17
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:ed2c31c1b5",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:dc2f5d5e2f",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 14,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 18
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:da0f784d87",
+   "models": {
+    "claude-opus-5-5": 29
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 29
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 16,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20,
+    "unplaced": 2
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e906b4591a",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e7f11b002b",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 27
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:eea2ebc4ed",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:f78207f57a",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 24
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e44170ab75",
+   "models": {
+    "claude-opus-5-5": 32
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 32
+   },
+   "tools": {
+    "Bash": 3,
+    "Read": 16,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 22
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e892f0dbf8",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 23
+   },
+   "tools": {
+    "Bash": 4,
+    "Read": 11,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 22
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:dc19f7c77b",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 16,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:f46c327e9f",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:e4e53f29ea",
+   "models": {
+    "claude-opus-5-5": 20
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 20
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 10,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 14
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:f0619de9a6",
+   "models": {
+    "claude-opus-5-5": 32
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 32
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:fff7e1ec5c",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:dd0d46cab7",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 28
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:dce905ff7f",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:f737ba590b",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  }
+ ],
+ "flagged_agents": 0,
+ "flagged_labels": []
+}

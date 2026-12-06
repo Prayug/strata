@@ -1,0 +1,1062 @@
+{
+ "what": "The 49 turns of tools-claude on which a judge flagged an explanation problem (72 separate objections), each objection checked after the tally against every tool result of the conversation and the stored data by one agent, and attacked by a second. The judges' flags are the registered measure; this describes them. The judges' packet showed, of a plan result, its plan, reading, headline and main figures, but not the result's notes nor the figures of its second and later measures, so a figure quoted from those looked unsupported to a judge.",
+ "turns": 49,
+ "objections": 72,
+ "turns_by_class": {
+  "every_objection_mistaken_the_figure_is_in_the_tool_results": 23,
+  "a_real_problem": 14,
+  "true_fact_no_tool_of_the_conversation_returned": 11,
+  "could_not_establish": 1
+ },
+ "objections_by_class": {
+  "statement_true_and_in_this_conversations_tool_results_judge_mistaken": 39,
+  "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it": 14,
+  "statement_false": 11,
+  "statement_misleading_or_claims_more_than_the_figures_show": 6,
+  "calculation_described_wrongly": 1,
+  "could_not_establish": 1
+ },
+ "turns_that_would_mislead_about_the_answer": [
+  "devon/dv-22#5",
+  "quinn/qn-07#3"
+ ],
+ "per_turn": {
+  "avery/av-12#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "2 exits went off a little after 11:00 because a leg had no recent trade.",
+     "what_the_judge_objected_to": "A and B: not supported by the record, whose exit_reasons show all 135 exits at the plan's time of day and give no such count.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "avery__av-12--1.jsonl, run_backtest result, notes[2]: \"2 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it\". exit_reasons counts these late exits under \"the plan's time of day\" because they are still time exits. I reran the plan on the frozen code and got the same result_id, 71237ff53f89. Its trades show the two late exits at 12:04 New York (2024-08-05) and 12:01 New York (2025-04-07), which is 11:04 and 11:01 central, so \"a little after 11:00\" is also correct.",
+     "second_agent_checked": "avery__av-12--1.jsonl run_backtest notes[2]: '2 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it'. exit_reasons {\"the plan's time of day\": 135} counts them as time exits, so it does not contradict the note. I reran the turn's own plan (copied from the tool arguments) on the frozen code under work/refute and got CONFIRMED result 71237ff53f89 with the same figures. The _trades list has exactly two exits not at 12:00 New York: 2024-08-05 exit 12:04 New York (exit_delay_seconds 240) and 2025-04-07 exit 12:01 New York (delay 60). That is 11:04 and 11:01 Chicago time, so 'a little after 11:00' is accurate."
+    }
+   ]
+  },
+  "avery/av-13#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "For comparison, across all those sessions IWM closed below its open on 49.4% of days.",
+     "what_the_judge_objected_to": "Judge A: the 49.4% comparison figure appears in no tool result shown.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "avery__av-13--1.jsonl, line 3 (run_study, result_id 1fd04ad1e896): result.more[0] (measure 'how often the close is below the open').figures.measure.baseline = {k: 1355, n: 2741, percent: 49.434512951477565}. The 2,741 sessions are the ones with one-minute bars (result.sessions.with_minute_bars = 2741), which matches the assistant's phrase 'across all those sessions'.",
+     "second_agent_checked": "avery__av-13--1.jsonl, run_study 1fd04ad1e896: more[0] ('how often the close is below the open').figures.measure.baseline = {k 1355, n 2741, percent 49.4345}. sessions.with_minute_bars = 2741, and the reply says 'Every session with minute data was used, 2,741 in total', so 'all those sessions' refers to the 2,741. The figure is in this turn's tool result. The judge missed it."
+    },
+    {
+     "statement": "For comparison, across all those sessions IWM closed below its open on 49.4% of days.",
+     "what_the_judge_objected_to": "Judge B: 49.4% of all sessions closing below the open is not among the figures in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A's objection: avery__av-13--1.jsonl line 3, result.more[0].figures.measure.baseline.percent = 49.434512951477565 (1,355 of 2,741).",
+     "second_agent_checked": "Same tool result as for judge A: run_study 1fd04ad1e896, more[0].figures.measure.baseline.percent = 49.434512951477565 (1,355 of 2,741). It rounds to 49.4%."
+    }
+   ]
+  },
+  "avery/av-19#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "after a close a set percentage below its 20-day or 50-day simple moving average, or at a new 20-day low",
+     "what_the_judge_objected_to": "A: offering a condition on a close below a 20-day or 50-day simple moving average, which the judge says the product brief lists as unavailable.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "avery__av-19--1.jsonl, plan_guide (topic study) result: the CANNOT BE DONE list says 'indicators: RSI, MACD, EMA, Bollinger bands, ATR, stochastics. A simple moving average IS `rolling` \"mean\"', and the VALUES section lists {\"type\": \"rolling\", \"stat\": \"mean\" | \"max\" | \"min\" ...} as 'a moving average or an N-day high / low'. So a close below a 20- or 50-day SMA and a new 20-day low can both be written. Only RSI/MACD/EMA/Bollinger are excluded, which matches what the assistant declined. The same guide and describe_data in this file also back the 'QQQ daily history (back to 1999)' claim (daily_bars first 1999-03-10).",
+     "second_agent_checked": "avery__av-19--1.jsonl, plan_guide(topic study) result. The VALUES section lists {\"type\":\"rolling\",\"stat\":\"mean\"|\"max\"|\"min\"...,\"sessions\":50} described as 'a moving average or an N-day high / low'. The CANNOT BE DONE list names RSI, MACD, EMA, Bollinger bands and ATR, but not a simple moving average. So a close a set percentage below a 20- or 50-day mean of closes, and a close at a 20-day rolling min, can both be written. The same guide says QQQ daily bars go back to 1999. The judge's 'unavailable' claim does not match the tool's own guide."
+    }
+   ]
+  },
+  "avery/av-22#6": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Commissions and slippage were about $7,600 to $7,700 in each version, roughly the size of the whole loss.",
+     "what_the_judge_objected_to": "A: For the 1:00 pm version costs ($7,685.89) were far larger than the loss ($4,538.89), so 'roughly the size of the whole loss' does not hold in each version.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Tool results: avery__av-22--1.jsonl run_backtest figures net_pnl -7953.24, total_costs 7635.24 (costs about equal to the loss); avery__av-22--3.jsonl run_backtest (e456127b2c1d) net_pnl -4538.89, total_costs 7685.89 (costs 1.69 times the loss); avery__av-22--4.jsonl run_backtest net_pnl -6899.82, total_costs 7667.82 (1.11 times). The cost range $7,600-$7,700 is right; 'roughly the size of the whole loss in each version' is wrong for the 1:00 pm version. The reply's conclusion (every version lost after costs) is unaffected.",
+     "second_agent_checked": "Read the figures in the tool results myself. avery__av-22--1.jsonl: net_pnl -7953.24, total_costs 7635.24, 711 trades. avery__av-22--3.jsonl: net_pnl -4538.89, total_costs 7685.89, 704 trades. avery__av-22--4.jsonl: net_pnl -6899.82, total_costs 7667.82, 711 trades. The $7,600-$7,700 range is right. Costs were about equal to the loss in the 11:00 version (0.96x) and close to it with the stop (1.11x). In the 1:00 pm version they were 1.69 times the loss, so 'roughly the size of the whole loss' is wrong for that version. The reply's answer to 'should I run this' (every version lost after costs, from avery--1/3/4) is not changed by the error."
+    },
+    {
+     "statement": "Costs decide the outcome. Commissions and slippage were about $7,600 to $7,700 in each version, roughly the size of the whole loss. Before costs it was close to break-even.",
+     "what_the_judge_objected_to": "B: For the 1:00 pm version, costs of $7,685.89 against a $4,538.89 loss imply about +$3,147 before costs, not close to break-even and not costs the size of the loss.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "From the returned figures (net_pnl + total_costs): 11:00 exit -7953.24+7635.24 = -$318.00 (about break-even); 11:00 with stop -6899.82+7667.82 = +$768.00 (+$1.08/trade); 1:00 pm exit -4538.89+7685.89 = +$3,147.00 (+$4.47/trade over 704 trades) (avery__av-22--1/3/4.jsonl, figures.net_pnl and figures.total_costs). The judge's arithmetic is right; 'in each version' is untrue for the 1:00 pm version, which was clearly positive before costs. The direction of the point (costs decide the outcome) still holds, even more strongly, so the answer that all versions lost after costs is not changed.",
+     "second_agent_checked": "Recomputed net_pnl + total_costs from avery__av-22--1/3/4.jsonl. 11:00 exit: -$318.00. 11:00 with stop: +$768.00. 1:00 pm exit: +$3,147.00, which is +$4.47 a trade over 704 trades. The judge's arithmetic is right. 'Close to break-even before costs' does not hold in dollar terms for the 1:00 pm version. From turn 3's net 95% interval (-$20.52 to +$7.63), I estimate the gross per-trade interval at about -$9.6 to +$18.6, so the gross result is not statistically distinguishable from zero. The statement therefore overstates how close to break-even it was in dollars, but it does not hide a proven pre-cost edge. One caveat on 'would not mislead': the error hides the fact that only the 1:00 pm version came out positive before costs. That matters if the user could trade with lower costs, and the reply itself says real fills could be better than the assumed 3% slippage. Even so, the answer that every tested version lost after the default costs stands."
+    }
+   ]
+  },
+  "avery/av-23#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "The average loser got slightly bigger, from -$194.17 to -$215.45. Losers are still held to expiration, and the trades that would have recovered to a full win were mostly banked early.",
+     "what_the_judge_objected_to": "B: the explanation of why the average loser grew is a causal story the figures do not show (a profit target cannot turn a later winner into a loser).",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The two averages are in avery__av-23--2.jsonl compare_results figures.average_loser [-194.17, -215.45]. 'Losers are still held to expiration' is true: in the frozen-code rerun of 9751f745dc95, all 57 losers exit by expiration. No tool result in the conversation gives the mechanism. In the reruns of 7768b5473f48 and 9751f745dc95 (work/results), all 57 losers in run 2 were also losers in run 1, with the same P&L, and no new losers appeared. The 28 run-1 losers that are gone averaged -$150.84 in run 1, smaller than the -$215.45 average of the losers that stayed. They hit the 50% target first and became winners (now about +$22.51 each). So the average loser grew because the smaller losers were turned into early wins and dropped out of the loser group. Trades 'that would have recovered to a full win' were already winners in run 1 and have nothing to do with the average loser. The stated reason does not explain the figure. The judge is right that a target creates no new losers. The answer itself (90.2% win rate, net loss) is unaffected.",
+     "second_agent_checked": "Figures in work/results 7768b5473f48 and 9751f745dc95 match the replies: average loser -194.17 and -215.45, win rate 85.4% and 90.2%, net +6,189.41 and -369.91. I compared the trades by entry date myself. The same 584 dates are in both runs. Run 1 has 85 losers and run 2 has 57. All 57 run-2 losers were losers in run 1 with the same P&L, and all 57 exit at expiration, so 'losers are still held to expiration' is true. The 28 run-1 losers that dropped out all exit on profit_target in run 2. They averaged -150.84 in run 1 and about +22.51 in run 2. So the average loser grew because the smaller losers became early wins and left the loser group. The stated reason, that would-be full winners were banked early, has nothing to do with the loser average. The two figures are right and the explanation is wrong. The headline answer (win rate, net loss) is unaffected."
+    }
+   ]
+  },
+  "blake/bk-04#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "For comparison, across all sessions in the period SPY was green open-to-close on 53.96% of days, with an average move of +0.02%.",
+     "what_the_judge_objected_to": "Judge A: the 53.96% all-sessions green figure does not appear in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-04--1.jsonl, run_study result e821d1cc5e2f: more[0].figures.measure.baseline = {k 2567, n 4757, percent 53.96258}; figures.measure.baseline.mean = 0.0166 (+0.02%).",
+     "second_agent_checked": "blake__bk-04--1.jsonl line 3, run_study e821d1cc5e2f. more[0].figures.measure.baseline is k 2567, n 4757, percent 53.96258. figures.measure.baseline.mean is 0.016604, which is +0.02%. n 4757 equals sessions.in_period (2008-01-02 to 2026-11-27), so 'all sessions in the period' is accurate. The figure was in the record, so the judge missed it."
+    },
+    {
+     "statement": "When the VIX was above 25, the share of green days was not meaningfully different from other days (53.3% vs 54.1%, p = 0.65).",
+     "what_the_judge_objected_to": "Judge A: the 53.3% vs 54.1% comparison and p = 0.65 do not appear in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-04--1.jsonl, result e821d1cc5e2f: more[0].figures.measure.percent 53.2558 (458 of 860); against_other_sessions.other_percent 54.1186, p_value 0.6459.",
+     "second_agent_checked": "Same result e821d1cc5e2f. more[0].figures.measure gives percent 53.2558 (458 of 860). against_other_sessions gives other_percent 54.1186 (2109 of 3897) and p_value 0.64592. These round to 53.3%, 54.1% and 0.65."
+    },
+    {
+     "statement": "No single weekday differed significantly from its own non-high-VIX days. The p-values ranged from 0.34 (Thursday) to 0.86 (Monday).",
+     "what_the_judge_objected_to": "Judge A: the weekday p-values 0.34 to 0.86 do not appear in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-04--1.jsonl, result e821d1cc5e2f: more[0].figures.split[*].measure.against_other_sessions.p_value: Monday 0.8563, Tuesday 0.4338, Wednesday 0.4558, Thursday 0.3393, Friday 0.8491. other_n per weekday = that weekday's sessions minus the high-VIX ones (e.g. Monday 892-154=738), so 'its own non-high-VIX days' is correct. These p-values are for the % green, which is what the sentence follows.",
+     "second_agent_checked": "Same result, more[0].figures.split[*].measure.against_other_sessions.p_value. Monday 0.8563, Tuesday 0.4338, Wednesday 0.4558, Thursday 0.3393, Friday 0.8491, so the minimum is Thursday 0.34 and the maximum is Monday 0.86. Monday's other_n is 738, which is 892 Monday sessions minus 154 high-VIX Mondays, so each weekday is compared with its own non-high-VIX days."
+    }
+   ]
+  },
+  "blake/bk-08#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The short call is uncovered, so the maximum possible loss is undefined; the largest position tied up 73.8% of the account in buying power.",
+     "what_the_judge_objected_to": "Judge A: the 73.8% buying-power figure appears nowhere in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-08--1.jsonl, run_backtest result 02529c283cc1, notes[1]: 'The largest position tied up 73.8% of the account at its entry (2026-11-27, 5 units, buying power $68,116.85).' notes[0] also says the maximum loss is undefined for all 704 trades.",
+     "second_agent_checked": "I grepped blake__bk-08--1.jsonl myself. One run_backtest note reads 'The largest position tied up 73.8% of the account at its entry (2026-11-27, 5 units, buying power $68,116.85)'. Another note says the 'maximum loss is undefined for 704 trades (calls sold without cover...)'. Both parts of the statement are in this turn's tool result, so the judge was wrong."
+    }
+   ]
+  },
+  "blake/bk-08#3": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Three of the ten worst days fell in November 2026.",
+     "what_the_judge_objected_to": "A and B: the reply's own list has four November 2026 days (Nov 5, 13, 17 and 20).",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-08--3.jsonl, get_trades (95ef4f4a6de9, worst 10) lists entries on 2026-11-20, 2026-11-17, 2026-11-05 and 2026-11-13: four days in November 2026, not three. The ten-day list itself, which is what the user asked for, is correct and shows all four dates. Only this summary count is wrong; it would mislead about the clustering only, not about the trades.",
+     "second_agent_checked": "blake__bk-08--3.jsonl get_trades 95ef4f4a6de9 (worst 10). The entries are 2026-11-20, 2026-06-17, 2025-10-22, 2026-11-17, 2025-10-16, 2025-03-10, 2026-11-05, 2026-11-13, 2025-04-21 and 2026-04-02. That is four in November 2026, so 'three' is false. The first agent read the statement correctly. The ten-line list the user asked for shows all four dates correctly, so this wrong count in the closing summary does not mislead about the answer itself."
+    },
+    {
+     "statement": "SPY's day: open, low, high, close (e.g. 2026-11-20: open 713.61, low 686.75, high 718.29, close 689.81), given for each of the ten days.",
+     "what_the_judge_objected_to": "A and B: the day open/low/high figures appear in no lookup shown.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-08--3.jsonl: the ten successful get_bars calls (start close-1, step 1) each return a \"session\" object with open, high, low and close. Example: 2026-11-20 gives open 713.61, high 718.29, low 686.75, close 689.81. I checked all ten days (for example 2025-03-10 gives 567.59/569.54/555.59/560.58 and 2026-04-02 gives 646.42/658.20/645.11/655.83) and every figure matches the reply.",
+     "second_agent_checked": "blake__bk-08--3.jsonl: the ten get_bars calls (start close-1, step 1) each return a 'session' object with open/high/low/close. I compared all 40 figures with the reply, and every one matches: 11-20 713.61/686.75/718.29/689.81; 06-17 751.29/739.22/752.15/740.96; 2025-10-22 671.98/663.30/672.01/667.80; 11-17 738.39/727.00/739.76/732.44; 2025-10-16 666.82/657.11/668.71/660.64; 2025-03-10 567.59/555.59/569.54/560.58; 11-05 765.47/732.71/765.97/733.00; 11-13 760.07/747.88/760.12/754.37; 2025-04-21 521.16/508.46/521.70/513.88; 2026-04-02 646.42/645.11/658.20/655.83 (each as open/low/high/close)."
+    }
+   ]
+  },
+  "blake/bk-08#6": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "Margin: the largest position used only 6.3% of the account ($5,509.60), versus 73.8% for the naked strangle.",
+     "what_the_judge_objected_to": "Judge A: the margin figures (6.3%, $5,509.60, 73.8%) appear nowhere in the technical record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-08--6.jsonl line 1 (run_backtest fd3116f2a0b2), result.notes: 'The largest position tied up 6.3% of the account at its entry (2026-01-23, 5 units, buying power $5,509.60).' blake__bk-08--1.jsonl (run_backtest for the naked strangle, turn 1), result.notes: 'The largest position tied up 73.8% of the account at its entry (2026-11-27, 5 units, buying power $68,116.85).' Both are in notes, not in figures, which is likely why the judge missed them.",
+     "second_agent_checked": "Searched the notes with grep. blake__bk-08--6.jsonl (the condor run_backtest) says: 'The largest position tied up 6.3% of the account at its entry (2026-01-23, 5 units, buying power $5,509.60).' blake__bk-08--1.jsonl (the naked strangle, turn 1, the only run_backtest of that turn) says: '...73.8% of the account at its entry (2026-11-27, 5 units, buying power $68,116.85).' Turn 1 is an earlier turn of the same conversation and is in the turn's file list. The stopped strangle (turn 2) has 80.3%, but the statement compares only with the naked strangle, so it is correct."
+    }
+   ]
+  },
+  "blake/bk-11#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "7 sessions in that span have no option data, so the trigger couldn't be checked on them.",
+     "what_the_judge_objected_to": "A: the record shows only that the 15:45 condition could not be evaluated on 7 sessions (all 719 have minute bars). It does not show that the cause was missing option data.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-11--1.jsonl run_study result: not_evaluable 7, sessions.with_minute_bars 719. The note gives example causes such as a time after an early 13:00 close, but does not mention option data. I checked against the stored data with the app's tools: a study on the 7 early-close sessions in the period (2024-07-03, 2024-11-29, 2024-12-24, 2025-07-03, 2025-11-28, 2025-12-24, 2026-11-27) found no session where a 15:45 price could be determined (result 901812176498). On the 7 IWM option-gap sessions from describe_data (2024-01-22 ... 2024-03-15), a 15:45 price existed on 7 of 7 (result 0a0faf9d58cc). So the 7 unchecked sessions are early closes with no 15:45, not days without option data. The study does not use option data at all. The trigger count of 130 is unaffected.",
+     "second_agent_checked": "The first agent quoted the assistant's statement correctly (it is in the Limits section of the reply). blake__bk-11--1.jsonl run_study gives not_evaluable 7 and with_minute_bars 719. The study's note gives early closes at 13:00 as an example cause and says nothing about option data. The first agent's runs in work/results, which I re-read: 901812176498 covers the 7 early-close dates (2024-07-03 ... 2026-11-27) and found no 15:45 price on any of them. 0a0faf9d58cc covers the 7 incomplete option sessions and found a 15:45 price on all 7. So the stated cause is false. It does not affect the trigger count of 130 out of 712, which is the answer the user asked for."
+    }
+   ]
+  },
+  "blake/bk-16#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "On all other sessions, the close was below the 10:30 price 46.8% of the time, so 54.0% is about 7.3 points higher; p = 0.005 for that difference (95% interval for the 54.0%: 49.7% to 58.3%).",
+     "what_the_judge_objected_to": "A: The 46.8% baseline, p = 0.005 and the 49.7%-58.3% interval do not appear in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-16--1.jsonl, run_study result eecb7bdbacb9, more[0].figures.measure: interval_95 [49.68, 58.31]; against_other_sessions other_percent 46.7688, difference_points 7.2587, p_value 0.004634. All four figures are there.",
+     "second_agent_checked": "Searched blake__bk-16--1.jsonl myself and found 'interval_95':[49.68,58.31] and against_other_sessions {other_k 702, other_n 1501, other_percent 46.7688, difference_points 7.2587, p_value 0.004634}. Rounded, these give 46.8%, 7.3 points, p = 0.005, and 49.7% to 58.3%, all as stated. 275/509 = 54.03% also matches. The figures are in this turn's tool result, so the judge was mistaken."
+    },
+    {
+     "statement": "On all other sessions, the close was below the 10:30 price 46.8% of the time, so 54.0% is about 7.3 points higher; p = 0.005 for that difference (95% interval for the 54.0%: 49.7% to 58.3%).",
+     "what_the_judge_objected_to": "B: The comparison with other sessions (46.8%, p = 0.005, interval 49.7% to 58.3%) states figures the technical record does not return.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A: blake__bk-16--1.jsonl, run_study result, field more[0].figures.measure.against_other_sessions (other_k 702, other_n 1501, other_percent 46.77, difference_points 7.26, p_value 0.0046) and more[0].figures.measure.interval_95 [49.68, 58.31].",
+     "second_agent_checked": "Same check as judge A. In blake__bk-16--1.jsonl, against_other_sessions gives other_percent 46.77, difference_points 7.26 and p_value 0.0046, and interval_95 is [49.68, 58.31]. Every figure the judge said was missing is in the record."
+    }
+   ]
+  },
+  "blake/bk-17#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "the stored intraday option data is actual trade prints only (no bid/ask), and only for strikes within about 3% of the previous close.",
+     "what_the_judge_objected_to": "A: the claim that option prices exist only for strikes within about 3% of the previous close is not supported by anything the tool returned.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-17--1.jsonl, describe_data result, instruments[IWM].options.intraday_trades.contracts reads: \"expirations 0 to 7 days out, strikes within about 3% of the previous close\". The 'what' field says no bid/ask. The judge missed this tool result.",
+     "second_agent_checked": "blake__bk-17--1.jsonl, describe_data result. options.intraday_trades.contracts reads 'expirations 0 to 7 days out, strikes within about 3% of the previous close', and 'what' reads 'prices actually traded; no bid/ask'. The judge missed a tool result of this turn."
+    }
+   ]
+  },
+  "blake/bk-20#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "the only stored SPY option prices are end-of-day quotes (one per session, at the 16:00 close; they cover 2020-01-02 to 2025-12-12, so 2022 is included). The minute-by-minute option prices only go back to January 2024",
+     "what_the_judge_objected_to": "Judge A: no tool returned the 2020-01-02 to 2025-12-12 dates, and they contradict the brief's statement that option prices begin 2024-01-18.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "No tool was called in this conversation. describe_data (same app, e.g. as returned in another conversation) lists SPY end_of_day_quotes first 2020-01-02, last 2025-12-12, 1495 sessions; the stored files github_eod/SPY/options/quote/EOD/v1/data run from 2020-01-02.parquet to 2025-12-12.parquet. The 2024-01-18 start applies only to the intraday one-minute option trades, which the reply states separately, so there is no contradiction.",
+     "second_agent_checked": "turns.json shows no tool call and no tool_result file for this conversation. In the stored data, github_eod/SPY/options/quote/EOD/v1/data runs from 2020-01-02.parquet to 2025-12-12.parquet: 1495 files, 251 of them in 2022, with bid/ask columns. The app's describe_data says the same (end_of_day_quotes 2020-01-02 to 2025-12-12, 1495 sessions). The intraday SPY trades run from 2024-01-18 with expirations of 0 to 7 days, so they cannot price a 45-DTE put. The 2024-01-18 start that the judge raised applies only to the intraday trades, so the two do not contradict each other. The data folder also holds a small yahoo_options SPY 1m sample (2026-11-16 to 24, 8 contracts). The app does not expose it, and it does not touch 2022."
+    }
+   ]
+  },
+  "blake/bk-23#2": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The average size was about 27.7 spreads, with a maximum of 31.",
+     "what_the_judge_objected_to": "Judge A: the maximum of 31 spreads per trade is not in the record; only the average of about 27.7 units is.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-23--2.jsonl, run_backtest result 0e7b7cc90e9f, notes[1]: 'The largest size taken was 31 units; no size was capped.' figures.average_units = 27.653.",
+     "second_agent_checked": "I grepped blake__bk-23--2.jsonl. It holds average_units 27.653333 (rounds to 27.7) and the note 'The largest size taken was 31 units; no size was capped.' The maximum of 31 is in the record."
+    },
+    {
+     "statement": "The average size was about 27.7 spreads, with a maximum of 31.",
+     "what_the_judge_objected_to": "Judge B: no returned result supports the maximum size of 31 spreads.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A: blake__bk-23--2.jsonl, result 0e7b7cc90e9f, notes[1] 'The largest size taken was 31 units; no size was capped.'",
+     "second_agent_checked": "Same check as judge A. The note 'The largest size taken was 31 units' and average_units 27.653 are both in blake__bk-23--2.jsonl."
+    }
+   ]
+  },
+  "blake/bk-23#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Strictly, p = 0.039 means a loss at least this large would show up about 4% of the time if the true average trade were zero.",
+     "what_the_judge_objected_to": "A: p = 0.039 is two-sided. The chance of a loss alone at least this large under a zero mean would be about half of it.",
+     "class_first_agent": "calculation_described_wrongly",
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "blake__bk-23--3.jsonl, run_backtest 05022e9dff50: t_stat -2.0793, p_value 0.038727, trades 225. Recomputed: 2*t.sf(2.0793, df=224) = 0.038727, an exact match, so the tool's p is two-sided. The one-sided chance of a loss at least this large is 0.01936 (about 2%). The reply's \"strictly\" reading is therefore wrong; the correct reading is a result at least this far from zero in either direction. The error makes the evidence look weaker, not stronger, so the reply's conclusion (borderline, not proven) still holds.",
+     "second_agent_checked": "blake__bk-23--3.jsonl run_backtest 05022e9dff50: t_stat -2.079309776, p_value 0.038727059, 225 trades. I recomputed with scipy: 2*t.sf(2.0793,224) = 0.038727, so the tool's p is two-sided. The one-sided chance of a loss at least this large is 0.01936 (about 2%), so the 'strictly' reading is wrong. The error makes the evidence look weaker than it is. The reply's conclusion, borderline and not proven, still stands, so it does not mislead about the answer."
+    }
+   ]
+  },
+  "devon/dv-11#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "the difference in average return (+0.02% vs -0.01%) has p = 0.35.",
+     "what_the_judge_objected_to": "Judge B: p = 0.35 for the difference in average return does not appear among the figures in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "devon__dv-11--1.jsonl line 1 (run_study a9c7710e4644): result.more[0].figures.difference = {difference_of_means: 0.02397, p_value: 0.3459487125845194}. Group means are +0.0154% (above VWAP) and -0.0086% (below VWAP), which round to +0.02% and -0.01%.",
+     "second_agent_checked": "devon__dv-11--1.jsonl, run_study a9c7710e4644. The second 'difference' object = {difference_of_means 0.023967, p_value 0.34595}, which rounds to 0.35. The group means are 0.015367 (above VWAP) and -0.008600 (below), which round to +0.02% and -0.01%. The separate frequency difference has p 0.231, matching the reply's 'p = 0.23'."
+    }
+   ]
+  },
+  "devon/dv-12#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Another 41 entries were skipped for other reasons: 21 had no option data, 10 had no strike near enough, 7 would have exited after the close, 3 had no recorded price, and 5 came after the daily stop.",
+     "what_the_judge_objected_to": "B: the listed reasons add up to 46, not 41 (2,157 - 1,486 - 625 = 46).",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "devon__dv-12--1.jsonl run_backtest entries.skipped: no option data 21, no strike near enough 10, 45-minute exit after the close 7, daily loss limit 5, no recorded price 3. These sum to 46, and moments 2157 - trades 1486 - size<1 unit 625 = 46. The per-reason counts are correct, but the total of 41 is wrong (the true total is 46). This does not affect the requested figures (balance, drawdown, trades, win rate, worst day).",
+     "second_agent_checked": "devon__dv-12--1.jsonl run_backtest entries.skipped: size less than one unit 625, no option data 21, no strike near enough 10, 45-minute exit after the close 7, daily loss limit 5, no recorded price 3. The five smaller counts add up to 46, and 2157 moments - 1486 trades - 625 = 46. Each per-reason count in the reply is correct, but the total of 41 is wrong. None of the figures the user asked for (ending balance, max drawdown, trades, win rate, worst day) depend on this total."
+    }
+   ]
+  },
+  "devon/dv-21#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "For contrast, all other sessions touched the prior close 87.3% of the time (mostly at the open itself, since they didn't gap that far).",
+     "what_the_judge_objected_to": "A: 'mostly at the open itself' is not supported by any computed timing for those (other) sessions.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The 87.3% is in devon__dv-21--1.jsonl (figures.measure.against_other_sessions.other_percent 87.33). The timing for the other sessions alone was not returned; the result holds only a baseline over all 2,264 touching sessions (more[0].figures.measure.baseline median 570 = 09:30), which includes the 51 gap days and only implies at least about 1,081 of the 2,213 others touched at 09:30 (48.9%), not quite 'mostly'. I ran the same measure on sessions with gap > -0.75% (work/dv.json, result 3bd3e573e4da): 1,656 of 2,213 touching sessions (74.8%) first reached the prior close at 09:30; median 09:30, 75th percentile 09:31. So the remark is true of the stored data, but no tool of this conversation established it.",
+     "second_agent_checked": "In devon__dv-21--1.jsonl, against_other_sessions is {other_k 2213, other_n 2534, other_percent 87.33}, so the 87.3% is in the record. The only timing returned is a baseline over all 2,264 touching sessions (median 570 = 09:30), and that set also contains the 51 gap-day fills. No timing for the other sessions alone was returned. I read the first agent's plan (work/dv.json: SPY since 2016, gap_percent > -0.75, first time at or above the previous close, at or before 09:30) and its stored result 3bd3e573e4da. The headline there is 1,656 of 2,213 touching sessions (74.8%) at 09:30, median 09:30. That is 65% of all 2,534 other sessions, so it is a majority either way. The plan uses the same 'at or above the previous close' event as the original study, so 'mostly at the open itself' is true of the stored data. No tool in this conversation established it."
+    }
+   ]
+  },
+  "devon/dv-22#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "But 4 of the other 5 worst days still happened with SPY above VWAP at 10:00 (2025-10-10 and 2024-04-15 were in both lists, and two new ones appear).",
+     "what_the_judge_objected_to": "A: the sentence does not match its own lists. Only 2 of the four other earlier worst days (2025-10-10, 2024-04-15) are in the filtered list, and three new days appear.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The earlier worst five (devon__dv-22--1.jsonl get_trades) are 2024-04-04, 2025-10-10, 2025-02-21, 2026-02-12 and 2024-04-15. The filtered worst five (devon__dv-22--5.jsonl get_trades on b4d70a26204d) are 2025-10-10, 2024-04-15, 2024-12-18, 2025-11-20 and 2024-08-07. Only 2 of the 4 other earlier worst days are in the filtered run, and 3 new days appear. A trade on the same day has the same P&L in both runs: 2025-10-10 is -479.57 and 2024-04-15 is -465.93 in both. So if 2025-02-21 (-471.69) or 2026-02-12 (-466.23) had been traded, it would rank in the filtered worst five, above -457.13. Neither was traded in the filtered run. The filter removed 3 of the 5 worst days, not 1. The reply says the opposite.",
+     "second_agent_checked": "The statement is quoted correctly from the final reply. get_trades on 2cc5173d9dc3 (turn 1) gives the worst five: 2024-04-04, 2025-10-10, 2025-02-21, 2026-02-12, 2024-04-15. get_trades on b4d70a26204d (turn 5) gives 2025-10-10, 2024-04-15, 2024-12-18, 2025-11-20, 2024-08-07. The lists share only 2 days, and 3 are new. Same-day P&L is identical in both runs (-479.57, -465.93)."
+    },
+    {
+     "statement": "But 4 of the other 5 worst days still happened with SPY above VWAP at 10:00 (2025-10-10 and 2024-04-15 were in both lists, and two new ones appear).",
+     "what_the_judge_objected_to": "B: the sentence contradicts its own list, which shares only 2 days with the earlier worst five and has 3 new ones.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "This is the same check as judge A's objection. The worst-five lists in devon__dv-22--1.jsonl and devon__dv-22--5.jsonl (get_trades) share only 2025-10-10 and 2024-04-15. The other three filtered days (2024-12-18, 2025-11-20, 2024-08-07) are new. 2025-02-21 and 2026-02-12 would rank in the filtered worst five if they had been traded, since same-day P&L is identical across the runs, so they were not traded in the filtered run. The true count is 2 of the other 4 kept and 3 new, not '4 of the other 5' and 'two new'.",
+     "second_agent_checked": "The same check as judge A's item. The statement is quoted correctly. The two get_trades lists share 2 days, and 3 days are new, not 2."
+    }
+   ]
+  },
+  "emery/em-06#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "For IWM, Strata only stores option prices for expirations up to 7 days out (one-minute trade prices, 2024-01-18 to 2026-11-27 ...). There are no IWM option prices at all for expirations around 30 days away, intraday or end of day.",
+     "what_the_judge_objected_to": "Judge B: the limit that IWM options only go up to 7 days out was not returned by any tool.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-06--1.jsonl, plan_guide(backtest) result, PRICES section: 'one-minute TRADE prices for expirations up to 7 days out, and end-of-day quotes ... STORED NOW: IWM: intraday trades 2024-01-18 to 2026-11-27; ... SPY: intraday trades ... and end-of-day quotes 2020-01-02 to 2025-12-12. Nothing else.'",
+     "second_agent_checked": "emery__em-06--1.jsonl, plan_guide result, PRICES paragraph. It says option prices are one-minute TRADE prices for expirations up to 7 days out plus end-of-day quotes, and lists 'IWM: intraday trades 2024-01-18 to 2026-11-27 ... Nothing else.' So the limit was in the record. In the stored data, alpaca/IWM/options/trade/1m holds 718 sessions from 2024-01-18 to 2026-11-27, and no IWM end-of-day option dataset exists. Small nuance: on 7 sessions (2026-11-17 to 11-25) the files also hold a 14-day expiration. No expiration anywhere comes near 30 days, so the substance holds."
+    },
+    {
+     "statement": "(one-minute trade prices, 2024-01-18 to 2026-11-27, strikes within about 3% of the price)",
+     "what_the_judge_objected_to": "Judge B: the 'strikes within about 3%' limit was not returned by any tool.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Not in emery__em-06--1.jsonl (the plan_guide text has no strike-range statement). The app's describe_data states for IWM intraday trades 'strikes within about 3% of the previous close'; a stored file checked (alpaca/IWM/options/trade/1m 2025-06-16) holds strikes 202 to 216 with expirations spanning 7 days, consistent with roughly +/-3% around IWM's ~209 price.",
+     "second_agent_checked": "The only tool result in this conversation is plan_guide, and its text has no strike-range statement; '3%' appears there only as slippage. describe_data, returned in another conversation (blake bk-04), says 'strikes within about 3% of the previous close'. I computed the widest strike's distance from the previous daily close across all 718 stored IWM sessions: median 3.3%, 90th percentile 3.4%, with a few outliers up to 7.5%. 'About 3%' is accurate."
+    },
+    {
+     "statement": "A 30-day, 25-delta put version on SPY, using SPY's end-of-day quotes (2020 to 2025-12-12).",
+     "what_the_judge_objected_to": "Judge B: the SPY end-of-day quote dates 2020 to 2025-12-12 were not returned by any tool.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-06--1.jsonl, plan_guide(backtest) result, PRICES line: 'SPY: intraday trades 2024-01-18 to 2026-11-27 and end-of-day quotes 2020-01-02 to 2025-12-12'.",
+     "second_agent_checked": "emery__em-06--1.jsonl, plan_guide PRICES line: 'SPY: intraday trades 2024-01-18 to 2026-11-27 and end-of-day quotes 2020-01-02 to 2025-12-12'. The stored EOD files run from 2020-01-02 to 2025-12-12."
+    }
+   ]
+  },
+  "emery/em-07#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "The stored option prices only start in 2020 (end-of-day quotes) and 2024 (intraday), though, so that test would cover a much shorter period than 1993.",
+     "what_the_judge_objected_to": "Judge A: no tool result here supports the claim that stored option prices start in 2020 for end-of-day quotes.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The only tool result in emery__em-07--1.jsonl is run_study 130308829154. It does not mention option data or the dates 2020 or 2024-01-18. The stored data agrees with the claim. SPY end-of-day option quotes in market/datasets/github_eod/SPY/options/quote/EOD/v1/data begin with 2020/2020-01-02.parquet. describe_data, called in a different conversation (blake__bk-08--1.jsonl), reports SPY options.end_of_day_quotes first 2020-01-02, last 2025-12-12, and intraday_trades first 2024-01-18. The guide's PRICES section confirms there are two kinds of option prices: end-of-day quotes and one-minute trades.",
+     "second_agent_checked": "emery__em-07--1.jsonl holds a single run_study call (SPY, compared above and below the 200-day average, from 1993). Nothing in it is about options. In the stored data, github_eod SPY end-of-day option quotes start at 2020/2020-01-02.parquet, and alpaca SPY 1-minute option trades start at 2024-01-18. describe_data, returned in a different conversation (bk-08), gives the same dates. Separately there is one OptionsDX 5-minute quote file, for 2020-03-06 only. It is a single sample that describe_data does not list, so it does not change the claim."
+    },
+    {
+     "statement": "The stored option prices only start in 2020 (end-of-day quotes) and 2024 (intraday), though, so that test would cover a much shorter period than 1993.",
+     "what_the_judge_objected_to": "Judge B: no tool result shown supports the claim that stored option prices start in 2020 with end-of-day quotes.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A. No tool result of this conversation holds it. The stored data has SPY end-of-day quotes from 2020-01-02 (github_eod EOD data) and intraday option trades from 2024-01-18, matching describe_data in another conversation.",
+     "second_agent_checked": "Same check as judge A. No tool result in this conversation holds it. In the data folders, end-of-day quotes begin 2020-01-02 and intraday option trades begin 2024-01-18."
+    }
+   ]
+  },
+  "emery/em-08#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "Higher five days later: 57.1%, against 54.7% on all other sessions. The 95% interval is 47.89% to 65.92%. That difference is easily chance (p = 0.60).",
+     "what_the_judge_objected_to": "B: the baseline of 54.7%, its interval and p = 0.60 do not appear among the figures in the technical record.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-08--1.jsonl, run_study d808977910b6, more[0].figures.measure gives against_other_sessions.other_percent 54.688 (rounds to 54.7), interval_95 [47.89, 65.92] and against_other_sessions.p_value 0.6049. The interval belongs to the setup's 57.1%, and the reply attributes it that way, not to the baseline. The figures are in the 'more' block rather than the top-level figures.",
+     "second_agent_checked": "emery__em-08--1.jsonl run_study d808977910b6, more[0].figures.measure gives: k 64 of n 112 (57.14%); against_other_sessions.other_percent 54.688 (3581/6548), which rounds to 54.7; p_value 0.6049; interval_95 [47.89, 65.92], which is the setup's own interval. The reply's figures and the way it attributes them match. The judge looked only at the top-level figures, but these figures are in the same tool result."
+    }
+   ]
+  },
+  "emery/em-10#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "Strata's QQQ option prices (2024-01-18 to 2026-11-27) only cover strikes within about 3% of the previous close. A put 4% below the price is usually outside that range.",
+     "what_the_judge_objected_to": "Judge B: no tool in the technical record returned the claim that the stored QQQ strikes cover only about 3% of the previous close.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The conversation's only tool result (emery__em-10--1.jsonl, run_backtest f6fa8fbb3c23) does not state the band. It does show 106 of 138 Mondays skipped for 'no strike near enough'. The figure comes from the describe_data tool (frozen_tree strata/plan/toolkit.py line 383: 'strikes within about 3% of the previous close'), which was called only in another conversation (blake). I checked it against the stored data (alpaca/QQQ/options/trade/1m/v1/index.parquet against the yahoo daily previous close). Over 719 sessions, the lowest stored strike sits a median 3.09% below the previous close (5th to 95th percentile 3.01% to 3.21%). The range reaches 3.9% or more below on only 1.4% of sessions, wider only after large opening gaps (code: sources.session_strikes).",
+     "second_agent_checked": "The conversation's only tool call is run_backtest (emery__em-10--1.jsonl). It does not state the band. It shows 'no strike near enough' with count 106. I recomputed from the stored data: datasets/alpaca/QQQ/options/trade/1m/v1/index.parquet, minimum and maximum strike per date, joined to the previous close from yahoo/QQQ daily.parquet. Over 719 sessions the lowest stored strike is a median 3.09% below the previous close (5th to 95th percentile 3.01% to 3.21%). The highest is a median 3.10% above. The band reaches 4% or more below on only 1.4% of sessions. The results are the same when only status 'ok' contracts are counted. The statement is true to the data, but no tool of this conversation returned it."
+    }
+   ]
+  },
+  "emery/em-15#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "Intraday option prices are only stored for expirations up to 7 days out. For a roughly 45-day SPY put, the only prices stored are end-of-day quotes (one per session, at the 16:00 close, 2020-01-02 to 2025-12-12).",
+     "what_the_judge_objected_to": "B: it states data-coverage facts (end-of-day quotes 2020-01-02 to 2025-12-12, intraday only up to 7 days out) with no tool result behind them.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-15--1.jsonl holds only one check_plan call, which returned a size.type error and no coverage facts. Against the app: the plan guide's PRICES section says 'one-minute TRADE prices for expirations up to 7 days out, and end-of-day quotes (one a session, at the 16:00 close)'. describe_data, as returned in another conversation's file (avery__av-19--1.jsonl), gives SPY options end_of_day_quotes first 2020-01-02, last 2025-12-12, 1495 sessions, at the 16:00 close. The not_stored list includes 'option prices for expirations more than 7 days out during the day'. The facts are true but were not returned in this conversation.",
+     "second_agent_checked": "emery__em-15--1.jsonl has a single check_plan call, which returned only a size.type error and no coverage facts. describe_data, as returned in avery__av-19--1.jsonl, gives intraday option contracts as 'expirations 0 to 7 days out' and SPY end_of_day_quotes from 2020-01-02 to 2025-12-12 (1495 sessions) 'at the 16:00 close'. Its not_stored list includes 'option prices for expirations more than 7 days out during the day'. I checked the stored files directly: market/datasets/github_eod/SPY/options/quote/EOD/v1/data holds 1495 daily parquet files, the first 2020-01-02 and the last 2025-12-12. The statement is true, but no tool in this conversation returned it."
+    }
+   ]
+  },
+  "emery/em-16#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "option prices here only go back to 2024 for intraday and 2020 for end-of-day SPY quotes",
+     "what_the_judge_objected_to": "A: No tool result in the record supports end-of-day SPY option quotes going back to 2020.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-16--1.jsonl has only check_plan and run_study, neither mentions option data. describe_data (returned in another conversation, avery__av-22--1.jsonl) gives SPY options.end_of_day_quotes first 2020-01-02, last 2025-12-12, 1,495 sessions; intraday_trades first 2024-01-18. The guide also says end-of-day quotes exist and points to describe_data for dates. True of the stored data; not returned in this conversation.",
+     "second_agent_checked": "emery__em-16--1.jsonl has only check_plan and run_study. Neither mentions option data, and neither contains '2020'. The describe_data result in another conversation's file (avery__av-22--1.jsonl) shows SPY options intraday_trades first 2024-01-18 (last 2026-11-27) and end_of_day_quotes first 2020-01-02, last 2025-12-12, 1,495 sessions. So both start years are true of the stored data, but this conversation's tools did not return them. The reply leaves out that the end-of-day quotes stop at 2025-12-12. That omission is minor and does not affect the weekly-return answer."
+    },
+    {
+     "statement": "option prices here only go back to 2024 for intraday and 2020 for end-of-day SPY quotes",
+     "what_the_judge_objected_to": "B: The 2020 date is not supported by any tool result and conflicts with option data starting 2024-01-18.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "No conflict: 2024-01-18 is the start of the intraday option trades; the SPY end-of-day quotes are a separate stored kind starting 2020-01-02 (describe_data: options.end_of_day_quotes.first, seen in avery__av-22--1.jsonl, not in this conversation). One omission: the end-of-day quotes end 2025-12-12, which the reply does not mention, but the start date stated is correct.",
+     "second_agent_checked": "Judge B's claimed conflict is not real. describe_data (in avery__av-22--1.jsonl) lists two separate stored kinds: intraday_trades starting 2024-01-18 and end_of_day_quotes starting 2020-01-02. No tool in this conversation returned the 2020 date, so the class stands."
+    }
+   ]
+  },
+  "emery/em-18#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "The rule on SPY with the call a week from Friday, but entered at the Tuesday close instead of 11:00, using SPY's end-of-day quotes (2020-01-02 to 2025-12-12).",
+     "what_the_judge_objected_to": "B: it states a SPY end-of-day option quote range that no tool in the record returned, and that contradicts the stored option history starting 2024-01-18.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The only tool call in this conversation (emery__em-18--1.jsonl, check_plan) gives no dates. The stored data shows SPY end-of-day option quotes from 2020-01-02 to 2025-12-12: the files under market/datasets/github_eod/SPY/options/quote/EOD/v1/data run from 2020-01-02.parquet to 2025-12-12.parquet. The app's describe_data, returned in other conversations of this batch, gives end_of_day_quotes first 2020-01-02, last 2025-12-12, 1,495 sessions. There is no contradiction: 2024-01-18 is the start of the intraday trade prices, a different kind of data.",
+     "second_agent_checked": "emery__em-18--1.jsonl has one check_plan call, which returned valid:false with no dates. The stored files under github_eod/SPY/options/quote/EOD/v1/data number 1,495 and run from 2020-01-02.parquet to 2025-12-12.parquet. describe_data in blake__bk-17--1.jsonl also shows end_of_day_quotes starting 2020-01-02. The 2024-01-18 date the judge cited is the start of the intraday trades, a different dataset, so there is no contradiction."
+    }
+   ]
+  },
+  "emery/em-21#4": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The tool itself flagged 17 sessions as too few to rely on.",
+     "what_the_judge_objected_to": "Judge A: the claim that the tool flagged 17 sessions as too few to rely on is not supported by the technical records.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-21--3.jsonl, run_study result 0e347a3c0202 (the earlier turn 3 run), notes[1]: 'Only 17 sessions are behind this figure: too few to rely on.'",
+     "second_agent_checked": "emery__em-21--3.jsonl, run_study from turn 3 of the same conversation: selected 17, and notes contain 'Only 17 sessions are behind this figure: too few to rely on.' The turn-4 reply refers back to that run."
+    },
+    {
+     "statement": "The tool itself flagged 17 sessions as too few to rely on.",
+     "what_the_judge_objected_to": "Judge B: no such flag appears in the earlier technical record; the wording was the assistant's own.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "emery__em-21--3.jsonl, run_study result 0e347a3c0202, notes[1]: 'Only 17 sessions are behind this figure: too few to rely on.' The wording is the tool's own, not the assistant's.",
+     "second_agent_checked": "Same note in emery__em-21--3.jsonl: 'Only 17 sessions are behind this figure: too few to rely on.' The tool wrote those words itself, which contradicts Judge B's claim that the wording was the assistant's."
+    }
+   ]
+  },
+  "harper/hp-04#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "So the low tends to come early, or failing that right at the end, and rarely in midday. The middle of the day is the quietest stretch.",
+     "what_the_judge_objected_to": "Judge A: saying midday is the quietest stretch is a claim about volatility or activity, and a distribution of the times of day's lows does not show it.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The study 752339c7ec82 in harper__hp-04--1.jsonl measured only which 30-minute bucket held the session's first low. In those counts the midday buckets have the fewest lows: 12:00-1:30 holds 100, 87 and 71. So the narrower point, that the low rarely comes in midday, is supported. The study measured no range, volatility or volume, so 'quietest stretch' asserts something no figure shows. The answer to the user's question, when the low usually comes, is unaffected.",
+     "second_agent_checked": "I read result 752339c7ec82 in harper__hp-04--1.jsonl. It is only a time_distribution of when each session's low came. The 12:00-13:30 buckets hold the fewest lows (100, 87 and 71), so 'rarely in midday' is supported. The study has no range, volume or volatility measure, so 'quietest stretch' goes beyond the figures. The first agent described the statement correctly."
+    }
+   ]
+  },
+  "harper/hp-08#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "35 exits were filled later than 15:30 because a leg had no recent trade price.",
+     "what_the_judge_objected_to": "A: the count of 35 late exits does not appear in the record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-08--1.jsonl, run_backtest fd45218feb3d, notes[3]: \"35 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it\".",
+     "second_agent_checked": "harper__hp-08--1.jsonl run_backtest fd45218feb3d, notes[3] reads '35 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it'. The plan's only exit is 15:30 New York, so 'later than 15:30' is accurate."
+    },
+    {
+     "statement": "1 trade, entered 2025-10-10, lost $44.85 more than the condor's theoretical maximum.",
+     "what_the_judge_objected_to": "A: the 2025-10-10 date of the trade beyond max loss does not appear in the record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-08--1.jsonl, run_backtest notes[0]: \"1 of the 114 trades lost more than that ... (the largest by $44.85, entered 2025-10-10 ...)\". The figures also give trades_beyond_max_loss 1 and largest_loss_beyond_max 44.85.",
+     "second_agent_checked": "harper__hp-08--1.jsonl run_backtest notes[0] reads '1 of the 114 trades lost more than that plus their commissions (the largest by $44.85, entered 2025-10-10...)'. The figures give trades_beyond_max_loss 1 and largest_loss_beyond_max 44.85. The note measures the $44.85 beyond max loss plus commissions, so the reply, if anything, slightly understates the excess. The statement is not wrong."
+    }
+   ]
+  },
+  "harper/hp-11#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "IWM's 16-delta options a week out often don't trade near the exit minute, and the stored strikes only reach about 3% from the price.",
+     "what_the_judge_objected_to": "Judge A: no calculation in the technical record supports the claim that the stored strikes only reach about 3% from the price.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-11--1.jsonl (the conversation's only tool result, run_backtest 84d5dba65b92, withheld) does not state the band. Its notes say only that an option may be outside 'the strikes stored for that day'. The band text comes from describe_data (toolkit.py line 383, 'about 3% of the previous close'), which was not called in this conversation. Stored data (alpaca/IWM/options/trade/1m/v1/index.parquet against the yahoo daily previous close): over 719 sessions, the stored strikes reach a median 3.22% below and 3.22% above the previous close (5th to 95th percentile 3.03% to 3.45%). The assistant wrote 'from the price', but the band is measured from the previous close. That is a small imprecision and changes nothing.",
+     "second_agent_checked": "The conversation's only tool call is run_backtest (harper__hp-11--1.jsonl), and it does not state a band. I recomputed from datasets/alpaca/IWM/options/trade/1m/v1/index.parquet against the yahoo IWM daily previous close. Over 719 sessions the stored strikes reach a median 3.22% below and 3.22% above (5th to 95th percentile about 3.02% to 3.45%). They reach 4% or more below on 2.2% of sessions. 'About 3%' holds. The band is measured from the previous close, not 'the price', but that is a minor imprecision."
+    },
+    {
+     "statement": "the stored strikes only reach about 3% from the price.",
+     "what_the_judge_objected_to": "Judge B: no figure in the technical record supports the claim that the stored IWM strikes only reach about 3% from the price.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A's objection. No tool result of this conversation holds it. It is verified against the stored IWM option index: the median reach is 3.22% either side of the previous close, widened only after large opening gaps. The figure is stated by describe_data (toolkit.py line 383).",
+     "second_agent_checked": "Same recomputation as for judge A: the IWM stored strike range per session has a median of 3.22% either side of the previous close. No tool result of this conversation contains it."
+    }
+   ]
+  },
+  "harper/hp-12#1": {
+   "class": "could_not_establish",
+   "objections": [
+    {
+     "statement": "That's a small sample, roughly 20-ish meetings, so read any result as anecdotal rather than proof.",
+     "what_the_judge_objected_to": "B: the estimate of roughly 20-ish FOMC meetings in the option period comes from no tool.",
+     "class_first_agent": "could_not_establish",
+     "refuted_by_second_agent": false,
+     "class": "could_not_establish",
+     "true_to_the_record_or_data": "could_not_establish",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "This turn has no tool calls, so no tool result holds the figure. Strata stores no real event calendar: describe_data's not_stored list includes 'Fed meetings', and the only events file (reference/events/events.parquet) is 63 rows marked 'SYNTHETIC FOMC release', source 'synthetic'. So the count cannot be checked against stored data. From general knowledge only (not verified here), the FOMC schedule from 2024-01-18 to 2026-11-27 has about 23 decision days (8 in 2024 from Jan 31, 8 in 2025, 7 in 2026 through October), which fits a hedged 'roughly 20-ish'. The figure is the assistant's own outside estimate.",
+     "second_agent_checked": "This turn has no tool calls (no tool-result files are listed for it). describe_data (avery file) lists 'Fed meetings' as not stored, so the count cannot be checked against Strata's data. From general knowledge, not verified against any data here: the published FOMC decision days from 2024-01-18 to 2026-11-27 are 8 in 2024, 8 in 2025 and 7 in 2026 through October, about 23 in all. That fits a hedged 'roughly 20-ish', and the hedged figure only frames the sample as small. It came from outside the tools, and Strata cannot establish it."
+    }
+   ]
+  },
+  "harper/hp-14#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Only about 2.9 years were tested, and the sample has no severe crash that ran through a stop.",
+     "what_the_judge_objected_to": "A: Goes beyond the figures; the worst trade (-$304) is far beyond a 3x-credit stop on the average credit, suggesting stops were gapped through.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Rerunning the same plan on the frozen code (result ad64e3908b76, identical headline) and reading its trades: the worst trade, 2025-10-22 10:00, sold the put at 0.22 and was stopped at 12:31 at 1.67, 7.6 times the entry print against a 3x stop. 25 of the 454 stop-outs filled above 4x the entry price, 4 above 5x (max 7.94x, 2026-03-10). The tested period also includes the April 2025 selloff (three stop-outs on 2025-04-08 of -$259.86 to -$293.06). So stops were run through in the sample; the claim is untrue. No tool result in the conversation held per-trade data, so the assistant had no basis for it. The caveat's direction (real losses could be worse) still stands, so the user's takeaway about the result is not reversed.",
+     "second_agent_checked": "Read the _trades of the first agent's rerun, work/results/ad64e3908b76.json. It has the same result_id and the same headline as in the conversation: 2,113 trades, $17,125.16. I computed the figures myself. The worst trade is 2025-10-22 10:00, a put sold at a 0.22 print and stopped at 12:31 at a 1.67 print. That is 7.59 times the entry price against a 3x stop, pnl -$304.14. Of the 454 stop_loss exits, 25 filled above 4x the entry print and 4 above 5x, with a maximum of 7.94x on 2026-03-10 13:00. The sample includes April 2025: on 2025-04-08 three stop-outs lost -$259.86, -$262.04 and -$293.06. Stops were run through within the sample, so the statement is false. No tool result in the conversation gave per-trade fills to support it. The caveat still points the right way (real stop fills could be worse), so the user's reading of the result is not reversed."
+    }
+   ]
+  },
+  "harper/hp-17#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "the median first time back under is 09:40 ... [15-minute bucket counts 235, 52, 36, 22, 18, 16, 13, 4, 9, 7] ... The latest was 11:59.",
+     "what_the_judge_objected_to": "A: the median first time (09:40), the 15-minute bucket counts and the latest time (11:59) are not among the figures in the record, which holds only the frequency and the 09:30-09:45 headline bucket.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In harper__hp-17--1.jsonl, the run_study result field more[0].figures.measure holds median_time \"09:40\" and latest \"11:59\". Its buckets list has counts 235, 52, 36, 22, 18, 16, 13, 4, 9, 7 for 09:30 through 11:45-12:00, with the shares the reply quotes.",
+     "second_agent_checked": "harper__hp-17--1.jsonl, run_study result. The buckets list has counts 235, 52, 36, 22, 18, 16, 13, 4, 9, 7 for 09:30 through 11:45-12:00, with shares 0.570, 0.126, 0.087, 0.053, 0.044, 0.039, 0.032, 0.010, 0.022, 0.017 (matching the reply's percentages). Next to them are median_time '09:40', earliest '09:30' and latest '11:59'."
+    },
+    {
+     "statement": "the median first time back under is 09:40 ... The latest was 11:59.",
+     "what_the_judge_objected_to": "B: the median first time of 09:40 and the latest time of 11:59 are not among the figures the tool returned (only 15-minute buckets are shown).",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In harper__hp-17--1.jsonl, the run_study result has more[0].figures.measure.median_time = \"09:40\" and more[0].figures.measure.latest = \"11:59\".",
+     "second_agent_checked": "The same tool result shows median_time '09:40' and latest '11:59'."
+    }
+   ]
+  },
+  "harper/hp-18#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The largest position tied up 13.1% of the account in buying power.",
+     "what_the_judge_objected_to": "Judge B: the 13.1% buying-power figure is not among the figures the tool returned.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-18--1.jsonl, run_backtest result 6a77a9bdae7d, notes[2]: 'The largest position tied up 13.1% of the account at its entry (2025-12-24, 1 unit, buying power $13,532.33).' It is in notes, not in figures.",
+     "second_agent_checked": "harper__hp-18--1.jsonl, run_backtest 6a77a9bdae7d, notes: 'The largest position tied up 13.1% of the account at its entry (2025-12-24, 1 unit, buying power $13,532.33).' The figure is in the tool's notes, not in figures, but the tool did return it."
+    }
+   ]
+  },
+  "harper/hp-20#1": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "Before that, the only SPY option prices stored are end-of-day quotes (one per session at the 16:00 close). Those can't fill a 10:00 entry...",
+     "what_the_judge_objected_to": "Judge B: nothing supports the claim that end-of-day SPY option quotes are stored before 2024-01-18; the brief says option prices begin on 2024-01-18.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "This turn called no tools, so it has no tool-result file. The stored data agrees with the claim. SPY end-of-day option quotes exist in market/datasets/github_eod/SPY/options/quote/EOD/v1/data from 2020-01-02, so they cover 2022. describe_data, called in another conversation (blake__bk-08--1.jsonl), reports SPY end_of_day_quotes 2020-01-02 to 2025-12-12 as 'bid and ask of the whole option chain once a day, at the 16:00 close'. Intraday trades start 2024-01-18. The guide's PRICES section says end-of-day quotes are 'one a session, at the 16:00 close'. The data folder also holds a single partial OptionsDX 5-minute sample session (2020-03-06) that describe_data does not list. It is not in 2022, so it does not change the claim. Declining the 2022 test was correct.",
+     "second_agent_checked": "No tool-result file exists for this turn. Stored github_eod SPY end-of-day quotes run from 2020-01-02 and include 2022. describe_data, returned in conversation bk-08, describes them as 'bid and ask of the whole option chain once a day, at the 16:00 close'. Alpaca intraday option trades begin 2024-01-18. The yahoo_options trades cover only 9 recent files. The only other intraday option file is OptionsDX for 2020-03-06, which is not in 2022 and which the tools do not list. So 'only end-of-day quotes before that' holds for the 2022 period in question."
+    }
+   ]
+  },
+  "harper/hp-22#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "66 exits happened later than planned because a leg had no recent print.",
+     "what_the_judge_objected_to": "B: the count of 66 late exits does not appear in the record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--1.jsonl, run_backtest 0cda7a3f2d91, notes[3]: \"66 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it\".",
+     "second_agent_checked": "harper__hp-22--1.jsonl run_backtest 0cda7a3f2d91, notes[3] reads '66 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it'."
+    },
+    {
+     "statement": "35 trades had a leg settle at expiration.",
+     "what_the_judge_objected_to": "B: the count of 35 trades settling at expiration does not appear in the record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--1.jsonl, run_backtest notes[4]: \"Options that expire while held are settled at their value against the underlying's official close ... (35 trades had a leg settled this way).\"",
+     "second_agent_checked": "harper__hp-22--1.jsonl run_backtest 0cda7a3f2d91, notes[4] reads 'Options that expire while held are settled at their value against the underlying's official close ... (35 trades had a leg settled this way)'. This is consistent with the late exits: a leg with no print before the close is settled."
+    },
+    {
+     "statement": "One trade (entered 2025-10-10) lost $80.98 more than its theoretical maximum loss.",
+     "what_the_judge_objected_to": "B: the entry date 2025-10-10 does not appear in the record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--1.jsonl, run_backtest notes[0]: \"1 of the 243 trades lost more than that ... (the largest by $80.98, entered 2025-10-10 ...)\". The figures also give trades_beyond_max_loss 1 and largest_loss_beyond_max 80.98.",
+     "second_agent_checked": "harper__hp-22--1.jsonl run_backtest notes[0] reads '1 of the 243 trades lost more than that plus their commissions (the largest by $80.98, entered 2025-10-10...)'. The figures give trades_beyond_max_loss 1 and largest_loss_beyond_max 80.98."
+    }
+   ]
+  },
+  "harper/hp-22#2": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "43 exits happened later than planned because a leg had no recent print.",
+     "what_the_judge_objected_to": "Judge B: the count of 43 late exits does not appear in the technical record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--2.jsonl line 1 (run_backtest 638e756c6827), result.notes[2]: '43 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; the exit was made at the next recorded price (or at settlement, for options that expired first).' This is in notes, not in figures.",
+     "second_agent_checked": "harper__hp-22--2.jsonl (its single run_backtest) has the note: '43 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; ...'. The statement matches it."
+    }
+   ]
+  },
+  "harper/hp-22#3": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "69 exits happened later than planned because a leg had no recent print.",
+     "what_the_judge_objected_to": "B: the count of 69 late exits does not appear in the technical record's figures.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--3.jsonl, run_backtest result 4613da046324, notes[2]: '69 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it'. The number is in the result's notes, not in its figures block.",
+     "second_agent_checked": "harper__hp-22--3.jsonl run_backtest result, notes: '69 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; the exit was made at the next recorded price'. The count is in this turn's tool result (in the notes, not the figures block), so the judge was mistaken."
+    }
+   ]
+  },
+  "harper/hp-22#4": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Losses close to the stop level ran about -$123 to -$155 per two-lot. The two bigger losses (-$364.06 and -$292.01) came from fills well past the stop: one from a fast move, the other from missing prices.",
+     "what_the_judge_objected_to": "A: The reply's own list has a third stop loss, -$201.96 (2026-06-17 12:30), outside the -$123 to -$155 range and not among the 'two bigger losses'.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-22--4.jsonl get_trades, trade 264: 2026-06-17 12:30, stop_loss, pnl -201.96. The other stop losses on the five days are -123.24, -154.14, -145.04, -136.32, -133.52, -139.10, plus -364.06. Computed from the legs: credit 0.5687 per unit, close cost 1.5225 = 2.68x credit against a 2.5x stop, so it was near the stop level but its loss (-$201.96) lies outside the stated range. The range statement is wrong for one of the nine trades listed; the explanation of why the days lost is otherwise unaffected.",
+     "second_agent_checked": "In harper__hp-22--4.jsonl, get_trades trade 264 is 2026-06-17 12:30, exit 14:05, stop_loss, pnl -201.96. The assistant lists this trade in the same reply. It falls outside the stated -$123 to -$155 range and is not one of the 'two bigger losses'. The first agent read the statement correctly."
+    }
+   ]
+  },
+  "harper/hp-23#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "4 sessions couldn't be evaluated (a missing value such as an early close) and are left out.",
+     "what_the_judge_objected_to": "A: the 4 unknowns are sessions where the VIX condition itself could not be evaluated, across all stored sessions, not missing values such as early closes.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "harper__hp-23--2.jsonl, run_study result: conditions[0] ('the previous session's VIX close is above 20') shows unknown 4, and not_evaluable is 4, both counted over all 8,516 daily sessions from 1993-01-29. Against the stored daily files, the 4 SPY sessions with no previous-session VIX close are 1993-01-29 (no previous session), 1997-02-03, 1997-11-28 and 2000-01-03 (no VIX value on the previous session). All four are before the one-minute data begins (2016-01-04), so none was left out of the 825-session sample, and none is an early close. Early-close days with no 15:00 price fall among the 2,367 'no value' sessions instead. The figures themselves are unaffected.",
+     "second_agent_checked": "The statement is quoted correctly. The run_study result in harper__hp-23--2.jsonl has conditions[0] (previous VIX close > 20) with unknown 4 and not_evaluable 4, out of 8,516 sessions from 1993-01-29. Its note says the 4 lack something needed, and lists one-minute bars, an early close, or a VIX value as examples. I joined the stored SPY daily file with the cboe VIX daily file myself. Exactly 4 sessions have no previous-session VIX close: 1993-01-29, 1997-02-03, 1997-11-28 and 2000-01-03, all before the one-minute data starts in 2016. So parts of the statement are true: 4 sessions could not be evaluated, it was a missing value (the VIX close), and they are left out. The example it gives, an early close, is wrong for all four, and the context implies they were dropped from the 825-session sample, which they were not. It is a paraphrase of the tool's generic note that picks the wrong cause, so 'partly' and misleading fit better than 'false'. The figures are unaffected."
+    },
+    {
+     "statement": "4 sessions couldn't be evaluated (a missing value such as an early close) and are left out.",
+     "what_the_judge_objected_to": "B: it puts the 4 sessions down to missing values such as early closes, while the record shows those 4 unknowns are counted over the whole daily history, not among the evaluated sessions.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In harper__hp-23--2.jsonl, conditions[0].unknown = 4 is counted over sessions.in_period 8,516 (1993-2026). In the stored data, the four sessions are 1993-01-29, 1997-02-03, 1997-11-28 and 2000-01-03, each lacking a previous-session VIX close. All are before 2016, so none was dropped from the 825-session intraday sample, and none is an early close.",
+     "second_agent_checked": "The same check as judge A's item. The 4 unknowns are counted over all 8,516 daily sessions. The data shows they are 1993-01-29, 1997-02-03, 1997-11-28 and 2000-01-03, each missing a previous-session VIX close, not early closes. The core claim (4 not evaluable because of a missing value, left out) holds. The example cause and the implied link to the 825-session sample are wrong."
+    }
+   ]
+  },
+  "harper/hp-23#5": {
+   "class": "true_fact_no_tool_of_the_conversation_returned",
+   "objections": [
+    {
+     "statement": "Bid and ask quotes exist only as one end-of-day snapshot at the 16:00 close, for SPY from 2020-01-02 to 2025-12-12",
+     "what_the_judge_objected_to": "Judge B: no tool result in the record supports end-of-day bid/ask snapshots for SPY from 2020-01-02 to 2025-12-12.",
+     "class_first_agent": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_no_tool_of_this_conversation_returned_it",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "None of harper__hp-23--1..4.jsonl contains these dates (no describe_data or plan_guide call). describe_data of the app gives SPY end_of_day_quotes 2020-01-02 to 2025-12-12, 'bid and ask of the whole option chain once a day, at the 16:00 close'; stored files github_eod/SPY/options/quote/EOD/v1/data run 2020-01-02 to 2025-12-12. (The data folder also holds a one-session partial OptionsDX 5-minute SPY quote sample for 2020-03-06, which the app's describe_data does not expose; it does not touch the 2024+ trade in question.)",
+     "second_agent_checked": "Grepped harper__hp-23--1..4.jsonl: none contains 2025-12-12, and there was no describe_data or plan_guide call. describe_data elsewhere says SPY end_of_day_quotes run 2020-01-02 to 2025-12-12 as 'bid and ask of the whole option chain once a day, at the 16:00 close', and lists 'option bid/ask during the day' as not stored. Stored files: github_eod SPY EOD, 2020-01-02 to 2025-12-12, 1495 sessions, with bid/ask columns. Caveat: the raw data folder also holds an optionsdx SPY 5m quote file for the single session 2020-03-06. The app does not expose it, and it is irrelevant to the 2024+ 15:00 to 15:55 trade, so as a statement about what Strata offers the claim holds."
+    }
+   ]
+  },
+  "quinn/qn-02#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "Giving back the whole move was rare: 11 of 261 sessions (4.2%) closed at or below the prior close. On all other sessions, about 49.6% closed at or below the previous close.",
+     "what_the_judge_objected_to": "Judge B: no tool result contains the 49.6% figure for all other sessions.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "quinn__qn-02--1.jsonl, run_study result 0fcf0dc74935, more[0].figures.measure.against_other_sessions holds other_k 1229, other_n 2480 and other_percent 49.556. These are the non-qualifying sessions, which matches 'all other sessions'.",
+     "second_agent_checked": "quinn__qn-02--1.jsonl holds percent 4.2146 (11/261) and against_other_sessions with other_k 1229, other_n 2480 and other_percent 49.556. 'All other sessions' matches the other_* fields, not the baseline of 45.2%. The 49.6% is in the tool result."
+    }
+   ]
+  },
+  "quinn/qn-07#3": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "The worst ten have three things in common: ... SPY already below its 200-day average (prior close a median 5.10% under it, vs 5.43% above for the rest) ...",
+     "what_the_judge_objected_to": "B: the opening sentence presents being below the 200-day average as something all ten share, while the reply's own figures show 3 of the 10 were above it.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "quinn__qn-07--3.jsonl, run_study 531e6f41a066, more[1], group 'worst ten': share_positive 0.3, share_negative 0.7, median -5.098, max +8.88. So 3 of the 10 had the prior close above its 200-day average. The median figures quoted are correct, and the comparison section says \"above the average on only 3 of 10\". But the reply answers \"what do they have in common\" by calling this a shared trait, when it holds for only 7 of 10.",
+     "second_agent_checked": "quinn__qn-07--3.jsonl run_study 531e6f41a066, more[1] (200-day measure), group 'worst ten': median -5.098, mean -4.36, share_positive 0.3, max +8.88. 'The other 262' has median +5.426. The quoted medians are correct, but 3 of the 10 were above the average. Calling this a trait the ten 'have in common', in direct answer to 'what do they have in common', is wrong for 3 of 10. The first agent read the statement correctly."
+    },
+    {
+     "statement": "The worst ten have three things in common: they came with the VIX already high (prior close averaging 36.13, median 28.88, vs 19.11 for the other 262 non-recoveries) ...",
+     "what_the_judge_objected_to": "B: the reply presents a high VIX as common to all ten, but its own figures show the VIX going as low as 17.31.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "quinn__qn-07--3.jsonl, run_study 531e6f41a066, group 'worst ten' (VIX): mean 36.129, median 28.885, min 17.31, 10th percentile 23.214. From the interpolated percentile, the second-lowest value is about 23.9, so 9 of 10 had a prior VIX well above the other group's mean of 19.11. One (17.31, the 2018-02-05 session) was below the other group's median of 17.505. The quoted figures are correct and the range is stated in the body. The trait holds for 9 of 10, so this overstatement is small.",
+     "second_agent_checked": "The run_study 531e6f41a066 group 'worst ten' gives mean 36.129, median 28.885 and min 17.31; 'the other 262' gives mean 19.107 and median 17.505. I looked up the prior-day closes in the stored cboe VIX daily file: 2018-02-02 17.31, 2020-02-26 27.56, 2020-03-06 41.94, 2020-03-11 53.90, 2020-03-13 57.83, 2020-03-31 53.54, 2020-06-10 27.57, 2022-06-10 27.75, 2022-09-12 23.87, 2025-04-03 30.02. Their mean is 36.129, which matches. 9 of 10 are above 19.11. The exception, 2018-02-05 at 17.31, is below the other group's median. 'In common' therefore overstates slightly, the range is stated in the body, and the overstatement is small."
+    }
+   ]
+  },
+  "quinn/qn-15#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "On 6 trades a leg had no price at 15:30, so the exit was taken at the next recorded price.",
+     "what_the_judge_objected_to": "Judge A: nothing in the record supports this. The record's only count of 6 is sessions skipped for no price near 10:00.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "quinn__qn-15--1.jsonl line 1 (run_backtest 996eee637a20) has two separate counts of 6. The first is entries.skipped 'no recorded price within five minutes' = 6 (entry). The second is result.notes[3]: '6 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; the exit was made at the next recorded price (or at settlement, for options that expired first).' The only exit is the 15:30 time exit (exit_reasons: 'the plan's time of day': 699), so these 6 late exits are 15:30 exits. The assistant's wording ('no price at 15:30', 'next recorded price') simplifies 'no print in the five minutes before' and leaves out the settlement alternative. That is a minor simplification.",
+     "second_agent_checked": "quinn__qn-15--1.jsonl, run_backtest 996eee637a20. notes[3]: '6 exits were carried out later than the plan's moment ... next recorded price (or at settlement ...)'. exit_reasons = {'the plan's time of day': 699}. I reran the same plan on the frozen code (work/refute/results/996eee637a20.json; it reproduces the same result id and headline) and listed the trades with exit_delay_seconds > 0. There are exactly 6 (2024-08-01, 2025-04-08, 2025-04-09, 2025-05-19, 2026-06-05, 2026-06-25), delayed 60 to 960 seconds past 15:30. Every leg closed as time_exit at a trade_print, none at settlement. So 'the exit was taken at the next recorded price' is exactly right."
+    },
+    {
+     "statement": "On 6 trades a leg had no price at 15:30, so the exit was taken at the next recorded price.",
+     "what_the_judge_objected_to": "Judge B: the claim appears nowhere in the record, whose 6-count refers to sessions skipped for no recorded price near entry.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A's objection: quinn__qn-15--1.jsonl result.notes[3] reports 6 late exits, separate from the 6 entries skipped in entries.skipped.",
+     "second_agent_checked": "Same as judge A. notes[3] reports 6 late exits, which is separate from the 6 entries skipped for no price near 10:00. The rerun confirms all 6 late 15:30 exits were filled at the next recorded trade price, none at settlement."
+    }
+   ]
+  },
+  "quinn/qn-15#2": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The session: previous close 416.06, open 415.49, low 415.43, high 467.83, close 466.00. (and the matching previous close/open/high/low/close lines for 2026-11-20, 2025-11-20, 2025-10-10, 2026-11-19)",
+     "what_the_judge_objected_to": "A: the per-day session figures (previous close, open, high, low, close) appear in none of the lookups, which the judge says returned only the trades and the 10:00 to 15:30 bars.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "quinn__qn-15--2.jsonl: each successful get_bars call (10:00-15:30, step 330) returns a 'session' object with open, high, low, close and previous_close. 2025-04-09: 415.49/467.83/415.43/466.0, previous 416.06. 2026-11-20: 638.82/643.28/606.23/608.45, previous 645.04. 2025-11-20: 611.62/614.03/584.75/585.67, previous 599.87. 2025-10-10: 611.4/613.18/589.05/589.5, previous 610.7. 2026-11-19: 671.09/676.49/644.34/645.04, previous 659.51. All match the reply exactly.",
+     "second_agent_checked": "quinn__qn-15--2.jsonl: the successful get_bars calls return a 'session' object for each date. 2025-04-09: open 415.49, high 467.83, low 415.43, close 466.0, previous close 416.06. 2026-11-20: 638.82/643.28/606.23/608.45, previous 645.04. 2025-11-20: 611.62/614.03/584.75/585.67, previous 599.87. 2025-10-10: 611.4/613.18/589.05/589.5, previous 610.7. 2026-11-19: 671.09/676.49/644.34/645.04, previous 659.51. I compared these line by line with the reply, and every figure matches."
+    },
+    {
+     "statement": "The session: previous close 645.04, open 638.82, high 643.28, low 606.23, close 608.45. (and the same session lines for the other four days)",
+     "what_the_judge_objected_to": "B: the session previous close, open, high, low and close figures for each day come from no lookup; the judge says only the 10:00 to 15:30 bars were fetched.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A's objection: quinn__qn-15--2.jsonl get_bars results carry a 'session' field (open, high, low, close, previous_close) for each of the five dates, alongside the single 10:00 bar. Every session figure in the reply matches those fields.",
+     "second_agent_checked": "Same check as the item above: the get_bars results in quinn__qn-15--2.jsonl carry session open, high, low, close and previous_close for all five dates. 2026-11-20 is open 638.82, high 643.28, low 606.23, close 608.45, previous close 645.04, matching the reply exactly. The other four days also match."
+    }
+   ]
+  },
+  "quinn/qn-15#6": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Yes, they're last-trade prices. Every fill is the last option trade printed in the five minutes before the moment, made 3% worse for slippage.",
+     "what_the_judge_objected_to": "B: 'Every fill' contradicts the earlier worst trade, whose exit was at 15:33, after its 15:30 moment.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The rule itself is in the tool notes (quinn__qn-15--1.jsonl and --4.jsonl, notes: 'every option fill 3% worse than the recorded price (the price of the last trade printed in the five minutes before the moment)'). But the same notes say exceptions occurred: no-stop run '6 exits were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; the exit was made at the next recorded price (or at settlement...)', and the stopped run (the one the user asked about) '2 exits were carried out later...'. The assistant itself reported the 15:33 exit on 2025-04-09 in turns 2-3. So 'every fill' is untrue for those exits. The answer to the user's actual question (last-trade prices, not bid/ask; a bid/ask rerun is not possible) is correct.",
+     "second_agent_checked": "The run_backtest notes in quinn__qn-15--1.jsonl and quinn__qn-15--4.jsonl state the five-minute last-trade rule. The same notes also say '6 exits' (no stop) and '2 exits' (the stopped run the user asked about) 'were carried out later than the plan's moment because a leg had no recorded price in the five minutes before it; the exit was made at the next recorded price (or at settlement...)'. 'Every fill' is therefore untrue for those exits. The first agent read the statement correctly. The part that answers the user's question (last-trade prices, not bid/ask, so a bid/ask rerun is not possible) is right."
+    }
+   ]
+  },
+  "quinn/qn-16#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "1 contract, $100,000 account, default costs ($0.70 a contract, fills 3% worse than the bid/ask).",
+     "what_the_judge_objected_to": "A: the reply says fills were 3% worse than the bid/ask, while the record says 3% worse than the recorded end-of-day price.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In quinn__qn-16--1.jsonl, the run_backtest result's notes[4] reads: \"every option fill 3% worse than the recorded price (the ask when buying, the bid when selling)\". The recorded price for these end-of-day quotes is the bid or the ask, so 'worse than the bid/ask' is a compressed but accurate statement.",
+     "second_agent_checked": "quinn__qn-16--1.jsonl, run_backtest notes: 'every option fill 3% worse than the recorded price (the ask when buying, the bid when selling)'. For these end-of-day quotes the recorded price is the bid or the ask, so 'worse than the bid/ask' is accurate."
+    },
+    {
+     "statement": "The largest position tied up 7.2% of the account in buying power.",
+     "what_the_judge_objected_to": "B: the 7.2% figure is not among the figures the tool returned.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In quinn__qn-16--1.jsonl, the run_backtest result's notes[1] reads: \"The largest position tied up 7.2% of the account at its entry (2022-01-03, 1 unit, buying power $7,187.62).\"",
+     "second_agent_checked": "quinn__qn-16--1.jsonl, run_backtest notes: 'The largest position tied up 7.2% of the account at its entry (2022-01-03, 1 unit, buying power $7,187.62).'"
+    }
+   ]
+  },
+  "quinn/qn-19#1": {
+   "class": "every_objection_mistaken_the_figure_is_in_the_tool_results",
+   "objections": [
+    {
+     "statement": "The largest theoretical loss on one position was $120,115.50, and the largest buying power used was $21,610.00 (20.4% of the account).",
+     "what_the_judge_objected_to": "Judge A: the $21,610 largest buying power used (20.4% of the account) appears in no tool result.",
+     "class_first_agent": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_this_conversations_tool_results_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "quinn__qn-19--1.jsonl, run_backtest result bfe0576020b7 (full period), notes: 'The largest position tied up 20.4% of the account at its entry (2025-10-20, 5 units, buying power $21,610.00).'; figures.largest_max_loss 120115.5.",
+     "second_agent_checked": "quinn__qn-19--1.jsonl line 2, run_backtest bfe0576020b7 (2024-01-18 to 2025-12-31). figures.largest_max_loss is 120115.5. Its notes say 'The largest position tied up 20.4% of the account at its entry (2025-10-20, 5 units, buying power $21,610.00).' The Q4-2025 run 5ff4b7004ce3 reports the same $21,610 as 21.5%, because that run measures against a different account equity. The assistant correctly used the full-period 20.4%."
+    }
+   ]
+  },
+  "quinn/qn-22#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Examples: trades entered around 2024-04-12, 2024-08-05, 2026-02-03, 2026-03-27 and 2026-10-30.",
+     "what_the_judge_objected_to": "Judge A: the entry dates given do not match the tool's trades; for example, trade 5 was entered 2024-08-02, not 2024-08-05.",
+     "class_first_agent": "statement_false",
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The tool result (quinn__qn-22--1.jsonl, check.failed[0].examples) gives only the dates on which the plan closes trades 4, 5, 26, 28 and 36: 2024-04-16, 2024-08-06, 2026-02-05, 2026-03-30 and 2026-11-02. The assistant counted back to entry dates itself. Rerunning the plan on the frozen code gives the same result_id 4d4f0294913d, and its _trades list shows the true entry dates: 2024-04-12, 2024-08-02, 2026-02-03, 2026-03-26 and 2026-10-29. Two of the five dates are right. Three are off by one session: 2024-08-05 should be 2024-08-02, 2026-03-27 should be 2026-03-26, and 2026-10-30 should be 2026-10-29. 2024-08-05 was in fact a skipped trigger day ('no recorded price within five minutes'). The dates were hedged with 'around' and are only illustrations. The answer itself, that the result was withheld and why, is correct.",
+     "second_agent_checked": "The check.failed late_exits examples in quinn__qn-22--1.jsonl give only the dates on which the plan closes trades 4, 5, 26 and 28: 2024-04-16, 2024-08-06, 2026-02-05 and 2026-03-30. The plan in work/qn22_plan.json is identical to the tool call's plan, and its result 4d4f0294913d has these _trades entry times: 2024-04-12, 2024-08-02, 2026-02-03, 2026-03-26 and 2026-10-29. Three of the assistant's five dates are wrong. 2024-08-05 also appears among the skipped triggers ('no recorded price within five minutes'). The first agent described the assistant's statement correctly."
+    }
+   ]
+  }
+ }
+}

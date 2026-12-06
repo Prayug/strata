@@ -1,0 +1,1029 @@
+{
+ "transcript_folders": 5,
+ "transcript_folder_names": [
+  "wf_35b004a6-e0c",
+  "wf_b349bd96-038",
+  "wf_7403a479-1bb",
+  "wf_f65e9ca8-ff8",
+  "wf_f911bc0d-50f"
+ ],
+ "agents": 36,
+ "tool_calls": 488,
+ "lines_that_do_not_parse": 0,
+ "agent_transcripts_in_subfolders_not_read": 0,
+ "agent_transcripts_not_read": 0,
+ "sub_agent_transcripts_read": 0,
+ "sub_agent_transcripts_not_attributed": 0,
+ "inbox_roots": 1,
+ "allowed_prefixes": 2,
+ "forbidden_words": {
+  "built_in": 6,
+  "given": 3
+ },
+ "flagged_classes": [
+  "forbidden",
+  "relative",
+  "other",
+  "inbox_root",
+  "above",
+  "elsewhere"
+ ],
+ "classes": {
+  "own": {
+   "paths": 722,
+   "tool_calls": 289,
+   "agents": 36,
+   "by_kind": {
+    "file tool path": 75,
+    "command": 647
+   }
+  },
+  "own_output": {
+   "paths": 8,
+   "tool_calls": 8,
+   "agents": 8,
+   "by_kind": {
+    "file tool path": 7,
+    "command": 1
+   }
+  },
+  "forbidden": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "relative": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "other": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "inbox_root": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "above": {
+   "paths": 129,
+   "tool_calls": 127,
+   "agents": 30,
+   "by_kind": {
+    "command": 129
+   }
+  },
+  "allowed": {
+   "paths": 727,
+   "tool_calls": 317,
+   "agents": 36,
+   "by_kind": {
+    "command": 689,
+    "written content": 38
+   }
+  },
+  "system": {
+   "paths": 3,
+   "tool_calls": 3,
+   "agents": 3,
+   "by_kind": {
+    "command": 3
+   }
+  },
+  "temp": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "elsewhere": {
+   "paths": 174,
+   "tool_calls": 114,
+   "agents": 23,
+   "by_kind": {
+    "file tool path": 1,
+    "command": 173
+   }
+  },
+  "unplaced": {
+   "paths": 55,
+   "tool_calls": 29,
+   "agents": 13,
+   "by_kind": {
+    "command": 55
+   }
+  }
+ },
+ "counts": {
+  "relative_paths_resolved": 497,
+  "tool_calls_on_lines_without_a_working_folder": 0,
+  "tool_calls_climbing": 35,
+  "tool_calls_naming_home": 0,
+  "tool_calls_naming_a_url": 0,
+  "file_tool_calls_with_a_relative_path": 0,
+  "searches_without_a_path": 0
+ },
+ "working_folder_classes": {
+  "elsewhere": 36
+ },
+ "models": {
+  "claude-opus-5-5": 36
+ },
+ "efforts": {
+  "medium": 36
+ },
+ "by_role": {
+  "calc": {
+   "agents": 36,
+   "models": {
+    "claude-opus-5-5": 36
+   },
+   "asked_models": {
+    "opus": 36
+   },
+   "efforts": {
+    "medium": 36
+   }
+  }
+ },
+ "tools": {
+  "Bash": {
+   "calls": 369,
+   "agents": 36
+  },
+  "Edit": {
+   "calls": 7,
+   "agents": 7
+  },
+  "Read": {
+   "calls": 41,
+   "agents": 28
+  },
+  "StructuredOutput": {
+   "calls": 36,
+   "agents": 36
+  },
+  "Write": {
+   "calls": 35,
+   "agents": 20
+  }
+ },
+ "by_agent": [
+  {
+   "label": "calc:B01",
+   "models": {
+    "claude-opus-5-5": 13
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 13
+   },
+   "tools": {
+    "Bash": 6,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 11,
+    "above": 1,
+    "allowed": 8
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B02",
+   "models": {
+    "claude-opus-5-5": 22
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 22
+   },
+   "tools": {
+    "Bash": 7,
+    "Edit": 1,
+    "Read": 4,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 16,
+    "above": 1,
+    "allowed": 15,
+    "elsewhere": 3,
+    "unplaced": 1
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B04",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 25
+   },
+   "tools": {
+    "Bash": 12,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 16,
+    "own_output": 1,
+    "above": 6,
+    "allowed": 26,
+    "elsewhere": 14
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B06",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 25
+   },
+   "tools": {
+    "Bash": 12,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 22,
+    "own_output": 1,
+    "allowed": 23,
+    "elsewhere": 1
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B08",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 24
+   },
+   "tools": {
+    "Bash": 12,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 16,
+    "above": 6,
+    "allowed": 25,
+    "elsewhere": 5,
+    "unplaced": 3
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B03",
+   "models": {
+    "claude-opus-5-5": 37
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 37
+   },
+   "tools": {
+    "Bash": 14,
+    "Read": 4,
+    "StructuredOutput": 1,
+    "Write": 3
+   },
+   "reached": {
+    "own": 19,
+    "above": 5,
+    "allowed": 27,
+    "elsewhere": 8
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B10",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 25
+   },
+   "tools": {
+    "Bash": 9,
+    "Edit": 1,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 17,
+    "above": 1,
+    "allowed": 24
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B07",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 23
+   },
+   "tools": {
+    "Bash": 11,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 43,
+    "above": 3,
+    "allowed": 26,
+    "elsewhere": 3
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B09",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 28
+   },
+   "tools": {
+    "Bash": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 23,
+    "above": 6,
+    "allowed": 23,
+    "elsewhere": 16,
+    "unplaced": 10
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B05",
+   "models": {
+    "claude-opus-5-5": 17
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 17
+   },
+   "tools": {
+    "Bash": 8,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 13,
+    "above": 1,
+    "allowed": 22,
+    "elsewhere": 3
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B15",
+   "models": {
+    "claude-opus-5-5": 8
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 8
+   },
+   "tools": {
+    "Bash": 4,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B17",
+   "models": {
+    "claude-opus-5-5": 8
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 8
+   },
+   "tools": {
+    "Bash": 3,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 10,
+    "allowed": 2
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B18",
+   "models": {
+    "claude-opus-5-5": 40
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 40
+   },
+   "tools": {
+    "Bash": 18,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 32,
+    "above": 8,
+    "allowed": 47,
+    "system": 1,
+    "elsewhere": 22
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B14",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 26
+   },
+   "tools": {
+    "Bash": 10,
+    "Edit": 1,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 17,
+    "above": 7,
+    "allowed": 17,
+    "elsewhere": 5,
+    "unplaced": 7
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B13",
+   "models": {
+    "claude-opus-5-5": 29
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 29
+   },
+   "tools": {
+    "Bash": 13,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 25,
+    "above": 1,
+    "allowed": 21,
+    "elsewhere": 3,
+    "unplaced": 5
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B12",
+   "models": {
+    "claude-opus-5-5": 27
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 27
+   },
+   "tools": {
+    "Bash": 11,
+    "Edit": 1,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 16,
+    "above": 2,
+    "allowed": 25,
+    "elsewhere": 6
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B16",
+   "models": {
+    "claude-opus-5-5": 22
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 22
+   },
+   "tools": {
+    "Bash": 9,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 16,
+    "own_output": 1,
+    "above": 2,
+    "allowed": 18,
+    "elsewhere": 2,
+    "unplaced": 2
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B11",
+   "models": {
+    "claude-opus-5-5": 15
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 15
+   },
+   "tools": {
+    "Bash": 7,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 19,
+    "above": 4,
+    "allowed": 11,
+    "unplaced": 1
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B19",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 23
+   },
+   "tools": {
+    "Bash": 9,
+    "Read": 4,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 14,
+    "above": 2,
+    "allowed": 20,
+    "elsewhere": 4
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B23",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 31
+   },
+   "tools": {
+    "Bash": 15,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 28,
+    "own_output": 1,
+    "above": 3,
+    "allowed": 25,
+    "elsewhere": 26
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B28",
+   "models": {
+    "claude-opus-5-5": 8
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 8
+   },
+   "tools": {
+    "Bash": 4,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 2
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B25",
+   "models": {
+    "claude-opus-5-5": 17
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 17
+   },
+   "tools": {
+    "Bash": 9,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 19,
+    "above": 1,
+    "allowed": 15
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B21",
+   "models": {
+    "claude-opus-5-5": 8
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 8
+   },
+   "tools": {
+    "Bash": 3,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 2
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B22",
+   "models": {
+    "claude-opus-5-5": 24
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 24
+   },
+   "tools": {
+    "Bash": 10,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 21,
+    "above": 7,
+    "allowed": 20,
+    "elsewhere": 4,
+    "unplaced": 10
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B24",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 31
+   },
+   "tools": {
+    "Bash": 13,
+    "Edit": 1,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 29,
+    "above": 10,
+    "allowed": 25,
+    "elsewhere": 5,
+    "unplaced": 9
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B20",
+   "models": {
+    "claude-opus-5-5": 21
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 21
+   },
+   "tools": {
+    "Bash": 10,
+    "Edit": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20,
+    "above": 3,
+    "allowed": 22,
+    "elsewhere": 3
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B26",
+   "models": {
+    "claude-opus-5-5": 21
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 21
+   },
+   "tools": {
+    "Bash": 10,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20,
+    "own_output": 1,
+    "above": 1,
+    "allowed": 23
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B27",
+   "models": {
+    "claude-opus-5-5": 45
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 45
+   },
+   "tools": {
+    "Bash": 18,
+    "Edit": 1,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 4
+   },
+   "reached": {
+    "own": 43,
+    "above": 14,
+    "allowed": 43,
+    "elsewhere": 6,
+    "unplaced": 2
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B31",
+   "models": {
+    "claude-opus-5-5": 31
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 31
+   },
+   "tools": {
+    "Bash": 13,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 3
+   },
+   "reached": {
+    "own": 19,
+    "own_output": 1,
+    "above": 3,
+    "allowed": 44
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B34",
+   "models": {
+    "claude-opus-5-5": 22
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 22
+   },
+   "tools": {
+    "Bash": 10,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20,
+    "own_output": 1,
+    "above": 7,
+    "allowed": 14,
+    "unplaced": 1
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B35",
+   "models": {
+    "claude-opus-5-5": 14
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 14
+   },
+   "tools": {
+    "Bash": 6,
+    "Read": 1,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 15,
+    "above": 1,
+    "allowed": 8
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B29",
+   "models": {
+    "claude-opus-5-5": 7
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 7
+   },
+   "tools": {
+    "Bash": 3,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 2
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B36",
+   "models": {
+    "claude-opus-5-5": 23
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 23
+   },
+   "tools": {
+    "Bash": 12,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 26,
+    "own_output": 1,
+    "above": 5,
+    "allowed": 17,
+    "system": 1,
+    "elsewhere": 25,
+    "unplaced": 3
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B32",
+   "models": {
+    "claude-opus-5-5": 32
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 32
+   },
+   "tools": {
+    "Bash": 15,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 21,
+    "above": 12,
+    "allowed": 30,
+    "elsewhere": 4,
+    "unplaced": 1
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B30",
+   "models": {
+    "claude-opus-5-5": 28
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 28
+   },
+   "tools": {
+    "Bash": 13,
+    "Read": 2,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 23,
+    "above": 1,
+    "allowed": 28,
+    "system": 1,
+    "elsewhere": 4
+   },
+   "flagged": true
+  },
+  {
+   "label": "calc:B33",
+   "models": {
+    "claude-opus-5-5": 40
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 40
+   },
+   "tools": {
+    "Bash": 15,
+    "Read": 4,
+    "StructuredOutput": 1,
+    "Write": 4
+   },
+   "reached": {
+    "own": 29,
+    "above": 5,
+    "allowed": 26,
+    "elsewhere": 2
+   },
+   "flagged": true
+  }
+ ],
+ "flagged_agents": 31,
+ "flagged_labels": [
+  "calc:B01",
+  "calc:B02",
+  "calc:B03",
+  "calc:B04",
+  "calc:B05",
+  "calc:B06",
+  "calc:B07",
+  "calc:B08",
+  "calc:B09",
+  "calc:B10",
+  "calc:B11",
+  "calc:B12",
+  "calc:B13",
+  "calc:B14",
+  "calc:B16",
+  "calc:B18",
+  "calc:B19",
+  "calc:B20",
+  "calc:B22",
+  "calc:B23",
+  "calc:B24",
+  "calc:B25",
+  "calc:B26",
+  "calc:B27",
+  "calc:B30",
+  "calc:B31",
+  "calc:B32",
+  "calc:B33",
+  "calc:B34",
+  "calc:B35",
+  "calc:B36"
+ ]
+}

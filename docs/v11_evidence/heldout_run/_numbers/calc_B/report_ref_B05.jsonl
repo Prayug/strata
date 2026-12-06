@@ -1,0 +1,4 @@
+{"id": "q9c44d5dcdf", "reference": false, "why": "options backtest; not a price-history question"}
+{"id": "qfe363d29fd", "reference": true, "why": "determinate price-history question; program over SPY one-minute bars and daily closes, grouped by 12:00 ET price vs VWAP"}
+{"id": "q9a3953f271", "reference": true, "why": "if_asked fixes green as close above previous close; program over IWM daily record with first-bar open, alternative close above open"}
+{"id": "q95cec1f77f", "reference": false, "why": "options backtest with equity curve; not a price-history question"}

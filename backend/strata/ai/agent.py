@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from datetime import date
 from typing import Literal, Optional
 
@@ -610,6 +611,15 @@ def NXL(field: str, v) -> str:
     return NX.label(field, tuple(v) if isinstance(v, list) else v)
 
 
+_FINALIZE_LOCKS: dict = {}  # notebook id -> lock. An Agent is made for every request, so the locks live with the module
+_FINALIZE_GUARD = threading.Lock()
+
+
+def _finalize_lock(sid: str) -> threading.Lock:
+    with _FINALIZE_GUARD:
+        return _FINALIZE_LOCKS.setdefault(str(sid), threading.Lock())
+
+
 class Agent(ResearchV8, ResearchV5):
     def __init__(self, jobs, store: MarketStore | None = None, llm_factory=None):
         self.jobs = jobs
@@ -618,7 +628,6 @@ class Agent(ResearchV8, ResearchV5):
             from strata.ai.llm import active
             llm_factory = active
         self._llm_factory = llm_factory
-        import threading
         self._tl = threading.local()  # the research session a call is acting for (trials are recorded against it)
 
     # ---- helpers
@@ -1298,17 +1307,15 @@ class Agent(ResearchV8, ResearchV5):
         elif state is None:
             state = "ready"
         if compare and parent and runs:
-            prev = [r for r in parent.get("runs", []) if (db.get_run(r["run_id"]) or {}).get("status") == "done"]
+            # V11 (audit, morgan): the other side is a run the previous version already has (finished, else still running).
+            # A previous version that never ran was never approved (it may only have been waiting for a go-ahead), so it is
+            # not launched here to make a comparison; that is said instead.
+            had = [(r, (db.get_run(r["run_id"]) or {}).get("status")) for r in parent.get("runs", [])]
+            prev = [r for r, s_ in had if s_ == "done"] or [r for r, s_ in had if s_ in ("queued", "running")]
             if prev:
                 compare_with.append({**prev[-1], "label": f"v{parent['id']} - previous"})
             else:
-                try:
-                    pd_ = Draft.model_validate(parent["draft"])
-                    pr = self._launch(pd_, compile_draft(pd_, self.store, self._spot(pd_.symbol)), None, f"v{parent['id']} - previous", interp)
-                    db.set_version_runs(parent["id"], parent.get("runs", []) + [pr])
-                    compare_with.append(pr)
-                except Exception as e:  # noqa: BLE001
-                    lines.append(f"The previous version could not be run for comparison ({e}).")
+                lines.append("There is nothing to compare this with: the previous version never ran, and it is not run without your go-ahead.")
         if runs:
             db.set_version_runs(v["id"], runs)
         if compiled["missing"] and state in ("running", "ready"):
@@ -1875,6 +1882,8 @@ class Agent(ResearchV8, ResearchV5):
             lines.append(f"{trials} configurations have been tested in this session; the significance threshold is adjusted for that.")
         from strata.ai import answer as ANS
         ans = ANS.reliability(rob, trials, r["run_id"])
+        if lines[0] == ans["headline"]:  # V11 (post-evaluation): a verdict that is itself the headline is not said twice in a row
+            lines = lines[1:]
         return [db.add_message(sid, "assistant", "result", {"view": "robustness", "run_id": r["run_id"], "version_id": version["id"], "label": r["label"], "mode": (r["run"].get("summary") or {}).get("mode"),
                                                             "text": ans["headline"] + " " + " ".join(lines), "robustness": rob, "answer": ans, "explanation_source": "deterministic"})]
 
@@ -1885,7 +1894,9 @@ class Agent(ResearchV8, ResearchV5):
         study = r["run"]["kind"] == "study"
         if by == "weekday":
             if study:
-                rows = [{**x, "hit": 1.0 if x["outcome"] == "target" else 0.0} for x in res.get("sessions", []) if x["outcome"] != "ambiguous"]
+                # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones the
+                # "sessions" list keeps; a result stored before they were all kept has only those, and the text says so (below)
+                rows = [{**x, "hit": 1.0 if x["outcome"] == "target" else 0.0} for x in ST.qualifying_sessions(res) if x["outcome"] != "ambiguous"]
                 bd = ST.weekday_breakdown(rows, "hit", lambda x: date.fromisoformat(x["date"]).weekday())
                 bd["value"], bd["unit"] = "frequency of the outcome", "prob"
             else:
@@ -1893,7 +1904,9 @@ class Agent(ResearchV8, ResearchV5):
                 bd["value"], bd["unit"] = "average profit per trade", "usd"
             fmt = (lambda v: "n/a" if v is None else f"{v * 100:.1f}%") if study else (lambda v: "n/a" if v is None else f"{v:+,.2f}")
             sig = [x for x in bd["rows"] if x["adjusted_p_value"] is not None and x["adjusted_p_value"] < 0.05 and x["n"] >= 10]
-            parts = ["By day of the week: " + "; ".join(f"{x['day']} {fmt(x['mean'])} ({x['n']})" for x in bd["rows"]) + "."]
+            cap = ST.capped_only(res) if study else None
+            parts = ([f"This stored result lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}), so the figures here are of those."] if cap else []) \
+                + ["By day of the week: " + "; ".join(f"{x['day']} {fmt(x['mean'])} ({x['n']})" for x in bd["rows"]) + "."]
             if focus:
                 f = next(x for x in bd["rows"] if x["day"] == focus)
                 parts.append(f"{focus}: {fmt(f['mean'])} over {f['n']} {'sessions' if study else 'trades'} versus {fmt(f['rest_mean'])} on other days"
@@ -1919,8 +1932,16 @@ class Agent(ResearchV8, ResearchV5):
             return [self._say(sid, "Time-to-target is measured by market studies of the underlying. For this backtest, open the trade log: every trade shows its entry and exit times.")]
         rows = [x for x in res.get("sessions", []) if x["outcome"] == "target" and x.get("target_minute") is not None]
         hits = sum(1 for x in res.get("sessions", []) if x["outcome"] == "target")
+        # V11, after the evaluation: the time of day is kept only for the sessions listed, which are the most recent ones when the
+        # list is shorter than the study; the text then says so and gives the study's own count of sessions that reached the target
+        listed, nq = res.get("sessions") or [], int(res["stats"].get("qualifying_sessions") or 0)
+        pre = (f"This result lists only the most recent {len(listed):,} of its {nq:,} qualifying sessions (from {listed[0]['date']}), and the time of day is kept only for those. "
+               f"The target was reached on {int(res['stats'].get('target_first') or 0):,} qualifying sessions in all, {hits} of them listed. ") if listed and len(listed) < nq else ""
         if not rows:
             mix = res["stats"].get("resolution_mix") or {}
+            if pre:
+                return [self._say(sid, pre + (f"None of the {hits} listed that reached it has intraday bars, so the time of day is unknown. A daily bar shows that a level was touched, not when." if hits else
+                                              "So there is no time of day to give."))]
             return [self._say(sid, f"The target was reached on {hits} qualifying sessions, but none of them has intraday bars ({', '.join(f'{v} with {k} bars' for k, v in mix.items())}), so the time of day is unknown. "
                                    "A daily bar shows that a level was touched, not when. Intraday history for those dates is not available from a free source.")]
         mins = sorted(x["target_minute"] for x in rows)
@@ -1929,7 +1950,7 @@ class Agent(ResearchV8, ResearchV5):
         dist = [{"window": n, "hits": sum(1 for m in mins if a <= m < b)} for n, a, b in buckets]
         first_hour = sum(1 for m in mins if m < 630)
         fmt = lambda m: f"{m // 60:02d}:{m % 60:02d}"
-        txt = (f"The time is known for {len(rows)} of the {hits} sessions on which the target was reached (the others only have daily bars). On those, the median time was {fmt(med)} ET; "
+        txt = (pre + f"The time is known for {len(rows)} of the {hits} {'listed ' if pre else ''}sessions on which the target was reached (the others only have daily bars). On those, the median time was {fmt(med)} ET; "
                f"{first_hour} of {len(rows)} were reached within the first hour. By window: " + "; ".join(f"{d['window']} {d['hits']}" for d in dist) + "."
                + (" With so few timed sessions this is indicative only." if len(rows) < 30 else ""))
         return [db.add_message(sid, "assistant", "result", {"view": "timing", "run_id": r["run_id"], "version_id": version["id"], "label": r["label"], "text": txt, "explanation_source": "deterministic",
@@ -2111,7 +2132,22 @@ class Agent(ResearchV8, ResearchV5):
             return
 
     # ---- public API
-    def post(self, sid: str, text: str) -> list[dict]:
+    def post(self, sid: str, text: str, plan_edit: dict | None = None) -> list[dict]:
+        # V11: the tool-using research agent reads the message when the setting ai.engine says so (strata.ai.toolagent); a
+        # rewrite of one part of a plan it showed is always its own. Otherwise the path below, unchanged.
+        from strata.ai import toolagent as TA
+        tools_agent = TA.ToolAgent(self.store, llm_factory=self._llm_factory)
+        if plan_edit is not None or TA.engine(self.llm) == "tools":
+            return tools_agent.post(sid, text, plan_edit)
+        held = tools_agent.waiting(sid)
+        if held is not None:
+            # a plan the tool agent showed still waits, and the engine was switched to the rules since. A message that only
+            # agrees runs exactly that plan (no model is needed for that); any other message is a new one for the rules, and
+            # the plan stops waiting so that its card no longer offers to run it.
+            from strata.ai import intent as I_
+            if I_.go_ahead(text or "") == "yes":
+                return [db.add_message(sid, "user", "text", {"text": (text or "").strip()})] + tools_agent.confirm(sid, int(held["message_id"]))
+            tools_agent.set_aside(sid)
         text = (text or "").strip()
         if not text:
             raise ValueError("empty message")
@@ -2157,7 +2193,7 @@ class Agent(ResearchV8, ResearchV5):
         elif act == "profile":
             out += self._profile(sid, r["frame"], interp)
         elif act == "show_trades":
-            out += self._explore(sid, version, r)
+            out += self._explore(sid, version, {"text": text, **r})  # (V11: the words, for the number of rows asked for)
         elif act == "undo":
             out += self._undo(sid, interp)
         elif act == "compare_versions":
@@ -2477,7 +2513,13 @@ class Agent(ResearchV8, ResearchV5):
 
     def finalize(self, sid: str) -> list[dict]:
         """Turn finished runs into result messages (explanation, comparison, findings, or the
-        options when coverage fell short). Idempotent."""
+        options when coverage fell short). Idempotent, and one call at a time for a notebook: two requests that arrive together
+        (a page asks again before the server has answered) would both find the same finished run not yet turned into a result,
+        and each would write one."""
+        with _finalize_lock(sid):
+            return self._finalize(sid)
+
+    def _finalize(self, sid: str) -> list[dict]:
         self._tl.sid = sid  # the answers written here read this notebook's versions (a request thread has not seen post())
         out = []
         for m in db.list_messages(sid):

@@ -1,0 +1,14 @@
+{
+ "reference_sha256": "ea9456dc96d96391905ad9eca89efafd120d4b841c2f1577c8e274af1150c153",
+ "turns": 222,
+ "with_a_reference": 88,
+ "counts": {
+  "same": 48,
+  "neither": 101,
+  "by the author's expectation": 32,
+  "decided": 41,
+  "found wrong by a reconciler twice": 0,
+  "decided for a program that cannot be used (open again)": 0,
+  "open": 0
+ }
+}

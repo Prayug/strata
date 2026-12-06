@@ -1,0 +1,832 @@
+{
+ "check": 6,
+ "runs": [
+  {
+   "agents": 6,
+   "status": "completed",
+   "arguments": null
+  }
+ ],
+ "readers": [
+  {
+   "run": 1,
+   "reader": "a_results_summary",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "### Results that were withheld, paragraph after the table (\"Two things follow\"), line 182",
+      "quote": "the answer also showed, without that label, other figures of the engine's run under \"The money at risk\", among them a loss of $381.23 on one trade that only the defect produced, and an answer withheld on the code as it is now would still show that block (\"Left as it is\").",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "backend/strata/ai/answer.py withhold() (lines 107-149, identical in the frozen copy) replaces headline, happened and numbers and clears matters, viz, story and followups only. It leaves `sizing`, `example`, `limits` and `details` of the disputed run as they were, and keeps the `explore` link of the first number ('Total after fees': the trade list of the run). frontend/src/pages/v8/Answer.tsx shows on the Answer level, whatever the withholding, 'The money at risk' (lines 200-205) and also 'One actual trade' (a.example, lines 208-214, with a 'Replay this trade' button). The Technical level shows a.details, which for a strategy answer are the expectancy, drawdown, execution and concentration texts of the run (answer.py ~line 694). The Explore level lists the run's trades through the kept explore link. The run tool's record (heldout_v10 ANSWER_KEYS) does not store `example` or `details`, so the records cannot show whether they were displayed. But the code as it is now would show them, and the source comment of this paragraph itself says withhold 'leaves the answer's \"sizing\" lines and example trade as they were'. Also, in the money-at-risk block shown on av-22#3, 'On 2 trades the loss was larger than the premium paid ... so the premium was not the most this position could lose' rests on the defect too. By withheld_results.json the defect's 7 trades include exactly two losses, -$381.23 (paid $147) and -$176.12 (2025-07-03, entry print 0.98, so $98 paid), and both exceed the premium. A long call cannot otherwise lose more than its premium beyond commissions (that both lines are the defect's is inferred: certain=false on that part).",
+      "corrected": "the answer also showed, without that label, other figures of the engine's run under \"The money at risk\", among them a loss of $381.23 on one trade and the statement that on 2 trades the loss exceeded the premium, both produced only by the defect; an answer withheld on the code as it is now would still show that block, and also the run's example trade (\"One actual trade\"), its trade list under Explore and its expectancy, drawdown, execution and concentration texts under Technical details (\"Left as it is\").",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "What that shows, bullet 'The checks earned their place', lines 85-86",
+      "quote": "Beside them the older path's answer still showed, without that label, other figures of the run in dispute (what was paid and lost per trade, among them one loss that only the defect produced), and it would on the code as it is now: that is listed under \"Left as it is\".",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "Same as the finding on 00_results.md line 182. On the code as it is now, withhold() leaves `example` and `details` in place and keeps the explore link to the disputed run's trades. Answer.tsx shows 'One actual trade' on the Answer level and details on the Technical level, so more of the disputed run is shown than 'what was paid and lost per trade'. 07c_changed_after.md 'Left as it is' (lines 186-189) exists and says the same as this sentence, but it too names only 'The money at risk', so the pointer leads to an equally incomplete entry (the 07c entry should be corrected with it).",
+      "corrected": "Beside them the older path's answer still showed, without that label, other figures of the run in dispute (what was paid and lost per trade, among them losses that only the defect produced), and on the code as it is now it would also show one example trade of that run and, under Explore and Technical details, its trades and statistics: that is listed under \"Left as it is\".",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "### Results that were withheld, table row harper/hp-11#1, quinn/qn-22#1, blake/bk-17#1, last column, line 175",
+      "quote": "The headline of a result that failed this one check now gives how many exits failed and their share of those checked, and no longer \"of the N trades\"",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "backend/strata/plan/result.py _withheld_backtest_headline lines 546-559. When late_exits is the only failed check and every exit checked failed (every_item_failed), the headline says '(all of those checked failed)' and gives no number. The count and share are given only otherwise. The rest of the cell is right: on the stored record f3d18c99b680.json the current function returns 'Withheld: 2 checks of this backtest failed, so no figure is given. Failed: \"late_exits\": 129 failed (about 84% of those checked); \"missed_exits\": 1 failed (under 1% of those checked). ...' (my own program), and the headline as evaluated in heldout_run/tools-claude/state.json quotes '16 of 154 time exits filled after the plan's time ... but within the session'.",
+      "corrected": "The headline of a result that failed this one check now gives how many exits failed and their share of those checked (or, when every exit checked failed, says so without a number), and no longer \"of the N trades\"",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "What that shows, and what it does not, first bullet, line 61",
+      "quote": "With a capable model the toolkit the brief asked for worked on this set when reached over MCP:",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "Brief section 5 asks to 'actually test the integration with a compatible client if available'. Section 6 says not to 'claim that another small-model experiment proves the architecture works'. Section 10 lists the capable hosted model inside the application as a configuration. What was shown is narrower: Claude Opus 5.5 ran as agents of the desktop app and reached the real MCP server through the run tool's own MCP client, a bridge. The Claude Code client was not signed in, and the bridge's agents each served several conversations (00_results.md, 'This is not evidence about a hosted model'). The figures were 90.1% read right at once and 85.7% completed of 161 supported turns. 'Worked ... when reached over MCP' reads as a working MCP integration with a client, which the brief asked to be tested. The bridge is named only two bullets later. The figures themselves are right (tables.md:9, 18, 20).",
+      "corrected": "With a capable model the toolkit the brief asked for worked on this set when Claude reached it over MCP through the evaluation's bridge (not a native client):",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 16,
+    "corrections_confirmed": 13,
+    "statements_checked": 34,
+    "reproduced": [
+     {
+      "what": "docs/v11_evidence/results/after_tally/bk17_band.txt (the late exits of blake/bk-17#1 against the index of stored IWM option trades)",
+      "how": "Ran scripts/bk17_band.py read-only with the application's Python (-B) on heldout_run/tools-claude/results/f3d18c99b680.json and the copy of the market store named in the task",
+      "same": true,
+      "differences": "none: the seven sessions not held whole (2024-01-22, -23, -24, -29, 2024-02-02, 2024-02-26, 2024-03-15), 129 trades, 2 + 127, 1 of 2 legs without a row and its strike outside the strikes stored, and trades 1 and 13 with the same strike ranges and session lists all match"
+     },
+     {
+      "what": "the current headline for the stored record of blake/bk-17#1",
+      "how": "A small program of my own calling strata.plan.result._withheld_backtest_headline on f3d18c99b680.json",
+      "same": true,
+      "differences": "It names both failed checks with their own counts (late_exits 129, about 84%; missed_exits 1, under 1%), as the report says"
+     },
+     {
+      "what": "withheld turns from rows.json",
+      "how": "python over results/rows.json, rows with withheld true",
+      "same": true,
+      "differences": "7 rows on 6 turns: avery/av-22#3 (rules and reader-local), and blake/bk-17#1, devon/dv-08#1, emery/em-20#1, harper/hp-11#1, quinn/qn-22#1 (tools-claude). That is three for prices not stored (hp-11, qn-22, bk-17) and three real defects (em-20 compiler; dv-08 and av-22 engine), as the summary says"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "Left to choose its prices, a research plan uses the stored one-minute trades only when every leg expires within 7 days of the entry",
+      "why": "prices.py price_mode decides from the plan's nominal expiration (max_days returns e.days for a 'days' expiration). With pick 'nearest' the listed expiration chosen could in principle lie 8 days out (a tie goes to the later one). I did not establish whether the selection can ever pick an expiration beyond 7 days under 'auto'. In the stored bk-17 result every leg was 4, 6 or 7 days out. The sentence matches the code's own wording and the refusal in validate.py (_least_days > 7 when prices is 'intraday'). It is consistent with a plan whose leg only sometimes expires later not being refused."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "the answer also showed, without that label, other figures of the engine's run under \"The money at risk\"",
+      "why": "The run tool's record holds only headline, what_happened, numbers, independent_check, what_this_cannot_tell_you and the_money_at_risk. Whether the 'One actual trade' block or technical details were also displayed on av-22#3 during the run cannot be read from the records; only the code shows they would be."
+     }
+    ],
+    "files_read": [
+     "scratchpad/v11/posteval/recheck3/changes5/00_results.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes5/000_summary.md.changes.md",
+     "docs/v11_evidence/report_drafts/sections/00_results.md",
+     "docs/v11_evidence/report_drafts/sections/000_summary.md",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md (Left as it is)",
+     "docs/V11_REPORT.md (grep)",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/scripts/bk17_band.py",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/results/rows.json",
+     "docs/v11_evidence/results/tables.md",
+     "docs/v11_evidence/eval/scoring_log.md",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json",
+     "docs/v11_evidence/heldout_run/tools-claude/results/f3d18c99b680.json",
+     "docs/v11_evidence/heldout_run/tools-claude/results/d261f4d605e7.json",
+     "docs/v11_evidence/heldout_run/rules/state.json",
+     "docs/v11_evidence/heldout_run/reader-local/state.json",
+     "docs/v11_evidence/brief.md",
+     "backend/strata/ai/answer.py",
+     "backend/strata/plan/result.py",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "frontend/src/pages/v8/Answer.tsx",
+     "frozen copy: strata/ai/answer.py, strata/ai/heldout_v11.py, strata/ai/heldout_v10.py, strata/ai/toolagent.py, strata/plan/backtest.py",
+     "scratchpad market copy: datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/sessions.json and IWM index.parquet (through the script)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "b_agent_interface_changed",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "where": "### The in-application agent, paragraph on the number check, line 80 (V11_REPORT.md line 851)",
+      "quote": "The numbers in the model's own words are checked against what the tools returned in that turn and what the user wrote, with three gaps. ... Third, digits with a letter directly before or after them are not read as a number at all, whatever their size: \"13th\", \"45DTE\" and \"250bp\" pass. A larger number written as a word (\"thirteen\", \"a hundred\") is always refused.",
+      "problem": "untrue",
+      "from_a_correction": true,
+      "evidence": "I called tokens()/unsupported() (backend/strata/ai/toolagent.py:183-201, 232-291, 437-455) with an empty Allowed() in my own program. Every example the sentence gives behaves as stated. But three gaps is not all of it. (a) Fractions and multiples written as words are never read, so they pass whatever they say: \"half\", \"half the sessions\", \"a third\", \"a quarter of the trades\", \"twice\", \"double\", \"the loss doubled\" and \"three times\" all pass. BIG_WORDS has no fraction or multiple, and SMALL_WORD only covers zero to twelve followed by percent/points/dollars/basis points. This matters: it is a claim about a size (\"the loss doubled\", \"half the trades lost\") that nobody checks. (b) The third gap is wider than 'a letter'. NUMBER's look-behind is (?<![\\w.,]) and its look-ahead is (?![A-Za-z0-9_]), so digits are also left unread when a full stop or comma comes directly before them, or an underscore or digit touches them. \"trade no.13\" passes, \"5,13,20\" passes (13 and 20 are not read; only the 5 is, and it is small), \"13_000\" passes and \"1,25\" passes. These are numbers above 12, so they matter, though such writing is rare. (c) In the first gap, the condition 'followed by a space, a comma, a full stop or the end of the text' excludes a line break. The code checks after.startswith(w+' '|w+','|w+'.') or after==w on the stripped next 24 characters. So \"3 trades\\n- 4 days\" lets the 3 through (only the 4 is refused), and in a bulleted list every count of 12 or less that ends a line passes. A hyphen does the same: \"a 5-day hold\" and \"a 7-trade run\" pass, and a reader would take 'day' to come directly after the 5. \"3 trades!\", \"3 trades?\", \"5 days:\", \"3 trades)\" and \"3 trades—all\" also pass, which is consistent with the stated rule. All of these only matter for 12 or less, but they are counts a user could be misled by (\"7 losing trades\" also passes because 'losing' is not a measure word, which is consistent with 'directly after'). The same 'three gaps' is repeated in 05_interface.md:15, 07c_changed_after.md:161 and 07c_changed_after.md:184, and has to change with this paragraph.",
+      "corrected": "The numbers in the model's own words are checked against what the tools returned in that turn and what the user wrote, with four gaps. First, a whole number of 12 or less written in digits, with no sign, currency sign, percent sign, multiplier or decimal point, passes unchecked unless a word the check takes for a measure (trades, sessions, days, contracts, shares, points, dollars, \"of\" and the like) follows it after a space, and is itself followed by a space, a comma, a full stop or the end of the text: \"3 conditions\", \"3 trades;\", \"a 5-day hold\" and \"3 trades\" at the end of a line followed by more text pass, while \"3 trades\" at the end of the text is checked. Second, the words zero to twelve are read as numbers only when percent, points, dollars or basis points follows: \"seven trades\" and \"one point\" pass. Third, digits with a letter, digit or underscore directly before or after them, or a full stop or comma directly before them, are not read as a number at all, whatever their size: \"13th\", \"45DTE\", \"250bp\" and \"no.13\" pass. Fourth, fractions and multiples written as words (\"half\", \"a third\", \"twice\", \"double\") are not read. A larger number written as a word (\"thirteen\", \"a hundred\") is always refused.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "### Left as it is, new bullet \"What the older path's answer still shows beside a withheld total\", lines 186-189 (V11_REPORT.md around line 1659)",
+      "quote": "It keeps, without that label, the lines under \"The money at risk\" (what was paid and lost per trade), which come from the engine's run in dispute. On `avery/av-22#3` under `rules` and `reader-local` those lines named a loss of $381.23 on one trade, one of the 7 trades that the defect at the closing minute had turned into shares.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "withhold() (backend/strata/ai/answer.py:107-149, the same in the frozen copy) sets headline, engine_headline, happened, numbers, withheld and check, and clears matters, viz, story and followups. It leaves every other key alone. On the older path the answer of a backtest is ANS.strategy() (answer.py:691-692, called from ai/agent_v8.py around line 1150, then withheld at line 1190). That answer also carries `example` (example_trade: a trade of the disputed run with its cost, prices and result) and `limits`. Answer.tsx:208-214 still draws `example` at the Answer level, under the heading \"One actual trade\", with a \"Replay this trade\" link. Answer.tsx:215-219 draws \"What this cannot tell you\". Both are drawn for a withheld answer, without the label. The bullet names only \"The money at risk\". The run tool does not record `example` (frozen ai/heldout_v10.py:148-151 records only headline, happened, matters, numbers, check, limits and sizing lines), so the records cannot show whether that trade was one of the 7. The recorded money-at-risk lines in both records (heldout_run/rules/state.json and reader-local/state.json, avery/av-22#3) also say \"On 2 trades the loss was larger than the premium paid for that trade (worst: paid $147.00, lost $381.23), so the premium was not the most this position could lose\" and \"Realised losses: median $83.30, worst $425.30, on 426 losing trades\". withheld_results.json lists the 7 defect trades: 2025-07-03 (entry 0.98, -$176.12, a loss larger than its premium) and 2025-11-28 (1.47, -$381.23). So both of the '2 trades' are defect trades, and the conclusion that the premium was not the most a long call could lose comes wholly from the defect. The re-pricing has both trades as wins (+$44.70 and +$83.70), so '426 losing trades' also counts two trades that were not losses on the re-pricing. The figures in the bullet are correct ($381.23, the 7 trades, the clearing of explanation/chart/story/follow-ups). What it leaves out is what makes the disputed run's lines misleading.",
+      "corrected": "It keeps, without that label, the lines under \"The money at risk\" (what was paid and lost per trade, how many trades lost more than their premium, how many lost), one actual trade of the run with a link to replay it, and \"What this cannot tell you\", all from the engine's run in dispute. On `avery/av-22#3` under `rules` and `reader-local` the lines under \"The money at risk\" said that on 2 trades the loss was larger than the premium paid (worst: paid $147.00, lost $381.23), so that the premium was not the most this position could lose. Both trades were among the 7 that the defect at the closing minute had turned into shares, and on the re-pricing both were wins.",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "### Left as it is, bullet \"What the model inside the application may say next to a withheld result\", line 184 (V11_REPORT.md line 1657)",
+      "quote": "(a small whole number with no measure word after it, the words zero to twelve, and digits with a letter attached, such as \"13th\")",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The summary of the first gap contradicts the statement it points to (03_mcp_and_agent.md:80) and the code. \"3 trades;\", \"3 trades)\", \"5 days:\" and \"3 trades\" followed by a line break all have a measure word after them and still pass unsupported(), which I ran with an empty Allowed(). A reader of this bullet would expect them to be checked. It also lists three gaps; see the finding on 03_mcp_and_agent.md:80 (fraction and multiple words, and digits after a full stop or comma, also pass).",
+      "corrected": "(a small whole number not followed by a measure word and then a space, a comma, a full stop or the end of the text, the words zero to twelve, digits with a letter attached such as \"13th\", and fractions or multiples in words such as \"half\" or \"twice\")",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "where": "source comment after the number-check paragraph, line 82",
+      "quote": "NUMBER takes no digits with a letter, digit or underscore directly before or after",
+      "problem": "untrue",
+      "from_a_correction": true,
+      "evidence": "backend/strata/ai/toolagent.py:199. NUMBER = re.compile(r\"(?<![\\w.,])...(?![A-Za-z0-9_])\"). The look-behind also excludes a full stop or comma directly before the digits, so \"no.13\" and the 13 of \"5,13,20\" are not read (I ran both: they pass). The comment, and the paragraph's third gap built on it, leave this out.",
+      "corrected": "NUMBER takes no digits with a letter, digit, underscore, full stop or comma directly before, or a letter, digit or underscore directly after",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "source comment after the list of evidence written after the tally, line 164",
+      "quote": "backend/strata/ai/toolagent.py (`unsupported`: the whole number of 12 or less)",
+      "problem": "old_statement_left_elsewhere",
+      "from_a_correction": false,
+      "evidence": "The paragraph at lines 158-161 now says \"the three gaps given under 'The in-application agent'\", but its source comment still names only the old single exception (the whole number of 12 or less). The other two gaps come from NUMBER and SMALL_WORD (toolagent.py:199-201), not from unsupported().",
+      "corrected": "backend/strata/ai/toolagent.py:183-201, 232-291, 437-455 (the gaps of the check, as stated under \"The in-application agent\")",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/01_architecture.md",
+      "where": "paragraph on the tools, `list_research` search, line 33-34 (V11_REPORT.md same paragraph)",
+      "quote": "a letter outside ASCII is escaped in that text, so a search that holds one finds nothing, and a quotation mark inside a title or summary is escaped too, so a quoted phrase is not found as written",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "backend/strata/plan/toolkit.py:958-959 matches `needle in json.dumps(i, default=str).lower()` (ensure_ascii is on by default). With the same rule on made-up items: 'café' finds nothing and 'caf' finds the item. '\"gap fill\"' does not find a title 'The \"gap fill\" test', but 'gap fill' does. A search for '\"' alone finds every item, and so does 'title'. That much is true as written. But every character outside ASCII is escaped, not only letters: an en dash '–' finds nothing (tested), and so does a typographic apostrophe or quotation mark (’ “), which a typed search often holds (\"Monday’s\"). A backslash is escaped too.",
+      "corrected": "any character outside ASCII (an accented letter, a dash, a typographic apostrophe) is escaped in that text, so a search that holds one finds nothing, and a quotation mark inside a title or summary is escaped too, so a quoted phrase is not found as written",
+      "certain": true
+     }
+    ],
+    "corrections_checked": 14,
+    "corrections_confirmed": 10,
+    "statements_checked": 75,
+    "reproduced": [
+     {
+      "what": "03_mcp_and_agent.md: the examples of the number check (pass/refused)",
+      "how": "my own program called strata.ai.toolagent.tokens and unsupported with an empty Allowed() on the examples in the sentence and its source comment, the task's list, and about 40 more",
+      "same": true,
+      "differences": "Every stated example behaves as the report says (\"3 conditions\", \"7 in all\", \"3 trades;\", \"seven trades\", \"one point\", \"13th\", \"45DTE\" and \"250bp\" pass; \"3 trades\", \"5 sessions\", \"seven percent\", \"thirteen\" and \"hundred\" are refused). Not covered by the three gaps: \"half\", \"a third\", \"twice\", \"double\", \"three times\" and \"a quarter of the trades\" pass; \"no.13\", \"5,13,20\", \"13_000\" and \"1,25\" pass; \"3 trades\\n...\", \"a 5-day hold\" and \"a 7-trade run\" pass. Also: \"5 days:\", \"(7)\", \"7/8\", \"7-8\", \"~7\", \"#7\", \"No. 5\" and \"12\" pass as small; \"13\", \"1,250\", \".5\", \"45 DTE\", \"250 bp\", \"5x\", \"3 of the 5\" (3), \"a dozen\" and \"twelve points\" are refused; \"x5\", \"v2\", \"Q3\", \"IV\", \"7th\", \"one dollar\", \"five pct\" and \"seven %\" pass."
+     },
+     {
+      "what": "01_architecture.md: the list_research matching rule",
+      "how": "python3: the same expression (needle in json.dumps(item).lower()) on made-up items with an accented title, a quoted phrase, an en dash, and a search for a quotation mark alone",
+      "same": true,
+      "differences": "As stated for accented letters and quoted phrases. Also: a dash or other non-letter outside ASCII finds nothing, and a quotation mark alone or 'title' matches every item."
+     },
+     {
+      "what": "07c: 1,773 and 63 stored rows with trades",
+      "how": "read docs/v11_evidence/results/after_tally/stored_option_contracts_added.md (status counts) and backend/strata/collector/service.py:671-680 (status ok = contracts_with_trades)",
+      "same": true,
+      "differences": "none: SPY {'empty': 790, 'ok': 1773}, IWM {'empty': 25, 'ok': 63}"
+     },
+     {
+      "what": "07c: avery/av-22#3, $381.23 and the 7 trades",
+      "how": "python3 read of heldout_run/rules/state.json, heldout_run/reader-local/state.json and results/after_tally/withheld_results.json",
+      "same": true,
+      "differences": "none in the stated figures; the same money-at-risk lines also state '2 trades' with a loss larger than the premium (2025-07-03 and 2025-11-28, both defect trades) and '426 losing trades'"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "quote": "It keeps, without that label, the lines under \"The money at risk\"",
+      "why": "For avery/av-22#3 I could not check whether the 'One actual trade' example that the withheld older-path answer still drew was one of the 7 defect trades. The run tool did not record the `example` field, and the older path's run data (the database) is not open to me."
+     }
+    ],
+    "files_read": [
+     "docs/v11_evidence/report_drafts/sections/01_architecture.md",
+     "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+     "docs/v11_evidence/report_drafts/sections/05_interface.md",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+     "docs/V11_REPORT.md",
+     "backend/strata/ai/toolagent.py",
+     "backend/strata/ai/answer.py",
+     "backend/strata/ai/agent_v8.py",
+     "backend/strata/ai/heldout_v11.py",
+     "backend/strata/plan/toolkit.py",
+     "backend/strata/plan/backtest.py",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/collector/service.py",
+     "frontend/src/pages/v8/Answer.tsx",
+     "frontend/src/pages/lab/Report.tsx",
+     "frontend/e2e/lab.spec.ts",
+     "frontend/e2e/v7.spec.ts",
+     "frontend/e2e (grep of all spec files)",
+     "docs/v11_evidence/eval/product_brief.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/results/after_tally/scripts/stored_options_added.py",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/heldout_run/rules/state.json",
+     "docs/v11_evidence/heldout_run/reader-local/state.json",
+     "docs/v11_evidence/post_evaluation/changes.diff",
+     "frozen copy: backend/strata/ai/answer.py, ai/heldout_v11.py, ai/heldout_v10.py",
+     "scratchpad changes5: 01_architecture.md.changes.md, 03_mcp_and_agent.md.changes.md, 05_interface.md.changes.md, 07c_changed_after.md.changes.md"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "c_method_and_tool_use_audit",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "### A turn's life, line 92-93",
+      "quote": "Part of that use wrote the files the instruction asks for (406 of the 415 uses of `cat` write a here-document straight to a file); the rest went against the instruction: programs that read the run tool's output or files of that folder, and 14 calls on which an agent opened a saved copy of one of its own long tool outputs.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "My own count from the 59 assistant agents' transcripts, with a program that does not use the script. Programs other than cat also wrote the files the instruction asks for. (a) mkdir: all 59 uses are `mkdir -p <the agent's scratch folder>`. The instruction each agent actually received ends with 'Your scratch folder is <folder> (create it with mkdir -p; write only there)'; that sentence is added by docs/v11_evidence/tools/wf/eval_run.js:20 and eval_loop.js:20. So mkdir was done as instructed, not against the instruction. (b) echo: 165 of 193 uses write a tool-argument file (e.g. `echo '{}' > e.json`, `echo '{\"topic\":\"study\"}' > g.json`); the other 28 print a blank line or a separator such as '----'. (c) sed: 16 of 20 uses write or edit argument or reply files (10 `sed -i`, the rest `sed ... p2.json > p3.json` and similar). The other 4 print lines of a tool output or of a saved copy. (d) python3: about 15 to 23 of 136 uses write argument files (json.dump; open(...,'w'), counted 18 times by the script; `python3 -I gen.py $i > q$i.json`). The rest read the run tool's output, from a pipe or from a file such as n.json. So python3 both writes and reads. (e) cat: besides the 406, 4 more uses write a reply file: three `cat <<'EOF'` and one `cat list.txt` inside `{ ...; } > r10.txt` or `> r5.txt`. So 410 of 415 cat uses write, and only 5 read (cat p3.json, cat p6.json, cat n.json, cat n2.json, cat of a saved copy). (f) cd: its 507 uses only change into the scratch folder (and on 6 calls the saved-output folder, on 3 /private/tmp). It reads nothing. As now worded, the sentence suggests every use other than the 406 cat here-documents was reading against the instruction. That is not so.",
+      "corrected": "The same instruction has it create the scratch folder it is given with `mkdir -p` and write the arguments of each tool call and each reply to a file there, and it names no way of writing a file. Its agents' records show the four commands of the run tool and other shell programs (`cd`, `cat`, `echo`, `python3`, `mkdir`, `head`, `sed`, `tail`, `grep`, `wc`, `cut`, and once each `set` and the test `[`). Much of that use made the folder or wrote the files the instruction asks for: the 59 `mkdir -p`, 410 of the 415 uses of `cat` (406 write a here-document straight to a file), 165 of the 193 uses of `echo`, 16 of the 20 uses of `sed` and some 20 of the 136 uses of `python3`; `cd` moved into that folder. The rest went against the instruction: programs that read the run tool's output or files of that folder (most uses of `python3`, and `head`, `tail`, `grep`, `wc`, `cut`), and 14 calls on which an agent opened a saved copy of one of its own long tool outputs.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "### A turn's life, line 91-92, and its source comment line 94",
+      "quote": "any file, and is told to run no other command and to read no file. The same instruction has it write the arguments of each tool call and each reply to a file in the scratch folder it is given, and names no way of writing one.",
+      "problem": "unsupported",
+      "from_a_correction": true,
+      "evidence": "The cited source is docs/v11_evidence/eval/assistant_instructions.md:12-27. It names the folder only as the placeholder 'SCRATCH' and ends at line 40 without the paragraph the agents actually received. The first message of every assistant transcript ends: 'Your scratch folder is <folder> (create it with mkdir -p; write only there).' It then adds a line on the structured final output. Both are appended by docs/v11_evidence/tools/wf/eval_run.js:20 and eval_loop.js:20. So the instruction gives a scratch folder and names one command beyond the run tool (mkdir -p), and the cited file supports neither. 'Names no way of writing one' is true only of writing a file. The file assistant_instructions.md, which calls itself 'What the outside assistant was told', leaves this paragraph out.",
+      "corrected": "...and is told to run no other command, other than creating its scratch folder with `mkdir -p`, and to read no file. The same instruction has it write the arguments of each tool call and each reply to a file in that folder, and names no way of writing a file. (Add to the source comment: docs/v11_evidence/tools/wf/eval_run.js:20 (the scratch folder each agent is given; 'create it with mkdir -p; write only there').)",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/agents_named.txt",
+      "where": "last section, lines 66-68",
+      "quote": "One command writes a Python file (gen.py) with a here-document fed to cat and runs it in the same command; the script leaves that text out as text being written. The same reader read it and reported that it reads only the file given as its argument and prints a plan.",
+      "problem": "untrue",
+      "from_a_correction": true,
+      "evidence": "I read the here-document `cat > gen.py <<'EOF'` in the transcript of the agent given scratch folder tools-claude_a20 (the only .py file any assistant agent wrote or ran). It has 13 lines, imports only json and sys, and contains no open() and no other file access. Its argument is used as `part=int(sys.argv[1])`: a number that picks which half-hour slots go into the plan. The command runs it as `for i in 0 1 2 3; do python3 -I gen.py $i > q$i.json; done`, and the program prints a plan as JSON with print(json.dumps(...)). So it reads no file at all. Its argument is a number, not a file.",
+      "corrected": "The same reader read it and reported what it does; read again, it opens no file: its one argument is a number (the loop gives 0 to 3) that picks which half-hour slots go into a plan, and it prints that plan as JSON, which the command writes to q0.json to q3.json.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "### What happened that the method did not foresee, item 1, line 244",
+      "quote": "a research plan left to choose its prices uses the stored one-minute trades only when every leg expires within 7 days of the entry",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The rule it points to, under 'What V11 does not do' (V11_REPORT.md line 1736), reads 'when every leg can only expire within 7 days of the entry'. The code works the same way: backend/strata/plan/prices.py:32 'Can this expiration be more than 7 days after an entry (or is that not bounded)?'. In the code a leg whose expiration can fall beyond 7 days on some entries sends the plan to end-of-day quotes, even if it expires within 7 days on others. The pointer is correct, and the difference is small.",
+      "corrected": "a research plan left to choose its prices uses the stored one-minute trades only when every leg can only expire within 7 days of the entry",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 7,
+    "corrections_confirmed": 5,
+    "statements_checked": 46,
+    "reproduced": [
+     {
+      "what": "docs/v11_evidence/results/after_tally/agents_named.txt, the body (lines 11-51)",
+      "how": "Ran scripts/agents_named.py with python3 -B -I, as its first lines say: 'authors' on wf_0bbb0f75-e78, and 'assistants' on wf_3606b8e3-1e4 and wf_6c55af2a-091 together. Output was written to my folder and compared with diff against lines 11-51 of the file, without the section headings and blank lines.",
+      "same": true,
+      "differences": "none: identical line for line"
+     },
+     {
+      "what": "agents_named.txt header: 'No count of the second version changed'",
+      "how": "Compared the file with earlier_versions/agents_named_0838.txt figure by figure. Also checked the description of the first version against agents_named_0814.txt.",
+      "same": true,
+      "differences": "none. Every count of 0838 is unchanged; only labels changed ('its own scratch folder' became 'the scratch folder it was given', '/dev/null or another device' became '/dev/null'). The new lines are the scratch-folder line and the 406. The 0814 version lists '(by a shell command) devon.jsonl' for the refused command and 715 wrapper calls, which bears out the header's description of the first version."
+     },
+     {
+      "what": "agents_named.txt: scratch folders (59 agents each named 1 folder; 28 folders; {2: 27, 5: 1}; 0 folders with two agents at work at once)",
+      "how": "My own program, which neither imports nor copies the script, read each assistant agent's first message for '/sealed/scratch/<name>' and the min/max timestamps of its records. It compared every pair of agents within a folder, not only neighbours.",
+      "same": true,
+      "differences": "none: 59 agents each name 1 folder; 28 folders; 27 folders with 2 agents and 1 (tools-claude_a1) with 5; no overlapping pair"
+     },
+     {
+      "what": "agents_named.txt: tool calls by name and by the absolute paths they name (716 wrapper, 644 scratch folder, 13+1 saved copy, 4 /dev/null, 3 /private/tmp)",
+      "how": "My own regex over the full command text (here-documents included) of every Bash and Read call",
+      "same": true,
+      "differences": "none. The only other match was a sed pattern '/PRICES/,$p', which is not a path."
+     },
+     {
+      "what": "agents_named.txt: programs run (cat 415, cd 507, echo 193, python3 136, mkdir 59, head 57, sed 20, tail 19, grep 14, wc 3, cut 1, set 1, [ 1, zsh 1004) and 406 commands of the form cat > file <<",
+      "how": "My own splitter: here-documents taken out, split at newline ; | & ( ) ` outside quotes, assignments and keywords skipped, first word counted. Separately, a count of the regex cat > X << over the commands.",
+      "same": true,
+      "differences": "Same counts for every listed program, apart from a few stray words from python -c text that my cruder splitter did not keep together. 406 confirmed, and confirmed again as program-level uses (415 minus 9 others)."
+     },
+     {
+      "what": "agents_named.txt: words after the wrapper (xserver 59, xnext 335, xtool 361, xsubmit 249; 1 xtool from Python) and the 402 logged tool calls",
+      "how": "Regex over the commands for '(...ho11|$VAR) <word>' and ho11\",\"<word> in Python lists. Counted the lines of heldout_run/tools-claude/xlog/*.jsonl (402 records, each a tool call with arguments, result and seconds) and read results/tables.md line 104.",
+      "same": true,
+      "differences": "none. 341 xtool follow the wrapper's path directly and 20 follow a variable assigned to it (H= or T=), 361 in all. Plus 1 in Python gives 362. xlog holds 402, and tables.md gives 402."
+     },
+     {
+      "what": "agents_named.txt last section: no file of the folder named before the agent's own command wrote it; none of the unfollowed forms; gen.py",
+      "how": "My own program tracked, per agent in order, file names written (redirect targets, open(...,'w'), json.dump) and named otherwise. I inspected each of the 9 candidates by hand, and searched for eval, xargs, exec, a variable used as the command, globs after a folder name, other letter case or '/./', subprocess other than the run tool's, and code piped into an interpreter.",
+      "same": false,
+      "differences": "No agent names a file of its folder before writing it: all 9 candidates were written earlier in the same command by Python (json.dump to p3.json, p4.json, b6.json, p1b.json, s{j}.json, $D/%s.json) or by the gen.py loop (q0.json), or were a saved copy. None of the unfollowed forms occurs: pipes into python3 carry data to -c code, and the only subprocess call is the run tool's. But gen.py is not as the file describes: it opens no file, and its argument is a number (see findings)."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/results/after_tally/agents_named.txt",
+      "quote": "A reader of the fifth check, given the transcripts, had reproduced the second version line for line.",
+      "why": "The earlier readers' results are closed to me. I could only confirm that the second version's counts are reproduced by the script now."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "quote": "the developer did not read what they searched for, so whether the searches kept to that purpose is not known.",
+      "why": "What the developer read is not in the evidence. I confirmed that three authors (Emery 3, Quinn 3, Devon 2) made web searches, and that authoring_brief.md lines 26-28 allow at most five minutes of search for how traders phrase such questions."
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/agents_named.txt",
+      "quote": "the developer did not repeat that reading",
+      "why": "This is about the developer's own actions, and no record of them is open to me."
+     }
+    ],
+    "files_read": [
+     "docs/v11_evidence/report_drafts/sections/07_method.md",
+     "docs/v11_evidence/results/after_tally/agents_named.txt",
+     "docs/v11_evidence/results/after_tally/scripts/agents_named.py",
+     "docs/v11_evidence/results/after_tally/earlier_versions/agents_named_0814.txt",
+     "docs/v11_evidence/results/after_tally/earlier_versions/agents_named_0838.txt",
+     "docs/v11_evidence/eval/assistant_instructions.md",
+     "docs/v11_evidence/eval/authoring_brief.md (lines 1-29 and grep)",
+     "docs/v11_evidence/eval/scoring_log.md (headings; lines 28-34, 90-102, 185-195, 241-251, 288-360, 556-602, 696-777)",
+     "docs/v11_evidence/results/tables.md (line 104)",
+     "docs/v11_evidence/heldout_run/tools-claude/xlog/*.jsonl (counted)",
+     "docs/v11_evidence/tools/wf/eval_run.js and eval_loop.js (line 20, by grep)",
+     "docs/V11_REPORT.md (headings; lines 1725-1745)",
+     "backend/strata/plan/prices.py and others (grep for the 7-day rule)",
+     "the change list 07_method.md.changes.md",
+     "the transcripts agent-*.jsonl and journal.jsonl of the three named workflow folders (by programs only)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "d_limits_appendix_documents",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/PLAN_BACKTEST.md",
+      "where": "section 12 \"What cannot be tested\", second bullet (line 488-490); the same claim stands in section 2, the bullet on `\"intraday\"` (lines 61-62)",
+      "quote": "An entry or exit during the day for an option that always expires more than 7 days later: a plan left to choose its prices (`\"auto\"`) uses end-of-day quotes for it, on which every entry and exit is at the close, and a plan that asks for `\"intraday\"` is refused (nearly every stored one-minute trade is of a contract within 7 days of expiring).",
+      "problem": "untrue",
+      "from_a_correction": true,
+      "evidence": "backend/strata/plan/validate.py _prices (lines ~1033-1046) refuses `\"intraday\"` only when _least_days(e) > 7, and _least_days returns None for an expiration given as one exact date (lines 1087-1096), so such a leg is never refused. I ran the project's own test helpers (tests/test_v11_validate.py bt/leg/problems) on a plan with leg expiration {\"date\": \"2025-02-28\"}, period 2025-01-03 to 2025-01-10 (so it always expires 49 or more days after the entry), prices \"intraday\": problems() returned [] and price_mode() returned (\"intraday\", ...). The plan is accepted and runs on the intraday trades (plan/backtest.py _coverage has no refusal for this either). This is true only of legs given in days, sessions or weekday/weeks_ahead.",
+      "corrected": "... and a plan that asks for `\"intraday\"` is refused when the leg's expiration is given in days, sessions or weeks (one given as an exact date is accepted, and on the sessions where it is more than 7 days away no trade is stored for it) (nearly every stored one-minute trade is of a contract within 7 days of expiring). Section 2 should say the same.",
+      "certain": true
+     },
+     {
+      "file": "docs/PLAN_BACKTEST.md",
+      "where": "section 12 \"What cannot be tested\", second bullet (line 488-490)",
+      "quote": "a plan left to choose its prices (`\"auto\"`) uses end-of-day quotes for it, on which every entry and exit is at the close",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The bullet is about an entry or exit DURING THE DAY. Under \"auto\" such a plan is not tested at the close. It is refused: validate.py _prices adds a Problem when mode == \"end_of_day\" and not all_at_close(plan) (\"... so every entry and the exit must be at the close, and the entry at 10:00 and the exit at 15:55 are not\"). I confirmed this by running problems() on bt(legs=[leg('c', exp={'sessions': 5})]) (auto, 10:00 entry): it is refused at entry.at[0]. The test 'end-of-day quotes with a 10:00 entry' in tests/test_v11_validate.py:177 expects the same refusal. A reader could take the words to mean that the plan runs with its times moved to the close.",
+      "corrected": "a plan left to choose its prices (`\"auto\"`) is tested on end-of-day quotes, which price only entries and exits at the close, so a plan with such a leg and an entry or exit during the day is refused (it offers entering and exiting at the close as a way out)",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "\"The stored history limits what can be tested\", lines 12-13 (the paragraph before \"What follows for the user of a research plan\")",
+      "quote": "and a plan that asks for them by name is refused when a leg always expires later.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "Same check as above. validate.py refuses `\"intraday\"` only when _least_days > 7, and _least_days is None for an exact date, so a leg with one exact expiration date that always lies more than 7 days after the entry is accepted with prices \"intraday\". I ran it: no problems, price_mode = intraday. The source comment names validate.py (`prices` \"intraday\" with a leg that always expires later) for this sentence.",
+      "corrected": "and a plan that asks for them by name is refused when a leg whose expiration is given in days, sessions or weeks always expires later (a leg with one exact expiration date is not refused, and it has no stored trade on the sessions where it is more than 7 days away).",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "\"What follows for the user of a research plan\", lines 16-22",
+      "quote": "What follows for the user of a research plan: an option position whose every leg expires within 7 days of its entry is tested on the intraday trade prices, at the times the plan says, on SPY, QQQ or IWM. A leg that always expires later is tested on recorded prices only through the end-of-day quotes, so only on SPY and only within their dates, and then every entry and exit is at the close or the position is held to expiration",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "prices.py price_mode with \"auto\" uses intraday trades only when no leg is far(), that is when max_days <= 7 for every leg. A leg that only SOMETIMES expires later counts as far. For example, sessions 5 gives max_days 8, and weekday with weeks_ahead 1 gives max 11 and least 3. Such a leg goes to end-of-day quotes. I ran it: bt(legs=[leg('c', exp={'sessions':5})]) gives price_mode ('end_of_day', \"leg 'c' can expire 8 days after the entry ...\") and is refused for its 10:00 entry. Under `\"intraday\"` the same leg is accepted (validate.py only refuses least > 7; tests/test_v11_validate.py:263 'intraday asked, five sessions out' passes), and the sessions on which it is more than 7 days away have no trade (validate.py:998). The correction narrowed the second sentence from \"Any longer expiration\" to \"A leg that always expires later\", so the paragraph now says nothing about the 'sometimes' case. Its first sentence ('every leg expires within 7 days') reads as if such a leg, which does expire within 7 days on most entries, were tested on intraday prices. That is false under auto. Also, the first sentence holds under \"auto\" or \"intraday\" only. A plan that names \"end_of_day\" or \"modeled\" is not tested on the trades, as the paragraph's own parenthesis notes only for the far case.",
+      "corrected": "What follows for the user of a research plan left to choose its prices: an option position whose every leg can only expire within 7 days of its entry is tested on the intraday trade prices, at the times the plan says, on SPY, QQQ or IWM. A position with a leg that can expire later, even on some entries only, is tested on recorded prices only through the end-of-day quotes, so only on SPY and only within their dates, and then every entry and exit is at the close or the position is held to expiration (a plan that asks for an estimate runs on theoretical prices instead, which are not recorded ones). A plan that asks for the intraday trades by name is accepted with a leg that only sometimes expires later; on the entries where it does, no trade is stored for it.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "\"Sessions the provider holds only in part blind a position that is already open\", lines 56-57",
+      "quote": "Its full re-pricing covers only one long call or put bought and sold by the clock on the same day; any other backtest gets a lesser check (its entry prices are found again in the raw option files and each trade's result is added up again) and is shown as \"Partly verified\", with words saying that exits before expiration were not derived again.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "backend/strata/ai/agent_v8.py:1178-1183 runs VF.fills only when the check is not_covered AND trades_ is not empty. research/verify.py backtest() returns not_covered 'There are no trades to re-price.' for a backtest with no trades, so that one gets no lesser check. verify.py fills() (367-447) returns not_covered ('The fills of this strategy could not be re-read ... nothing was verified independently') when no fill could be re-read, and 'differs' when an entry price is not found or a sum does not add up. agent_v8.py then withholds the answer (ANS.withhold). frontend/src/pages/v8/Answer.tsx:31 shows not_covered as \"Not independently verified\". So 'any other backtest ... is shown as \"Partly verified\"' is not true of every other backtest. The rest is right. The text of status 'partly' does end with 'Which sessions qualified, which strikes were chosen, and exits before expiration were not re-derived independently.' fills() checks only entry prints and sums, so it would not notice a late exit, and 'nothing catches it' holds. A position held across such a session has trades whose entries are on whole sessions, so it would normally be shown as Partly verified.",
+      "corrected": "Its full re-pricing covers only one long call or put bought and sold by the clock on the same day; any other backtest with trades gets a lesser check (its entry prices are found again in the raw option files and each trade's result is added up again), which does not look at exits. When the entry prices are found and agree, the answer is shown as \"Partly verified\", with words saying that exits before expiration were not derived again (a backtest with no trades, or whose fills cannot be re-read, is shown as \"Not independently verified\").",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+      "where": "\"The 16 supported turns tools-claude did not read right at once\", line 562-563; and the Limits bullet on the product brief, line 368",
+      "quote": "while a research plan left to choose its prices uses the stored one-minute trades only when every leg expires within 7 days of the entry",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "prices.py price_mode (auto): intraday only when no leg is far(), that is when every leg CAN ONLY expire within 7 days (max_days <= 7). A leg that expires within 7 days on most entries but can be 8 (sessions 5) is priced on end-of-day quotes (I ran it). 08_limits_and_machine.md line 12 states the rule exactly ('only when every leg can only expire within 7 days of the entry'). Line 368 has the same wording ('only when every leg expires within seven days of the entry'). The context (requests 10 to 60 days out) is not affected, so the harm is small.",
+      "corrected": "while a research plan left to choose its prices uses the stored one-minute trades only when every leg can only expire within 7 days of the entry (line 368: \"... only when every leg can only expire within seven days of the entry\")",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 15,
+    "corrections_confirmed": 11,
+    "statements_checked": 28,
+    "reproduced": [
+     {
+      "what": "docs/v11_evidence/results/after_tally/bk17_band.txt (the counts 129 = 2 + 127, the leg without a row on the decision's session, strike outside the stored band, and the listing of trades 1 and 13)",
+      "how": "Ran docs/v11_evidence/results/after_tally/scripts/bk17_band.py with the backend's Python on heldout_run/tools-claude/results/f3d18c99b680.json and the scratch data/market folder; output written to my scratch folder and diffed against lines 9-15 of the file",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "the seven sessions held only in part (2024-01-22, 01-23, 01-24, 01-29, 02-02, 02-26, 03-15), same for SPY, QQQ, IWM",
+      "how": "Read sessions.json beside each index of stored option trades (alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1) with python",
+      "same": true,
+      "differences": "none: each holds exactly those 7 dates, status 'partial'"
+     },
+     {
+      "what": "final_suite_by_file.md: command line, skipped tests, which skipped files were run separately",
+      "how": "Read after_repairs/checks.sh (suite step: PYTHONDONTWRITEBYTECODE=1 STRATA_INSTANCE_GUARD=0 exported, backend/.venv/bin/python -B -m pytest -p no:warnings -q -o addopts= -p no:cacheprovider -rs --junitxml=... from backend), suite_5.log (skips: test_live 12, test_v11_posteval_plan 1, test_v11_regression 201, test_v11_v10_audit_plans 57, test_v8 1; 3127 passed, 272 skipped), suite_5.xml (tests 3399, skipped 272, time 226.044, timestamp 06:14:17.835248), studies_5.log (the three files with STRATA_REGRESSION=studies: 180 passed, 79 skipped, the 79 being the regression backtests), all_5.log (test_v11_regression STRATA_REGRESSION=all: 201 passed)",
+      "same": true,
+      "differences": "none; test_v8.py was not run in any of the separate runs"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/post_evaluation/final_suite_by_file.md",
+      "quote": "(scoring log, last entry, point 8)",
+      "why": "The scoring log's last entry is not written yet (by instruction). I checked the statement against studies_5.log and all_5.log instead."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "quote": "an exit by the clock that falls there is carried out only on a later session",
+      "why": "Confirmed in engine.py (the chain is set to None for a whole partial session, so no option price is read and no fill can be made there) and by devon/dv-08#1 in withheld_results.json. I did not trace the deferred-exit code path line by line."
+     }
+    ],
+    "files_read": [
+     "scratchpad/v11/posteval/recheck3/changes5/08_limits_and_machine.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes5/09_scoring_checks.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes5/docs__PLAN_BACKTEST.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes5/docs__v11_evidence__post_evaluation__final_suite_by_file.md.changes.md",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+     "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+     "docs/V11_REPORT.md",
+     "docs/V11_REPORT_APPENDIX.md",
+     "docs/PLAN_BACKTEST.md",
+     "docs/v11_evidence/post_evaluation/final_suite_by_file.md",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/backtest.py",
+     "backend/strata/engine/engine.py",
+     "backend/strata/research/verify.py",
+     "backend/strata/ai/agent_v8.py",
+     "frontend/src/pages/v8/Answer.tsx",
+     "backend/tests/test_v11_validate.py",
+     "backend/tests/test_v11_regression.py",
+     "backend/tests/test_v11_v10_audit_plans.py",
+     "backend/tests/test_v11_posteval_plan.py",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/scripts/bk17_band.py",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json",
+     "docs/v11_evidence/heldout_run/tools-claude/results/f3d18c99b680.json",
+     "docs/v11_evidence/eval/product_brief.md",
+     "scratchpad/v11/posteval/data/market/datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/sessions.json",
+     "scratchpad/v11/posteval/data/market/datasets/alpaca/IWM/options/trade/1m/v1/index.parquet",
+     "scratchpad/v11/posteval/after_repairs/checks.sh",
+     "scratchpad/v11/posteval/after_repairs/suite_5.log",
+     "scratchpad/v11/posteval/after_repairs/suite_5.xml",
+     "scratchpad/v11/posteval/after_repairs/studies_5.log",
+     "scratchpad/v11/posteval/after_repairs/all_5.log",
+     "git show HEAD:backend/strata/engine/engine.py"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "e_bk17_evidence",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+      "where": "closing paragraph (written by hand), lines 29-33",
+      "quote": "The two exits by the clock that were decided on such a session (trades 1 and 13) are not from that defect: bk17_band.txt beside this file shows that a leg of each had no stored row then or on any later session.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "backend/strata/engine/engine.py (current, and the same at line 1434 of the frozen copy): on a session listed as partial in sessions.json the engine sets self.chains[sym] = None; _mark_leg then sets l.stale = True for every option leg ('if ch is None or si < 0'), and the exit code defers any exit with a stale leg ('no fresh quote ... filling at the next observable quote'). Trade 1 was decided on 2024-01-24 and trade 13 on 2024-03-15, both partial sessions, so on the session of the decision the engine read no price for either leg, including the leg that has a row (C197, P200). The deferral on that session came from the same partial-session handling as the dv-08 defect. What the index shows (P187 has no row on 01-24, 01-25 or 01-26; C210 has none on 03-15 or 03-18) is that the exit would also have been late without that handling, not that the defect played no part.",
+      "corrected": "The two exits by the clock that were decided on such a session (trades 1 and 13) would have been late without that defect too. On that session the engine read no price for either leg, but bk17_band.txt beside this file shows that one leg of each had no stored row then or on any later session before it expired.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_band.txt",
+      "where": "\"What this shows\", last two sentences",
+      "quote": "For the 2 decided on a session held only in part, the leg has no row on any later session either, so these two would have closed late on a whole session too. What comes from the sessions held only in part in this result is its one missed target (trade 8, 2024-02-26; bk17_exits.txt).",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "My own count agrees: P187 (trade 1) has rows only on 2024-01-19 and 01-22, and C210 (trade 13) only on 2024-03-11 to 03-14. The stored strike range for that expiration and right excludes each strike on the neighbouring whole sessions as well (P exp 01-26: 188-201 on 01-25; C exp 03-18: 196-209 on 03-18). So 'would have closed late on a whole session too' is supported, if the collector's band on a whole session would have matched the one stored on these sessions. But the last sentence says more than that. engine.py sets the chain to None on every partial session, so on 2024-01-24 and 2024-03-15 the engine saw no price for either leg of trades 1 and 13, and the deferral on those sessions came from the sessions held only in part. Trades 2, 3, 9, 12 and 14 were also open across such sessions with the engine reading no prices there. The missed target is the only failed item that comes from those sessions alone, not the only effect they had.",
+      "corrected": "For the 2 decided on a session held only in part, the engine read no price for either leg on that session, but the leg without a row has no row on any later session before it expired either, so these two would have closed late on a whole session too. The one failed item that comes from the sessions held only in part alone is the missed target (trade 8, 2024-02-26; bk17_exits.txt).",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "paragraph 'This is not rare.', line 46",
+      "quote": "in the last, all 129 late exits are of this kind, and its one missed target comes from the defect described next",
+      "problem": "contradicts_another_part",
+      "from_a_correction": true,
+      "evidence": "The next paragraph of the same section says that on a session the provider holds only in part the engine 'reads no option prices there for positions that are open: ... an exit by the clock that falls there is carried out only on a later session'. Two of the 129 late exits (trades 1 and 13, decided 2024-01-24 and 2024-03-15; bk17_band.txt and my own count) are exactly such clock exits. engine.py sets the chain to None on partial sessions, so both legs were stale and the exit was deferred. They also have a leg out of the stored strike range (no row on that or any later session before expiry), so they would have been late anyway. But 'all 129 are of this kind', with only the target attributed to the defect, hides that 2 also met the defect.",
+      "corrected": "in the last, each of the 129 late exits has a leg with no stored row on the session the plan closes it (2 of them were decided on sessions held only in part, where the defect described next also kept them open; they would have been late without it), and its one missed target comes from that defect",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "table 'Results that were withheld', row harper/quinn/blake, column 'cause', line 175",
+      "quote": "a leg has no stored price that session: the collector keeps a band of strikes around each day's price and the leg had moved out of it. A limit of the stored data, not a defect. In the stored record of `blake/bk-17#1` that fits all 129 exits: on the session the plan closes it, one leg of each has no row in the index of stored trades, its strike outside the strikes stored that session. Its missed target is another matter, the engine defect of `devon/dv-08#1` below",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The count is right: 129 late exits; on the decision session one leg of each has no row and its strike lies outside the min-max of stored strikes for that expiration and right. 127 were decided on whole sessions, 2 on partial ones (my own program and bk17_band.py agree). But for the 2 decided on 2024-01-24 and 2024-03-15, the engine read no option price at all on that session (engine.py: chain None on partial sessions; legs stale; exit deferred). That is the dv-08 defect this row calls 'another matter', and it contradicts 'not a defect' for those two. The missed-target part is right: trade 8, target passed at 11:36 on 2024-02-26 (C204 0.38 + P194 0.05 in the bars ending 11:36, times 1.03 times 100 = 44.29; 100.88 - 44.29 = 56.59 against a target of 50.44); 2024-02-26 is partial (first bar 10:14).",
+      "corrected": "... In the stored record of `blake/bk-17#1` that fits all 129 exits: on the session the plan closes it, one leg of each has no row in the index of stored trades, its strike outside the strikes stored that session (2 of them were decided on sessions held only in part, where the engine defect of `devon/dv-08#1` below also kept them open; the leg's missing rows on the later sessions made them late regardless). Its missed target comes from that defect alone: ...",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_band.txt",
+      "where": "\"What this shows\", first sentence",
+      "quote": "the cause given for this kind of late exit (a leg that has moved out of the band of strikes the collector keeps) fits all 129.",
+      "problem": "unsupported",
+      "from_a_correction": true,
+      "evidence": "The count shows, for each of the 129, a leg with no index row on the decision session, its strike outside the lowest-to-highest strike stored that session (my own count agrees: 129 = 127 whole + 2 partial, exactly 1 of 2 legs without a row each time, none with an 'empty' status row). With engine.py (a leg with no fresh trade is stale; the exit is deferred; the end-of-session fallback needs a trade earlier that session), this is enough to explain why the exit was not made on that session. The count does not test the collector's rule (a band 'around each day's price'), so 'moved out of the band the collector keeps' is the developer's account of why the row is missing, not something the count shows. It also does not explain how late each exit was: 97 of the 129 closed at 16:00, mostly at expiration, which depends on rows on later sessions that are not counted for the 127. The conclusion is consistent with the count, but it should be worded as 'fits' with these limits stated, not as proof of cause.",
+      "corrected": "On the session each of the 129 exits was decided on, one leg of the position has no row in the index, and its strike lies outside the strikes stored that session for its expiration and right. A leg without a stored trade on a session cannot be priced by the engine there, so none of these exits could be made on the session it was decided on. That fits the cause given (a leg out of the band of strikes the collector keeps), though the collector's rule itself is not tested here.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 32,
+    "reproduced": [
+     {
+      "what": "results/after_tally/bk17_band.txt (machine part: the partial sessions, 129 late exits, 2 + 127, per-leg rows, strike ranges and sessions with rows for trades 1 and 13)",
+      "how": "First an independent program of my own (scratch folder, mine.py) read the stored result f3d18c99b680.json, the IWM option-trade index.parquet and sessions.json from the market store. Then results/after_tally/scripts/bk17_band.py was run as its docstring says (application Python, -B) on the same files, and its output was diffed with lines 9-17 of the file.",
+      "same": true,
+      "differences": "None. The script output is identical to the file. My own count agrees figure by figure: the 7 partial sessions (01-22, 01-23, 01-24, 01-29, 02-02, 02-26, 03-15); 129 clock exits closed on a later session than the decision; 2 decided on partial sessions and 127 on whole; each with exactly 1 of 2 legs without any row, and that strike outside the stored range. The result is the same whether 'row' means any row or a row with status ok. For trade 1: C197 has a row on 01-24 (range 190-202), P187 has none (rows only 01-19, 01-22). For trade 13: C210 has none on 03-15 (range 195-209; rows 03-11 to 03-14), P200 has rows 03-11 to 03-18."
+     },
+     {
+      "what": "results/after_tally/bk17_exits.txt (machine part: status, 263 trades, 154/109 by exit reason, failed checks 129 of 154 and 1 of 200, 2/127/16/9 by kind of session, trades 1 and 13, 8 trades open across partial sessions)",
+      "how": "Ran results/after_tally/scripts/bk17_exits.py with python3 -B on the stored result and diffed with lines 8-26 of the file. Recounted the clock exits (129 later session, 16 same session at a later minute, 9 with no signal time, 0 at the signal's minute) and the trades open across a partial session (entry date before and exit date on or after one of the 7) with my own code.",
+      "same": true,
+      "differences": "None. The output is identical. My own counts: 129, 16, 9; trades 1, 2, 3, 8, 9, 12, 13, 14 (8 of 263). The missed target of trade 8 was checked against the stored bars: in the bars ending 11:36 on 2024-02-26, C204 0.38 and P194 0.05, so the closing cost is 44.29 a unit; the entry cash is 100.88 a unit, giving a gain of 56.59 against a target of 50.44. This matches the record's missed_exits example. No target was reached on 02-23 or 02-27 in the stored bars (P194 has no bars on 02-27)."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_band.txt",
+      "quote": "two of its readers had counted, each with a program of its own, that every one of the 129 late exits has a leg with no stored row on the session the exit was decided on, the 2 decided on a session held only in part included",
+      "why": "This describes the fifth check's readers, whose folders this task forbids opening. The count itself is borne out by my own program."
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+      "quote": "after the fourth check of the report found that this result had failed a second check (missed_exits) that the scoring log and the report had not named. Counted by the developer; not examined by an agent.",
+      "why": "Earlier reviews may not be opened. The scoring log does not name missed_exits for bk-17 (grep finds nothing), which is consistent. Who counted cannot be verified. The times 08:44, 09:01 and 09:22 are consistent with the file modification times only."
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/bk17_band.txt",
+      "quote": "so these two would have closed late on a whole session too",
+      "why": "This is a counterfactual. It is supported by the index (the leg has no row on any later session before expiry, and neighbouring whole sessions exclude the strike too), provided the collector's band on a whole session would have matched the one stored on these partial sessions. The collector's rule was not examined."
+     }
+    ],
+    "files_read": [
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/scripts/bk17_band.py",
+     "docs/v11_evidence/results/after_tally/scripts/bk17_exits.py",
+     "docs/v11_evidence/heldout_run/tools-claude/results/f3d18c99b680.json",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json (bk-17#1 entry)",
+     "market store: alpaca/IWM/options/trade/1m/v1 index.parquet, contracts.parquet (schema), sessions.json, dataset.json, data/2024/2024-02-23, 02-26, 02-27.parquet",
+     "backend/strata/engine/engine.py (current: _mark_leg, exit deferral, partial-session handling)",
+     "frozen copy backend/strata/engine/engine.py (same parts)",
+     "docs/v11_evidence/report_drafts/sections/00_results.md (lines 160-190)",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md (lines 36-62)",
+     "docs/v11_evidence/report_drafts/sections/000_summary.md (lines 76-86)",
+     "docs/v11_evidence/eval/scoring_log.md (lines 1165-1175, grep)",
+     "docs/v11_evidence/README.md (heading grep)",
+     ".gitignore (check-ignore)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "f_whole_report",
+   "returned": {
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 140,
+    "findings": [
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "The MCP server and the in-application agent > The in-application agent, paragraph on the number check, line 851",
+      "quote": "Third, digits with a letter directly before or after them are not read as a number at all, whatever their size: \"13th\", \"45DTE\" and \"250bp\" pass.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "backend/strata/ai/toolagent.py: SUFFIXED = r\"(?<![\\w.])[-+−]?\\$?\\d+(?:\\.\\d+)?\\s?(?:k|K|M|bn|B)(?![A-Za-z])\" is reported as 'unverifiable' and refused, and HOUR_AMPM reads '10am' as a clock time that must match. Ran unsupported() with an empty Allowed(): '13th', '45DTE', '250bp' -> [] (pass), but 'a gain of 5k' -> ['5k'], 'about 2M shares' -> ['2M'], 'at 10am' -> ['10am']. So digits with a letter directly after them are read (and refused) when the letter is k, K, M, bn or B, or am/pm after an hour.",
+      "corrected": "Third, digits with a letter directly before or after them are not read as a number, whatever their size: \"13th\", \"45DTE\" and \"250bp\" pass (a number followed by k, M, bn or B, such as \"5k\", is refused, and an hour followed by am or pm is checked as a time).",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "How it was evaluated > A turn's life, line 1239-1240",
+      "quote": "and is told to run no other command and to read no file. The same instruction has it write the arguments of each tool call and each reply to a file in the scratch folder it is given, and names no way of writing one. Its agents' records show the four commands of the run tool and other shell programs (`cd`, `cat`, `echo`, `python3`, `mkdir`, ...). Part of that use wrote the files the instruction asks for (406 of the 415 uses of `cat` ...); the rest went against the instruction",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "docs/v11_evidence/tools/wf/eval_run.js, assistantPrompt(): the instruction appended to every assistant agent says \"Your scratch folder is ${scratch} (create it with mkdir -p; write only there).\" So the instruction does name one other command, mkdir -p, and the 59 uses of mkdir (agents_named.txt: 'mkdir': 59, one per agent) followed the instruction; the sentence puts them among the programs that 'went against the instruction'.",
+      "corrected": "and is told to run no other command than those four, but for creating its scratch folder with mkdir -p, and to read no file. ... Part of that use did what the instruction asks (the 59 uses of `mkdir`, one per agent, and 406 of the 415 uses of `cat`, which write a here-document straight to a file); the rest went against the instruction",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "What answers a question now > The plan (line 548) and What is refused... (several); specifically the pointers at lines 119, 1121, 1537, 1548, 1723, 1937, and V11_REPORT_APPENDIX.md line 27",
+      "quote": "The token figures given for single runs of agents in this report are a smaller measure, explained under the limits. / That is a limit, stated in the limits. / the limits say what the whole work took / named under \"Left as it is\" and in the limits / discussed under the limits / The report's section on limits gives the whole",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "grep of the headings of both files: no heading contains 'limits' except 'Known limits that were kept' (a bold paragraph lead, not a heading) and the appendix's own '## Limits'. The content pointed to is under '## What V11 does not do, and what changes on your machine' (its subsections 'What V11 does not do' and 'What the work took'). In the appendix, 'the limits' could be taken for the appendix's own '## Limits', which does not say what the whole work took.",
+      "corrected": "Name the section as it is headed, e.g. 'explained under \"What the work took\"', 'stated under \"What V11 does not do\"', and in the appendix 'The report's section \"What V11 does not do, and what changes on your machine\" gives the whole (under \"What the work took\")'.",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "V10's audit discrepancies > When two calculations disagree now, line 1152-1153",
+      "quote": "Where no second calculation covers an old-path answer, the answer is still shown, with its check at the level \"Not verified\"",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "research/verify.py _out(): the field `level` is 'Not verified' for not_covered, but the page (frontend/src/pages/v8/Answer.tsx line 31) labels a non-plan answer from the status: same -> 'Fully verified', partly -> 'Partly verified', otherwise 'Not independently verified'. The report itself says at line 926 that the older path's answer shows 'Not independently verified'. The user never sees 'Not verified'.",
+      "corrected": "Where no second calculation covers an old-path answer, the answer is still shown, with its check line reading \"Not independently verified\"",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "How it was evaluated > The configurations, line 1215",
+      "quote": "nearly all stored rows are for expirations 0 to 7 days out, which bounds what a research plan prices from them, as stated under \"What V11 does not do\"",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/plan/prices.py price_mode() and validate.py: the 7 days are a rule of the plan (left to choose its prices it uses the one-minute trades only when every leg can only expire within 7 days; asked by name it is refused only when a leg always expires more than 7 days out). The sentence presents the data as what bounds the plan and leaves out that the rule is for a plan left to choose its prices; the place it points to states the rule correctly (line 1735-1737).",
+      "corrected": "nearly all stored rows are for expirations 0 to 7 days out (a research plan left to choose its prices uses them only when every leg can only expire within 7 days of the entry, as stated under \"What V11 does not do\")",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "What V11 does not do and what changes on your machine > What V11 does not do, line 1739-1743",
+      "quote": "What follows for the user of a research plan: an option position whose every leg expires within 7 days of its entry is tested on the intraday trade prices, at the times the plan says, on SPY, QQQ or IWM. A leg that always expires later is tested on recorded prices only through the end-of-day quotes",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "prices.py price_mode(): with prices \"auto\" a position with any leg that CAN expire more than 7 days out (far(): max_days > 7, e.g. {\"sessions\": 5} -> 8) is put on end-of-day quotes even if it can also expire sooner; validate.py refuses \"intraday\" only when the least days exceed 7. The paragraph says 'every leg expires within 7 days' (not 'can only expire', as the paragraph just above says) and covers only legs that always expire later, so the case of a leg that only sometimes expires later is not given; and it is not said that the first sentence is for a plan left to choose its prices (a plan that asks for end-of-day or modeled prices is not tested on the intraday trades).",
+      "corrected": "What follows for the user of a research plan left to choose its prices: an option position whose every leg can only expire within 7 days of its entry is tested on the intraday trade prices ...; a position with a leg that can expire later is tested on recorded prices only through the end-of-day quotes (asking for the intraday trades by name is refused only when a leg always expires later)",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Changed after the evaluation > Left as it is, bullet 'Words of the plan path that say more than is so', line 1710",
+      "quote": "And the plan check's message and the note on prices say the recorded option trades \"exist only\" for, or \"cover\", expirations up to 7 days out; 2,563 stored rows of SPY and 88 of IWM are longer, 1,773 and 63 of them with trades",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/plan/toolkit.py describe_data: o[\"contracts\"] = \"expirations 0 to 7 days out, ...\" and not_stored lists \"option prices for expirations more than 7 days out during the day\"; plan/guide.py line 303 \"one-minute TRADE prices for expirations up to 7 days out\". These also say more than is so (recounted from the index: SPY 2,563 longer rows, 1,773 'ok'; IWM 88, 63 'ok'), and describe_data's 'not stored' is what an outside assistant is told; the bullet names only the plan check's message and the note on prices, so a reader takes those to be all.",
+      "corrected": "And the plan check's message, the note on prices, the guide and `describe_data` (its description of the stored contracts and its list of what is not stored) say the recorded option trades \"exist only\" for, \"cover\" or are not stored beyond expirations up to 7 days out; ...",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Summary, bullet 'Blocked, with nothing standing in', line 86",
+      "quote": "Claude Opus 5.5 running as agents of the desktop app, calling the real MCP server through the run tool's own MCP client.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "First use of 'the run tool' in the report; it is first said what it is at line 616 ('the evaluation run tool (`ai/heldout_v11.py`)') and its commands at line 835. An owner reading the summary is not told that the run tool is the evaluation's own program that hands out the questions and calls the server.",
+      "corrected": "calling the real MCP server through the MCP client of the evaluation's run tool (the program that handed out the questions and recorded the replies)",
+      "certain": false
+     }
+    ],
+    "reproduced": [
+     {
+      "what": "Counts of the index of stored option trades (775,697 rows; 773,046 at 0-7 days; 2,651 longer: SPY 2,563 on 142 sessions, IWM 88 on 7, QQQ 0; 1,773 and 63 with trades; 719 sessions listed, 718 with a trade; the seven partial sessions)",
+      "how": "polars over data/market/datasets/alpaca/<SYM>/options/trade/1m/v1/index.parquet and sessions.json (read only)",
+      "same": true,
+      "differences": "none: SPY 335,734 rows, 719 sessions, 718 with status ok, 2,563 longer on 142 sessions (790 empty, 1,773 ok); QQQ 303,809, 0 longer; IWM 136,154, 88 longer on 7 (25 empty, 63 ok); sessions.json lists the same seven partial sessions 2024-01-22, 01-23, 01-24, 01-29, 02-02, 02-26, 03-15 for all three"
+     },
+     {
+      "what": "V10 audit test files in the last full run (81 tests, all pass, none skipped) and the suite totals",
+      "how": "parsed scratchpad after_repairs/suite_5.xml and read suite_5.log, studies_5.log, all_5.log, e2e_5.log, build_5.log, frozen_all_5.log",
+      "same": true,
+      "differences": "none: 7+15+27+23+9 = 81 passed; 3,127 passed, 272 skipped (201+57+1 history, 12 live, 1 test_v8); studies 180 passed, 79 skipped; all 201 passed in 14:27; e2e 55 passed; frozen 363 failed"
+     },
+     {
+      "what": "The number check's gaps",
+      "how": "ran strata.ai.toolagent.unsupported on probe strings with an empty Allowed()",
+      "same": false,
+      "differences": "first two gaps as stated; third gap: '5k', '2M' and '10am' are refused, so digits with a letter attached are not always unread"
+     },
+     {
+      "what": "blake/bk-17#1 headline as evaluated, failed checks and the assistant's reply",
+      "how": "read docs/v11_evidence/heldout_run/tools-claude/state.json record blake/bk-17#1",
+      "same": true,
+      "differences": "none: headline quoted '16 of 154', late_exits checked 154 failed 129, missed_exits checked 200 failed 1; the reply told the user of late exits and a missed target"
+     },
+     {
+      "what": "$381.23 under the money at risk on avery/av-22#3",
+      "how": "searched heldout_run/rules and reader-local state.json",
+      "same": true,
+      "differences": "none"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "They ran on the model of the developer's own conversation, Claude Fable 5.2",
+      "why": "rests on the session's records, which are not in the repository"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "Their own records show no call of a tool that reads, searches or lists files and two shell commands in all",
+      "why": "checked only against results/after_tally/agents_named.txt (it agrees); the transcripts themselves are not in the repository"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "saw parts of the second: the names of its functions, classes and constants, its lines 150 to 182, its import lines, its last five lines, and 8 lines",
+      "why": "rests on the developer's session record"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "each with the status and the reading recorded for it before the evaluation, and the headline too for the 200 whose recorded result is not withheld",
+      "why": "the 200 is not printed in all_5.log; not recounted"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "one of the 7 trades that the defect at the closing minute had turned into shares",
+      "why": "the trade behind the $381.23 loss was not traced in the engine's records"
+     }
+    ],
+    "files_read": [
+     "docs/V11_REPORT.md",
+     "docs/V11_REPORT_APPENDIX.md",
+     "docs/v11_evidence/brief.md",
+     "docs/v11_evidence/results/tables.md",
+     "docs/v11_evidence/results/after_tally/agents_named.txt",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/eval/scoring_log.md (entries 23:58, 23:51, 23:53, bk-17 mentions)",
+     "docs/v11_evidence/post_evaluation/reviews.md (reviews 6 and 7)",
+     "docs/v11_evidence/post_evaluation/reproductions.md (headings)",
+     "docs/v11_evidence/tools/wf/eval_run.js",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json",
+     "docs/v11_evidence/heldout_run/rules/state.json",
+     "docs/v11_evidence/heldout_run/reader-local/state.json",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/toolkit.py",
+     "backend/strata/plan/backtest.py",
+     "backend/strata/ai/toolagent.py",
+     "backend/strata/ai/answer.py",
+     "backend/strata/research/verify.py",
+     "backend/strata/engine/engine.py",
+     "backend/strata/config.py",
+     "backend/tests/test_v11_audit_levels.py",
+     "frontend/src/pages/v8/Answer.tsx",
+     "frontend/src/pages/v8/PlanCard.tsx",
+     "frozen copy: backend/strata/config.py",
+     "data/market/datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/index.parquet and sessions.json",
+     "scratchpad after_repairs: suite_5.log, suite_5.xml, studies_5.log, all_5.log, e2e_5.log, build_5.log, frozen_all_5.log"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+{"id": "q5615290e16", "reference": true, "why": "Determinate price-history figure: mean absolute half-hour slot return in bp for IWM 2022-2025, argmax/argmin and ratio; program out/q5615290e16.py."}
+{"id": "qf66a4fa98e", "reference": true, "why": "Determinate: SPY calendar weeks down 3%+ week over week, share of next weeks up and mean next-week change, split 1993-2009 and 2010 on; program out/qf66a4fa98e.py."}
+{"id": "q9a3953f271", "reference": true, "why": "Author expected a question, but if_asked fixes green as close above the previous close, making it determinate; program out/q9a3953f271.py (close-above-open given as alternative)."}
+{"id": "q2bfe24225f", "reference": true, "why": "Determinate: QQQ price below session VWAP at 13:00 New York, share closing below the previous close, 2016 on; program out/q2bfe24225f.py."}
+{"id": "q84b0a65058", "reference": true, "why": "Determinate: SPY Fridays closing above the previous close over all daily history; program out/q84b0a65058.py."}

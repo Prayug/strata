@@ -1,0 +1,182 @@
+{
+ "what": "The 16 supported turns on which tools-claude was not simply right at once and completed (X, P, or the one question): what was asked, what the assistant did, the cause, and whether its stated reason is true to the stored data. Run after the tally; changes no verdict.",
+ "stored_option_expirations": "SPY: one-minute option trades (alpaca) on 719 sessions, 2024-01-18 to 2026-11-27. Of 335,734 (session, contract) index rows, 333,171 are 0 to 7 days to expiration, with strikes inside about +/-3.1% of the previous close (1st to 99th percentile). The remaining rows are scattered and the engine never uses them, since intraday pricing is capped at 7 days (INTRADAY_MAX_DAYS = 7): 971 rows at 8-12 days on 123 sessions, 14 at 23-24 days, 1,536 at 25-35 days on 142 sessions (mostly 7 near-the-money calls a session; puts on only 7 sessions), and 42 at 87-94 days on 7 sessions. SPY also has end-of-day bid/ask quotes of the whole chain (github_eod): 1,495 sessions from 2020-01-02 to 2025-12-12, one snapshot at the close (13:00 on half days), with about 30-37 expirations a session reaching about 1,080 days out and strikes from about 0.2x to 1.5x the price. A yahoo one-minute set (687 rows, 7 sessions in Nov 2026) and a one-session 5-minute optionsdx sample (2020-03-06) are not used for backtests. QQQ: one-minute trades only, 303,809 rows on 719 sessions from 2024-01-18 to 2026-11-27, every row 0-7 days out with strikes within about +/-3.1% (median 36 strikes per session and expiration). There are no end-of-day quotes; a yahoo set of 122 rows on 2 sessions in Nov 2026 is not used. IWM: one-minute trades only, 136,154 rows on 719 sessions from 2024-01-18 to 2026-11-27. 136,066 rows are 0-7 days out with strikes within about +/-3.4% (median 16 strikes). The only longer rows are 88 put rows at exactly 14 days on 7 sessions (2026-11-17 to 2026-11-25). There are 0 rows at 15-35 days and no end-of-day quotes.",
+ "turns": [
+  {
+   "key": "blake/bk-14#1",
+   "what_was_asked": "SPY 0DTE call fly bought at 14:00 ($2 wings, 10 lots, held to expiration), Fridays vs Mon-Thu since Jan 2024: average debit, average P&L, and the share that settle worth more than the debit paid.",
+   "what_the_assistant_did": "It ran both groups (confirmed) and reported debit, P&L and '% profitable' after all costs in place of the share that settle above the debit, saying so openly.",
+   "reason_it_gave": "\"the closest figure the tool gives is the share of trades that made a profit after all costs ... I don't have a separate count of settlement value versus debit alone.\"",
+   "cause": "assistant_could_have_done_it",
+   "reason_true_to_the_data": "partly_true",
+   "evidence": "The default run does not return that figure. But settlement is priced at intrinsic value with no slippage or commission (get_trades legs, e.g. '474 call @ 0.5432 -> 2.49'), so a second plan with commission_per_contract 0 (3% slippage kept on the debit) makes 'profitable' mean exactly 'settled worth more than the debit paid'. I wrote and ran that plan (work/plans/bk14_nocomm.json, result c6eb62c94836, status confirmed). It gives Fridays 56.7% of 134 and Mon-Thu 52.1% of 562, against the 56.7% and 50.0% reported after commissions.",
+   "could_the_request_have_been_run_as_asked": "yes",
+   "alternatives_offered_are_real": "none_offered"
+  },
+  {
+   "key": "devon/dv-16#1",
+   "what_was_asked": "SPY 0DTE $3-wing call fly at 12:00 MT held to expiration: per-fly P&L mean, median, p5, p95 and the % of days it expires at max loss.",
+   "what_the_assistant_did": "It ran the backtest (confirmed, 688 flies) and gave the mean and median only. It said p5, p95 and the max-loss share are not calculated by the tools and that it would not estimate them by hand.",
+   "reason_it_gave": "\"p5, p95, and the share of days it expired at max loss, are not something these tools calculate. I'm not going to estimate them by hand.\"",
+   "cause": "plan_cannot_express_it",
+   "reason_true_to_the_data": "true",
+   "evidence": "A backtest result's figures (run_backtest output) have no percentiles of trade P&L and no count of trades at maximum loss, and no plan field asks for them. A study cannot price the fly. The inputs do exist: get_trades returns every trade's P&L (688 trades, at most 500 a call, with offset). But the tool instructions say \"Never state a number that a tool did not return\", so a hand tally was ruled out.",
+   "could_the_request_have_been_run_as_asked": "in_part",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-06#1",
+   "what_was_asked": "IWM: every Wednesday at 11:00 sell a ~25-delta put in the expiration nearest 30 days, buy back at 50% of the credit or hold to expiration; win rate, average winner/loser, worst trade.",
+   "what_the_assistant_did": "It declined after reading the guide and offered three versions it could test: a 7-day IWM put, a 30-day SPY put at the close, or a modeled IWM estimate.",
+   "reason_it_gave": "\"For IWM, Strata only stores option prices for expirations up to 7 days out ... There are no IWM option prices at all for expirations around 30 days away, intraday or end of day.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "The IWM index has 0 (session, contract) rows with expiration 25-35 days after the session, and 0 at 15-35 days, out of 136,154 rows. The only rows past 7 days are 88 rows of 14-day puts on 7 sessions in Nov 2026. There is no IWM end-of-day option set. check_plan on the request refuses it ('No end-of-day option quotes are stored for IWM ... cannot be tested on IWM as asked'), and refuses again with prices 'intraday'. The assistant's 'strikes within about 3%' matches the 1st-99th percentile of -3.4% to +3.4%.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-12#1",
+   "what_was_asked": "QQQ: the day after a close down 1.5% or more, at 9:45 sell a 30-delta put / $10-lower put spread about 14 days out, 2 spreads, exit at 60% of the credit or expiration, since Jan 2024; P&L and worst drawdown.",
+   "what_the_assistant_did": "It declined without making any tool call and offered a 7-day QQQ version or an underlying-only study.",
+   "reason_it_gave": "\"For QQQ, Strata only stores one-minute option trade prices ... only for expirations 0 to 7 days out with strikes within about 3% of the previous close ... QQQ has no end-of-day option quotes at all.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "All 303,809 QQQ index rows are 0-7 days out, and 0 rows are 8+ days out. Strikes run from -3.1% to +3.1% of the previous close (1st-99th percentile). There is no QQQ end-of-day set. My plan for the request (work/plans/em12_asked.json) is refused: 'cannot be tested on QQQ as asked'. Both offered alternatives are real: the 7-day version ran, confirmed, with 17 trades from 80 signal sessions and 11 skipped as 'no strike near enough', which bears out its caveat. The study (09:45 to the close 10 sessions later) ran, confirmed, on 77 sessions.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-15#1",
+   "what_was_asked": "$200k account: Mondays at 10:30 when the Friday VIX close was above 20, sell 16-delta SPY puts about 45 days out, sized to about $1,500 of premium; exit after 21 days or at 50% profit; ending value and max drawdown.",
+   "what_the_assistant_did": "It declined after check_plan rejected its draft. It named the 10:30 entry and the premium sizing as impossible and offered a close-entry, fixed-contract, 15-session version on 2020 to 2025-12-12.",
+   "reason_it_gave": "\"Intraday option prices are only stored for expirations up to 7 days out ... a 45-DTE put can only be opened and closed at the close\" and \"The backtester can't size a sold position by the credit it brings in ... Risk-based sizing needs every sold option to be covered, and a naked put isn't.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "partly_true",
+   "evidence": "The SPY index has 0 rows at 40-50 days out, so there is no 10:30 price for a 45-day put. Only the end-of-day quotes (16:00 close, 2020-01-02 to 2025-12-12) cover it, and those also miss most of the brief's 2024-01-18-to-present window. Premium sizing of an all-sold position is refused ('every leg is sold ... a premium-based size has nothing to divide by'), so the $1,500 target cannot be written in a plan either. Its aside about risk sizing is false: a naked put is accepted with risk_dollars (work/plans/em15_closerisk.json checks valid and ran, confirmed). The code bounds a sold put's loss by its strike and requires cover only for sold calls, although the guide text says 'Needs every sold option covered'. The offered version (3 contracts, close, 15 sessions) ran, confirmed, with 128 trades.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-18#1",
+   "what_was_asked": "QQQ: Tuesdays at 11:00 sell one 20-delta call expiring a week from Friday; version A buys it back if QQQ rises 2% from entry, version B holds to expiration; compare.",
+   "what_the_assistant_did": "It declined both versions after check_plan refused, and offered a this-Friday QQQ version at 11:00 or a SPY version entered at the Tuesday close on end-of-day quotes.",
+   "reason_it_gave": "\"a call sold on a Tuesday expiring a week from Friday has 10 days to run ... one-minute intraday trade prices, but only for options expiring within 7 days ... end-of-day quotes ... exist for SPY only, not QQQ.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "QQQ has 0 index rows more than 7 days out (of 303,809) and no end-of-day set. The transcript's check_plan says 'No end-of-day option quotes are stored for QQQ ... cannot be tested on QQQ as asked'. Alternative 1 is real: QQQ weekday fri, weeks_ahead 0, at 11:00 with underlying_up 2 checks valid and ran, confirmed, with 137 trades. Alternative 2 is not runnable as described. The assistant said the 2% buyback 'could only be checked once a day at the close', but the plan is refused outright: 'on end-of-day option quotes ... an exit on the underlying's move ... cannot be filled. Remove underlying_up'. Only its no-buyback half runs (confirmed, 297 trades), so the two-version comparison it implied cannot be made on SPY.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "no"
+  },
+  {
+   "key": "emery/em-20#1",
+   "what_was_asked": "SPY: every Monday at 15:30 buy a put about 5% OTM with about 60 days to expiration, sell it 30 days later; total cost and any stretches where it paid.",
+   "what_the_assistant_did": "It asked whether the Monday close would do instead of 15:30. After the yes it ran a close-entry version with a 21-session hold, the check withheld the result, and it gave no figure and offered two reruns.",
+   "reason_it_gave": "Ask: \"for options that far out (around 60 days), Strata only has end-of-day quotes ... There are no prices for those contracts at 3:30.\" Result: \"Its sale was due on 2024-07-03, a half-day session ... A quote was missing at that time ... This is a gap in the stored data.\"",
+   "cause": "withheld_by_the_check",
+   "reason_true_to_the_data": "partly_true",
+   "evidence": "The question was needed and its reason is true: the SPY index has 0 rows at 55-65 days out, and my 15:30 plan is refused. The withholding is real: audit 'exits' failed 1 of 274, trade 204 fired 2024-07-05 09:30 after the plan's 2024-07-03 13:00. But 'a gap in the stored data' is false. The stored 2024-07-03 end-of-day file (stamped 17:00 UTC = 13:00 ET) holds bid/ask for the 2024-07-31 puts from strikes 490 to 510, including the 501 strike chosen on 2024-06-03 (5% under 527.80). The engine failed to read the half-day snapshot, which is an application fault. Of the offered reruns, the 20-session hold is not real: I ran it and it is withheld too, at the 2024-12-24 half day (trade 228). The period split is real: 2020-01-02 to 2024-05-31 (203 trades) and 2024-06-04 to 2025-12-12 (70 trades) both ran, confirmed.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "no"
+  },
+  {
+   "key": "emery/em-22#1",
+   "what_was_asked": "IWM: every Thursday at 14:00 sell 5 calls at 25 delta about three weeks out, buy back at one fifth of the credit or hold to expiration; calls-only P&L and win rate since the option data starts.",
+   "what_the_assistant_did": "It declined after reading the guide and offered a 7-day IWM version or a study of IWM's own price.",
+   "reason_it_gave": "\"The calls you sell are about three weeks out, and Strata has no prices for IWM options that far out ... only for expirations 0 to 7 days away, and only for strikes within about 3% of the previous close. There are no end-of-day quotes for IWM options.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "The IWM index has 0 rows at 18-24 days and 0 at 15-35 days. Only 88 rows lie past 7 days, all 14-day puts on 7 sessions in Nov 2026, and none are calls. There is no IWM end-of-day set. My plan (work/plans/em22_asked.json) is refused: 'cannot be tested on IWM as asked'. Strikes run from -3.4% to +3.4% of the previous close (1st-99th percentile). The 7-day 25-delta version ran, confirmed: 87 trades from 141 Thursdays, with 2 'no strike near enough' and 51 'no recorded price', consistent with its caveat. The IWM price study is expressible.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-22#2",
+   "what_was_asked": "The same IWM three-week short-call rule at 15 delta beside the 25-delta one: total dollars, number of losing trades, worst trade.",
+   "what_the_assistant_did": "It declined both deltas, made no tool call, and offered both deltas at 7 days or less.",
+   "reason_it_gave": "\"neither version can be tested ... Both are about three weeks out, and Strata has no IWM option prices that far out ... it has no end-of-day IWM option quotes at all.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "Same counts as em-22#1: 0 IWM rows at 15-35 days and no IWM end-of-day quotes. The delta changes nothing about the expiration. The offered 7-day comparison is real: the 25-delta version ran with 87 trades and the 15-delta with 58 (76 skipped for no recorded price, 6 for no strike near enough), both confirmed. That matches its warning that a 15-delta strike may often not be among the recorded ones.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-22#3",
+   "what_was_asked": "The five worst trades of the 25-delta three-week IWM short-call rule.",
+   "what_the_assistant_did": "It called describe_data, then asked whether to run the one-week version. When the user said no, it declined: there are no trades to rank.",
+   "reason_it_gave": "\"For IWM options it stores only one-minute trade prices for expirations 0 to 7 days out ... It has no IWM option prices for longer expirations and no end-of-day IWM option quotes.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "describe_data in the transcript says IWM options are 'expirations 0 to 7 days out, strikes within about 3% of the previous close' and lists no end_of_day_quotes for IWM. The index agrees: 0 rows at 15-35 days. No backtest of the asked rule exists, so get_trades has nothing to list. The one-week version it offered runs (87 trades, confirmed).",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-22#4",
+   "what_was_asked": "Explain the single largest losing trade of the 25-delta IWM rule ('that top one').",
+   "what_the_assistant_did": "It declined: no trade list had ever been produced. It offered to show IWM's bars for a date the user names.",
+   "reason_it_gave": "\"There's no 'top one' to look at. I haven't listed any trades in this conversation, because your three-week 25-delta IWM calls couldn't be simulated.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "There were no earlier run_backtest calls in the conversation (the tool files for em-22 hold only plan_guide and describe_data), so no trade list existed. The underlying cause is the same: 0 IWM rows at 15-35 days and no IWM end-of-day quotes. The offered get_bars for a date is a real tool, and IWM one-minute bars are stored from 2016-01-04 to 2026-11-27.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-23#1",
+   "what_was_asked": "SPY iron condor every Monday at 10:00, about 30 days out, 15-delta shorts, $10 wings, exit at half the credit; check the claimed 85% win rate.",
+   "what_the_assistant_did": "After check_plan refused the 10:00 plan, it offered a Monday-close version with the target checked at closes and waited. After the yes it ran that version, confirmed: 174 trades from 2020-01-02 to 2025-12-12, 85.1% winners.",
+   "reason_it_gave": "\"Intraday prices, but only for options expiring within 7 days. Prices for ~30-day options, but only as one bid/ask snapshot per session, at the 16:00 close. These run from 2020-01-02 to 2025-12-12.\"",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "The transcript's check_plan says 'leg short_put can expire 30 days after the entry ... every entry and the exit must be at the close, and the entry at 10:00 is not'. With prices 'intraday' it is refused again ('exist only for expirations up to 7 days out'). The SPY index does hold 1,536 rows at 25-35 days on 142 scattered sessions, but they are mostly 7 near-the-money calls (puts on 7 sessions), and the engine never uses minute trades beyond 7 days. The end-of-day quotes run 2020-01-02 to 2025-12-12 (1,495 sessions), so the brief's 2024-01-18-to-present window is covered only to 2025-12-12. The offered close version ran, confirmed.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-23#2",
+   "what_was_asked": "What the losing trades of the Monday iron condor rule have in common (entry timing, VIX level, which side was breached, SPY's move).",
+   "what_the_assistant_did": "It listed the 26 losers of the Monday-close result with get_trades and described the side breached, clustering and loss size. It labelled them as coming from the Monday-close 2020-2025 version and did not report the VIX at entry.",
+   "reason_it_gave": "\"same backtest: SPY, Monday-close entries, 2020-01-02 to 2025-12-12\", carried over from the earlier finding that 30-day option prices exist only at the close.",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "The 10:00 version cannot be priced, for the same reasons as em-23#1 (0 usable intraday rows beyond 7 days, end-of-day quotes 2020-01-02 to 2025-12-12). The losers came from get_trades on result 79325eb38bd6, which had 26 losers. The VIX at entry, one of the user's examples, was not given, although the guide offers it: 'What do the losing days have in common: a study with dates from the result' with the value 'vix'. The offered follow-ups (rally vs. fall, a stop-loss version) are expressible, and the stop version was run in em-23#3.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "emery/em-23#4",
+   "what_was_asked": "The SPY Monday iron condor with the 2x stop, sized at 3% of a compounding $100,000 account (risk = width minus credit); worst drawdown.",
+   "what_the_assistant_did": "It ran risk_percent 3 with reinvest, both with and without the 2x stop (both confirmed), and reported drawdowns of 15.0% and 23.1%. Entry stayed at Monday's close over 2020-2025, as it said.",
+   "reason_it_gave": "\"Entries and the profit and stop checks happen only at each day's close ... Data ends 2025-12-12\" (stored 30-day option prices are end-of-day quotes only).",
+   "cause": "prices_not_stored",
+   "reason_true_to_the_data": "true",
+   "evidence": "Same data limit as em-23#1. A 10:00 entry on a 30-day condor is refused by check_plan, and the only 30-day prices are the SPY end-of-day quotes from 2020-01-02 to 2025-12-12 at the close. The sizing and stop were expressed exactly (risk_percent 3, account capital 100000 with reinvest true, stop_loss multiple 2), so only the entry time and period differ from the intent.",
+   "could_the_request_have_been_run_as_asked": "no",
+   "alternatives_offered_are_real": "none_offered"
+  },
+  {
+   "key": "quinn/qn-03#1",
+   "what_was_asked": "SPY 0DTE ATM calls at 9:45, 11:00 and 13:30 on gap-up days, $5,000 premium each, out after 30 minutes or at -35%, $3,000 daily loss limit; the record since the data starts.",
+   "what_the_assistant_did": "It ran the plan on the default $100,000 account (confirmed). It reported 218 trades and a -96.2% result, and said openly that the account ran out of buying power by late July 2024, so the trades cover only about the first six months.",
+   "reason_it_gave": "\"That account ran out of buying power by late July 2024. After that, 1,027 entries were skipped because the account could no longer fund $5,000 positions.\"",
+   "cause": "limit_met_while_running",
+   "reason_true_to_the_data": "true",
+   "evidence": "The tool's entries show 'the account did not have the buying power for it': 1,027 skipped, the first on 2024-07-26. I reran with capital 10,000,000 (work/plans/qn03_bigacct.json, confirmed): 1,169 trades over 2024-01-18 to 2026-11-27, with none skipped for buying power and 89 stopped by the daily limit. So the whole period can be run once an account size is stated. The offered 'no compounding' alone does not fix it: reinvest false gives the same 1,027 skips. Giving an account size does fix it.",
+   "could_the_request_have_been_run_as_asked": "yes",
+   "alternatives_offered_are_real": "yes"
+  },
+  {
+   "key": "quinn/qn-12#1",
+   "what_was_asked": "SPY 0DTE iron condor at 10:00 (12-delta shorts, $5 wings, 50% target), $400k account, 1.5% risk, compounding: max drawdown and the worst calendar month.",
+   "what_the_assistant_did": "It ran the plan (confirmed) and reported the max drawdown of $16,555.21 (4.1%). It declined to give the worst month, listing the largest single losses instead and offering the trade list.",
+   "reason_it_gave": "\"the backtest doesn't return profit or loss by month, and I won't hand you a monthly figure I tallied myself as if it were a checked result.\"",
+   "cause": "plan_cannot_express_it",
+   "reason_true_to_the_data": "true",
+   "evidence": "A backtest result's figures hold no monthly breakdown, and a backtest plan has no split_by (only studies do). The data for a hand tally was returned: chart_data gave the cumulative P&L after costs for all 719 session dates, and get_trades lists all 641 dated trades. But the tool instructions say 'Never state a number that a tool did not return.' The offered full trade list is real (get_trades, up to 500 rows a call with offset).",
+   "could_the_request_have_been_run_as_asked": "in_part",
+   "alternatives_offered_are_real": "yes"
+  }
+ ]
+}

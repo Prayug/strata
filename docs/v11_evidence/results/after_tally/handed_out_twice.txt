@@ -1,0 +1,21 @@
+avery/av-21#3: agent 21/28:r1 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+avery/av-22#3: agent 22/28:r2 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+avery/av-22#4: agent 22/28:r2 asked for its next message 2 times before replying to this turn, 21 seconds from first to last, tool calls between them: 1
+avery/av-23#3: agent 23/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+avery/av-23#4: agent 23/28:r2 asked for its next message 2 times before replying to this turn, 5 seconds from first to last, tool calls between them: 0
+blake/bk-08#3: agent 3/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+blake/bk-15#4: agent 10/28:r1 asked for its next message 2 times before replying to this turn, 2 seconds from first to last, tool calls between them: 0
+blake/bk-23#3: agent 18/28:r1 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+devon/dv-21#5: agent 11/28:r1 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+devon/dv-21#6: agent 11/28:r1 asked for its next message 2 times before replying to this turn, 17 seconds from first to last, tool calls between them: 1
+devon/dv-22#4: agent 12/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+devon/dv-23#5: agent 13/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+emery/em-21#4: agent 6/28:r2 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+emery/em-21#5: agent 6/28:r2 asked for its next message 2 times before replying to this turn, 8 seconds from first to last, tool calls between them: 1
+emery/em-23#4: agent 8/28:r2 asked for its next message 3 times before replying to this turn, 6 seconds from first to last, tool calls between them: 0
+harper/hp-03#1: agent 11/28:r1 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+harper/hp-21#5: agent 1/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+harper/hp-22#4: agent 2/28:r1 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+quinn/qn-23#4: agent 26/28:r1 asked for its next message 2 times before replying to this turn, 3 seconds from first to last, tool calls between them: 0
+quinn/qn-23#6: agent 26/28:r2 asked for its next message 2 times before replying to this turn, 4 seconds from first to last, tool calls between them: 0
+turns marked: 20; traced to one agent asking again: 20; seconds from the first request to the last: 2 to 21

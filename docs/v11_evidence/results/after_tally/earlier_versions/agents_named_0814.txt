@@ -1,0 +1,23 @@
+What the question authors and the outside-assistant agents of the sealed tools-claude run did with their tools.
+Made on 2026-12-06 by scripts/agents_named.py from the agents' own transcripts (the desktop application's files, not in the repository).
+
+== The six question authors (the run of 2026-12-04, 00:48 local time)
+author:harper: tool calls {'Write': 1, 'StructuredOutput': 1}; files created ['harper.jsonl']; shell commands refused by the application 0; calls that read or list a file 0; web searches 0
+author:emery: tool calls {'ToolSearch': 1, 'WebSearch': 3, 'Bash': 1, 'StructuredOutput': 1}; files created ['(by a shell command) emery.jsonl']; shell commands refused by the application 0; calls that read or list a file 0; web searches 3
+author:avery: tool calls {'Write': 1, 'StructuredOutput': 1}; files created ['avery.jsonl']; shell commands refused by the application 0; calls that read or list a file 0; web searches 0
+author:blake: tool calls {'Write': 1, 'StructuredOutput': 1}; files created ['blake.jsonl']; shell commands refused by the application 0; calls that read or list a file 0; web searches 0
+author:quinn: tool calls {'ToolSearch': 1, 'WebSearch': 3, 'Write': 1, 'StructuredOutput': 1}; files created ['quinn.jsonl']; shell commands refused by the application 0; calls that read or list a file 0; web searches 3
+author:devon: tool calls {'ToolSearch': 1, 'WebSearch': 2, 'Bash': 1, 'Write': 1, 'StructuredOutput': 1}; files created ['(by a shell command) devon.jsonl', 'devon.jsonl']; shell commands refused by the application 1; calls that read or list a file 0; web searches 2
+
+== The assistant agents of the two runs that made up the sealed tools-claude run (56 and 3)
+assistant agents: 59; tool calls by name: {'Bash': 737, 'StructuredOutput': 59, 'Read': 1}
+tool calls by what they name (a call can name more than one kind):
+    715  Bash: the run tool's wrapper
+    644  Bash: its own scratch folder
+     13  Bash: a saved copy of one of its own tool outputs
+      4  Bash: /dev/null or another device
+      3  Bash: the system's temporary folder itself (a cd, nothing read there)
+      1  Read: a saved copy of one of its own tool outputs
+saved outputs opened: 14 mentions, each a file named to that agent in an earlier tool result of its own; not its own, or not named: 0
+the run tool's commands, as the word that follows its wrapper (of xserver, xnext, xtool, xsubmit, register, start, advance, status, pending, reply, export): {'xserver': 59, 'xnext': 335, 'xtool': 361, 'xsubmit': 249}
+calls holding a wider reach (.., ~, $HOME, find, locate, mdfind, ls, recursive grep): none

@@ -21,3 +21,16 @@ frontend/playwright-report/
 # V10 evaluation runs: the sandbox database and result files of a run are working files; its state and verdicts are the record
 docs/v10_evidence/heldout_run/*/sandbox/
 docs/v10_evidence/heldout_run/*/.lock
+
+# V11 evaluation runs: the working folders of a run (sandbox databases, stored plan results, the bridge's data) stay on
+# the machine; its state, packets, verdicts, comparisons and measures are the record
+docs/v11_evidence/heldout_run/*/sandbox/
+docs/v11_evidence/heldout_run/*/results/
+docs/v11_evidence/heldout_run/*/xdata/
+docs/v11_evidence/heldout_run/*/xrun/
+docs/v11_evidence/heldout_run/*/.lock
+docs/v11_evidence/heldout_run_first_round/
+docs/v11_evidence/_work_backup/
+
+# property-test cache
+.hypothesis/

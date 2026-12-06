@@ -274,7 +274,7 @@ def describe_days(store, symbol: str, days: list[str]) -> dict:
     import polars as pl
     from strata.research.profile import _daily, _vix
     d = _daily(store, symbol).drop_nulls(["prev_close"])
-    v = _vix(store)
+    v = _vix(store, d)  # the VIX close of THIS instrument's previous session, not the VIX file's previous row
     if v is not None:
         d = d.join(v, on="date", how="left")
     want = {date.fromisoformat(x) for x in days if x and x[:4].isdigit()}

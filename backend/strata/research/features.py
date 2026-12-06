@@ -443,10 +443,13 @@ class SessionFeatures:
             out = np.array([date.fromisoformat(d).weekday() for d in self.dates], float)
         elif name == "vix_prev":
             vs = self.series.get(self.vol_symbol) if self.vol_symbol else None
-            if vs is not None and not vs.empty():
-                j = np.searchsorted(vs.days, s.days) - 1
-                ok = j >= 0
-                out[ok] = vs.d_c[j[ok]]
+            if vs is not None and not vs.empty() and n > 1:
+                # the VIX row dated this instrument's previous session (V11, as the reference and profile do); no value when
+                # the VIX has no row that day. Until V11 it was the VIX file's previous row, a holiday row on ~40 SPY sessions.
+                j = np.searchsorted(vs.days, s.days[:-1])
+                ok = j < len(vs.days)
+                ok[ok] &= vs.days[j[ok]] == s.days[:-1][ok]
+                out[1:][ok] = vs.d_c[j[ok]]
         elif fd.kind == "cross":
             out = self._cross(name, tick)
         elif fd.kind == "intraday":

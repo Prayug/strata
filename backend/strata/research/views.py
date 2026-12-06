@@ -25,13 +25,26 @@ def run_calendar(run: dict, res: dict) -> dict:
     days: dict[str, dict] = {}
     if run["kind"] == "study":
         a, b = res["period"]
-        for r in res.get("sessions", []):
+        # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones the
+        # "sessions" list keeps, which showed older qualifying sessions as "Did not qualify"
+        from strata.research import stats as ST
+        for r in ST.qualifying_sessions(res):
             st = r["outcome"] if r["outcome"] in ("target", "stop", "ambiguous") else "neither"
             days[r["date"]] = {"s": st, "v": r.get("end_return_pct"), "q": True}
         for reason, ds in (res.get("excluded_sessions") or {}).items():
             for d in ds:
                 days.setdefault(d, {"s": "missing", "why": reason})
         base = set((res.get("baseline_sessions") or {}).get("dates") or [])
+        cap = ST.capped_only(res)
+        if cap:
+            # a result stored before every qualifying session was kept: whether a session before its list qualified is not
+            # known, so it is shown as missing data, not as a session that did not qualify
+            why = (f"This stored result lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}), so whether this earlier session qualified "
+                   "is not kept. Running the study again gives it.")
+            for d in base:
+                if d < cap["from"]:
+                    days.setdefault(d, {"s": "missing", "why": why})
+            base = {d for d in base if d >= cap["from"]}
         value = "end return %"
     else:
         cov = res.get("coverage") or {}
@@ -96,7 +109,16 @@ def observations(run: dict, res: dict, which: str = "all", limit: int = 5000) ->
         else:
             title = "Sessions that met the condition"
         cols = [c for c in ("date", "outcome", "entry_minute", "entry_price", "target_level", "stop_level", "minutes_to_target", "mfe_pct", "mae_pct", "end_return_pct", "prev_return_pct", "gap_pct", "vix_prev", "resolution", "reason") if rows and c in rows[0]]
+        # V11, after the evaluation: the "sessions" list keeps only the most recent qualifying sessions (4,000 by default); when
+        # it is shorter than the study, the count of those listed is given with the study's total, and the title says so
+        listed, st = res.get("sessions") or [], res.get("stats") or {}
+        if which not in ("baseline", "baseline_target", "excluded") and listed and len(listed) < int(st.get("qualifying_sessions") or 0):
+            key = {"target": "target_first", "stop": "stop_first", "neither": "neither", "ambiguous": "ambiguous"}.get(which, "qualifying_sessions")
+            total = int(st.get(key) or 0)
+            title += f" (the most recent {len(rows):,} of {total:,} are listed: this result lists only the qualifying sessions from {listed[0]['date']})"
+            return {"which": which, "title": title, "columns": cols, "rows": rows[-limit:], "count": len(rows), "total": total, "truncated": len(rows) > limit}
     else:
+        from strata.research.performance import exit_basis
         trades = load_trades(run["id"])
         cov = res.get("coverage") or {}
         if which in ("skipped", "excluded"):
@@ -111,10 +133,12 @@ def observations(run: dict, res: dict, which: str = "all", limit: int = 5000) ->
             sel = {"win": lambda t: t["pnl"] > 0, "loss": lambda t: t["pnl"] <= 0, "target": lambda t: EXIT_CLASS.get(t.get("exit_reason") or "") == "target",
                    "stop": lambda t: EXIT_CLASS.get(t.get("exit_reason") or "") == "stop", "time": lambda t: (t.get("exit_reason") or "") in ("time_exit", "dte_exit", "max_hold", "expiration")}.get(which, lambda t: True)
             rows = [{"id": t["id"], "date": t["entry_date"], "entry_time": t["entry_time"][11:16], "exit_time": (t.get("exit_time") or "")[:16].replace("T", " "), "contract": _contract(t), "entry_price": t["legs"][0].get("entry_price"),
-                     "exit_price": t["legs"][0].get("exit_price"), "price_source": t["legs"][0].get("price_source"), "pnl": t["pnl"], "exit_reason": t.get("exit_reason"), "entry_spot": t.get("entry_spot"), "exit_spot": t.get("exit_spot"),
+                     "exit_price": t["legs"][0].get("exit_price"), "price_source": t["legs"][0].get("price_source"), "exit_basis": exit_basis(t["legs"][0], t), "pnl": t["pnl"], "exit_reason": t.get("exit_reason"), "entry_spot": t.get("entry_spot"), "exit_spot": t.get("exit_spot"),
                      "fill_delay_s": t.get("fill_delay_seconds"), "lot": t.get("lot"), "flags": ",".join(t.get("flags") or [])} for t in trades if sel(t)]
             title = {"win": "Winning trades", "loss": "Losing trades", "target": "Trades closed at a target", "stop": "Trades closed at a stop", "time": "Trades closed by time"}.get(which, "Every trade")
-            cols = ["id", "date", "entry_time", "exit_time", "contract", "price_source", "entry_price", "exit_price", "pnl", "exit_reason", "entry_spot", "exit_spot", "fill_delay_s", "lot", "flags"]
+            # V11, after the evaluation: price_source says what data the leg was priced on; exit_basis says when its exit price is
+            # not a recorded price (the value at expiration, an average with it, or the intrinsic value at an early assignment)
+            cols = ["id", "date", "entry_time", "exit_time", "contract", "price_source", "exit_basis", "entry_price", "exit_price", "pnl", "exit_reason", "entry_spot", "exit_spot", "fill_delay_s", "lot", "flags"]
     return {"which": which, "title": title, "columns": cols, "rows": rows[-limit:], "count": len(rows), "truncated": len(rows) > limit}
 
 
@@ -151,9 +175,15 @@ def compare_runs(entries: list[dict]) -> dict:
         item = {"id": run["id"], "label": e["label"], "kind": run["kind"], "name": run.get("name"), "created_at": run.get("created_at")}
         if run["kind"] == "study":
             st = res["stats"]
+            # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones the
+            # "sessions" list keeps; a result stored before they were all kept has only those, and its curve says so
+            from strata.research import stats as ST
+            qs, cap = ST.qualifying_sessions(res), ST.capped_only(res)
             item.update({"period": res["period"], "pricing": "underlying prices (study)", "metrics": {k: _num(st.get(k)) for k in ("qualifying_sessions", "probability", "baseline_probability", "lift", "avg_end_return_pct", "p_value_vs_rest")},
-                         "ci95": st.get("probability_ci95"), "by_year": res.get("by_year"), "curve": _cum([(r["date"], r["end_return_pct"]) for r in res.get("sessions", [])]), "curve_label": "cumulative end return of qualifying sessions (%)",
-                         "obs": {r["date"]: r["end_return_pct"] for r in res.get("sessions", [])}})
+                         "ci95": st.get("probability_ci95"), "by_year": res.get("by_year"), "curve": _cum([(r["date"], r["end_return_pct"]) for r in qs]), "curve_label": "cumulative end return of qualifying sessions (%)",
+                         "obs": {r["date"]: r["end_return_pct"] for r in qs}})
+            if cap:
+                item.update(curve_label=f"cumulative end return (%) of the most recent {cap['n']:,} of {cap['of']:,} qualifying sessions, the ones this stored result lists (from {cap['from']})", listed_from=cap["from"])
         else:
             m = res.get("metrics") or {}
             ser = res.get("series") or {}
@@ -178,6 +208,9 @@ def compare_runs(entries: list[dict]) -> dict:
         out["paired"] = {"dates_in_common": len(dates), "rows": pairs[-600:], "unit": "end return %" if "study" in kinds else "P&L $",
                          "only_in": [{"label": r["label"], "count": len(set(r["obs"]) - common)} for r in out["runs"]],
                          "difference": ({**mean_test(diffs), "label": f"{out['runs'][1]['label']} minus {out['runs'][0]['label']} on the same dates"} if diffs else None)}
+        held = [r for r in out["runs"] if r.get("listed_from")]
+        if held:  # (a study stored before every qualifying session was kept: its earlier ones cannot be paired)
+            out["paired"]["note"] = " ".join(f"\"{r['label']}\" lists only its qualifying sessions from {r['listed_from']}, so its earlier ones are not among these dates." for r in held)
     for r in out["runs"]:
         r.pop("obs", None)
     return out

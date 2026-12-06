@@ -1,12 +1,13 @@
 /* One research notebook: questions and answers in order, the newest open, earlier ones folded to their finding.
    Every turn keeps the question as typed and how it was read; a change says what changed and can be undone. */
-import { ArrowUp, ChevronDown, ChevronRight, Loader2, RotateCcw } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Loader2, MoreHorizontal, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AiMessage } from "@/lib/lab";
+import type { AiMessage, AiPayload } from "@/lib/lab";
 import { AnswerView } from "./Answer";
 import { ExploreSheet } from "./Explore";
+import { ImportPlan, PlanCards, WaitingPlan } from "./PlanCard";
 import { ReadingLine } from "./Reading";
 import { StrategySentence, describeChange } from "./StrategySentence";
 import { said, turns, useNotebook } from "./data";
@@ -67,10 +68,43 @@ function Needs({ m, sid, nb }: { m: AiMessage; sid: string; nb: ReturnType<typeo
   );
 }
 
-type Ctx = { latestResult?: number; latestPlan?: number; lastId?: number; prevDraft: Record<number, any>; prevAnswer: Record<number, any>; expanded: Set<number>; toggle: (id: number) => void };
+type Ctx = { latestResult?: number; latestPlan?: number; lastId?: number; pending?: any; prevDraft: Record<number, any>; prevAnswer: Record<number, any>; expanded: Set<number>; toggle: (id: number) => void };
+
+/* V11: what the tool agent stored (contract: every message carries engine "tools"). An answer is the usual answer view with the
+   plan it ran under it; a plan waiting for the user is the same card with its reasons and Run / Discard; a question and a decline
+   are drawn like any other (below); an error says that no answer was made, never a guess. */
+function ToolsReply({ m, nb, open, onOpen, onTrade, ctx }: { m: AiMessage; nb: ReturnType<typeof useNotebook>; open: boolean; onOpen: (s: any) => void; onTrade: (r: string, id: number) => void; ctx: Ctx }) {
+  const c = m.content || {};
+  const busy = nb.act.isPending;
+  const edit = (path: string, oldText: string, text: string) => nb.editPlan(m.id, path, oldText, text);
+  if (m.kind === "result") {
+    const full = open && (m.id === ctx.latestResult || ctx.expanded.has(m.id));
+    if (!full) return null;
+    return (
+      <div id={`msg-${m.id}`}>
+        <AnswerView m={m} sid={m.session_id} onOpen={onOpen} onAsk={nb.send} onTrade={onTrade} />
+        <PlanCards c={c} canEdit={!busy} busy={busy} onEdit={edit} />
+      </div>
+    );
+  }
+  if (c.plan?.waiting || c.plan?.resolved) {
+    // the plan the session is waiting on is the live one; an earlier waiting plan was replaced, run or discarded
+    const pend = ctx.pending;
+    const live = !!c.plan.waiting && (pend ? pend.kind === "tools_plan" && pend.message_id === m.id : m.id === ctx.lastId);
+    return <div id={`msg-${m.id}`}><WaitingPlan c={c} live={live && !busy} busy={busy} onEdit={edit} onRun={() => nb.confirmPlan(m.id)} onDiscard={() => nb.discardPlan(m.id)} /></div>;
+  }
+  return (
+    <div data-testid="tools-error" role="alert">
+      <div className="kicker mb-1" style={{ color: "var(--down)" }}>No answer was made</div>
+      <p className="lede">{c.text}</p>
+    </div>
+  );
+}
 
 function Reply({ m, sid, nb, open, onOpen, onTrade, symbols, ctx }: { m: AiMessage; sid: string; nb: ReturnType<typeof useNotebook>; open: boolean; onOpen: (s: any) => void; onTrade: (r: string, id: number) => void; symbols: string[]; ctx: Ctx }) {
   const c = m.content || {};
+  if (c.engine === "tools" && ((m.kind === "result" && open && (m.id === ctx.latestResult || ctx.expanded.has(m.id))) || c.plan?.waiting || c.plan?.resolved || m.kind === "error"))
+    return <ToolsReply m={m} nb={nb} open={open} onOpen={onOpen} onTrade={onTrade} ctx={ctx} />;
   if (m.kind === "result") {
     const full = open && (m.id === ctx.latestResult || ctx.expanded.has(m.id));
     if (full) return <AnswerView m={m} sid={sid} onOpen={onOpen} onAsk={nb.send} onTrade={onTrade} prev={ctx.prevAnswer[m.id]} />;
@@ -157,7 +191,16 @@ function Reply({ m, sid, nb, open, onOpen, onTrade, symbols, ctx }: { m: AiMessa
 export function Notebook({ sid }: { sid: string }) {
   const nb0 = useNotebook(sid);
   const [sending, setSending] = useState<string | null>(null);
-  const nb = useMemo(() => ({ ...nb0, send: (t: string) => { setSending(t); nb0.send(t); } }), [nb0]); // eslint-disable-line
+  const nb = useMemo(() => ({ ...nb0, send: (t: string) => { setSending(t); nb0.send(t); },
+    editPlan: (id: number, path: string, old: string, t: string) => { setSending(t); nb0.editPlan(id, path, old, t); } }), [nb0]); // eslint-disable-line
+  // V11: while the tool agent works on a message, the step it is on (the session state keeps one short line)
+  const [stepBefore, setStepBefore] = useState<string | null>(null);
+  const progress = useQuery({ queryKey: ["ai-progress", sid], queryFn: () => api.get<AiPayload>(`/api/ai/sessions/${sid}`), enabled: nb0.act.isPending, refetchInterval: 1500, staleTime: 0 });
+  useEffect(() => { if (nb0.act.isPending) setStepBefore(nb0.data?.session?.state?.tools_progress?.at ?? null); }, [nb0.act.isPending]); // eslint-disable-line
+  const tp = progress.data?.session?.state?.tools_progress;
+  const step: string | null = nb0.act.isPending && tp?.step && tp.at !== stepBefore ? String(tp.step) : null;
+  const [importing, setImporting] = useState(false);
+  const [more, setMore] = useState(false);
   useEffect(() => { if (!nb0.act.isPending) setSending(null); }, [nb0.act.isPending]);
   const [text, setText] = useState("");
   const [spec, setSpec] = useState<any>(null);
@@ -190,9 +233,10 @@ export function Notebook({ sid }: { sid: string }) {
       const a = m.kind === "result" ? m.content?.answer : null;
       if (a?.viz?.kind) { if (changed && lastOfKind[a.viz.kind]) prevAnswer[m.id] = lastOfKind[a.viz.kind]; lastOfKind[a.viz.kind] = a; }
     }
-    return { latestResult: [...nb.messages].reverse().find((m) => m.kind === "result")?.id, latestPlan: plans[plans.length - 1]?.id, lastId: nb.messages[nb.messages.length - 1]?.id, prevDraft, prevAnswer, expanded,
+    return { latestResult: [...nb.messages].reverse().find((m) => m.kind === "result")?.id, latestPlan: plans[plans.length - 1]?.id, lastId: nb.messages[nb.messages.length - 1]?.id,
+             pending: nb.data?.session?.state?.pending ?? null, prevDraft, prevAnswer, expanded,
              toggle: (id: number) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }) };
-  }, [nb.messages, expanded]);
+  }, [nb.messages, nb.data, expanded]);
   // a new answer opens at its question, not at the bottom of the page; while a question is being read, the bottom is shown
   const lastQ = [...nb.messages].reverse().find((m) => m.role === "user")?.id;
   const lastResult = [...nb.messages].reverse().find((m) => m.role === "assistant" && m.kind === "result")?.id;
@@ -264,7 +308,7 @@ export function Notebook({ sid }: { sid: string }) {
                     <Reply key={m.id} m={m} sid={sid} nb={nb} open={!!isOpen} ctx={ctx} symbols={symbols.length ? symbols : ["SPY", "QQQ", "IWM"]}
                       onOpen={(s) => openSpec(s, m.content?.frame)} onTrade={(r, id) => openSpec({ kind: "replay", run_id: r, trade: id })} />
                   ))}
-                  {latest && nb.act.isPending && !sending && <div className="small mute flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Working…</div>}
+                  {latest && nb.act.isPending && !sending && <div className="small mute flex items-center gap-2" data-testid="working-step"><Loader2 className="size-4 animate-spin" />{step || "Working…"}</div>}
                 </div>
               </section>
             );
@@ -272,7 +316,7 @@ export function Notebook({ sid }: { sid: string }) {
           {sending && nb.act.isPending && (
             <section className={ts.length ? "rule mt-10 pt-8" : ""} data-testid="turn-sending">
               <h1 className="display" style={{ fontSize: "clamp(26px, 3vw, 36px)" }}>{sending}</h1>
-              <div className="small mute mt-4 flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Reading the question…</div>
+              <div className="small mute mt-4 flex items-center gap-2" data-testid="working-step"><Loader2 className="size-4 animate-spin" />{step || "Reading the question…"}</div>
             </section>
           )}
           <div ref={end} />
@@ -292,10 +336,23 @@ export function Notebook({ sid }: { sid: string }) {
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} data-testid="composer" aria-label="Ask" />
               <button className="send" onClick={submit} disabled={!text.trim() || nb.act.isPending} aria-label="Send"><ArrowUp size={16} /></button>
             </div>
-            {nb.pending && <div className="tiny mute mt-1.5">Working on the stored history. You can keep typing.</div>}
+            <div className="mt-1.5 flex items-start gap-3">
+              <div className="tiny mute min-w-0 flex-1">{nb.pending ? "Working on the stored history. You can keep typing." : ""}</div>
+              {/* advanced, and so out of the way: a plan written elsewhere can be imported into this notebook */}
+              <div className="relative shrink-0">
+                <button className="link tiny inline-flex items-center gap-1" style={{ color: "var(--faint)" }} aria-expanded={more} aria-label="More" onClick={() => setMore(!more)} data-testid="notebook-more"><MoreHorizontal size={14} />More</button>
+                {more && (
+                  <div className="absolute bottom-6 right-0 z-30 flex min-w-[190px] flex-col py-1" style={{ background: "var(--ink-2)", border: "1px solid var(--rule-2)" }} role="menu">
+                    <button className="menu-item px-3 py-1.5 text-left text-[13px]" style={{ background: "none", border: 0, color: "var(--paper)", cursor: "pointer" }} role="menuitem"
+                      onClick={() => { setMore(false); setImporting(true); }} data-testid="open-import">Import a plan…</button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
+      {importing && <ImportPlan sid={sid} onClose={() => setImporting(false)} onAdded={nb.refresh} />}
       {spec && <ExploreSheet spec={spec} frame={frame} onClose={() => setSpec(null)}
         onAsk={(ids, what, q) => { api.post("/api/v8/selection", { session_id: sid, ids, what }).then(() => { setSelection({ count: ids.length, what }); setSpec(null); if (q) nb.send(q); }).catch(() => {}); }} />}
     </div>

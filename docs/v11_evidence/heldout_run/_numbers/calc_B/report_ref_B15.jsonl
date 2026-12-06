@@ -1,0 +1,6 @@
+{"id": "q779cb2ae05", "reference": false, "why": "An options backtest (same-day SPY put credit spread priced from option data); the instructions give such turns no reference, and only underlying price files may be read."}
+{"id": "q45162a20b8", "reference": false, "why": "An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices, which are outside the price files; options backtests have no reference."}
+{"id": "q4eb325a622", "reference": false, "why": "An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; options backtests have no reference."}
+{"id": "q51ce6abc95", "reference": false, "why": "Asks about the worst day of an options backtest; which day it is and the strikes and credit depend on option prices, so it is part of an options backtest with no reference."}
+{"id": "qc1cb7a7d2d", "reference": false, "why": "An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options backtests have no reference."}
+{"id": "qe689511a9e", "reference": false, "why": "An options backtest (weekly IWM 25-delta put with a 50% profit-take); needs option prices; options backtests have no reference."}

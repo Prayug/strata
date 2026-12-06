@@ -171,6 +171,8 @@ def test_versions_are_named_by_what_differs():
 # ----------------------------------------------------------------------------- explore, teaching
 def test_the_days_behind_a_number_and_what_selected_days_share(tmp_settings):
     from strata.research import explore as X
+    from strata.research import reference as RF
+    RF._REF = None  # the reference of THIS test's store (a stale one disagrees, and since V11 a disagreement withholds the answer)
     st = trade_store(tmp_settings)
     ag, sid = agent(st), session()
     ag.post(sid, "How often does TST rise 1% from the open after falling 3% or more the previous trading day?")

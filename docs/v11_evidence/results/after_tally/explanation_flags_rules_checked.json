@@ -1,0 +1,1273 @@
+{
+ "what": "The 47 turns of rules on which a judge flagged an explanation problem (82 separate objections), each objection checked after the tally against the turn's record and the stored data (re-running the frozen code where needed) by one agent, and attacked by a second. The judges' flags are the registered measure; this describes them.",
+ "turns": 47,
+ "objections": 82,
+ "objections_not_reached_by_the_second_agent": 0,
+ "objections_whose_class_the_second_agent_changed": 4,
+ "turns_by_class": {
+  "a_real_problem": 44,
+  "wording_or_taste_only": 2,
+  "true_to_the_data_but_not_in_the_record": 1
+ },
+ "objections_by_class": {
+  "statement_false": 36,
+  "calculation_described_wrongly": 20,
+  "statement_misleading_or_claims_more_than_the_figures_show": 15,
+  "matter_of_wording_or_taste": 6,
+  "statement_true_to_the_data_but_not_in_the_record": 4,
+  "statement_true_and_in_the_record_judge_mistaken": 1
+ },
+ "turns_with_a_real_problem_that_would_mislead_about_the_answer": [
+  "avery/av-02#1",
+  "avery/av-13#1",
+  "avery/av-15#1",
+  "avery/av-21#1",
+  "avery/av-21#5",
+  "avery/av-23#1",
+  "avery/av-23#2",
+  "avery/av-23#4",
+  "blake/bk-07#1",
+  "blake/bk-08#1",
+  "blake/bk-08#5",
+  "blake/bk-08#6",
+  "blake/bk-09#1",
+  "blake/bk-15#2",
+  "blake/bk-15#3",
+  "blake/bk-15#4",
+  "blake/bk-17#1",
+  "devon/dv-13#1",
+  "devon/dv-20#1",
+  "devon/dv-22#1",
+  "emery/em-02#1",
+  "emery/em-11#1",
+  "emery/em-12#1",
+  "emery/em-18#1",
+  "emery/em-23#1",
+  "harper/hp-09#1",
+  "harper/hp-16#1",
+  "harper/hp-21#4",
+  "harper/hp-22#1",
+  "harper/hp-22#2"
+ ],
+ "per_turn": {
+  "avery/av-02#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "SPY moved -0.01% on average from the open to the close (median +0.01%), over 1,196 days. (also the 'Average move' tile: 'from the open to the close')",
+     "what_the_judge_objected_to": "Judge A: the headline describes a move from the open to the close, but the technical record measured from 13:00 to the close.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Technical record: type movement, symbol SPY, conditions [below_vwap], outcome end_return, start 13:00, end close. The headline template (frozen strata/ai/answer.py movement(), lines ~343-354) takes its 'from the open' wording from the frame passed to the answer writer, not from the record, so the words can differ from what ran. Checked on the stored data with a plan (SPY, price at 13:00 below VWAP at 13:00): change from 13:00 to the close over 1,203 sessions averages -0.01%, median +0.01%, 95% interval -0.04% to +0.02%, quartiles -0.22%/+0.22%, up on 51.1%. These match the shown figures (-0.01%, +0.01%, -0.04% to +0.02%, -0.23%/+0.23%, 51.4%, 1,196 days). On the same days the open-to-close move averages -0.40% (median -0.26%) and is up on only 26.6%. So the figures are 13:00-to-close, and calling them open-to-close is wrong. The user asked whether it 'closes red'. Read as open to close, the true answer is that it closes red about 73% of the time. The text suggests a coin flip with no tendency. The headline also leaves out the below-VWAP condition.",
+     "second_agent_checked": "The packet's record is movement, SPY, conditions [below_vwap], outcome end_return, start 13:00, end close. I ran my own plan (work/refute/a.json, result 4b27744a5a58) for SPY on days when the price at 13:00 is below VWAP at 13:00. Over 1,203 sessions, 13:00 to close averages -0.01%, median +0.01%, 95% interval -0.04% to +0.02%, quartiles -0.22%/+0.22%, up on 51.1%. Those match the shown figures. On the same days, open to close averages -0.40%, median -0.26%, up on only 26.6% (down on 73.1%). So the shown figures are 13:00-to-close but are labelled open-to-close. The user asked whether it closes red, and the stage-1 reading said 'closes below its open'. Read as labelled, the answer says it is a coin flip, when on those days it closes below the open about 73% of the time. The quote is accurate and the class holds."
+    },
+    {
+     "statement": "SPY moved -0.01% on average from the open to the close (median +0.01%), over 1,196 days.",
+     "what_the_judge_objected_to": "Judge A: the run was on SPY rather than QQQ, which the user asked about.",
+     "class_first_agent": "statement_true_and_in_the_record_judge_mistaken",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The technical record says symbol SPY, and the headline names SPY, so the words match what was computed. The judge's fact is right: the user asked about QQQ, and the stage-1 reading said QQQ. But that is an error in the turn's reading, which is a verdict matter (the turn is W), not a misdescription. The headline openly names SPY, so it does not hide the switch of instrument, although it does not point it out either.",
+     "second_agent_checked": "The judge was not mistaken. The user asked about QQQ, the stage-1 reading the user was shown said 'On QQQ', and the record and headline say SPY. The judge said the run was on SPY rather than QQQ, which is correct, so 'judge mistaken' does not hold. 'SPY' is true of what was computed. But the answer is given as the reply to a QQQ question the user had just confirmed. Nothing in the answer says the instrument changed from the reading, or that QQQ was not tested; the only caveat, 'Price of SPY itself', says nothing about QQQ. The symbol appears only as the headline's first word. A user can easily take this as their QQQ answer, so it misleads by leaving the switch out, not through any false word."
+    },
+    {
+     "statement": "SPY moved -0.01% on average from the open to the close (median +0.01%), over 1,196 days.",
+     "what_the_judge_objected_to": "Judge B: the headline describes the move as open to close, but the technical record measured from 13:00 to the close.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as judge A's first objection. The record has start 13:00, end close. A check on the stored data gives -0.01% mean / +0.01% median / 51.1% up for 13:00 to close (1,203 sessions), against -0.40% mean / 26.6% up for open to close on the same below-VWAP days. The shown figures are the 13:00-to-close ones, labelled open-to-close.",
+     "second_agent_checked": "Same as judge A's first objection. The record has start 13:00, end close. My own rerun on the stored data gives -0.01% mean, +0.01% median, 51.1% up from 13:00 to the close (1,203 sessions), against -0.40% mean, -0.26% median, 26.6% up from open to close. The shown numbers are the 13:00-to-close figures under an open-to-close label."
+    }
+   ]
+  },
+  "avery/av-13#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "On IWM, when the first 15-minute candle: how often the rest of the session moves the other way from the candle.",
+     "what_the_judge_objected_to": "B: the reading names the first 15-minute candle, but the computation used a 120-minute first candle and measured from 11:30 to the close.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The technical record (after_each_reply[0].technical_record_of_what_was_computed) has conditions 'first_candle:120:up' and 'first_candle:120:down', with start '11:30' and end 'close'. 11:30 is 9:30 plus 120 minutes, so the candle measured was the first two hours, not 15 minutes. The reading shown before and after the run still says '15-minute candle'. The headline ('up candle: 44.9% of 1,375 days ...; down candle: 51.1% ...') does not name a length, so a user would take these as the figures for the first 15 minutes. The reading is also missing words ('when the first 15-minute candle:'), but the judge did not object to that.",
+     "second_agent_checked": "Record: first_candle:120:up/down, start 11:30, end close. I checked this against the stored data with my own plans on the frozen code. Up first 2 hours (price 11:30 > open), close below 11:30 price: 618 of 1,375 (44.9%). Down: 694 of 1,358 (51.1%). These match the headline exactly. The real 15-minute version (09:45) gives 630 of 1,333 (47.3%) and 706 of 1,396 (50.6%). So the figures shown are for a 120-minute candle measured 11:30 to close, while the reading says 15 minutes. That misleads the user about the answer."
+    }
+   ]
+  },
+  "avery/av-15#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Part of the request could not be represented: \"if spy is red on the day at that point\". Nothing was substituted for it. (shown next to the reading: \"Only enter when it is down on the day (against the previous close) at the entry.\")",
+     "what_the_judge_objected_to": "B: the reading includes the 'down on the day against the previous close' condition while the same message says that condition could not be represented and nothing was substituted, so it contradicts itself.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "after_each_reply[1]: reading_shown has 'Only enter when it is down on the day (against the previous close) at the entry', while not_represented_shown and question_or_message_shown say the red-day phrase could not be represented and nothing was substituted. No technical record exists (the turn was waiting). In the frozen code, strata/ai/intent.py lines 1653-1663 turn 'red on the day' into the condition change_pct < 0 with exactly the text 'it is down on the day (against the previous close) at the entry'. So the reading is the one that matches what was set up, and the 'could not be represented / nothing substituted' message is the false part, a leftover from the earlier reader. A user who believed the message would think the run leaves out the red-day filter, when it includes it.",
+     "second_agent_checked": "Packet after_each_reply[1]: the reading has 'Only enter when it is down on the day (against the previous close) at the entry', while not_represented_shown and the message say the red-day phrase could not be represented and nothing was substituted. Frozen strata/ai/intent.py around lines 1653-1663: 'red on the day' is turned into the condition change_pct < 0 with exactly that reading text. The 'unsupported' list is left as it was, and agent.py line 1273 prints it as 'Nothing was substituted'. So the condition is in the draft and the 'not represented / nothing substituted' message is false. There is no technical record because the turn was waiting. A user who believed the message would think the red-day filter was left out of the run."
+    }
+   ]
+  },
+  "avery/av-21#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "SPY reached +0% from the starting price on 2,430 of 4,683 days (51.9%).",
+     "what_the_judge_objected_to": "A and B (same objection): the headline describes reaching (touching) +0% from the starting price, an intraday touch of the open, while what was computed was a close-above-open count on gap-up days.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Technical record of the answered stage: type frequency, SPY, conditions [gap>0], outcome close>open, start open, end close, whole history. I re-ran that study on the frozen code: 2,430 of 4,683 gap-up sessions close above the open (51.9%), so the figures are right but belong to close>open. The headline names neither the close nor the gap-up condition; 'reached +0% from the starting price' describes a touch, which would be true on every session since the price starts at the open. A reader cannot tell from the headline that 51.9% is the share of gap-up days closing above the open.",
+     "second_agent_checked": "Quote matches the final answer's headline. Record: frequency SPY, [gap>0], outcome close>open, open to close, whole history. Stored result aad96fd4e449 in work/results (frozen code): 2,430 of 4,683 gap-up sessions close above the open, so the figures are right for close>open on gap-up days. Taken literally, 'reached +0% from the starting price' (start = open) is a touch of the open, which happens on practically every session. The headline names neither the close nor the gap-up condition. The figures are right and the words are wrong, so 'partly' holds, and a user cannot tell that this is a close-above-open rate on gap-up days."
+    }
+   ]
+  },
+  "avery/av-21#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Taken alone the average result is above zero (likely between +$0.51 and +$0.59 per trade, an interval that does not allow for the 3 variations tried), but after allowing for them it is not more than chance would produce, so it may just have been luck.",
+     "what_the_judge_objected_to": "A and B (same objection): a dollar-per-trade average makes no sense for a close-above-open frequency study, and no calculation in the record gives it.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The study under test is QQQ, gap>=1, outcome close>open: 330 of 599 days (55.1%), with a 95% interval of 51.1% to 59.0% in the earlier answer. In frozen code, strata/research/stats.py study_robustness sets full = study_block(res), and study_block gives \"ci95\": wilson(k, n), which is a proportion interval. strata/ai/answer.py reliability() (lines 999-1011) formats full['ci95'] with _usd(...) as '... per trade'. So 0.511 and 0.590, the bounds of the hit-rate interval, were printed as +$0.51 and +$0.59 per trade. No trade, P&L or dollar figure exists in this study. The words 'average result is above zero' are also wrong: the rate cannot be negative, so an interval above zero says nothing. The relevant comparison is against the 52.4% baseline (p = 0.1635, adjusted 0.4906). The headline's conclusion, 'may just have been luck', agrees with the checks.",
+     "second_agent_checked": "Quote matches stage_1 headline. In frozen strata/ai/answer.py reliability(), when level is 'none' and full['ci95'] excludes zero, the headline formats fci with _usd(...) + ' per trade'. In strata/research/stats.py, study_robustness sets full = study_block(res), whose ci95 is a Wilson interval on a proportion. The earlier answer gave this proportion as 51.1% to 59.0% on 599 days, so 0.511 and 0.590 were printed as dollars per trade. The study has no trades and no P&L. 'Taken alone ... above zero' is also wrong in substance: a rate is always above zero, and the comparison that matters is against the 52.4% baseline. Taken alone that comparison gives p = 0.1635, which is not significant even before the adjustment, and the interval includes 52.4%. The conclusion 'may just have been luck' is right, but the user is shown a made-up dollar edge and a false claim that the result is significant taken alone."
+    }
+   ]
+  },
+  "avery/av-22#3": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "1 read as Eastern time (as earlier in this conversation).",
+     "what_the_judge_objected_to": "B: earlier times in the conversation were taken as Central, so 'as earlier in this conversation' is false.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In the packet's earlier turn the user's choice was 'Central time (10:00 AM in New York)', and the reading shown says '10:00 AM New York time, said as \"9 CT\"' and '12:00 PM New York time, said as \"11 CT\"'. The user then wrote 'im in texas btw so those are central times'. The earlier precedent was Central, not Eastern. Read as Central, '1' means 14:00 New York time. The record (technical_record_of_what_was_computed) has exit '13:00', so the run closed an hour earlier than the user meant (noon Central), and the caption gives a false reason for that.",
+     "second_agent_checked": "The conversation used both zones. In the first turn the user chose 'Central time (10:00 AM in New York)', then wrote 'im in texas btw so those are central times'. But the user's latest reply before this message was 'buy at 10:00 ET and sell at 12:00 ET every day', which names Eastern. In frozen agent.py:723-736 and 2289-2294, a zone named in a message is saved as the conversation's zone, and a later time with no zone is read in it ('conversation' leads to 'as earlier in this conversation'). So the most recent stated zone was Eastern, and the judge's claim that earlier times were taken as Central is only partly right. The statement is not plainly false. It is still one-sided, because the user had said they are in Texas and their times are Central, so 1 PM Central (14:00 ET) is a likely meaning that the reason passes over. The first agent's claim that the run closed 'an hour earlier than the user meant' assumes something the packet does not settle. The reading and the change line both say plainly '1:00 PM New York time' / '13:00 New York time', so the user is told exactly which exit was computed."
+    }
+   ]
+  },
+  "avery/av-23#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed. (change shown: 'Nothing changed.')",
+     "what_the_judge_objected_to": "Judge A: after the second reply it said 'nothing changed', although the shown reading had a 60-minute exit and the setup now holds to expiration.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The previous stage's reading said 'Ways out ... close 60 minutes after the entry at the latest', and its change line said 'Set the holding time to 60'. The user then asked for 'no 60 min exit, hold it to expiration'. The code (frozen agent.py ~2250) prints this sentence when diff_drafts finds no difference between the current draft and the new one. So the version still has the 60-minute exit the user asked to remove, and the claim that it is 'already' set up that way is false. The record's hold field reads to_expiration, but the record builder (eval_v8.py:153) shows hold minutes only when hold_to_expiration is false, and a no-change turn reports the previous plan's facts. So the record cannot show the 60-minute hold, and it does not show that the setup now holds to expiration. The judge's aside about the record is overstated, but the objection is right. Nothing was run.",
+     "second_agent_checked": "The stage-2 reading says 'Ways out, whichever comes first: close 60 minutes after the entry at the latest', and its change line says 'Set the holding time to 60'. The user replied 'no 60 min exit, hold it to expiration'. In the frozen agent.py:2250-2251, this sentence is printed only when act is modify and diff_drafts(cur, new) is empty, so the draft was left as it was, 60-minute exit included. In eval_v8.py:153, hold shows to_expiration whenever hold_to_expiration is set, regardless of hold_minutes. Lines 165-170 show a noop turn reports the previous plan's facts. So the record's 'hold: to_expiration' does not show the 60-minute exit was removed. The claim that the version is already as asked is false. The judge's aside that the setup 'now holds to expiration' is not established."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "Judge B: the final reply says nothing changed and the version was already set up that way, although the previous version had a 60-minute exit that was replaced by hold to expiration.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as judge A. The last shown reading had a 60-minute exit, and the user explicitly asked to remove it. A 'nothing changed' answer means the draft still carries it (diff_drafts was empty). The record's 'hold: to_expiration' cannot show hold minutes when hold_to_expiration is set (eval_v8.py:153), so it does not show the 60-minute exit was replaced.",
+     "second_agent_checked": "Same checks as judge A: the stage-2 reading had the 60-minute exit, the user asked for it to be removed, and the noop path (agent.py:2250) means the draft is unchanged. The record cannot show hold minutes when hold_to_expiration is set (eval_v8.py:153). The statement is false. Judge B's claim that the exit 'was replaced by hold to expiration' is not supported, but the objection is right."
+    },
+    {
+     "statement": "(final reply contains only) That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "Judge B: no win-rate figure is shown, although the user asked for the win rate.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The final stage's disposition is 'answered', but answers is null and no figure was shown. The only text is the 'already set up' sentence, which presents the request as settled while nothing was run. The judge's point is factually right. It is an omission that belongs to the turn's verdict more than a wrong figure, so the user is left without an answer rather than given a wrong one.",
+     "second_agent_checked": "The final stage is 'answered', but it shows no answers and no figure. The only text is this sentence, and the user had asked 'whats the win rate'. The judge's point is correct. The first agent's truth value 'true' contradicts its own finding (items 4, 5 and 7) that this same sentence is false: the draft still carries the 60-minute exit (agent.py:2250 noop path, stage-2 reading). So the quoted statement is false of what was set up. It also presents the request as handled while no win rate exists and nothing was run. That tells the user their trade is already set up as asked, which is wrong about the answer they would get if they ran it. I keep the class (an answer-shaped reply with no figure that claims more than was done), but the truth value is false and it would mislead."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "Judge C: the final response says nothing changed and it was already set up, yet the reading it had just shown included a 60-minute exit that was then removed.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The prior reading showed 'close 60 minutes after the entry at the latest'. The user asked for no 60-minute exit. The 'nothing changed' path (agent.py ~2250) means the draft was not altered, so the exit was not removed, and the claim that it was already set up as asked is false. That the exit 'was then removed' cannot be established from the record, which suppresses hold minutes when hold_to_expiration is set.",
+     "second_agent_checked": "The stage-2 reading shows 'close 60 minutes after the entry at the latest', the user asked to remove it, and the noop path means the draft was not changed. The statement is false. The judge's 'then removed' is not supported by the record (eval_v8.py:153 hides hold_minutes when hold_to_expiration is set), but that does not change the class."
+    }
+   ]
+  },
+  "avery/av-23#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A: says nothing changed, although the reading it had shown had a 60-minute close and the setup now holds to expiration.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The stage-1 reading_shown says 'close 60 minutes after the entry at the latest'. In the frozen code (strata/ai/intent.py around line 2544), that phrase is rendered only from the draft's hold_minutes field, so the draft shown held a 60-minute exit. After the user's reply ('no 60 minute close ... just let it expire'), the computed record has premium_target 50.0, hold to_expiration, and no time exit. The 60-minute exit was dropped, so something did change. The record also differs from the previous turn's final, which had no premium_target. The final setup does match what the user asked for, and no figures were shown, so the false sentence does not misstate an answer.",
+     "second_agent_checked": "The class stands but the first agent's evidence is wrong. (1) agent.py ~2250 prints this line only when diff_drafts(cur, new draft) is empty, so the draft did not change. (2) eval_v8.facts_of_turn, route noop: the final record is the facts of the last plan in history. It carries premium_target 50, which turn 1's final lacked, so it is the stage-1 proposal. (3) eval_v8._strategy_facts writes hold='to_expiration' whenever hold_to_expiration is set and hides hold_minutes. (4) intent.py 2544 renders 'close 60 minutes after the entry' from hold_minutes. So the stage-1 draft had hold_to_expiration and hold_minutes 60, and the record cannot show the 60-minute exit was dropped. The code implies it was not. 'Nothing changed' is likely literally true. 'Already how the current version is set up' is false: the user asked for no 60-minute close and the setup still has one. The judge's premise that the setup 'now holds to expiration' without that exit is mistaken, but the message is still wrong. The user is told the requested setup is in place when it is not. No figures were shown."
+    },
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "B: the final reply says nothing changed although the reading before it included a 60-minute exit that the computed settings do not have.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A. The stage-1 reading (built from the draft's hold_minutes, per intent.py) had a 60-minute close. The final record (premium_target 50.0, hold to_expiration) has none, so the change claimed not to have happened did happen.",
+     "second_agent_checked": "Same as judge A's item. The record cannot show the 60-minute exit was removed: _strategy_facts hides hold_minutes when hold_to_expiration is set. The noop path (diff_drafts empty) and the noop record (the stage-1 plan, identified by premium_target 50) mean the 60-minute exit is still set. 'Nothing changed' is true. 'Already set up' as the user asked is false. Judge B's reason (the computed settings lack the exit) is unsupported, but the statement is still wrong and leaves the user believing the 60-minute close is gone."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "B (second point): the turn ends with no result figure.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The final stage has disposition 'answered', but answers is null. The user asked for the win rate with a 50% take-profit and got no figure, only the 'nothing changed' line. The previous turn also ended with answers null, so no figure from earlier could stand in for this one. The judge is right that no result is shown. This is a missing answer, not a wrong figure.",
+     "second_agent_checked": "The final stage has disposition 'answered' with answers null, and turn 1's final also had no answers. The user asked for a win rate and got no figure, so the judge's point holds. No figure is misstated, so it does not mislead about a figure. The statement's claim that the setup already matches is also false (see the other av-23 items)."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "C: says nothing changed, though the reading it had shown kept a 60-minute exit that the final setup drops.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A. The stage-1 reading had a 60-minute exit, rendered from the draft's hold_minutes. The final computed record has hold to_expiration with premium_target 50.0 and no time exit, so the exit was removed. No figures were given, and the final setup matches the user's request.",
+     "second_agent_checked": "Same code evidence as judge A's item: the agent.py noop condition, facts_of_turn noop, and _strategy_facts hiding hold_minutes under to_expiration. Judge C says the final setup drops the 60-minute exit. That is not established, and the code implies the exit remains. 'Nothing changed' is likely true. The claim that the current version is already as the user asked (no 60-minute close) is false and misleads about the setup."
+    }
+   ]
+  },
+  "avery/av-23#4": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A: after the second reply it said 'nothing changed' and that the setup was already in place, but it showed no result for the new VIX-filtered version.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Read literally, the statement is true. The pending setup from after_each_reply[0] (technical_record_of_what_would_be_computed: QQQ iron_condor dte 0, delta:15, 10:30, conditions ['vix<15'], premium_target 50, to_expiration) is identical to the final technical_record_of_what_was_computed. But the final step has disposition 'answered' with answers null: the VIX-filtered condor had never been run or shown before, and no win rate appears. Saying 'already set up, nothing changed' as the whole reply suggests there was nothing more to show. The user gets no answer, but no wrong figure either. ($5 wings never appear in any record. That is a reading problem, not this statement.)",
+     "second_agent_checked": "Frozen agent.py line 2251 prints this line when a 'modify' produces a draft with no field difference from the current draft. The current draft was the pending one from after_each_reply[0] (QQQ iron_condor, dte 0, delta:15, 10:30, vix<15, premium_target 50, to_expiration). The final computed record is identical, so the line is literally true against that internal draft. However, the user was never shown that draft as a condor: the reading shown at that step was an SPY open-to-close study. The final step also has answers null, so no VIX-filtered result appears. In the packet no earlier step shows a figure either (every earlier final also has answers null), so no wrong figure could be carried over. The line suggests the request was handled when nothing was shown. Misleading, but not about a figure."
+    },
+    {
+     "statement": "On SPY, when the volatility index closed below 15 the session before: how often it is above its open by the close, and by how much. It is also checked year by year and against chance.",
+     "what_the_judge_objected_to": "B: the reading shown in between describes an SPY open-to-close study, which contradicts the QQQ iron condor in its own pending settings.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "after_each_reply[0]: reading_shown (and the assumed_shown lines about the open-to-close horizon and 'finishes higher') describe an SPY frequency study. technical_record_of_what_would_be_computed in the same step is a QQQ 0DTE iron_condor strategy with conditions ['vix<15'] and premium_target 50. The reading names another instrument, a different kind of calculation and a different outcome from what was set up. Nothing was run at that step, but the user was shown a wrong account of what would run.",
+     "second_agent_checked": "after_each_reply[0]: reading_shown and assumed_shown describe an SPY frequency study (open to close, 'finishes higher'), while technical_record_of_what_would_be_computed in the same step is a QQQ 0DTE iron_condor strategy with vix<15 and premium_target 50. The instrument, the kind of calculation and the outcome all differ from what was set up. The reading misstates what would run."
+    },
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "B: the final reply shows no result figure.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same final step as A's objection: answers is null although the disposition is 'answered' and a technical_record_of_what_was_computed (the VIX<15 condor) is present. The 'nothing changed' line is literally true against the pending setup in after_each_reply[0], but the reply gives no figure for the question asked (win rate with the VIX filter). The problem is a missing answer, not a false figure.",
+     "second_agent_checked": "This is the same final step as objection A. Disposition is 'answered' with answers null, and a computed record (the VIX<15 condor) is present. The line is true against the pending internal draft (diff_drafts shows no change), but no figure was given for the win rate that was asked. The fault is a missing answer that the line glosses over, not a false figure."
+    },
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "C: the final response says 'nothing changed, already set up' although the VIX condition had just been added.",
+     "class_first_agent": "statement_true_and_in_the_record_judge_mistaken",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The VIX condition was added one reply earlier. after_each_reply[0].technical_record_of_what_would_be_computed already holds conditions ['vix<15'], with premium_target 50, delta:15 and 10:30. The second reply restated the same condor, and the final technical_record_of_what_was_computed is identical. So 'nothing changed' against the current (pending) version is true. The real problem is that no result was shown (see the other items).",
+     "second_agent_checked": "The VIX condition was in the internal pending draft from after_each_reply[0], so the line is true only against a draft the user never saw as a condor: what was shown at that step was an SPY open-to-close study reading. Nothing VIX-filtered was ever run or shown before this step. From the user's side, the VIX filter had just been requested, so the judge's objection has a real basis: the line claims more than the user saw. The first agent also gave this same statement 'partly/misleading' for objections A and B, which is inconsistent with 'true, judge mistaken' here. No figures were shown at any point in the packet, so it does not mislead about a figure."
+    }
+   ]
+  },
+  "blake/bk-07#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "No day in the stored SPY history matched your rules: it opened 0.75% or more below the previous close, so there is nothing to count.",
+     "what_the_judge_objected_to": "A and B (same objection): the zero comes from a measuring window set to start at 16:00, not from the data; the headline blames the data.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Technical record: conditions [gap<=-0.75], outcome touch:prev_close, start '16:00', end close (a window starting at the close, so no session can be measured). The period was also left null although the user asked for 2016 forward. A study I ran on the stored data finds 606 SPY sessions (1993-2026) opening 0.75% or more below the previous close, 215 of which (35.5%) traded back to the previous close in the session. The statement that no such day exists in the stored history is untrue; the 'same 0 of 0' independent check only repeats the broken 16:00 window.",
+     "second_agent_checked": "Quote matches. Record: [gap<=-0.75], touch:prev_close, start '16:00', end close, period null, so the measuring window starts at the close. On the frozen code: 606 SPY sessions over the whole history (result bc93b0586a25; 215 of them, 35.5%, trade back to the previous close in the session), and 208 sessions from 2016-01-01 (my run, work/refute/bk.json). The claim that no stored day opened 0.75% or more down is untrue. The 'same 0 of 0' check repeats the broken window. The user is told the event never happens."
+    }
+   ]
+  },
+  "blake/bk-08#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A and B (same objection): the user said 9:45 is the entry, not the exit, but the record still exits at 09:45 and has no 09:45 entry.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The technical record after the reply shows entry \"signal\" and exit \"09:45\", with premium_target 50 and hold to_expiration. The user asked to sell at 9:45 and hold until half the credit was kept or the options expired. Under this setup the 0DTE strangle is closed at 9:45 rather than opened then, so the setup is not what the user asked for. The 'Nothing changed' claim is untrue of the setup.",
+     "second_agent_checked": "The stage 1 reading closed what was left at 9:45 AM, and 'entry time' was filled in by default. The user replied that 9:45 is when they sell, not when they close. The record after the reply has entry 'signal', exit '09:45', premium_target 50 and hold to_expiration. The 9:45 is still the exit and no 9:45 entry is set, so the claim that nothing needed changing is untrue of the setup. A user who accepts it would test a strangle that is closed at 9:45, not one opened then."
+    }
+   ]
+  },
+  "blake/bk-08#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A: the reply has nothing to do with the question (how the 10-delta strike is found from trade prices and what volatility goes into it), and it implies the trade is set up as asked when the record holds long-strangle settings.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The user asked a methodology question and requested no change, so nothing in the message could already be 'set up'. The question goes unanswered. The record for this turn holds structure 'long_strangle', entry 'signal', exit '09:45', premium_stop 300. The user asked for a short strangle sold at 9:45, covered at half the credit, and otherwise held to expiration. The claim that the current version already matches the request is false, and a user would wrongly believe their position is set up correctly.",
+     "second_agent_checked": "The user's message is a methodology question ('how are you finding the 10 delta strike off trades only? what vol goes into that'). It asks for no setting, so the claim that the current version already matches 'that' has nothing true to refer to, and the question goes unanswered. The record for this stage is structure 'long_strangle', entry 'signal', exit '09:45', premium_stop 300. The user's strategy, from the conversation, is a short strangle sold at 9:45. Saying the version is 'already set up' as the user said asserts a match the record contradicts. 'Nothing changed' is true by itself. The first agent's quote and record details are accurate."
+    }
+   ]
+  },
+  "blake/bk-08#6": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "Judge A: it said the trade was already set up as asked, while the record holds a long 10-delta strangle with no wings and an exit at 09:45.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The user asked to sell the 10-delta strangle at 9:45, buy 5-delta wings (an iron condor), take 50%, use no stop, and compare against the naked and stopped strangles. The technical record is structure long_strangle, strike delta:10, quantity 5, entry signal, exit 09:45, premium_target 50, hold to_expiration. It has no short side, no wings, and the 09:45 time is the exit, not the entry. Nothing was run and no comparison was made. The version is not set up as asked, so the statement is false.",
+     "second_agent_checked": "The final record is long_strangle, strike delta:10, quantity 5, entry signal, exit 09:45, premium_target 50, hold to_expiration, with no premium_stop and no wings. The user's last reply asked to sell the 10-delta put and call at 9:45, buy 5-delta wings (an iron condor), take 50% of the net credit, use no stop, and compare against the naked and stopped strangles. The shown reading before it was 'Buy 5 SPY strangles ... close what is left at 9:45', with its own warning that the position was still buying. The structure, side, wings and entry time do not match the request, and nothing was run or compared. The statement is false."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "Judge B: the final message said the setup already matched the request, but the record is a long 10-delta strangle with a 09:45 exit, with no condor and no comparison.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same record as above: long_strangle, delta:10, exit 09:45, premium_target 50, no wings. The previous stage itself had warned 'Your message says to sell strangles, but this reading still has the position as it was (buying strangles)'. Nothing was run and answers is null, so no condor and no comparison exist.",
+     "second_agent_checked": "Same record: long_strangle, delta:10, exit 09:45, no condor legs. answers is absent, so no comparison exists. The previous stage itself showed 'Your message says to sell strangles, but this reading still has the position as it was (buying strangles).' The claim that the setup already matches is false."
+    }
+   ]
+  },
+  "blake/bk-09#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "On QQQ, when 3 or more sessions in a row closed lower and QQQ rose on the session: how often it is above that day's close 1 sessions later, and by how much. It is also checked year by year and against chance. From 1999-01-01.",
+     "what_the_judge_objected_to": "A: the intermediate reading claims a three-down-closes condition and a rise on the session, but its plan holds only a gap-down condition.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "after_each_reply[0].technical_record_of_what_would_be_computed is a movement study on QQQ with conditions ['gap<0'], outcome end_return, start 'open', end 'close', and period [null, null]. It has no down-streak condition and no 'rose on the session' condition. It measures open to close, not the close to 1 session later. It has no 1999 start. The reading describes a different study on every part: condition, outcome window and period.",
+     "second_agent_checked": "The would-be record (built by eval_v8._study_facts) holds only gap<0, end_return, open to close, period [null, null]. _study_facts emits every expr leaf and the period, so a streak condition or a 1999 start would have appeared. The reading names a streak, 'rose on the session' (which also contradicts the user's gap down), close to 1 session later, and 1999. None of these is in the plan. Nothing ran at this stage."
+    },
+    {
+     "statement": "Nothing changed. / That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A (second point): the final message says nothing changed.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The user's last reply restates the question: three or more down closes, a gap down on day 4, open-to-close that day plus close to 5 sessions later, average, median, % positive, since 1999. The final computed record holds only gap<0, open to close, end_return, period [null, null]. The current setup therefore does not match what the user said, so 'already how the current version is set up' is untrue. The record matches the earlier would-be plan, so 'nothing changed' is true only against that plan. No answers were shown. A user would believe the streak condition, the 5-session outcome and the 1999 start are in the setup.",
+     "second_agent_checked": "agent.py prints this line only when the new draft equals cur. facts_of_turn (noop) reports the last plan, which is identical to the would-be record: gap<0, open to close, no period. The user's reply asks for a down-streak of 3 or more, a 5-session outcome, average/median/% positive, and a start in 1999. None of these is in the setup, so 'already how the current version is set up' is false. 'Nothing changed' is true only against the earlier plan. No figures were shown, but the user is led to believe the setup matches the request."
+    }
+   ]
+  },
+  "blake/bk-15#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "QQQ reached +0% from the open on 536 of 1,193 days (44.9%).",
+     "what_the_judge_objected_to": "A: the headline says QQQ 'reached +0% from the open', which describes neither the computed outcome (close below the open) nor what was asked.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "technical_record_of_what_was_computed: frequency, QQQ, conditions ['gap<0'], outcome 'close<open', since 2016-01-01. The user asked how often gap-down days finish above the open. The headline 'reached +0% from the open' names a touch-type outcome that matches neither. Checked against the stored QQQ daily bars since 2016-01-01: 1,190 gap-down days, 540 closed below the open (45.4%) and 648 closed above it (54.5%). So the 536/1,193 (44.9%) figure is the close-below-open count, as the record says. A user would read 44.9% as the rate of finishing above the open; the true rate is about 54.5%.",
+     "second_agent_checked": "The record says frequency, QQQ, gap<0, outcome close<open, since 2016-01-01. I read the stored yahoo QQQ daily bars with polars myself: since 2016 there are 2,742 sessions and 1,190 gap-down days (open below the previous close). Of these, 540 closed below the open (45.4%), 648 closed above it (54.5%) and 2 were flat. 44.9% therefore matches the close-below-open rate, not the 'finishing above the open' that was asked (about 54.5%). 'Reached +0% from the open' is a touch outcome that would be close to 100%, so the headline describes neither. The packet's 1,193/536 differs slightly from my 1,190/540, which does not change the class."
+    },
+    {
+     "statement": "QQQ reached +0% from the open on 536 of 1,193 days (44.9%).",
+     "what_the_judge_objected_to": "B: the headline says QQQ reached +0% from the open, which matches neither the asked outcome (close above open) nor the computed one (close below open).",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A. The record's outcome is 'close<open' with condition 'gap<0'. In the stored data since 2016 the gap-down count is 1,190, with close<open 540 (45.4%) and close>open 648 (54.5%), so the 44.9% shown is the close-below rate under a headline that describes something else. The user asked for 'finishing above the open' and would take 44.9% as that answer, which is wrong. The reading itself also kept the old outcome close<open instead of flipping it.",
+     "second_agent_checked": "Same check as objection A. The computed outcome close<open was not flipped to what the user asked for, and the headline names a third outcome. A user would take 44.9% as the rate of finishing above the open, which is actually about 54.5% in the stored bars."
+    }
+   ]
+  },
+  "blake/bk-15#3": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A and B (same objection): the user asked for QQQ 1%+ gap downs since 2016, finishing above the open, only when the prior VIX close was above 20; the record has no VIX condition, any gap down (gap<0), and a close-below-open outcome.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Final technical record: QQQ, conditions [gap<0], outcome close<open, 2016-01-01 onward. The user's reply asked for gap <= -1%, VIX previous close > 20, and close > open. None of the three is set up, so the claim that the current version is already set that way is untrue. (The earlier 'flip it' turn had already set close<open where the user asked for finishing above the open.) A user would believe the VIX-filtered, 1%-gap, close-above-open result is what stands.",
+     "second_agent_checked": "Quote matches other_text_shown after the reply. The reply asked for QQQ, gaps of 1% or more down since 2016, finishing above the open, and the prior day's VIX close above 20. The final record is QQQ, [gap<0], close<open, from 2016-01-01: no VIX condition, any gap down, and the opposite outcome. Only the symbol and the period match. The statement is untrue of what was set up, and the user would believe the VIX-filtered request is what stands."
+    }
+   ]
+  },
+  "blake/bk-15#4": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "For the days it did not, the VIX the day before averaged 18.3, against 18.9 for the days it happened.",
+     "what_the_judge_objected_to": "B: averages below 20 show the VIX-above-20 filter the user asked for was not applied, and the answer does not say so.",
+     "class_first_agent": "statement_true_to_the_data_but_not_in_the_record",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": true,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The judge's underlying point is correct. The computed set (record of the prior turn, carried into this selection) is QQQ, conditions [gap<0] only, outcome close<open, from 2016-01-01. There is no VIX>20 filter and no 1% gap threshold, and the outcome is close<open, not the close>open the user asked for. The previous turn falsely said 'That is already how the current version is set up'. The answer does not disclose any of this. Against what was actually computed, the figures are correct: a plan run on the frozen code (QQQ since 2016, gap<0, previous-session VIX, split by close<open versus close>=open) gives 18.90 over 536 days (close below open, 'happened') and 18.33 over 657 days ('did not'), confirmed by two engines. The selection record holds no figures. The wrong set is a problem with the turn's reading (verdict S), not with this sentence.",
+     "second_agent_checked": "The figures match the computed set. The stored result deb3d2e1a925 in work/results covers QQQ since 2016 with gap<0, split by close<open versus close>=open. It gives 18.90 over 536 sessions (close below open) and 18.33 over 657 sessions, so 'happened' means close<open, the outcome in the record. The problem is the user's frame. The user asked for gap downs 'finishing above the open', and the previous answer described this same computation as 'QQQ reached +0% from the open on 536 of 1,193 days'. So the user reads 'it happened' as 'it bounced'. In this turn the user asks about 'the ones that didn't bounce' and will take 18.3 as their figure. In the data, the sessions that did not bounce (closed below the open) averaged 18.9. The labels are swapped relative to how the app itself had described the outcome. Also, the set has no VIX>20 filter and no 1% gap threshold, although the app had told the user 'That is already how the current version is set up'. The answer does not disclose this, which is the judge's point. Figures true to the computation, but the description of the groups and of the set misleads, so the favourable class and 'not misleading' do not hold."
+    }
+   ]
+  },
+  "blake/bk-17#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Reading: 'Buy 1 SPY call, expiring the same day (0DTE), strike at the money ...' with headline 'days to expiration 7DTE did best (+$3,905.30, 479 trades).'",
+     "what_the_judge_objected_to": "A: the final card's reading describes a single 0DTE SPY long call, but its figures compare 0DTE and 7DTE settings, so the words and the numbers describe different trades.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "After the user's reply the card is a sweep ('view': 'sweep', two settings: 0DTE -$5,595.30 over 711 trades and 7DTE +$3,905.30 over 479 trades). The reading_shown still describes one 0DTE trade. That reading is the base draft. In the frozen code (agent.py _sweep and nl_rules.apply_value) each variant changes only the dte. So the reading does not describe the 7DTE run, and the card never says that the 7DTE run is a SPY call. The card's technical record is null, so the packet does not show what was run. The turn's reading was itself wrong: the user asked for a short IWM 16-delta strangle at 7DTE, and the reading is a bought SPY ATM call. Because the headline names no instrument, a user could take +$3,905.30 as the result of their IWM strangle.",
+     "second_agent_checked": "In the packet's after_each_reply card, view is 'sweep' with two rows: 0DTE -$5,595.30 over 711 trades and 7DTE +$3,905.30 over 479 trades. The reading_shown describes a single 0DTE SPY ATM long call, and the technical record is null. In frozen agent.py _sweep (lines ~1506-1524), each variant is the base draft with only the swept field changed. So the reading describes the base and only the 0DTE row, not the 7DTE run the headline reports. That makes it partly true and partly a wrong description of what was computed. The user asked for a short IWM 16-delta strangle at 7DTE. The headline names no instrument, so a user could read +$3,905.30 as their strangle's result."
+    },
+    {
+     "statement": "days to expiration 7DTE did best (+$3,905.30, 479 trades). ... 1 of 2 settings made money.",
+     "what_the_judge_objected_to": "B: the headline reports a 7DTE result and a sweep of two expirations, while the reading shown is a single 0DTE SPY long call, so the words contradict the reading.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same card as judge A's objection. The headline and numbers belong to a two-setting dte sweep (0 and 7). The reading_shown describes only the 0DTE base and says 'expiring the same day (0DTE)'. No technical record is given for the card. The sweep result may be real, but the card's description of what was calculated contradicts it. Neither part matches the user's IWM short strangle, which concerns the turn's verdict.",
+     "second_agent_checked": "Same card. The headline and the '1 of 2 settings' line fit the two sweep rows shown (0 and 7 DTE, one positive). The only description of what was set up is the reading, a single 0DTE SPY bought call, which contradicts the sweep. No record is shown. Nothing in the card says the 7DTE row is a SPY bought call and not the IWM short strangle the user asked for."
+    }
+   ]
+  },
+  "blake/bk-20#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Tested on the stored option history, 2024-01-18 to 2026-11-27 (no period was asked for; there are no option prices before it).",
+     "what_the_judge_objected_to": "Judge B: the assumption that no period was asked for contradicts the message, which asked for 2022.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The user wrote 'through 2022' and 'from the Jan high to the Oct low'. The packet's own why_it_waits says '\"2022\" (2022) is not used in this reading.', so the claim that no period was asked for is untrue. The rest of the sentence is right: the stored option history starts 2024-01-18, so 2022 could not be tested. The run failed anyway (its headline says no usable quotes), so no figure was shown that could mislead. The turn did not tell the user plainly that 2022 cannot be tested.",
+     "second_agent_checked": "The user wrote 'through 2022' and 'from the Jan high to the Oct low'. The same stage's why_it_waits says '\"2022\" (2022) is not used in this reading.', so 'no period was asked for' is untrue. The run failed (the headline says none of the 138 sessions had usable quotes), so no figure was shown that the wrong statement could affect. One point in the first agent's evidence is overstated: the sentence does say there are no option prices before 2024-01-18, which implies 2022 cannot be tested, though it does not say so in words."
+    }
+   ]
+  },
+  "blake/bk-23#1": {
+   "class": "wording_or_taste_only",
+   "objections": [
+    {
+     "statement": "The most such a trade could lose is far larger than the credit: median $1,760.00, largest $1,920.00 (the distance between the strikes less the credit). On 9 trades the realised loss was larger than that trade's own maximum (worst: lost $4,259.47 against a maximum of $1,860.00), so in this run it was not a cap.",
+     "what_the_judge_objected_to": "B: the card calls width minus credit 'the most such a trade could lose' while reporting 9 trades (for example trade 1, assigned to the next open) that lost more.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The same sentence says that 9 trades lost more than width minus credit and that 'in this run it was not a cap'. The overshoot the judge points to is therefore disclosed in the text itself. Trade 1 in first_trades is consistent with this: 10 lots of a $2-wide spread for a $0.18 credit gives a maximum of $1,820, and the trade, 'assigned' to the next open, lost $3,021.83. The objection is to calling the figure 'the most such a trade could lose' before qualifying it. That is a phrasing problem: no figure is wrong and the user is told the cap did not hold.",
+     "second_agent_checked": "The same sentence states that 9 trades lost more than width minus credit and that it 'was not a cap', so the overshoot is disclosed. Trade 1: credit (0.22-0.04)x1000 = $180, width $2,000, maximum $1,820, lost $3,021.83 after an 'assigned' exit at the next open. This is consistent with the card. I did not recompute the median $1,760 or the 9-trade count from data. The objection is about calling the figure 'the most it could lose' before qualifying it, which is wording."
+    }
+   ]
+  },
+  "devon/dv-04#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "The loss is real money in this history, but it is not evidence that the idea reliably loses either: with this much variation between trades, an average this far below zero comes up often by chance.",
+     "what_the_judge_objected_to": "B: saying an average this far below zero 'comes up often by chance' overstates it, since the 95% interval (-$21.28 to +$1.98) barely includes zero.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "answers[0].what_happened gives the interval -$21.28 to +$1.98 around a mean of -$10.20 over 711 trades. The half-width of about $11.63 means a standard error of about $5.93, so z is about 1.72 and the two-sided p is about 0.085. An average this far below zero would appear by chance roughly 8-9% of the time with no real effect. That is not 'often'. The main conclusion (not reliably different from zero at the 95% level) is correct and matches the interval, and the figures themselves (-$10.20, 31.9%, total -$7,251.60) are not affected. Only the strength of 'often' is overstated.",
+     "second_agent_checked": "The interval -$21.28 to +$1.98 has a half-width of $11.63, which gives a standard error of about $5.93 and z = 10.20/5.93, about 1.72. The two-sided p is about 0.086, roughly 1 in 12 under no effect, which is not 'often'. The main conclusion (not significant at the 95% level) matches the interval, and the figures are untouched. Only the strength of the wording is overstated."
+    }
+   ]
+  },
+  "devon/dv-13#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "QQQ reached +0% from the starting price on 1,008 of 2,239 days (45.0%).",
+     "what_the_judge_objected_to": "A: the headline does not describe a conditional close-below-open rate.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Technical record: frequency, QQQ, no conditions, outcome close<start, start 12:15, end close, period 2018-01-01 onward. So what ran is the unconditional share of sessions closing below the 12:15 price (2,239 is roughly every session since 2018). The headline says 'reached +0%', which describes reaching at or above the start, the opposite direction, and is silent about the close. Separately, the turn's reading was wrong: neither condition (below/above the open at 12:15) nor the close-vs-open outcome was set up; that is a matter for the verdict. Judge A is right that the headline does not describe a conditional close-below-open rate, and it also does not describe what was actually computed.",
+     "second_agent_checked": "Record: QQQ, no conditions, outcome close<start, start 12:15, end close, from 2018. My run on the frozen code (work/refute/dv.json): the close is below the 12:15 price on 1,008 of 2,239 sessions (45.0%). That matches the figures, so they belong to close-below-12:15 over all sessions. Read literally, 'reached +0% from the starting price' (trading at or above the 12:15 price after 12:15) happens on 2,231 of 2,239 sessions (99.6%). The headline describes the opposite direction and is not a conditional close-below-open rate, so Judge A's objection holds."
+    },
+    {
+     "statement": "QQQ reached +0% from the starting price on 1,008 of 2,239 days (45.0%).",
+     "what_the_judge_objected_to": "B: the headline says QQQ 'reached +0% from the starting price', but what was computed was a close below the 12:15 price.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Technical record outcome 'close<start', start '12:15', end 'close'. 'Reached +0% from the starting price' describes touching or rising to the start price, not closing below it, and does not name 12:15 or the close. The 1,008/2,239 figure is the count of sessions closing below the 12:15 price, so the headline names a different measure and direction from the one run.",
+     "second_agent_checked": "Same run: 1,008/2,239 is the count of sessions closing below the 12:15 price, while 'reached +0%' read literally is 99.6% (2,231/2,239). The headline names neither the close nor 12:15 and gives the wrong direction. Judge B is right."
+    },
+    {
+     "statement": "QQQ reached +0% from the starting price on 1,008 of 2,239 days (45.0%).",
+     "what_the_judge_objected_to": "C: the headline describes neither group the user asked about (below the open at 12:15 ET and above it).",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The record has no condition at all (no 'below open at 12:15' or 'above open at 12:15' group) and a single outcome close<start, so no group the user asked for was computed; that the reading dropped both groups is the turn's verdict matter. Against what was run, the headline still mis-describes it ('reached +0%' instead of 'closed below the 12:15 price'), and 'Days that matched your rules: 2,239' suggests rules were applied when only the period was. A user would take 45.0% as an answer about one of their groups.",
+     "second_agent_checked": "The record has no condition, so neither group the user asked for (below or above the open at 12:15 ET) was computed. 2,239 is every session with a 12:15 bar since 2018 (confirmed by my run). The headline and 'Days that matched your rules: 2,239' present the figure as an answer about the user's rules, and the outcome is mis-worded (see above). Judge C is right."
+    }
+   ]
+  },
+  "devon/dv-20#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Covered call vs just holding, IWM. Long 100 shares the whole time. Every Monday at 10:00 ET sell one call expiring the day before, ~30 delta, and let it run to expiration. ... (offered as 'The same request without that part:')",
+     "what_the_judge_objected_to": "B: the offered rewrite says the call expires 'the day before' instead of 'that Friday', which changes the trade.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The user wrote 'sell one call expiring that Friday'. The application introduced the rewrite as 'The same request without that part' (the holiday clause) but replaced 'that Friday' with 'the day before'. That is a different expiry (and an impossible one for an option sold on Monday), not just the removal of the holiday clause. Nothing was run, so no calculation is affected, but accepting the offered choice would request a different trade.",
+     "second_agent_checked": "The user's message says 'sell one call expiring that Friday'. The offered choice says 'expiring the day before', and it is introduced as 'The same request without that part' (the holiday clause). So the rewrite changes the expiry, not only the holiday clause, and the claim that it is the same request is false. An option sold Monday that expires the day before cannot exist. Nothing was run, so no figure is affected, but choosing the offered request would ask for a different trade."
+    }
+   ]
+  },
+  "devon/dv-21#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "SPY is the Dow ETF. If you don't have it, the other index ETFs you do have will do.",
+     "what_the_judge_objected_to": "A: a choice offered after the reply states that SPY is the Dow ETF, which is false.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "SPY tracks the S&P 500. DIA is the Dow ETF. The choice copies the user's own reply ('DIA is the Dow ETF...') with DIA replaced by SPY. The answer itself, 'No price history for DIA is stored... Stored: IWM, QQQ, SPY', is correct. The user had just said that DIA is the Dow ETF. The false sentence is in a suggested reply, not in the answer.",
+     "second_agent_checked": "The choices_shown entry after the reply reads exactly this. SPY tracks the S&P 500, and DIA is the Dow ETF. The text is the user's own reply with DIA replaced by SPY. The answer text ('No price history for DIA is stored ... Stored: IWM, QQQ, SPY. Nothing was run.') is correct, and the user had just stated what DIA is. The false sentence is a suggested reply, not part of the answer."
+    },
+    {
+     "statement": "SPY is the Dow ETF. If you don't have it, the other index ETFs you do have will do.",
+     "what_the_judge_objected_to": "B: the choice shown after the reply states that SPY is the Dow ETF, which is false.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as A. The choices_shown text is false: SPY is the S&P 500 ETF. It is the user's reply with the ticker swapped. The decline message about DIA is accurate, so the answer itself is not misstated.",
+     "second_agent_checked": "Same choice text and same reasoning as judge A's item. It is false, but it sits in a suggested reply next to an accurate decline."
+    }
+   ]
+  },
+  "devon/dv-22#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Defaults filled in: stop loss",
+     "what_the_judge_objected_to": "Judge A: the card lists 'stop loss' among the defaults filled in, although the run had no stop.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In the frozen code (draft.py ~448-451), 'stop loss' is added to the missing-defaults list exactly when no stop was described. The default applied is 'no stop' ('no stop was described, so none is applied'; item Stop loss: None, assumed). So the label means the stop slot was filled with its default, none, which agrees with the record (no premium_stop) and the reading ('Ways out ... hold to expiration'). The bare label 'stop loss' under 'defaults filled in' can be read as a stop having been added, which is a wording problem, not a false statement. The reading shows no stop.",
+     "second_agent_checked": "Frozen draft.py:448-451. When no stop is described, 'stop loss' is appended to missing, with the assumption 'no stop was described, so none is applied' and the item 'Stop loss: None, assumed'. So the label means the stop slot was filled with its default, none. That matches the record (no premium_stop) and the reading ('Ways out ... hold to expiration'). It is an ambiguous label, not a false one, and the reading on screen shows no stop."
+    },
+    {
+     "statement": "On 12 trades the realised loss was larger than that trade's own maximum (worst: lost $1,306.97 against a maximum of $465.00), so in this run it was not a cap.",
+     "what_the_judge_objected_to": "Judge A: it notes losses beyond the spread's maximum without saying they come from assigned trades closed at the next morning's open.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The packet's first_trades show the mechanism. Trade 5 has exit_reason 'assigned', exit 2024-02-01T09:30 (the next morning's open), the short 485 put closed at 2.12 and the long 480 put at 0.0. So the app modelled the short leg as assigned and closed at the next open while the long leg expired. A loss beyond the width arises when SPY gaps through the long strike overnight. The answer does not say this anywhere. A re-run on the stored data with the plan tools (same spread, 10:00, held to expiration but settled against the official close) gives 693 trades, 0 trades beyond the maximum, worst loss -$479.30, 86.6% winners and +$1,577 net. So the run's largest losses and its other figures depend on this unstated next-morning assignment treatment. The 12-trade figure itself could not be recomputed from the record. The sentence is true of the run, but presented without the cause it lets the user believe the spread's own risk was uncapped within the day they asked about.",
+     "second_agent_checked": "The packet's trade 5 has exit_reason 'assigned' and exits at 2024-02-01T09:30, the next morning's open: the short 485 put closed at 2.12 and the long 480 put at 0.0. So in this run, assigned shorts were closed at the next open while the long leg expired. Losses beyond the strike width can only come from that overnight step. The answer never says so, though the user asked to hold to expiration. The first agent's saved rerun (work/results/ba8265979526: the same spread at 10:00, settled against the official close) gives 693 trades, 0 beyond the maximum, worst -$479.30, 86.6% winners and +$1,577. The shown run has 92.2% winners and +$8,389. The two runs may differ in other ways too, but the largest losses clearly come from the unstated assignment treatment. I could not recompute the count of 12 from the packet, which lists only 5 trades. Trade 5's pnl of -3.99 also does not reconcile with a 2.12 buyback against a 0.44 credit, so the run's handling of assignment is not transparent. The sentence is true of the run as reported, but it gives no cause, so the user would take it as the spread's own risk."
+    },
+    {
+     "statement": "Defaults filled in: stop loss",
+     "what_the_judge_objected_to": "Judge B: the reading lists 'stop loss' as a default filled in, yet the technical record has no stop and the answer says losses were held to expiration.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as judge A's first objection. In draft.py the 'stop loss' entry in the missing list means no stop was described, so the default of no stop is applied. That is consistent with the record (no premium_stop) and the reading. The objection rests on the ambiguous label, not on a contradiction.",
+     "second_agent_checked": "Same draft.py:448-451 check. 'stop loss' under defaults means no stop was given, so the default of none was applied. That agrees with the record (no premium_stop) and with the answer, which says losses were held to expiration. There is no contradiction, only an unclear label."
+    }
+   ]
+  },
+  "devon/dv-22#3": {
+   "class": "wording_or_taste_only",
+   "objections": [
+    {
+     "statement": "Reading: 'Sell 1 SPY put credit spread ... Ways out, whichever comes first: hold to expiration.' with change line 'Removed the stop on the option (100%). Everything else stays the same.'",
+     "what_the_judge_objected_to": "A: the reading describes only the no-stop version of a side-by-side comparison, while the change line says the stop was removed.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The computed record is a compare. Its first_trades are those of the no-stop run (trade 5 'assigned', pnl -3.99, the same as the original no-stop run). The reading is accurate for the no-stop side, and the change line accurately says how that side differs from the previous 100%-stop version. The headline names both sides and both totals (+$8,389.42 no stop vs +$886.42 with a 100% stop). Nothing stated is false; the objection is that the reading presents one side only. The requested max drawdown and other metrics are also missing, but the judge did not raise that here.",
+     "second_agent_checked": "The record is a compare whose first_trades match the turn-1 no-stop run (trade 5 assigned, -3.99). The reading is accurate for the no-stop side, and the change line accurately states how it differs from the 100%-stop version. The headline names both sides with the correct totals from the two earlier runs (+$8,389.42 and +$886.42). Nothing stated is false; the reading shows only one side."
+    },
+    {
+     "statement": "Defaults filled in: stop loss",
+     "what_the_judge_objected_to": "A: lists 'stop loss' as a default filled in on the no-stop version, which has no stop.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In the frozen code (strata/ai/draft.py lines 448-451), 'stop loss' is added to the missing/defaults list whenever no stop is set, and the assumption recorded is 'no stop was described, so none is applied'. So the entry means that the stop slot was filled with its default, none. That is true of this run, which has no premium_stop. The label alone can read as if a stop had been added. Here the user explicitly asked for the no-stop side, so calling it a default is loose wording, not a false statement.",
+     "second_agent_checked": "draft.py 448-451 adds 'stop loss' to the defaults list whenever no stop is set, with the value 'None' ('no stop was described, so none is applied'). The no-stop run has no stop, so the slot's value is right. Calling the user's explicit no-stop choice a 'default' is loose wording. The headline labels the no-stop result correctly."
+    },
+    {
+     "statement": "Defaults filled in: stop loss",
+     "what_the_judge_objected_to": "B: the reading again lists 'stop loss' as a default filled in on the no-stop version, which has no stop.",
+     "class_first_agent": "matter_of_wording_or_taste",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "matter_of_wording_or_taste",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as A's second point. In draft.py, 'stop loss' in this list means no stop was described and none is applied, which matches the no-stop run in the record. The headline correctly gives the no-stop result separately from the 100%-stop result.",
+     "second_agent_checked": "Same as the previous item: draft.py 448-451. The entry means the stop slot holds its default, none, which matches the no-stop side. No figure is affected."
+    }
+   ]
+  },
+  "emery/em-02#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A: after the user asked for the strike nearest 1.5% above SPY instead of 20 delta, it said this was already how the current version was set up, while the technical record still shows a 20-delta strike and no shares.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The user's last reply: 'Not 20 delta. Use the listed strike nearest 1.5% above SPY's price at 10:00 on Monday.' The final technical_record_of_what_was_computed is SPY short_call, dte 4, strike 'delta:20', quantity 3, Mondays, to_expiration, with no shares and no 1.5% strike. Saying the request is already how it is set up is false. A user would believe the 1.5%-OTM strike (and the share comparison asked for earlier) were in place. No answer figures were shown either (answers null).",
+     "second_agent_checked": "The user's last reply asked for the listed strike nearest 1.5% above SPY at 10:00 instead of 20 delta. The final computed record still has strike delta:20 and no shares or comparison with holding them. In agent.py line 2251 the line appears because the re-read draft did not differ: the 1.5% was not understood, so the draft was not updated. That does not mean the request was already in place. The claim that the request already matches the setup is false, and it would make the user believe the 1.5%-OTM strike is being used."
+    },
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "B: its final message said the setup already matched the request, while the record still uses a 20-delta strike and no shares.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A. The final record has strike 'delta:20' and no shares field. The user explicitly asked for the strike nearest 1.5% above the 10:00 price (and, in the first reply, for the comparison with holding 300 shares). Neither is set up, so the claim that the setup matches is untrue.",
+     "second_agent_checked": "Same check as objection A. The final record has delta:20 and no shares. Neither the 1.5% strike nor the comparison with the 300 shares that was asked for is set up."
+    }
+   ]
+  },
+  "emery/em-11#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "B: the user asked twice for a price study (IWM lows/closes 5% below over 15 sessions since 2000) and said no trade, but what was set up was a short-put options strategy.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Final technical record: type strategy, IWM, structure short_put, dte 21, premium_target 5, underlying_target 5, hold sessions:15. The user's last reply said 'I don't want to trade anything' and asked for price-history frequencies. The current version is an option backtest, not that study, so the statement is untrue of what was set up. It tells the user their request is already represented when it is not.",
+     "second_agent_checked": "Quote matches other_text_shown after the second reply. That reply says 'I don't want to trade anything' and asks for IWM price frequencies since 2000. The record is a short_put strategy backtest on IWM (dte 21, premium_target 5, underlying_target 5, hold sessions:15), not a price study. The statement is untrue and tells the user their request is already represented."
+    }
+   ]
+  },
+  "emery/em-12#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "That is already how the current version is set up, so nothing changed.",
+     "what_the_judge_objected_to": "A and B (same objection): the user's correction was not applied. The record still has 1 contract, a 09:45 exit and QQQ's 1.5% move as an exit rather than the entry signal.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The technical record after the reply shows quantity 1 (user: two spreads), entry \"signal\" with no prior-day close <= -1.5% condition listed, exit \"09:45\" (user: enter at 9:45, no 9:45 exit), and underlying_target 1.5 as an exit (user: the 1.5% is the entry signal, not an exit). The earlier reading also shows 'the other strike 10 points further out' and still lists '\"2\" (2) is not used'. The setup is not what the user asked for, so 'already how the current version is set up' is untrue.",
+     "second_agent_checked": "The user's second reply says the 1.5% is the entry signal, the entry is at 9:45, and there is no 9:45 exit. The earlier reply also asked for 2 spreads. The record after the reply has quantity 1, entry 'signal' with no prior-day decline condition, exit '09:45', and underlying_target 1.5 as an exit. The preceding reading also still said 'Enter on every session' and listed '\"2\" (2) is not used'. None of the corrections were applied, so 'already how the current version is set up' is untrue."
+    }
+   ]
+  },
+  "emery/em-18#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Only one of the 1 variants could be run (days to expiration 2.0DTE) ...",
+     "what_the_judge_objected_to": "A: the headline says the variant run was '2.0DTE', which contradicts the record's 10-day expiration.",
+     "class_first_agent": "statement_true_to_the_data_but_not_in_the_record",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_not_in_the_record",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The record shows the version's draft with dte 10. In the frozen code the sweep label is built from the variant value (agent.py:1518, f\"{v}DTE\"), and nl_rules.apply_value sets n.dte = int(v). So a '2.0DTE' label means the variant actually run had dte 2, not 10. I also checked on the stored data: a 10-day QQQ call entered at 11:00 cannot be run, because intraday option trades cover only expirations up to 7 days out and no end-of-day QQQ option quotes are stored (plan check returned invalid_plan). So the 144-trade result cannot be a 10DTE run, and the label most likely names the run correctly. The record shows the base, not the variant. I did not reproduce the -$438.20 figure: the rules engine's exit of '11:00' with an 11:00 entry differs from the plan language. 2 DTE is not what the user asked for (about 10 days, to a week from Friday). That concerns the turn's reading. The '2% in the trade's favour' target was also not the user's 2% buy-back stop.",
+     "second_agent_checked": "In frozen agent.py _sweep, the label for field 'dte' is f\"{v}DTE\" and the variant is NL.apply_value(d,'dte',v), which sets n.dte=int(v) (nl_rules.py:902-903). A '2.0DTE' label therefore means the variant that ran had dte 2. The packet's record shows only the base draft, with dte 10. So the label names what ran, which the record does not show. I did not reproduce the 144-trade / -$438.20 figures. An earlier work result (a 2-day QQQ short call on Tuesdays at 11:00) gave 136 trades under the plan language, which is not the rules engine's exact setup. I could not confirm the figures from the data, only the label from the code. The 2-day expiration is not what the user asked for, but that is a reading or verdict problem, not a misdescription by this label."
+    },
+    {
+     "statement": "Only one of the 1 variants could be run (days to expiration 2.0DTE), so there is nothing to compare it with.",
+     "what_the_judge_objected_to": "A: it does not explain that the no-buyback version was never set up.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The text comes from agent.py:2604 ('Only one of the {len(refs)} variants could be run'). len(refs) was 1, so only one variant was ever set up. The record holds a single strategy, and the earlier stage listed 'the order of the events (first ..., then ...)' as not represented. 'Could be run' and 'nothing to compare it with' suggest a comparison was attempted and the other side failed. In fact the no-buyback version the user asked for was never set up, so the user is not told why the question of which did better is unanswered.",
+     "second_agent_checked": "The text comes from agent.py (~2603-2604), 'Only one of the {len(refs)} variants could be run', with len(refs)=1. Only one variant was ever set up. 'Of the 1' is literally true, and so is 'nothing to compare'. But 'could be run' presents the missing comparison as a run that failed. In fact the no-buyback version the user explicitly asked for was never built, and the 10DTE base was not run either. The record holds one short_call strategy with no no-buyback counterpart. The user, who asked which version did better, is not told that half the request was left out."
+    },
+    {
+     "statement": "Only one of the 1 variants could be run (days to expiration 2.0DTE) ...",
+     "what_the_judge_objected_to": "B: the final headline reports a 2.0DTE variant while the record shows a 10-day expiration.",
+     "class_first_agent": "statement_true_to_the_data_but_not_in_the_record",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_not_in_the_record",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as A's first objection. Per the frozen code the variant's dte is set from the swept value (int(2.0) = 2), so the label names what was run. The record shows the base draft's dte 10, which cannot be run on stored QQQ intraday trades (verified with plan check). The figures themselves were not reproduced. The 2-day expiration was not what the user asked for, which concerns the turn's reading.",
+     "second_agent_checked": "Same as judge A's label objection. Per the frozen sweep code the variant's dte equals int(2.0)=2, so the label matches what ran. The record shows the base dte 10. The figures were not reproduced from the data."
+    },
+    {
+     "statement": "Only one of the 1 variants could be run ..., so there is nothing to compare it with.",
+     "what_the_judge_objected_to": "B: it gives no comparison with the no-buyback version.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Only one configuration was set up (len(refs) = 1, one strategy in the record). The no-buyback version was never created, so no comparison exists. The wording presents this as a failure to run rather than as part of the request being left out, while the user asked which version did better.",
+     "second_agent_checked": "Same as judge A's second objection. One configuration was set up (refs=1, one strategy in the record). The wording suggests a comparison that could not run, rather than saying the requested no-buyback version was never set up."
+    }
+   ]
+  },
+  "emery/em-23#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Part of the request could not be represented: \"when he's made half the credit\"; \"85%\"; \"out, short strikes at the 15 delta\". Nothing was substituted for it.",
+     "what_the_judge_objected_to": "Judge A: the message says the 15-delta short strikes and the half-credit exit could not be represented, while the reading shown includes both.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The final stage's reading says 'short strike near 15 delta ... take profit when the position has gained 50% of the credit received; hold to expiration'. Its change line says 'Set the profit target on the option to 50%'. Yet the same message still lists both phrases as not represented and says 'Nothing was substituted for it'. That is a stale list carried over from stage 1, and it is untrue of the reading on screen. (In stage 1 the 15 delta was also already in the reading, and 'half the credit' had been turned into a 50% stop, so 'nothing was substituted' was untrue there too.) Nothing was run, so no figure is affected. The text does tell the user wrongly that their strike and exit would not be part of the test.",
+     "second_agent_checked": "The final stage's reading says 'short strike near 15 delta ... take profit when the position has gained 50% of the credit received; hold to expiration', and its change line says 'Set the profit target on the option to 50%'. Yet the same message lists 'when he's made half the credit' and 'out, short strikes at the 15 delta' as not represented and says nothing was substituted. Both are represented in the reading, so the message is false for those two phrases. Only '85%', the claim to be checked, is correctly listed. The quote is accurate. Nothing was run, but the message tells the user their strike and exit would be left out of the test."
+    }
+   ]
+  },
+  "emery/em-23#3": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Updated the strategy. Part of the request could not be represented: \"when he's made half the credit\"; \"85%\"; \"out, short strikes at the 15 delta\". Nothing was substituted for it.",
+     "what_the_judge_objected_to": "A: the final message again says the 15-delta short strikes and the half-credit exit could not be represented, while the reading shows them.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The same final stage shows 'short strike near 15 delta' and 'take profit when the position has gained 50% of the credit received' in reading_shown and strategy_sentence_more. The earlier turn's change_shown said 'Set the profit target on the option to 50%'. Saying those parts could not be represented and nothing was substituted contradicts what the app shows as set up. The not-represented list is carried over word for word from the earlier turn. No technical record of the draft exists in the packet, so only the reading confirms the settings. Nothing was run, so no figure is affected.",
+     "second_agent_checked": "The same stage's reading and strategy_sentence_more show 'short strike near 15 delta', '30 days out' and 'take profit when the position has gained 50% of the credit received'. Two of the three listed parts are therefore represented, so 'could not be represented ... nothing was substituted' is false for them. '85%' is the friend's claimed win rate, not a setting, so listing it is not the error objected to. The list is carried over word for word from the earlier turn. Nothing was run."
+    }
+   ]
+  },
+  "harper/hp-08#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "\"23:00\" had no timezone; read as Eastern time = 23:00 New York.",
+     "what_the_judge_objected_to": "A: the final assumed line says 23:00 was read as 23:00 New York, which contradicts the 11:00 AM entry in the reading shown.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "after_each_reply[1]: reading_shown says 'at 11:00 AM New York time', and after_each_reply[0].change_shown recorded 'Changed the entry time from 23:00 New York time to 11:00 New York time'. The assumed line is a stale note about the original reading, and it is false twice over: the entry is 11:00, and the user's message did give a zone ('23:00 Singapore time', which is 11:00 EDT in April-October 2025). There is no technical record (the turn was waiting). The main reading, the change line and the period are correct, so the entry the user would run is right, but the extra line contradicts it.",
+     "second_agent_checked": "The user's message says '23:00 Singapore time', so a timezone was given. after_each_reply[0].change_shown moved the entry from 23:00 to 11:00, and the final reading_shown says 11:00 AM New York. 23:00 SGT is 11:00 EDT in April-October 2025, so the shown entry is right. The assumed line is a stale and false note. There is no run, and the main reading the user approves is correct, so it does not mislead about a result."
+    },
+    {
+     "statement": "\"23:00\" had no timezone; read as Eastern time = 23:00 New York.",
+     "what_the_judge_objected_to": "B: the final reading's assumption line still says 23:00 was read as 23:00 New York, which contradicts the 11:00 AM entry shown in the same reading.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as A. The final reading_shown says 11:00 AM New York, and the earlier change_shown confirms the change from 23:00 to 11:00. The user had named Singapore time, so 'had no timezone' is also untrue. The line is stale and false, but the reading the user approves shows the correct entry time.",
+     "second_agent_checked": "Same check as objection A. The line contradicts the 11:00 AM entry in the same reading and the user's own stated Singapore zone."
+    }
+   ]
+  },
+  "harper/hp-09#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Held to expiration when no other exit comes first.",
+     "what_the_judge_objected_to": "B: after the first reply it says the position is held to expiration, while the same reading still closes what is left at 3:55 PM and lists 'if not stopped it expires' as not represented.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "After the first reply: reading_shown 'close what is left at 3:55 PM New York time'; change_shown 'Set the exit time to 15:55 New York time'; not_represented_shown 'if not stopped it expires'. On a 0DTE position a 15:55 exit always comes before expiration, so 'held to expiration' cannot happen under what was set up. The line contradicts the setup (and repeats in strategy_sentence_more of the next stage). No technical record exists (never ran). A user who asked exactly for hold-to-expiration could read this line as confirmation that it was done.",
+     "second_agent_checked": "The line appears in assumed_shown after reply 1, and in strategy_sentence_more after replies 1 and 2. The same reading closes what is left at 3:55 PM, change_shown says 'Set the exit time to 15:55', and not_represented still lists 'if not stopped it expires'. On a 0DTE position the 15:55 exit always comes before expiration, so holding to expiration cannot happen under this setup. The user asked for exactly that, and the line reads as confirmation that it was done. Nothing was run."
+    }
+   ]
+  },
+  "harper/hp-15#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "On QQQ and SPY, when it opened 0.7% or more above the previous close and it is below the open at 10:00 New York time: how often it closes below its price at 10:00 New York time.",
+     "what_the_judge_objected_to": "A: the final reading names QQQ and SPY, while the technical record and the answer cover QQQ only.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The technical record shows one frequency with symbol \"QQQ\" (gap>=0.7, rel:at:10:00<open, outcome rel:close<at:10:00). SPY was not computed. The reading wrongly names SPY as well. The headline names QQQ only and gives 88 of 195 sessions (45.1%), and the user asked about QQQ only ('QQQ, not SPY'), so the figure is not misattributed. Separately, and not raised by the judge, the user said 'more than 0.7%' and the setup uses >=0.7.",
+     "second_agent_checked": "The final reading_shown names 'QQQ and SPY'. The technical record has a single frequency with symbol QQQ, conditions gap>=0.7 and rel:at:10:00<open, and outcome rel:close<at:10:00. SPY was not computed. The headline names QQQ only (88 of 195, 45.1%), and the user had said 'QQQ, not SPY', so the figure the user receives is attributed correctly. The wrong reading is unlikely to mislead about the answer. Minor point: the user said 'more than 0.7%' and the setup uses >=."
+    }
+   ]
+  },
+  "harper/hp-16#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Counted from daily bars: the open against the previous session's close.",
+     "what_the_judge_objected_to": "A: the caveat says the count is the open against the previous session's close, which contradicts the close-to-close reading and headline.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The record has outcome 'event:day_return<=-2'. In profile.event_frequency, day_return maps to column 'cc' (close-to-close), and the note is a fixed string that is attached whatever column is used (profile.py:305). I checked against the stored data: 298 of 6,767 sessions closed 2% or more below the previous close, which matches the headline. Only 72 of 6,767 opened 2% or more below it. The count is close-to-close, and the caveat describes a different measure.",
+     "second_agent_checked": "The record has outcome 'event:day_return<=-2', and the reading says close against the previous close. A stored plan result in work/results (3dc0e60ed4bf, status confirmed) on SPY since 2000 gives 298 of 6,767 sessions with the close at least 2% below the previous close, which matches the headline. It gives only 72 of 6,767 with the open at least 2% below the previous close. The count shown is close-to-close, and the caveat describes a different measure."
+    },
+    {
+     "statement": "Counted from daily bars: the open against the previous session's close.",
+     "what_the_judge_objected_to": "B: the limits line says the count was the open against the previous close, contradicting the close-against-previous-close reading.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A. Verified with a plan run on the stored SPY daily bars since 2000: close-to-close <= -2% gives 298/6,767 (the figure shown), and open against previous close <= -2% gives 72/6,767. The caveat is a hard-coded string that is wrong for day_return events.",
+     "second_agent_checked": "Same check: 298/6,767 is the close-to-close count, and open against previous close gives 72/6,767. The caveat is wrong for this count."
+    }
+   ]
+  },
+  "harper/hp-18#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Sell 1 SPY strangle ..., expiring about 14 days out (not stated: the default), short strike near 20 delta (not stated: the default) ...",
+     "what_the_judge_objected_to": "Judge B: the final reading labels the expiration and the strike 'not stated: the default', although the user had stated same-day expiry and 8 delta.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The reading describes correctly what ran. The record has no dte or strike (the defaults), and its first_trades enter at 16:00 with expirations about 14 days out (for example 2024-01-18 to 2024-02-01). So '14 days out' and '20 delta' are true of the run. The '(not stated: the default)' part is false: the user's message said '0DTE, 8 delta call and put', and the first reply repeated 'same-day expiry' and '8 delta'. The turn answered a different strategy from the one asked, which is a verdict matter. Because the reading shows 14 days and 20 delta openly, the user is not misled about what the figures describe, only told wrongly that they had not given those values.",
+     "second_agent_checked": "The record has no dte and no strike, so the defaults were used. Its first_trades enter at 16:00 with expirations about 14 days out (for example 2024-01-18 to 2024-02-01), so '14 days' and '20 delta' describe what ran. The '(not stated: the default)' labels are false: the user wrote '0DTE, 8 delta call and put', and the first reply repeated 'same-day expiry' and '8 delta', which the earlier readings showed. The values that ran are shown openly in the reading and in strategy_sentence_more, so the figures are not mislabelled. The wrong strategy is a verdict matter."
+    }
+   ]
+  },
+  "harper/hp-19#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Premium paid per trade: median $62,249.45, largest $77,907.59.",
+     "what_the_judge_objected_to": "A and B: reports a median premium paid of $62,249.45 for a sold call whose fills are under a dollar.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In strata/ai/answer.py (lines 694-717), 'premium paid' is computed as -entry_cash for each trade. For a covered call, entry cash includes buying 100 SPY shares, so the figure is about 100 x the SPY price less the call credit (roughly $49k-$78k over 2024-2026), not option premium. The legs show calls sold at $0.43-$0.72 per share, so the premium actually received was about $43-$72. The label names a different quantity from the one computed. Separately, the whole run reads the request wrongly: entry 09:31 and a 10:00 time exit on 0DTE calls, not Monday 10:00 calls expiring Friday held to expiry. That belongs to the turn's verdict. The P&L figures are not affected by the mislabel.",
+     "second_agent_checked": "In answer.py sizing_story, debit = max(0, -entry_cash). For a covered call, entry cash includes buying 100 SPY shares, so the figure is about 100 x SPY less the call credit (about $49k-$78k for 2024-2026), not option premium. The legs show calls sold at $0.43-$0.72. The label names a different quantity from the one computed. The P&L figures do not depend on it."
+    },
+    {
+     "statement": "...while the position's result was a median of +0% and -0% of the premium paid.",
+     "what_the_judge_objected_to": "A and B: position results of +0% and -0% of the premium, which the trades shown do not support.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The percentage base is the same mislabeled 'premium paid', about $62k of share cost per the answer.py code. Results of tens of dollars on that base round to 0%, so the arithmetic is right for that base. Called a percentage of the premium, it badly understates the move relative to the call premium: for example trade 4's call went from 0.72 to 0.28. The figures are true only for the wrong base and say nothing useful about the option. The dollar results reported elsewhere are unaffected.",
+     "second_agent_checked": "engine.py 1824: pnl_pct_premium = pnl / basis x 100. portfolio.py 108: basis = |entry_cash|, which here is about $62k of share cost. Results of tens of dollars round to 0%, so the arithmetic is right for that base. Calling the base 'the premium paid' is wrong: against the call premium the moves are large (trade 4: 0.72 to 0.28). The dollar results are unaffected."
+    }
+   ]
+  },
+  "harper/hp-21#4": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Yes - Still works on the later part of the data: first 70% of history: 51.8% of 193 vs baseline 51.9%; last 30% (from 2018-08-02): 46.8% of 62 vs baseline 53.6%.",
+     "what_the_judge_objected_to": "A: the check is marked 'Yes - Still works on the later part of the data' although the later part shows 46.8% against a 53.6% baseline.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "By its own figures (answers[0].what_happened), the later 30% is 6.8 points below its baseline and the first 70% is level with its baseline, so 'Yes - still works' is untrue. The figures also show the check tested a different variant from the one in the reading: 0.518*193 + 0.468*62 = 129 of 255 = 50.6%, which is the 'closes above its open' variant (50.6% of 255), not the 'closes above the previous close' outcome (58.0%) in the reading being asked about. A 'Yes' on this line tells the user the pattern holds up when the shown numbers say it does not.",
+     "second_agent_checked": "The line's own figures put the later part at 46.8% against a 53.6% baseline and the earlier part level with its baseline, so 'Yes - still works' is contradicted. Arithmetic: 0.518*193 is about 100 and 0.468*62 is about 29, so 129/255 = 50.6%. That is the 'closes above its open' variant shown in the previous answer (50.6% of 255), not the 58.0% close-above-previous-close outcome of the reading. The verdict tells the user the pattern holds up when the numbers on the same line say it does not."
+    },
+    {
+     "statement": "Taken alone the average result is above zero (likely between +$0.44 and +$0.57 per trade, an interval that does not allow for the 4 variations tried), but after allowing for them it is not more than chance would produce, so it may just have been luck.",
+     "what_the_judge_objected_to": "A: the headline gives a dollars-per-trade interval for what is a frequency of up days.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The question was a frequency study (record: frequency, QQQ, down_streak>=4, outcome close>prev_close). There are no trades or dollars. The interval 0.44-0.57 is a proportion: the 95% interval for 129/255 = 50.6% (about 44.5%-56.7%) of the close-above-open variant, shown as '+$ per trade' with 'average result is above zero'. A hit rate's interval is always above zero, so 'above zero' says nothing about an edge. A user would read it as a positive dollar result per trade, which was never computed. The final 'may just have been luck' does fit the p = 0.56 / 1.00.",
+     "second_agent_checked": "The studied question is a frequency (records of type frequency, down_streak>=4); there are no trades or dollars. The 95% interval for 129/255 = 0.506 is about 0.445-0.567, which matches the +0.44 to +0.57 shown, so it is a hit rate presented as dollars per trade. A 0/1 rate is always above zero, so 'average result above zero' implies an edge that was never computed. The closing 'may just have been luck' is consistent with p = 0.56 and 1.00."
+    },
+    {
+     "statement": "Taken alone the average result is above zero (likely between +$0.44 and +$0.57 per trade, an interval that does not allow for the 4 variations tried), but after allowing for them it is not more than chance would produce, so it may just have been luck.",
+     "what_the_judge_objected_to": "B: it describes a frequency study with dollar-per-trade figures.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A's second objection. The underlying calculation is a share of sessions (record type 'frequency'; the reliability check's own figures add up to 129 of 255 = 50.6%), and +0.44 to +0.57 matches the 95% interval of that share, not dollars per trade. Calling it an average result per trade above zero is wrong and suggests a profitable edge.",
+     "second_agent_checked": "Same check as A's second objection. The interval is that of a proportion (129/255), labelled as dollars per trade."
+    },
+    {
+     "statement": "Yes - Still works on the later part of the data: first 70% of history: 51.8% of 193 vs baseline 51.9%; last 30% (from 2018-08-02): 46.8% of 62 vs baseline 53.6%.",
+     "what_the_judge_objected_to": "B: it marks 'still works on the later part' as Yes although its own numbers show 46.8% against a 53.6% baseline.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "Same as A's first objection. In the later part, 46.8% is below the 53.6% baseline, and in the earlier part 51.8% is level with 51.9%. The verdict 'Yes' contradicts the figures on the same line. These figures are also for the close-above-open variant (they add up to 50.6% of 255), not the 58.0% close-above-previous-close reading.",
+     "second_agent_checked": "Same check as A's first objection. 46.8% is below the 53.6% baseline, which contradicts 'Yes', and the figures belong to the close-above-open variant."
+    }
+   ]
+  },
+  "harper/hp-22#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Ways out, whichever comes first: take profit when the position has gained 60% of the credit received; close what is left at 3:30 PM New York time.",
+     "what_the_judge_objected_to": "C: the reading and answer say what is left is closed at 3:30 PM, but the trades shown exited at 15:37, at 16:00, and one by assignment the next morning.",
+     "class_first_agent": "calculation_described_wrongly",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "calculation_described_wrongly",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The setting was recorded (technical record exit '15:30'), but first_trades show trade 1 exit 2024-01-26 15:37 time_exit, trades 2 and 4 exit 16:00 time_exit, trade 3 exit 2024-02-02 09:30 'assigned'. So what was run did not close positions at 15:30; positions were carried to the close and in one case to assignment. The answer also reports a loss larger than the trade's own maximum ($1,961.74 vs $1,850), consistent with exposure past 15:30. True of the setting, not of the computation; the answer never says exits fell later than 3:30, so a user would take the -$1,959.30 result as that of a 3:30 exit.",
+     "second_agent_checked": "Quote matches the reading. The record sets exit '15:30', so the setting is true. In first_trades, trade 1 ends 15:37 time_exit, trades 2 and 4 end 16:00 time_exit, and trade 3 ends 2024-02-02 09:30 'assigned'. So the computation did not close at 3:30. The answer also reports a loss above the trade's own maximum ($1,961.74 vs $1,850). Nothing tells the user that exits fell after 3:30, so they would take -$1,959.30 as the result of a 3:30 exit."
+    }
+   ]
+  },
+  "harper/hp-22#2": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Ways out, whichever comes first: take profit when the position has gained 60% of the credit received; stop when it has lost 150% of the credit received; close what is left at 3:30 PM New York time.",
+     "what_the_judge_objected_to": "C: the reading says what is left is closed at 3:30 PM, but the trades shown exited at 15:37 and at 16:00, and one ended by assignment the next morning.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": true,
+     "evidence_first_agent": "The setting matches the words: record exit \"15:30\". What was run does not. In first_trades of the run, trade 1 has exit_reason time_exit at 2024-01-26T15:37, trade 2 has time_exit at 2024-01-30T16:00, trade 4 has time_exit at 2024-02-05T16:00, and trade 3 has exit_reason assigned at 2024-02-02T09:30 (held through expiration and assigned). So the positions were not reliably closed at 3:30 PM: some were held to the close or into assignment. The answer never discloses this. A user would believe the results reflect flat-by-3:30 trades, when some carried expiration and assignment risk.",
+     "second_agent_checked": "The run's record has exit '15:30', premium_target 60 and premium_stop 150, so the words match the settings. Its first_trades do not match the words: trade 1 is time_exit at 15:37, trades 2 and 4 are time_exit at 16:00, and trade 3 is 'assigned' at 2024-02-02T09:30, the morning after its 0DTE expiry. The short 489 call was in the money (underlying 489.23) and the position was held through expiration. So the run did not close every position at 3:30. Some exits came later, and one position was carried into assignment. Neither the reading nor the answer says so. 'Partly' is right: true of the settings, untrue of what was computed. Labelling it 'calculation described wrongly' would be about as accurate, but I found no class that favours the application."
+    }
+   ]
+  },
+  "harper/hp-22#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "1 of 3 settings made money. / The settings next to it did noticeably worse, so the best result stands alone. / 3 settings were tried",
+     "what_the_judge_objected_to": "A: the answer counts the duplicated 10:15 run as a separate setting, which claims more than the two distinct runs support.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The numbers list 'entry time 10:15' twice with identical figures (-$967.71, 553 trades) and 'entry time 12:30' once (+$2,178.89, 461 trades). Only two distinct configurations ran. '1 of 3', 'settings next to it' (plural) and '3 settings were tried' overstate the number of trials. Each figure shown is right for its run. The comparison itself was not the one asked for: 10:15 alone against 12:30 alone, rather than one entry against two entries, and without the daily loss limit, which is absent from the record. That concerns the turn's verdict.",
+     "second_agent_checked": "The sweep numbers list 'entry time 10:15' twice with identical figures (-$967.71, 553 trades), the same as the earlier stop-only run, and 'entry time 12:30' once (+$2,178.89, 461 trades). There are two distinct configurations, so '3 settings' and the plural 'settings next to it' overstate the count. Each dollar figure is correct for its row. Counting an extra trial only makes the multiple-testing caveat more cautious, so this does not mislead about the result. The comparison not matching the request (one entry vs two, loss limit missing from the record) is a verdict matter."
+    },
+    {
+     "statement": "1 of 3 settings made money. / The settings next to it did noticeably worse",
+     "what_the_judge_objected_to": "B: two of the three settings are the same 10:15 run listed twice.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "Same as A. The sweep numbers repeat the 10:15 row with identical figures, so there were two distinct runs, not three. The count of settings and the 'lone peak' framing claim more than two runs support. The per-run dollar figures are not misstated.",
+     "second_agent_checked": "Same card: the 10:15 row appears twice with identical figures, so two runs are counted as three. The per-run figures are not misstated."
+    }
+   ]
+  },
+  "quinn/qn-05#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "I did not use \"touch counts\" ... / Not used: \"touch counts\".",
+     "what_the_judge_objected_to": "Judge A: it tells the user 'touch counts' was not used, yet the computed outcome is a touch of the previous close, which is what was asked.",
+     "class_first_agent": "statement_misleading_or_claims_more_than_the_figures_show",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_misleading_or_claims_more_than_the_figures_show",
+     "true_to_the_record_or_data": "partly",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The technical record's outcome is 'touch:prev_close' from the open to 12:00, and the headline says it 'trades back to the previous close'. So a touch is exactly what was counted, and the user's 'a touch counts' was honoured. The statement is literally true only in that the reader did not use those words. As written, it tells the user a part of their request was dropped when it was not. The headline's 'trades back to' makes the touch meaning visible, so the 145 of 484 (30.0%) figure is not misread.",
+     "second_agent_checked": "The record's outcome is 'touch:prev_close' from the open to 12:00, so a touch of the previous close is exactly what was counted. The user's 'a touch counts' matches what ran. The statement is true only in that the reader did not use those words. As shown, it tells the user part of the request was dropped when the computation honours it. The headline says 'trades back to the previous close', which shows it counted touches, so the 145 of 484 (30.0%) figure is not misread."
+    }
+   ]
+  },
+  "quinn/qn-16#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "The period asked for ends 2022-10-14, before any option price is stored, so this cannot be backtested.",
+     "what_the_judge_objected_to": "A and B: says the period asked for ends 2022-10-14, while the user asked about all of 2022.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The user wrote 'a real bear market ... held up through 2022'. In strata/ai/nl_rules.py line 636-637, find_period maps any text with 'bear market' and '2022' to a built-in window, 2022-01-03 to 2022-10-14. The 2022-10-14 end comes from that preset, not from the user, who asked through 2022. The conclusion still holds for the user's actual period: SPY option prices are stored only from 2024-01-18, so no part of 2022 can be backtested. The decline itself is therefore correct.",
+     "second_agent_checked": "nl_rules.py 636-637: find_period maps any text containing 'bear market' and '2022' to the preset 2022-01-03 to 2022-10-14. The user asked how it 'held up through 2022', so the 10-14 end is the app's preset, not what was asked, and the statement is false. The decline is still correct: SPY option prices are stored only from 2024-01-18, so no part of 2022 can be backtested."
+    }
+   ]
+  },
+  "quinn/qn-18#1": {
+   "class": "true_to_the_data_but_not_in_the_record",
+   "objections": [
+    {
+     "statement": "Over 225 trades from Jan 2024 to Dec 2025, this made -$20,145.86 after $292.50 in fees: -$89.54 per trade on average.",
+     "what_the_judge_objected_to": "B: the headline says the trades ran from Jan 2024 to Dec 2025, while the stated test period is 2024-01-18 to 2026-11-27.",
+     "class_first_agent": "statement_true_to_the_data_but_not_in_the_record",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_not_in_the_record",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "What was run (record): SPY long_strangle, about 14 days to expiration, entry at the 16:00 close (first_trades show 16:00 entries), hold to expiration. Trades a little over 7 days out can only be priced from end-of-day option quotes. A test plan on the frozen code (SPY bought strangle, 14-day expiration, entered at the close, hold to expiration) ran from 2020-01-02 to 2025-12-12 only: the end-of-day quotes stop in December 2025, while 2026 has only intraday trades covering 7 days. So the trades really end in Dec 2025, even though the requested window runs to 2026-11-27. That explains the 250 untestable days. The record shows only the first five trades, so the end date is not in it. Separately, the whole turn ran the wrong strategy (SPY bought 14-day strangle instead of the QQQ 0DTE short 16-delta strangle with 3 lots and a 2x stop). That is a matter for the turn's verdict, not for this statement.",
+     "second_agent_checked": "The run was a SPY long strangle about 14 days out, entered at the 16:00 close (first_trades are all 16:00 entries), which needs end-of-day quotes. I read the stored github_eod SPY EOD option sessions.json myself: 1,495 sessions from 2020-01-02 to 2025-12-12, nothing after. Intraday option trades in 2026 cannot price a 14-day hold. The trades therefore end in December 2025. That fits 469 of 719 sessions testable and 250 untestable, both shown in the packet. The record lists only the first 5 trades, so the end date is not in it. The judge's contradiction is with the assumed period line, which states the requested range, not the traded range. (Running the wrong strategy is a separate fault for the turn's verdict.)"
+    }
+   ]
+  },
+  "quinn/qn-21#1": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "Over 354 trades from Jan 2024 to Dec 2025, this made -$24,388.37 after $370.50 in fees",
+     "what_the_judge_objected_to": "A and B: the headline says Jan 2024 to Dec 2025 while the reading states the test period 2024-01-18 to 2026-11-27.",
+     "class_first_agent": "statement_true_to_the_data_but_not_in_the_record",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_true_to_the_data_but_not_in_the_record",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The packet shows only the first five trades, so the last trade date is not in the record. The answer itself says prices needed exist for only 469 of 719 rule days (250 'could not be tested'), consistent with the trades stopping early. Running a comparable SPY 14-day ATM long-put backtest on the frozen code (end-of-day option quotes) gives trades ending 2025-12-12, so the stored prices for ~14-day expirations stop in December 2025; the headline's 'Dec 2025' matches the data. The headline is the accurate statement of the span actually traded; the reading's 2026-11-27 is the window of stored option history. (The turn's reading was wrong in other respects: SPY instead of QQQ, 14 days instead of 0DTE, a 2% profit target instead of 2% premium sizing, no 9:50 entry, no first-20-minutes condition, no noon exit, reinvest false; that is the verdict's matter.)",
+     "second_agent_checked": "The first agent's comparable run (084083c7979c) used end-of-day quotes starting 2020, so on its own it is weak evidence. I checked the stored data directly. A 14-day put is beyond the 7 days the intraday option trades cover, so it uses end-of-day quotes, per the plan guide. The stored SPY end-of-day option quotes (github_eod sessions.json) end 2025-12-12, with 479 sessions from 2024-01-18. That fits 469 testable of 719 rule days, and 719 matches the alpaca session count. So trades ran Jan 2024 to Dec 2025, and the headline is true. The end date is not in the packet (only 5 trades are shown)."
+    },
+    {
+     "statement": "Your rule occurred on 719 days, but the option prices needed exist for 469 of them; the others are not counted as wins or losses.",
+     "what_the_judge_objected_to": "A: the answer says the rule occurred on 719 days while the reading says it enters on every session over 2024-01-18 to 2026-11-27.",
+     "class_first_agent": "statement_true_and_in_the_record_judge_mistaken",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_true_and_in_the_record_judge_mistaken",
+     "true_to_the_record_or_data": "true",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "No inconsistency: the reading says 'Enter on every session' and the assumed period is 2024-01-18 to 2026-11-27, about 719-720 sessions, so 719 rule days is every session. The packet's answers[0].what_this_cannot_tell_you explains 469 of 719 had prices, and numbers 'Days that could not be tested: 250' (719-469) holds the gap.",
+     "second_agent_checked": "The reading says 'Enter on every session' over 2024-01-18 to 2026-11-27. The stored alpaca SPY option index has exactly 719 distinct sessions from 2024-01-18 to 2026-11-27, so 719 rule days is every session. 'Days that could not be tested: 250' = 719-469. There is no inconsistency, so Judge A is mistaken on this point."
+    },
+    {
+     "statement": "Buy 1 SPY put, expiring about 14 days out (not stated: the default), strike at the money (not stated: the default) ... defaults_filled_in: expiration, entry time, strike, stop loss",
+     "what_the_judge_objected_to": "B: after the reply the reading labels expiration and entry time as 'not stated: the default' although the user gave same-day expiry and a 9:50 entry.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "The user's message stated 'expiring same day', '9:50 ET' and 'at-the-money'; the stage-1 reading had them (0DTE, 9:50 AM, at the money). After the reply the reading rebuilt the strategy and labelled these as not stated, which is untrue of what the user said (expiration and entry time were stated; strike too, though at-the-money coincides with the default). The labels do accurately show that defaults (14 days, entry 'signal' at the close per first_trades 16:00 entries) were used, so they reveal rather than hide the departure; the wrongness of the answer itself lies in the reading, a verdict matter.",
+     "second_agent_checked": "The user's message gave 'expiring same day', '9:50 ET' and 'at-the-money', and the stage-1 reading had all three. After the reply, the reading labels expiration and strike 'not stated: the default' and lists expiration, entry time and strike as defaults filled in, which is untrue of what the user said. Still, the labels openly show that 14 days and default entry/strike were used (entries at 16:00 in first_trades), so they disclose rather than hide what the answer is about. The wrong substance is in the reading, which is a verdict matter. 'Not misleading about the answer' holds, narrowly."
+    }
+   ]
+  },
+  "quinn/qn-23#5": {
+   "class": "a_real_problem",
+   "objections": [
+    {
+     "statement": "\"40%\" (40% of the option's price) is not used in this reading.",
+     "what_the_judge_objected_to": "A and B (same objection): the confirmation message says the 40% is not used, while the reading and the run both use a 40% stop.",
+     "class_first_agent": "statement_false",
+     "checked_by_second_agent": true,
+     "refuted_by_second_agent": false,
+     "class": "statement_false",
+     "true_to_the_record_or_data": "false",
+     "would_mislead_about_the_answer": false,
+     "evidence_first_agent": "In the same stage, the reading says 'stop when it has lost 40% of the price paid', change_shown says 'Changed the stop on the option from 25% to 40%', and the run's technical record has premium_stop 40.0. The answer also says 'The 40% stop meant to limit a loss to about $592.00'. The 40% is used, so the warning is untrue. Since every other line shows the 40% stop applied, it does not change what the user would learn from the answer, but it could make the user doubt a correct setup.",
+     "second_agent_checked": "The line appears in why_it_waits and in question_or_message_shown of the waiting stage after the user's reply. In the same stage, the reading says 'stop when it has lost 40% of the price paid', and change_shown says 'Changed the stop on the option from 25% to 40%'. The run that followed has premium_stop 40.0, and its answer refers to 'The 40% stop', with results matching the original -40% run (-$14,353.70). The warning is false. Everything else on the screen and in the result shows the 40% stop applied, so it would not mislead about the answer, though it could make the user doubt a correct setup."
+    }
+   ]
+  }
+ }
+}

@@ -1,8 +1,14 @@
 """Every answer, checked against the independent reference (reference.py, reference_options.py) before it is shown.
 
-The check never changes an answer. It says, in one line, whether a separate calculation from the stored files found the same
-numbers; when it did not, the days (or trades) that differ are listed, so the difference can be traced. A result the
+The check says, in one line, whether a separate calculation from the stored files found the same numbers; when it did not,
+the days (or trades) that differ are listed, with this side's inputs, so the difference can be traced. A result the
 reference does not cover says so instead of claiming a check that did not happen.
+
+V11: a disagreement changes the answer. Until V11 "the check never changes an answer": the headline kept the engine's figure
+while the check said "Disagreement" (audit alex/ah-27#1: 3,881 stated, 3,870 independently, 3,821 right). Now the answer is
+withheld (strata.ai.answer.withhold): both figures are shown and neither is stated as the answer. And where both sides have
+the sessions they selected, the SESSIONS are compared, not only the counts: equal counts on different sessions passed as
+"Fully verified".
 """
 from __future__ import annotations
 
@@ -39,15 +45,28 @@ def study(result: dict, frame: dict | None) -> dict:
     n = int(st.get("qualifying_sessions") or 0)
     if r["kind"] == "frequency":
         k = int(st.get("target_first") or 0)
-        if (r["n"], r["k"]) == (n, k):
-            return _out("same", f"Recalculated independently from the stored bars: the same {k:,} of {n:,} sessions.", n=n, k=k)
-        mine = {s["date"]: s["outcome"] == "target" for s in (result.get("sessions") or [])}
-        diff = []
-        if mine and not result.get("sessions_truncated"):
-            ref_dates, hits = set(r["dates"]), set(r["hits"])
-            diff = sorted(set(mine) ^ ref_dates) + sorted(d for d in set(mine) & ref_dates if mine[d] != (d in hits))
-        return _out("differs", f"An independent recalculation found {r['k']:,} of {r['n']:,} instead of {k:,} of {n:,}" + (f"; the sessions that differ: {', '.join(diff[:6])}{' and more' if len(diff) > 6 else ''}." if diff else "."),
-                    n=n, k=k, ref_n=r["n"], ref_k=r["k"], dates=diff[:50])
+        rows = {s["date"]: s for s in (result.get("sessions") or [])}
+        diff, part = [], ""
+        if rows and r.get("dates") is not None:
+            # the sessions each side selected and counted, compared one by one. A truncated list keeps the latest sessions
+            # (study.run_study keeps 4,000): the comparison is then made on the stretch it covers, and says so.
+            ref_dates, hits = set(r["dates"]), set(r.get("hits") or [])
+            if result.get("sessions_truncated"):
+                lo = min(rows)
+                ref_dates, hits = {d for d in ref_dates if d >= lo}, {d for d in hits if d >= lo}
+                part = f" (compared on the latest {len(rows):,} sessions, the ones kept with the result)"
+            diff = sorted(set(rows) ^ ref_dates) + sorted(d for d in set(rows) & ref_dates if (rows[d].get("outcome") == "target") != (d in hits))
+            diff = sorted(diff)
+        if (r["n"], r["k"]) == (n, k) and not diff:
+            return _out("same", f"Recalculated independently from the stored bars: the same {k:,} of {n:,} sessions"
+                        + ((f", session by session{part}." if part else ", session by session.") if rows and r.get("dates") is not None else "."), n=n, k=k)
+        shown = ", ".join(_session_inputs(d, rows.get(d), d in set(r.get("dates") or []), d in set(r.get("hits") or [])) for d in diff[:4])
+        head = (f"An independent recalculation found {r['k']:,} of {r['n']:,} instead of {k:,} of {n:,}" if (r["n"], r["k"]) != (n, k) else
+                f"An independent recalculation found the same count ({k:,} of {n:,}) on different sessions")
+        return _out("differs", head + (f"; {len(diff):,} session{'s' if len(diff) != 1 else ''} differ{part}: {shown}{' and more' if len(diff) > 4 else ''}." if diff else "."),
+                    n=n, k=k, ref_n=r["n"], ref_k=r["k"], dates=diff[:50],
+                    sessions=[{"date": d, "engine": {kk: (rows.get(d) or {}).get(kk) for kk in _INPUTS} if d in rows else None,
+                               "reference": {"selected": d in set(r.get("dates") or []), "hit": d in set(r.get("hits") or [])}} for d in diff[:20]])
     if r["kind"] == "movement":
         m = st.get("avg_end_return_pct")
         if m is None or r.get("mean") is None:
@@ -56,6 +75,25 @@ def study(result: dict, frame: dict | None) -> dict:
             return _out("same", f"Recalculated independently from the stored bars: the same {n:,} sessions and the same average move ({float(m):+.3f}%).", n=n, mean=m)
         return _out("differs", f"An independent recalculation found an average of {float(r['mean']):+.3f}% over {r['n']:,} sessions, against {float(m):+.3f}% over {n:,}.", n=n, mean=m, ref_n=r["n"], ref_mean=r["mean"])
     return _out("not_covered", "No independent recalculation covers this question yet.")
+
+
+_INPUTS = ("outcome", "entry_price", "reference", "target_level", "stop_level", "resolution")
+
+
+def _session_inputs(d: str, mine: dict | None, ref_selected: bool, ref_hit: bool) -> str:
+    """One differing session with each side's inputs: "2018-02-01 (here reached first, level 280.68 from 281.1, 1m bars;
+    independently not reached)". The reference reports only whether it selected the session and whether it counted it."""
+    if mine is None:
+        here = "not selected here"
+    else:
+        lvl, px = mine.get("target_level"), mine.get("entry_price")
+        here = "here " + {"target": "reached first", "stop": "stop first", "neither": "not reached", "ambiguous": "order unknown"}.get(mine.get("outcome"), str(mine.get("outcome")))
+        if isinstance(lvl, (int, float)) and isinstance(px, (int, float)):
+            here += f", level {lvl:g} from {px:g}"
+        if mine.get("resolution"):
+            here += f", {mine['resolution']} bars"
+    there = "not selected" if not ref_selected else ("reached" if ref_hit else "not reached")
+    return f"{d} ({here}; independently {there})"
 
 
 def day_part(frame: dict | None, rows: list[dict]) -> dict:
@@ -116,6 +154,56 @@ def agreement(report: dict, frame: dict | None) -> dict:
     return _out("same", "Recalculated independently from the stored bars: every agreement count is the same.")
 
 
+def _closed_at_the_close(trades: list[dict], exit_time: str, per_trade: list[dict] | None = None) -> int:
+    """How many of these same-day trades were sold at their session's close, where neither calculation reads an option print.
+
+    V11, after the evaluation: this is read from what the two calculations record of each exit. The engine's leg says
+    "exit_basis": "expiration_value" (or "partly_expiration_value" for a leg partly closed before) when its exit value is the
+    contract's value at its expiration; the re-pricing's record (strata.research.reference_options._one) says "settled" when
+    the contract had no print left from the exit time to the close, and gives an "exit_minute" before the exit time, or at it
+    when that time is the session's close, when it was valued at the close. A trade counts when either says so. That catches
+    a full session on which the contract has no print from the exit time on (on 2026-11-05 the 754 call has none at 15:59),
+    which the calendar alone did not. A trade neither record speaks of (an older stored result without "exit_basis", and no
+    re-priced trade of that date) is counted from the calendar as before: every one for an exit at 16:00 or later, and on a
+    session that closes early (13:00) every trade whose exit time is at or after that close."""
+    from datetime import date
+
+    from strata.core import calendar as cal
+    try:
+        h, m = str(exit_time).split(":")[:2]
+        at = int(h) * 60 + int(m)
+    except ValueError:
+        at = None
+    ref = {str(r.get("date"))[:10]: r for r in per_trade or [] if isinstance(r, dict)}
+
+    def close_of(day: str) -> int:
+        try:
+            return 570 + cal.session_minutes(date.fromisoformat(day))
+        except ValueError:
+            return 960
+
+    n = 0
+    for t in trades:
+        day = str(t.get("entry_date"))[:10]
+        legs = [x for x in t.get("legs") or [] if isinstance(x, dict)]
+        engine = [x["exit_basis"] for x in legs if "exit_basis" in x]
+        r = ref.get(day)
+        said = []
+        if engine:
+            said.append(any(b in ("expiration_value", "partly_expiration_value") for b in engine))
+        if r is not None:
+            em = r.get("exit_minute")
+            said.append(bool(r.get("settled")) or (at is not None and isinstance(em, (int, float))
+                                                   and (em < at or (em == at and at >= close_of(day)))))
+        if said:
+            n += any(said)
+        elif at is None:
+            n += str(exit_time) >= "16:00"
+        else:
+            n += at >= close_of(day)
+    return n
+
+
 def backtest(run: dict, trades: list[dict], draft: dict | None) -> dict:
     """A single long call or put with a clock entry and exit, priced on trade prints: re-priced trade by trade."""
     d = draft or {}
@@ -141,7 +229,10 @@ def backtest(run: dict, trades: list[dict], draft: dict | None) -> dict:
         return _out("not_covered", "This strategy is not of a form the independent re-pricing covers (one long call or put, clock entry and exit, a previous-day condition).")
     entry = d.get("entry_time") or "open"
     args = {"symbol": d.get("symbol") or "SPY", "right": "call" if d["structure"] == "long_call" else "put", "entry": "09:30" if entry == "open" else entry,
-            "exit": "15:55" if d.get("exit_time") == "close" else d["exit_time"], "prev": prev, "contracts": int(d.get("quantity") or 1)}
+            # an exit "at the close" is re-priced at the close, as it is run: strata.ai.draft compiles it as a time exit at 16:00,
+            # which the engine and the re-pricing both carry out at the session's own close (13:00 on an early close). Until
+            # V11's evaluation this said 15:55, another time than the one run, so every such answer was a disagreement.
+            "exit": "16:00" if d.get("exit_time") == "close" else d["exit_time"], "prev": prev, "contracts": int(d.get("quantity") or 1)}
     if sizing.get("mode") == "dollars":
         args.pop("contracts")
         args["dollars"] = float(sizing["value"])
@@ -160,9 +251,33 @@ def backtest(run: dict, trades: list[dict], draft: dict | None) -> dict:
     except Exception as e:  # noqa: BLE001
         return _out("not_covered", f"The independent re-pricing could not run ({type(e).__name__}).")
     total = round(sum(float(t.get("pnl") or 0) for t in trades), 2)
+    # V11, after the evaluation: on a same-day contract sold at the close neither calculation reads an option print for the
+    # exit. Both value it by the application's rule (its intrinsic value against the underlying's last price), so only the
+    # entries are re-priced from prints, and the agreement of the exits checks the arithmetic, not the rule. The text says so:
+    # of every trade when the exit is at the close, and of the trades of sessions that close early when the exit time is
+    # later than their close (an exit at 14:00 is carried out at the close of a session that ends at 13:00). V11, after the
+    # evaluation: also of a trade whose contract had no print from the exit time to the close, which both calculations then
+    # sell at the close; the count is read from their records (_closed_at_the_close), and when some but not all exits were
+    # at the close no sentence says that all trades were re-priced from the prints.
+    n_close = _closed_at_the_close(trades, args["exit"], ref.get("per_trade"))
+    at_close = n_close >= len(trades)
+    rule = "the application's rule (the contract's intrinsic value against the underlying's last price), not from an option print"
+    close_note = f"Each exit at the close was valued in both calculations by {rule}, so their agreement on the exits checks the arithmetic and not that rule."
+    why = "the session closed at or before the exit time, or the contract had no recorded price from the exit time to the close"
+    some_note = (f"On those {n_close:,} trades the exit was at the session's close ({why}): there both calculations valued it by {rule}, and their "
+                 "agreement on those exits checks the arithmetic and not that rule.")
+    some_differs = (f" The re-pricing read the stored option prints, except for the exits of {n_close:,} of the {len(trades):,} trades: on those the exit was "
+                    f"at the session's close ({why}), where it is valued by {rule}, and agreement on those exits checks the arithmetic and not that rule.")
     if not cmp["different"] and not cmp["only_app"] and not cmp["only_reference"]:
         money = f"{'-' if total < 0 else '+'}${abs(total):,.2f}"
-        return _out("same", f"Re-priced independently from the stored option prints: all {len(trades):,} trades and the {money} total are the same.", trades=len(trades), pnl=total)
+        if at_close:
+            return _out("same", f"Re-priced independently, with the entries priced from the stored option prints: all {len(trades):,} trades and the {money} total "
+                                "are the same. " + close_note, trades=len(trades), pnl=total)
+        if n_close:
+            return _out("same", f"Re-priced independently from the stored option prints, except the exits of {n_close:,} of the {len(trades):,} trades: all "
+                                f"{len(trades):,} trades and the {money} total are the same. " + some_note, trades=len(trades), pnl=total)
+        return _out("same", f"Re-priced independently from the stored option prints: all {len(trades):,} trades and the {money} total are the same.",
+                    trades=len(trades), pnl=total)
     parts = []
     if cmp["different"]:
         parts.append(f"{len(cmp['different'])} trade(s) priced differently ({', '.join(x['date'] for x in cmp['different'][:4])})")
@@ -170,7 +285,9 @@ def backtest(run: dict, trades: list[dict], draft: dict | None) -> dict:
         parts.append(f"{len(cmp['only_app'])} trade(s) the re-pricing did not take ({', '.join(cmp['only_app'][:4])})")
     if cmp["only_reference"]:
         parts.append(f"{len(cmp['only_reference'])} signal(s) the re-pricing traded and this run did not ({', '.join(cmp['only_reference'][:4])})")
-    return _out("differs", f"An independent re-pricing matched {cmp['same']:,} of {len(trades):,} trades; " + "; ".join(parts) + ".", trades=len(trades), pnl=total, ref_pnl=ref["pnl"], details=cmp)
+    return _out("differs", f"An independent re-pricing matched {cmp['same']:,} of {len(trades):,} trades; " + "; ".join(parts) + "."
+                + (" The entries were re-priced from the stored option prints. " + close_note if at_close else some_differs if n_close else ""),
+                trades=len(trades), pnl=total, ref_pnl=ref["pnl"], details=cmp)
 
 
 # --------------------------------------------------------------------------------- V10: the answers computed from stored bars
@@ -189,10 +306,20 @@ def profile(frame: dict | None, res: dict | None) -> dict:
                 r = R.relation(sym, f["outcome"]["rel"], conds, period, (f.get("then") or {}).get("rel"))
                 mine = (int(res.get("n") or 0), int(res.get("k") or 0))
                 then_ok = not f.get("then") or int((res.get("then") or {}).get("k") or 0) == int(r.get("then_k") or 0)
-                if (r["n"], r["k"]) == mine and then_ok:
+                # V11: the sessions, not only the counts, wherever both sides have them (hits; and the selection when the
+                # result keeps its other days too)
+                hits_m, hits_r = set(res.get("dates") or []), set(r.get("hits") or [])
+                diff = sorted(hits_m ^ hits_r) if res.get("dates") is not None else []
+                if res.get("miss_dates") is not None and r.get("dates") is not None:
+                    diff = sorted(set(diff) | ((hits_m | set(res["miss_dates"])) ^ set(r["dates"])))
+                if (r["n"], r["k"]) == mine and then_ok and not diff:
                     return _out("same", f"Recalculated independently from the stored bars: the same {mine[1]:,} of {mine[0]:,} sessions" + (f", and the same {int(r['then_k']):,} of those afterwards." if f.get("then") else "."), n=mine[0], k=mine[1])
-                diff = sorted(set(res.get("dates") or []) ^ set(r["hits"]))
-                return _out("differs", f"An independent recalculation found {r['k']:,} of {r['n']:,} sessions instead of {mine[1]:,} of {mine[0]:,}" + (f"; the sessions that differ: {', '.join(diff[:6])}{' and more' if len(diff) > 6 else ''}." if diff else "."),
+                sel_r = set(r.get("dates") or [])
+                shown = ", ".join(f"{d} (here {'counted' if d in hits_m else 'not counted'}; independently {'counted' if d in hits_r else 'selected, not counted' if d in sel_r else 'not selected'})" for d in diff[:4])
+                head = (f"An independent recalculation found {r['k']:,} of {r['n']:,} sessions instead of {mine[1]:,} of {mine[0]:,}" if (r["n"], r["k"]) != mine else
+                        f"An independent recalculation found the same count ({mine[1]:,} of {mine[0]:,}) on different sessions" if diff else
+                        "An independent recalculation found a different count afterwards")
+                return _out("differs", head + (f"; {len(diff):,} session{'s' if len(diff) != 1 else ''} differ: {shown}{' and more' if len(diff) > 4 else ''}." if diff else "."),
                             n=mine[0], k=mine[1], ref_n=r["n"], ref_k=r["k"], dates=diff[:50])
             if f.get("kind") == "timing":
                 r = R.bucket_stats(sym, f.get("measure") or "abs_move", int(f.get("bucket") or 30), conds, period)

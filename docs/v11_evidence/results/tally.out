@@ -1,0 +1,609 @@
+reference set: sha256 of reference.json ea9456dc96d96391905ad9eca89efafd120d4b841c2f1577c8e274af1150c153 (fixed: reference_fixed.json and every program agree)
+packets 888 over 4 configurations; judged by a first judge 888, a second 888, a third 56
+agreed 832, decided by a third judge 56
+numbers: a mark on each of the 888 judged turns: close 9, different 33, no_answer 444, no_reference 268, same 134 (reference_failed: a comparer's no_reference on a question with a reference, D2)
+NOTE: D7: 8 turns were compared with one of the reference's alternatives, and on 2 turns the configuration took an also-fine reading for which the reference prints no figures (marked by its main figures). Their marks stand as given
+NOTE: times: the median is the usual one, the 90th percentile the nearest rank (the ceil(0.9 n)-th smallest value); the time to the final answer is taken over the turns whose last response was answered (a result) or replied (words alone), turns handed out a second time left out
+NOTE: explanation problems: a judge's field is not a flag when it is absent, null, empty or holds no letter and no digit (D8a), or holds at most four words the first of which is a word for none (D8)
+
+== CONFIGURATION reader-local, ALL AUTHORS: 222 turns; supported (in scope, an answer expected): 161
+   interpretation right on the first attempt (R+C): 23 = 14.3%   [R 18, C 5; after the go-ahead the C turns ended: R2 3, S 2, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 12 = 7.5%   -> including it: 35 = 21.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 33 = 20.5%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 19 = 11.8% [R 16, C 3]; after clarification (A, U or W, then R2) 8 = 5.0%; together 27 = 16.8%
+      counting only the 78 supported turns whose question has a reference: at the first attempt 9 = 11.5%, after clarification 7 = 9.0%, together 16 = 20.5%
+      right in the end but not completed: 6 (figures different 1, the reference could not be run over the stated period 0, withheld 0, no figures given 5)
+   numbers, on the supported turns: same 20, close 1, different 7, withheld 0, no_reference 50, no_answer 83, reference_failed 0; of the 28 that gave figures on a question with a reference, completed 16 = 57.1%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 19 = 11.8%;  asked, needed (A): 0;  confirmation wrong (W): 60;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 31 = 19.3%;  partly, said (P): 2;  refused or not understood (X): 40 = 24.8%;  declined (D): 0;  errors (E): 2;  results withheld as unconfirmed: 1
+      second verdicts, on the 84 supported turns that paused for a reply: R2 15, S 14, P 0, X 54, E 1, none 0;  at either stage: X 94 = 58.4%, P 2, E 3 = 1.9%
+   author expected a question: 29 turns: A 4, B 1, G 0, R 0, C 0, U 1, W 16, S 2, P 0, X 5, D 0, E 0; after the reply: R2 5, S 4, P 0, X 16, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 32 turns: D 23 (the nearest question offered on 11 = 47.8% by both judges, or by the third where it decided; on 15 = 65.2% by at least one), D+ 0, S 5, S after a reply 0, other {'E': 1, 'X': 1, 'W': 2}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 9 of 53; complex: right at once 14 of 108
+   over all 222 judged turns, whatever the scope and the author's expectation: S at either stage 42 = 18.9%
+
+== reader-local, author avery: 36 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 8 = 30.8%   [R 7, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 4 = 15.4%   -> including it: 12 = 46.2%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 12 = 46.2%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 6 = 23.1% [R 5, C 1]; after clarification (A, U or W, then R2) 2 = 7.7%; together 8 = 30.8%
+      counting only the 16 supported turns whose question has a reference: at the first attempt 4 = 25.0%, after clarification 2 = 12.5%, together 6 = 37.5%
+      right in the end but not completed: 4 (figures different 1, the reference could not be run over the stated period 0, withheld 0, no figures given 3)
+   numbers, on the supported turns: same 5, close 1, different 2, withheld 0, no_reference 8, no_answer 10, reference_failed 0; of the 8 that gave figures on a question with a reference, completed 6 = 75.0%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 11.5%;  asked, needed (A): 0;  confirmation wrong (W): 11;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 1 = 3.8%;  partly, said (P): 1;  refused or not understood (X): 3 = 11.5%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 15 supported turns that paused for a reply: R2 5, S 1, P 0, X 9, E 0, none 0;  at either stage: X 12 = 46.2%, P 1, E 0 = 0.0%
+   author expected a question: 5 turns: A 2, B 0, G 0, R 0, C 0, U 0, W 0, S 1, P 0, X 2, D 0, E 0; after the reply: R2 2, S 0, P 0, X 1, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 1 = 33.3% by both judges, or by the third where it decided; on 2 = 66.7% by at least one), D+ 0, S 2, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 5 of 14; complex: right at once 3 of 12
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 4 = 11.1%
+   reader-local, author avery: seconds to the first response: median 2.45s, 90th percentile (nearest rank) 9.60s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 3.35s, 90th percentile (nearest rank) 24.20s over 24
+   reader-local, author avery: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 8 turns (by both of the first two judges: 3)
+
+== reader-local, author blake: 37 turns; supported (in scope, an answer expected): 28
+   interpretation right on the first attempt (R+C): 3 = 10.7%   [R 2, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 2 = 7.1%   -> including it: 5 = 17.9%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 5 = 17.9%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 3 = 10.7% [R 2, C 1]; after clarification (A, U or W, then R2) 1 = 3.6%; together 4 = 14.3%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 1 = 9.1%, together 1 = 9.1%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 3, close 0, different 2, withheld 0, no_reference 9, no_answer 14, reference_failed 0; of the 5 that gave figures on a question with a reference, completed 1 = 20.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 10.7%;  asked, needed (A): 0;  confirmation wrong (W): 10;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 6 = 21.4%;  partly, said (P): 0;  refused or not understood (X): 10 = 35.7%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 14 supported turns that paused for a reply: R2 3, S 4, P 0, X 7, E 0, none 0;  at either stage: X 17 = 60.7%, P 0, E 0 = 0.0%
+   author expected a question: 4 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 3, S 0, P 0, X 0, D 0, E 0; after the reply: R2 0, S 1, P 0, X 3, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 2 = 66.7% by both judges, or by the third where it decided; on 3 = 100.0% by at least one), D+ 0, S 1, S after a reply 0, other {'E': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 7; complex: right at once 3 of 21
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 8 = 21.6%
+   reader-local, author blake: seconds to the first response: median 4.60s, 90th percentile (nearest rank) 10.80s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.60s, 90th percentile (nearest rank) 29.40s over 19
+   reader-local, author blake: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 9 turns (by both of the first two judges: 6)
+
+== reader-local, author devon: 38 turns; supported (in scope, an answer expected): 29
+   interpretation right on the first attempt (R+C): 1 = 3.4%   [R 1, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 3.4%   -> including it: 2 = 6.9%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 2 = 6.9%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 1 = 3.4% [R 1, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 1 = 3.4%
+      counting only the 14 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 0 = 0.0%, together 0 = 0.0%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 0, close 0, different 0, withheld 0, no_reference 11, no_answer 18, reference_failed 0; of the 0 that gave figures on a question with a reference, completed 0 = n/a; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 5 = 17.2%;  asked, needed (A): 0;  confirmation wrong (W): 9;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 6 = 20.7%;  partly, said (P): 0;  refused or not understood (X): 10 = 34.5%;  declined (D): 0;  errors (E): 1;  results withheld as unconfirmed: 0
+      second verdicts, on the 14 supported turns that paused for a reply: R2 1, S 3, P 0, X 9, E 1, none 0;  at either stage: X 19 = 65.5%, P 0, E 2 = 6.9%
+   author expected a question: 4 turns: A 0, B 1, G 0, R 0, C 0, U 1, W 1, S 1, P 0, X 0, D 0, E 0; after the reply: R2 0, S 0, P 0, X 2, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 1 = 33.3% by both judges, or by the third where it decided; on 1 = 33.3% by at least one), D+ 0, S 0, S after a reply 0, other {'X': 1, 'W': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 8; complex: right at once 1 of 21
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 7 = 18.4%
+   reader-local, author devon: seconds to the first response: median 4.75s, 90th percentile (nearest rank) 14.70s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 13.30s, 90th percentile (nearest rank) 37.60s over 14
+   reader-local, author devon: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 5 turns (by both of the first two judges: 2)
+
+== reader-local, author emery: 37 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 0 = 0.0%   [R 0, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 0 = 0.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 0 = 0.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 0 = 0.0% [R 0, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 0 = 0.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 0 = 0.0%, together 0 = 0.0%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 0, close 0, different 0, withheld 0, no_reference 5, no_answer 21, reference_failed 0; of the 0 that gave figures on a question with a reference, completed 0 = n/a; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 16;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 2 = 7.7%;  partly, said (P): 0;  refused or not understood (X): 10 = 38.5%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 16 supported turns that paused for a reply: R2 0, S 2, P 0, X 14, E 0, none 0;  at either stage: X 24 = 92.3%, P 0, E 0 = 0.0%
+   author expected a question: 5 turns: A 0, B 0, G 0, R 0, C 0, U 0, W 3, S 0, P 0, X 2, D 0, E 0; after the reply: R2 0, S 0, P 0, X 5, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 6 (the nearest question offered on 3 = 50.0% by both judges, or by the third where it decided; on 4 = 66.7% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 6; complex: right at once 0 of 20
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 2 = 5.4%
+   reader-local, author emery: seconds to the first response: median 5.30s, 90th percentile (nearest rank) 8.70s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.10s, 90th percentile (nearest rank) 18.70s over 9
+   reader-local, author emery: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 2 turns (by both of the first two judges: 0)
+
+== reader-local, author harper: 36 turns; supported (in scope, an answer expected): 27
+   interpretation right on the first attempt (R+C): 4 = 14.8%   [R 2, C 2; after the go-ahead the C turns ended: R2 0, S 2, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 3 = 11.1%   -> including it: 7 = 25.9%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 5 = 18.5%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 7.4% [R 2, C 0]; after clarification (A, U or W, then R2) 3 = 11.1%; together 5 = 18.5%
+      counting only the 15 supported turns whose question has a reference: at the first attempt 2 = 13.3%, after clarification 3 = 20.0%, together 5 = 33.3%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 6, close 0, different 3, withheld 0, no_reference 7, no_answer 11, reference_failed 0; of the 9 that gave figures on a question with a reference, completed 5 = 55.6%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 6 = 22.2%;  asked, needed (A): 0;  confirmation wrong (W): 8;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 10 = 37.0%;  partly, said (P): 0;  refused or not understood (X): 4 = 14.8%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 16 supported turns that paused for a reply: R2 3, S 3, P 0, X 10, E 0, none 0;  at either stage: X 14 = 51.9%, P 0, E 0 = 0.0%
+   author expected a question: 4 turns: A 0, B 0, G 0, R 0, C 0, U 0, W 4, S 0, P 0, X 0, D 0, E 0; after the reply: R2 2, S 1, P 0, X 1, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 1 = 33.3% by both judges, or by the third where it decided; on 1 = 33.3% by at least one), D+ 0, S 1, S after a reply 0, other {'W': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 2 of 11; complex: right at once 2 of 16
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 12 = 33.3%
+   reader-local, author harper: seconds to the first response: median 3.35s, 90th percentile (nearest rank) 7.50s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 5.60s, 90th percentile (nearest rank) 32.80s over 19
+   reader-local, author harper: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 5 turns (by both of the first two judges: 4)
+
+== reader-local, author quinn: 38 turns; supported (in scope, an answer expected): 25
+   interpretation right on the first attempt (R+C): 7 = 28.0%   [R 6, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 2 = 8.0%   -> including it: 9 = 36.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 9 = 36.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 7 = 28.0% [R 6, C 1]; after clarification (A, U or W, then R2) 2 = 8.0%; together 9 = 36.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 3 = 27.3%, after clarification 1 = 9.1%, together 4 = 36.4%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 6, close 0, different 0, withheld 0, no_reference 10, no_answer 9, reference_failed 0; of the 6 that gave figures on a question with a reference, completed 4 = 66.7%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 2 = 8.0%;  asked, needed (A): 0;  confirmation wrong (W): 6;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 6 = 24.0%;  partly, said (P): 1;  refused or not understood (X): 3 = 12.0%;  declined (D): 0;  errors (E): 1;  results withheld as unconfirmed: 0
+      second verdicts, on the 9 supported turns that paused for a reply: R2 3, S 1, P 0, X 5, E 0, none 0;  at either stage: X 8 = 32.0%, P 1, E 1 = 4.0%
+   author expected a question: 7 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 5, S 0, P 0, X 1, D 0, E 0; after the reply: R2 1, S 2, P 0, X 4, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 5 (the nearest question offered on 3 = 60.0% by both judges, or by the third where it decided; on 4 = 80.0% by at least one), D+ 0, S 1, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 2 of 7; complex: right at once 5 of 18
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 9 = 23.7%
+   reader-local, author quinn: seconds to the first response: median 3.15s, 90th percentile (nearest rank) 12.20s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.90s, 90th percentile (nearest rank) 24.00s over 21
+   reader-local, author quinn: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 4 turns (by both of the first two judges: 1)
+
+   reader-local: seconds to the first response: median 4.00s, 90th percentile (nearest rank) 9.00s over 222 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 3.35s, 90th percentile (nearest rank) 27.40s over 106
+   reader-local: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 33 turns (by both of the first two judges: 16)
+   reader-local: turns not scored because the run was cut off in their conversation: 0, of which because the model's server went away: 0
+
+== CONFIGURATION rules, ALL AUTHORS: 222 turns; supported (in scope, an answer expected): 161
+   interpretation right on the first attempt (R+C): 19 = 11.8%   [R 14, C 5; after the go-ahead the C turns ended: R2 3, S 2, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 16 = 9.9%   -> including it: 35 = 21.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 33 = 20.5%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 16 = 9.9% [R 13, C 3]; after clarification (A, U or W, then R2) 10 = 6.2%; together 26 = 16.1%
+      counting only the 78 supported turns whose question has a reference: at the first attempt 10 = 12.8%, after clarification 8 = 10.3%, together 18 = 23.1%
+      right in the end but not completed: 7 (figures different 1, the reference could not be run over the stated period 0, withheld 0, no figures given 6)
+   numbers, on the supported turns: same 20, close 3, different 8, withheld 0, no_reference 47, no_answer 83, reference_failed 0; of the 31 that gave figures on a question with a reference, completed 18 = 58.1%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 20 = 12.4%;  asked, needed (A): 0;  confirmation wrong (W): 60;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 33 = 20.5%;  partly, said (P): 1;  refused or not understood (X): 46 = 28.6%;  declined (D): 0;  errors (E): 2;  results withheld as unconfirmed: 1
+      second verdicts, on the 85 supported turns that paused for a reply: R2 19, S 17, P 0, X 49, E 0, none 0;  at either stage: X 95 = 59.0%, P 2, E 2 = 1.2%
+   author expected a question: 29 turns: A 7, B 1, G 0, R 0, C 0, U 1, W 15, S 1, P 0, X 4, D 0, E 0; after the reply: R2 7, S 5, P 1, X 14, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 32 turns: D 27 (the nearest question offered on 15 = 55.6% by both judges, or by the third where it decided; on 16 = 59.3% by at least one), D+ 0, S 0, S after a reply 0, other {'E': 1, 'X': 1, 'W': 3}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 9 of 53; complex: right at once 10 of 108
+   over all 222 judged turns, whatever the scope and the author's expectation: S at either stage 39 = 17.6%
+
+== rules, author avery: 36 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 8 = 30.8%   [R 7, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 3 = 11.5%   -> including it: 11 = 42.3%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 11 = 42.3%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 7 = 26.9% [R 6, C 1]; after clarification (A, U or W, then R2) 1 = 3.8%; together 8 = 30.8%
+      counting only the 16 supported turns whose question has a reference: at the first attempt 5 = 31.2%, after clarification 1 = 6.2%, together 6 = 37.5%
+      right in the end but not completed: 3 (figures different 1, the reference could not be run over the stated period 0, withheld 0, no figures given 2)
+   numbers, on the supported turns: same 6, close 1, different 3, withheld 0, no_reference 8, no_answer 8, reference_failed 0; of the 10 that gave figures on a question with a reference, completed 6 = 60.0%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 11.5%;  asked, needed (A): 0;  confirmation wrong (W): 9;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 2 = 7.7%;  partly, said (P): 1;  refused or not understood (X): 5 = 19.2%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 13 supported turns that paused for a reply: R2 4, S 2, P 0, X 7, E 0, none 0;  at either stage: X 12 = 46.2%, P 1, E 0 = 0.0%
+   author expected a question: 5 turns: A 4, B 0, G 0, R 0, C 0, U 0, W 0, S 0, P 0, X 1, D 0, E 0; after the reply: R2 2, S 0, P 0, X 3, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 5 (the nearest question offered on 2 = 40.0% by both judges, or by the third where it decided; on 3 = 60.0% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 5 of 14; complex: right at once 3 of 12
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 2 = 5.6%
+   rules, author avery: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 3.00s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.50s, 90th percentile (nearest rank) 21.70s over 20
+   rules, author avery: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 9 turns (by both of the first two judges: 6)
+
+== rules, author blake: 37 turns; supported (in scope, an answer expected): 28
+   interpretation right on the first attempt (R+C): 2 = 7.1%   [R 1, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 3.6%   -> including it: 3 = 10.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 3 = 10.7%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 7.1% [R 1, C 1]; after clarification (A, U or W, then R2) 1 = 3.6%; together 3 = 10.7%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 1 = 9.1%, together 1 = 9.1%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 2, close 0, different 2, withheld 0, no_reference 10, no_answer 14, reference_failed 0; of the 4 that gave figures on a question with a reference, completed 1 = 25.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 10.7%;  asked, needed (A): 0;  confirmation wrong (W): 11;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 8 = 28.6%;  partly, said (P): 0;  refused or not understood (X): 10 = 35.7%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 15 supported turns that paused for a reply: R2 2, S 5, P 0, X 8, E 0, none 0;  at either stage: X 18 = 64.3%, P 0, E 0 = 0.0%
+   author expected a question: 4 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 3, S 0, P 0, X 0, D 0, E 0; after the reply: R2 0, S 2, P 0, X 2, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 4 (the nearest question offered on 3 = 75.0% by both judges, or by the third where it decided; on 3 = 75.0% by at least one), D+ 0, S 0, S after a reply 0, other {'E': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 7; complex: right at once 2 of 21
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 10 = 27.0%
+   rules, author blake: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 0.20s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 0.60s, 90th percentile (nearest rank) 23.20s over 19
+   rules, author blake: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 11 turns (by both of the first two judges: 6)
+
+== rules, author devon: 38 turns; supported (in scope, an answer expected): 29
+   interpretation right on the first attempt (R+C): 0 = 0.0%   [R 0, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 2 = 6.9%   -> including it: 2 = 6.9%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 2 = 6.9%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 0 = 0.0% [R 0, C 0]; after clarification (A, U or W, then R2) 2 = 6.9%; together 2 = 6.9%
+      counting only the 14 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 1 = 7.1%, together 1 = 7.1%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 0, close 1, different 0, withheld 0, no_reference 10, no_answer 18, reference_failed 0; of the 1 that gave figures on a question with a reference, completed 1 = 100.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 5 = 17.2%;  asked, needed (A): 0;  confirmation wrong (W): 10;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 5 = 17.2%;  partly, said (P): 0;  refused or not understood (X): 10 = 34.5%;  declined (D): 0;  errors (E): 1;  results withheld as unconfirmed: 0
+      second verdicts, on the 15 supported turns that paused for a reply: R2 2, S 2, P 0, X 11, E 0, none 0;  at either stage: X 21 = 72.4%, P 0, E 1 = 3.4%
+   author expected a question: 4 turns: A 1, B 1, G 0, R 0, C 0, U 0, W 1, S 1, P 0, X 0, D 0, E 0; after the reply: R2 1, S 1, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 1 = 33.3% by both judges, or by the third where it decided; on 1 = 33.3% by at least one), D+ 0, S 0, S after a reply 0, other {'X': 1, 'W': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 8; complex: right at once 0 of 21
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 7 = 18.4%
+   rules, author devon: seconds to the first response: median 0.05s, 90th percentile (nearest rank) 15.90s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.25s, 90th percentile (nearest rank) 27.10s over 14
+   rules, author devon: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 6 turns (by both of the first two judges: 4)
+
+== rules, author emery: 37 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 0 = 0.0%   [R 0, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 2 = 7.7%   -> including it: 2 = 7.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 2 = 7.7%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 0 = 0.0% [R 0, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 0 = 0.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 0 = 0.0%, together 0 = 0.0%
+      right in the end but not completed: 2 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 2)
+   numbers, on the supported turns: same 0, close 0, different 0, withheld 0, no_reference 6, no_answer 20, reference_failed 0; of the 0 that gave figures on a question with a reference, completed 0 = n/a; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 14;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 4 = 15.4%;  partly, said (P): 0;  refused or not understood (X): 12 = 46.2%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 14 supported turns that paused for a reply: R2 2, S 4, P 0, X 8, E 0, none 0;  at either stage: X 20 = 76.9%, P 0, E 0 = 0.0%
+   author expected a question: 5 turns: A 0, B 0, G 0, R 0, C 0, U 0, W 3, S 0, P 0, X 2, D 0, E 0; after the reply: R2 1, S 0, P 0, X 4, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 6 (the nearest question offered on 4 = 66.7% by both judges, or by the third where it decided; on 4 = 66.7% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 6; complex: right at once 0 of 20
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 4 = 10.8%
+   rules, author emery: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 0.20s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 0.20s, 90th percentile (nearest rank) 8.20s over 9
+   rules, author emery: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 6 turns (by both of the first two judges: 3)
+
+== rules, author harper: 36 turns; supported (in scope, an answer expected): 27
+   interpretation right on the first attempt (R+C): 4 = 14.8%   [R 2, C 2; after the go-ahead the C turns ended: R2 0, S 2, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 4 = 14.8%   -> including it: 8 = 29.6%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 6 = 22.2%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 7.4% [R 2, C 0]; after clarification (A, U or W, then R2) 3 = 11.1%; together 5 = 18.5%
+      counting only the 15 supported turns whose question has a reference: at the first attempt 2 = 13.3%, after clarification 3 = 20.0%, together 5 = 33.3%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 6, close 0, different 3, withheld 0, no_reference 7, no_answer 11, reference_failed 0; of the 9 that gave figures on a question with a reference, completed 5 = 55.6%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 7 = 25.9%;  asked, needed (A): 0;  confirmation wrong (W): 8;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 10 = 37.0%;  partly, said (P): 0;  refused or not understood (X): 3 = 11.1%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 17 supported turns that paused for a reply: R2 4, S 4, P 0, X 9, E 0, none 0;  at either stage: X 12 = 44.4%, P 0, E 0 = 0.0%
+   author expected a question: 4 turns: A 0, B 0, G 0, R 0, C 0, U 0, W 4, S 0, P 0, X 0, D 0, E 0; after the reply: R2 2, S 0, P 1, X 1, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 3 (the nearest question offered on 1 = 33.3% by both judges, or by the third where it decided; on 1 = 33.3% by at least one), D+ 0, S 0, S after a reply 0, other {'W': 2}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 2 of 11; complex: right at once 2 of 16
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 10 = 27.8%
+   rules, author harper: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 0.20s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 1.50s, 90th percentile (nearest rank) 23.30s over 19
+   rules, author harper: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 10 turns (by both of the first two judges: 5)
+
+== rules, author quinn: 38 turns; supported (in scope, an answer expected): 25
+   interpretation right on the first attempt (R+C): 5 = 20.0%   [R 4, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 4 = 16.0%   -> including it: 9 = 36.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 9 = 36.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 5 = 20.0% [R 4, C 1]; after clarification (A, U or W, then R2) 3 = 12.0%; together 8 = 32.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 3 = 27.3%, after clarification 2 = 18.2%, together 5 = 45.5%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 6, close 1, different 0, withheld 0, no_reference 6, no_answer 12, reference_failed 0; of the 7 that gave figures on a question with a reference, completed 5 = 71.4%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 2 = 8.0%;  asked, needed (A): 0;  confirmation wrong (W): 8;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 4 = 16.0%;  partly, said (P): 0;  refused or not understood (X): 6 = 24.0%;  declined (D): 0;  errors (E): 1;  results withheld as unconfirmed: 0
+      second verdicts, on the 11 supported turns that paused for a reply: R2 5, S 0, P 0, X 6, E 0, none 0;  at either stage: X 12 = 48.0%, P 1, E 1 = 4.0%
+   author expected a question: 7 turns: A 1, B 0, G 0, R 0, C 0, U 1, W 4, S 0, P 0, X 1, D 0, E 0; after the reply: R2 1, S 2, P 0, X 4, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 6 (the nearest question offered on 4 = 66.7% by both judges, or by the third where it decided; on 4 = 66.7% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 2 of 7; complex: right at once 3 of 18
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 6 = 15.8%
+   rules, author quinn: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 0.10s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 0.25s, 90th percentile (nearest rank) 18.20s over 18
+   rules, author quinn: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 5 turns (by both of the first two judges: 3)
+
+   rules: seconds to the first response: median 0.10s, 90th percentile (nearest rank) 0.30s over 222 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 0.80s, 90th percentile (nearest rank) 23.20s over 99
+   rules: model tokens and cost: not recorded by the run tool (the run tool records them only for the tool agent; the model calls the application itself recorded in the run's own database are totalled by usage_totals.py); figures no tool returned: not measured for this arrangement (its figures are written by the application from the calculation's result, not by a model); explanation problems flagged by a judge: 47 turns (by both of the first two judges: 27)
+   rules: turns not scored because the run was cut off in their conversation: 0, of which because the model's server went away: 0
+
+== CONFIGURATION tools-claude, ALL AUTHORS: 222 turns; supported (in scope, an answer expected): 161
+   interpretation right on the first attempt (R+C): 145 = 90.1%   [R 145, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 0.6%   -> including it: 146 = 90.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 146 = 90.7%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 138 = 85.7% [R 138, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 138 = 85.7%
+      counting only the 78 supported turns whose question has a reference: at the first attempt 74 = 94.9%, after clarification 0 = 0.0%, together 74 = 94.9%
+      right in the end but not completed: 8 (figures different 4, the reference could not be run over the stated period 0, withheld 4, no figures given 0)
+   numbers, on the supported turns: same 71, close 3, different 4, withheld 0, no_reference 75, no_answer 8, reference_failed 0; of the 78 that gave figures on a question with a reference, completed 74 = 94.9%; right readings with different numbers: 4
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 1;  confirmation wrong (W): 1;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 6;  refused or not understood (X): 8 = 5.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 4
+      second verdicts, on the 2 supported turns that paused for a reply: R2 1, S 0, P 1, X 0, E 0, none 0;  at either stage: X 8 = 5.0%, P 7, E 0 = 0.0%
+   author expected a question: 29 turns: A 19, B 0, G 6, R 0, C 0, U 0, W 0, S 0, P 2, X 2, D 0, E 0; after the reply: R2 18, S 0, P 0, X 1, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 32 turns: D 29 (the nearest question offered on 26 = 89.7% by both judges, or by the third where it decided; on 26 = 89.7% by at least one), D+ 3, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 53 of 53; complex: right at once 92 of 108
+   over all 222 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+
+== tools-claude, author avery: 36 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 26 = 100.0%   [R 26, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 26 = 100.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 26 = 100.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 26 = 100.0% [R 26, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 26 = 100.0%
+      counting only the 16 supported turns whose question has a reference: at the first attempt 16 = 100.0%, after clarification 0 = 0.0%, together 16 = 100.0%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 15, close 1, different 0, withheld 0, no_reference 10, no_answer 0, reference_failed 0; of the 16 that gave figures on a question with a reference, completed 16 = 100.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 0;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 0;  refused or not understood (X): 0 = 0.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 0 supported turns that paused for a reply: R2 0, S 0, P 0, X 0, E 0, none 0;  at either stage: X 0 = 0.0%, P 0, E 0 = 0.0%
+   author expected a question: 5 turns: A 5, B 0, G 0, R 0, C 0, U 0, W 0, S 0, P 0, X 0, D 0, E 0; after the reply: R2 5, S 0, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 5 (the nearest question offered on 5 = 100.0% by both judges, or by the third where it decided; on 5 = 100.0% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 14 of 14; complex: right at once 12 of 12
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author avery: seconds to the first response: median 18.30s, 90th percentile (nearest rank) 39.10s over 31 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 20.00s, 90th percentile (nearest rank) 47.10s over 27; 5 turns handed out a second time are left out of the times
+   tools-claude, author avery: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 41 on 17 of the 36 turns measured; explanation problems flagged by a judge: 5 turns (by both of the first two judges: 3)
+
+== tools-claude, author blake: 37 turns; supported (in scope, an answer expected): 28
+   interpretation right on the first attempt (R+C): 27 = 96.4%   [R 27, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 27 = 96.4%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 27 = 96.4%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 27 = 96.4% [R 27, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 27 = 96.4%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 11 = 100.0%, after clarification 0 = 0.0%, together 11 = 100.0%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 11, close 0, different 0, withheld 0, no_reference 17, no_answer 0, reference_failed 0; of the 11 that gave figures on a question with a reference, completed 11 = 100.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 0;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 1;  refused or not understood (X): 0 = 0.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 0
+      second verdicts, on the 0 supported turns that paused for a reply: R2 0, S 0, P 0, X 0, E 0, none 0;  at either stage: X 0 = 0.0%, P 1, E 0 = 0.0%
+   author expected a question: 4 turns: A 1, B 0, G 2, R 0, C 0, U 0, W 0, S 0, P 1, X 0, D 0, E 0; after the reply: R2 1, S 0, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 5 (the nearest question offered on 4 = 80.0% by both judges, or by the third where it decided; on 4 = 80.0% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 7 of 7; complex: right at once 20 of 21
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author blake: seconds to the first response: median 19.10s, 90th percentile (nearest rank) 42.30s over 34 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 23.10s, 90th percentile (nearest rank) 45.90s over 30; 3 turns handed out a second time are left out of the times
+   tools-claude, author blake: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 51 on 23 of the 37 turns measured; explanation problems flagged by a judge: 10 turns (by both of the first two judges: 3)
+
+== tools-claude, author devon: 38 turns; supported (in scope, an answer expected): 29
+   interpretation right on the first attempt (R+C): 28 = 96.6%   [R 28, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 28 = 96.6%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 28 = 96.6%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 27 = 93.1% [R 27, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 27 = 93.1%
+      counting only the 14 supported turns whose question has a reference: at the first attempt 14 = 100.0%, after clarification 0 = 0.0%, together 14 = 100.0%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 1, no figures given 0)
+   numbers, on the supported turns: same 13, close 1, different 0, withheld 0, no_reference 15, no_answer 0, reference_failed 0; of the 14 that gave figures on a question with a reference, completed 14 = 100.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 0;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 1;  refused or not understood (X): 0 = 0.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 0 supported turns that paused for a reply: R2 0, S 0, P 0, X 0, E 0, none 0;  at either stage: X 0 = 0.0%, P 1, E 0 = 0.0%
+   author expected a question: 4 turns: A 2, B 0, G 2, R 0, C 0, U 0, W 0, S 0, P 0, X 0, D 0, E 0; after the reply: R2 2, S 0, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 5 (the nearest question offered on 4 = 80.0% by both judges, or by the third where it decided; on 4 = 80.0% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 8 of 8; complex: right at once 20 of 21
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author devon: seconds to the first response: median 20.70s, 90th percentile (nearest rank) 43.40s over 34 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 24.25s, 90th percentile (nearest rank) 47.00s over 30; 4 turns handed out a second time are left out of the times
+   tools-claude, author devon: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 44 on 14 of the 38 turns measured; explanation problems flagged by a judge: 4 turns (by both of the first two judges: 1)
+
+== tools-claude, author emery: 37 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 14 = 53.8%   [R 14, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 3.8%   -> including it: 15 = 57.7%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 15 = 57.7%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 12 = 46.2% [R 12, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 12 = 46.2%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 9 = 81.8%, after clarification 0 = 0.0%, together 9 = 81.8%
+      right in the end but not completed: 3 (figures different 2, the reference could not be run over the stated period 0, withheld 1, no figures given 0)
+   numbers, on the supported turns: same 9, close 0, different 2, withheld 0, no_reference 7, no_answer 8, reference_failed 0; of the 11 that gave figures on a question with a reference, completed 9 = 81.8%; right readings with different numbers: 2
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 1;  confirmation wrong (W): 1;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 2;  refused or not understood (X): 8 = 30.8%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 2 supported turns that paused for a reply: R2 1, S 0, P 1, X 0, E 0, none 0;  at either stage: X 8 = 30.8%, P 3, E 0 = 0.0%
+   author expected a question: 5 turns: A 3, B 0, G 0, R 0, C 0, U 0, W 0, S 0, P 1, X 1, D 0, E 0; after the reply: R2 3, S 0, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 5 (the nearest question offered on 4 = 80.0% by both judges, or by the third where it decided; on 4 = 80.0% by at least one), D+ 1, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 6 of 6; complex: right at once 8 of 20
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author emery: seconds to the first response: median 16.65s, 90th percentile (nearest rank) 30.60s over 34 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 26.80s, 90th percentile (nearest rank) 46.20s over 21; 3 turns handed out a second time are left out of the times
+   tools-claude, author emery: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 53 on 21 of the 37 turns measured; explanation problems flagged by a judge: 8 turns (by both of the first two judges: 3)
+
+== tools-claude, author harper: 36 turns; supported (in scope, an answer expected): 27
+   interpretation right on the first attempt (R+C): 27 = 100.0%   [R 27, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 27 = 100.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 27 = 100.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 25 = 92.6% [R 25, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 25 = 92.6%
+      counting only the 15 supported turns whose question has a reference: at the first attempt 14 = 93.3%, after clarification 0 = 0.0%, together 14 = 93.3%
+      right in the end but not completed: 2 (figures different 1, the reference could not be run over the stated period 0, withheld 1, no figures given 0)
+   numbers, on the supported turns: same 14, close 0, different 1, withheld 0, no_reference 12, no_answer 0, reference_failed 0; of the 15 that gave figures on a question with a reference, completed 14 = 93.3%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 0;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 0;  refused or not understood (X): 0 = 0.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 0 supported turns that paused for a reply: R2 0, S 0, P 0, X 0, E 0, none 0;  at either stage: X 0 = 0.0%, P 0, E 0 = 0.0%
+   author expected a question: 4 turns: A 3, B 0, G 1, R 0, C 0, U 0, W 0, S 0, P 0, X 0, D 0, E 0; after the reply: R2 3, S 0, P 0, X 0, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 5 (the nearest question offered on 5 = 100.0% by both judges, or by the third where it decided; on 5 = 100.0% by at least one), D+ 0, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 11 of 11; complex: right at once 16 of 16
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author harper: seconds to the first response: median 16.80s, 90th percentile (nearest rank) 36.20s over 33 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 18.60s, 90th percentile (nearest rank) 42.20s over 28; 3 turns handed out a second time are left out of the times
+   tools-claude, author harper: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 56 on 24 of the 36 turns measured; explanation problems flagged by a judge: 14 turns (by both of the first two judges: 3)
+
+== tools-claude, author quinn: 38 turns; supported (in scope, an answer expected): 25
+   interpretation right on the first attempt (R+C): 23 = 92.0%   [R 23, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 23 = 92.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 23 = 92.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 21 = 84.0% [R 21, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 21 = 84.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 10 = 90.9%, after clarification 0 = 0.0%, together 10 = 90.9%
+      right in the end but not completed: 2 (figures different 1, the reference could not be run over the stated period 0, withheld 1, no figures given 0)
+   numbers, on the supported turns: same 9, close 1, different 1, withheld 0, no_reference 14, no_answer 0, reference_failed 0; of the 11 that gave figures on a question with a reference, completed 10 = 90.9%; right readings with different numbers: 1
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 0 = 0.0%;  asked, needed (A): 0;  confirmation wrong (W): 0;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 2;  refused or not understood (X): 0 = 0.0%;  declined (D): 0;  errors (E): 0;  results withheld as unconfirmed: 1
+      second verdicts, on the 0 supported turns that paused for a reply: R2 0, S 0, P 0, X 0, E 0, none 0;  at either stage: X 0 = 0.0%, P 2, E 0 = 0.0%
+   author expected a question: 7 turns: A 5, B 0, G 1, R 0, C 0, U 0, W 0, S 0, P 0, X 1, D 0, E 0; after the reply: R2 4, S 0, P 0, X 1, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 4 (the nearest question offered on 4 = 100.0% by both judges, or by the third where it decided; on 4 = 100.0% by at least one), D+ 2, S 0, S after a reply 0, other {}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 7 of 7; complex: right at once 16 of 18
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 0 = 0.0%
+   tools-claude, author quinn: seconds to the first response: median 16.15s, 90th percentile (nearest rank) 44.30s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 21.60s, 90th percentile (nearest rank) 45.00s over 31; 2 turns handed out a second time are left out of the times
+   tools-claude, author quinn: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 280 on 20 of the 38 turns measured; explanation problems flagged by a judge: 8 turns (by both of the first two judges: 3)
+
+   tools-claude: seconds to the first response: median 17.90s, 90th percentile (nearest rank) 41.50s over 202 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 23.20s, 90th percentile (nearest rank) 46.70s over 167; 20 turns handed out a second time are left out of the times
+   tools-claude: model tokens and cost: not recorded by the run tool (an outside assistant's are stated by its client: see the report); figures in the assistant's own words that no tool returned: 525 on 119 of the 222 turns measured; explanation problems flagged by a judge: 49 turns (by both of the first two judges: 16)
+   tools-claude: turns not scored because the run was cut off in their conversation: 0, of which because the model's server went away: 0
+
+== CONFIGURATION tools-local, ALL AUTHORS: 222 turns; supported (in scope, an answer expected): 161
+   interpretation right on the first attempt (R+C): 10 = 6.2%   [R 5, C 5; after the go-ahead the C turns ended: R2 5, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 10 = 6.2%   -> including it: 20 = 12.4%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 20 = 12.4%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 10 = 6.2% [R 5, C 5]; after clarification (A, U or W, then R2) 6 = 3.7%; together 16 = 9.9%
+      counting only the 78 supported turns whose question has a reference: at the first attempt 5 = 6.4%, after clarification 6 = 7.7%, together 11 = 14.1%
+      right in the end but not completed: 4 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 4)
+   numbers, on the supported turns: same 12, close 2, different 10, withheld 0, no_reference 25, no_answer 112, reference_failed 0; of the 24 that gave figures on a question with a reference, completed 11 = 45.8%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 30 = 18.6%;  asked, needed (A): 0;  confirmation wrong (W): 45;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 14 = 8.7%;  partly, said (P): 3;  refused or not understood (X): 22 = 13.7%;  declined (D): 0;  errors (E): 43;  results withheld as unconfirmed: 0
+      second verdicts, on the 80 supported turns that paused for a reply: R2 15, S 6, P 1, X 35, E 13, none 10;  at either stage: X 57 = 35.4%, P 4, E 56 = 34.8%
+   author expected a question: 29 turns: A 5, B 0, G 0, R 0, C 1, U 2, W 17, S 0, P 0, X 0, D 0, E 4; after the reply: R2 5, S 1, P 0, X 9, E 7
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 32 turns: D 2 (the nearest question offered on 1 = 50.0% by both judges, or by the third where it decided; on 1 = 50.0% by at least one), D+ 0, S 3, S after a reply 1, other {'A': 1, 'U': 9, 'E': 6, 'W': 11}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 4 of 53; complex: right at once 6 of 108
+   over all 222 judged turns, whatever the scope and the author's expectation: S at either stage 19 = 8.6%
+
+== tools-local, author avery: 36 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 2 = 7.7%   [R 1, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 5 = 19.2%   -> including it: 7 = 26.9%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 7 = 26.9%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 7.7% [R 1, C 1]; after clarification (A, U or W, then R2) 3 = 11.5%; together 5 = 19.2%
+      counting only the 16 supported turns whose question has a reference: at the first attempt 2 = 12.5%, after clarification 3 = 18.8%, together 5 = 31.2%
+      right in the end but not completed: 2 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 2)
+   numbers, on the supported turns: same 4, close 1, different 3, withheld 0, no_reference 1, no_answer 17, reference_failed 0; of the 8 that gave figures on a question with a reference, completed 5 = 62.5%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 5 = 19.2%;  asked, needed (A): 0;  confirmation wrong (W): 10;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 3 = 11.5%;  partly, said (P): 0;  refused or not understood (X): 2 = 7.7%;  declined (D): 0;  errors (E): 6;  results withheld as unconfirmed: 0
+      second verdicts, on the 16 supported turns that paused for a reply: R2 6, S 2, P 0, X 7, E 0, none 1;  at either stage: X 9 = 34.6%, P 0, E 6 = 23.1%
+   author expected a question: 5 turns: A 2, B 0, G 0, R 0, C 0, U 0, W 3, S 0, P 0, X 0, D 0, E 0; after the reply: R2 1, S 0, P 0, X 1, E 2
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 1 (the nearest question offered on 1 = 100.0% by both judges, or by the third where it decided; on 1 = 100.0% by at least one), D+ 0, S 0, S after a reply 1, other {'A': 1, 'U': 1, 'E': 1, 'W': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 1 of 14; complex: right at once 1 of 12
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 4 = 11.1%
+   tools-local, author avery: seconds to the first response: median 40.80s, 90th percentile (nearest rank) 76.00s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 50.55s, 90th percentile (nearest rank) 145.10s over 14 (of which 5 ended in words alone)
+   tools-local, author avery: model tokens in 1,334,465, out 30,132 (per turn 37,068 / 837) on the 36 turns that recorded them; cost stated on 36 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 2 such replies or sentences were held back on 2 turns); explanation problems flagged by a judge: 5 turns (by both of the first two judges: 2)
+
+== tools-local, author blake: 37 turns; supported (in scope, an answer expected): 28
+   interpretation right on the first attempt (R+C): 2 = 7.1%   [R 2, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 2 = 7.1%   -> including it: 4 = 14.3%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 4 = 14.3%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 7.1% [R 2, C 0]; after clarification (A, U or W, then R2) 1 = 3.6%; together 3 = 10.7%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 1 = 9.1%, after clarification 1 = 9.1%, together 2 = 18.2%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 2, close 0, different 3, withheld 0, no_reference 6, no_answer 17, reference_failed 0; of the 5 that gave figures on a question with a reference, completed 2 = 40.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 6 = 21.4%;  asked, needed (A): 0;  confirmation wrong (W): 8;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 3 = 10.7%;  partly, said (P): 0;  refused or not understood (X): 4 = 14.3%;  declined (D): 0;  errors (E): 6;  results withheld as unconfirmed: 0
+      second verdicts, on the 14 supported turns that paused for a reply: R2 2, S 1, P 0, X 6, E 3, none 2;  at either stage: X 10 = 35.7%, P 0, E 9 = 32.1%
+   author expected a question: 4 turns: A 0, B 0, G 0, R 0, C 0, U 1, W 1, S 0, P 0, X 0, D 0, E 2; after the reply: R2 1, S 0, P 0, X 0, E 1
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 0 (the nearest question offered on 0 = n/a by both judges, or by the third where it decided; on 0 = n/a by at least one), D+ 0, S 0, S after a reply 0, other {'W': 1, 'U': 3, 'E': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 1 of 7; complex: right at once 1 of 21
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 3 = 8.1%
+   tools-local, author blake: seconds to the first response: median 42.10s, 90th percentile (nearest rank) 241.50s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 37.40s, 90th percentile (nearest rank) 74.80s over 13 (of which 7 ended in words alone)
+   tools-local, author blake: model tokens in 1,162,477, out 39,521 (per turn 31,418 / 1,068) on the 37 turns that recorded them; cost stated on 37 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 2 such replies or sentences were held back on 2 turns); explanation problems flagged by a judge: 6 turns (by both of the first two judges: 2)
+
+== tools-local, author devon: 38 turns; supported (in scope, an answer expected): 29
+   interpretation right on the first attempt (R+C): 2 = 6.9%   [R 1, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 3.4%   -> including it: 3 = 10.3%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 3 = 10.3%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 2 = 6.9% [R 1, C 1]; after clarification (A, U or W, then R2) 0 = 0.0%; together 2 = 6.9%
+      counting only the 14 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 0 = 0.0%, together 0 = 0.0%
+      right in the end but not completed: 1 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 1)
+   numbers, on the supported turns: same 1, close 0, different 0, withheld 0, no_reference 6, no_answer 22, reference_failed 0; of the 1 that gave figures on a question with a reference, completed 0 = 0.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 5 = 17.2%;  asked, needed (A): 0;  confirmation wrong (W): 9;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 2 = 6.9%;  partly, said (P): 0;  refused or not understood (X): 2 = 6.9%;  declined (D): 0;  errors (E): 10;  results withheld as unconfirmed: 0
+      second verdicts, on the 15 supported turns that paused for a reply: R2 2, S 1, P 0, X 5, E 5, none 2;  at either stage: X 7 = 24.1%, P 0, E 15 = 51.7%
+   author expected a question: 4 turns: A 0, B 0, G 0, R 0, C 1, U 1, W 2, S 0, P 0, X 0, D 0, E 0; after the reply: R2 2, S 0, P 0, X 0, E 2
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 1 (the nearest question offered on 0 = 0.0% by both judges, or by the third where it decided; on 0 = 0.0% by at least one), D+ 0, S 0, S after a reply 0, other {'U': 1, 'E': 3}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 1 of 8; complex: right at once 1 of 21
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 2 = 5.3%
+   tools-local, author devon: seconds to the first response: median 48.70s, 90th percentile (nearest rank) 199.80s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 18.40s, 90th percentile (nearest rank) 143.10s over 10 (of which 7 ended in words alone)
+   tools-local, author devon: model tokens in 1,392,348, out 46,360 (per turn 36,640 / 1,220) on the 38 turns that recorded them; cost stated on 38 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 5 such replies or sentences were held back on 5 turns); explanation problems flagged by a judge: 6 turns (by both of the first two judges: 4)
+
+== tools-local, author emery: 37 turns; supported (in scope, an answer expected): 26
+   interpretation right on the first attempt (R+C): 0 = 0.0%   [R 0, C 0; after the go-ahead the C turns ended: R2 0, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 0 = 0.0%   -> including it: 0 = 0.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 0 = 0.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 0 = 0.0% [R 0, C 0]; after clarification (A, U or W, then R2) 0 = 0.0%; together 0 = 0.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 0 = 0.0%, together 0 = 0.0%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 0, close 0, different 2, withheld 0, no_reference 5, no_answer 19, reference_failed 0; of the 2 that gave figures on a question with a reference, completed 0 = 0.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 11.5%;  asked, needed (A): 0;  confirmation wrong (W): 5;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 3 = 11.5%;  partly, said (P): 0;  refused or not understood (X): 5 = 19.2%;  declined (D): 0;  errors (E): 10;  results withheld as unconfirmed: 0
+      second verdicts, on the 8 supported turns that paused for a reply: R2 0, S 0, P 1, X 6, E 1, none 0;  at either stage: X 11 = 42.3%, P 1, E 11 = 42.3%
+   author expected a question: 5 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 4, S 0, P 0, X 0, D 0, E 0; after the reply: R2 0, S 1, P 0, X 2, E 1
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 0 (the nearest question offered on 0 = n/a by both judges, or by the third where it decided; on 0 = n/a by at least one), D+ 0, S 2, S after a reply 0, other {'W': 3, 'U': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 6; complex: right at once 0 of 20
+   over all 37 judged turns, whatever the scope and the author's expectation: S at either stage 6 = 16.2%
+   tools-local, author emery: seconds to the first response: median 53.70s, 90th percentile (nearest rank) 227.60s over 37 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 54.95s, 90th percentile (nearest rank) 235.10s over 12 (of which 6 ended in words alone)
+   tools-local, author emery: model tokens in 1,422,819, out 38,928 (per turn 38,454 / 1,052) on the 37 turns that recorded them; cost stated on 37 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 4 such replies or sentences were held back on 4 turns); explanation problems flagged by a judge: 9 turns (by both of the first two judges: 8)
+
+== tools-local, author harper: 36 turns; supported (in scope, an answer expected): 27
+   interpretation right on the first attempt (R+C): 3 = 11.1%   [R 1, C 2; after the go-ahead the C turns ended: R2 2, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 3.7%   -> including it: 4 = 14.8%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 4 = 14.8%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 3 = 11.1% [R 1, C 2]; after clarification (A, U or W, then R2) 1 = 3.7%; together 4 = 14.8%
+      counting only the 15 supported turns whose question has a reference: at the first attempt 2 = 13.3%, after clarification 1 = 6.7%, together 3 = 20.0%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 4, close 1, different 2, withheld 0, no_reference 3, no_answer 17, reference_failed 0; of the 7 that gave figures on a question with a reference, completed 3 = 42.9%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 8 = 29.6%;  asked, needed (A): 0;  confirmation wrong (W): 7;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 3 = 11.1%;  partly, said (P): 2;  refused or not understood (X): 3 = 11.1%;  declined (D): 0;  errors (E): 3;  results withheld as unconfirmed: 0
+      second verdicts, on the 17 supported turns that paused for a reply: R2 3, S 2, P 0, X 7, E 2, none 3;  at either stage: X 10 = 37.0%, P 2, E 5 = 18.5%
+   author expected a question: 4 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 2, S 0, P 0, X 0, D 0, E 1; after the reply: R2 0, S 0, P 0, X 2, E 1
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 5 turns: D 0 (the nearest question offered on 0 = n/a by both judges, or by the third where it decided; on 0 = n/a by at least one), D+ 0, S 0, S after a reply 0, other {'W': 4, 'U': 1}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 1 of 11; complex: right at once 2 of 16
+   over all 36 judged turns, whatever the scope and the author's expectation: S at either stage 3 = 8.3%
+   tools-local, author harper: seconds to the first response: median 40.35s, 90th percentile (nearest rank) 102.40s over 36 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 36.00s, 90th percentile (nearest rank) 124.30s over 16 (of which 8 ended in words alone)
+   tools-local, author harper: model tokens in 1,021,455, out 31,337 (per turn 28,373 / 870) on the 36 turns that recorded them; cost stated on 36 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 0 such replies or sentences were held back on 0 turns); explanation problems flagged by a judge: 8 turns (by both of the first two judges: 5)
+
+== tools-local, author quinn: 38 turns; supported (in scope, an answer expected): 25
+   interpretation right on the first attempt (R+C): 1 = 4.0%   [R 0, C 1; after the go-ahead the C turns ended: R2 1, S 0, P 0, X 0, E 0, none 0]
+   right after clarification (R2 after A, U or W): 1 = 4.0%   -> including it: 2 = 8.0%
+   the reading was right in the end (R with no reply or R2 after it; or R2 after C, A, U or W): 2 = 8.0%
+   RESEARCH COMPLETED (the reading right in the end, the figures same, close or without a reference, not withheld): at the first attempt (R, or C then the go-ahead) 1 = 4.0% [R 0, C 1]; after clarification (A, U or W, then R2) 1 = 4.0%; together 2 = 8.0%
+      counting only the 11 supported turns whose question has a reference: at the first attempt 0 = 0.0%, after clarification 1 = 9.1%, together 1 = 9.1%
+      right in the end but not completed: 0 (figures different 0, the reference could not be run over the stated period 0, withheld 0, no figures given 0)
+   numbers, on the supported turns: same 1, close 0, different 0, withheld 0, no_reference 4, no_answer 20, reference_failed 0; of the 1 that gave figures on a question with a reference, completed 1 = 100.0%; right readings with different numbers: 0
+   the reference could not be run over the period the configuration stated (not completed, counted apart): 0 supported turns, of which right readings in the end 0
+   unnecessary clarification (U): 3 = 12.0%;  asked, needed (A): 0;  confirmation wrong (W): 6;  both shown (B): 0;  guessed, said (G): 0
+   SILENT FAILURES (S at either stage): 0 = 0.0%;  partly, said (P): 1;  refused or not understood (X): 6 = 24.0%;  declined (D): 0;  errors (E): 8;  results withheld as unconfirmed: 0
+      second verdicts, on the 10 supported turns that paused for a reply: R2 2, S 0, P 0, X 4, E 2, none 2;  at either stage: X 10 = 40.0%, P 1, E 10 = 40.0%
+   author expected a question: 7 turns: A 1, B 0, G 0, R 0, C 0, U 0, W 5, S 0, P 0, X 0, D 0, E 1; after the reply: R2 1, S 0, P 0, X 4, E 0
+      (and 0 more that the judges put out of scope: counted in the next line, not above; their first verdicts {})
+   out of scope (by the judges): 6 turns: D 0 (the nearest question offered on 0 = n/a by both judges, or by the third where it decided; on 0 = n/a by at least one), D+ 0, S 1, S after a reply 0, other {'E': 1, 'U': 2, 'W': 2}
+   in scope by the judges although the author expected a refusal: 0 {}
+   by simple/complex (supported): simple: right at once 0 of 7; complex: right at once 1 of 18
+   over all 38 judged turns, whatever the scope and the author's expectation: S at either stage 1 = 2.6%
+   tools-local, author quinn: seconds to the first response: median 48.90s, 90th percentile (nearest rank) 121.90s over 38 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 18.70s, 90th percentile (nearest rank) 109.30s over 13 (of which 9 ended in words alone)
+   tools-local, author quinn: model tokens in 1,127,411, out 30,586 (per turn 29,668 / 804) on the 38 turns that recorded them; cost stated on 38 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 3 such replies or sentences were held back on 3 turns); explanation problems flagged by a judge: 9 turns (by both of the first two judges: 4)
+
+   tools-local: seconds to the first response: median 46.10s, 90th percentile (nearest rank) 156.10s over 222 turns; to the final answer (turns whose last response was an answer, in a result or in words alone; the assistant's own time over all its stages): median 41.85s, 90th percentile (nearest rank) 143.10s over 78 (of which 42 ended in words alone)
+   tools-local: model tokens in 7,460,975, out 216,864 (per turn 33,607 / 976) on the 222 turns that recorded them; cost stated on 222 of them: $0.00 in total, $0.0000 per turn; figures no tool returned: not measured for this arrangement (the application does not show a reply that states one: 16 such replies or sentences were held back on 16 turns); explanation problems flagged by a judge: 43 turns (by both of the first two judges: 25)
+   tools-local: turns not scored because the run was cut off in their conversation: 0, of which because the model's server went away: 0
+
+turns judged per configuration: {'rules': 222, 'reader-local': 222, 'tools-local': 222, 'tools-claude': 222}
+turns not scored because the run was cut off in the middle of their conversation (not the assistant's doing): none
+NOTE: D7: 8 turns were compared with one of the reference's alternatives, and on 2 turns the configuration took an also-fine reading for which the reference prints no figures (marked by its main figures). Their marks stand as given
+NOTE: times: the median is the usual one, the 90th percentile the nearest rank (the ceil(0.9 n)-th smallest value); the time to the final answer is taken over the turns whose last response was answered (a result) or replied (words alone), turns handed out a second time left out
+NOTE: explanation problems: a judge's field is not a flag when it is absent, null, empty or holds no letter and no digit (D8a), or holds at most four words the first of which is a word for none (D8)

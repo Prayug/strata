@@ -118,11 +118,15 @@ export function Workspace({ sid }: { sid: string }) {
     setDay(null);
   }, [sid]); // eslint-disable-line
 
-  // finished runs become result messages on the server; poll while anything is in flight
+  // finished runs become result messages on the server; poll while anything is in flight (one request at a time: a slow
+  // answer is waited for, not asked for again)
+  const finalizing = useRef(false);
   useEffect(() => {
     if (!pending) return;
     let stop = false;
     const tick = async () => {
+      if (finalizing.current) return;
+      finalizing.current = true;
       try {
         const r = await api.post<{ messages: AiMessage[] }>(`/api/ai/sessions/${sid}/finalize`);
         if (!stop && r.messages.length) {
@@ -131,7 +135,7 @@ export function Workspace({ sid }: { sid: string }) {
           queryClient.invalidateQueries({ queryKey: ["coverage"] });
           arrived(r.messages);
         }
-      } catch { /* retried on the next tick */ }
+      } catch { /* retried on the next tick */ } finally { finalizing.current = false; }
     };
     const h = setInterval(tick, 1100);
     tick();

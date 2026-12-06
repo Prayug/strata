@@ -1,0 +1,1 @@
+{"id": "q14cbb8aec4", "reference": true, "why": "Determinate price-history question on SPY one-minute data from 2016: frequency of a bar low below the previous session high before 12:00 on sessions opening above it, plus median first time; program written and checked by hand on several sessions."}

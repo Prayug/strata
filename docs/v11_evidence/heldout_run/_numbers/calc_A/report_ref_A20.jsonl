@@ -1,0 +1,4 @@
+{"id": "qdfdd77ccfe", "reference": true, "why": "determinate minute-bar question: SPY 15:00 to close change, up frequency and mean/median over 2016 on; program written"}
+{"id": "q6724f9f128", "reference": true, "why": "determinate daily question: QQQ close-to-close drops of at least 2%, median (and mean) T+5 change and count; program written"}
+{"id": "q87317fe6aa", "reference": true, "why": "author expected a question but if_asked fixes it (Central time, 09:30-10:30 New York, median absolute start-to-end change over all minute data); program written"}
+{"id": "q91b95d3ebb", "reference": true, "why": "determinate: IWM opens more than 1% below previous close and same-session touch of the previous close, count and percent over all history; program written"}

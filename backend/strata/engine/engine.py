@@ -36,6 +36,50 @@ from strata.engine.portfolio import Account, LegState, Position
 from strata.engine.selection import Selected, select_contracts
 
 
+def fill_price(bid: float, ask: float, side: int, ex) -> float:
+    """The fill model of `execution.fill_price`; with `slippage_percent_first` the percentage is applied to the price the fill
+    is taken from and the dollars are added after it (a research plan's wording), instead of scaling the dollars too."""
+    if not ex.slippage_percent_first:
+        return X.fill_price(bid, ask, side, ex)
+    base = X.fill_price(bid, ask, side, ex.model_copy(update={"slippage_per_contract": 0.0, "extra_slippage_pct": 0.0}))
+    return max(0.0, base * (1 + side * ex.extra_slippage_pct / 100.0) + side * ex.slippage_per_contract)
+
+
+def _inexact_offset(ch, si: int, sel: list, spot: float) -> str:
+    """Why a selection does not hold the exact strike its rule asks for ("" when it does): a dollar offset from the money or from
+    another leg, or a percentage out of the money. The at-the-money strike is the stored strike of that expiration and right
+    nearest the underlying, and the strike a percentage out of the money is the stored strike nearest that price (on a tie either
+    one). The selection alone accepts the neighbouring strike when the nearest one has no recent print; with
+    `exact_strike_offsets` that moment is not traded instead."""
+    by_id = {s.leg.id: s for s in sel}
+    rows = np.arange(ch.rows(si).start, ch.rows(si).stop)
+    for s in sel:
+        sm = s.leg.strike
+        if s.leg.kind != "stock" and sm.method == "pct_otm":
+            ks = np.unique(ch.strike[rows[(ch.exp[rows] == s.expiration) & (ch.is_call[rows] == (s.leg.right == "C"))]])
+            target = spot * (1 + sm.value / 100.0) if s.leg.right == "C" else spot * (1 - sm.value / 100.0)
+            d = np.abs(ks - target)
+            if ks.size and abs(abs(s.strike - target) - float(d.min())) > 1e-6:
+                return (f"leg {s.leg.id}: the stored strike nearest {sm.value:g}% out of the money ({target:.2f}) is {float(ks[int(np.argmin(d))]):g}, which has no usable "
+                        f"recent price; the nearest tradable is {s.strike:g}")
+            continue
+        if s.leg.kind == "stock" or sm.unit != "points" or sm.method not in ("leg_offset", "atm_offset"):
+            continue
+        ks = np.unique(ch.strike[rows[(ch.exp[rows] == s.expiration) & (ch.is_call[rows] == (s.leg.right == "C"))]])
+        if sm.method == "leg_offset":
+            ref = by_id.get(sm.ref_leg)
+            bases, what = ([] if ref is None else [ref.strike]), f"{sm.ref_leg} {sm.value:+g}"
+        else:
+            d = np.abs(ks - spot)
+            bases, what = ([float(k) for k in ks[d <= d.min() + 1e-9]] if ks.size else []), f"ATM {sm.value:+g}"
+        if bases and not any(abs(s.strike - (b + sm.value)) <= 1e-6 for b in bases):
+            want = bases[0] + sm.value
+            # the wording tells the caller whether the contract is absent from the stored chain or only did not print recently
+            where = "is stored but has no usable recent price" if bool((np.abs(ks - want) <= 1e-6).any()) else "is not in the stored chain"
+            return f"leg {s.leg.id}: the strike at exactly {what} dollars ({want:g}) {where}; the nearest tradable is {s.strike:g}"
+    return ""
+
+
 class BacktestCancelled(Exception):
     pass
 
@@ -234,8 +278,14 @@ class Context:
             if ser is None or ser.empty():
                 return nan
             if name == "vix_prev_close":
-                i = ser.prev_day_index(self.today)
-                return float(ser.d_c[i]) if i >= 0 else nan
+                # The VIX close dated the INSTRUMENT's previous session, not the VIX file's previous row: the VIX has rows
+                # on days the instrument did not trade (38 SPY sessions), and on those the previous row is another day.
+                # No VIX row on that date gives no value (as research/profile.py and features.py do since V11).
+                i = s.prev_day_index(self.today) if s is not None and not s.empty() else -1
+                if i < 0:
+                    return nan
+                j = int(np.searchsorted(ser.days, s.days[i]))
+                return float(ser.d_c[j]) if j < len(ser.days) and ser.days[j] == s.days[i] else nan
             if ser.day_index(self.today) >= 0:
                 return ser.price_at(t, self.today)
             i = ser.prev_day_index(self.today)
@@ -308,6 +358,10 @@ class Context:
         if self.t - int(ch.snap_ts[si]) > self.bt.max_age:
             return None, ("no option trade has printed recently" if self.bt.trades else "latest chain snapshot is stale"), {}
         sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age)
+        if sel is not None and self.bt.cfg.execution.exact_strike_offsets:
+            why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol))
+            if why:
+                return None, why, details
         if sel is not None and len(self.bt.diag.picks) < 20000:
             for lid, d in details.items():
                 if "pick" in d:
@@ -565,7 +619,7 @@ class Backtester:
                 cv += l.qty * X.stock_fill_price(l.mid, -np.sign(l.qty), self.ex)
                 continue
             mv += l.qty * l.multiplier * l.mid
-            cv += l.qty * l.multiplier * X.fill_price(l.bid, l.ask, -int(np.sign(l.qty)), self.ex)
+            cv += l.qty * l.multiplier * fill_price(l.bid, l.ask, -int(np.sign(l.qty)), self.ex)
         if p.shares:
             s = self.series[p.symbol].price_at(self.ctx.t, self.ctx.today)
             mv += p.shares * s
@@ -624,7 +678,7 @@ class Backtester:
             if s.row < 0:
                 continue
             buy = s.leg.side == "buy"
-            cap = X.liquidity_cap(int(ch.ask_size[s.row] if buy else ch.bid_size[s.row]), int(ch.volume[s.row]), ex)
+            cap = math.inf if ex.ignore_displayed_size else X.liquidity_cap(int(ch.ask_size[s.row] if buy else ch.bid_size[s.row]), int(ch.volume[s.row]), ex)
             if math.isfinite(cap):
                 max_units = min(max_units, int(cap // s.leg.quantity))
         partial = False
@@ -653,7 +707,7 @@ class Backtester:
             i = s.row
             q = sign * s.leg.quantity * units
             lmult = float(ch.multipliers.get(int(ch.key[i]), mult))  # the contract's own multiplier when its definition is stored
-            px = X.fill_price(float(ch.bid[i]), float(ch.ask[i]), sign, ex)
+            px = fill_price(float(ch.bid[i]), float(ch.ask[i]), sign, ex)
             if ex.multi_leg_extra_pct and sum(1 for z in sel if z.row >= 0) >= 2:
                 px = max(0.0, px * (1 + sign * ex.multi_leg_extra_pct / 100.0))
             px = self._situational(px, sign, ctx.t, int(cal.session_bounds(from_day_num(int(ch.exp[i])))[1].timestamp()) if ex.expiry_day_extra_pct else None)
@@ -685,6 +739,10 @@ class Backtester:
                 return None, f"credit {per_unit_credit:.2f} below minimum {sc.entry.min_credit:.2f}"
             if sc.entry.max_debit is not None and -per_unit_credit > sc.entry.max_debit:
                 return None, f"debit {-per_unit_credit:.2f} above maximum {sc.entry.max_debit:.2f}"
+            if sc.entry.cash_side == "credit" and per_unit_credit <= 0:
+                return None, f"opens for {'no credit' if per_unit_credit == 0 else 'a debit'} ({per_unit_credit:.4f} a share) where the exits are written for a credit"
+            if sc.entry.cash_side == "debit" and per_unit_credit >= 0:
+                return None, f"opens for {'no debit' if per_unit_credit == 0 else 'a credit'} ({per_unit_credit:.4f} a share) where the exits are written for a debit"
         mlegs = [MLeg(l.is_call, l.strike, l.qty, l.multiplier, l.mid) for l in legs if l.kind == "option"]
         shares = sum(l.qty for l in legs if l.kind == "stock")
         R = requirement(mlegs, shares, spot, self.cfg.capital.margin_model)
@@ -738,7 +796,7 @@ class Backtester:
             slip = abs(px - l.mid) * abs(q)
         else:
             q = int(np.sign(l.qty)) * n
-            px = X.fill_price(l.bid, l.ask, -int(np.sign(q)), self.ex)
+            px = fill_price(l.bid, l.ask, -int(np.sign(q)), self.ex)
             if self.ex.multi_leg_extra_pct and sum(1 for z in pos.legs if z.kind == "option") >= 2:
                 px = max(0.0, px * (1 - int(np.sign(q)) * self.ex.multi_leg_extra_pct / 100.0))
             px = self._situational(px, -int(np.sign(q)), t, l.exp_close)
@@ -759,6 +817,12 @@ class Backtester:
         l.exit_price = px if prev_closed == 0 else (l.exit_price * prev_closed + px * n) / (prev_closed + n)
         l.exit_bid, l.exit_ask, l.exit_mid, l.exit_greeks = l.bid, l.ask, l.mid, l.greeks
         l.exit_ts, l.exit_reason = t, reason
+        # V11, after the evaluation: a contract closed at its expiration close (a clock exit at the close) is filled at the value
+        # _mark_leg gives it there, its intrinsic value against the underlying, and not at a recorded trade; the record says so.
+        # When part of the leg was closed earlier at the prices the run used (a staged or partial exit), the exit price is the
+        # average over the contracts, and the record says that instead (see trade_record)
+        part = "expiration_value" if l.kind == "option" and t >= l.exp_close else None
+        l.exit_basis = part if prev_closed == 0 or getattr(l, "exit_basis", None) == part else "partly_expiration_value"
         l.closed_qty += n
         l.exit_cash += flow
         l.qty -= q
@@ -778,16 +842,27 @@ class Backtester:
         t = ctx.t
         if units is not None:
             return self._scale_out(pos, reason, ctx, int(units), explain)
-        # legs at/after their expiration close cannot be traded; they settle after the close. One exception: a clock exit that
-        # was moved to an early close (13:00) fills at that instant, at the session's last print, as the trader asked for a sale
-        # and not an exercise (see RuleStrategy.check_exits)
-        at_close = bool(pos.meta.get("exit_at_close")) and ctx.is_last_tick
+        # legs at/after their expiration close cannot be traded; they settle after the close. One exception: a clock exit whose
+        # time is at or after the session's close (16:00, or 13:00 on an early close) fills at that instant, at the value
+        # _mark_leg gives an expiring contract there (its intrinsic value against the underlying's price), as the trader asked
+        # for a sale and not an exercise (see RuleStrategy.check_exits)
+        at_close = bool(pos.meta.get("exit_at_close")) and ctx.is_last_tick and not self.ex.expiring_legs_settle_at_close
         targets = [i for i, l in enumerate(pos.legs) if l.is_open and (leg_idx is None or i in leg_idx) and (t < l.exp_close or (at_close and t == l.exp_close))]
         if not targets:
             # nothing left that can be traded. A rule that fires on the last tick of the legs' life places no order: the
             # position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
             return True
         blocked = [pos.legs[i] for i in targets if pos.legs[i].stale or not math.isfinite(pos.legs[i].mid)]
+        if blocked and self.ex.pending_exits_end_with_session and leg_idx is None and ctx.is_last_tick:
+            open_t = int(cal.session_bounds(ctx.today)[0].timestamp())
+            if all(math.isfinite(l.mid) and open_t <= l.quote_ts <= t for l in blocked):
+                # every leg without a fresh price did trade earlier this session: the exit is made now, at those trades
+                for l in blocked:
+                    l.stale = False
+                pos.flags.add("exit_at_last_session_price")
+                self.log(t, "exit_at_last_price", f"{reason}: no trade in the last minutes for {', '.join(l.label() for l in blocked)}; "
+                                                  "filled at the close at the last trade of the session", pos)
+                blocked = []
         if blocked:
             first = pos.meta.get("exit_signal_ts") is None
             if leg_idx is None:
@@ -805,7 +880,7 @@ class Backtester:
             if l.kind == "stock":
                 continue
             size = l.bid_size if l.qty > 0 else l.ask_size
-            cap = math.inf if ignore_liquidity else X.liquidity_cap(size, l.volume, self.ex)
+            cap = math.inf if (ignore_liquidity or self.ex.ignore_displayed_size) else X.liquidity_cap(size, l.volume, self.ex)
             caps.append(cap // abs(l.ratio) if math.isfinite(cap) else math.inf)
         open_units = min((abs(pos.legs[i].qty) // max(abs(pos.legs[i].ratio), 1) for i in targets if pos.legs[i].leg_id != "_hedge"), default=0)
         if open_units == 0 and any(pos.legs[i].leg_id == "_hedge" for i in targets):
@@ -849,7 +924,7 @@ class Backtester:
         for l in legs:
             if l.kind == "stock":
                 continue
-            cap = X.liquidity_cap(l.bid_size if l.qty > 0 else l.ask_size, l.volume, self.ex)
+            cap = math.inf if self.ex.ignore_displayed_size else X.liquidity_cap(l.bid_size if l.qty > 0 else l.ask_size, l.volume, self.ex)
             if math.isfinite(cap) and cap // max(abs(l.ratio), 1) < units:
                 return False  # not enough displayed size for the whole stage: nothing is filled, the stage is tried again
         for l in legs:
@@ -873,6 +948,20 @@ class Backtester:
                 n = int(abs(l.qty))
                 self._close_leg(pos, l, n, t, "hedge_closed")
                 self.log(t, "hedge", f"closed the hedge ({n} shares at {l.exit_price:.2f}): the options it was held against have expired", pos)
+
+    def _close_orphan_stock(self, pos: Position, t: int, px: float) -> None:
+        """With `stock_ends_with_options`: the shares of a position are held WITH its options. Once no option leg is open (the last
+        one was settled at expiration), the shares are sold (or bought back) at `px`, the price that settlement used, and the
+        position ends there. Without the flag a covered call whose call expired keeps its shares until the data ends."""
+        if any(l.is_open and l.kind == "option" for l in pos.legs) or not math.isfinite(px):
+            return
+        for l in pos.legs:
+            if l.is_open and l.kind == "stock" and l.leg_id != "_hedge":
+                l.bid = l.ask = l.mid = px
+                l.stale = False
+                n = int(abs(l.qty))
+                self._close_leg(pos, l, n, t, "expiration")
+                self.log(t, "stock_close", f"closed {n} shares at {l.exit_price:.2f}: the options they were held with have expired", pos)
 
     def hedge_trade(self, pos: Position, d_shares: float, ctx: Context) -> None:
         """Buy (+) or sell (-) shares of the underlying inside a position, as its delta hedge."""
@@ -1099,6 +1188,9 @@ class Backtester:
                 l.exit_bid = l.exit_ask = l.exit_mid = intr
                 l.exit_ts = close_t
                 prev = l.closed_qty
+                # V11, after the evaluation: a settlement value, not a recorded trade. Contracts of the leg closed earlier at the
+                # prices the run used (a staged exit) are averaged into the exit price below, and the record says so (see trade_record)
+                l.exit_basis = "expiration_value" if prev == 0 or getattr(l, "exit_basis", None) == "expiration_value" else "partly_expiration_value"
                 l.closed_qty += abs(q)
                 l.qty = 0
 
@@ -1134,6 +1226,8 @@ class Backtester:
                 pos.pending_stock_close = True
             self.ctx.t = close_t
             self._close_orphan_hedge(pos, close_t, S)
+            if self.ex.stock_ends_with_options:
+                self._close_orphan_stock(pos, close_t, S)
             self._update_position_values(pos)
             if not pos.is_open:
                 if pos.pending_exit:
@@ -1166,7 +1260,16 @@ class Backtester:
                 q = l.qty
                 shares = q * l.multiplier * (1 if l.is_call else -1)
                 l.exit_bid, l.exit_ask, l.exit_mid = l.bid, l.ask, l.mid
-                l.exit_price, l.exit_reason, l.exit_ts = intr, "early_assignment", close_t
+                prev = l.closed_qty
+                # V11, after the evaluation: contracts of the leg closed earlier (a staged or partial exit) keep the price they were
+                # closed at, and the leg's exit price is the average over all of them, as at expiration (settle_expiring). Before,
+                # every contract of the leg was counted at the assignment value
+                l.exit_price = intr if prev == 0 else (l.exit_price * prev + intr * abs(q)) / (prev + abs(q))
+                l.exit_reason, l.exit_ts = "early_assignment", close_t
+                # V11, after the evaluation: the assigned contracts are valued at their intrinsic value against the session's close,
+                # not at a recorded trade; exit_mid (and exit_print on trade-print data) keeps the leg's last mark, which the
+                # assignment did not use. The record says whether part of the leg was closed before (see trade_record)
+                l.exit_basis = "assignment_value" if prev == 0 else "partly_assignment_value"
                 l.closed_qty += abs(q)
                 l.qty = 0
                 self._deliver(pos, shares, l.strike)
@@ -1717,6 +1820,23 @@ def trade_record(p: Position, bt: Backtester) -> dict:
             "exit_ask": None if getattr(l, "entry_trade_based", False) else _num(l.exit_ask), "exit_mid": _num(l.exit_mid),
             "exit_delta": _num(l.exit_greeks[0]), "exit_gamma": _num(l.exit_greeks[1]), "exit_theta": _num(l.exit_greeks[2]), "exit_vega": _num(l.exit_greeks[3]),
             "exit_ts": l.exit_ts or None, "exit_reason": l.exit_reason,
+            # V11, after the evaluation: how the exit price was arrived at. The other fields are unchanged.
+            #   null: the price the run used at the exit time (a recorded trade print or quote on recorded prices, a theoretical
+            #     price on theoretical prices, as price_source says).
+            #   "expiration_value": the whole leg was closed at its expiration (settled, exercised, expired, or closed by a clock
+            #     exit at the close of its expiration session), at the contract's value there; exit_price, exit_mid and, on
+            #     trade-print data, exit_print are that value, not a recorded trade or quote.
+            #   "partly_expiration_value": part of the leg was closed earlier at the prices the run used (a staged or partial exit)
+            #     and the rest at its expiration, at the contract's value there; exit_price is the average over the contracts, and
+            #     exit_mid and exit_print are the value at expiration, not the earlier close's price.
+            #   "assignment_value": the whole leg was closed by early assignment at its intrinsic value against the session's
+            #     close (exit_price); exit_mid and, on trade-print data, exit_print are the leg's last mark before the assignment,
+            #     which the assignment did not use.
+            #   "partly_assignment_value": part of the leg was closed earlier at the prices the run used (a staged or partial exit)
+            #     and the rest by early assignment at its intrinsic value against the session's close; exit_price is the average
+            #     over the contracts, and exit_mid and, on trade-print data, exit_print are the leg's last mark before the
+            #     assignment, which the assignment did not use.
+            "exit_basis": getattr(l, "exit_basis", None) if l.kind == "option" else None,
             # hedge shares are traded many times inside one position: their result is the net cash of all of those trades, not one entry and one exit price
             "pnl": _num((p.meta.get("hedge") or {}).get("cash")) if l.leg_id == "_hedge" else (_num(np.sign(l.ratio) * l.closed_qty * l.multiplier * (l.exit_price - l.entry_price)) if l.closed_qty else None),
         })

@@ -1,0 +1,6 @@
+{"id": "q5acaeb4e0c", "reference": false, "why": "Options backtest (0DTE ATM call entries and exits), not a price-history question on the stored price files; the author also expected the assistant to ask about the time zone."}
+{"id": "q0feda2b831", "reference": false, "why": "Options backtest (0DTE ATM call bought 10:00 NY, sold 12:00 NY); needs option prices, not a price-history question on the stored price files."}
+{"id": "qde4569a79a", "reference": false, "why": "Options backtest (0DTE ATM call, exit moved to 14:00 NY); needs option prices, not a price-history question on the stored price files."}
+{"id": "qe55addccee", "reference": false, "why": "Options backtest with a stop on the option price; needs option prices, not a price-history question on the stored price files."}
+{"id": "q89858e955e", "reference": false, "why": "Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files."}
+{"id": "q9c44d5dcdf", "reference": false, "why": "Options backtest of a 0DTE put credit spread selected by delta; needs option prices and greeks, not a price-history question on the stored price files."}

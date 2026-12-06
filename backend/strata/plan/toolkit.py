@@ -1,0 +1,1408 @@
+"""The research toolkit: the small set of typed tools a language model drives Strata with.
+
+A model (the one inside the application, or any assistant connected through the local MCP server) is given these tools and
+nothing else. It reads the user's request, writes a research plan (`strata.plan.schema`), and the tools check the plan, run
+it, and hand back figures, the sessions or trades behind them, and data for a chart. The tools interpret no English: a plan
+says exactly what is calculated, and what a plan cannot say is refused, never approximated.
+
+Every tool takes plain JSON and returns plain JSON. A failure is returned, not raised, as {"error": {"kind", "message",
+"problems": [{"path", "message"}], "hint"}}; `problems` name the place in the plan and say what to write instead.
+
+What a tool can reach is fixed here (the module `worker` holds the limits on time, memory and concurrency):
+  - the market store, read only; the application's saved research, read only (the database is opened read-only)
+  - its own folder of results, `<data>/plan_results`, addressed by a 12-character id and never by a path
+    (`Limits.results_mb` bounds its size, 1 MB being 1,048,576 bytes: a run_study or run_backtest that starts when the folder
+    holds the limit is refused; the bound is checked when a run starts, so runs already in progress still store their
+    results; nothing is ever deleted)
+  - no brokerage, no network, no credentials, no file named by the caller
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import re
+import sqlite3
+import threading
+import time as _time
+from dataclasses import dataclass
+import calendar as _cal
+import copy
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from pydantic import TypeAdapter, ValidationError
+
+from strata.plan import guide as G
+from strata.plan import render as R
+from strata.plan import result as RS
+from strata.plan import schema as S
+from strata.plan import stats as ST
+from strata.plan import validate as V
+from strata.plan.worker import Inline, JobError
+
+PLAN = TypeAdapter(S.Plan)
+RESULT_ID = re.compile(r"^[0-9a-f]{12}$")
+NOTHING_RAN = ("Nothing was calculated. Correct the plan and send it again (`plan_guide` describes every field). If the request needs "
+               "something the plan has no place for, do not leave it out and do not replace it with something close: tell the user what cannot be calculated.")
+
+
+@dataclass(frozen=True)
+class Limits:
+    study_seconds: float = 60.0
+    backtest_seconds: float = 240.0
+    rows_per_call: int = 500
+    bars_per_call: int = 400
+    list_per_call: int = 50
+    text_chars: int = 2000
+    results_mb: float = 2048.0  # the folder of stored results (1 MB = 1,048,576 bytes): a run that starts when the folder holds this much is
+    # refused (nothing is deleted). It is checked when a run starts, so runs already in progress still store their results.
+
+
+class ToolError(Exception):
+    def __init__(self, kind: str, message: str, problems: list | None = None, hint: str = ""):
+        super().__init__(message)
+        self.kind, self.message, self.problems, self.hint = kind, message, problems or [], hint
+
+    def body(self) -> dict:
+        e: dict = {"kind": self.kind, "message": self.message}
+        if self.problems:
+            e["problems"] = self.problems
+        if self.hint:
+            e["hint"] = self.hint
+        return {"error": e}
+
+
+# ----------------------------------------------------------------------------- saying what is wrong with a plan
+def _models() -> dict:
+    by: dict = {}
+    for name in dir(S):
+        cls = getattr(S, name)
+        if isinstance(cls, type) and issubclass(cls, S.Node) and cls is not S.Node:
+            f = cls.model_fields.get("type")
+            for tag in (getattr(f.annotation, "__args__", ()) if f is not None else ()):
+                by.setdefault(tag, []).append(cls)
+    return by
+
+
+BY_TAG = _models()
+BY_KEY = {"at": "At", "from": "At", "to": "At", "time": "At", "period": "Period", "columns": "Column", "groups": "Group", "legs": "Leg", "entry": "Entry",
+          "exits": "Exits", "size": "Size", "account": "Account", "costs": "Costs", "expiration": "Expiration", "trigger": "Trigger",
+          "profit_target": "PremiumRule", "stop_loss": "PremiumRule", "positions": "Position", "event": "Reaches", "first": "Reaches", "second": "Reaches",
+          "a": "Reaches", "b": "Reaches"}
+ALIASES = {  # what a model writes for a type that has another name here
+    "average": "statistics", "mean": "statistics", "avg": "statistics", "median": "statistics", "stats": "statistics", "distribution": "statistics", "summary": "statistics",
+    "probability": "frequency", "rate": "frequency", "how_often": "frequency", "odds": "frequency", "percent": "frequency", "share": "frequency",
+    "list": "rows", "table": "rows", "sessions": "rows", "days": "rows", "histogram": "statistics",
+    "sma": "rolling", "ma": "rolling", "moving_average": "rolling", "and": "all", "or": "any", "gap": "change", "return": "change", "pct_change": "change",
+    "percent_change": "change", "time": "clock", "crosses": "touches", "cross": "touches", "hits": "touches", "reach": "touches", "day_of_week": "weekday", "dow": "weekday",
+    "date": "dates", "range": "between", "vertical": "legs", "spread": "legs",
+}
+NOT_EXPRESSIBLE = {  # asked for often, and deliberately not in the plan language
+    "rsi": "the RSI", "macd": "the MACD", "ema": "an exponential moving average", "adx": "the ADX", "obv": "on-balance volume",
+    "implied_volatility": "implied volatility as a series", "iv": "implied volatility as a series", "iv_rank": "IV rank", "iv_percentile": "IV percentile",
+    "event": "scheduled events", "earnings": "earnings dates", "news": "news", "fomc": "Fed meeting dates", "cpi": "CPI release dates",
+}
+WHAT = {"value": "a value", "left": "a value", "right": "a value", "low": "a value", "high": "a value", "level": "a value", "base": "a value", "relative_to": "a value",
+        "outcome": "a condition", "condition": "a condition", "where": "a condition", "of": "a value or a condition", "measure": "a measure", "split_by": "a split",
+        "strike": "a strike"}
+
+
+def _fields(cls) -> list[str]:
+    return [(f.alias or n) for n, f in cls.model_fields.items()]
+
+
+def _class_of(obj: Any, key: str | None) -> type | None:
+    """The plan class an object was meant to be: by its `kind`, its `type`, or the field it sits in."""
+    if isinstance(obj, dict):
+        if obj.get("kind") in ("study", "backtest"):
+            return S.Study if obj["kind"] == "study" else S.Backtest
+        found = BY_TAG.get(obj.get("type"))
+        if found:
+            if len(found) > 1:
+                return S.GroupBy if key == "split_by" else next((c for c in found if c is not S.GroupBy), found[0])
+            return found[0]
+    return getattr(S, BY_KEY.get(key or "", ""), None)
+
+
+def _walk(loc: tuple, data: Any) -> tuple[str, Any, str | None, Any]:
+    """A pydantic error location, with the union tags and class names it carries removed: the path as the plan's author
+    wrote it, the object the error is in, the key under which that object sits, and the value at the path."""
+    path, cur, parent, parent_key, key = "", data, None, None, None
+    for i, el in enumerate(loc):
+        last = i == len(loc) - 1
+        if isinstance(el, int) and isinstance(cur, (list, tuple)):
+            path += f"[{el}]"
+            cur = cur[el] if el < len(cur) else None
+        elif isinstance(el, str) and isinstance(cur, dict) and (el in cur or last):
+            parent, parent_key = cur, key
+            key = el
+            path += ("." if path else "") + el
+            cur = cur.get(el)
+    return path, parent, parent_key, cur
+
+
+def explain(e: ValidationError, data: Any) -> list[dict]:
+    """Each validation error as {"path", "message"}, worded for the author of the plan."""
+    out, seen = [], set()
+    for err in e.errors():
+        path, parent, parent_key, value = _walk(tuple(err.get("loc") or ()), data)
+        name = path.rsplit(".", 1)[-1].split("[")[0] if path else ""
+        kind, msg, ctx = err.get("type", ""), err.get("msg", ""), err.get("ctx") or {}
+        if kind == "extra_forbidden":
+            cls = _class_of(parent, parent_key)
+            fields = _fields(cls) if cls else []
+            near = difflib.get_close_matches(name, fields, n=1, cutoff=0.6)
+            msg = f"`{name}` is not a field here" + (f" (a {cls.__name__} has: {', '.join(fields)})" if fields else "") + "."
+            msg += f" Did you mean `{near[0]}`?" if near else " If it was meant to say something the request needs, the plan has no place for it: tell the user that part cannot be calculated instead of leaving it out."
+        elif kind == "missing":
+            cls = _class_of(parent, parent_key)
+            f = cls.model_fields.get(name) or next((x for n, x in cls.model_fields.items() if x.alias == name), None) if cls else None
+            msg = f"`{name}` is required here" + (f": {f.description}" if f is not None and f.description else ".")
+        elif kind == "union_tag_invalid":
+            what = WHAT.get(name, "this")
+            given = ctx.get("tag")
+            tags = [t.strip().strip("'") for t in str(ctx.get("expected_tags", "")).split(",") if t.strip()]
+            low = str(given).strip().lower()
+            near = [ALIASES[low]] if ALIASES.get(low) in tags else difflib.get_close_matches(str(given), tags, n=1, cutoff=0.6)
+            if low in NOT_EXPRESSIBLE:
+                msg = (f"{NOT_EXPRESSIBLE[low][:1].upper() + NOT_EXPRESSIBLE[low][1:]} cannot be calculated here: the plan language has no such value "
+                       "(a simple moving average is `rolling` with stat \"mean\"). Tell the user this part of the request cannot be calculated; do not replace it with something else.")
+            else:
+                msg = f"{given!r} is not a type of {what.split(' ', 1)[-1]}. " + (f"Did you mean {near[0]!r}? " if near else "") + f"The types are: {', '.join(tags)}."
+        elif kind == "union_tag_not_found":
+            tags = [t.strip().strip("'") for t in str(ctx.get("expected_tags", "")).split(",") if t.strip()] if ctx.get("expected_tags") else []
+            msg = f"{WHAT.get(name, 'this')} is written as an object with a `{ctx.get('discriminator', 'type').strip(chr(39))}`" + (f": one of {', '.join(tags)}" if tags else "") + "."
+        elif kind == "literal_error":
+            msg = f"{value!r} is not allowed here; it must be one of: {ctx.get('expected', '')}."
+        elif kind in ("value_error", "assertion_error"):
+            msg = re.sub(r"^(Value error|Assertion failed),\s*", "", msg)
+            msg = msg[:1].upper() + msg[1:] + ("" if msg.endswith(".") else ".")
+        elif kind in ("model_type", "model_attributes_type", "dict_type"):
+            msg = f"{WHAT.get(name, 'this')} is written as a JSON object, not {json.dumps(value)[:60]}."
+        elif kind == "list_type":
+            msg = f"`{name}` is a list (write [ ... ] even for one entry), not {json.dumps(value)[:60]}."
+        elif kind.startswith(("float", "int", "bool", "string", "date", "greater", "less", "too_", "multiple")):
+            msg = f"{json.dumps(value, default=str)[:60]}: {msg[:1].lower() + msg[1:]}."
+        key = (path, msg)
+        if key not in seen:
+            seen.add(key)
+            out.append({"path": path or "(the plan)", "message": msg})
+    return out[:20]
+
+
+# ----------------------------------------------------------------------------- results kept between calls
+class ResultStore:
+    """One JSON file per result under one folder, named by the result's id; a small file beside it for listings. Nothing
+    here deletes a result."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def _path(self, rid: str, part: str = "") -> Path:
+        if not isinstance(rid, str) or not RESULT_ID.match(rid):
+            raise ToolError("not_found", f"{rid!r} is not a result id. A result id is the 12-character `result_id` a run_study or run_backtest call returned.")
+        return self.root / f"{rid}{part}.json"
+
+    def save(self, rid: str, record: dict, head: dict) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        for part, obj in (("", record), (".head", head)):
+            p = self._path(rid, part)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(obj, default=str, separators=(",", ":")))
+            tmp.replace(p)
+
+    def size(self) -> int:
+        """Bytes held by the folder's *.json files (results and their listing entries); a missing folder holds nothing."""
+        if not self.root.is_dir():
+            return 0
+        total = 0
+        for f in self.root.glob("*.json"):
+            try:
+                total += f.stat().st_size
+            except OSError:  # removed while being counted
+                continue
+        return total
+
+    def load(self, rid: str) -> dict:
+        p = self._path(rid)
+        if not p.is_file():
+            raise ToolError("not_found", f"There is no stored result {rid!r}. `list_research` lists the stored results.")
+        return json.loads(p.read_text())
+
+    def heads(self, limit: int = 50) -> list[dict]:
+        if not self.root.is_dir():
+            return []
+        files = sorted(self.root.glob("*.head.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        out = []
+        for f in files[:limit]:
+            try:
+                out.append(json.loads(f.read_text()))
+            except (OSError, ValueError):
+                continue
+        return out
+
+
+# ----------------------------------------------------------------------------- small helpers
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _text(v: Any, limit: int) -> str:
+    return (v if isinstance(v, str) else "" if v is None else str(v))[:limit]
+
+
+def _int(v: Any, name: str, lo: int, hi: int, default: int) -> int:
+    if v is None or v == "":
+        return default
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise ToolError("invalid_arguments", f"`{name}` is a whole number, not {v!r}.") from None
+    if not lo <= n <= hi:
+        raise ToolError("invalid_arguments", f"`{name}` must be between {lo} and {hi}; {n} was given.")
+    return n
+
+
+def _choice(v: Any, name: str, allowed: tuple, default: str) -> str:
+    if v is None or v == "":
+        return default
+    s = str(v).strip().lower()
+    if s not in allowed:
+        raise ToolError("invalid_arguments", f"`{name}` must be one of: {', '.join(allowed)}; {v!r} was given.")
+    return s
+
+
+UNIT = {V.PRICE: "$", V.PERCENT: "%", V.POINTS: "$ (points)", V.TIME: "time of day (New York)", V.COUNT: "count", V.VOLUME: "shares", V.VIX: "VIX points", V.NUMBER: ""}
+
+
+def _cell(x: Any, kind: str) -> Any:
+    if x is None:
+        return None
+    if kind == V.TIME:
+        return V.hhmm(int(round(x)))
+    if kind in (V.COUNT, V.VOLUME) or kind.startswith("calendar"):
+        return int(round(x))
+    return round(float(x), 2 if kind in (V.PRICE, V.POINTS, V.VIX) else 3 if kind == V.PERCENT else 4)
+
+
+# ----------------------------------------------------------------------------- the toolkit
+EVIDENCE_KEPT = 6            # lists of observations kept between the pages of get_rows
+EVIDENCE_KEPT_SECONDS = 300
+MB = 1024 * 1024  # here 1 MB is 1,048,576 bytes (a MiB)
+
+
+def mb_text(mb: float) -> str:
+    """A size in MB as a person reads it, to ten significant digits, with thousands separated: 2,048 or 0.001 or 1,500,000.
+    A size below 0.0001 or of 10,000,000,000 and more is written with an exponent (1e-05, 1e+11)."""
+    return f"{mb:,.10g}"
+
+
+def _limit_bytes(mb: float) -> int | None:
+    """The size limit as a whole number of bytes: a folder holding this many bytes or more is at its limit. None for a limit
+    that is not a finite number (no folder reaches it)."""
+    import math
+    x = mb * MB
+    return math.ceil(x) if math.isfinite(x) else None
+
+
+class Toolkit:
+    """The tools, bound to one market store and one folder of results. `runner` does the heavy work: `worker.Pool` in the
+    application and the MCP server (limits enforced), `worker.Inline` in tests."""
+
+    def __init__(self, store=None, results: Path | None = None, runner=None, limits: Limits | None = None, db_path: Path | None = None,
+                 runs_dir: Path | None = None):
+        from strata.config import get_settings
+        from strata.data.store import MarketStore
+        settings = get_settings()
+        self.store = store or MarketStore()
+        self.results = ResultStore(results or settings.data_dir / "plan_results")
+        self.runner = runner or Inline(self.store.root)
+        self.limits = limits or Limits()
+        self.db_path = db_path if db_path is not None else settings.db_path
+        self.runs_dir = runs_dir if runs_dir is not None else settings.results_dir
+        self._lock = threading.Lock()
+        self._described: tuple | None = None
+        self._evidence_kept: dict[str, tuple[float, dict]] = {}
+
+    # ------------------------------------------------------------------ dispatch
+    def call(self, name: str, args: dict | None = None) -> dict:
+        """Run one tool. Never raises for anything a caller can cause: the failure is the returned value."""
+        fn = getattr(self, f"tool_{name}", None) if isinstance(name, str) and re.fullmatch(r"[a-z_]+", name or "") else None
+        if fn is None:
+            return ToolError("unknown_tool", f"There is no tool called {name!r}. The tools are: {', '.join(t['name'] for t in TOOLS)}.").body()
+        args = args or {}
+        if not isinstance(args, dict):
+            return ToolError("invalid_arguments", "The arguments of a tool are one JSON object.").body()
+        spec = next(t for t in TOOLS if t["name"] == name)
+        known = spec["parameters"].get("properties", {})
+        extra = [k for k in args if k not in known]
+        if extra:
+            return ToolError("invalid_arguments", f"`{name}` has no argument called {', '.join(repr(k) for k in extra)}. Its arguments are: {', '.join(known) or 'none'}.").body()
+        missing = [k for k in spec["parameters"].get("required", []) if args.get(k) in (None, "")]
+        if missing:
+            return ToolError("invalid_arguments", f"`{name}` needs {', '.join('`' + k + '`' for k in missing)}.").body()
+        try:
+            return fn(**args)
+        except ToolError as e:
+            return e.body()
+        except JobError as e:
+            return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
+        except V.PlanError as e:
+            return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
+
+    # ------------------------------------------------------------------ what is stored
+    def _fingerprint(self, *symbols: str) -> str:
+        h = hashlib.sha256()
+        for sym in symbols:
+            for k in self.store.datasets(sym):
+                d = self.store.dataset_dir(k)
+                head = d / "HEAD"
+                st = head.stat() if head.exists() else d.stat()
+                h.update(f"{k.id}:{st.st_mtime_ns}:{st.st_size};".encode())
+        return h.hexdigest()[:16]
+
+    def _mark(self, symbol: str) -> str:
+        """What the stored data a plan on this instrument can read looked like: part of a result's identity."""
+        vol = None
+        try:
+            vol = self.store.symbol_meta(symbol).vol_index
+        except Exception:  # an instrument that is not stored: the plan is refused elsewhere
+            pass
+        return self._fingerprint(symbol, vol or "VIX")
+
+    def instruments(self) -> dict:
+        """Every instrument a plan may name, with what is stored for it."""
+        return {i["symbol"]: i for i in self.tool_describe_data()["instruments"]}
+
+    def tool_describe_data(self) -> dict:
+        import polars as pl
+        st = self.store
+        symbols = sorted(st.stored_symbols())
+        mark = self._fingerprint(*symbols)
+        with self._lock:
+            if self._described and self._described[0] == mark:
+                return self._described[1]
+        instruments, vol = [], {}
+        for sym in symbols:
+            meta = st.symbol_meta(sym)
+            daily = st.read_daily(sym) if st.has_daily(sym) else None
+            if daily is None or daily.is_empty():
+                continue
+            d = {"first": str(daily["date"][0]), "last": str(daily["date"][-1]), "sessions": daily.height}
+            if meta.kind in ("index", "volatility_index"):
+                vol[sym] = {"symbol": sym, "name": meta.name, "daily_values": d, "intraday": "not stored: only one value a day (open, high, low, close)"}
+                continue
+            item: dict = {"symbol": sym, "name": meta.name, "daily_bars": d}
+            if meta.synthetic:
+                item["synthetic"] = "generated demonstration data, NOT market history"
+            mins = st.read_minutes(sym)
+            if not mins.is_empty():
+                days = mins.select(pl.col("ts").dt.convert_time_zone(S.NY).dt.date().alias("d")).unique().sort("d")["d"]
+                item["one_minute_bars"] = {"first": str(days[0]), "last": str(days[-1]), "sessions": len(days), "hours": "regular session only, 09:30 to 16:00 New York time"}
+            else:
+                item["one_minute_bars"] = None
+            opts: dict = {}
+            from strata.plan import backtest as _bt  # the datasets a backtest reads, and no other: see option_sessions
+            for mode, label in (("intraday", "intraday_trades"), ("end_of_day", "end_of_day_quotes")):
+                key, days = _bt.option_sessions(st, sym, mode)
+                if not days:
+                    continue
+                o = {"first": str(days[0]), "last": str(days[-1]), "sessions": len(days)}
+                if mode == "intraday":
+                    partial = sorted(k for k, v in st.session_states(key).items() if (v or {}).get("status") == "partial")
+                    o["what"] = "one-minute bars of option trades (prices actually traded; no bid/ask, no open interest)"
+                    o["contracts"] = "expirations 0 to 7 days out, strikes within about 3% of the previous close"
+                    if partial:
+                        o["incomplete_sessions"] = partial
+                else:
+                    o["what"] = "bid and ask of the whole option chain once a day, at the 16:00 close"
+                opts[label] = o
+            item["options"] = opts or None
+            item["volatility_index"] = meta.vol_index or "VIX"  # checked against what is stored once every symbol has been seen
+            instruments.append(item)
+        for item in instruments:
+            if item["volatility_index"] not in vol:
+                del item["volatility_index"]
+        instruments.sort(key=lambda i: (bool(i.get("synthetic")), i["symbol"]))
+        out = {
+            "instruments": instruments,
+            "volatility_indexes": list(vol.values()),
+            "not_stored": [
+                "any other ticker, index, future, currency or crypto",
+                "prices before 09:30 or after 16:00 New York time (no premarket, no after-hours)",
+                "one-minute bars before the first date shown above (only daily bars exist before it)",
+                "the VIX during the day (one value a day)",
+                "scheduled events and news: Fed meetings, CPI, payrolls, earnings, option-expiration calendars",
+                "indicators that need them, and fundamentals; implied volatility of an underlying as a series",
+                "option bid/ask during the day; option prices for expirations more than 7 days out during the day; options on anything but the instruments above",
+                "live or delayed current prices: the history ends on the last date shown above",
+            ],
+            "what_can_be_asked": [
+                "a study: on which sessions something was true and what the price did then (frequencies, averages, distributions, typical paths, times of day, which of two levels was reached first, lists of days, comparisons between groups of days)",
+                "a backtest: an options position (any legs) opened by fixed rules and closed by fixed rules, tested on the recorded option prices",
+            ],
+            "how": "Call `plan_guide` before writing a plan. A plan is checked, calculated and returned with the sentence that says what was calculated.",
+            "limits": {"rows_per_call": self.limits.rows_per_call, "seconds_per_study": self.limits.study_seconds, "seconds_per_backtest": self.limits.backtest_seconds,
+                       "plan_size": f"at most {V.MAX_NODES} parts",
+                       "stored_results": f"at most {mb_text(self.limits.results_mb)} MB in all; at that size run_study and run_backtest are refused until results are deleted or the limit is raised "
+                                         "(1 MB is 1,048,576 bytes; the size is checked when a run starts, so runs already in progress still store their results)"},
+        }
+        with self._lock:
+            self._described = (mark, out)
+        return out
+
+    def stored_options(self) -> str:
+        """Which option prices are stored, for which instrument, in one sentence for the guide: from the store, never from
+        fixed words."""
+        inst = [i for i in self.tool_describe_data()["instruments"] if i.get("options")]
+        real = [i for i in inst if not i.get("synthetic")] or inst
+        each = []
+        for i in real:
+            o = i["options"]
+            kinds = [f"{word} {o[k]['first']} to {o[k]['last']}" for k, word in (("intraday_trades", "intraday trades"), ("end_of_day_quotes", "end-of-day quotes")) if o.get(k)]
+            each.append(f"{i['symbol']}{' (synthetic demonstration data)' if i.get('synthetic') else ''}: {' and '.join(kinds)}")
+        if not each:
+            return "no option prices are stored for any instrument, so no backtest can be run."
+        return "; ".join(each) + ". Nothing else."
+
+    def tool_plan_guide(self, topic: str | None = None) -> dict:
+        topic = _choice(topic, "topic", ("study", "backtest", "all"), "all")
+        return {"topic": topic, "guide": G.guide(topic, self.stored_options() if topic != "study" else None)}
+
+    # ------------------------------------------------------------------ a plan, checked
+    def _scope(self, plan) -> list[dict]:
+        """What only the store can say about a plan: the instrument is stored, and the period overlaps what is stored."""
+        inst = self.instruments()
+        if plan.symbol not in inst:
+            return [{"path": "symbol", "message": f"{plan.symbol} is not stored. The stored instruments are {', '.join(inst)}. A question about another instrument cannot be answered here: tell the user."}]
+        me, out = inst[plan.symbol], []
+        first, last = date.fromisoformat(me["daily_bars"]["first"]), date.fromisoformat(me["daily_bars"]["last"])
+        periods = [("period", plan.period)] + [(f"groups[{i}].period", g.period) for i, g in enumerate(getattr(plan, "groups", []) or []) if g.period is not None]
+        for path, p in periods:
+            if p.start and p.start > last:
+                out.append({"path": path + ".start", "message": f"The stored {plan.symbol} history ends on {last}; this period starts after it."})
+            if p.end and p.end < first:
+                out.append({"path": path + ".end", "message": f"The stored {plan.symbol} history begins on {first}; this period ends before it."})
+            if isinstance(plan, S.Study) and V.uses_minutes(plan):
+                m = me.get("one_minute_bars")
+                if not m:
+                    out.append({"path": path, "message": f"This plan looks inside the trading day, and no one-minute bars are stored for {plan.symbol}."})
+                elif p.end and p.end < date.fromisoformat(m["first"]):
+                    out.append({"path": path + ".end", "message": f"This plan looks inside the trading day, and one-minute bars are stored from {m['first']}; the period ends before that. Only whole-session figures (open, high, low, close, volume) exist earlier."})
+        if V.uses_vix(plan) and not me.get("volatility_index"):
+            out.append({"path": "(the plan)", "message": f"No volatility index is stored for {plan.symbol}."})
+        if isinstance(plan, S.Backtest) and not out:
+            out += [{"path": p.get("path") or "(the plan)", "message": p.get("message", "")} for p in _backtest().scope(plan, self.store)]
+        return out
+
+    # ------------------------------------------------------------------ what a plan may leave to the tools
+    def _prepare(self, plan: dict) -> dict:
+        """Two things a plan may say that only the stored data can turn into dates: a period given as "the last N years",
+        and "the sessions of an earlier result". Both are replaced by the dates themselves before anything checks the plan,
+        so that the reading shows exactly which dates were used."""
+        plan = copy.deepcopy(plan)
+        sym = plan.get("symbol") if isinstance(plan.get("symbol"), str) else None
+        holders = [("period", plan)] + [(f"groups[{i}].period", g) for i, g in enumerate(plan.get("groups") or []) if isinstance(g, dict)]
+        for path, holder in holders:
+            per = holder.get("period")
+            if isinstance(per, dict) and "last" in per:
+                holder["period"] = self._last(sym, per, path)
+        return self._fill_dates(plan, "")
+
+    def _last(self, symbol: str | None, per: dict, path: str) -> dict:
+        last = per["last"]
+        how = '`last` is written {"years": N}, {"months": N} or {"sessions": N}: the most recent stretch of the stored history.'
+        if set(per) != {"last"}:
+            raise ToolError("invalid_plan", "The plan is not written correctly.", [{"path": path, "message": "A period is either `start` / `end` dates or `last`, not both."}], NOTHING_RAN)
+        if not isinstance(last, dict) or len(last) != 1 or next(iter(last)) not in ("years", "months", "sessions"):
+            raise ToolError("invalid_plan", "The plan is not written correctly.", [{"path": path + ".last", "message": how}], NOTHING_RAN)
+        unit, n = next(iter(last.items()))
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= {"years": 100, "months": 1200, "sessions": 20000}[unit]:
+            raise ToolError("invalid_plan", "The plan is not written correctly.", [{"path": f"{path}.last.{unit}", "message": f"{n!r} is not a whole number of {unit} (1 or more). " + how}], NOTHING_RAN)
+        inst = self.instruments().get((symbol or "").strip().upper())
+        if inst is None:
+            return {}  # the instrument is not stored: `_scope` says so
+        end = date.fromisoformat(inst["daily_bars"]["last"])
+        if unit == "sessions":
+            days = self.store.read_daily(inst["symbol"])["date"]
+            start = days[-n] if n <= len(days) else days[0]
+        else:
+            months = n * (12 if unit == "years" else 1)
+            y, m = divmod(end.year * 12 + end.month - 1 - months, 12)
+            start = date(y, m + 1, min(end.day, _cal.monthrange(y, m + 1)[1])) + timedelta(days=1)
+        return {"start": start.isoformat(), "end": end.isoformat()}
+
+    def _fill_dates(self, node: Any, path: str) -> Any:
+        if isinstance(node, list):
+            return [self._fill_dates(v, f"{path}[{i}]") for i, v in enumerate(node)]
+        if not isinstance(node, dict):
+            return node
+        if node.get("type") == "dates" and "from_result" in node:
+            if "dates" in node:
+                raise ToolError("invalid_plan", "The plan is not written correctly.", [{"path": path, "message": "Give either the `dates` themselves or `from_result`, not both."}], NOTHING_RAN)
+            try:
+                dates, label = self._dates_of(node.get("from_result"), node.get("which"), node.get("group"))
+            except ToolError as e:
+                raise ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": path, "message": e.message}], NOTHING_RAN) from None
+            out = {k: v for k, v in node.items() if k not in ("from_result", "which", "group")}
+            out["dates"] = dates
+            out.setdefault("label", label)
+            return out
+        return {k: self._fill_dates(v, f"{path}.{k}" if path else k) for k, v in node.items()}
+
+    def _dates_of(self, rid: Any, which: Any, group: Any) -> tuple[list[str], str]:
+        """The sessions an earlier result names: (dates, a few words saying what they are)."""
+        rec = self.results.load(rid if isinstance(rid, str) else "")
+        if rec.get("status") == "withheld":
+            raise ToolError("unconfirmed", f"Result {rid} is withheld (the two calculations disagree), so it has no confirmed list of sessions to build on.")
+        if rec.get("kind") == "backtest":
+            which = _choice(which, "which", ("all", "winners", "losers"), "all")
+            trades = [t for t in rec.get("_trades") or [] if which == "all" or ((t.get("pnl") or 0) > 0) == (which == "winners")]
+            dates = sorted({str(t.get("entry_date") or t.get("entry_time") or "")[:10] for t in trades} - {""})
+            word = {"all": "the entry days", "winners": "the entry days of the winning trades", "losers": "the entry days of the losing trades"}[which]
+        else:
+            plan = S.Study.model_validate(rec["plan"])
+            m, selected, not_evaluable, _, _ = self._block(rec, plan, group if isinstance(group, str) else None)
+            kinds = {"frequency": ("hits", "misses", "unknown"), "race": ("a_first", "b_first", "same_minute", "neither")}.get(m.get("type"), ())
+            which = _choice(which, "which", ("all", "not_evaluable") + kinds, "all")
+            dates = selected if which == "all" else not_evaluable if which == "not_evaluable" else (m.get(which) if m.get("type") == "frequency" else (m.get("dates") or {}).get(which)) or []
+            word = {"all": "the sessions", "hits": "the sessions on which it happened", "misses": "the sessions on which it did not happen", "unknown": "the sessions with an unknown outcome",
+                    "not_evaluable": "the sessions that could not be evaluated", "a_first": "the sessions on which the first event came first", "b_first": "the sessions on which the second event came first",
+                    "same_minute": "the sessions on which both came in the same minute", "neither": "the sessions on which neither happened"}[which]
+            if group:
+                word += f" of the group {group!r}"
+        if not dates:
+            raise ToolError("not_found", f"Result {rid} has none of {word}: there is nothing to build a condition on.")
+        if len(dates) > 10000:
+            raise ToolError("limit", f"Result {rid} has {len(dates):,} such sessions; a list of dates holds at most 10,000. Narrow the earlier result first.")
+        return list(dates), f"{word} of result {rid}"[:120]
+
+    def parse(self, plan: Any):
+        """The plan as an object, or a ToolError that says where it is wrong. Nothing is run."""
+        if isinstance(plan, str):
+            try:
+                plan = json.loads(plan)
+            except ValueError:
+                raise ToolError("invalid_plan", "`plan` must be a JSON object; the text given is not valid JSON.", hint=NOTHING_RAN) from None
+        if isinstance(plan, dict) and set(plan) == {"plan"} and isinstance(plan["plan"], dict):
+            plan = plan["plan"]
+        if not isinstance(plan, dict):
+            raise ToolError("invalid_plan", "`plan` must be a JSON object.", hint=NOTHING_RAN)
+        if plan.get("kind") not in ("study", "backtest"):
+            raise ToolError("invalid_plan", "The plan does not say what kind it is.", [{"path": "kind", "message": 'Write "kind": "study" for a question about what the price did, or "kind": "backtest" for an options trade tested on history.'}], NOTHING_RAN)
+        if isinstance(plan.get("symbol"), str):
+            plan = {**plan, "symbol": plan["symbol"].strip().upper()}
+        plan = self._prepare(plan)
+        try:
+            node = PLAN.validate_python(plan)
+        except ValidationError as e:
+            raise ToolError("invalid_plan", "The plan is not written correctly.", explain(e, plan), NOTHING_RAN) from None
+        found = V.check(node)
+        if not found and isinstance(node, S.Backtest):
+            # what the compiler cannot execute as written, whatever the data (`backtest.refusals`): said when the plan is checked, so
+            # that a reading is never shown, or a go-ahead asked, for a plan the run would then refuse
+            found = _backtest().refusals(node)
+        problems = [{"path": p.path or "(the plan)", "message": p.message} for p in found] + self._scope(node)
+        if problems:
+            raise ToolError("invalid_plan", "The plan cannot be calculated as written.", problems, NOTHING_RAN)
+        return node
+
+    def coverage(self, symbol: str) -> dict:
+        """The first and last dates of what is stored for an instrument: with them a reading says "over the whole stored
+        history (1993-01-29 to 2026-12-03)" and from when one-minute prices exist, in place of an open-ended phrase."""
+        i = self.instruments().get(symbol) or {}
+        out: dict = {}
+        if i.get("daily_bars"):
+            out["daily_first"], out["daily_last"] = i["daily_bars"]["first"], i["daily_bars"]["last"]
+        if i.get("one_minute_bars"):
+            out["minutes_first"] = i["one_minute_bars"]["first"]
+        trades = (i.get("options") or {}).get("intraday_trades")
+        if trades:
+            out["option_trades_first"] = trades["first"]
+        return out
+
+    def describe_plan(self, node) -> dict:
+        cov = self.coverage(node.symbol)
+        return {"kind": node.kind, "reading": R.sentence(node, cov), "parts": R.parts(node, cov), "assumptions": list(node.assumptions), "conventions": R.conventions(node)}
+
+    def tool_check_plan(self, plan: Any, question: str | None = None) -> dict:
+        try:
+            node = self.parse(plan)
+        except ToolError as e:
+            if e.kind != "invalid_plan":
+                raise
+            return {"valid": False, "message": e.message, "problems": e.problems, "hint": e.hint}
+        out = {"valid": True, **self.describe_plan(node)}
+        out["next"] = ("Compare `reading` with the request word for word: every condition, time, number and unit the user gave must be in it, and nothing else. "
+                       + ("Then run it with run_study." if node.kind == "study" else "Then run it with run_backtest."))
+        return out
+
+    # ------------------------------------------------------------------ studies
+    def _brief(self, rec: dict) -> dict:
+        """What a model is shown of a result: everything it may quote, none of the per-session or per-trade lists. A withheld
+        result is not an answer, and is handed over as `_withheld_brief` says."""
+        if rec.get("status") == "withheld":
+            return _withheld_brief(rec)
+        study = rec.get("kind") == "study"
+        keys = ("result_id", "kind", "status", "reading", "assumptions", "headline", "figures") + (
+            ("conditions", "sessions", "selected", "not_evaluable") if study else ("prices", "period", "entries")) + ("notes",)
+        out = {k: rec.get(k) for k in keys}
+        if rec.get("more"):
+            out["measure"] = rec.get("measure")
+            out["more"] = [{k: m.get(k) for k in ("measure", "status", "headline", "figures", "notes")} for m in rec["more"]]
+        chk = rec.get("check") or {}
+        out["check"] = {"agree": chk.get("agree"), "method": _method_of(rec)}
+        failed = [c for c in chk.get("checks") or [] if not c.get("ok")]
+        if failed:
+            out["check"]["failed"] = [{k: c.get(k) for k in ("name", "checked", "failed", "detail", "examples")} for c in failed[:8]]
+        if not study:
+            out["check"]["coverage"] = _coverage_of(rec)
+        if study:
+            out["next"] = ("Check `reading` against the request before answering: it is what was calculated. Report only figures that appear here. "
+                           "`get_rows` lists the sessions behind them; `chart_data` gives one chart.")
+        else:
+            out["next"] = ("Check `reading` against the request before answering: it is what was tested. Report only figures that appear here, with the period tested "
+                           "and the number of trades. `get_trades` lists the trades; `chart_data` gives the running profit or loss.")
+        return out
+
+    def _room_for_a_result(self) -> None:
+        """Refuse, before anything is calculated, when the folder of results already holds its limit. Nothing is deleted.
+
+        The bound is checked when a run starts, and only then: a run already in progress (or waiting for a worker) still
+        stores its result, so the folder can end up above the limit by the results of the runs that were under way.
+
+        V11, after the evaluation: the folder is compared with a whole number of bytes, the one the message states (the limit
+        in MB times 1,048,576, rounded up), and the message names the folder without its path on this machine, which an AI
+        client would read."""
+        limit = _limit_bytes(self.limits.results_mb)
+        held = self.results.size()
+        if limit is not None and held >= limit:
+            raise ToolError("limit", f"The folder of stored results holds {held / MB:,.1f} MB ({held:,} byte{'s' if held != 1 else ''}); its limit is "
+                                     f"{mb_text(self.limits.results_mb)} MB ({limit:,} byte{'s' if limit != 1 else ''}; here 1 MB is 1,048,576 bytes), so nothing "
+                                     "was calculated. Strata never deletes a result by itself: delete results that are no longer needed from the results "
+                                     "folder (--results-dir; by default plan_results in the data folder). If Strata runs as the MCP server, it can instead be "
+                                     "started again with a larger `--results-mb`. Results already stored can still be read.")
+
+    def tool_run_study(self, plan: Any, question: str | None = None) -> dict:
+        node = self.parse(plan)
+        if not isinstance(node, S.Study):
+            raise ToolError("invalid_arguments", 'This is a backtest plan ("kind": "backtest"): run it with run_backtest.')
+        self._room_for_a_result()
+        raw = self.runner.run("study", {"plan": RS.plan_json(node)}, self.limits.study_seconds)
+        raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
+        rid = RS.plan_id(node, self._mark(node.symbol))
+        inst = self.instruments()[node.symbol]
+        if inst.get("synthetic"):
+            raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
+        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw}
+        self.results.save(rid, rec, {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")})
+        return self._brief(rec)
+
+    def tool_run_backtest(self, plan: Any, question: str | None = None) -> dict:
+        node = self.parse(plan)
+        if not isinstance(node, S.Backtest):
+            raise ToolError("invalid_arguments", 'This is a study plan ("kind": "study"): run it with run_study.')
+        self._room_for_a_result()
+        raw = self.runner.run("backtest", {"plan": RS.plan_json(node)}, self.limits.backtest_seconds)
+        raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
+        rid = RS.plan_id(node, self._mark(node.symbol))
+        inst = self.instruments()[node.symbol]
+        if inst.get("synthetic"):
+            raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
+        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw}
+        self.results.save(rid, rec, {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")})
+        return self._brief(rec)
+
+    def tool_get_result(self, result_id: str) -> dict:
+        rec = self.results.load(result_id)
+        out = self._brief(rec)
+        out["plan"], out["question"], out["created"] = rec.get("plan"), rec.get("question"), rec.get("created")
+        return out
+
+    def tool_compare_results(self, result_ids: Any) -> dict:
+        if not isinstance(result_ids, list) or not 2 <= len(result_ids) <= 6 or len(set(map(str, result_ids))) != len(result_ids):
+            raise ToolError("invalid_arguments", "`result_ids` is a list of 2 to 6 different result ids.")
+        recs = [self.results.load(r) for r in result_ids]
+        bad = [r["result_id"] for r in recs if r.get("status") == "withheld"]
+        if bad:
+            raise ToolError("unconfirmed", f"{', '.join(bad)} {'is' if len(bad) == 1 else 'are'} withheld (unconfirmed), so there is nothing reliable to compare.")
+        if len({r.get("kind") for r in recs}) > 1:
+            raise ToolError("invalid_arguments", "A study and a backtest cannot be set side by side figure by figure: compare results of the same kind.")
+        texts = [{p["path"]: p["text"] for p in r.get("parts") or [] if not str(p.get("path", "")).startswith("assumptions")} for r in recs]
+        paths = list(dict.fromkeys(k for tx in texts for k in tx))
+        out: dict = {"kind": recs[0].get("kind"),
+                     "results": [{"result_id": r["result_id"], "reading": r.get("reading"), "headline": r.get("headline"), "status": r.get("status")} for r in recs],
+                     "plans_differ_in": [{"part": k, "in_each": [tx.get(k, "(not in this plan)") for tx in texts]} for k in paths if len({tx.get(k) for tx in texts}) > 1]}
+        if recs[0].get("kind") == "backtest":
+            figs = [r.get("figures") or {} for r in recs]
+            out["figures"] = {k: [f.get(k) for f in figs] for k in figs[0] if all(isinstance(f.get(k), (int, float)) and not isinstance(f.get(k), bool) for f in figs)}
+            out["periods_tested"] = [(r.get("period") or {}).get("tested") for r in recs]
+        else:
+            ms = [((r.get("_raw") or {}).get("first") or {}).get("measure") or {} for r in recs]
+            types = {m.get("type") for m in ms}
+            if types == {"frequency"}:
+                out["figures"] = {"happened": [m.get("k") for m in ms], "out_of": [m.get("n") for m in ms], "percent": [m.get("percent") for m in ms]}
+                if len(ms) == 2 and (tp := ST.two_proportions(ms[0]["k"], ms[0]["n"], ms[1]["k"], ms[1]["n"])):
+                    out["difference"] = {"percentage_points": tp["difference_points"], "p_value": tp["p_value"]}
+            elif types == {"statistics"}:
+                out["figures"] = {k: [m.get(k) for m in ms] for k in ("n", "mean", "median", "std")}
+                if len(ms) == 2 and (tm := ST.two_means([v for _, v in ms[0].get("values") or []], [v for _, v in ms[1].get("values") or []])):
+                    out["difference"] = {"of_means": tm["difference"], "p_value": tm["p_value"]}
+            elif types == {"count"}:
+                out["figures"] = {k: [m.get(k) for m in ms] for k in ("selected", "evaluable", "percent")}
+            else:
+                out["figures"] = None
+                out["note_on_figures"] = "These results measure different kinds of thing, so there is no figure to set side by side; their headlines are above."
+            if any((r.get("plan") or {}).get("groups") or (r.get("plan") or {}).get("split_by") for r in recs):
+                out["note_on_groups"] = "A result with groups or a split is compared here on its measure over all its selected sessions; its own groups are in get_result."
+        out["note"] = ("`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them, "
+                       "and overlapping sessions make the results dependent: a p-value here treats them as independent samples.")
+        return out
+
+    def _measure_of(self, rec: dict, plan: S.Study, measure: Any) -> tuple[dict, S.Study]:
+        """A study result narrowed to one of its measures (1 = the first): the record and the plan with that measure alone."""
+        n = _int(measure, "measure", 1, 1 + len(plan.more_measures), 1)
+        if n == 1:
+            return rec, plan.model_copy(update={"more_measures": []})
+        sub = (rec.get("more") or [])[n - 2]
+        return {**rec, "_raw": sub.get("_raw"), "status": sub.get("status")}, plan.model_copy(update={"measure": plan.more_measures[n - 2], "more_measures": []})
+
+    def _block(self, rec: dict, plan: S.Study, group: str | None) -> tuple[dict, list, list, int | None, S.Node]:
+        """The part of a study result a group label names: its measure's raw figures, its selected and unevaluable sessions."""
+        raw = (rec.get("_raw") or {}).get("first") or {}
+        if not group:
+            return raw.get("measure") or {}, raw.get("selected") or [], raw.get("not_evaluable") or [], None, plan.measure
+        want = group.strip().lower()
+        for i, (g, r) in enumerate(zip(plan.groups, raw.get("groups") or [])):
+            if g.label.strip().lower() == want:
+                return r.get("measure") or {}, r.get("selected") or [], r.get("not_evaluable") or [], i, (g.measure or plan.measure)
+        for r in raw.get("split") or []:
+            if str(r.get("group", "")).strip().lower() == want:
+                m = r.get("measure") or {}
+                dates = r.get("dates")
+                if dates is None:
+                    raise ToolError("unsupported", "The sessions of this group were not kept with the result; run the study again.")
+                return m, dates, [], None, plan.measure
+        names = [g.label for g in plan.groups] + [str(r.get("group")) for r in raw.get("split") or []]
+        raise ToolError("invalid_arguments", f"This result has no group called {group!r}." + (f" Its groups are: {', '.join(names)}." if names else " It has no groups: leave `group` out."))
+
+    def _evidence(self, ev: S.Study) -> dict:
+        """The observations behind a result, calculated twice. A list is read a page at a time, so the last few lists are
+        kept for a few minutes: the next page of the same list is not calculated again (and belongs to the same calculation
+        as the page before it). Only a list the two calculations agree on is kept."""
+        payload = RS.plan_json(ev)
+        key = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+        now = _time.monotonic()
+        with self._lock:
+            hit = self._evidence_kept.get(key)
+            if hit and now - hit[0] < EVIDENCE_KEPT_SECONDS:
+                return hit[1]
+        got = self.runner.run("rows", {"plan": payload}, self.limits.study_seconds)
+        if got.get("agree"):
+            with self._lock:
+                self._evidence_kept[key] = (now, got)
+                for k in [k for k, (t, _) in self._evidence_kept.items() if now - t >= EVIDENCE_KEPT_SECONDS]:
+                    del self._evidence_kept[k]
+                while len(self._evidence_kept) > EVIDENCE_KEPT:
+                    del self._evidence_kept[next(iter(self._evidence_kept))]
+        return got
+
+    def tool_get_rows(self, result_id: str, which: str | None = None, group: str | None = None, sort: str | None = None, offset: int | None = None,
+                      limit: int | None = None, measure: int | None = None) -> dict:
+        rec = self.results.load(result_id)
+        if rec.get("kind") != "study":
+            raise ToolError("invalid_arguments", "This is a backtest result: its trades are listed by get_trades.")
+        if rec.get("status") == "withheld":
+            raise ToolError("unconfirmed", "This result is withheld: the two calculations do not agree on it, so there is no confirmed list of sessions to show.")
+        rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
+        m, selected, not_evaluable, gi, measure = self._block(rec, plan, group)
+        kinds = {"frequency": ("hits", "misses", "unknown"), "race": ("a_first", "b_first", "same_minute", "neither")}.get(m.get("type"), ())
+        which = _choice(which, "which", ("all", "not_evaluable") + kinds, "all")
+        sort = _choice(sort, "sort", ("date", "date_desc", "value", "value_desc"), "date")
+        offset = _int(offset, "offset", 0, 1_000_000, 0)
+        limit = _int(limit, "limit", 1, self.limits.rows_per_call, 50)
+        label: dict = {}
+        if m.get("type") == "frequency":
+            for k, word in (("hits", "yes"), ("misses", "no"), ("unknown", "unknown")):
+                label.update({d: word for d in m.get(k) or []})
+        elif m.get("type") == "race":
+            for k in ("a_first", "b_first", "same_minute", "neither"):
+                label.update({d: k for d in (m.get("dates") or {}).get(k) or []})
+        dates = selected if which == "all" else not_evaluable if which == "not_evaluable" else (m.get(which) if m.get("type") == "frequency" else (m.get("dates") or {}).get(which)) or []
+        ev = RS.evidence_plan(plan, group=gi, every_session=True)
+        got = self._evidence(ev)
+        if not got.get("agree"):
+            raise ToolError("unconfirmed", "The two calculations do not agree on the observations behind this result, so they are withheld.",
+                            _places_in_words(got.get("differences"), "the observations"))
+        kinds_ = [V.kind(c.value) for c in ev.measure.columns]
+        by_date = {r["date"]: r["values"] for r in (got.get("measure") or {}).get("rows") or []}
+        rows = [{"date": d, **({"outcome": label[d]} if d in label else {}), "values": [_cell(x, k) for x, k in zip(by_date.get(d) or [None] * len(kinds_), kinds_)]} for d in dates]
+        if sort in ("value", "value_desc") and kinds_:
+            raw0 = {d: (by_date.get(d) or [None])[0] for d in dates}
+            have = sorted((r for r in rows if raw0[r["date"]] is not None), key=lambda r: (raw0[r["date"]], r["date"]) if sort == "value" else (-raw0[r["date"]], r["date"]))
+            rows = have + [r for r in rows if raw0[r["date"]] is None]
+        elif sort == "date_desc":
+            rows = rows[::-1]
+        page = rows[offset:offset + limit]
+        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page),
+               "columns": [{"label": c.label, "what": R.value(c.value), "unit": UNIT.get(k, "")} for c, k in zip(ev.measure.columns, kinds_)], "rows": page}
+        if group:
+            out["group"] = group
+        if label:
+            out["outcome_means"] = R.condition(measure.outcome) if isinstance(measure, S.Frequency) else {"a_first": R.reaches(measure.a), "b_first": R.reaches(measure.b)} if isinstance(measure, S.Race) else None
+        if offset + limit < len(rows):
+            out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
+        return out
+
+    def tool_get_bars(self, symbol: str, date: str, start: str | None = None, end: str | None = None, step_minutes: int | None = None) -> dict:
+        import polars as pl
+        sym = str(symbol).strip().upper()
+        inst = self.instruments()
+        if sym not in inst:
+            raise ToolError("invalid_arguments", f"{sym} is not stored. The stored instruments are {', '.join(inst)}.")
+        try:
+            d = datetime.strptime(str(date).strip()[:10], "%Y-%m-%d").date()
+        except ValueError:
+            raise ToolError("invalid_arguments", f"`date` is written YYYY-MM-DD, not {date!r}.") from None
+        step = _int(step_minutes, "step_minutes", 1, 390, 5)
+        try:
+            a, b = S.At.model_validate(start or "open"), S.At.model_validate(end or "close")
+        except ValidationError as e:
+            raise ToolError("invalid_arguments", "`start` and `end` are moments of the session, written like \"10:30\", \"open\" or \"close\".", explain(e, start or end)) from None
+        day = S.Study(symbol=sym, period=S.Period(start=d, end=d), measure=S.Rows(columns=[S.Column(label=n, value=S.SessionValue(type=n)) for n in ("open", "high", "low", "close", "volume")]
+                                                                                    + [S.Column(label="previous close", value=S.SessionValue(type="close", day=-1))]))
+        got = self.runner.run("rows", {"plan": RS.plan_json(day)}, self.limits.study_seconds)
+        facts = ((got.get("measure") or {}).get("rows") or [None])[0]
+        if not facts:
+            raise ToolError("not_found", f"{d} is not a stored {sym} session (a weekend, a holiday, or outside {inst[sym]['daily_bars']['first']} to {inst[sym]['daily_bars']['last']}).")
+        if not got.get("agree"):
+            raise ToolError("unconfirmed", "The two calculations do not agree on this session's figures, so they are withheld.",
+                            _places_in_words(got.get("differences"), "the session's figures"))
+        from strata.core import calendar as C
+        close = C.parse_hhmm(C.session_close_time(d).strftime("%H:%M"))
+        f, t = V.minute_on(a, d, close), V.minute_on(b, d, close)
+        session = dict(zip(("open", "high", "low", "close", "volume", "previous_close"), [_cell(x, V.VOLUME if i == 4 else V.PRICE) for i, x in enumerate(facts["values"])]))
+        session.update({"date": str(d), "closes_at": V.hhmm(close)})
+        out: dict = {"symbol": sym, "session": session, "step_minutes": step, "bars": []}
+        bars = self.store.read_minutes(sym, d, d)
+        if bars.is_empty():
+            out["note"] = f"No one-minute bars are stored for {sym} on {d} (they begin on {(inst[sym].get('one_minute_bars') or {}).get('first', 'no date')}); only the session's own figures are shown."
+            return out
+        if f is None or t is None or f >= t:
+            raise ToolError("invalid_arguments", f"The window from {start or 'open'} to {end or 'close'} holds no part of the session of {d} (09:30 to {V.hhmm(close)} New York time).")
+        local = pl.col("ts").dt.convert_time_zone(S.NY)
+        bars = bars.with_columns((local.dt.hour().cast(pl.Int32) * 60 + local.dt.minute().cast(pl.Int32)).alias("m")).filter((pl.col("m") >= f) & (pl.col("m") < t))
+        bars = bars.with_columns((((pl.col("m") - f) // step) * step + f).alias("b")).group_by("b", maintain_order=True).agg(
+            pl.col("open").first(), pl.col("high").max(), pl.col("low").min(), pl.col("close").last(), pl.col("volume").sum()).sort("b")
+        if bars.height > self.limits.bars_per_call:
+            raise ToolError("limit", f"That is {bars.height} bars; one call returns at most {self.limits.bars_per_call}. Use a larger `step_minutes` or a shorter window.")
+        out["bars"] = [{"time": V.hhmm(int(r["b"])), "open": round(r["open"], 4), "high": round(r["high"], 4), "low": round(r["low"], 4), "close": round(r["close"], 4), "volume": int(r["volume"] or 0)}
+                       for r in bars.iter_rows(named=True)]
+        out["note"] = "Times are New York time and mark the start of each bar. The session's close is the official close, which can differ by a cent or two from the last bar's."
+        return out
+
+    # ------------------------------------------------------------------ a chart
+    def tool_chart_data(self, result_id: str, group: str | None = None, measure: int | None = None) -> dict:
+        rec = self.results.load(result_id)
+        if rec.get("status") == "withheld":
+            raise ToolError("unconfirmed", "This result is withheld: there is no confirmed figure to draw.")
+        if rec.get("kind") != "study":
+            return {"result_id": result_id, **{k: v for k, v in _backtest().chart(rec).items() if k != "result_id"}}
+        rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
+        raw = (rec.get("_raw") or {}).get("first") or {}
+        title = rec.get("reading") or ""
+        if not group and raw.get("groups"):
+            return {"result_id": result_id, "title": title, **_bars_of([(g.label, r.get("measure") or {}) for g, r in zip(plan.groups, raw["groups"])], [g.measure or plan.measure for g in plan.groups])}
+        if not group and raw.get("split"):
+            return {"result_id": result_id, "title": title, **_bars_of([(str(r["group"]), r.get("measure") or {}) for r in raw["split"]], [plan.measure] * len(raw["split"]))}
+        m, _, _, _, measure = self._block(rec, plan, group)
+        return {"result_id": result_id, "title": title, **_chart_of(m, measure)}
+
+    # ------------------------------------------------------------------ what is already known
+    def _db(self) -> sqlite3.Connection | None:
+        p = Path(self.db_path)
+        if not p.is_file():
+            return None
+        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2.0)
+        con.row_factory = sqlite3.Row
+        return con
+
+    def tool_list_research(self, kind: str | None = None, search: str | None = None, limit: int | None = None) -> dict:
+        kind = _choice(kind, "kind", ("all", "result", "strategy", "backtest", "study", "finding"), "all")
+        limit = _int(limit, "limit", 1, self.limits.list_per_call, 20)
+        needle = _text(search, 200).strip().lower()
+        items: list[dict] = []
+        if kind in ("all", "result"):
+            for h in self.results.heads(500):
+                items.append({"ref": f"result:{h.get('result_id')}", "kind": "study result" if h.get("kind") == "study" else "backtest result", "when": h.get("created"),
+                              "title": h.get("question") or h.get("reading"), "status": h.get("status"),
+                              # a withheld result's stored headline may hold values (one stored by older code did): never listed
+                              "summary": WITHHELD_SUMMARY if h.get("status") == "withheld" else h.get("headline")})
+        con = self._db()
+        if con is not None:
+            try:
+                if kind in ("all", "strategy"):
+                    for r in con.execute("SELECT id, name, symbol, notes, updated_at FROM strategies ORDER BY updated_at DESC LIMIT 200"):
+                        items.append({"ref": f"strategy:{r['id']}", "kind": "saved strategy", "when": r["updated_at"], "title": r["name"], "summary": f"{r['symbol']}" + (f": {r['notes']}" if r["notes"] else "")})
+                for k, word in (("backtest", "backtest run"), ("study", "study run")):
+                    if kind in ("all", k):
+                        for r in con.execute("SELECT id, name, summary, finished_at FROM runs WHERE kind = ? AND status = 'done' ORDER BY created_at DESC LIMIT 300", (k,)):
+                            items.append({"ref": f"run:{r['id']}", "kind": word, "when": r["finished_at"], "title": r["name"], "summary": _run_summary(k, r["summary"])})
+                if kind in ("all", "finding"):
+                    for r in con.execute("SELECT id, symbol, statement, evidence, created_at FROM findings ORDER BY id DESC LIMIT 200"):
+                        items.append({"ref": f"finding:{r['id']}", "kind": "finding", "when": r["created_at"], "title": f"{r['symbol']} ({r['evidence']})", "summary": r["statement"]})
+            finally:
+                con.close()
+        if needle:
+            items = [i for i in items if needle in json.dumps(i, default=str).lower()]
+        items.sort(key=lambda i: str(i.get("when") or ""), reverse=True)
+        for i in items:
+            i["title"], i["summary"] = _text(i.get("title"), 200), _text(i.get("summary"), 400)
+        return {"total": len(items), "returned": min(limit, len(items)), "items": items[:limit], "next": "get_research with a `ref` shows one of these in full."}
+
+    def tool_get_research(self, ref: str) -> dict:
+        kind, _, rid = str(ref).strip().partition(":")
+        if kind == "result" or (not rid and RESULT_ID.match(kind)):
+            return self.tool_get_result(rid or kind)
+        if kind not in ("strategy", "run", "finding") or not re.fullmatch(r"[0-9a-zA-Z_-]{1,40}", rid):
+            raise ToolError("not_found", f"{ref!r} is not a reference from list_research (they look like result:1a2b3c4d5e6f, run:..., strategy:..., finding:12).")
+        con = self._db()
+        if con is None:
+            raise ToolError("not_found", "The application has no saved research yet.")
+        try:
+            if kind == "strategy":
+                r = con.execute("SELECT * FROM strategies WHERE id = ?", (rid,)).fetchone()
+                if r is None:
+                    raise ToolError("not_found", f"There is no saved strategy {rid!r}.")
+                return {"ref": ref, "kind": "saved strategy", "name": r["name"], "symbol": r["symbol"], "notes": r["notes"], "tags": json.loads(r["tags"] or "[]"), "updated": r["updated_at"],
+                        "settings": _strategy_brief(json.loads(r["config"] or "{}")), "note": "This is a strategy saved in the application's own format. To test it or a variant, write it as a backtest plan."}
+            if kind == "finding":
+                r = con.execute("SELECT * FROM findings WHERE id = ?", (rid,)).fetchone()
+                if r is None:
+                    raise ToolError("not_found", f"There is no finding {rid!r}.")
+                return {"ref": ref, "kind": "finding", "symbol": r["symbol"], "statement": r["statement"], "evidence": r["evidence"], "figures": json.loads(r["numbers"] or "{}"),
+                        "period": [r["period_start"], r["period_end"]], "tags": json.loads(r["tags"] or "[]"), "created": r["created_at"], "run": f"run:{r['run_id']}" if r["run_id"] else None}
+            r = con.execute("SELECT * FROM runs WHERE id = ?", (rid,)).fetchone()
+            if r is None:
+                raise ToolError("not_found", f"There is no run {rid!r}.")
+            cfg = json.loads(r["config"] or "{}")
+            out = {"ref": ref, "kind": f"{r['kind']} run", "name": r["name"], "status": r["status"], "finished": r["finished_at"], "engine_version": r["engine_version"],
+                   "synthetic_data": bool(r["synthetic"]), "figures": _numbers_only(json.loads(r["summary"] or "{}")),
+                   "note": "A run made in the application before the plan tools existed: its figures were not calculated from a plan. "
+                           + ("get_trades lists its trades." if r["kind"] == "backtest" else "")}
+            if r["kind"] == "backtest":
+                out["strategies"] = [_strategy_brief(s) for s in (cfg.get("strategies") or [])[:4]]
+            return out
+        finally:
+            con.close()
+
+    # ------------------------------------------------------------------ trades of a backtest
+    def _trades(self, ref: str) -> tuple[list[dict], dict]:
+        kind, _, rid = str(ref).strip().partition(":")
+        if not rid:
+            kind, rid = "result", kind
+        if kind == "result":
+            rec = self.results.load(rid)
+            if rec.get("kind") != "backtest":
+                raise ToolError("invalid_arguments", "This is a study result: the sessions behind it are listed by get_rows.")
+            return rec.get("_trades") or [], rec
+        if kind != "run" or not RESULT_ID.match(rid):
+            raise ToolError("not_found", f"{ref!r} names no backtest. Give the `result_id` of a run_backtest call, or a `run:...` reference from list_research.")
+        p = Path(self.runs_dir) / rid / "trades.json"
+        if not p.is_file():
+            raise ToolError("not_found", f"No trades are stored for run {rid!r}.")
+        return json.loads(p.read_text()), {}
+
+    def tool_get_trades(self, result_id: str, which: str | None = None, sort: str | None = None, offset: int | None = None, limit: int | None = None) -> dict:
+        trades, rec = self._trades(result_id)
+        which = _choice(which, "which", ("all", "winners", "losers"), "all")
+        sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
+        offset = _int(offset, "offset", 0, 1_000_000, 0)
+        limit = _int(limit, "limit", 1, self.limits.rows_per_call, 50)
+        rows = [t for t in trades if which == "all" or (t.get("pnl") or 0) > 0 and which == "winners" or (t.get("pnl") or 0) <= 0 and which == "losers"]
+        if sort in ("best", "worst"):
+            rows = sorted(rows, key=lambda t: (t.get("pnl") or 0), reverse=sort == "best")
+        elif sort == "date_desc":
+            rows = rows[::-1]
+        page = [_trade_brief(t) for t in rows[offset:offset + limit]]
+        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), "trades": page,
+               "columns": "pnl and the cash figures are dollars for the whole position, after costs; prices are per share (x100 for one contract)"}
+        if offset + limit < len(rows):
+            out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
+        if rec.get("status") == "withheld":
+            return _unconfirmed({"result_id": result_id, "which": which, "sort": sort, "offset": offset, "limit": limit},
+                                {k: v for k, v in out.items() if k not in ("result_id", "which", "offset")}, rec)
+        return out
+
+    def tool_get_trade(self, result_id: str, trade: int) -> dict:
+        trades, rec = self._trades(result_id)
+        n = _int(trade, "trade", 1, 10_000_000, 1)
+        t = next((x for x in trades if x.get("id") == n), None)
+        withheld = rec.get("status") == "withheld"
+        if withheld:
+            # V11, after the evaluation: the range of a withheld backtest's trade numbers is its count of trades, a withheld value.
+            # A number it does not have is answered in the same shape as one it has, with the trade null under `unconfirmed`, so
+            # that nothing at the top level tells whether the number exists.
+            return _unconfirmed({"result_id": result_id, "trade_number": n}, {"trade": None if t is None else _trade_full(t)}, rec)
+        if t is None:
+            if not trades:
+                raise ToolError("not_found", f"This backtest has no trade number {n}: it has no trades.")
+            raise ToolError("not_found", f"This backtest has no trade number {n}; its trades are numbered 1 to {len(trades)}.")
+        return {"result_id": result_id, "trade": _trade_full(t)}
+
+
+# ----------------------------------------------------------------------------- what is handed over of a WITHHELD result
+# V11, after the evaluation. A withheld result is not an answer. Its top level holds only what is free of the values that
+# the run or either calculation produced: what the plan asked (the reading, its parts, assumptions, conventions), the
+# headline (built again from the check by strata.plan.result every time, so a record stored by older code is said in the
+# same words), why it is withheld in words, and what to do next. Every value (counts of sessions or trades, figures of
+# either calculation, the differences with their values, the failed checks' details and examples, notes that hold a
+# number) is under ONE key, `unconfirmed`, whose first field says what it is. The stored record is unchanged.
+WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
+UNCONFIRMED = ("Values of a result that failed its checks. They are not an answer: do not report them as one. They are here only to look "
+               "into the failure.")
+WITHHELD_NEXT = ("Tell the user that this result is withheld as unconfirmed, and why (`check` says it in words). Report no value from "
+                 "`unconfirmed`, and no figure worked out from them, as an answer.")
+
+
+def _has_digit(text: Any) -> bool:
+    return any(ch.isdigit() for ch in str(text))
+
+
+def _withheld_brief(rec: dict) -> dict:
+    study = rec.get("kind") == "study"
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+    out: dict = {k: rec.get(k) for k in ("result_id", "kind", "status", "reading", "parts", "assumptions", "conventions")}
+    out["headline"] = RS.withheld_headline(rec)
+    notes = [str(n) for n in rec.get("notes") or [] if str(n).strip()]
+    out["notes"] = [n for n in notes if not _has_digit(n)]
+    check: dict = {"method": _method_of(rec), "agree": False}
+    un: dict = {"what_this_is": UNCONFIRMED}
+    if study:
+        diffs, total = RS.withheld_differences(rec)
+        check["differ_in"] = RS.withheld_reasons(rec)
+        check["differences_total"] = total
+        for k in ("sessions", "conditions", "selected", "not_evaluable", "figures"):
+            un[k] = rec.get(k)
+        if rec.get("more"):
+            un["measure"] = rec.get("measure")
+            un["more"] = [{k: m.get(k) for k in ("measure", "status", "headline", "figures", "notes", "check")} for m in rec["more"] if isinstance(m, dict)]
+        un["differences"] = diffs
+        un["differences_total"] = total
+    else:
+        check["failed"] = RS.withheld_reasons(rec)
+        for k in ("prices", "period", "entries"):
+            un[k] = rec.get(k)
+        un["figures"] = rec.get("unconfirmed_figures") or rec.get("figures") or {}
+        un["checks"] = [{k: c.get(k) for k in ("name", "checked", "failed", "detail", "examples")} for c in RS.failed_checks(rec)]
+    # a note that holds a number is a value of the run: with the values (a record stored by older code kept it in `notes`)
+    un["notes"] = list(rec.get("unconfirmed_notes") or []) + [n for n in notes if _has_digit(n)]
+    out["check"] = check
+    out["unconfirmed"] = un
+    out["next"] = WITHHELD_NEXT
+    return out
+
+
+def _coverage_of(rec: dict) -> dict:
+    """What the audit of a confirmed or empty backtest covered, from the record's own checks: every trade is audited against
+    the plan, but stored option prices are read for a sample of at most 200 trades spread over the period (strata.plan.audit,
+    SAMPLE), and for none when the prices are theoretical.
+
+    V11, after the evaluation: also on how many trades the strikes, and the expirations, were checked, each its check's own
+    `checked`. The audit counts a trade there (never a leg) only when it checked every leg of it. Strikes that need the
+    listed chain are checked on the sample only, and a delta strike on recorded intraday prices on none (no delta is
+    stored), while a strike set in dollars from another leg is checked on every trade without reading prices. The listed
+    expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on
+    theoretical prices (an exact date is checked on every trade). None for a check the record does not hold."""
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+
+    def checked(name: str) -> int | None:
+        c = next((c for c in chk.get("checks") or [] if isinstance(c, dict) and c.get("name") == name), None)
+        return None if c is None else int(c.get("checked") or 0)
+    theoretical = (rec.get("prices") or {}).get("used") == "modeled"
+    trades = (rec.get("entries") or {}).get("trades")
+    if not isinstance(trades, int):
+        trades = (rec.get("figures") or {}).get("trades") or 0
+    read = (checked("prices") or 0) if not theoretical else 0
+    return {"trades": int(trades), "prices_read_for": read, "prices": "theoretical" if theoretical else "recorded",
+            "strikes_checked": checked("strikes"), "expirations_checked": checked("expirations")}
+
+
+TRADES_WITHHELD = ("This backtest is withheld as unconfirmed: an independent check of its trades failed. What was asked of its trades is under "
+                   "`unconfirmed` so that the failed check can be looked into. Do not report them, or any figure worked out from them, as a result.")
+# V11, after the evaluation: the warning of a backtest withheld because its two calculations of the entry moments disagree. It
+# was never run and has no trades, so no check of its trades failed. No digit in either warning.
+TRADES_WITHHELD_MOMENTS = ("This backtest is withheld as unconfirmed: its two calculations of the entry moments disagree, so nothing was run and it "
+                           "has no trades. Do not report anything under `unconfirmed`, or any figure worked out from it, as a result.")
+
+
+CONFIG_CHECK = "the engine configuration read back equals the plan"  # strata.plan.backtest: present only when a configuration was compiled
+
+
+def _moments_withheld(rec: dict) -> bool:
+    """Whether a backtest is withheld because its two calculations of the entry moments disagree (then nothing was run)."""
+    return rec.get("status") == "withheld" and any(c.get("name") == RS.MOMENTS_CHECK for c in RS.failed_checks(rec))
+
+
+def _unconfirmed(asked: dict, values: dict, rec: dict) -> dict:
+    """The trades of a withheld backtest can be looked at (that is how a failed check is understood), but never as a result
+    (V11, after the evaluation): the top level holds only what holds no value (the result's id, its status, the warning and
+    what was asked), and the trades, their number and every other value are under `unconfirmed`, as in _withheld_brief. The
+    warning is chosen by the failed check of the record, never by its values."""
+    return {"result_id": asked.get("result_id"), "status": "withheld", "warning": TRADES_WITHHELD_MOMENTS if _moments_withheld(rec) else TRADES_WITHHELD,
+            **{k: v for k, v in asked.items() if k != "result_id"}, "unconfirmed": {"what_this_is": UNCONFIRMED, **values}}
+
+
+def _places_in_words(differences: Any, what: str) -> list[dict]:
+    """Where two calculations differ, as error problems in plain words with none of their values (V11, after the evaluation:
+    the differences themselves carry both calculations' values, which are withheld). `what` names what a difference in the
+    measure is a difference in."""
+    said = [RS.difference_in_words(d, what) for d in differences or [] if isinstance(d, dict)]
+    return [{"path": what, "message": m} for m in dict.fromkeys(said)]
+
+
+def _method_of(rec: dict) -> Any:
+    """How a result was checked, in the words of the current code (V11, after the evaluation). A backtest's method is not
+    read from the record: a record stored by older code holds an older sentence, which said the trades were checked against
+    the stored prices (they are read for a sample). A backtest withheld because its two calculations of the entry moments
+    disagree was not run: its method says only that. So was one with no entry moment left to trade, known by what its record
+    holds, whatever code stored it: the comparison of the entry moments and no read-back of an engine configuration. A
+    study's method is the one it was stored with."""
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+    if rec.get("kind") != "backtest":
+        return chk.get("method")
+    try:
+        from strata.plan import backtest as B
+    except ImportError:
+        return chk.get("method")
+    if _moments_withheld(rec):
+        return B.METHOD_MOMENTS
+    names = {c.get("name") for c in chk.get("checks") or [] if isinstance(c, dict)}
+    return B.METHOD_EMPTY if RS.MOMENTS_CHECK in names and CONFIG_CHECK not in names else B.METHOD
+
+
+def _backtest():
+    """The backtest runner, loaded when first needed (a study never pays for the engine's imports)."""
+    try:
+        from strata.plan import backtest
+    except ImportError as e:
+        raise ToolError("unsupported", f"Backtest plans cannot be run by this build ({e}).") from None
+    return backtest
+
+
+# ----------------------------------------------------------------------------- shaping stored things for a reader
+def _numbers_only(d: dict) -> dict:
+    return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in d.items() if isinstance(v, (int, float, str)) and not isinstance(v, bool)}
+
+
+def _run_summary(kind: str, summary: str | None) -> str:
+    try:
+        s = json.loads(summary or "{}")
+    except ValueError:
+        return ""
+    if kind == "backtest" and "net_pnl" in s:
+        return f"{int(s.get('trades') or 0)} trades, net P&L ${s['net_pnl']:,.0f}, win rate {100 * (s.get('win_rate') or 0):.1f}%"
+    if kind == "study" and s.get("n") is not None:
+        p = s.get("probability")
+        return f"{s.get('n')} sessions" + (f", {100 * p:.1f}%" if isinstance(p, (int, float)) else "")
+    return ""
+
+
+def _strategy_brief(cfg: dict) -> dict:
+    legs = [{"side": l.get("side"), "right": {"C": "call", "P": "put"}.get(l.get("right"), l.get("right")), "quantity": l.get("quantity"), "days_to_expiration": l.get("dte"),
+             "strike": l.get("strike")} for l in cfg.get("legs") or [] if l.get("kind", "option") == "option"]
+    return {"name": cfg.get("name"), "symbol": cfg.get("symbol"), "legs": legs, "exits": {k: v for k, v in (cfg.get("exit") or {}).items() if isinstance(v, dict) and v.get("enabled")}}
+
+
+def _leg_brief(l: dict) -> dict:
+    return {"side": l.get("side"), "right": {"C": "call", "P": "put"}.get(l.get("right"), l.get("right")), "strike": l.get("strike"), "expiration": l.get("expiration"),
+            "contracts": l.get("contracts"), "entry_price": l.get("entry_price"), "exit_price": l.get("exit_price")}
+
+
+def _trade_brief(t: dict) -> dict:
+    return {"trade": t.get("id"), "entry": t.get("entry_time"), "exit": t.get("exit_time"), "exit_reason": t.get("exit_reason"), "units": t.get("units"),
+            "pnl": round(t.get("pnl") or 0.0, 2), "entry_underlying": t.get("entry_spot"), "exit_underlying": t.get("exit_spot"),
+            "legs": [f"{l.get('side')} {l.get('contracts')} {l.get('expiration')} {l.get('strike'):g} {'call' if l.get('right') == 'C' else 'put'} @ {l.get('entry_price')} -> {l.get('exit_price')}"
+                     for l in t.get("legs") or [] if l.get("kind", "option") == "option"]}
+
+
+def _trade_full(t: dict) -> dict:
+    keep = ("id", "entry_time", "exit_time", "exit_reason", "units", "entry_cash", "exit_cash", "commissions", "slippage", "gross_pnl", "pnl", "max_loss", "max_profit",
+            "max_risk", "entry_spot", "exit_spot", "entry_dte", "entry_vix", "holding_minutes", "mfe", "mae")
+    out = {k: (round(t[k], 4) if isinstance(t.get(k), float) else t.get(k)) for k in keep if k in t}
+    # `exit_basis` (V11, after the evaluation): how a leg's exit price was arrived at. null: it is the price the run used at
+    # the exit time (a recorded trade price on recorded prices, a theoretical price on theoretical prices);
+    # "expiration_value": the whole leg was closed at its expiration, at the contract's value there, not at a trade;
+    # "partly_expiration_value": part of the leg was closed earlier at the prices the run used and the rest at its expiration,
+    # at the contract's value there, so the exit price is the average over the contracts; "assignment_value": the whole leg was
+    # closed by early assignment, at its intrinsic value against the session's close, not at a trade;
+    # "partly_assignment_value": part of the leg was closed earlier at the prices the run used and the rest by early assignment,
+    # at its intrinsic value, so the exit price is the average over the contracts. A trade stored before it existed has none.
+    out["legs"] = [{**_leg_brief(l), "price_source": l.get("price_source"), "exit_basis": l.get("exit_basis"), "entry_delta": l.get("entry_delta"), "pnl": l.get("pnl")}
+                   for l in t.get("legs") or []]
+    out["why_entered"] = [x.get("text") for x in t.get("entry_explain") or [] if x.get("text")][:12]
+    out["why_exited"] = [x.get("text") for x in t.get("exit_explain") or [] if x.get("text")][:6]
+    if t.get("audit"):
+        out["audit"] = t["audit"]
+    return out
+
+
+def _chart_of(m: dict, measure) -> dict:
+    """One chart for one measured block, as plain series a client can draw."""
+    t = m.get("type")
+    if t == "frequency":
+        return {"chart": "bars", "unit": "sessions", "what": R.condition(measure.outcome), "x": ["yes", "no"] + (["unknown"] if m.get("unknown") else []),
+                "values": [m.get("k"), (m.get("n") or 0) - (m.get("k") or 0)] + ([len(m["unknown"])] if m.get("unknown") else []),
+                "rate_percent": m.get("percent"), "baseline_percent": (m.get("baseline") or {}).get("percent"),
+                "baseline_is": "the same rate over every session of the period that could be evaluated, whether or not it met the conditions"}
+    if t == "statistics":
+        vals = sorted(v for _, v in m.get("values") or [])
+        if not vals:
+            return {"chart": "none", "why": "no session has a value"}
+        lo, hi = vals[0], vals[-1]
+        bins = min(30, max(5, int(len(vals) ** 0.5)))
+        width = (hi - lo) / bins or 1.0
+        counts = [0] * bins
+        for v in vals:
+            counts[min(bins - 1, int((v - lo) / width))] += 1
+        return {"chart": "histogram", "unit": UNIT.get(V.kind(measure.value), ""), "what": R.value(measure.value), "bin_start": [round(lo + i * width, 4) for i in range(bins)],
+                "bin_width": round(width, 4), "counts": counts, "mean": m.get("mean"), "median": m.get("median")}
+    if t == "time_distribution":
+        return {"chart": "bars", "unit": "share of sessions (%)", "what": R.value(measure.value), "x": [b["start"] for b in m.get("buckets") or []],
+                "values": [round(100 * (b.get("share") or 0), 2) for b in m.get("buckets") or []], "counts": [b.get("count") for b in m.get("buckets") or []]}
+    if t == "path":
+        steps = m.get("steps") or []
+        return {"chart": "lines", "unit": "% from the start", "x": [s.get("label") or s.get("offset_minutes") for s in steps],
+                "series": [{"name": k, "values": [round(s[k], 4) if s.get(k) is not None else None for s in steps]} for k in ("p10", "p25", "median", "mean", "p75", "p90")], "sessions": m.get("n")}
+    if t == "race":
+        return {"chart": "bars", "unit": "sessions", "x": [R.reaches(measure.a) + " first", R.reaches(measure.b) + " first", "same minute", "neither"],
+                "values": [m.get("a_first"), m.get("b_first"), m.get("same_minute"), m.get("neither")]}
+    if t == "rows":
+        return {"chart": "table", "columns": ["date"] + list(m.get("columns") or []), "rows": [[r["date"]] + r["values"] for r in (m.get("rows") or [])[:200]]}
+    if t == "count":
+        return {"chart": "bars", "unit": "sessions", "x": ["meet the conditions", "do not"], "values": [m.get("selected"), (m.get("in_period") or 0) - (m.get("selected") or 0) - (m.get("not_evaluable") or 0)]}
+    return {"chart": "none", "why": "nothing to draw for this result"}
+
+
+def _bars_of(blocks: list[tuple[str, dict]], measures: list) -> dict:
+    """One bar per group, on the figure the groups are compared by."""
+    types = {m.get("type") for _, m in blocks}
+    if types == {"frequency"}:
+        return {"chart": "bars", "unit": "% of sessions", "what": R.condition(measures[0].outcome), "x": [g for g, _ in blocks], "values": [m.get("percent") for _, m in blocks], "sessions": [m.get("n") for _, m in blocks]}
+    if types == {"statistics"}:
+        return {"chart": "bars", "unit": UNIT.get(V.kind(measures[0].value), ""), "what": "average of " + R.value(measures[0].value), "x": [g for g, _ in blocks],
+                "values": [m.get("mean") for _, m in blocks], "medians": [m.get("median") for _, m in blocks], "sessions": [m.get("n") for _, m in blocks]}
+    if types == {"count"}:
+        return {"chart": "bars", "unit": "sessions", "x": [g for g, _ in blocks], "values": [m.get("selected") for _, m in blocks]}
+    if types == {"race"}:
+        return {"chart": "grouped_bars", "unit": "sessions", "x": [g for g, _ in blocks], "series": [{"name": k, "values": [m.get(k) for _, m in blocks]} for k in ("a_first", "b_first", "same_minute", "neither")]}
+    return {"chart": "none", "why": "the groups are measured in a way that has no single figure each; ask for the chart of one group with `group`"}
+
+
+# ----------------------------------------------------------------------------- the tool definitions a model is given
+WITHHELD_SAID = ("A result whose status is `withheld` is not an answer. Its top level holds only what is free of its values: what the plan "
+                 "asked (`reading`, `parts`, `assumptions`, `conventions`), the `headline`, notes without a number, `check` (why, in words: "
+                 "`differ_in` for a study, `failed` with each check's name and `in_words` for a backtest) and `next`. Every value of it (counts "
+                 "of sessions or trades, the figures of either calculation, the differences, the failed checks' details and examples, notes "
+                 "with a number) is under the one key `unconfirmed`: those are not an answer, so do not report them as one. get_trades "
+                 "and get_trade hand over the trades of a withheld backtest the same way, under `unconfirmed`.")
+_PLAN_ARG = {"type": "object", "description": "A research plan: one JSON object, written as `plan_guide` describes."}
+_RID = {"type": "string", "description": "The `result_id` a run_study or run_backtest call returned."}
+
+TOOLS: list[dict] = [
+    {"name": "describe_data",
+     "description": "What Strata has stored and can calculate from: the instruments, the first and last date of their daily bars, one-minute bars and option prices, and what is NOT stored. Call it when unsure whether a request can be answered at all.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "plan_guide",
+     "description": "How to write a research plan: every field, the rules, and worked examples. Read it before writing your first plan of that kind. topic: \"study\" (a question about what the price did) or \"backtest\" (an options strategy tested on history); \"all\" gives both and is twice as long, so name the one you need.",
+     "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["study", "backtest", "all"]}}}},
+    {"name": "check_plan",
+     "description": "Check a plan without running it. Returns the plain-English sentence that says exactly what would be calculated (`reading`), or the list of what is wrong and how to write it. Use it to show the user how a request was read before a long or uncertain run.",
+     "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words. Optional; the check does not use it."}}, "required": ["plan"]}},
+    {"name": "run_study",
+     "description": "Run a study plan: which sessions meet the conditions and what is measured on them (how often, how much on average, the distribution, the typical path, the time of day, which of two levels is reached first, the list of days, a comparison between groups). "
+                    "It is calculated twice by two independent programs; the figures are returned only if both agree session for session, else the result is `withheld`. Returns `result_id`, `reading` (what was calculated, in words), `headline`, `figures`, the count of each condition, and notes. Report only figures this returns. "
+                    + WITHHELD_SAID,
+     "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words; kept with the result."}}, "required": ["plan"]}},
+    {"name": "run_backtest",
+     "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by the plan's exit rules, on the recorded option prices, after costs. "
+                    "The entry moments are worked out twice from the plan's own conditions (when the two disagree nothing is run); the compiled settings are read back against the plan, and every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). "
+                    "The stored option prices, and the strikes that need the listed chain, are read for a sample of at most 200 trades spread over the period, and for none when the prices are theoretical; a delta strike on recorded intraday prices cannot be checked (no delta is stored), "
+                    "and a strike set in dollars from another leg is checked on every trade. The listed expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). "
+                    "`check.coverage` says how many trades there are, for how many the prices were read (`prices_read_for`), and on how many trades every leg's strike and every leg's expiration were checked (`strikes_checked`, `expirations_checked`). "
+                    "If a check fails the result is `withheld`. Returns `result_id`, `reading` (what was tested, in words), `headline`, `figures`, the period actually tested, how many entry moments became trades and why the others did not, and notes. Report only figures this returns. "
+                    + WITHHELD_SAID + " "
+                    "In `figures`, money is dollars for whole trades after costs. `average_entry_cash_per_unit` and `average_exit_cash_per_unit` are the cash to open, and to close or settle, ONE unit of the position (all legs together, at the fills, before commissions): "
+                    "positive is received, negative is paid, so an average debit of 1.25 a share is -125 and an average payout at expiration of 0.80 a share is 80. "
+                    "`underlying_change_per_100_shares` is what 100 shares held from the first to the last close of the tested period gained or lost (price alone, no dividends), for a comparison with holding the shares.",
+     "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words; kept with the result."}}, "required": ["plan"]}},
+    {"name": "compare_results",
+     "description": "Set 2 to 6 stored results of the same kind side by side: their figures, the difference between two of them with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both.",
+     "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
+    {"name": "get_rows",
+     "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable. `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
+     "parameters": {"type": "object", "properties": {"result_id": _RID, "which": {"type": "string"}, "group": {"type": "string"}, "sort": {"type": "string", "enum": ["date", "date_desc", "value", "value_desc"]},
+                                                     "offset": {"type": "integer"}, "limit": {"type": "integer"},
+                                                     "measure": {"type": "integer", "description": "For a study with several measures: which one (1 = the first)."}}, "required": ["result_id"]}},
+    {"name": "get_bars",
+     "description": "The recorded prices of one session of one instrument: the session's open, high, low, close and previous close, and its bars between two moments (`start`, `end`: \"10:30\", \"open\", \"close\"; New York time) at `step_minutes` (default 5). For looking at what happened on a particular day.",
+     "parameters": {"type": "object", "properties": {"symbol": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD"}, "start": {"type": "string"}, "end": {"type": "string"}, "step_minutes": {"type": "integer"}},
+                    "required": ["symbol", "date"]}},
+    {"name": "chart_data",
+     "description": "The data of the one chart that shows a result best (bars, a histogram, lines, or a table), ready to draw. `group`: one group of a comparison or split.",
+     "parameters": {"type": "object", "properties": {"result_id": _RID, "group": {"type": "string"},
+                                                     "measure": {"type": "integer", "description": "For a study with several measures: which one (1 = the first)."}}, "required": ["result_id"]}},
+    {"name": "get_result",
+     "description": "A stored result again: its plan, what was calculated, and its figures. " + WITHHELD_SAID,
+     "parameters": {"type": "object", "properties": {"result_id": _RID}, "required": ["result_id"]}},
+    {"name": "list_research",
+     "description": "What has already been researched here: results of earlier plans, the application's saved strategies, finished backtests and studies, and recorded findings. `kind`: all | result | strategy | backtest | study | finding. `search`: words to look for.",
+     "parameters": {"type": "object", "properties": {"kind": {"type": "string"}, "search": {"type": "string"}, "limit": {"type": "integer"}}}},
+    {"name": "get_research",
+     "description": "One item from list_research in full, by its `ref` (for example result:1a2b3c4d5e6f, run:..., strategy:..., finding:12).",
+     "parameters": {"type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"]}},
+    {"name": "get_trades",
+     "description": "The trades of a backtest, one row each: entry and exit time, the legs with their strikes and prices, why it was closed, and its profit or loss after costs. `which`: all | winners | losers. `sort`: date | date_desc | best | worst. Takes a `result_id`, or a `run:...` reference from list_research. "
+                    "Of a withheld backtest the top level holds only `result_id`, `status` \"withheld\", a `warning` and what was asked (`which`, `sort`, `offset`, `limit`); the trades, their total and every other value are under `unconfirmed`: "
+                    "they are unconfirmed values, there only to look into the failed check, and not an answer: do not report them, or any figure worked out from them, as one.",
+     "parameters": {"type": "object", "properties": {"result_id": _RID, "which": {"type": "string"}, "sort": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["result_id"]}},
+    {"name": "get_trade",
+     "description": "One trade of a backtest in full: every leg with its fills, the cash in and out, the costs, why it was opened and closed, and the independent recalculation of its profit or loss. "
+                    "A leg's `exit_basis` says how its exit price was arrived at: null (the price the run used at the exit time: a recorded trade price on recorded prices, a theoretical price on theoretical prices), "
+                    "\"expiration_value\" (the whole leg was closed at its expiration, at the contract's value there; not a trade), "
+                    "\"partly_expiration_value\" (part of the leg was closed earlier at the prices the run used, the rest at its expiration at the contract's value there: the exit price is the average over the contracts), "
+                    "\"assignment_value\" (the whole leg was closed by early assignment, at its intrinsic value against the session's close; not a trade), "
+                    "\"partly_assignment_value\" (part of the leg was closed earlier at the prices the run used, the rest by early assignment at its intrinsic value: the exit price is the average over the contracts). "
+                    "Of a withheld backtest the top level holds only `result_id`, `status` \"withheld\", a `warning` and `trade_number` (the number asked for), whether or not it has a trade of that number; the trade is under `unconfirmed` (null when there is none), as for get_trades.",
+     "parameters": {"type": "object", "properties": {"result_id": _RID, "trade": {"type": "integer", "description": "The trade's number in get_trades."}}, "required": ["result_id", "trade"]}},
+]
+
+INSTRUCTIONS = """\
+Strata is a historical market research engine for SPY, QQQ and IWM: recorded prices and option prices, and tools that
+calculate from them. It answers two kinds of request. A STUDY is a question about what the price did (how often, how
+much, when, one group against another): `run_study`. A BACKTEST is an options strategy tested on history as simulated
+trades (the legs, when it is entered and closed, its size, an account and costs): `run_backtest`. You do the
+understanding; the tools do every calculation. Everything is a simulation on recorded history. Nothing here can place an
+order or reach a broker.
+
+How to work:
+1. Read the user's request and decide what it asks to be calculated. If you have not written a plan in this conversation,
+   call `plan_guide` first. Call `describe_data` when unsure whether the data exists.
+2. If the request cannot be calculated from what is stored, or the plan language has no place for a part of it, say so
+   plainly and stop. Never run something close instead. A butterfly is not a single call; a comparison is not one merged
+   condition; an average is not a frequency.
+3. If the request can honestly mean two materially different calculations, or lacks a number it needs, ask ONE short
+   question and wait. If one reading is clearly the natural one, use it and state it in the plan's `assumptions`.
+4. Write the plan and run it. Then read the `reading` that comes back: it is exactly what was calculated. If it does not say
+   what the user asked, the plan is wrong: fix it and run again before you answer.
+5. Answer first, in one or two sentences, with the figures the tool returned and no others. Then: how the request was read
+   (the reading and any assumptions), what supports it (counts, the sessions or trades), and what limits it (sample size,
+   period covered, anything left out). Never state a number that a tool did not return.
+6. A result with status `withheld` is unconfirmed: two independent calculations disagreed, or a check of a backtest failed.
+   Say that, and why (its `check` says it in words). It has no figures: its values are under `unconfirmed`, which are not
+   an answer; do not present any of them, or anything worked out from them, as the answer.
+7. When the user changes one part of an earlier request, change that part of the plan and keep the rest; say what changed.
+   A correction to one part does not confirm the others: if anything else was uncertain, it still is.
+"""

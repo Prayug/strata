@@ -1,0 +1,231 @@
+"""Where the toolkit's heavy calculations run: a small, fixed number of child processes.
+
+A calculation asked for by a language model must not be able to hang the application, exhaust the machine's memory or be
+multiplied without bound. So every study and every backtest of the toolkit runs in one of `workers` child processes:
+
+  time         the caller waits at most `seconds`; a calculation still running then is killed with its process
+  memory       a worker that has used more than `memory_mb` ends itself; the calculation in it fails with that reason
+  concurrency  at most `workers` calculations at once; a further one waits `wait_seconds` for a free worker, then is refused
+  credentials  a worker's environment is cleared of every key, token and secret before it loads anything, and it is told to
+               stay offline; it is given the market store's folder and nothing else
+
+A worker keeps what it has loaded, so the second question about an instrument is fast. `Inline` runs the same jobs in the
+calling process, without the limits; it is what the tests of everything else use.
+"""
+from __future__ import annotations
+
+import multiprocessing as mp
+import os
+import re
+import resource
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+MEMORY_EXIT = 86
+SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
+KEEP = frozenset({"STRATA_SECRET_STORE"})  # where credentials are KEPT (a word, not a credential): see scrub_environment
+
+
+class JobError(Exception):
+    """A calculation that did not produce a result. `kind`: busy | timeout | memory | invalid_plan | unsupported | internal."""
+
+    def __init__(self, kind: str, message: str, problems: list | None = None):
+        super().__init__(message)
+        self.kind, self.message, self.problems = kind, message, problems or []
+
+
+def scrub_environment(environ=None) -> list[str]:
+    """Remove every variable that looks like a credential from an environment (this process's own when none is given);
+    returns their names. Strata's own switches that merely have such a word in their name (`KEEP`) stay: they hold no
+    credential, and without STRATA_SECRET_STORE a process falls back to the operating system's keychain."""
+    env = os.environ if environ is None else environ
+    gone = [k for k in env if SECRET_NAME.search(k) and k not in KEEP]
+    for k in gone:
+        env.pop(k, None)
+    return gone
+
+
+_FOOTPRINT: list = []  # (the system call, its buffer), looked up once
+
+
+def _footprint_bytes() -> int:
+    """The memory this process is charged for, counting what the system has compressed or swapped out. The resident size
+    alone is not enough: under memory pressure macOS compresses a process's pages, its resident size falls, and a
+    calculation could then take far more than its limit without ever being seen to."""
+    try:
+        if sys.platform == "darwin":
+            if not _FOOTPRINT:
+                import ctypes
+                import ctypes.util
+                lib = ctypes.CDLL(ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib")
+                _FOOTPRINT.append((lib.proc_pid_rusage, (ctypes.c_uint64 * 40)(), ctypes.byref))
+            call, buf, ref = _FOOTPRINT[0]
+            # struct rusage_info_v0: 16 bytes of uuid, then 64-bit counters; the eighth of them is ri_phys_footprint
+            return int(buf[9]) if call(os.getpid(), 0, ref(buf)) == 0 else 0
+        total = 0
+        with open("/proc/self/status") as f:  # Linux: resident plus swapped out, in kB
+            for line in f:
+                if line.startswith(("VmRSS:", "VmSwap:")):
+                    total += int(line.split()[1]) * 1024
+        return total
+    except Exception:  # noqa: BLE001  (a platform without either: the resident peak below still applies)
+        return 0
+
+
+def memory_used_bytes() -> int:
+    """The most memory this process is known to have used: the larger of its peak resident size and what it is charged for now."""
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # the most the process has ever held: bytes on macOS, kilobytes on Linux
+    peak = int(r) if sys.platform == "darwin" else int(r) * 1024
+    return max(peak, _footprint_bytes())
+
+
+def _watch_memory(limit_bytes: int) -> None:
+    while True:
+        if memory_used_bytes() > limit_bytes:
+            os._exit(MEMORY_EXIT)
+        time.sleep(0.2)
+
+
+def _serve(conn, root: str | None, memory_mb: int) -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:  # a worker's standard output is not the caller's: an MCP server speaks its protocol on that stream
+        os.dup2(2, 1)
+    except OSError:
+        pass
+    scrub_environment()
+    os.environ["STRATA_NO_DOTENV"] = "1"  # set before anything of Strata that reads settings is imported
+    os.environ["STRATA_SEALED"] = "1"  # and no stored key can be looked up from here either
+    os.environ["STRATA_OFFLINE"] = "1"
+    os.environ["STRATA_INSTANCE_GUARD"] = "0"
+    if memory_mb:
+        threading.Thread(target=_watch_memory, args=(memory_mb * 1024 * 1024,), daemon=True).start()
+    from strata.plan import jobs
+    while True:
+        try:
+            msg = conn.recv()
+        except (EOFError, OSError):
+            return
+        if msg is None:
+            return
+        name, payload = msg
+        try:
+            out = ("ok", jobs.run(name, payload, root))
+        except BaseException as e:  # a worker never dies of a job's error; it reports it
+            out = ("error", jobs.describe(e))
+        try:
+            conn.send(out)
+        except (BrokenPipeError, OSError):
+            return
+
+
+class Inline:
+    """Runs a job in the calling process: no time limit, no memory limit. For tests and one-off scripts."""
+
+    def __init__(self, root: Path | str | None = None):
+        self.root = str(root) if root is not None else None
+
+    def run(self, name: str, payload: dict, seconds: float = 0) -> object:
+        from strata.plan import jobs
+        try:
+            return jobs.run(name, payload, self.root)
+        except JobError:
+            raise
+        except Exception as e:
+            d = jobs.describe(e)
+            raise JobError(d["kind"], d["message"], d.get("problems")) from e
+
+    def close(self) -> None:
+        pass
+
+
+class Pool:
+    """A fixed number of worker processes, started when first needed and replaced when one is killed."""
+
+    def __init__(self, root: Path | str | None = None, workers: int = 2, memory_mb: int = 4096, wait_seconds: float = 30.0):
+        self.root = str(root) if root is not None else None
+        self.workers, self.memory_mb, self.wait_seconds = max(1, int(workers)), int(memory_mb), float(wait_seconds)
+        self._ctx = mp.get_context("spawn")
+        self._free = threading.BoundedSemaphore(self.workers)
+        self._lock = threading.Lock()
+        self._idle: list[int] = list(range(self.workers))
+        self._procs: dict[int, tuple] = {}  # slot -> (process, connection)
+        self.killed = 0
+
+    def _worker(self, slot: int) -> tuple:
+        held = self._procs.get(slot)
+        if held is not None and held[0].is_alive():
+            return held
+        if held is not None:
+            self._drop(slot)
+        ours, theirs = self._ctx.Pipe()
+        p = self._ctx.Process(target=_serve, args=(theirs, self.root, self.memory_mb), daemon=True, name=f"strata-plan-worker-{slot}")
+        p.start()
+        theirs.close()
+        self._procs[slot] = (p, ours)
+        return self._procs[slot]
+
+    def _drop(self, slot: int) -> int | None:
+        held = self._procs.pop(slot, None)
+        if held is None:
+            return None
+        p, conn = held
+        try:
+            conn.close()
+        except OSError:
+            pass
+        if p.is_alive():
+            p.terminate()
+            p.join(2)
+            if p.is_alive():
+                p.kill()
+                p.join(2)
+        else:
+            p.join(0.5)
+        return p.exitcode
+
+    def run(self, name: str, payload: dict, seconds: float = 60.0) -> object:
+        if not self._free.acquire(timeout=self.wait_seconds):
+            raise JobError("busy", f"All {self.workers} calculation workers are busy. Wait for a running calculation to finish, then ask again.")
+        slot = None
+        try:
+            with self._lock:
+                slot = self._idle.pop()
+            p, conn = self._worker(slot)
+            try:
+                conn.send((name, payload))
+                ready = conn.poll(seconds)
+            except (BrokenPipeError, OSError):
+                ready = True  # the worker is gone: the read below finds out why
+            if not ready:
+                self._drop(slot)
+                self.killed += 1
+                raise JobError("timeout", f"The calculation was stopped after {seconds:.0f} seconds, the limit for one request. Narrow it: a shorter period, fewer positions a day, or fewer conditions that look far back.")
+            try:
+                status, out = conn.recv()
+            except (EOFError, OSError):
+                code = self._drop(slot)
+                self.killed += 1
+                if code == MEMORY_EXIT:
+                    raise JobError("memory", f"The calculation needed more than {self.memory_mb:,} MB of memory, the limit for one worker, and was stopped. Narrow it: a shorter period or fewer columns.") from None
+                raise JobError("internal", f"The calculation process ended unexpectedly (exit code {code}). Nothing was calculated.") from None
+            if status == "error":
+                raise JobError(out.get("kind", "internal"), out.get("message", "the calculation failed"), out.get("problems"))
+            return out
+        finally:
+            if slot is not None:
+                with self._lock:
+                    self._idle.append(slot)
+            self._free.release()
+
+    def close(self) -> None:
+        for slot in list(self._procs):
+            self._drop(slot)
+
+    def __del__(self):  # pragma: no cover
+        try:
+            self.close()
+        except Exception:
+            pass

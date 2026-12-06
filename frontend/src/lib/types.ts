@@ -66,6 +66,8 @@ export interface LegRecord {
   multiplier: number; entry_price: number; entry_bid: number; entry_ask: number; entry_mid: number; entry_iv: number | null; entry_delta: number | null;
   entry_gamma: number | null; entry_theta: number | null; entry_vega: number | null; exit_price: number | null; exit_bid: number | null; exit_ask: number | null;
   exit_mid: number | null; exit_delta: number | null; exit_gamma: number | null; exit_theta: number | null; exit_vega: number | null; exit_ts: number | null; exit_reason: string; pnl: number | null;
+  // V11, after the evaluation: how the exit price was arrived at (see strata.engine.engine.trade_record); absent on a record stored by older code
+  exit_basis?: "expiration_value" | "partly_expiration_value" | "assignment_value" | "partly_assignment_value" | null;
 }
 export interface Trade {
   id: number; strategy: string; strategy_idx: number; symbol: string; tag: string; entry_ts: number; exit_ts: number; entry_time: string; exit_time: string | null;
@@ -78,7 +80,7 @@ export interface Trade {
 export interface Explain { id?: string; depth?: number; text: string; passed: boolean; group?: boolean; type?: string; selection?: boolean; reason?: string }
 
 export interface Meta {
-  conditions: Record<string, { label: string; category: string; exit_only?: boolean; params: ParamMeta[] }>;
+  conditions: Record<string, { label: string; category: string; exit_only?: boolean; hidden?: boolean; params: ParamMeta[] }>;
   indicators: Record<string, { params: Record<string, number>; fields: string[] }>;
   indicator_names: string[]; timeframes: string[]; features: string[];
   templates: { key: string; label: string; category: string; description: string; config: StrategyConfig; dte_hint: number }[];

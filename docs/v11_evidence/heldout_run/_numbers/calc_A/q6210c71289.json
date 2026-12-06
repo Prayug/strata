@@ -1,0 +1,1 @@
+{"no_reference": "Options backtest (0DTE short strangle with delta-selected strikes, profit-target and stop exits); it needs option prices, not price-history bars, so it is outside what a reference program from the price files can compute."}

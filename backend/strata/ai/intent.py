@@ -1580,7 +1580,7 @@ def fill_trade(d, text: str, known: list[str] | None = None) -> list[str]:
     (dollars per trade, dollars or a share of the account at risk, the starting account, reinvesting, a daily loss limit),
     holding to expiration, and entry conditions the question reader recognises. Changes `d`; returns what it did."""
     from strata.ai import semantics as SM
-    from strata.ai.draft import DraftCondition, DraftSizing
+    from strata.ai.draft import DraftCondition, DraftSizing, risk_basis_said
     low = text.lower()
     notes: list[str] = []
     res = check({"action": "new", "draft": d}, text, known, None, zone_known=True)
@@ -1619,6 +1619,11 @@ def fill_trade(d, text: str, known: list[str] | None = None) -> list[str]:
     if re.search(r"\bcompound\w*|\bre-?invest\w*|\broll(?:ing)? (?:the )?(?:gains|profits)\b", low) and not re.search(r"\b(?:don'?t|do not|without|no|not)\s+(?:\w+\s+)?(?:compound\w*|re-?invest\w*)", low):
         if sz is None or not sz.reinvest:
             upd["reinvest"] = True
+    # V11: what "risk" is measured at changes only when the user says it ("risk 1% to my stop"), never with the stop itself
+    rb = risk_basis_said(text)
+    if rb and ((upd.get("mode") or (sz.mode if sz is not None else "")).startswith("risk")) and (sz is None or sz.basis != rb or "mode" in upd):
+        upd["basis"] = rb
+        notes.append("Risk counted as the loss at the stop on the option." if rb == "stop" else "Risk counted as the most the position can lose.")
     if upd:
         base = sz or DraftSizing(mode="contracts", value=float(d.quantity or 1))
         d.sizing = base.model_copy(update=upd)
@@ -2550,6 +2555,10 @@ def describe_draft(d, effective: dict | None = None) -> dict:
     if sz is not None and sub(sz, "mode") != "contracts":
         v = float(sub(sz, "value", 0))
         size = {"dollars": f"about ${v:,.0f} of premium per trade", "risk_dollars": f"${v:,.0f} at risk per trade", "risk_pct": f"{v:g}% of the account at risk per trade", "equity_pct": f"{v:g}% of the account in premium per trade"}[sub(sz, "mode")]
+        if sub(sz, "mode") in ("risk_dollars", "risk_pct"):
+            # V11: what "risk" is measured at is part of the size (a stop at the premium sizes several times larger)
+            from strata.ai.draft import RISK_BASIS_SHORT
+            size += f" ({RISK_BASIS_SHORT.get(sub(sz, 'basis') or 'max_loss', RISK_BASIS_SHORT['max_loss'])})"
     else:
         size = f"{qty} contract{'s' if qty != 1 else ''} per trade"
     extra = []

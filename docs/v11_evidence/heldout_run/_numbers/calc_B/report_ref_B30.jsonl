@@ -1,0 +1,6 @@
+{"id": "q533caa5f04", "reference": true, "why": "Determinate minute-bar study: IWM 2018-2025, red 09:30-09:35 and 10:30 price below VWAP; median % move 10:30 to close and share closing lower."}
+{"id": "q96907764bb", "reference": true, "why": "Author expected a question, but if_asked fixes it: 21 sessions close to close, more than 3%, every start since 1993."}
+{"id": "q65d4a7f018", "reference": true, "why": "Determinate distribution of the time of the session low over whole one-minute sessions, half-hour buckets in NY time."}
+{"id": "q2d19e1e472", "reference": false, "why": "Options backtest (short SPY puts sized by premium, delta selection, exits on option price): needs option prices, not a price-history question."}
+{"id": "q439aae000b", "reference": false, "why": "Options backtest (0DTE SPY calls with option-price stops and daily loss limit): needs option prices, not a price-history question."}
+{"id": "qb2d89f0bae", "reference": false, "why": "Options backtest (IWM short strangle with delta selection and option-price exits): needs option prices, not a price-history question."}

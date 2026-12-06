@@ -1,0 +1,6 @@
+#!/bin/zsh
+# The held-out run's command, with its environment (offline: nothing is downloaded; the stored history is read where it is).
+# The repository is found from this file's own place (docs/v11_evidence/tools/ho11), so the file names no folder of the machine.
+export STRATA_CALLER_CWD="$PWD"
+REPO=${0:A:h:h:h:h}
+cd "$REPO/backend" && STRATA_INSTANCE_GUARD=0 STRATA_DATA_DIR="$REPO/data" STRATA_OFFLINE=1 exec .venv/bin/python -m strata.ai.heldout_v11 "$@"

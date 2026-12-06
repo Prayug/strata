@@ -1,0 +1,52 @@
+{
+ "kind": "backtest",
+ "symbol": "SPY",
+ "legs": [
+  {
+   "id": "put",
+   "side": "buy",
+   "right": "put",
+   "quantity": 1,
+   "strike": {
+    "type": "percent_otm",
+    "percent": 5
+   },
+   "expiration": {
+    "days": 60,
+    "pick": "nearest"
+   }
+  }
+ ],
+ "entry": {
+  "at": [
+   "close"
+  ],
+  "where": [
+   {
+    "type": "weekday",
+    "days": [
+     "mon"
+    ]
+   }
+  ],
+  "max_open": 6
+ },
+ "exits": {
+  "time": "close",
+  "sessions_later": 21
+ },
+ "size": {
+  "type": "contracts",
+  "value": 1
+ },
+ "prices": "auto",
+ "assumptions": [
+  "bought at the Monday 16:00 close instead of 15:30 (the user agreed; only end-of-day quotes exist for ~60-day options)",
+  "about 5% under the market: 5% out of the money from SPY's price at entry, nearest listed strike",
+  "expiration nearest 60 calendar days out",
+  "sold about 30 calendar days later: at the close 21 trading sessions after entry",
+  "one put each Monday; up to 6 can be open at once since each is held about four weeks",
+  "default costs: $0.70 a contract commission and 3% slippage",
+  "period: all stored end-of-day quotes"
+ ]
+}

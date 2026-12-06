@@ -1,0 +1,5 @@
+{"id": "q0e7aca6db1", "reference": false, "why": "Options backtest (covered calls on SPY); not a price-history question, so no reference from the price files."}
+{"id": "q609ecd2897", "reference": true, "why": "Price-history frequency question; the author answer when asked (QQQ, all years with minute data) makes it determinate. Program computes QQQ, with SPY and IWM as the also-fine alternatives."}
+{"id": "qeaeb6ad63c", "reference": false, "why": "Options backtest (weekly IWM put-write); not a price-history question, so no reference from the price files."}
+{"id": "q2568f51e3b", "reference": false, "why": "Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files."}
+{"id": "qe7ff5464f1", "reference": false, "why": "Options backtest (SPY 0DTE short puts with stops); not a price-history question, so no reference from the price files."}

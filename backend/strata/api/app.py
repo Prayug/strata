@@ -87,6 +87,8 @@ async def lifespan(app: FastAPI):
     stop.set()
     if st["sched"] is not None:
         st["sched"].stop()
+    from strata.ai.toolagent import close_toolkit
+    close_toolkit()  # V11: the research toolkit's worker processes
     instance.release()
 
 
@@ -170,6 +172,10 @@ app.include_router(v7_router)
 from strata.api.v8_api import router as v8_router  # noqa: E402
 
 app.include_router(v8_router)
+
+from strata.api.plan_api import router as plan_router  # noqa: E402
+
+app.include_router(plan_router)  # V11: research plans (the waiting plan of a notebook, and the plan tools as routes)
 
 
 def J(o) -> JSONResponse:
@@ -692,8 +698,10 @@ def ai_session_delete(sid: str):
 
 
 @app.post("/api/ai/sessions/{sid}/messages")
-def ai_message(sid: str, text: str = Body(..., embed=True)):
-    return _ai(lambda: {"messages": _agent().post(sid, text)})
+def ai_message(sid: str, text: str = Body(..., embed=True), plan_edit: Optional[dict] = Body(None, embed=True)):
+    """`plan_edit` (V11): {path, old_text, message_id}: the user rewrote one part of the plan shown in that message; `text` is
+    what they typed for that part."""
+    return _ai(lambda: {"messages": _agent().post(sid, text, plan_edit) if plan_edit is not None else _agent().post(sid, text)})
 
 
 class AiRunReq(BaseModel):

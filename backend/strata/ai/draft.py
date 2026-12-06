@@ -87,15 +87,20 @@ class DraftSizing(BaseModel):
     contracts     a fixed number of contracts (the default, from `quantity`)
     dollars       spend about this much premium per trade: floor(value / (premium x multiplier)) contracts; a single contract
                   costing more than the budget is not bought
-    risk_dollars  lose at most this much if the stop is hit (with a premium stop: premium x stop%), or the whole premium
-                  without a stop: contracts = floor(value / risk of one contract)
-    risk_pct      the same as a share of the account's equity at the time of the trade
+    risk_dollars  lose at most this much per trade: contracts = floor(value / risk of one contract), the risk as `basis` says
+    risk_pct      the same as a share of the account (the starting account, or the equity when reinvesting)
     equity_pct    spend this share of the account's equity on premium
+    basis         what "risk" of one contract is: max_loss = the most the position can lose (the premium paid for a bought
+                  option, the width less the credit for a credit spread); stop = the loss if the premium stop is hit, capped
+                  at max_loss. Only the user's own words set "stop" ("risk 1% to my stop"); adding or changing a stop never
+                  does (V11: until V11 a premium stop switched it silently, and a credit spread sized at 1.5% of the account
+                  bought up to 39 spreads whose median maximum loss was 10.6% of the account)
     capital       the starting account;  reinvest: equity (not the starting capital) sizes later trades
     daily_loss_stop  no new entries that session once its realised loss reaches this many dollars
     """
     mode: Literal["contracts", "dollars", "risk_dollars", "risk_pct", "equity_pct"] = "contracts"
     value: float = 1.0
+    basis: Literal["max_loss", "stop"] = "max_loss"
     capital: Optional[float] = None
     reinvest: bool = False
     daily_loss_stop: Optional[float] = None
@@ -555,9 +560,9 @@ def sizing_config(d: Draft) -> dict:
     elif s.mode == "equity_pct":
         out = {"method": "premium_pct", "pct": float(s.value), "reinvest": bool(s.reinvest)}
     elif s.mode == "risk_dollars":
-        out = {"method": "risk_dollars", "dollars": float(s.value), "risk_basis": "stop" if d.premium_stop_pct else "max_loss"}
+        out = {"method": "risk_dollars", "dollars": float(s.value), "risk_basis": s.basis}
     else:
-        out = {"method": "risk_pct", "pct": float(s.value), "reinvest": bool(s.reinvest), "risk_basis": "stop" if d.premium_stop_pct else "max_loss"}
+        out = {"method": "risk_pct", "pct": float(s.value), "reinvest": bool(s.reinvest), "risk_basis": s.basis}
     if s is not None and s.daily_loss_stop:
         out["daily_loss_stop"] = float(s.daily_loss_stop)
     if out["method"] != "fixed":
@@ -573,9 +578,62 @@ def sizing_short(d: Draft) -> str:
     else:
         base = {"dollars": f"${s.value:,.0f} of premium", "risk_dollars": f"${s.value:,.0f} at risk", "risk_pct": f"{s.value:g}% of the account at risk",
                 "equity_pct": f"{s.value:g}% of the account in premium"}[s.mode]
+    if s is not None and s.mode in ("risk_dollars", "risk_pct"):
+        base += f" ({RISK_BASIS_SHORT[s.basis]})"
     extra = [f"from a ${s.capital:,.0f} account" if s is not None and s.capital else "", ("reinvesting" if s.reinvest else "") if s is not None and s.mode in ("risk_pct", "equity_pct") else "",
              f"stopping for the day after losing ${s.daily_loss_stop:,.0f}" if s is not None and s.daily_loss_stop else ""]
     return ", ".join([base] + [x for x in extra if x]) + " per trade"
+
+
+# What "risk" means for a risk-sized trade, said wherever the size is said (V11). The engine's risk of one contract
+# (engine/rules.py RuleStrategy._units): max_loss = the expiration maximum loss, or the buying-power requirement when that
+# loss has no cap; stop = the premium (debit or credit) x the stop %, at most max_loss, and max_loss when no stop is set.
+RISK_BASIS_SHORT = {"max_loss": "risk counted as the most the position can lose",
+                    "stop": "risk counted as the loss at the stop on the option; a price jump through the stop can lose more"}
+_STOP_NOUN = r"(?:the |my |our |a |an )?(?:(?:option|premium|spread|position)(?:'s)? )?stop(?:[- ]?(?:out|loss|level|price))?\b"
+_RISK_AT_STOP = re.compile(r"\bstop[- ]?out\b|\bstopped out\b|\b(?:to|at|till|until|off|from|by|on|against|as|is|=)\s+" + _STOP_NOUN + r"|\bloss (?:at|if|when|on) " + _STOP_NOUN)
+_RISK_AT_MAX = re.compile(r"\b(?:max(?:imum)?|full|whole|total|most)\b(?:\s+\w+){0,2}?\s+loss\b|\bmost (?:it|the \w+|i|we|you) (?:can|could) lose\b|\bmax[- ]loss\b|\bdefined risk\b")
+
+
+def risk_basis_said(text: str) -> Optional[str]:
+    """What the user's own words say "risk" is measured at: "stop" ("risk 1% to my stop", "risk taken as the stop-out loss"),
+    "max_loss" ("risk taken as the maximum loss of the spread"), or None when they say neither. Read only in a clause that
+    speaks of risk or size, so that "add a stop at 50%" or "risk 2% and stop at 50%" never sets it; the last one said wins."""
+    found: list[tuple[int, str]] = []
+    for cl in re.finditer(r"[^.;,!?]+", text.lower()):
+        m = re.search(r"\b(?:risk\w*|siz(?:e|ed|ing)\b)", cl.group(0))
+        if not m:
+            continue
+        rest = cl.group(0)[m.start():]
+        for basis, rx in (("stop", _RISK_AT_STOP), ("max_loss", _RISK_AT_MAX)):
+            for hit in rx.finditer(rest):
+                if not re.search(r"\b(?:not|rather than|instead of|never)\s+(?:\w+\s+){0,2}$", rest[:hit.start()]):  # "the stop, not the max loss"
+                    found.append((cl.start() + m.start() + hit.start(), basis))
+    return max(found)[1] if found else None
+
+
+def _max_loss_text(structure: Optional[str]) -> str:
+    st = structure or ""
+    if st.startswith("long_") or st in ("bull_call_spread", "bear_put_spread"):
+        return "the premium paid"
+    if st in ("bull_put_spread", "bear_call_spread", "iron_condor", "iron_butterfly"):
+        return "the distance between the strikes less the credit received"
+    return "the most it can lose at expiration, or the buying power it ties up when that loss has no cap"
+
+
+def risk_basis_text(d: Draft) -> str:
+    """What one contract's "risk" is for this trade, in words; a stop-based basis says that a jump can lose more."""
+    s = d.sizing
+    if s is None or s.basis == "max_loss":
+        txt = f"the most the position can lose ({_max_loss_text(d.structure)})"
+        if d.premium_stop_pct:
+            txt += f"; the {d.premium_stop_pct:g}% stop on the option does not change the size"
+        return txt
+    if not d.premium_stop_pct:
+        return f"the loss at the stop on the option; with no stop on the option it is the most the position can lose ({_max_loss_text(d.structure)})"
+    sold = (d.structure or "").startswith("short_") or d.structure in ("bull_put_spread", "bear_call_spread", "iron_condor", "iron_butterfly", "covered_call")
+    return (f"the loss if the {d.premium_stop_pct:g}% stop on the option is hit ({'the credit received' if sold else 'the premium paid'} x {d.premium_stop_pct:g}%, at most the most the "
+            f"position can lose); a price jump through the stop can lose more than that")
 
 
 def sizing_text(d: Draft) -> str:
@@ -589,9 +647,7 @@ def sizing_text(d: Draft) -> str:
         txt = f"spend up to {s.value:g}% of the account on premium per trade"
     else:
         amount = f"${s.value:,.0f}" if s.mode == "risk_dollars" else f"{s.value:g}% of the account"
-        basis = (f"the loss if the {d.premium_stop_pct:g}% stop on the option is hit (premium x {d.premium_stop_pct:g}%)" if d.premium_stop_pct else
-                 "the most the position can lose (for a bought option, the premium paid)")
-        txt = f"risk up to {amount} per trade, where risk is {basis}; a stop can be jumped, so a realised loss can be larger"
+        txt = f"risk up to {amount} per trade, where risk is {risk_basis_text(d)}"
     if s is not None and s.mode in ("equity_pct", "risk_pct"):
         txt += "; the account grows or shrinks with the results (profits are reinvested)" if s.reinvest else "; always of the starting account (profits are not reinvested)"
     if s is not None and s.capital:

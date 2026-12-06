@@ -1,0 +1,6 @@
+{"id": "qe9f985fdad", "reference": false, "why": "Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."}
+{"id": "qf5fb448ead", "reference": false, "why": "Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."}
+{"id": "qf860cbaee2", "reference": false, "why": "Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Comparison of two option backtests."}
+{"id": "qfac910e9d9", "reference": false, "why": "Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Lists trades of an option backtest."}
+{"id": "qd93ca4fbd8", "reference": false, "why": "Asks for an explanation of one trade of an options backtest; no determinate price-history figure."}
+{"id": "qe1258ba7d8", "reference": true, "why": "Determinate frequency on SPY bars: gap-down opens of at least 0.75% from 2016 on, share reaching the previous close by the close; program out/qe1258ba7d8.py."}

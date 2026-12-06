@@ -100,9 +100,24 @@ export function sizeText(d: any): string {
   if (!s || s.mode === "contracts") return `${d.quantity || 1} contract${(d.quantity || 1) === 1 ? "" : "s"}`;
   const v = Number(s.value);
   const base = s.mode === "dollars" ? `$${v.toLocaleString()} of premium` : s.mode === "risk_dollars" ? `$${v.toLocaleString()} at risk` : s.mode === "risk_pct" ? `${v}% of the account at risk` : `${v}% of the account in premium`;
-  const extra = [s.capital ? `from a $${Number(s.capital).toLocaleString()} account` : "", ["risk_pct", "equity_pct"].includes(s.mode) ? (s.reinvest ? "reinvesting profits" : "of the starting account") : "",
+  const extra = [["risk_dollars", "risk_pct"].includes(s.mode) ? (s.basis === "stop" ? "risk counted at the option's stop (a jump through it can lose more)" : "risk counted as the most the position can lose") : "",
+    s.capital ? `from a $${Number(s.capital).toLocaleString()} account` : "", ["risk_pct", "equity_pct"].includes(s.mode) ? (s.reinvest ? "reinvesting profits" : "of the starting account") : "",
     s.daily_loss_stop ? `stopping for the day after losing $${Number(s.daily_loss_stop).toLocaleString()}` : ""].filter(Boolean);
   return [base, ...extra].join(", ");
+}
+
+/* V11: what "risk" of one contract is, as the engine counts it (engine/rules.py RuleStrategy._units). Until V11 this said
+   "the whole premium paid" for every trade without a stop, which is false for a sold spread, and a premium stop silently
+   switched the basis to the stop. */
+function riskText(d: any, basis: string): string {
+  const st = d.structure || "";
+  const sold = SOLD.includes(st);
+  const most = st.startsWith("long_") || ["bull_call_spread", "bear_put_spread"].includes(st) ? "the premium paid"
+    : ["bull_put_spread", "bear_call_spread", "iron_condor", "iron_butterfly"].includes(st) ? "the distance between the strikes less the credit received"
+    : "the most it can lose at expiration, or the buying power it ties up when that loss has no cap";
+  if (basis !== "stop") return `Risk is the most the position can lose (${most})${d.premium_stop_pct ? `; the ${d.premium_stop_pct}% stop does not change the size` : ""}.`;
+  if (!d.premium_stop_pct) return `Risk is the loss at the stop on the option; with no such stop it is the most the position can lose (${most}).`;
+  return `Risk is the loss if the ${d.premium_stop_pct}% stop is hit (${sold ? "the credit received" : "the premium paid"} × ${d.premium_stop_pct}%, at most the most the position can lose); a price jump through the stop can lose more.`;
 }
 
 function SizeEdit({ d, onSave }: { d: any; onSave: (patch: any) => void }) {
@@ -112,12 +127,13 @@ function SizeEdit({ d, onSave }: { d: any; onSave: (patch: any) => void }) {
   const [cap, setCap] = useState<string>(s.capital ? String(s.capital) : "");
   const [re, setRe] = useState<boolean>(!!s.reinvest);
   const [stop, setStop] = useState<string>(s.daily_loss_stop ? String(s.daily_loss_stop) : "");
+  const [basis, setBasis] = useState<string>(s.basis === "stop" ? "stop" : "max_loss");
   const unit = SIZE_MODES.find((m) => m[0] === mode)?.[2] || "";
   const save = () => {
     const n = Number(v);
     if (!(n > 0)) return;
     if (mode === "contracts" && !cap && !stop) { onSave({ quantity: Math.max(1, Math.round(n)), sizing: null }); return; }
-    onSave({ quantity: mode === "contracts" ? Math.max(1, Math.round(n)) : 1, sizing: { mode, value: mode === "contracts" ? Math.round(n) : n, capital: cap ? Number(cap) : null, reinvest: re, daily_loss_stop: stop ? Number(stop) : null, text: "" } });
+    onSave({ quantity: mode === "contracts" ? Math.max(1, Math.round(n)) : 1, sizing: { mode, value: mode === "contracts" ? Math.round(n) : n, capital: cap ? Number(cap) : null, reinvest: re, daily_loss_stop: stop ? Number(stop) : null, basis, text: "" } });
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); save(); }} data-testid="size-edit">
@@ -128,7 +144,11 @@ function SizeEdit({ d, onSave }: { d: any; onSave: (patch: any) => void }) {
       <label className="small flex items-center gap-2"><span className="mute w-[130px]">Starting account $</span><input type="number" value={cap} placeholder="100,000" onChange={(e) => setCap(e.target.value)} className="h-8 w-28 border bg-transparent px-2 num" style={{ borderColor: "var(--rule-2)" }} /></label>
       {["risk_pct", "equity_pct"].includes(mode) && <label className="small flex items-center gap-2"><input type="checkbox" checked={re} onChange={(e) => setRe(e.target.checked)} />Reinvest profits (size from the current account)</label>}
       <label className="small flex items-center gap-2"><span className="mute w-[130px]">Stop for the day after losing $</span><input type="number" value={stop} onChange={(e) => setStop(e.target.value)} className="h-8 w-28 border bg-transparent px-2 num" style={{ borderColor: "var(--rule-2)" }} /></label>
-      <div className="tiny mute">{mode === "risk_dollars" || mode === "risk_pct" ? (d.premium_stop_pct ? `Risk is the loss if the ${d.premium_stop_pct}% stop is hit (premium × ${d.premium_stop_pct}%); a stop can be jumped.` : "With no stop, risk is the whole premium paid.") : mode === "dollars" ? "As many whole contracts as the budget buys; none when one contract costs more." : ""}</div>
+      {(mode === "risk_dollars" || mode === "risk_pct") && <select value={basis} onChange={(e) => setBasis(e.target.value)} className="h-8 border bg-transparent px-1" style={{ borderColor: "var(--rule-2)" }} data-testid="size-basis">
+        <option value="max_loss" style={{ background: "#191c22" }}>risk = the most the position can lose</option>
+        <option value="stop" style={{ background: "#191c22" }}>risk = the loss at the stop on the option</option>
+      </select>}
+      <div className="tiny mute">{mode === "risk_dollars" || mode === "risk_pct" ? riskText(d, basis) : mode === "dollars" ? "As many whole contracts as the budget buys; none when one contract costs more." : ""}</div>
       <button className="act primary" type="submit">Set</button>
     </form>
   );

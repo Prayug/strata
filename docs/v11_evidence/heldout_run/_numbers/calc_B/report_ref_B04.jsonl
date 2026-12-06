@@ -1,0 +1,6 @@
+{"id": "q7cf8268dad", "reference": true, "why": "Determinate gap-fill share, n and median fill time for SPY from 2016; program written."}
+{"id": "q5b6893fd29", "reference": true, "why": "Same gap-fill figures for SPY, QQQ and IWM separately; program written."}
+{"id": "q153406a595", "reference": true, "why": "Gap-fill share and n per previous-day VIX group (<18, 18-25 inclusive, >25) as the author defined; program written."}
+{"id": "q13aae8f428", "reference": true, "why": "Determinate list of unfilled gap days with previous VIX close above 25, with gap % and close vs open %; program written."}
+{"id": "qd408955aec", "reference": false, "why": "Open-ended descriptive request (what the listed days have in common): no single determinate figure is fixed by the intent; the features to report are left to the answerer."}
+{"id": "qe7ff5464f1", "reference": false, "why": "Options backtest (0DTE short puts with stops and a daily loss limit): needs option prices, not a price-history question on the stored daily/minute bars."}

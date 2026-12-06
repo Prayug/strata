@@ -1,0 +1,41 @@
+{
+ "configs": [
+  "rules",
+  "reader-local",
+  "tools-local",
+  "tools-claude"
+ ],
+ "per_batch": 12,
+ "max_bytes": 150000,
+ "allow_unfinished": false,
+ "conversations_not_finished": {},
+ "allow_different_questions": false,
+ "turn_keys": {
+  "the_same_in_every_configuration": true,
+  "keys_not_in_every_configuration": 0,
+  "reference": "the same as the reference calculators' set",
+  "configurations_with_an_export_not_named": []
+ },
+ "rehearsal_flags_used": [],
+ "code_sha256_at_export": [
+  "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524"
+ ],
+ "packets_sha256": {
+  "rules": "5a262671ce07282ac45c4c35467b9228ff77af08821fca03be32a45b22353cec",
+  "reader-local": "79ad4ac80d1c2d844dfad92b810958865e303cd85c997a1c6078e57ad2de4e87",
+  "tools-local": "af2cbcacd258bcaa1109ac0392919baf56e2328bd6b1bb56669d672e510f6afc",
+  "tools-claude": "1856ac8d47f89125c04eed75d4c3254fdada57afc1664f741ca6f2dc1ec37cd8"
+ },
+ "measures_sha256": {
+  "rules": "24d85ddd3b24fceb77ff26be64038d6db6970efcfd014274e63b27ede9d405fc",
+  "reader-local": "a007c3165cf6d67b332556680bde4c8faebd4ae2f28feae994df1cd0e539f673",
+  "tools-local": "2abefe7da29ad6715c64f34ee4dc7d185debb5d4c3e2ef7d77b5f1c0cecf2d4d",
+  "tools-claude": "d4be3698b558bbbb0b7b7143c51e644a8c26578e9f9c119c9d2a2de2314b8d7f"
+ },
+ "packets": 888,
+ "not_scored": {},
+ "batches": {
+  "A": 79,
+  "B": 79
+ }
+}

@@ -13,11 +13,11 @@ const FILTERS: Record<string, [string, string][]> = {
   classification: [["all", "All days"], ["right", "Same way"], ["wrong", "Different ways"]],
 };
 
-function cellText(v: any, unit?: string) {
+function cellText(v: any, unit?: string, tone = true) {
   if (v === null || v === undefined || v === "") return <span className="faint">—</span>;
   if (typeof v === "number") {
     if (unit === "%") return <span className={v > 0 ? "up" : v < 0 ? "down" : ""}>{v > 0 ? "+" : v < 0 ? "−" : ""}{Math.abs(v).toFixed(2)}%</span>;
-    if (unit === "$") return <span className={v > 0 ? "up" : v < 0 ? "down" : ""}>{v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>;
+    if (unit === "$") return <span className={!tone ? "" : v > 0 ? "up" : v < 0 ? "down" : ""}>{v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>;
     return v.toLocaleString();
   }
   if (Array.isArray(v)) return v.join(", ");
@@ -87,7 +87,7 @@ export function ExploreSheet({ spec, frame, onClose, onAsk }: { spec: any; frame
                       return (
                         <tr key={k} className={sel.has(k) ? "sel" : ""}>
                           <td><input type="checkbox" aria-label={`Select ${r.date}`} checked={sel.has(k)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; })} /></td>
-                          {t.columns.map((c) => <td key={c.key} className={c.unit ? "r num" : c.key === "date" ? "num" : ""}>{c.key === "date" ? fmtDate(r.date) : cellText(r[c.key], c.unit)}</td>)}
+                          {t.columns.map((c) => <td key={c.key} className={c.unit ? "r num" : c.key === "date" ? "num" : ""}>{c.key === "date" ? fmtDate(r.date) : cellText(r[c.key], c.unit, t.kind !== "plan_rows")}</td>)}
                           <td className="r">{r.date && r.date !== "..." && <button className="link tiny" onClick={() => open(r)}>replay</button>}</td>
                         </tr>
                       );

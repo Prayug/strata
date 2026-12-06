@@ -99,9 +99,28 @@ class _Host:
             self.metas[sym] = store.symbol_meta(sym)
             df = store.read_best_bars(sym, None, cfg.end)
             if not df.is_empty():
-                self.series[sym] = UnderlyingSeries(df, official=store.official_closes(sym, None, cfg.end))
+                self.series[sym] = UnderlyingSeries(_rounded(df), official=_rounded(store.official_closes(sym, None, cfg.end)))
         if store.option_days(cfg.symbol):
             self.iv_hist[cfg.symbol] = IvHistory.load(store, cfg.symbol)
+
+
+def _rounded(df):
+    """Prices rounded to 4 decimals as they are loaded (V11). The daily record is stored in single precision (280.68 is held
+    as 280.679993) while the minute bars are decimal: unrounded, a minute high of 280.68 traded "above" a previous daily high
+    of 280.68, and a tie was decided by rounding noise. The store itself is left as it is: rules and backtests read it."""
+    if df is None or df.is_empty():
+        return df
+    import polars as pl
+    return df.with_columns([pl.Series(c, np.round(df[c].to_numpy().astype(float), 4)) for c in ("open", "high", "low", "close") if c in df.columns])
+
+
+def _through(lv: "Level | None", up: bool) -> bool:
+    """True for a level that must be traded THROUGH, not touched: "trades above the previous session's high", "below the
+    previous session's low" (V11). An equal print is not above the high. The V10 audit found the engine counting ties with
+    `>=`/`<=` (SPY: 3,881 sessions below the previous low against 3,831 strictly). Levels reached by touching (the previous
+    close, the open, a percentage level) keep their at-or-through test."""
+    e = (lv.expr or "").strip() if lv is not None and lv.kind == "expr" else ""
+    return (e == "prev_high" and up) or (e == "prev_low" and not up)
 
 
 def _boot(x: np.ndarray, seed: int = 1) -> list[float | None]:
@@ -112,11 +131,15 @@ def _f(x):
     return None if x is None or not math.isfinite(x) else float(x)
 
 
-def _first_touch(h: np.ndarray, l: np.ndarray, o: np.ndarray, tgt: float | None, stp: float | None, up: bool, stop_up: bool):
-    """Indices of the first bar touching target / stop (gaps at a bar's open count)."""
+def _first_touch(h: np.ndarray, l: np.ndarray, o: np.ndarray, tgt: float | None, stp: float | None, up: bool, stop_up: bool, through: bool = False):
+    """Indices of the first bar touching target / stop (gaps at a bar's open count). `through`: the target must be traded
+    through (strictly beyond it), see _through."""
     it = is_ = None
     if tgt is not None:
-        m = (np.maximum(h, o) >= tgt) if up else (np.minimum(l, o) <= tgt)
+        if through:
+            m = (np.maximum(h, o) > tgt) if up else (np.minimum(l, o) < tgt)
+        else:
+            m = (np.maximum(h, o) >= tgt) if up else (np.minimum(l, o) <= tgt)
         it = int(np.argmax(m)) if m.any() else None
     if stp is not None:
         m = (np.maximum(h, o) >= stp) if stop_up else (np.minimum(l, o) <= stp)
@@ -237,17 +260,18 @@ def run_study(cfg: StudyConfig | dict, store: MarketStore | None = None, max_ses
                     h, l, o, c = np.append(h, oc), np.append(l, oc), np.append(o, oc), np.append(c, oc)
             up = (cfg.direction == "up") if cfg.direction else (tgt is None or tgt >= entry_px)
             stop_up = stp is not None and stp > entry_px
-            it, is_ = _first_touch(h, l, o, tgt, stp, up, stop_up)
+            thru = _through(cfg.target, up)
+            it, is_ = _first_touch(h, l, o, tgt, stp, up, stop_up, thru)
             path_res = int(ser.res[i0:i1].max())
             if cfg.measure == "close":
                 # outcome decided by the final price of the horizon alone (no path dependence, so never ambiguous)
                 last = float(c[-1])
-                strict = cfg.target is not None and cfg.target.kind != "expr" and cfg.target.value == 0
+                strict = thru or (cfg.target is not None and cfg.target.kind != "expr" and cfg.target.value == 0)
                 hit = tgt is not None and ((last > tgt if strict else last >= tgt) if up else (last < tgt if strict else last <= tgt))
                 first_, it, is_ = ("target" if hit else "neither"), None, None
             elif it is not None and is_ is not None and it == is_:
                 # same bar: unknowable, unless the bar opened beyond exactly one of the levels
-                gap_t = (o[it] >= tgt) if up else (o[it] <= tgt)
+                gap_t = ((o[it] > tgt) if up else (o[it] < tgt)) if thru else ((o[it] >= tgt) if up else (o[it] <= tgt))
                 gap_s = (o[it] >= stp) if stop_up else (o[it] <= stp)
                 first_ = "target" if gap_t and not gap_s else "stop" if gap_s and not gap_t else "ambiguous"
             elif it is not None and (is_ is None or it < is_):
@@ -259,7 +283,8 @@ def run_study(cfg: StudyConfig | dict, store: MarketStore | None = None, max_ses
             t_tgt = None
             if it is not None and path_res < 86400:
                 ib = min(i0 + it, i1 - 1)  # the closing print appended above belongs to the session's last bar
-                t_tgt = (int(ser.end[ib]) - t_e) / 60.0 if not ((o[it] >= tgt) if up else (o[it] <= tgt)) else (int(ser.ts[ib]) - t_e) / 60.0
+                gap_t = ((o[it] > tgt) if up else (o[it] < tgt)) if thru else ((o[it] >= tgt) if up else (o[it] <= tgt))
+                t_tgt = (int(ser.end[ib]) - t_e) / 60.0 if not gap_t else (int(ser.ts[ib]) - t_e) / 60.0
             sign = 1.0 if up else -1.0
             # A study with no target that names a reference ("from that session's close to the close 5 sessions later") is
             # measured FROM that reference. Until the V10 held-out audit it was always measured from the entry price (the
@@ -485,13 +510,23 @@ def _summarise(cfg: StudyConfig, rows, base_first, excluded, paths, res_count, s
     if res_count.get("1d") and (has_t or has_s) and cfg.measure == "touch":
         notes.append(f"{res_count['1d']} of {n} qualifying sessions only have daily bars: touches are known from the day's high/low but not their timing. Add intraday history (Data) to resolve order and time-to-target.")
     notes.append("Underlying price behaviour only - these are not option returns.")
-    return {
+    out = {
         "kind": "study", "config": cfg.model_dump(mode="json"), "symbol": cfg.symbol, "period": [start.isoformat(), end.isoformat()],
         "synthetic": bool(synthetic), "stats": stats, "by_year": years, "regimes": regimes, "cumulative": cum, "time_of_day": tod,
         "mfe_hist": hist(mfe), "mae_hist": hist(mae), "end_hist": hist(endr), "sensitivity": sens, "path_summary": path_summary,
         "excluded": [{"reason": k, "count": len(v), "dates": v[:12]} for k, v in sorted(excluded.items(), key=lambda kv: -len(kv[1]))],
         "sessions": rows[-max_out:], "sessions_truncated": n > max_out, "notes": notes,
     }
+    # V11, after the evaluation: "sessions" keeps only the most recent max_out qualifying sessions (the pages show it as a
+    # table), so when it is shorter than the study, every qualifying session is also kept compactly, as baseline_sessions keeps
+    # the baseline: its date, one letter per outcome (t, s, n, a) and its end return. The answer's counts, share, range and tests
+    # (stats.study_block) are then of the whole study, not of the sessions listed. A study whose list is complete is stored as before.
+    # The volatility index of the previous session is kept too, so that the volatility bands (reasoning.volatility_explained)
+    # group every qualifying session as the uncapped study does (V11, after the evaluation).
+    if len(out["sessions"]) < n:
+        out["all_qualifying_sessions"] = {"dates": [r["date"] for r in rows], "outcomes": "".join("tsna"[("target", "stop", "neither", "ambiguous").index(r["outcome"])] for r in rows),
+                                          "end_returns": [r["end_return_pct"] for r in rows], "vix_prev": [r["vix_prev"] for r in rows]}
+    return out
 
 
 def _path_summary(paths: list, endr: np.ndarray) -> dict | None:
@@ -530,7 +565,8 @@ def session_chart(store: MarketStore, symbol: str, d: date, context_days: int = 
     df = store.read_best_bars(symbol, d - timedelta(days=10 + context_days * 2), d)
     if df.is_empty():
         raise LookupError(f"no price data for {symbol} around {d}")
-    ser = UnderlyingSeries(df)
+    # the previous high / low drawn are the ones a study counts against: rounded prices, the official close inside the range
+    ser = UnderlyingSeries(_rounded(df), official=_rounded(store.official_closes(symbol, d - timedelta(days=10 + context_days * 2), d)))
     di = ser.day_index(d)
     if di < 0:
         raise LookupError(f"{symbol} has no bars on {d}")

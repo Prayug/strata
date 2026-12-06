@@ -1,0 +1,2157 @@
+{
+ "what": "Each of the 26 answers V10's independent audit recalculated, expressed as V11 research plans by one agent, run on the stored history and compared with the auditor's own figures; every difference was then checked by a second agent with a program of its own that does not import Strata. 'same': every figure the auditor reports that a plan can reach is identical. 'convention': figures differ by a few sessions for a documented convention, and the second agent reproduced both sides. 'no_auditor_figure': the auditor recalculated nothing for this answer.",
+ "counts": {
+  "same": 11,
+  "convention": 14,
+  "no_auditor_figure": 1
+ },
+ "causes": {
+  "early_closes_and_half_hour_boundaries": [
+   "casey/ch-03#1"
+  ],
+  "high_or_low_from_minute_bars": [
+   "alex/ah-27#1",
+   "morgan/mh-01#1",
+   "sam/sh-21#1"
+  ],
+  "the_close_is_an_observation": [
+   "alex/ah-08#1",
+   "morgan/mh-12#1"
+  ],
+  "ties": [
+   "alex/ah-15#1",
+   "alex/ah-18#1",
+   "alex/ah-24#1",
+   "jordan/jh-21#2",
+   "jordan/jh-21#6",
+   "riley/rh-01#1",
+   "riley/rh-04#1",
+   "sam/sh-02#1"
+  ]
+ },
+ "turns": [
+  {
+   "key": "alex/ah-01#1",
+   "slug": "alex_ah_01_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "alex_ah_01_1.up_close.plan.json",
+      "reading": "On QQQ, over the whole stored history (1999-03-10 to 2026-11-27): how often the close is above the previous close.",
+      "status": "confirmed",
+      "headline": "QQQ. On 3,785 of 6,973 sessions (54.3%), the close is above the previous close."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "6973",
+      "plan_path": "6973 (n)",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "3785",
+      "plan_path": "3785 (k)",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "3188",
+      "plan_path": "3188 (n - k; misses list)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "54.3",
+      "plan_path": "54.2808 (54.3)",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct (95% Wilson)",
+      "auditor": "53.1",
+      "plan_path": "53.11",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct (95% Wilson)",
+      "auditor": "55.4",
+      "plan_path": "55.45 (shown to 2 decimals; exact Wilson bound 55.4474, which is 55.4 at the auditor's precision)",
+      "same": true
+     }
+    ],
+    "explanation": "One frequency plan (QQQ, whole history, no conditions, outcome close > prev_close) expresses the auditor's calculation. Its reading matches the auditor's note, and both calculators agreed (status confirmed). The period has 6,974 sessions. The first one (1999-03-10) has no previous close, so its outcome is unknown and it is left out, which gives n = 6,973. That matches the auditor's denominator. Every figure is the same: 3,785 up, 3,188 not, and 54.3%. The only difference is in the displayed digits of the 95% interval. The tool shows 53.11 to 55.45, rounded to two decimals. The exact Wilson bounds are 53.1095 and 55.4474, which round to the auditor's 53.1 and 55.4 at one decimal. So the auditor's 55.4 is not a different figure, even though the tool's printed 55.45 looks like it would round to 55.5. My own program (pyarrow, no strata import) recomputed the result from the raw yahoo QQQ daily.parquet. With prices rounded to 4 decimals and with raw float32 closes it gives the same numbers: 6,973 / 3,785 / 3,188, 54.2808%, Wilson 53.1095 to 55.4474. No session differs between the two."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "alex/ah-03#1",
+   "slug": "alex_ah_03_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "alex_ah_03_1.weekday.plan.json",
+      "reading": "On SPY, from 2015-01-01 to 2026-11-27: the average and median of the percent change from the previous close to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero; and also how often the close is above the previous close; and also the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero, separately for each weekday.",
+      "status": "confirmed",
+      "headline": "Close to close: Monday +0.09% (560), Tuesday +0.05% (617), Wednesday +0.10% (614), Thursday +0.01% (603), Friday 0.00% (600). Closed higher: Mon 58.4% (327/560), Tue 50.9% (314/617), Wed 56.2% (345/614), Thu 52.9% (319/603), Fri 52.8% (317/600). Open to close: Mon +0.07%, Tue -0.02%, Wed +0.03%, Thu 0.00%, Fri 0.00%. Two calculators agree (confirmed)."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions",
+      "auditor": "2994",
+      "plan_path": "2994",
+      "same": true
+     },
+     {
+      "figure": "first_session",
+      "auditor": "2015-01-02",
+      "plan_path": "2015-01-02",
+      "same": true
+     },
+     {
+      "figure": "last_session",
+      "auditor": "2026-11-27",
+      "plan_path": "2026-11-27",
+      "same": true
+     },
+     {
+      "figure": "wednesday_avg_pct (highest)",
+      "auditor": "+0.096",
+      "plan_path": "+0.0959 (highest of the five)",
+      "same": true
+     },
+     {
+      "figure": "wednesday_days",
+      "auditor": "614",
+      "plan_path": "614",
+      "same": true
+     },
+     {
+      "figure": "friday_avg_pct (lowest)",
+      "auditor": "+0.002",
+      "plan_path": "+0.0019 (lowest of the five)",
+      "same": true
+     },
+     {
+      "figure": "friday_days",
+      "auditor": "600",
+      "plan_path": "600",
+      "same": true
+     },
+     {
+      "figure": "all_days_avg_pct",
+      "auditor": "+0.048",
+      "plan_path": "+0.0485 (overall mean, n 2994)",
+      "same": true
+     },
+     {
+      "figure": "wednesday_closed_higher_pct",
+      "auditor": "56.2 (345 of 614)",
+      "plan_path": "56.19 (345 of 614)",
+      "same": true
+     },
+     {
+      "figure": "friday_closed_higher_pct",
+      "auditor": "52.8 (317 of 600)",
+      "plan_path": "52.83 (317 of 600)",
+      "same": true
+     },
+     {
+      "figure": "open_to_close_monday_pct",
+      "auditor": "+0.073",
+      "plan_path": "+0.0732",
+      "same": true
+     },
+     {
+      "figure": "open_to_close_tuesday_pct",
+      "auditor": "-0.016",
+      "plan_path": "-0.0161",
+      "same": true
+     },
+     {
+      "figure": "open_to_close_wednesday_pct",
+      "auditor": "+0.028",
+      "plan_path": "+0.0284",
+      "same": true
+     },
+     {
+      "figure": "open_to_close_thursday_pct",
+      "auditor": "+0.003",
+      "plan_path": "+0.0033",
+      "same": true
+     },
+     {
+      "figure": "open_to_close_friday_pct",
+      "auditor": "+0.004",
+      "plan_path": "+0.0040",
+      "same": true
+     },
+     {
+      "figure": "label-shuffling p for highest-minus-lowest weekday gap (note only)",
+      "auditor": "0.57",
+      "plan_path": "no counterpart (the tool reports per-weekday t against zero and 95% intervals, not a permutation test across weekdays)",
+      "same": false
+     }
+    ],
+    "explanation": "One plan does the auditor's whole calculation. It covers SPY from 2015-01-01 to 2026-11-27, with no conditions, split by weekday, and has three measures: statistics of day_change_percent (close to close), the frequency of the close being above the previous close, and statistics of open_to_close_percent. The tool takes the open from the first one-minute bar on whole minute sessions (2016 onward) and from the daily record before that (section 3, `open`). That matches the auditor's note: the 09:30 bar's open from 2016 and the daily open in 2015. The run's status is confirmed, so the two calculators agree. Every figure the auditor reports is identical at the precision the auditor shows: 2,994 sessions from 2015-01-02 to 2026-11-27, Wednesday highest at +0.096% over 614 days, Friday lowest at +0.002% over 600 days, all days +0.048%, 345 of 614 and 317 of 600 closed higher, and the five open-to-close averages. Only the auditor's own label-shuffling test (p = 0.57) has no counterpart in the plan language. The plan language has no permutation test of the spread between the highest and lowest group across a split. That figure supports a judgement in the note and is not a reported figure, so it does not change the verdict. No figure differs, so I wrote no independent program; the evidence folder holds only the run output."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "alex/ah-08#1",
+   "slug": "alex_ah_08_1",
+   "verdict": "convention",
+   "cause": "the_close_is_an_observation",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "alex_ah_08_1.low_time.plan.json",
+      "reading": "On IWM, over every stored session with one-minute prices (from 2016-01-04): in which 30-minute part of the day (New York time: 09:30 up to 10:00, 10:00 up to 10:30, and so on to the close) the session's low was first traded: the share of sessions for each.",
+      "status": "confirmed",
+      "headline": "IWM. Across 2,741 sessions, the time of day at which the session's low was first traded falls most often between 09:30 and 10:00 (926 sessions, 33.8%)."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions",
+      "auditor": "2741",
+      "plan_path": "2741",
+      "same": true
+     },
+     {
+      "figure": "share_0930_1000_pct (count in note: 926)",
+      "auditor": "33.8% (926)",
+      "plan_path": "33.8% (926)",
+      "same": true
+     },
+     {
+      "figure": "share_1530_1600_pct",
+      "auditor": "13.2%",
+      "plan_path": "13.2% (363/2741 = 13.24%)",
+      "same": true
+     },
+     {
+      "figure": "count 15:30-16:00 (from the note)",
+      "auditor": "361",
+      "plan_path": "363",
+      "same": false
+     },
+     {
+      "figure": "uniform_share_pct",
+      "auditor": "7.7% (1/13)",
+      "plan_path": "no counterpart in the run output (13 buckets, so 1/13 = 7.7%)",
+      "same": true
+     },
+     {
+      "figure": "alternative reading: last occurrence of the low, 09:30-10:00 / 15:30-16:00",
+      "auditor": "33.6% / 13.4%",
+      "plan_path": "not expressible (time_of always takes the first observation reaching the low)",
+      "same": false
+     }
+    ],
+    "explanation": "The plan path gets the auditor's headline figures: 2,741 sessions (2019-08-12 dropped because its bars stop at 15:30, and the 22 early closes kept), 926 sessions or 33.8% for 09:30-10:00, and 13.2% for 15:30-16:00. The two calculators agreed, so the status is confirmed. The only difference is the count behind the 15:30-16:00 share: the auditor's note says 361 and the tool says 363. Both round to 13.2%.\n\nCause: the auditor looked only at the one-minute bars. The tool follows PLAN_CALCULATION.md section 2 (observations of a window that runs to the close) and section 3 (time_of, and the low on a whole-minute session). Under those rules it adds the daily record's close as one more observation at the session's last minute (15:59). On three sessions the daily close is lower than every bar low:\n- 2018-07-13: lowest bar 167.44 at 15:27, daily close 167.42. Moves from 15:00-15:30 to 15:30-16:00.\n- 2024-05-16: lowest bar 207.945 at 14:15, daily close 207.93. Moves from 14:00-14:30 to 15:30-16:00.\n- 2021-03-24: lowest bar 212.05 at 15:55, daily close 212.04. Stays in 15:30-16:00.\n\nThat makes 361 + 2 = 363. My own program, which does not import strata, reproduces both sets exactly. Under the auditor's convention it gets 926 and 361, and with the last occurrence instead of the first it gets the auditor's alternative 33.6% and 13.4%. Under the tool's convention it gets 926 and 363, with all 13 bucket counts matching the run.\n\nTwo figures have no direct counterpart in the plan language. The uniform 7.7% is just 1/13 of 13 buckets and is not in the run output. The auditor's last-occurrence alternative cannot be written as a plan, because time_of always takes the first time the low was reached. Every comparable percentage is identical, and the one count difference is fully explained by the documented close-as-observation convention."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The explanation holds. The first agent's plan does the auditor's calculation: IWM, all stored one-minute history, time_of the low from the open to the close, the first occurrence, 30-minute buckets in New York time. I re-ran it. The status is confirmed, the check reports agree=True between the column engine and the session-by-session interpreter, and n is 2,741.\n\nMy own program (verify_low_time.py) does not import strata and reads only the raw parquet files. It finds 22 early-close sessions with bars ending at 12:59. It drops only 2019-08-12, whose last bar starts at 15:30 (minute 930), so it fails the whole-minute-session test of section 1, which needs the last bar m+1 >= 945. That leaves 2,741 sessions.\n\nUnder the auditor's convention (bars only, first low) it gets 926 sessions (33.78%) for 09:30-10:00 and 361 (13.17%) for 15:30-16:00. Taking the last occurrence instead gives 920 (33.56%) and 368 (13.43%), which matches the auditor's alternative of 33.6% / 13.4%.\n\nUnder the tool's documented convention it gets 926 / 363 (13.24%), and all 13 bucket counts match the tool's run exactly: 926, 285, 214, 136, 121, 95, 105, 93, 81, 101, 103, 118, 363. In that convention the prices are rounded to 4 decimals. The daily close is added as an observation at minute C(d)-1, per section 2 (observations of a window that runs to the close) and the time_of row of section 3. Ties are compared at 6 decimals and the first observation wins.\n\nThe low time differs on exactly three sessions, each decided by the close-as-observation rule of section 2 and section 3 (time_of):\n- 2018-07-13: lowest bar low 167.44 at 15:27, daily close 167.42. The time becomes 15:59, so the session moves from 15:00-15:30 to 15:30-16:00.\n- 2024-05-16: lowest bar low 207.945 at 14:15, daily close 207.93. The time becomes 15:59, so the session moves from 14:00-14:30 to 15:30-16:00.\n- 2021-03-24: lowest bar low 212.05 at 15:55, daily close 212.04. The time becomes 15:59, but the bucket stays 15:30-16:00.\n\nSo 361 + 2 = 363, and 15:00 and 14:00 each lose one session (119 to 118, 102 to 101). Every percentage the auditor reported (33.8%, 13.2%, the 7.7% uniform share of 1/13, and 2,741 sessions) is the same. The auditor's last-occurrence alternative cannot be written as a plan, because time_of always takes the first occurrence. No session is decided by anything the conventions leave unsaid. The run and outputs are in alex_ah_08_1_verify/ (verify_low_time.py, verify_output.txt, tool_run.json)."
+   }
+  },
+  {
+   "key": "alex/ah-15#1",
+   "slug": "alex_ah_15_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "alex_ah_15_1.main.plan.json",
+      "reading": "On SPY, since 2016: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 2,742 sessions, the percent change from the open to the close averages +0.02% (median +0.05%; from -5.66% to +11.18%); it is above zero on 54.1% of them."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "2742",
+      "plan_path": "2742",
+      "same": true
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "0.019",
+      "plan_path": "0.0194 (0.019)",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.054",
+      "plan_path": "0.0540 (0.054)",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "1487",
+      "plan_path": "1483 (share_positive 0.540846 x 2742)",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "1255",
+      "plan_path": "1251 (share_negative 0.456236 x 2742)",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "0",
+      "plan_path": "8 (share_zero 0.002918 x 2742)",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "54.2",
+      "plan_path": "54.1",
+      "same": false
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "11.18",
+      "plan_path": "11.18",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-5.66",
+      "plan_path": "-5.66",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote one plan for SPY covering every session since 2016-01-01, measuring statistics of open_to_close_percent. It ran with status confirmed, meaning its two calculators agreed. The session count, average, median, largest rise and largest fall all match the auditor.\n\nThe only differences are the up, down and unchanged counts: the tool gives 1483 / 1251 / 8 and 54.1% up, where the auditor gives 1487 / 1255 / 0 and 54.2% up. All four differences come from the same eight sessions. On each of them the first one-minute bar's open equals the daily close once the close is rounded to 4 decimals, so the tool counts the day as unchanged:\n- 2017-09-20, 2017-10-10, 2018-05-25 and 2018-10-02 (closes stored as 250.05999756, 254.61999512, 272.14999390 and 291.55999756)\n- 2019-06-14, 2020-11-02, 2021-08-24 and 2023-04-21 (closes stored as 289.26000977, 330.20001221, 447.97000122 and 412.20001221)\n\nThe daily record is stored in single precision, so these closes sit slightly off the round figure. The auditor used the close as stored and decided the sign on the raw difference, which put the first four sessions as lower (by about -0.000001%) and the last four as higher (by about +0.000003%). That is exactly 4 more up days, 4 more down days and 0 unchanged.\n\nThe tool's handling is documented in PLAN_CALCULATION.md section 1, under \"Rounding\" (every stored price is rounded to 4 decimals with numpy.round when loaded, and the doc cites 280.68 being held as 280.679993) and \"Comparing\" (signs are decided on numpy.round(x, 6)). Section 6 adds that the zero share is counted after rounding to 6 decimals.\n\nMy own program does not import strata. Using the open of the first one-minute bar, which is what section 3 says \"open\" means on a whole minute session (2,741 of the 2,742 sessions are), it gives:\n- under the tool's rounding: 1483 / 1251 / 8, mean 0.0194, median 0.0540, exactly the tool's figures;\n- with the close as stored and the raw sign: 1487 / 1255 / 0, 54.23% up, mean 0.0194, median 0.0540, exactly the auditor's figures.\n\nThe auditor's note does not name a rounding rule, so the \"unrounded close\" convention is inferred from this exact match. It cannot be the daily open: open to close on the daily record gives a median of 0.0526 and 1478 / 1252 / 12, which does not match the auditor.\n\nThe tool's 95% interval for the mean, its t-statistic and its percentiles have no counterpart in the auditor's note."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The plan does the auditor's calculation: SPY, every session since 2016-01-01, the percent change from the open to the close. That covers 2,742 sessions, from 2016-01-04 to 2026-11-27. I re-ran it. Its status is confirmed and check.agree is true, so the tool's two calculators agree. It gives n 2742, mean 0.0194, median 0.0540, min -5.6612, max 11.1827, share_positive 0.540846, share_negative 0.456236 and share_zero 0.002918. That is 1483 up, 1251 down, 8 at zero and 54.1% up.\n\nI wrote my own program with polars and numpy; it does not import strata. It finds 2,741 whole minute sessions and uses the first one-minute bar's open on them. Under the tool's rules (prices rounded to 4 decimals, sign decided on the change rounded to 6 decimals) it gives exactly the tool's figures: 1483 / 1251 / 8. With the close as stored and the sign decided on the raw difference, it gives exactly the auditor's figures: 1487 / 1255 / 0, 54.23% up. Mean, median, min and max are the same either way.\n\nThe two conventions disagree on exactly eight sessions. On each, the first bar's open equals the daily close once the close is rounded to 4 decimals:\n- 2017-09-20: open 250.06, close stored as 250.0599976, raw change -9.8e-7%\n- 2017-10-10: open 254.62, close stored as 254.6199951, raw change -1.9e-6%\n- 2018-05-25: open 272.15, close stored as 272.1499939, raw change -2.2e-6%\n- 2018-10-02: open 291.56, close stored as 291.5599976, raw change -8.4e-7%\n- 2019-06-14: open 289.26, close stored as 289.2600098, raw change +3.4e-6%\n- 2020-11-02: open 330.20, close stored as 330.2000122, raw change +3.7e-6%\n- 2021-08-24: open 447.97, close stored as 447.9700012, raw change +2.7e-7%\n- 2023-04-21: open 412.20, close stored as 412.2000122, raw change +3.0e-6%\n\nSo the raw counts have 4 more down days, 4 more up days and 0 at zero, which is exactly the gap.\n\nEvery one of the eight is decided by documented rules:\n- PLAN_CALCULATION.md section 1 \"Rounding\": every stored price is rounded to 4 decimals with numpy.round when loaded. This makes the close equal the open, and the change exactly 0.0.\n- Section 6 \"statistics\": the shares above, below and equal to zero are counted after rounding to 6 decimals.\n- Section 3: \"open\" is the first bar's open on a whole minute session.\n\nThe alternative the first agent ruled out also checks out. Using the daily record's open instead gives a median of 0.0526 and 1478 / 1252 / 12, which matches neither side. The tool's figure is therefore correct under its own conventions, and the first agent's explanation is reproduced exactly.\n\nThe program is oc_verify.py, with its output in oc_verify.out and the tool's re-run in tool_run.json, all in the evidence folder."
+   }
+  },
+  {
+   "key": "alex/ah-18#1",
+   "slug": "alex_ah_18_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "alex_ah_18_1.move.plan.json",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04): the average and median of the percent change from the price at 14:30 New York time to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero; and also how often the close is above the price at 14:30.",
+      "status": "confirmed",
+      "headline": "SPY. Across 2,719 sessions, the percent change from the price at 14:30 to the close averages 0.00% (median +0.01%; from -3.35% to +5.34%); it is above zero on 52.2% of them. On 1,419 of 2,719 sessions (52.2%), the close is above the price at 14:30."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "2719",
+      "plan_path": "2719",
+      "same": true
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "0.003",
+      "plan_path": "0.002939 (0.003)",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.013",
+      "plan_path": "0.013264 (0.013)",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "1423",
+      "plan_path": "1419",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "1295",
+      "plan_path": "1288 (share_negative 0.473704 x 2719)",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "1",
+      "plan_path": "12 (share_zero 0.004413 x 2719)",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "52.3",
+      "plan_path": "52.2",
+      "same": false
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "5.34",
+      "plan_path": "5.343 (2020-03-13)",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-3.35",
+      "plan_path": "-3.352 (2022-11-02)",
+      "same": true
+     }
+    ],
+    "explanation": "One plan covers every figure: statistics of the change from the price at 14:30 New York time to the close, plus a frequency of the close being above the 14:30 price. The plan prices 14:30 as the close of the last bar before 14:30 and the close from the daily record, which is the auditor's convention. Early closes have no 14:30 price. Both calculators agreed (status confirmed). The session count (2,719 of 2,741 whole minute sessions), the mean, the median, the largest rise and the largest fall all match the auditor to the precision shown.\n\nThe only differences are in how the sessions split into higher, lower and unchanged: 1,423/1,295/1 for the auditor against 1,419/1,288/12 for the tool, so 52.3% against 52.2% ended higher. The cause is the convention in PLAN_CALCULATION.md section 1 (\"Rounding\" and \"Comparing\"). The daily close is stored in single precision (for example 214.88999938964844), and the tool rounds every price to 4 decimals and compares at 6 decimals. The auditor compared the raw stored values. On 11 sessions the 14:30 minute close equals the daily close to the cent. Raw float32 noise calls 4 of them higher (2017-08-01, 2018-08-24, 2020-04-14, 2024-09-12) and 7 lower (2016-10-24, 2017-09-05, 2017-10-27, 2019-01-04, 2019-07-22, 2020-08-05, 2023-08-11). The tool counts all 11 as unchanged. That moves 4 sessions out of higher and 7 out of lower into unchanged, which accounts for the whole gap.\n\nMy own program does not import strata. It reproduces the auditor's figures exactly on raw values (1423/1295/1, mean 0.002939, median 0.013266, max 5.3430 on 2020-03-13, min -3.3516 on 2022-11-02). It also reproduces the tool's figures exactly under the tool's rounding (1419/1288/12, median 0.013264).\n\nThe tool's 95% interval and t statistic have no counterpart in the audit. V10's \"0 of 2,719\" headline is not an auditor figure and has no counterpart either."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "I confirm the first agent's explanation, and the verdict is convention.\n\n**The plan.** It is the calculation the auditor made. It covers SPY over all stored history, with no conditions. It measures the percent change from the 14:30 New York price (the close of the last bar before 14:30, which is the 14:29 bar) to the daily record's close, and how often the close is above the 14:30 price. The user's question named 19:30 to 21:00, but the auditor measured V10's summary (14:30 to the close), and so does the plan. I did not need to write a new plan.\n\n**The tool, run again by me.** Both of its calculators agree (check.agree true, status confirmed). It gives:\n- n = 2,719, mean 0.002939, median 0.013264\n- min -3.3516 (2022-11-02), max 5.3430 (2020-03-13)\n- standard deviation 0.445311; percentiles 10th -0.396534, 25th -0.149648, 75th 0.165639, 90th 0.368284\n- shares: above zero 0.521883, below 0.473704, at zero 0.004413, which is 1,419 / 1,288 / 12\n- frequency: 1,419 of 2,719 sessions (52.19%)\n\n**My own program.** It does not import strata, and it reads the raw parquet files. It finds 2,741 whole minute sessions, of which 22 are early closes with no 14:30 price, which leaves 2,719.\n- On the raw stored values (the auditor's convention): mean 0.002939, median 0.013266, min -3.3516, max 5.3430. Higher 1,423, lower 1,295, unchanged 1, so 52.34% ended higher. This is exactly the auditor's result.\n- Under the tool's rules (prices rounded to 4 decimals, comparisons made at 6 decimals): higher 1,419, lower 1,288, unchanged 12 (52.19%), median 0.013264. This is exactly the tool's result. Every other figure is also identical, including the standard deviation and the percentiles.\n\n**The 11 sessions where they differ.** On each one the minute close at 14:29 equals the single-precision daily close to the cent. Only float32 storage noise separates them.\n- Raw values call 4 of them higher:\n\n| Date | 14:29 close | Stored daily close |\n|---|---|---|\n| 2017-08-01 | 247.32 | 247.32000732 |\n| 2018-08-24 | 287.51 | 287.51000977 |\n| 2020-04-14 | 283.79 | 283.79000854 |\n| 2024-09-12 | 559.09 | 559.09002686 |\n\n- Raw values call 7 of them lower:\n\n| Date | 14:29 close | Stored daily close |\n|---|---|---|\n| 2016-10-24 | 214.89 | 214.88999939 |\n| 2017-09-05 | 246.06 | 246.05999756 |\n| 2017-10-27 | 257.71 | 257.70999146 |\n| 2019-01-04 | 252.39 | 252.38999939 |\n| 2019-07-22 | 297.90 | 297.89999390 |\n| 2020-08-05 | 332.11 | 332.10998535 |\n| 2023-08-11 | 445.65 | 445.64999390 |\n\nThe tool calls all 11 unchanged. Three rules of PLAN_CALCULATION.md decide every one of them:\n- Section 1 \"Rounding\": every stored price is rounded to 4 decimals with numpy.round when loaded, so both sides become the same number.\n- Section 1 \"Comparing\": the close > price comparison is made on values rounded to 6 decimals, so it is false.\n- Section 6 \"statistics\": the shares above, below and at zero are taken after rounding to 6 decimals, so the change counts as zero.\n\nMoving those 4 sessions out of higher and 7 out of lower gives 1,423-4 = 1,419, 1,295-7 = 1,288 and 1+11 = 12. That accounts for the whole gap.\n\n**Decision.** No session is decided by anything the conventions leave unsaid, and the two calculators agree. The tool's figures are correct under its own documented conventions."
+   }
+  },
+  {
+   "key": "alex/ah-24#1",
+   "slug": "alex_ah_24_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "alex_ah_24_1.main.plan.json",
+      "status": "confirmed",
+      "reading": "On IWM, since 2000, on sessions where on each of at least 4 sessions in a row up to and including the previous session, that session closes below its own previous close: how often the close five sessions later is above the previous close; and also how often the close is above the open; and also how often the session five sessions later closes above its own open; and also how often the close is above the previous close.",
+      "headline": "IWM. On 148 of 261 qualifying sessions (56.7%), the close five sessions later is above the previous close. On 134 of 261 qualifying sessions (51.3%), the close is above the open. On 124 of 261 qualifying sessions (47.5%), the session five sessions later closes above its own open. On 149 of 261 qualifying sessions (57.1%), the close is above the previous close. (Baselines: 3670/6660 = 55.1%; 3402/6665 = 51.0%; 3398/6660 = 51.0%; 3524/6665 = 52.9%.) The third measure is a reading the auditor did not mean; see c5_vs_open."
+     },
+     {
+      "file": "alex_ah_24_1.c5_vs_open.plan.json",
+      "status": "confirmed",
+      "reading": "On IWM, since 2000, on sessions where on each of at least 4 sessions in a row up to and including the previous session, that session closes below its own previous close: how often the close five sessions later is above this session's open.",
+      "headline": "IWM. On 139 of 261 qualifying sessions (53.3%), the close five sessions later is above this session's open. (Baseline 3634/6660 = 54.6%.)"
+     },
+     {
+      "file": "alex_ah_24_1.from_prev.plan.json",
+      "status": "confirmed",
+      "reading": "On IWM, since 2000, on sessions where on each of at least 4 sessions in a row up to and including the previous session, that session closes below its own previous close: how often the close four sessions later is above the previous close.",
+      "headline": "IWM. On 147 of 261 qualifying sessions (56.3%), the close four sessions later is above the previous close. (Baseline 3646/6661 = 54.7%.)"
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "261",
+      "plan_path": "261",
+      "same": true
+     },
+     {
+      "figure": "closes_above_previous_close_pct (close 5 sessions after the post-streak session > 4th red close)",
+      "auditor": "56.7% (148 of 261)",
+      "plan_path": "56.7% (148 of 261)",
+      "same": true
+     },
+     {
+      "figure": "closes_above_previous_close_any_day_pct",
+      "auditor": "55.1% (3,670 of 6,660)",
+      "plan_path": "55.1% (3,670 of 6,660)",
+      "same": true
+     },
+     {
+      "figure": "closes_above_its_own_open_pct (next session close > its open)",
+      "auditor": "51.3% (134 of 261)",
+      "plan_path": "51.3% (134 of 261)",
+      "same": true
+     },
+     {
+      "figure": "closes_above_its_own_open_any_day_pct",
+      "auditor": "51.1% (3,404 of 6,665)",
+      "plan_path": "51.0% (3,402 of 6,665)",
+      "same": false
+     },
+     {
+      "figure": "close_5_sessions_later_above_that_sessions_open_pct",
+      "auditor": "53.3% (139 of 261)",
+      "plan_path": "53.3% (139 of 261)",
+      "same": true
+     },
+     {
+      "figure": "close_5_sessions_later_above_that_sessions_open_any_day_pct",
+      "auditor": "54.6% (3,634 of 6,660)",
+      "plan_path": "54.6% (3,634 of 6,660)",
+      "same": true
+     },
+     {
+      "figure": "note: counting 5 sessions from the 4th red day",
+      "auditor": "56.3% (147 of 261)",
+      "plan_path": "56.3% (147 of 261)",
+      "same": true
+     },
+     {
+      "figure": "note: counting from the 4th red day, any day",
+      "auditor": "54.7%",
+      "plan_path": "54.7% (3,646 of 6,661)",
+      "same": true
+     },
+     {
+      "figure": "note: literal 'next session closes above previous close'",
+      "auditor": "57.1% (149 of 261)",
+      "plan_path": "57.1% (149 of 261)",
+      "same": true
+     },
+     {
+      "figure": "note: literal reading, any day",
+      "auditor": "52.9%",
+      "plan_path": "52.9% (3,524 of 6,665)",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote three plans, and all of them came back \"confirmed\" with both calculators in agreement. The selection is the session after 4 or more down closes in a row: a streak of day_change_percent < 0 with ending_day -1, at least 4, since 2000-01-01. The plans reach every figure in the auditor's note. The auditor's \"that session's open\" means the open of the session right after the streak: close 5 sessions later above it gives 139 of 261 and 3,634 of 6,660, an exact match. The other reading, the open of the session 5 later (measure 3 of the main plan, 124 of 261), is not what the auditor computed, so it is left out of the comparison. Ten of the eleven figures are identical.\n\nThe one difference is the any-day rate for \"the session closes above its own open\". The auditor has 3,404 of 6,665 (51.1%); the tool has 3,402 of 6,665 (51.0%). My own program, which does not import strata, reproduces both counts exactly. The two extra sessions are 2017-08-25 and 2019-11-19. On both days the first one-minute bar's open equals the daily close to the cent: 136.88 and 159.11. The daily file stores prices in single precision, so the closes are held as 136.8800048828125 and 159.11000061035156. Comparing those raw values says the close is above the open, which gives the auditor's 3,404. The tool rounds every price to 4 decimals when it loads it and compares at 6 decimals (PLAN_CALCULATION.md section 1, \"Rounding\" and \"Comparing\"). Under that rule both days are ties and not \"above\", which gives 3,402. Neither day is a selected session, so the selected count is 134 under both rules.\n\nThe auditor's note does not state its rounding rule. The rule is inferred only because the raw-value comparison reproduces 3,404 exactly.\n\nThe auditor also takes the open from the first one-minute bar wherever minute bars exist, which is the tool's section 3 rule. Taking the daily file's open instead gives 133 of 261, 3,398 and 3,632, which match neither side. So the open source agrees, and the whole difference comes from the section 1 tie rule. The tool's figure is correct under its own documented rules, so this is a convention difference, not a defect."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation holds. The difference comes from the tie rule in section 1 of PLAN_CALCULATION.md. It is not a defect.\n\nThe plans match what the auditor calculated: IWM daily record from 2000-01-01, selecting the session after 4 or more down closes in a row (a streak of day_change_percent < 0 with ending_day -1, at least 4). This gives 261 sessions. The measure is \"close above open\" on that same session, where the open is the first one-minute bar on a whole minute session and the daily open otherwise (section 3). I did not need to write a corrective plan.\n\nI re-ran the main and c5_vs_open plans. Both came back \"confirmed\", with check.agree true and every measure confirmed, so the tool's two calculators agree. The figures:\n- Close 5 sessions later above the previous close: 148/261, baseline 3670/6660.\n- Close above its own open: 134/261, baseline 3402/6665.\n- Close 5 sessions later above the open 5 sessions later: 124/261.\n- Close above the previous close: 149/261, baseline 3524/6665.\n- c5_vs_open: 139/261, baseline 3634/6660.\n\nMy own program reads the raw parquet files with polars and numpy and does not import strata. Its early-close calendar is coded by hand. It reproduces every one of those figures, and also 147/261 and 3646/6661 for counting from the 4th red day.\n\nOn the disputed baseline for \"close above its own open\", comparing the raw stored values gives 3404/6665 = 51.07%, which is the auditor's figure. Rounding to 4 decimals and comparing at 6 decimals (section 1, \"Rounding\" and \"Comparing\") gives 3402/6665 = 51.04%, which is the tool's figure.\n\nExactly two sessions differ between the two rules:\n- 2017-08-25: the daily close is stored as 136.8800048828125 and the first-minute-bar open is 136.88.\n- 2019-11-19: the daily close is stored as 159.11000061035156 and the open is 159.11.\n\nThe raw comparison counts both as close above open. Under section 1 both round to equal values, so they are ties and not \"above\". Section 1 decides both sessions explicitly, and it even names single precision storage as the reason for the rule. Neither session is selected, so the selected count is 134 under both rules.\n\nUsing the daily-file open everywhere instead gives 3398, with 133 selected. That matches neither side, which confirms that the auditor also took the open from the first minute bar.\n\nOne side note: 2019-08-12 has minute bars that end at minute 930. It is therefore not a whole minute session and uses the daily open under section 1. It does not affect the disputed figure.\n\nThe tool's 51.0% is correct under its own documented conventions."
+   }
+  },
+  {
+   "key": "alex/ah-27#1",
+   "slug": "alex_ah_27_1",
+   "verdict": "convention",
+   "cause": "high_or_low_from_minute_bars",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "alex_ah_27_1.below.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27): how often the price trades below the previous session's low at some point in the session.",
+      "status": "confirmed",
+      "headline": "SPY. On 3,831 of 8,515 sessions (45.0%), the price trades below the previous session's low at some point in the session. (interval 43.94-46.05; 1 session unknown, the first)"
+     },
+     {
+      "file": "alex_ah_27_1.at_or_below.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27): how often the price trades at or below the previous session's low at some point in the session.",
+      "status": "confirmed",
+      "headline": "SPY. On 3,881 of 8,515 sessions (45.6%), the price trades at or below the previous session's low at some point in the session. (interval 44.52-46.64)"
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "8515",
+      "plan_path": "8515",
+      "same": true
+     },
+     {
+      "figure": "days_happened (strictly below)",
+      "auditor": "3824",
+      "plan_path": "3831",
+      "same": false
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "4691",
+      "plan_path": "4684",
+      "same": false
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "44.9",
+      "plan_path": "45.0 (44.991)",
+      "same": false
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "43.9",
+      "plan_path": "43.94",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "46.0",
+      "plan_path": "46.05",
+      "same": false
+     },
+     {
+      "figure": "days_at_or_below_daily_record_lows",
+      "auditor": "3875",
+      "plan_path": "3881 (at_or_below plan)",
+      "same": false
+     },
+     {
+      "figure": "days_at_or_below_minute_bar_lows",
+      "auditor": "3871",
+      "plan_path": "3881 (at_or_below plan)",
+      "same": false
+     },
+     {
+      "figure": "at_or_below_rate_pct",
+      "auditor": "45.5",
+      "plan_path": "45.6 (45.578)",
+      "same": false
+     },
+     {
+      "figure": "days_at_or_below_previous_low_taken_from_minute_bars",
+      "auditor": "3881",
+      "plan_path": "3881",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote two plans, both on SPY over the whole stored history. The first asks whether the session trades strictly below the previous session's low (touches prev_low \"below\", open to close). The second asks for \"at or below\". Both checked and ran confirmed: the two calculators agreed.\n\nThe auditor's main figure takes the previous session's low from the daily record. The plan language cannot ask for that. Under PLAN_CALCULATION.md section 3 (the `low` row) with section 1 (\"whole minute session\"), the low of any session, the previous one included, comes from its one-minute bars plus its close whenever it is a whole minute session (2,741 sessions from 2016 on). It falls back to the daily record only on other sessions. No value reads the daily record's low on those sessions, so the nearest plan was run.\n\nMy own program (recompute.py, no strata import) reproduces both sides exactly:\n- **Auditor's convention** (daily low against daily previous low, prices rounded to 4 decimals): 3,824 strictly below, 3,875 at or below.\n- **Tool's convention** (the section 3 low on both sides): 3,831 strictly below, 3,881 at or below. These match the run.\n\nThe strict counts differ on 13 sessions, all after 2016, and each one is caused by the previous day's low coming from minute bars instead of the daily record:\n- **Counted by the tool only (10):** 2017-10-23, 2018-01-16, 2018-09-21, 2019-04-15, 2020-05-06, 2020-05-27, 2020-09-16, 2022-10-05, 2024-03-08, 2024-08-22. For example, on 2022-10-05 the low was 370.95. The previous low is 366.57 in the daily record but 372.31 from minute bars.\n- **Counted by the auditor only (3):** 2019-12-19, 2019-12-20, 2024-08-21. On these the daily record's low is below the minute-bar low. For example, on 2019-12-19 the daily low is 319.52 against 319.75 from minute bars, and the previous low is 319.53.\n\nThat nets +7, which explains 3,831 against 3,824, 4,684 against 4,691 and 45.0% against 44.9%. The at-or-below count of 3,881 equals the auditor's own figure for \"previous low taken from minute bars\" exactly. Against the auditor's 3,875 (daily lows) the gap is again the section 3 source of the low.\n\nTwo caveats:\n- **Interval:** the tool's interval (43.94 to 46.05) is for k = 3,831, not 3,824. Its upper end differs from the auditor's 46.0 for that reason, and the tool's interval method may differ from the auditor's as well.\n- **The auditor's two minute-bar variants have no counterpart in the tool.** These are a session low taken from minute bars compared with the daily-record previous low: 3,824 strictly below and 3,871 at or below. My versions of them give 3,821 and 3,872, both with and without the whole-session test and the early-close cut. The auditor's exact minute-bar construction is not stated, so I could not match those two. Neither is the tool's convention, and they do not affect the verdict.\n\nThe tool is consistent with its own documented conventions. The difference is purely which source supplies the previous session's low (section 3 with section 1). Strict against at-or-below is expressible, and section 4 applies it as written."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation is correct, and I reproduced it exactly.\n\n**The plans match the audit.** The auditor checked V10's reading: SPY over the whole stored history, 1993-01-29 to 2026-11-27, with no conditions, asking whether the session trades below the previous session's low between the open and the close. The first agent's two plans ask exactly that, once \"below\" and once \"at_or_below\". I wrote no new plan. The one difference that remains is where the previous session's low comes from:\n- The auditor takes it from the daily record.\n- The plan's `prev_low` is `low` on day -1 (schema.py line 300).\n- PLAN_CALCULATION.md section 3 says that on a whole minute session, `low` is the lowest bar low together with the close, and the daily record's low only on other sessions (section 1). No plan value reads the daily low on a whole minute session, so the auditor's source cannot be written in a plan. The rest of the auditor's calculation can.\n\n**The tool's figures.** I ran both plans again. The two calculators agree on both (status confirmed):\n- Below: 3,831 of 8,515 (44.991%), interval 43.94 to 46.05.\n- At or below: 3,881 of 8,515 (45.578%), interval 44.52 to 46.64.\n- One session is unknown, the first, which has no previous session.\n\n**My own program** (verify.py, without strata) reads the raw files. It rounds prices to 4 decimals and compares after rounding to 6. Its other rules:\n- A session is a whole minute session when its first bar is at or before 09:45 and its last bar ends at or after the close less 15 minutes.\n- Early closes are at 13:00. My list of them is by NYSE rule and matches the data.\n- There are 2,741 whole minute sessions, the same number the tool reports.\n\nIt gives these counts:\n- **Tool's rules** (section 3 low on both sides): 3,831 below and 3,881 at or below. Both match the run.\n- **Auditor's rules** (daily low against the previous daily low): 3,824 below (44.909%), with a Wilson interval of 43.86 to 45.97. That rounds to the auditor's 43.9 to 46.0, so the interval method is the same and only k differs. At or below gives 3,875. Both match the auditor.\n\nThe strict counts differ on exactly the 13 sessions the first agent listed. On every one, the cause is the section 3 low (section 1 whole minute session with section 3 `low`), on the previous day or on the day itself.\n\nCounted by the tool only (10), because the previous day's minute-bar low is above its daily low:\n\n| Session | Its low | Previous low, daily | Previous low, minute bars |\n|---|---|---|---|\n| 2017-10-23 | 256.02 | 255.77 | 256.42 |\n| 2018-01-16 | 276.18 | 276.08 | 276.27 |\n| 2018-09-21 | 291.81 | 291.24 | 292.51 |\n| 2019-04-15 | 289.075 (minute bars; daily 289.08) | 288.26 | 289.26 |\n| 2020-05-06 | 283.78 | 283.71 | 285.75 |\n| 2020-05-27 | 296.87 | 295.46 | 298.69 |\n| 2020-09-16 | 338.52 | 338.47 | 339.02 |\n| 2022-10-05 | 370.95 | 366.57 | 372.31 |\n| 2024-03-08 | 511.13 | 509.81 | 512.18 |\n| 2024-08-22 | 554.98 | 554.73 | 557.99 |\n\nCounted by the auditor only (3), because the session's own minute-bar low is above its daily low:\n\n| Session | Its low, daily | Its low, minute bars | Previous low |\n|---|---|---|---|\n| 2019-12-19 | 319.52 | 319.75 | 319.53 |\n| 2019-12-20 | 319.39 | 320.37 | 319.75 (minute bars; daily 319.52) |\n| 2024-08-21 | 554.73 | 557.99 | 557.33 (daily; minute bars 557.325) |\n\nThat nets +7, which accounts for 3,831 against 3,824, 4,684 against 4,691, and 45.0% against 44.9%.\n\nThe at-or-below counts differ on 14 sessions: the same 13, plus 2018-09-14. On that day the low is 290.0 and the previous low is 290.0 in the daily record but 289.995 from minute bars, so only the auditor counts it as a tie. 3,881 against 3,875 is a net of +6, which also follows from section 3.\n\n**Smaller points:**\n- The tool counts \"below\" strictly, as section 4 says (`low < L`).\n- The auditor's two hybrid figures (session low from minute bars against the previous daily low, 3,824 and 3,871) come out as 3,821 and 3,872 in my program, as the first agent also found. The tool has no counterpart for them, so they do not bear on the verdict.\n\n**Verdict: convention.** No session is decided by anything the conventions leave unsaid, and the two calculators agree. The whole gap comes from the documented section 1 and section 3 rule on where a session's low comes from. Note that this rule departs from the auditor's stated convention (the previous low from the daily record), and V10's 3,881 also counted \"at or below\"."
+   }
+  },
+  {
+   "key": "casey/ch-03#1",
+   "slug": "casey_ch_03_1",
+   "verdict": "convention",
+   "cause": "early_closes_and_half_hour_boundaries",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "casey_ch_03_1.halfhours_1.plan.json",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04): the average and median of the size of the percent change from the open to the price at 10:00 New York time (ignoring its direction) ...; and also ... from the price at 10:00 to the price at 10:30 ...; 10:30 to 11:00 ...; 11:00 to 11:30 ...",
+      "status": "confirmed",
+      "headline": "Across 2,741 sessions, open to 10:00 averages 0.21% (median 0.15%); 10:00 to 10:30 0.18% (median 0.12%); 10:30 to 11:00 0.16%; 11:00 to 11:30 0.15%."
+     },
+     {
+      "file": "casey_ch_03_1.halfhours_2.plan.json",
+      "reading": "Same form for 11:30-12:00, 12:00-12:30, 12:30-13:00, 13:00-13:30 (size of the percent change from the price at the start to the price at the end, New York time).",
+      "status": "confirmed",
+      "headline": "11:30-12:00 0.13% (n 2,741); 12:00-12:30 0.12% (2,741); 12:30-13:00 0.11% (mean 0.1142, 2,741); 13:00-13:30 0.12% (mean 0.1165, 2,719)."
+     },
+     {
+      "file": "casey_ch_03_1.halfhours_3.plan.json",
+      "reading": "Same form for 13:30-14:00, 14:00-14:30, 14:30-15:00, 15:00-15:30.",
+      "status": "confirmed",
+      "headline": "13:30-14:00 mean 0.1153; 14:00-14:30 0.1313; 14:30-15:00 0.1272; 15:00-15:30 0.1295 (each n 2,719)."
+     },
+     {
+      "file": "casey_ch_03_1.halfhours_4.plan.json",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04): the average and median of the size of the percent change from the price at 15:30 New York time to the close (ignoring its direction) ...",
+      "status": "confirmed",
+      "headline": "Across 2,719 sessions, 15:30 to the close averages 0.18% (median 0.11%)."
+     },
+     {
+      "file": "casey_ch_03_1.largest_gt.plan.json",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04): how often the size of the percent change from the open to the price at 10:00 (ignoring its direction) is more than the larger of the largest of the twelve other half hours' sizes (10:00-10:30 ... 15:30 to the close).",
+      "status": "confirmed",
+      "headline": "On 574 of 2,719 sessions (21.1%) the 09:30-10:00 move is larger than every other half hour's."
+     },
+     {
+      "file": "casey_ch_03_1.largest_ge.plan.json",
+      "reading": "Same as largest_gt with 'is at least' instead of 'is more than'.",
+      "status": "confirmed",
+      "headline": "On 574 of 2,719 sessions (21.1%) (no ties)."
+     },
+     {
+      "file": "casey_ch_03_1.largest_with_early.plan.json",
+      "reading": "how often either (the session is not one of 22 listed dates (the early-close (13:00) sessions) and open-to-10:00 size is more than every other half hour's) or (it is one of those dates and open-to-10:00 size is more than every half hour up to the 13:00 close). Supplementary: the early-close dates were listed by me from the raw bars.",
+      "status": "confirmed",
+      "headline": "On 584 of 2,741 sessions (21.3%)."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions",
+      "auditor": "2741",
+      "plan_path": "2741 (n of the 09:30-12:30 half hours; 2,741 sessions with one-minute bars)",
+      "same": true
+     },
+     {
+      "figure": "avg_move_0930_1000_pct",
+      "auditor": "0.21 (note: 0.207)",
+      "plan_path": "0.21 (0.2073)",
+      "same": true
+     },
+     {
+      "figure": "avg_move_1000_1030_pct",
+      "auditor": "0.18 (note: 0.181)",
+      "plan_path": "0.18 (0.1815)",
+      "same": true
+     },
+     {
+      "figure": "avg_move_quietest_1230_1300_pct",
+      "auditor": "0.11 (note: 0.114, lowest of the day)",
+      "plan_path": "0.11 (0.1142; lowest of all 13 half hours, next 13:30-14:00 at 0.1153)",
+      "same": true
+     },
+     {
+      "figure": "largest_move_in_0930_1000_share_pct",
+      "auditor": "21.1",
+      "plan_path": "21.1 (574/2719 = 21.11%)",
+      "same": true
+     },
+     {
+      "figure": "largest_move_in_0930_1000_sessions (note count)",
+      "auditor": "579 of 2741",
+      "plan_path": "574 of 2719 (largest_gt); 584 of 2741 when early closes are added (largest_with_early)",
+      "same": false
+     }
+    ],
+    "explanation": "Every figure in the auditor's figure list matches the plan path at the precision shown: 2,741 sessions, 0.21% (0.2073), 0.18% (0.1815), 0.11% (0.1142) with 12:30-13:00 as the quietest half hour, and 21.1%. Both calculators agreed on all runs (status confirmed). The one difference is the count in the auditor's note: 579 of 2,741 sessions, against the plan's 574 of 2,719. Both percentages round to 21.1%, so they agree only by coincidence. My program, which does not import strata, reproduces both counts exactly. Two documented conventions explain the difference.\n\n(1) Early closes. On the 22 early-close sessions (2016-11-25 to 2026-11-27), a clock time after 13:00 has no value (section 2). A `math` max with a missing input has no value (section 3). So the plan leaves those sessions out: n is 2,719. The auditor kept them and compared only the half hours up to 13:00. Under the auditor's rule, 09:30-10:00 was the largest on 10 of them: 2018-11-23, 2019-12-24, 2022-11-25, 2023-07-03, 2024-07-03, 2024-11-29, 2024-12-24, 2025-07-03, 2025-12-24 and 2026-11-27.\n\n(2) Half-hour boundaries (section 3, `price`). The auditor measures each half hour from the open of its own first bar to the close of its own last bar. The plan starts each later half hour at the close of the last bar before it (for example, 10:00 is the 09:59 bar's close). It ends the last half hour at the daily record's close, not the 15:59 bar's close. The plan language has no way to ask for a bar's open at a minute other than 09:30, so the auditor's boundary cannot be written exactly. The 09:30-10:00 move itself is the same both ways, but some competing half hours change.\n\nOn the 2,719 full sessions, this flips 17 sessions. 11 go to the plan only: 2016-09-19, 2017-08-04, 2017-10-18, 2019-07-09, 2019-10-21, 2019-12-11, 2021-06-10, 2022-09-23, 2023-12-26, 2024-02-16 and 2025-04-21. 6 go to the auditor only: 2018-11-08, 2019-10-31, 2021-07-12, 2022-01-18, 2023-04-21 and 2024-06-25. For example, on 2019-07-09 the auditor's 15:30-15:59 move is 0.1989%, and the plan's 15:30-to-daily-close move is 0.1753%, below the first half hour's 0.1810%.\n\nThe arithmetic: 569 - 6 + 11 = 574 for the plan, and 569 + 10 = 579 for the auditor. A supplementary plan adds the early closes through a dates list I made from the bars (the language cannot otherwise pick out early-close days without a null). It gives 584 of 2,741 (21.3%), which my program also reproduces exactly; the remaining gap from 579 is the boundary convention alone. The auditor's averages also reproduce under the auditor's convention: 0.2073, 0.1813 and 0.1141. A run must put --json and --results-dir before the `run` subcommand; the order in the task text is rejected by the parser."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "I checked the first agent's explanation with my own program, which does not import strata (casey_ch_03_1_verify/verify.py, output in verify_output.txt). It matches the explanation exactly.\n\n**The plans.** They are the right calculation for this question under the tool's conventions: SPY, the whole stored history, no conditions, and for each of the 13 half hours the size of the percent change from the price at its start to the price at its end. The auditor's own boundary cannot be written as a plan, because a value can take a bar's open only at 09:30. So I wrote no new plan. I re-ran largest_gt today and got 574 of 2,719 again: status confirmed, and the two calculators agree.\n\n**Sessions.** From the raw files I count 2,741 whole minute sessions, from 2016-01-04 to 2026-11-27. 22 of them are early closes, from 2016-11-25 to 2026-11-27, the same list as the agent's.\n\n**Averages under the tool's convention:**\n- 09:30-10:00: 0.2073 (median 0.1472)\n- 10:00-10:30: 0.1815\n- 12:30-13:00: 0.1142, the lowest of the 13. The next lowest is 13:30-14:00 at 0.1153.\n\n**Averages under the auditor's convention** (each half hour runs from its first bar's open to its last bar's close): 0.2073, 0.1813 and 0.1141. Every auditor figure matches at the precision shown: 2,741 sessions, 0.21, 0.18, 0.11 and 21.1%.\n\n**The count in the auditor's note.**\n- Tool's convention: 574 of 2,719 (21.11%), with no ties at 6 decimals.\n- Auditor's convention: 579 of 2,741 (21.12%). The count is the same with \"at least\" as with \"more than\".\n- 563 sessions count under both. That gives 563 + 11 = 574 and 563 + 6 + 10 = 579.\n- The 09:30-10:00 move is identical under both conventions on every session. All the differences come from the other half hours.\n\n**Rule 1: early closes (10 sessions, counted by the auditor only).** The sessions are 2018-11-23, 2019-12-24, 2022-11-25, 2023-07-03, 2024-07-03, 2024-11-29, 2024-12-24, 2025-07-03, 2025-12-24 and 2026-11-27. On these days a time after 13:00 has no value (section 2, T > C(d)). A `math` max with a missing input has no value (section 3), and a session with an unknown outcome is in neither count (section 6, frequency). So the tool's n is 2,719.\n\n**Rule 2: half-hour boundaries (17 full sessions).** Section 3 sets the price at T as the close of the last bar before T, and the price at the close as the daily record's close.\n- 11 sessions count for the tool only: 2016-09-19, 2017-08-04, 2017-10-18, 2019-07-09, 2019-10-21, 2019-12-11, 2021-06-10, 2022-09-23, 2023-12-26, 2024-02-16 and 2025-04-21.\n  - Example: on 2019-07-09 the first half hour is 0.1810. The 15:30-to-daily-close move is 0.1753 (tool), against 0.1989 from 15:30 to the 15:59 bar's close (auditor).\n- 6 sessions count for the auditor only: 2018-11-08, 2019-10-31, 2021-07-12, 2022-01-18, 2023-04-21 and 2024-06-25.\n  - Example: on 2024-06-25 the first half hour is 0.1636. 10:00-10:30 is 0.1639 (tool), against 0.1602 (auditor).\n\n**Conclusion.** Every differing session is decided by a written rule of PLAN_CALCULATION.md, and nothing is left unexplained. The tool's figure is correct under its own documented conventions, and the 579 against 574 gap is a convention difference, not a defect."
+   }
+  },
+  {
+   "key": "casey/ch-07#1",
+   "slug": "casey_ch_07_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "casey_ch_07_1.gapfill.plan.json",
+      "reading": "On IWM, since 2016, on sessions where the open is at least 1% above the previous close: how often the price trades at or below the previous close at some point in the session.",
+      "status": "confirmed",
+      "headline": "IWM. On 54 of 220 qualifying sessions (24.5%), the price trades at or below the previous close at some point in the session."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "220",
+      "plan_path": "220",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "54",
+      "plan_path": "54",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "166",
+      "plan_path": "166 (220 - 54; outcome_unknown 0)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "24.5",
+      "plan_path": "24.545 (24.5)",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "19.3",
+      "plan_path": "19.33",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "30.6",
+      "plan_path": "30.64",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote one plan, and it gives every figure the auditor reports. The auditor measured IWM since 2016: sessions whose 09:30 one-minute bar opened 1% or more above the previous daily close, counted as a fill when the one-minute lows came back to the previous close before the close. The plan uses gap_percent >= 1 for the condition and touches prev_close at_or_below from open to close for the outcome. Under PLAN_CALCULATION.md sections 2 and 3, the tool takes \"open\" from the first one-minute bar on a whole minute session and \"prev_close\" from the daily record, and the window's observations are the minute lows plus the closing price. That is the auditor's convention. The run's status is confirmed (the two calculators agree): 54 of 220 (24.5%), 0 unknown, so 166 did not, with a 95% interval of 19.33 to 30.64. That matches the auditor's Wilson interval of 19.3 to 30.6. My own program, which does not import strata, reproduces 54 of 220, 24.5% and a Wilson interval of (19.33, 30.64) from the raw files. The auditor's side remark (58 of 217 using the daily record's open and low) is not one of the reference figures. A plan cannot reach it, because on sessions with minute bars \"open\" and the touch always use the minute bars (sections 2 and 3). My program does reproduce 58 of 217 under that daily convention, for reference. The tool's baseline (79.2% over all 2,742 sessions) and its comparison with other sessions have no counterpart in the auditor's figures; the auditor gives no \"any day\" figure."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "casey/ch-18#1",
+   "slug": "casey_ch_18_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "casey_ch_18_1.touch_to_20261125.plan.json",
+      "reading": "On QQQ, up to 2026-11-25: how often the price trades at or above the level 1% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "QQQ. On 2,137 of 6,973 sessions (30.6%), the price trades at or above the level 1% above the open at some point in the session. (interval 29.58-31.74)"
+     },
+     {
+      "file": "casey_ch_18_1.target_before_stop_to_20261125.plan.json",
+      "reading": "On QQQ, up to 2026-11-25 (one-minute prices start on 2016-01-04: any earlier session cannot be evaluated): how often the price trades at or above the level 1% above the open at some point in the session and (either the price never trades at or below the level 0.5% below the open during the session or (at some point in the session, the price trades at or above the level 1% above the open before it trades at or below the level 0.5% below the open (it need not trade at or below the level 0.5% below the open at all; both in the same minute counts as unknown))); and also how many sessions that is, and what share of all sessions in the period.",
+      "status": "confirmed",
+      "headline": "QQQ. On 1,202 of 6,193 sessions (19.4%) ... [outcome_unknown 780; interval 18.44-20.41]"
+     },
+     {
+      "file": "casey_ch_18_1.race_both_to_20261125.plan.json",
+      "reading": "On QQQ, up to 2026-11-25 (one-minute prices start on 2016-01-04: any earlier session cannot be evaluated), on sessions where the price trades at or above the level 1% above the open at some point in the session; and the price trades at or below the level 0.5% below the open at some point in the session: which happens first during the session: the price trades at or above the level 1% above the open, or the price trades at or below the level 0.5% below the open (counting also both in the same minute, and neither).",
+      "status": "confirmed",
+      "headline": "QQQ. Of 216 qualifying sessions: +1% first on 61 (28.2%); -0.5% first on 155 (71.8%); same minute 0; neither 0. (780 not evaluable)"
+     },
+     {
+      "file": "casey_ch_18_1.touch.plan.json",
+      "reading": "On QQQ, over the whole stored history (1999-03-10 to 2026-11-27): how often the price trades at or above the level 1% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "QQQ. On 2,137 of 6,974 sessions (30.6%) ... (whole history, includes 2026-11-27, which postdates the audit)"
+     },
+     {
+      "file": "casey_ch_18_1.target_before_stop.plan.json",
+      "reading": "On QQQ, over every stored session with one-minute prices (from 2016-01-04): how often the price trades at or above the level 1% above the open ... and (either never at or below 0.5% below the open, or +1% before -0.5%; same minute unknown); and also how many sessions that is.",
+      "status": "confirmed",
+      "headline": "QQQ. On 1,202 of 6,194 sessions (19.4%) ... (whole history 1999-03-10 to 2026-11-27; 780 unknown)"
+     },
+     {
+      "file": "casey_ch_18_1.race_both.plan.json",
+      "reading": "On QQQ, over every stored session with one-minute prices (from 2016-01-04), on sessions touching both +1% and -0.5% from the open: which happens first.",
+      "status": "confirmed",
+      "headline": "QQQ. Of 216 qualifying sessions: +1% first on 61 (28.2%); -0.5% first on 155 (71.8%)."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "6973",
+      "plan_path": "6973 (period to 2026-11-25; 6974 over the whole current store)",
+      "same": true
+     },
+     {
+      "figure": "days_touched_plus_1pct_from_open",
+      "auditor": "2137",
+      "plan_path": "2137",
+      "same": true
+     },
+     {
+      "figure": "days_did_not (touch)",
+      "auditor": "4836",
+      "plan_path": "4836 (6973-2137; 4837 over the whole current store)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct (touch)",
+      "auditor": "30.6",
+      "plan_path": "30.6 (30.6468)",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "29.6",
+      "plan_path": "29.58 -> 29.6 (tool's own interval method)",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "31.7",
+      "plan_path": "31.74 -> 31.7",
+      "same": true
+     },
+     {
+      "figure": "inferred_rule_days_happened",
+      "auditor": "1202",
+      "plan_path": "1202",
+      "same": true
+     },
+     {
+      "figure": "inferred_rule_days_did_not",
+      "auditor": "4991",
+      "plan_path": "4991 (6193-1202; 4992 over the whole current store)",
+      "same": true
+     },
+     {
+      "figure": "inferred_rule_days_order_unknown",
+      "auditor": "780",
+      "plan_path": "780",
+      "same": true
+     },
+     {
+      "figure": "inferred_rule_rate_of_decided_days_pct",
+      "auditor": "19.4",
+      "plan_path": "19.4 (19.409)",
+      "same": true
+     },
+     {
+      "figure": "inferred_rule_rate_of_all_days_pct",
+      "auditor": "17.2",
+      "plan_path": "no direct field; 1202 / sessions.in_period 6973 = 17.2",
+      "same": true
+     },
+     {
+      "figure": "note: 696 daily-bar + 506 minute-bar happened days",
+      "auditor": "696 + 506",
+      "plan_path": "no field in the result; independent program under the tool's conventions gives 696 + 506",
+      "same": true
+     },
+     {
+      "figure": "note: minute years, +1% first of sessions touching both",
+      "auditor": "61 of 216",
+      "plan_path": "61 of 216 (race a_first / n)",
+      "same": true
+     },
+     {
+      "figure": "note: upper bound over all days",
+      "auditor": "28.4%",
+      "plan_path": "no field; (1202+780)/6973 = 28.4",
+      "same": true
+     }
+    ],
+    "explanation": "Every figure the auditor reports matches the plan path exactly once the plan covers the same sessions as the auditor. The auditor's data ended on 2026-11-25 (6,973 sessions). The store now also holds 2026-11-27, an early-close session that did not reach +1% (open 645.722, high 651.34, level 652.18). Over the whole current history the tool therefore reports n = 6,974, did-not 4,837 (touch) and 4,992 (target before stop). That one-count gap comes from the data being newer, not from a convention or a defect. With the period ending 2026-11-25, the run gives: touch +1% on 2,137 of 6,973 (30.6%, interval 29.58-31.74). Target-before-stop happened 1,202, did not 4,991, unknown 780 (19.4% of 6,193 decided days). In the minute years, 61 of 216 sessions that touched both levels reached +1% first. The 17.2% rate over all days and the 28.4% upper bound have no field of their own, but follow from k, unknown and sessions.in_period. The 696/506 split has no field either.\n\nThe target-before-stop rule is written as all(touches +1%, any(not touches -0.5%, before(+1%, -0.5%))). By the three-valued logic of section 1, a daily-only session where only +1% is touched counts as true, one where both are touched counts as unknown (780), and one where neither is touched counts as false. That matches the auditor's rule.\n\nMy independent program (no strata import) reproduces the tool's conventions: first-bar open and minute extremes plus the close on whole minute sessions, levels rounded to 4 decimals, comparisons rounded to 6. It gives exactly 2,137 / 1,202 (696 daily + 506 minute) / 4,991 / 780 / 216 / 61 up to 2026-11-25. Using the daily-record open and high/low instead would give 2,140 and 1,205, with 15 sessions differing (for example 2018-02-06, 2018-02-21, 2019-06-18), so the auditor evidently used the same open as the tool.\n\nA side issue in the readings: the whole-history before-plan's reading says 'over every stored session with one-minute prices (from 2016-01-04)', and the dated ones say 'any earlier session cannot be evaluated'. Yet 696 pre-2016 daily sessions were decided and all 6,974 / 6,973 sessions were used. The reading understates what was calculated, but the figures are right."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "casey/ch-21#1",
+   "slug": "casey_ch_21_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "casey_ch_21_1.main.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where on each of at least 3 sessions in a row up to and including the previous session, that session closes above its own previous close: how often the close is above the previous close.",
+      "status": "confirmed",
+      "headline": "SPY. On 623 of 1,250 qualifying sessions (49.8%), the close is above the previous close."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "1250",
+      "plan_path": "1250",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "623",
+      "plan_path": "623",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "627",
+      "plan_path": "627 (1250 - 623)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "49.8",
+      "plan_path": "49.84",
+      "same": true
+     },
+     {
+      "figure": "any_day_pct",
+      "auditor": "53.5 (4,559 of 8,515)",
+      "plan_path": "53.54 (baseline 4559 of 8515)",
+      "same": true
+     },
+     {
+      "figure": "any_day_days",
+      "auditor": "8515",
+      "plan_path": "8515",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "47.1",
+      "plan_path": "47.07",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "52.6",
+      "plan_path": "52.61",
+      "same": true
+     }
+    ],
+    "explanation": "The run gives every figure the auditor reports. I wrote one plan. It selects SPY sessions where a streak of closes above the previous close, counted up to and including the previous session (ending_day -1), is 3 or more. It then measures how often that session's close is above the previous close, over the whole stored history. The reading matches the auditor's note: 3 or more up closes in a row up to the previous session, and green means a close above the previous close. Both calculators agree, so the status is confirmed.\n\nResults:\n- Selected days: 623 of 1,250 (49.84%), with 627 that did not close up.\n- Any-day baseline: 4,559 of 8,515 (53.54%).\n- 95% interval: 47.07% to 52.61%, which matches the auditor's Wilson interval to the precision shown.\n\nMy own program reads the raw daily parquet without importing strata and reproduces all of these. It finds 8,516 sessions, 623/1250 = 49.84%, 4559/8515 = 53.54%, and a Wilson interval of 47.07 to 52.61.\n\nThere are no differences, so no convention or defect applies. One run note: the global flags --json and --results-dir have to come before the \"run\" subcommand. Placed after it, as the task text gives them, they are rejected by argparse."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "casey/ch-21#2",
+   "slug": "casey_ch_21_2",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "casey_ch_21_2.main.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where on each of at least 5 sessions in a row up to and including the previous session, that session closes above its own previous close: how often the close is above the previous close.",
+      "status": "confirmed",
+      "headline": "SPY. On 148 of 308 qualifying sessions (48.1%), the close is above the previous close."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "308",
+      "plan_path": "308",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "148",
+      "plan_path": "148",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "160",
+      "plan_path": "160 (308 - 148)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "48.1",
+      "plan_path": "48.05 (48.1)",
+      "same": true
+     },
+     {
+      "figure": "any_day_pct",
+      "auditor": "53.5 (4,559 of 8,515)",
+      "plan_path": "53.54 (4,559 of 8,515)",
+      "same": true
+     },
+     {
+      "figure": "any_day_days",
+      "auditor": "8515",
+      "plan_path": "8515",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "42.5",
+      "plan_path": "42.53",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "53.6",
+      "plan_path": "53.62",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote one plan for the auditor's calculation. It runs on SPY over the whole stored history. It selects sessions that follow a streak of 5 or more closes above the previous close, with the streak counted up to the previous session (streak, ending_day -1, >= 5). It asks how often the close is above the previous close. The check's reading matches the auditor's note word for word. The run was confirmed: both calculators agree. Every figure is identical to the auditor's. The selection has 308 sessions and 148 of them are hits (48.1%). The any-day baseline is 4,559 of 8,515 (53.5%), and the auditor gives the same two counts. The tool's 95% interval is 42.53 to 53.62, which matches the auditor's Wilson interval of 42.5 to 53.6. One session of the 8,516 in the period could not be evaluated, almost certainly the first stored session (which has no previous close). It is left out of the baseline, which is why the baseline is 8,515 like the auditor's. Since nothing differed, I wrote no independent program."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "casey/ch-21#3",
+   "slug": "casey_ch_21_3",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "casey_ch_21_3.main.plan.json",
+      "reading": "On IWM, over the whole stored history (2000-05-26 to 2026-11-27), on sessions where on each of at least 5 sessions in a row up to and including the previous session, that session closes above its own previous close: how often the close is above the previous close.",
+      "status": "confirmed",
+      "headline": "IWM. On 116 of 234 qualifying sessions (49.6%), the close is above the previous close."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "234",
+      "plan_path": "234",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "116",
+      "plan_path": "116",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "118",
+      "plan_path": "118 (234 - 116, outcome_unknown 0)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "49.6",
+      "plan_path": "49.57 (49.6)",
+      "same": true
+     },
+     {
+      "figure": "any_day_pct",
+      "auditor": "52.9 (3,524 of 6,665)",
+      "plan_path": "52.87 (52.9), baseline 3,524 of 6,665",
+      "same": true
+     },
+     {
+      "figure": "any_day_days",
+      "auditor": "6665",
+      "plan_path": "6665",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "43.2 (95% Wilson)",
+      "plan_path": "43.23",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "55.9 (95% Wilson)",
+      "plan_path": "55.93",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote one plan for IWM over the whole stored history. It selects sessions where the run of closes above the previous close, counted up to and including the previous session, is 5 or more (a streak with ending_day -1, >= 5). It then measures how often the session closes above the previous close. The check's reading matches the auditor's note word for word. The run came back confirmed: both calculators agreed session by session.\n\nEvery figure the auditor reports is the same in the run:\n- 234 sessions matched, 116 closed higher and 118 did not (no session had an unknown outcome).\n- The rate is 49.57%, which rounds to 49.6%.\n- The any-day baseline is 3,524 of 6,665 = 52.87%, which rounds to 52.9%. The 6,666 sessions in the period less the first one, which has no previous session and so cannot be evaluated, give the 6,665.\n- The 95% interval is 43.23% to 55.93%, the same as the auditor's Wilson interval of 43.2% to 55.9%.\n\nNo figure differs, so I wrote no independent program."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "jordan/jh-16#1",
+   "slug": "jordan_jh_16_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "jordan_jh_16_1.next_close.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the previous session closes at least 2% below its own previous close; and the previous session's VIX close is above 35: the average and median of the percent change from this session's close to the close ten sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 106 qualifying sessions, the percent change from the close to the close ten sessions later averages +1.23% (median +2.21%; from -23.29% to +18.80%); it is above zero on 63.2% of them."
+     },
+     {
+      "file": "jordan_jh_16_1.fall_close.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the close is at least 2% below the previous close; and the VIX close of the same session is above 35: the average and median of the percent change from this session's close to the close ten sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 106 qualifying sessions, the percent change from the close to the close ten sessions later averages +1.68% (median +3.27%; from -20.48% to +18.80%); it is above zero on 64.2% of them."
+     },
+     {
+      "file": "jordan_jh_16_1.fall_close_d11.plan.json",
+      "reading": "As fall_close, plus: and the close 11 sessions later is above $0 (restricts to the auditor's 106 falls whose next session has 10 later sessions).",
+      "status": "confirmed",
+      "headline": "SPY. Across 106 qualifying sessions, the percent change from the close to the close ten sessions later averages +1.68% (median +3.27%; from -20.48% to +18.80%); it is above zero on 64.2% of them."
+     },
+     {
+      "file": "jordan_jh_16_1.next_open.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the previous session closes at least 2% below its own previous close; and the previous session's VIX close is above 35: the average and median of the percent change from this session's open to the close ten sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 106 qualifying sessions, the percent change from the open to the close ten sessions later averages +1.72% (median +3.08%; from -21.96% to +17.48%); it is above zero on 67.0% of them."
+     },
+     {
+      "file": "jordan_jh_16_1.next_open_d9.plan.json",
+      "reading": "Same conditions as next_open: the percent change from this session's open to the close nine sessions later (statistics).",
+      "status": "confirmed",
+      "headline": "SPY. Across 106 qualifying sessions, the percent change from the open to the close nine sessions later averages +1.57% (median +2.95%; from -21.67% to +15.73%); it is above zero on 65.1% of them."
+     },
+     {
+      "file": "jordan_jh_16_1.count.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the previous session closes at least 2% below its own previous close; and the previous session's VIX close is above 35: how many sessions that is, and what share of all sessions in the period.",
+      "status": "confirmed",
+      "headline": "SPY. 107 of the 8,515 sessions on which the conditions can be checked (1.3%) meet them; on the other 1 of the period's 8,516 sessions they cannot be checked."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions following a qualifying fall (note)",
+      "auditor": "107",
+      "plan_path": "107",
+      "same": true
+     },
+     {
+      "figure": "days_matched",
+      "auditor": "106",
+      "plan_path": "106",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_avg_move_pct",
+      "auditor": "1.23",
+      "plan_path": "1.2256 (+1.23)",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_median_pct",
+      "auditor": "2.21",
+      "plan_path": "2.2068 (+2.21)",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_ended_higher_pct",
+      "auditor": "63.2",
+      "plan_path": "63.21 (67/106)",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_quartile_low_pct",
+      "auditor": "-2.22",
+      "plan_path": "-2.2181",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_quartile_high_pct",
+      "auditor": "7.03",
+      "plan_path": "7.0298",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_avg_move_pct",
+      "auditor": "1.68",
+      "plan_path": "1.6761 (+1.68), n=106",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_median_pct",
+      "auditor": "3.27",
+      "plan_path": "3.2720",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_ended_higher_pct",
+      "auditor": "64.2",
+      "plan_path": "64.15",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_10_sessions_later_avg_move_pct",
+      "auditor": "1.72",
+      "plan_path": "1.7234",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_10_sessions_later_median_pct",
+      "auditor": "3.08",
+      "plan_path": "3.0817",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_10_sessions_later_ended_higher_pct",
+      "auditor": "67.0",
+      "plan_path": "66.98",
+      "same": true
+     },
+     {
+      "figure": "open-based quartiles (note)",
+      "auditor": "-1.81 / +6.98",
+      "plan_path": "-1.8095 / +6.9791",
+      "same": true
+     },
+     {
+      "figure": "open to close of the 10th session (day 9) avg / higher (note)",
+      "auditor": "+1.57 / 65.1",
+      "plan_path": "+1.57 / 65.1",
+      "same": true
+     },
+     {
+      "figure": "favourable/adverse medians +6.95 / -4.77 (note)",
+      "auditor": "+6.95 / -4.77",
+      "plan_path": "no counterpart (would need a separate highest/lowest over 10 sessions, not run)",
+      "same": false
+     },
+     {
+      "figure": "likely range of the open-based mean (note, bootstrap/normal)",
+      "auditor": "bootstrap +0.09 to +3.19; normal +0.16 to +3.28",
+      "plan_path": "t-interval +0.14 to +3.30 (different method)",
+      "same": false
+     }
+    ],
+    "explanation": "Every figure the auditor reports that a plan can reach is identical on the plan path. The plans encode the session after a fall: condition prev_day_change_percent <= -2 and the VIX close of day -1 > 35. That selects 107 sessions, 106 of them with a value 10 sessions later. Close-to-close from the session after the fall gives +1.23 / 2.21 / 63.2%, with quartiles -2.22 / +7.03. The fall session's own close to 10 sessions later gives +1.68 / 3.27 / 64.2% on n=106; 107 falls are selected and the last has no 10th later session. Open of the session after the fall to the close 10 sessions later gives +1.72 / 3.08 / 67.0%, with quartiles -1.81 / +6.98. The auditor's aside (open to the close 9 sessions later: +1.57%, 65.1%) also matches. Both calculators agreed on every run (status confirmed). Two figures have no direct counterpart. First, the favourable/adverse medians, V10 figures that the auditor confirmed in the note; I did not write a plan for them. Second, the auditor's bootstrap interval: the tool gives a t-based 95% interval of +0.14 to +3.30, a different method from the auditor's bootstrap or normal approximation, so it is not compared. No figure differs, so no evidence program was needed."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "jordan/jh-21#2",
+   "slug": "jordan_jh_21_2",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "jordan_jh_21_2.main.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the open is below the previous close: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 3,695 qualifying sessions, the percent change from the open to the close averages +0.01% (median +0.06%; from -7.63% to +11.18%); it is above zero on 53.1% of them."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "3698",
+      "plan_path": "3695",
+      "same": false
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "0.014",
+      "plan_path": "0.013875 (0.014 at the auditor's precision)",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.057",
+      "plan_path": "0.057376 (0.057)",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "1966",
+      "plan_path": "1962 (share_positive 0.530988 x 3695)",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "1699",
+      "plan_path": "1697 (share_negative x 3695)",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "33",
+      "plan_path": "36 (share_zero x 3695)",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "53.2",
+      "plan_path": "53.1",
+      "same": false
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "11.18",
+      "plan_path": "11.1827",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-7.63",
+      "plan_path": "-7.6339",
+      "same": true
+     }
+    ],
+    "explanation": "The plan asks what the auditor computed: SPY, whole history, sessions whose open (the 09:30 bar's from 2016, the daily open before; the tool's `open` is the same) is below the previous daily close, statistics of open-to-close percent change. The tool's two calculators agree (status confirmed). The mean, median, largest rise and largest fall match. The count, the higher/lower/unchanged counts and the up share differ. All the differences come from PLAN_CALCULATION.md section 1 (\"Rounding\": every stored price is rounded to 4 decimals with numpy.round when loaded; \"Comparing\": comparisons use values rounded to 6 decimals). The auditor compared the raw values. The daily record is stored in single precision, so a close of 435.69 is held as 435.690002.\n\n(1) Count 3698 vs 3695. On 2023-11-07 (open 435.69 vs previous close 435.69000244), 2024-02-08 (498.1 vs 498.10000610) and 2024-10-16 (579.78 vs 579.78002930), the 09:30 bar's open equals the previous close to the cent. Raw float noise makes it look \"below\", so the auditor counted these days. After the tool's 4-decimal rounding they are equal, and the tool leaves them out.\n\n(2) Higher/lower/unchanged (1966/1699/33 vs 1962/1697/36). Besides the 3 dropped sessions, 3 sessions have an open-to-close change that is zero after rounding but nonzero on raw values: 2018-05-25 (open 272.15, close 272.14999390, raw -0.0000022%), 2018-10-02 (291.56 vs 291.55999756, raw negative) and 2019-06-14 (289.26 vs 289.26000977, raw positive). The tool counts these as unchanged. So: higher 1966 minus 2019-06-14 minus the 3 dropped days (all up) = 1962. Lower 1699 minus 2 = 1697. Unchanged 33 + 3 = 36. Up share 1962/3695 = 53.1% vs 1966/3698 = 53.2%.\n\nMy program (no strata import) reproduces both sets of figures exactly. Under the auditor's raw-price convention it gives n=3698, up 1966, down 1699, zero 33, 53.16%, mean 0.0141, median 0.0574. Under the tool's section 1 rounding (4-decimal prices, 6-decimal comparisons, open from the first bar of a whole minute session) it gives n=3695, up 1962, down 1697, zero 36, 53.10%, mean 0.0139. It lists the dates above.\n\nThe tool's 95% interval for the mean, its t-statistic and its baseline (all sessions) have no counterpart in the auditor's note. V10's \"0 of 3,698 happened\" frequency was not a figure the auditor endorsed, so no plan targets it."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The plan matches the auditor's calculation: SPY over the whole history, sessions whose open is below the previous daily close, and statistics of the open-to-close percent change. The open is the first minute bar's open on whole minute sessions (2016 onward) and the daily open otherwise. I re-ran it and both of the tool's calculators agree (status confirmed, check.agree true). The tool gives n=3695, mean 0.013875, median 0.057376, min -7.633901, max 11.182717, shares up/down/zero 0.530988/0.459269/0.009743, which is 1962/1697/36.\n\nI wrote my own program (polars and numpy, no strata import, run with -I) that reads the raw files. Under the auditor's convention (raw 09:30-bar or daily open, raw previous close, raw comparisons) it gives exactly the auditor's figures: n=3698, mean 0.0141, median 0.0574, up 1966, down 1699, zero 33, 53.16% up, extremes -7.6339 and +11.1827. Under the tool's documented convention (section 1: prices rounded to 4 decimals on load, comparisons on 6-decimal values; section 6: zero share after rounding to 6 decimals; first bar of a whole minute session) it gives exactly the tool's figures: n=3695, mean 0.013875, median 0.057376, 1962/1697/36, 53.10%.\n\nSix sessions account for every difference, and the section 1 \"Rounding\" and \"Comparing\" rules decide each one.\n- Three are left out by the tool because the open equals the previous close after rounding. The auditor counted them because the single-precision daily close is slightly above the cent value: 2023-11-07 (open 435.69 vs previous close 435.69000244, change +0.2846%), 2024-02-08 (498.1 vs 498.10000610, +0.0442%) and 2024-10-16 (579.78 vs 579.78002930, +0.4346%). All three are up days.\n- Three stay selected but have a change of exactly 0 after rounding, where the raw change is a tiny nonzero number: 2018-05-25 (open 272.15, raw change -0.0000022%), 2018-10-02 (291.56, -0.0000008%) and 2019-06-14 (289.26, +0.0000034%).\n\nSo up is 1966-3-1=1962, down is 1699-2=1697, and zero is 33+3=36. These are the same dates and the same arithmetic the first agent gave.\n\nOne other session was checked: 2019-08-12 is not a whole minute session, so the tool uses the daily open there while the auditor used the 09:30 bar. It changes no figure. Every whole minute session starts at 09:30, and the tool's count of 2741 sessions with minute bars matches mine. Nothing is decided outside the documented conventions, so the difference is a matter of convention, not a defect."
+   }
+  },
+  {
+   "key": "jordan/jh-21#6",
+   "slug": "jordan_jh_21_6",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "jordan_jh_21_6.main.plan.json",
+      "status": "confirmed",
+      "reading": "On QQQ, over the whole stored history (1999-03-10 to 2026-11-27), on sessions where the open is below the previous close: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero; and also how often the close is above the open; and also how often the close is below the open; and also how often the close equals the open.",
+      "headline": "QQQ. Across 3,052 qualifying sessions, the percent change from the open to the close averages +0.02% (median +0.07%; from -8.06% to +19.64%); it is above zero on 52.9% of them. Close above open on 1,615 of 3,052 (52.9%); below on 1,408 (46.1%); equal on 29 (1.0%). Both calculators agree (check.agree = true)."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "3056",
+      "plan_path": "3052",
+      "same": false
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "0.02",
+      "plan_path": "0.0195 (0.02 at the auditor's precision)",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.068",
+      "plan_path": "0.0679 (0.068)",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "1622",
+      "plan_path": "1615",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "1410",
+      "plan_path": "1408",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "24",
+      "plan_path": "29",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "53.1",
+      "plan_path": "52.9",
+      "same": false
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "19.64",
+      "plan_path": "19.64",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-8.06",
+      "plan_path": "-8.06",
+      "same": true
+     }
+    ],
+    "explanation": "The plan asks exactly what the auditor computed: QQQ over the whole history, sessions whose open is below the previous daily close, the open-to-close move in percent, and counts of closes above, below and equal to the open. The run was confirmed, with both calculators agreeing. The mean, median, largest rise and largest fall match the auditor. The day count and the up/down/unchanged split do not.\n\nEvery difference has one cause. The daily record is stored in single precision, so whole-cent prices carry noise. For example, 110.91 is stored as 110.91000366 and 118.96 as 118.95999908. The auditor compared the raw values exactly. The tool rounds every price to 4 decimals when it loads it and compares at 6 decimals (PLAN_CALCULATION.md section 1, \"Rounding\" and \"Comparing\"), so those sessions become ties.\n\n1) Four sessions where the 09:30 open equals the previous close to the cent count as gap-downs for the auditor (noise puts the stored previous close slightly above), but not for the tool, where they tie. They are 2016-04-14 (open 110.91, previous close 110.91000366), 2017-12-27 (156.52 vs 156.52000427), 2018-03-20 (167.10 vs 167.10000611) and 2019-03-20 (179.05 vs 179.05000305). All four closed above the open. That gives 3,056 vs 3,052 sessions and 4 of the 7 extra up days.\n\n2) Five sessions in both sets have a close equal to the open to the cent. The auditor's exact comparison calls them up or down; the tool calls them unchanged:\n- up for the auditor: 2018-08-30, 2019-06-21, 2022-08-23 (the other 3 extra up days)\n- down for the auditor: 2016-12-12, 2017-11-14 (1,410 vs 1,408 down)\nThat makes unchanged 24 + 5 = 29. The up share follows: 1,622/3,056 = 53.1% vs 1,615/3,052 = 52.9%.\n\nThe auditor's open (the 09:30 bar from 2016) and the tool's (the first bar of a whole minute session, section 3) gave the same open on every session, so that rule causes no difference.\n\nMy own program, which does not import strata, reproduces both sides exactly. Under the auditor's convention (raw values, exact comparisons) it gets n=3056, up 1622, down 1410, unchanged 24, 53.1%, mean 0.0197, median 0.0679, extremes +19.64/-8.06. Under the tool's convention (4-decimal rounding, comparison at 6 decimals, first bar of a whole minute session) it gets n=3052, up 1615, down 1408, unchanged 29, mean 0.0195. One caveat: it spots 13:00 early closes from where the bars stop rather than from a trading calendar, which only matters for the whole-session test.\n\nThe tool's notes and intervals (the 95% interval, the baseline and the p-value) have no counterpart in the audit."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation is correct. I reproduced it exactly.\n\nThe plan is the auditor's calculation: QQQ over the whole history (1999-03-10 to 2026-11-27), sessions where gap_percent < 0 (the open is below the previous daily close), and the open-to-close move in percent, with closes counted above, below and equal to the open. So I wrote no replacement plan.\n\nI re-ran the tool myself. It gave status confirmed with check.agree = true, so its two calculators agree. Figures: n = 3052, mean 0.0195, median 0.0679, min -8.06, max +19.64, close above the open 1615 (52.9%), below 1408, equal 29. One session is not evaluable: the first, which has no previous close.\n\nMy own program (no strata import) works from the raw yahoo daily file and the alpaca minute files. It reproduces both sides:\n- Auditor's convention (09:30 bar open from 2016, raw single-precision values, exact comparisons): n = 3056, up 1622 (53.08%), down 1410, unchanged 24, mean 0.0197, median 0.0679, extremes -8.06 and +19.64.\n- Tool's convention: n = 3052, up 1615, down 1408, unchanged 29, mean 0.0195. Here every price is rounded to 4 decimals on load and compared at 6 decimals (section 1), the open is the first bar of a whole minute session, and early closes follow the calendar rules.\n\nThe differences all come from section 1 (\"Rounding\" and \"Comparing\").\n\nFour sessions are gap-downs for the auditor only. On each, the 09:30 open equals the previous close to the cent, and single-precision noise puts the stored previous close slightly higher. After rounding to 4 decimals they tie, so they are not gap-downs for the tool. All four closed above the open:\n- 2016-04-14: open 110.91, previous close 110.91000366\n- 2017-12-27: open 156.52, previous close 156.52000427\n- 2018-03-20: open 167.10, previous close 167.10000611\n- 2019-03-20: open 179.05, previous close 179.05000305\n\nFive sessions are in both sets with the close equal to the open to the cent. The auditor's exact comparison calls them up or down; after rounding the tool calls them equal:\n- down for the auditor: 2016-12-12 (stored close 118.95999908 vs open 118.96) and 2017-11-14 (153.30999756 vs 153.31)\n- up for the auditor: 2018-08-30 (186.41000366 vs 186.41), 2019-06-21 (188.57000732 vs 188.57) and 2022-08-23 (314.10000610 vs 314.10)\n\nThat accounts for every difference: 3056 - 4 = 3052, 1622 - 4 - 3 = 1615, 1410 - 2 = 1408, and 24 + 5 = 29. The opening-price rule decides nothing:\n- On all 2016+ sessions the first bar is at 09:30.\n- Every 2016+ session is a whole minute session, early closes included.\n- No 2016+ daily session lacks minute bars.\n\nNo session is decided by anything the conventions leave unstated, and the tool's two calculators agree. The tool's figure is correct under its documented conventions."
+   }
+  },
+  {
+   "key": "morgan/mh-01#1",
+   "slug": "morgan_mh_01_1",
+   "verdict": "convention",
+   "cause": "high_or_low_from_minute_bars",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "morgan_mh_01_1.compare.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where this session's high is above the previous session's high: how often this session's close is below the previous session's high.",
+      "status": "confirmed",
+      "headline": "SPY. On 1,862 of 4,592 qualifying sessions (40.5%), this session's close is below the previous session's high."
+     },
+     {
+      "file": "morgan_mh_01_1.touches.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the price trades above the previous session's high at some point in the session: how many sessions that is, and what share of all sessions in the period; and also how often this session's close is below the previous session's high.",
+      "status": "confirmed",
+      "headline": "SPY. 4,592 of the 8,515 sessions on which the conditions can be checked (53.9%) meet them; on the other 1 of the period's 8,516 sessions they cannot be checked. On 1,862 of 4,592 qualifying sessions (40.5%), this session's close is below the previous session's high."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions_matched (high above previous high)",
+      "auditor": "4579",
+      "plan_path": "4592",
+      "same": false
+     },
+     {
+      "figure": "sessions_happened (close below previous high)",
+      "auditor": "1854",
+      "plan_path": "1862",
+      "same": false
+     },
+     {
+      "figure": "sessions_did_not",
+      "auditor": "2725",
+      "plan_path": "2730",
+      "same": false
+     },
+     {
+      "figure": "share_pct",
+      "auditor": "40.5",
+      "plan_path": "40.5 (40.549)",
+      "same": true
+     },
+     {
+      "figure": "first_session",
+      "auditor": "1993-02-01",
+      "plan_path": "1993-02-01 (period starts 1993-01-29; first qualifying session from own program under the tool convention is 1993-02-01; the run itself reports only the period's ends)",
+      "same": true
+     },
+     {
+      "figure": "last_session",
+      "auditor": "2026-11-27",
+      "plan_path": "2026-11-27",
+      "same": true
+     },
+     {
+      "figure": "auditor secondary reading (one-minute highs where a whole session is stored): 1,856 of 4,581, 40.5%",
+      "auditor": "1856 / 4581 (40.5%)",
+      "plan_path": "1862 / 4592 (40.5%)",
+      "same": false
+     }
+    ],
+    "explanation": "Both plans (compare high > prev_high, and touches prev_high above from open to close) ran confirmed with the two calculators in agreement: 1,862 of 4,592 sessions (40.5%), 2,730 did not. The auditor's main figures come from the daily record only: 1,854 of 4,579 (40.5%), 2,725 did not, first 1993-02-01, last 2026-11-27. The percentage and the first and last sessions match. The counts differ for one reason. Under PLAN_CALCULATION.md section 3 (high/low) and section 1 (whole minute session), a session's high, and so prev_high too, is the highest one-minute bar high together with the close on every whole minute session (2,741 sessions from 2016 on). The daily record's high is used only on the other sessions. The plan language has no value that reads the daily record's high on a session that has minute bars, so the auditor's daily-only convention cannot be asked for after 2016. The tool's documented convention gives the answer instead.\n\nMy own program (no strata import) gets both results exactly from the raw files. Daily record only: 1854/4579, 2725 did not, first 1993-02-01, last 2026-11-27. Tool convention: 1862/4592, 2730 did not.\n\nThe two disagree on 17 sessions, all where the minute high and the daily high differ by cents on the session itself or the one before.\n- Selected only under the tool's convention: 2017-06-29, 2017-10-09, 2017-11-20, 2018-01-31, 2019-07-09, 2019-12-23, 2020-04-16, 2020-06-10, 2020-10-29, 2023-12-05 and 2024-02-06 (the close is below the previous high on each), plus 2019-09-17, 2020-04-02 and 2020-09-09 (the close is not below it). For example, on 2018-01-31 the previous high is 283.29 from minute bars but 284.74 in the daily record, against a high of 283.30.\n- Selected only in the daily record, close below: 2017-10-06 (minute high 254.46 against the daily 254.70; the previous high is 254.68 either way).\n- Selected both ways, close below only in the daily reading: 2019-01-02 and 2021-07-20 (the minute previous high is lower than the daily one, so the close is no longer below it).\nNet: +13 sessions selected and +8 hits, which gives 4,592 and 1,862.\n\nThe auditor's second figure (1,856 of 4,581, one-minute highs where a whole session is stored) has no exact counterpart. The tool gives 1,862 of 4,592, also 40.5%. I could not reproduce 1,856/4,581 under any variant I tried: different whole-session rules, with or without early-close handling, with or without the close in the high, the previous high from the daily record or from minute bars. My results were 1862/4592, 1853/4578, 1863/4593 and 1854/4579. The auditor's note does not say enough to pin that rule down. The tool's own figure under its documented convention is reproduced exactly, so I found no defect.\n\nThe tool's 95% interval, baseline and comparison with other sessions have no counterpart in the audit."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "I confirmed the first agent's explanation exactly. Both plans fit the auditor's question (\"spy takes out PDH intraday - how often does it close back under it\"): SPY, the whole stored history, sessions where the high is above the previous session's high (or the price trades above it from open to close), counting how often the close is below the previous session's high. So I wrote no correction plan.\n\nI ran both plans again myself. Both came back confirmed, with the two calculators agreeing (check.agree = true): 1,862 of 4,592 (40.5488%), 2,730 did not. One session (the first, 1993-01-29) cannot be evaluated because it has no previous session. 2,741 sessions have one-minute bars.\n\nMy own program reads the raw parquet files and does not import strata. It uses a hand-written list of NYSE early closes, which I checked against the bars (no mismatches). It gives:\n- Auditor's reading (daily record only): 1,854 of 4,579 (40.4892%), 2,725 did not, first 1993-02-01, last 2026-11-27. This matches the auditor exactly.\n- Tool's documented convention: 1,862 of 4,592 (40.5488%), 2,730 did not, first 1993-02-01, last 2026-11-27. This matches the tool exactly. The convention is: whole minute session per section 1 (first bar at minute 585 or earlier, last bar + 1 at or after C(d) - 15); high per section 3 = the highest bar high together with the close on a whole minute session, else the daily high; prev_high = that same value one session back; rounded to 4 decimals, compared at 6.\n\nThe readings differ on the same 17 sessions the first agent listed. Each one is a whole minute session, and so is the session before it.\n- Selected only under the tool's convention, close below the previous high (hit): 2017-06-29 (previous high 243.715 from minute bars vs 243.72 daily), 2017-10-09, 2017-11-20, 2018-01-31 (minute previous high 283.29 vs daily 284.74, against a high of 283.30), 2019-07-09, 2019-12-23, 2020-04-16, 2020-06-10, 2020-10-29, 2023-12-05, 2024-02-06.\n- Selected only under the tool's convention, close not below: 2019-09-17, 2020-04-02, 2020-09-09.\n- Selected only in the daily reading: 2017-10-06. The minute high is 254.46 vs 254.70 daily; the previous high is 254.68 either way.\n- Selected both ways but a hit only in the daily reading: 2019-01-02 (minute previous high 250.16 < close 250.18 < daily 250.19) and 2021-07-20 (minute previous high 426.71 vs daily 431.41, close 431.06).\n\nNet change: +13 sessions selected and +8 hits. Every one of these sessions is decided by section 3's high rule applied to the session and to the one before. The minute bars are used because of section 1's whole-session rule, and the comparison follows section 1's rounding. No session depends on anything the conventions leave unsaid.\n\nThe plan language has no value that reads the daily record's high on a session with minute bars, so the auditor's daily-only reading cannot be written as a plan for 2016 onward.\n\nThe auditor's secondary figure (1,856 of 4,581, minute highs where a whole session is stored) I could not reproduce either. My variants gave 1,853/4,578 (minute high today, daily previous high, with or without the close), 1,863/4,593 (daily today, minute previous high), and 1,862/4,592 (minute both ways, with or without the close, whole sessions or any session with bars). That figure stays unexplained, but it is not the auditor's main figure, and it is 40.5% like the rest.\n\nThe tool is correct under its documented conventions. The gap is a difference of convention, not a defect."
+   }
+  },
+  {
+   "key": "morgan/mh-09#1",
+   "slug": "morgan_mh_09_1",
+   "verdict": "no_auditor_figure",
+   "cause": null,
+   "first_agent": {
+    "verdict": "could_not_finish",
+    "plans": [
+     {
+      "file": "morgan_mh_09_1.nearest.plan.json",
+      "reading": "On SPY, since 1993, on sessions where on each of at least 4 sessions in a row up to and including the previous session, that session closes below its own previous close: the average and median of the percent change from the previous close to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 289 qualifying sessions, the percent change from the previous close to the close averages +0.40% (median +0.36%; from -6.98% to +14.52%); it is above zero on 64.4% of them."
+     }
+    ],
+    "comparison": [],
+    "explanation": "There is nothing to compare. The audit record has an empty auditor_figures, and the auditor's verdict was \"cannot_check\". V10 showed no reading and gave no symbol, condition or period, so the auditor recalculated nothing. With no auditor calculation, I cannot test whether the plan path reproduces it.\n\nFor the record, I wrote the nearest plan for the user's question: SPY since 1993, the session after 4 or more down closes in a row, measuring the close-to-close percent change. It checks as valid, and its two calculators agree (status confirmed). It reports n=289, mean +0.40%, median +0.36%, and 64.4% of those sessions closing up. My own program, which does not import strata, read the raw Yahoo daily SPY file (1993-01-29 to 2026-11-27, 8,516 sessions) and got the same figures: n=289, mean 0.3958, median 0.3600, up share 0.6436.\n\nSo V10's \"289 days\" was very likely this same set of sessions. Its \"0.0%\" rates and the labels \"Changed review, start\" and \"previous\" look like a reporting fault in V10, not a real count. That is only an inference; no auditor figure confirms it."
+   },
+   "second_agent": {
+    "verdict": "undetermined",
+    "confirmed": true,
+    "what_i_found": "There is no auditor figure to test against, so the comparison can't be decided either way. The first agent's account holds up on every point I could check.\n\nThe audit record has an empty auditor_figures. The auditor's verdict is \"cannot_check\", because V10 showed no reading and gave only the type \"compare\", with no symbol, condition or period. So there is no auditor calculation to rebuild or to compare with the plan path.\n\nThe first agent's nearest plan is a fair reading of the user's question (\"4 down days in a row on spy. what's day 5 do? since 93\"). It runs on SPY from 1993-01-01 to the end of the stored history. It selects sessions where the streak of closes below the previous close, ending on the previous session, is at least 4. It measures day_change_percent (previous close to close). One choice is open to debate: \">= 4\" also counts day 6, 7 and so on of longer streaks. Read as exactly 4 down days followed by day 5, my program gets n=186, mean +0.2921%, median +0.2412%, up share 62.37%.\n\nMy own program (morgan_mh_09_1_verify/verify.py) does not import strata. It reads the raw Yahoo daily SPY file: 8,516 sessions from 1993-01-29 to 2026-11-27, stored as double, with no duplicate dates. Under the tool's documented rules, it reproduces the tool's figures to 6 decimals:\n- closes rounded to 4 decimals (section 1), and comparisons made after rounding to 6 decimals\n- a streak stops at a false or unknown session (section 3)\n- the first session has no previous close, so it is the 1 not-evaluable session (sections 3 and 6)\n\nFigures from both sides: n=289, mean 0.395808, median 0.360087, std 1.920328, min -6.983899, max 14.519774, P10 -1.502124, P25 -0.39278, P75 1.117693, P90 2.109399, up 64.3599%, down 35.6401%, zero 0%. The baseline is n=8515, mean 0.039844, median 0.062954. I listed the tool's sessions with a rows plan (morgan_mh_09_1.verify.rows.plan.json). It also returned 289 sessions, status confirmed, with its two calculators in agreement. The first sessions match mine date for date: 1993-02-19, 1993-04-23, 1993-04-26, 1993-04-27, 1993-06-08, and so on.\n\nUsing the unrounded closes instead changes no selected session. The median moves only in the 4th decimal (0.359971). There are 62 sessions whose close equals the previous close after rounding, such as 1993-02-08 and 1993-03-16. Under the documented \"<\" 0 rule they count as not down and end a streak, so no session is decided by anything the conventions leave unsaid.\n\nV10's \"289 days\" equals the size of this selection. That supports the first agent's inference that V10 computed this set and then reported it wrongly (the \"0.0%\" rates and the labels \"Changed review, start\" and \"previous\"). Without an auditor figure, this remains an inference."
+   }
+  },
+  {
+   "key": "morgan/mh-12#1",
+   "slug": "morgan_mh_12_1",
+   "verdict": "convention",
+   "cause": "the_close_is_an_observation",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "morgan_mh_12_1.avg_a.plan.json",
+      "status": "confirmed",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04): the average and median of ((the highest price from the open until 10:00 New York time minus the lowest price from the open until 10:00) divided by the open) times 100 ...; and also the same for 10:00-10:30 divided by the price at 10:00, 10:30-11:00 divided by the price at 10:30, 11:00-11:30 divided by the price at 11:00. Assumed: whole stored history; range = high minus low as a percentage of the part's first price (09:30: the session open; later parts: the price at the part's start).",
+      "headline": "09:30-10:00 mean 0.41799 (n 2,741); 10:00-10:30 0.36733 (n 2,741); 10:30-11:00 0.32268; 11:00-11:30 0.29371. Calculators agree."
+     },
+     {
+      "file": "morgan_mh_12_1.avg_b.plan.json",
+      "status": "confirmed",
+      "reading": "Same form, the average and median of the 11:30-12:00, 12:00-12:30, 12:30-13:00 and 13:00-13:30 ranges, each (highest minus lowest) divided by the price at the part's start, times 100.",
+      "headline": "11:30 0.26720; 12:00 0.24861; 12:30 0.23415 (n 2,741); 13:00 0.24309 (n 2,719)."
+     },
+     {
+      "file": "morgan_mh_12_1.avg_c.plan.json",
+      "status": "confirmed",
+      "reading": "Same form, the average and median of the 13:30-14:00, 14:00-14:30, 14:30-15:00 and 15:00-15:30 ranges, each divided by the price at the part's start, times 100.",
+      "headline": "13:30-14:00 mean 0.23159 (n 2,719), the lowest of the 13 parts; 14:00 0.26208; 14:30 0.26052; 15:00 0.27072."
+     },
+     {
+      "file": "morgan_mh_12_1.avg_d_widest.plan.json",
+      "status": "confirmed",
+      "reading": "The average and median of ((the highest price from 15:30 to the close minus the lowest price from 15:30 to the close) divided by the price at 15:30) times 100; and also how often the 09:30-10:00 range (divided by the open, times 100) is at least the largest of the 10:00 ... 12:30-13:00 ranges, and for each later part (13:00-13:30 ... 15:30-close) either it is at least that part's range or the time of day at which the low in the last 1 minute was first traded is at or before 13:00 (an early close).",
+      "headline": "15:30-close mean 0.34510 (n 2,719); 09:30-10:00 widest on 879 of 2,741 sessions (32.07%). Calculators agree."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions",
+      "auditor": "2,741",
+      "plan_path": "2,741 (n of the 09:30-10:00 average and of the widest-part frequency)",
+      "same": true
+     },
+     {
+      "figure": "avg_range_0930_1000_pct",
+      "auditor": "0.42 (note: 0.418)",
+      "plan_path": "0.41799 -> 0.418",
+      "same": true
+     },
+     {
+      "figure": "avg_range_1000_1030_pct",
+      "auditor": "0.37 (note: 0.367, second widest)",
+      "plan_path": "0.36733 -> 0.367, second widest of 13",
+      "same": true
+     },
+     {
+      "figure": "avg_range_quietest_1330_1400_pct",
+      "auditor": "0.23 (note: 0.232, quietest is 13:30-14:00)",
+      "plan_path": "0.23159 -> 0.232 on 2,719 sessions, lowest of the 13 parts (next 12:30-13:00 at 0.234)",
+      "same": true
+     },
+     {
+      "figure": "widest_range_in_0930_1000 sessions (count)",
+      "auditor": "880",
+      "plan_path": "879",
+      "same": false
+     },
+     {
+      "figure": "widest_range_in_0930_1000_share_pct",
+      "auditor": "32.1",
+      "plan_path": "32.07 -> 32.1",
+      "same": true
+     }
+    ],
+    "explanation": "Every average matches the auditor's figure at the precision shown, and so does the session count of 2,741. These are 0.418, 0.367 and 0.232, with 13:30-14:00 the quietest part and 10:00-10:30 second widest. The 32.1% share also matches. The only difference is the count behind that share: the auditor has 880 sessions on which 09:30-10:00 had the widest range, and the plan path has 879. Both use 2,741 sessions.\n\nMy own program (no strata import) traced this to one session, 2017-10-20. The auditor took each part's range from the one-minute bars only. On that day the 15:30-16:00 bars run from 256.79 to 257.09, which is 0.1168% of the part's first open. That is below the 09:30-10:00 range of 0.1208%, so the auditor counts 09:30 as widest. PLAN_CALCULATION.md section 2 (observations of a window that ends at the close) adds the session's daily close as one more observation in the last minute. The daily close was 257.11, above the 15:59 bar's high of 257.09. With it, the tool's 15:30-close range becomes 0.1246%, which beats 09:30, so the session is not counted. The tool's own rows for that date confirm this: r0930 0.120764, r1530 0.124574, and the highest price from 15:30 to the close is 257.11.\n\nThe same program gives 880 under the auditor's rule (bars only, base = open of the part's first bar) and 879 under the tool's rule (close added as an observation, base = price at the part's start). It finds no other session that differs.\n\nOne part of the auditor's calculation cannot be written exactly in a plan: dividing a later part's range by the open of that part's first bar. A plan has no value for the open of an intraday bar. The nearest is \"price at\" the part's start, which is the previous bar's close, so the plan uses that. My program shows this change alters no count and no average at the precision shown. Only the section 2 close observation moves a figure.\n\nThe plan also has to handle early closes. Section 2 says a clock time after 13:00 has no value on an early-close day. My first plan used a 15:00 clock to detect early closes, and that test came out unknown on those days. The early-close test was therefore rewritten as \"the time of the low in the last minute is at or before 13:00\". With it, the 22 early-close sessions are compared over the parts that exist, as the auditor did. Eleven of them count as 09:30-widest.\n\nBoth calculators agree on every plan, and all four plans' status is confirmed. The tool's 95% intervals and medians have no counterpart in the auditor's note."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation holds. The difference comes from a documented convention, not a tool defect.\n\nThe four plans match the auditor's calculation: SPY, the whole stored history, no conditions, and 13 thirty-minute parts. Each range is (highest minus lowest) divided by the part's first price, times 100. Widest means the 09:30-10:00 range is at least as large as every other part that exists that day. Early closes are detected by \"time of the low in the last minute <= 13:00\", which correctly limits those days to the parts up to 13:00. I saw no need for a different plan.\n\nMy own program (no strata import) reads the raw daily and one-minute parquet files, uses its own early-close rule and the whole-minute-session test, and finds 2,741 sessions, 22 of them early closes.\n\nUnder the auditor's rule (one-minute bars only), the base can be either the open of the part's first bar (A1) or the previous bar's close (A2). Both give:\n- 09:30-10:00: 0.41799\n- 10:00-10:30: 0.36733 (second widest)\n- 13:30-14:00: 0.23159 (quietest, n 2,719)\n- 09:30-10:00 widest on 880 of 2,741 sessions (32.11%)\n\nA1 and A2 differ on no session.\n\nUnder the tool's documented rule, I get every average the same except two:\n- 12:30-13:00 becomes 0.23415, from 0.23414\n- 15:30-close becomes 0.34510, from 0.34442\n\nThe widest count is 879 of 2,741 (32.07%), with no ties.\n\nThis matches a fresh rerun of the tool's widest plan: status confirmed, both calculators agree, k 879, n 2,741, 15:30-close mean 0.345097.\n\nExactly one session differs, 2017-10-20:\n- 09:30-10:00 range: 0.120764 under every rule.\n- 15:30-16:00 range from the bars only: 0.116786 (first-bar-open base) or 0.116788 (previous-close base). This is below 09:30, so the auditor counts 09:30 as widest.\n- The daily close was 257.11. PLAN_CALCULATION.md section 2 adds the daily close as an extra observation at the last minute of any window that ends at the close. Section 3's highest and lowest use that rule. With it, the 15:30-close high becomes 257.11 and the range 0.124574, which beats 09:30, so the tool does not count the session.\n- Section 3 also sets the tool's base: price at 15:30 = the close of the last bar before 15:30. The base choice changes nothing.\n\nEvery figure the auditor reported matches at the precision shown: 2,741 sessions, 0.42, 0.37, 0.23 and 32.1%. Only the underlying count differs, 880 against 879. Each session is decided by a written rule (section 1 whole-session test and rounding; sections 2 and 3 for the close observation and the price at T), and the tool's two calculators agree."
+   }
+  },
+  {
+   "key": "morgan/mh-18#1",
+   "slug": "morgan_mh_18_1",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "morgan_mh_18_1.after_close.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the previous session closes at least 2% below its own previous close: the average and median of the percent change from this session's close to the close five sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 341 qualifying sessions, the percent change from the close to the close five sessions later averages +0.62% (median +0.63%; from -19.79% to +19.40%); it is above zero on 58.7% of them."
+     },
+     {
+      "file": "morgan_mh_18_1.fall_close.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the close is at least 2% below the previous close: the average and median of the percent change from this session's close to the close five sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 341 qualifying sessions, the percent change from the close to the close five sessions later averages +0.79% (median +0.69%; from -18.91% to +19.40%); it is above zero on 59.5% of them."
+     },
+     {
+      "file": "morgan_mh_18_1.after_open.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27), on sessions where the previous session closes at least 2% below its own previous close: the average and median of the percent change from this session's open to the close five sessions later, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 341 qualifying sessions, the percent change from the open to the close five sessions later averages +0.85% (median +0.78%; from -21.58% to +16.68%); it is above zero on 60.1% of them."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "341",
+      "plan_path": "341 (342 selected, 1 with no value), all three plans",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_avg_move_pct",
+      "auditor": "0.62",
+      "plan_path": "0.6159 -> 0.62",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_median_pct",
+      "auditor": "0.63",
+      "plan_path": "0.6298 -> 0.63",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_ended_higher_pct",
+      "auditor": "58.7",
+      "plan_path": "58.65 -> 58.7",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_quartile_low_pct",
+      "auditor": "-1.70",
+      "plan_path": "-1.6952 -> -1.70",
+      "same": true
+     },
+     {
+      "figure": "from_that_sessions_close_quartile_high_pct",
+      "auditor": "2.91",
+      "plan_path": "2.9069 -> 2.91",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_avg_move_pct",
+      "auditor": "0.79",
+      "plan_path": "0.7856 -> 0.79",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_median_pct",
+      "auditor": "0.69",
+      "plan_path": "0.6887 -> 0.69",
+      "same": true
+     },
+     {
+      "figure": "from_fall_sessions_close_ended_higher_pct",
+      "auditor": "59.5",
+      "plan_path": "59.53 -> 59.5",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_5_sessions_later_avg_move_pct",
+      "auditor": "0.85",
+      "plan_path": "0.8489 -> 0.85",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_5_sessions_later_median_pct",
+      "auditor": "0.78",
+      "plan_path": "0.7830 -> 0.78",
+      "same": true
+     },
+     {
+      "figure": "from_open_to_close_5_sessions_later_ended_higher_pct",
+      "auditor": "60.1",
+      "plan_path": "60.12 -> 60.1",
+      "same": true
+     }
+    ],
+    "explanation": "I wrote three plans, one for each reading the auditor reported. (1) Measured from the close of the session after a 2%+ fall to the close 5 sessions later. (2) Measured from the close of the fall session itself. (3) Measured from the open of the session after the fall to the close 5 sessions after that session. Each plan's printed reading matches the auditor's note. All three runs were confirmed: the two calculators agreed session by session. All 12 auditor figures are identical at the precision the auditor shows. That covers the 341 days and, for each reading, the average, median and share ended higher, plus the quartiles -1.70% and +2.91% for reading 1. The auditor's other side remarks (the quartiles, favourable/adverse medians and bootstrap range for the open-based reading, and a 5-session open-to-close variant) are not in its figures list, and I did not score them. For the record, the run's quartiles for plan 3 are -1.73% and +3.38%, matching the note. The run's 95% interval is a t interval, +0.35% to +1.35%, a different method from the auditor's bootstrap. As an independent check, my own program (no strata import, reading the raw daily parquet) reproduces readings 1 and 2 exactly. For reading 3 it gives a median of +0.786% (shown as +0.79%) when every open comes from the daily record. The tool's +0.783% (+0.78%, the auditor's figure) comes from its documented rule in PLAN_CALCULATION.md section 3: on sessions with full one-minute bars, the open is the first bar's open. This is not a difference from the auditor, so the verdict is same."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "morgan/mh-23#2",
+   "slug": "morgan_mh_23_2",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "morgan_mh_23_2.touch5_to_20261125.plan.json",
+      "reading": "On SPY, up to 2026-11-25: how often the price trades at or above the level 5% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "SPY. On 24 of 8,515 sessions (0.3%), the price trades at or above the level 5% above the open at some point in the session."
+     },
+     {
+      "file": "morgan_mh_23_2.touch5.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27): how often the price trades at or above the level 5% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "SPY. On 24 of 8,516 sessions (0.3%), the price trades at or above the level 5% above the open at some point in the session."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "8515",
+      "plan_path": "8515 (period up to 2026-11-25); 8516 on the whole store as it is now, which has one more session, 2026-11-27",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "24",
+      "plan_path": "24",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "8491",
+      "plan_path": "8491 (8515 - 24); 8492 on the whole store now",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "0.3",
+      "plan_path": "0.2819 (0.3 to one decimal)",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "0.2 (95% Wilson)",
+      "plan_path": "0.19 (0.2 to one decimal)",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "0.4 (95% Wilson)",
+      "plan_path": "0.42 (0.4 to one decimal)",
+      "same": true
+     }
+    ],
+    "explanation": "The plan path gives every one of the auditor's figures. The auditor's reading was: SPY trades 5% or more above the session's open at some point between the open and the close, over the whole history. I wrote that as a frequency of touches at_or_above level(open, +5%), open to close.\n\nRun over the store as it is now, the plan reports 24 of 8,516. The extra session is 2026-11-27. The SPY daily file was last modified on 27 Nov 2026 at 13:20, after the audit, and that is when this row was added. On that day the open was 725.86 and the high 729.15, well below the 5% level of 762.153, so it is not a hit. This is a difference in data vintage, not in the calculation.\n\nWith the period ending 2026-11-25, which is the history the auditor had, the plan reports exactly 24 of 8,515 (0.28%), 8,491 not. Its 95% interval is 0.19% to 0.42%, which rounds to the auditor's 0.2% to 0.4%. Both calculators agree (status confirmed).\n\nMy own program does not import strata. It reproduces 24/8515 with a Wilson interval of 0.189% to 0.419% for that period, and 24/8516 for the store now. It gets the same count from the daily record and from the one-minute bars where they are stored; the two readings differ on no session. It also lists the 24 hit dates, from 1997-10-28 to 2025-04-09."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "riley/rh-01#1",
+   "slug": "riley_rh_01_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "riley_rh_01_1.open_to_close.plan.json",
+      "reading": "On IWM, since 2000: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "IWM. Across 6,666 sessions, the percent change from the open to the close averages -0.01% (median +0.03%; from -10.17% to +10.05%); it is above zero on 51.1% of them."
+     },
+     {
+      "file": "riley_rh_01_1.open_to_close_thru_audit.plan.json",
+      "reading": "On IWM, from 2000-01-01 to 2026-11-25: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "IWM. Across 6,665 sessions, the percent change from the open to the close averages -0.01% (median +0.03%; from -10.17% to +10.05%); it is above zero on 51.0% of them."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "6665",
+      "plan_path": "6665 (plan ending 2026-11-25); 6666 with the open-ended plan, which also includes 2026-11-27",
+      "same": true
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "-0.010",
+      "plan_path": "-0.00990 (thru 2026-11-25); -0.00979 open-ended",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.029",
+      "plan_path": "0.02904 (thru 2026-11-25); 0.02906 open-ended",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "3404",
+      "plan_path": "3402 (share_positive 0.510428 x 6665); 3403 open-ended",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "3237",
+      "plan_path": "3236; 3236 open-ended",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "24",
+      "plan_path": "27; 27 open-ended",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "51.1",
+      "plan_path": "51.0 (51.04); 51.1 (51.05) open-ended",
+      "same": false
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "10.05 (2008-10-10)",
+      "plan_path": "10.05 (10.0504)",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-10.17 (2008-10-09)",
+      "plan_path": "-10.17 (-10.1707)",
+      "same": true
+     }
+    ],
+    "explanation": "The auditor measured each IWM session's move from its open to its close, from the first stored session (2000-05-26) on. That fits one statistics measure on change(open -> close) with no conditions. The open-ended plan ran on 6,666 sessions. The store now also holds 2026-11-27 (a move of +0.7247%), which came after the auditor's 6,665 sessions. The second plan ends on 2026-11-25 so it uses exactly the auditor's sessions, and the comparison is made on it. Both plans were confirmed, and the two calculators agreed.\n\nMy independent program reproduces the tool's figures exactly: n 6665, mean -0.009902663775, median 0.029036004646, 3402 up, 3236 down, 27 unchanged. Open-ended it gives 6666, -0.009792455708 and 3403/3236/27. It uses the tool's conventions: the first one-minute bar's open on whole minute sessions (2,740 sessions up to 2026-11-25), otherwise the daily open; the daily close; every price rounded to 4 decimals; the sign decided after rounding to 6 decimals.\n\nThe same program reproduces the auditor's figures exactly with one change: it uses the raw stored values without rounding and compares with zero exactly (n 6665, 3404/3237/24, mean -0.0099, median +0.0290, max +10.05, min -10.17). The daily close is stored in single precision, so a close equal to the open picks up float noise. The open source is not the cause. The auditor also took the minute-bar open, as section 3 does. With the daily open, the counts come out 3398/3238/29 instead.\n\nThree sessions differ, and all three are ties under the tool's rules:\n- 2016-10-03: open 123.82, stored close 123.81999969. The tool has 0, the auditor -2.5e-7.\n- 2017-08-25: open 136.88, stored close 136.88000488. The tool has 0, the auditor +3.6e-6.\n- 2019-11-19: open 159.11, stored close 159.11000061. The tool has 0, the auditor +3.8e-7.\n\nSo the auditor has 2 more up days, 1 more down day and 3 fewer unchanged days. That gives 3402+2=3404, 3236+1=3237 and 27-3=24. The up share moves from 51.04% to 51.07%, which shows as 51.0 against 51.1.\n\nPLAN_CALCULATION.md section 1 documents this convention (\"Rounding\": every stored price rounded to 4 decimals with numpy.round when loaded, because the daily record is stored in single precision; \"Comparing\": decided on values rounded to 6 decimals). The auditor's note does not mention rounding, and the auditor's figures match only the raw values.\n\nThe average, median, largest rise and largest fall agree to the precision the auditor shows. The tool's 95% interval for the mean and its standard deviation and percentiles have no counterpart in the auditor's note."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation holds. Both of its plans are the calculation the auditor made: IWM, from 2000-01-01, no conditions, statistics of the percent change from open to close. The plan ending 2026-11-25 covers exactly the auditor's 6,665 sessions (2000-05-26 to 2026-11-25). The open-ended plan adds 2026-11-27 and has 6,666 sessions. I did not need a corrected plan.\n\nI re-ran both plans. Both came back confirmed, and the tool's two calculators agree on both. The thru-11-25 plan gives n 6665, mean -0.009902663775, median 0.029036004646, share_positive 0.5104276 (3402 up), share_zero 0.0040510 (27 unchanged), 3236 down, min -10.1707, max 10.0504. It uses 2,740 sessions with one-minute bars.\n\nMy own program reads the raw files and does not import strata. It uses the Yahoo daily file and the Alpaca minute bars, an early-close list I wrote by hand, and the whole-minute-session test.\n- Under the tool's conventions it matches the tool exactly. Those conventions are: the open is the first minute bar's open on a whole minute session, otherwise the daily open; the close is the daily close; prices are rounded to 4 decimals; the sign is decided after rounding to 6 decimals. Thru 11-25 the result is n 6665, mean -0.009902663775, median 0.029036004646, 3402/3236/27, with 2,740 minute-open sessions. Open-ended it is n 6666, mean -0.009792455708, 3403/3236/27.\n- With raw unrounded prices and an exact comparison with zero, it matches the auditor exactly: 3404 up, 3237 down, 24 unchanged, 51.07% up, mean -0.0099, median +0.0290, max +10.05 on 2008-10-10, min -10.17 on 2008-10-09.\n- With the daily open instead of the minute open, the counts are 3398/3238/29. That matches neither side, so the auditor also used the minute open and the open source is not what differs.\n\nExactly three sessions differ, and all are ties under the tool's rules:\n- 2016-10-03: open 123.82, stored close 123.81999969. The auditor has -2.5e-7 (a down day); the tool has 0.\n- 2017-08-25: open 136.88, stored close 136.88000488. The auditor has +3.6e-6 (an up day); the tool has 0.\n- 2019-11-19: open 159.11, stored close 159.11000061. The auditor has +3.8e-7 (an up day); the tool has 0.\n\nOn each of these, two rules in section 1 of PLAN_CALCULATION.md decide the result. The \"Rounding\" rule rounds every stored price to 4 decimals when it is loaded, which turns each close into the open exactly; the section notes that the daily record is stored in single precision. The \"Comparing\" rule decides comparisons on values rounded to 6 decimals, and section 6 applies the same rounding to the shares above, below and equal to zero. This accounts for 3402+2=3404 up, 3236+1=3237 down and 27-3=24 unchanged. The up share moves from 51.04% to 51.07%, which displays as 51.0 against 51.1.\n\nNo session is decided by anything the conventions leave unsaid, and the tool's two calculators agree. The difference is a documented convention, not a defect."
+   }
+  },
+  {
+   "key": "riley/rh-04#1",
+   "slug": "riley_rh_04_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "riley_rh_04_1.oc_from_feb93.plan.json",
+      "reading": "On SPY, from 1993-02-01 on: the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 8,515 sessions, the percent change from the open to the close averages +0.01% (median +0.05%; from -8.99% to +11.18%); it is above zero on 52.4% of them."
+     },
+     {
+      "file": "riley_rh_04_1.oc.plan.json",
+      "reading": "On SPY, over the whole stored history (1993-01-29 to 2026-11-27): the average and median of the percent change from the open to the close, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.",
+      "status": "confirmed",
+      "headline": "SPY. Across 8,516 sessions, the percent change from the open to the close averages +0.01% (median +0.05%; from -8.99% to +11.18%); it is above zero on 52.4% of them."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "8515",
+      "plan_path": "8515 (from-1993-02-01 plan; the whole-history plan gives 8516 because it also counts 1993-01-29)",
+      "same": true
+     },
+     {
+      "figure": "avg_move_pct",
+      "auditor": "0.006",
+      "plan_path": "0.006381 (0.006)",
+      "same": true
+     },
+     {
+      "figure": "median_move_pct",
+      "auditor": "0.046",
+      "plan_path": "0.045872 (0.046)",
+      "same": true
+     },
+     {
+      "figure": "days_ended_higher",
+      "auditor": "4463",
+      "plan_path": "4459 (share_positive 0.52367 x 8515)",
+      "same": false
+     },
+     {
+      "figure": "days_ended_lower",
+      "auditor": "3979",
+      "plan_path": "3975",
+      "same": false
+     },
+     {
+      "figure": "days_unchanged",
+      "auditor": "73",
+      "plan_path": "81",
+      "same": false
+     },
+     {
+      "figure": "ended_higher_pct",
+      "auditor": "52.4",
+      "plan_path": "52.37 (52.4)",
+      "same": true
+     },
+     {
+      "figure": "largest_rise_pct",
+      "auditor": "11.18 (2025-04-09)",
+      "plan_path": "11.1827 (11.18)",
+      "same": true
+     },
+     {
+      "figure": "largest_fall_pct",
+      "auditor": "-8.99 (2008-10-09)",
+      "plan_path": "-8.9906 (-8.99)",
+      "same": true
+     }
+    ],
+    "explanation": "The auditor measured SPY's open-to-close percent change over every session with no condition. The 8,515 sessions run from 1993-02-01 to 2026-11-27, which leaves out the first stored row, 1993-01-29, a session with no previous close. On sessions that have minute bars, the auditor's open is the first one-minute bar's open, the same as the tool's `open` in section 3. With daily opens alone the median would be 0.045 and the counts would be 4454/3977/85. The whole-history plan includes 1993-01-29 and gives 8,516 sessions, so the plan that starts at 1993-02-01 is the one compared.\n\nSix of the nine figures are identical: the session count, mean, median, share ending higher, largest rise and largest fall.\n\nThe up, down and unchanged counts differ: 4463/3979/73 for the auditor against 4459/3975/81 for the tool. The cause is one convention, PLAN_CALCULATION.md section 1 (\"Rounding\" and \"Comparing\"). The tool rounds every stored price to 4 decimals when it loads it and decides signs at 6 decimals. The auditor compared the raw stored values exactly. The daily record is stored in single precision, so a close of 250.06 is held as 250.05999755859375.\n\nThis differs on 8 sessions where the minute open equals the daily close to the cent:\n- 4 the tool counts as unchanged and the auditor as lower: 2017-09-20 (250.06 against 250.0599976), 2017-10-10, 2018-05-25 and 2018-10-02.\n- 4 the tool counts as unchanged and the auditor as higher: 2019-06-14 (289.26 against 289.2600098), 2020-11-02, 2021-08-24 and 2023-04-21.\n\nThat moves 4 up, 4 down and 8 unchanged, which is exactly the gap. My own program (no strata import) gives both sets of figures over 1993-02-01 to 2026-11-27. The auditor's convention (minute open, daily close, unrounded, exact sign) gives n=8515, mean 0.006381, median 0.045872, 4463/3979/73, 52.41%, max 11.1827 on 2025-04-09 and min -8.9906 on 2008-10-09. The tool's convention gives n=8515 and 4459/3975/81 with the same mean, median and extremes, matching the run exactly.\n\nThe auditor's note does not state its rounding. Its counts come from storage noise in the daily file, which section 1 names as a cause it removes on purpose. The two calculators agreed (status confirmed). The tool's interval (mean_interval_95) and t-statistic have no counterpart in the audit."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "Both plans match what the auditor measured: SPY's open-to-close percent change on every session, with no condition, as V10's summary described. The 1993-02-01 plan covers exactly the auditor's 8,515 sessions, 1993-02-01 to 2026-11-27. The whole-history plan has 8,516 because it adds 1993-01-29. I did not need a new plan.\n\nI re-ran the 1993-02-01 plan. Status is confirmed and the two calculators agree. It gives n=8515, mean 0.006381063533578649, median 0.04587155963302614, max 11.1827 and min -8.9906, and shares of 0.523664 above zero, 0.466823 below and 0.009513 at zero. Those shares are 4459 up, 3975 down and 81 unchanged.\n\nMy own program (verify_oc.py, no strata import) reads the raw Yahoo daily file and the Alpaca one-minute files. For a whole minute session it uses the first bar's open, otherwise the daily open; the close is always the daily close. My early-close dates matched the sessions whose bars stop early in the data.\n\nAuditor's convention (unrounded, exact sign): n=8515, mean 0.006381, median 0.045872, 4463 up, 3979 down, 73 unchanged, 52.41% up. Max +11.18% on 2025-04-09, min -8.99% on 2008-10-09. All of the auditor's figures are reproduced.\n\nUsing daily opens only gives a different result: median 0.04509 and 4454/3976/85. So the auditor did use minute opens. Using minute opens on every session that has bars, not only whole ones, gives the same result as the auditor's. The one session with bars that is not whole, 2019-08-12, changes nothing.\n\nTool's documented convention: prices rounded to 4 decimals when loaded (section 1, Rounding) and signs read at 6 decimals (section 6, statistics; section 1, Comparing). This gives 4459/3975/81, with the mean (0.006381063533578649), median, min and max equal to the tool's run to every digit.\n\nExactly 8 sessions are counted differently, all whole minute sessions. On each, the first minute open equals the daily close to the cent, but the daily close is stored in single precision.\n- Auditor counts lower, tool counts unchanged: 2017-09-20 (open 250.06, close 250.05999755859375), 2017-10-10 (254.62 against 254.6199951), 2018-05-25 (272.15 against 272.1499939), 2018-10-02 (291.56 against 291.5599976).\n- Auditor counts higher, tool counts unchanged: 2019-06-14 (289.26 against 289.2600098), 2020-11-02 (330.2 against 330.2000122), 2021-08-24 (447.97 against 447.9700012), 2023-04-21 (412.2 against 412.2000122).\n\nOn these days the auditor's move is between 2.7e-7% and 3.7e-6%. All 8 are decided by section 1's Rounding rule: once the close is rounded to 4 decimals it equals the open, and the move is exactly 0. The rule's own example names this storage noise.\n\nNo session is decided by something the conventions leave unsaid, and the two calculators agree. The tool's figure is correct under its documented conventions. The difference is one of convention, and the first agent's explanation is exact, down to the dates and counts."
+   }
+  },
+  {
+   "key": "riley/rh-22#6",
+   "slug": "riley_rh_22_6",
+   "verdict": "same",
+   "cause": null,
+   "first_agent": {
+    "verdict": "same",
+    "plans": [
+     {
+      "file": "riley_rh_22_6.touch_to_20261126.plan.json",
+      "reading": "On QQQ, up to 2026-11-26: how often the price trades at or above the level 1.5% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "QQQ. On 1,163 of 6,973 sessions (16.7%), the price trades at or above the level 1.5% above the open at some point in the session."
+     },
+     {
+      "file": "riley_rh_22_6.touch.plan.json",
+      "reading": "On QQQ, over the whole stored history (1999-03-10 to 2026-11-27): how often the price trades at or above the level 1.5% above the open at some point in the session.",
+      "status": "confirmed",
+      "headline": "QQQ. On 1,163 of 6,974 sessions (16.7%), the price trades at or above the level 1.5% above the open at some point in the session."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "6973",
+      "plan_path": "6973 (through 2026-11-26; 6974 over today's whole store)",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "1163",
+      "plan_path": "1163",
+      "same": true
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "5810",
+      "plan_path": "5810 (5811 over today's whole store)",
+      "same": true
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "16.7",
+      "plan_path": "16.68 (16.7)",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "15.8",
+      "plan_path": "15.82 (95% interval; Wilson in my program gives 15.82 too)",
+      "same": true
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "17.6",
+      "plan_path": "17.57",
+      "same": true
+     }
+    ],
+    "explanation": "The plan asks what the auditor checked: a frequency over every QQQ session of the stored history of a touches outcome, at_or_above a level 1.5% above the open, from the open to the close. Under the tool's conventions (sections 1 to 5), the open and high come from one-minute bars on whole minute sessions, with the close counted as the last observation, and from the daily record on other sessions. That is the same mixed source the auditor describes.\n\nBoth calculators agree (status confirmed). Over the store as it is now, the result is 1,163 of 6,974 sessions. The only difference from the auditor is one session. The daily record now ends at 2026-11-27, the early-close Friday after Thanksgiving. The auditor's history ended at 2026-11-25. On 2026-11-27 the price did not trade 1.5% above the open, so it adds one to the sessions counted and one to the days it did not happen. The number of days it happened and the rounded rate and interval are unchanged.\n\nThis comes from how far the stored data reaches, not from a convention or a defect. Bounding the period at 2026-11-26 gives the auditor's figures exactly: 1,163 of 6,973, 5,810 not, 16.68%, 95% interval 15.82% to 17.57%. These round to the auditor's 16.7% and 15.8% to 17.6%.\n\nMy own program, which does not import strata, reads the raw yahoo daily and alpaca one-minute files. It reproduces both results: 1,163 of 6,974 through 2026-11-27, and 1,163 of 6,973 through 2026-11-26, with a Wilson interval of 15.82 to 17.57. It also gives the auditor's daily-only side figure of 1,167. The minute and daily readings disagree on six sessions: 2016-12-13, 2020-04-15, 2020-10-02, 2022-05-09 and 2022-09-21 are hits on daily data only, and 2020-11-11 is a hit on minute data only. That nets to 1,167 - 5 + 1 = 1,163.\n\nThe auditor's parenthetical daily-only reading (1,167) has no counterpart in the plan language. A plan cannot force the daily record on a session that has minute bars (section 3), so it is not compared. It was not the reading under audit."
+   },
+   "second_agent": null
+  },
+  {
+   "key": "sam/sh-02#1",
+   "slug": "sam_sh_02_1",
+   "verdict": "convention",
+   "cause": "ties",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "sam_sh_02_1.main.plan.json",
+      "reading": "On SPY, over every stored session with one-minute prices (from 2016-01-04), on sessions where the price at 12:00 New York time is below the open: how often the close is above the open.",
+      "status": "confirmed",
+      "headline": "SPY. On 319 of 1,254 qualifying sessions (25.4%), the close is above the open."
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "days_matched",
+      "auditor": "1254",
+      "plan_path": "1254",
+      "same": true
+     },
+     {
+      "figure": "days_happened",
+      "auditor": "321",
+      "plan_path": "319",
+      "same": false
+     },
+     {
+      "figure": "days_did_not",
+      "auditor": "933",
+      "plan_path": "935",
+      "same": false
+     },
+     {
+      "figure": "rate_pct",
+      "auditor": "25.6",
+      "plan_path": "25.4 (25.43859...)",
+      "same": false
+     },
+     {
+      "figure": "any_day_pct",
+      "auditor": "54.3 (1,487 of 2,741)",
+      "plan_path": "54.1 (1,483 of 2,741)",
+      "same": false
+     },
+     {
+      "figure": "any_day_days",
+      "auditor": "2741",
+      "plan_path": "2741",
+      "same": true
+     },
+     {
+      "figure": "interval_low_pct",
+      "auditor": "23.3",
+      "plan_path": "23.11",
+      "same": false
+     },
+     {
+      "figure": "interval_high_pct",
+      "auditor": "28.1",
+      "plan_path": "27.92",
+      "same": false
+     }
+    ],
+    "explanation": "The plan path asks what the auditor computed. The condition is the price at 12:00 (the close of the 11:59 bar) below the open (the 09:30 bar's open), and the outcome is the close above the open, over the 2,741 whole minute sessions. It selects the auditor's 1,254 sessions exactly, and both calculators agree (status confirmed).\n\nThe other differences have one cause: the close was read at a different precision. The close in both cases is the stored daily (yahoo) close, which is single precision. The auditor compared the raw stored value (for example 289.260009765625) with the first bar's open (289.26). The tool rounds every stored price to 4 decimals before comparing (PLAN_CALCULATION.md section 1, \"Rounding\" and \"Comparing\"; the rounding is there for exactly this kind of tie). So on sessions where the close equals the open to the cent, float32 noise makes the raw close look higher and the auditor counts the day as up.\n\nMy program, which does not import strata, gets these figures:\n- Auditor's convention (raw stored values): 321/1,254 = 25.6% and 1,487/2,741 = 54.3% on any day.\n- Tool's convention (rounded): 319/1,254 = 25.4% and 1,483/2,741 = 54.1%.\n\nFour sessions differ, all exact ties after rounding:\n- 2019-06-14 (open 289.26, stored close 289.260009765625; below the open at noon)\n- 2023-04-21 (412.2 against 412.20001220703125; below the open at noon)\n- 2020-11-02 (330.2 against 330.20001220703125; any-day count only)\n- 2021-08-24 (447.97 against 447.9700012207031; any-day count only)\n\nThe first two account for 321 against 319 and 933 against 935. All four account for 1,487 against 1,483. The intervals differ only because k differs: both are Wilson 95% intervals, giving 23.26 to 28.09 for 321/1,254 and 23.11 to 27.92 for 319/1,254.\n\nUnder the tool's own conventions its figures are correct. The close source makes no difference to the conditional count: the last one-minute bar's close gives 319 as well, but 1,481 on any day."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "The first agent's explanation holds, and its plan asks the auditor's question. The plan is SPY over all stored minute history. It selects sessions where the price at 12:00 (the close of the last bar before 12:00) is below the open (the 09:30 bar's open), and counts how often the daily close is above the open. On every whole session the price at 12:00 is the 11:59 bar's close, so it matches the auditor's definition exactly. I ran the plan again. It returns 319 of 1,254 (25.44%), Wilson interval 23.11 to 27.92, and 1,483 of 2,741 (54.10%) on any day. Status is confirmed: the tool's two calculators agree.\n\nMy own program does not import strata. It reads the yahoo daily file and the alpaca one-minute files directly and finds 2,741 whole sessions (2016-01-04 to 2026-11-27).\n- Using the raw stored values (the auditor's convention): 1,254 selected, 321 up and 933 not (25.60%), Wilson 23.26 to 28.09, and 1,487 of 2,741 (54.25%) on any day. These are the auditor's figures.\n- Using the tool's documented convention: 319 of 1,254 (25.44%), Wilson 23.11 to 27.92, and 1,483 of 2,741 on any day. These are the tool's figures.\n\nThe 1,254 selected sessions are the same under both conventions. Only the up-or-down outcome differs, on four sessions. On each one the stored single-precision daily close equals the first bar's open once rounded:\n- 2019-06-14: open 289.26, close 289.260009765625. Selected (price at noon 288.91).\n- 2023-04-21: open 412.2, close 412.20001220703125. Selected (price at noon 411.745).\n- 2020-11-02: open 330.2, close 330.20001220703125. Not selected; affects the any-day count only.\n- 2021-08-24: open 447.97, close 447.9700012207031. Not selected; affects the any-day count only.\n\nOn all four the raw comparison calls the day up and the tool calls it a tie, so not up. Two rules of PLAN_CALCULATION.md section 1 decide each of these sessions:\n- \"Rounding\": every stored price is rounded with numpy.round(x, 4) when it is loaded. The section names single-precision storage of the daily record as the reason.\n- \"Comparing\": a > b is decided on values rounded to 6 decimals.\n\nWhich close is used is decided by section 3: `close` is the daily record's close. No session is decided by anything the conventions leave unsaid. The first two sessions explain 321 against 319 and 933 against 935, and all four explain 1,487 against 1,483. The intervals differ only because k differs.\n\nUsing the last minute bar's close instead also gives 319 on the selected sessions (1,481 on any day). The tool's figure is correct under its own documented conventions."
+   }
+  },
+  {
+   "key": "sam/sh-21#1",
+   "slug": "sam_sh_21_1",
+   "verdict": "convention",
+   "cause": "high_or_low_from_minute_bars",
+   "first_agent": {
+    "verdict": "convention",
+    "plans": [
+     {
+      "file": "sam_sh_21_1.touches.plan.json",
+      "reading": "On SPY, since 2016, on sessions where the price trades below the previous session's low at some point in the session: how often the close is above the previous close.",
+      "status": "confirmed",
+      "headline": "SPY. On 276 of 1,205 qualifying sessions (22.9%), the close is above the previous close."
+     },
+     {
+      "file": "sam_sh_21_1.compare.plan.json",
+      "reading": "On SPY, since 2016, on sessions where this session's low is below the previous session's low: how often the close is above the previous close; and also the sessions themselves, one row each with its date, with the columns \"close\" (the close), oldest first, at most 2,000 rows (and how many there are in all).",
+      "status": "confirmed",
+      "headline": "SPY. On 276 of 1,205 qualifying sessions (22.9%), the close is above the previous close. 1,205 sessions meet the conditions. (first row 2016-01-04)"
+     },
+     {
+      "file": "sam_sh_21_1.lastrow.plan.json",
+      "reading": "On SPY, since 2016, on sessions where the price trades below the previous session's low at some point in the session: the sessions themselves, one row each with its date, with the columns \"close\" (the close), newest first, at most 3 rows (and how many there are in all).",
+      "status": "confirmed",
+      "headline": "SPY. 1,205 sessions meet the conditions; the latest 3 are listed. (latest 2026-11-25)"
+     }
+    ],
+    "comparison": [
+     {
+      "figure": "sessions_matched",
+      "auditor": "1198",
+      "plan_path": "1205",
+      "same": false
+     },
+     {
+      "figure": "sessions_happened",
+      "auditor": "277",
+      "plan_path": "276",
+      "same": false
+     },
+     {
+      "figure": "sessions_did_not",
+      "auditor": "921",
+      "plan_path": "929",
+      "same": false
+     },
+     {
+      "figure": "share_pct",
+      "auditor": "23.1",
+      "plan_path": "22.9",
+      "same": false
+     },
+     {
+      "figure": "first_session",
+      "auditor": "2016-01-04",
+      "plan_path": "2016-01-04",
+      "same": true
+     },
+     {
+      "figure": "last_session",
+      "auditor": "2026-11-25",
+      "plan_path": "2026-11-25",
+      "same": true
+     },
+     {
+      "figure": "auditor side note: minute-bar low reading",
+      "auditor": "278 of 1,198 (23.2%)",
+      "plan_path": "276 of 1,205 (22.9%)",
+      "same": false
+     }
+    ],
+    "explanation": "The verdict is convention. The plan path's figures differ from the auditor's, but only because the two use different price sources for the session low.\n\n- **Which low is used.** The auditor took both lows (this session's and the previous session's) from the daily record. The tool takes them from the one-minute bars, with the close included, on every whole minute session, as documented in PLAN_CALCULATION.md section 3 (the high and low row) and section 1 (one-minute bars and whole minute sessions). Since 2016, 2,741 of the 2,742 sessions are whole minute sessions, so the tool uses minute lows on both sides of the comparison. A plan cannot ask for the daily-record low on a session that has minute bars.\n\n- **Both results reproduced.** My own program (no strata import) works the figure out from the raw files both ways:\n  - With daily lows on both sides: 1,198 sessions, 277 closed above the previous close, 921 did not, 23.12%, first session 2016-01-04, last 2026-11-25. This matches the auditor exactly.\n  - With the tool's convention (regular-hours minute low together with the close, on whole minute sessions): 1,205 sessions, 276 closed above, 929 did not, 22.90%. This matches the tool exactly, and the tool's two calculators agree (status confirmed).\n\n- **The sessions that differ.**\n  - Ten sessions are selected only under minute lows: 2017-10-23, 2018-01-16, 2018-09-21, 2019-04-15, 2020-05-06, 2020-05-27, 2020-09-16, 2022-10-05, 2024-03-08 and 2024-08-22. On each, the previous session's daily low is below its minute low. For example, on 2020-05-26 the daily low was 295.46 and the minute low 298.69, so 2020-05-27's low of 296.87 counts as below the previous low only under minute lows.\n  - Three sessions are selected only under daily lows: 2019-12-19, 2019-12-20 and 2024-08-21. The daily low is below the minute low on these days. For example, on 2024-08-21 the daily low was 554.73 and the minute low 557.99, against a previous low of 557.33 (daily) or 557.325 (minute).\n  - The net change is +7 sessions. Among those that closed above the previous close, 2020-05-27 is gained, and 2019-12-19 and 2024-08-21 are lost: 277 becomes 276.\n\n- **Period end.** The stored history now runs to 2026-11-27. That session is not selected (its low of 719.62 is above 2026-11-25's low of 695.45), so the later end changes nothing.\n\n- **First and last session.** These match: 2016-01-04 and 2026-11-25.\n\n- **The auditor's side figure is not reproduced.** The auditor's note also gives 278 of 1,198 (23.2%) for the reading with the session's low from one-minute bars, and says \"one session differs\". I could not reproduce it under any variant I tried:\n  - regular-hours minute low with or without the close: 276 of 1,205 or 276 of 1,204;\n  - minute low against the daily previous low: 275 of 1,195;\n  - daily low against the minute previous low: 278 of 1,208;\n  - the outcome taken from the last bar's close: 277 of 1,198.\n  \n  In the actual data, 13 sessions differ in selection between the two sources, not one. So that side note does not describe the raw files, and the tool's minute-source figure (276 of 1,205) is the one my program confirms.\n\n- **Figures with no counterpart.** The tool's interval and baseline figures have nothing to compare against in the auditor's note."
+   },
+   "second_agent": {
+    "verdict": "convention",
+    "confirmed": true,
+    "what_i_found": "I checked the first agent's explanation against my own program and it holds exactly. The two figures differ only because the auditor and the tool take the session lows from different price sources.\n\nThe plans ask the right question. The touches plan and the compare plan both ask for SPY from 2016-01-01, sessions whose low is below the previous session's low, and how often the close is above the previous close. That is the auditor's question, so I wrote no new plan. I ran both plans again myself. Each gives 276 of 1,205 (22.9%), with status confirmed and check.agree true, so the tool's two calculators agree.\n\nMy own program does not import strata (sam_sh_21_1_verify/verify.py). It covers 2,742 sessions since 2016, and 2,741 of them are whole minute sessions; the one that is not is 2019-08-12, where the tool falls back to the daily low.\n- With daily lows on both sides, as the auditor did: 277 of 1,198 (23.12%), 921 did not, first session 2016-01-04, last 2026-11-25. This matches the auditor exactly.\n- With the tool's documented rule: 276 of 1,205 (22.90%), 929 did not, same first and last session. This matches the tool exactly. The rule is PLAN_CALCULATION.md section 3, the high and low row: on a whole minute session the low is the lowest bar low together with the close; otherwise it is the daily low. Section 1 defines which bars and sessions count, how prices are rounded to 4 decimals and how comparisons round to 6. In my data the close was never below the lowest bar low on a selected session where it mattered.\n\nThirteen sessions are selected differently. Every one is decided by the same section 3 rule: on that session or the one before, the daily low is not the same as the minute low.\n- Selected only under the minute rule, ten sessions, each because the previous session's daily low is below its minute low:\n  - 2017-10-23: previous low 255.77 daily, 256.42 minute; this session's low 256.02.\n  - 2018-01-16: 276.08 against 276.27; low 276.18.\n  - 2018-09-21: 291.24 against 292.51; low 291.81.\n  - 2019-04-15: 288.26 against 289.26; low 289.075.\n  - 2020-05-06: 283.71 against 285.75; low 283.78.\n  - 2020-05-27: 295.46 against 298.69; low 296.87. It closed up, 303.53 against 299.08.\n  - 2020-09-16: 338.47 against 339.02; low 338.52.\n  - 2022-10-05: 366.57 against 372.31; low 370.95.\n  - 2024-03-08: 509.81 against 512.18; low 511.13.\n  - 2024-08-22: 554.73 against 557.99; low 554.98.\n- Selected only under daily lows, three sessions, each because this session's daily low is below its minute low:\n  - 2019-12-19: daily low 319.52, minute low 319.75, previous low 319.53. It closed up.\n  - 2019-12-20: daily 319.39, minute 320.37, previous low 319.52 daily or 319.75 minute.\n  - 2024-08-21: daily 554.73, minute 557.99, previous low 557.33 daily or 557.325 minute. It closed up.\n\nThe net change is +7 sessions. Among sessions that closed up, the minute rule gains 2020-05-27 and loses 2019-12-19 and 2024-08-21, so 277 becomes 276.\n\nEvery session is decided by a written convention, and I found no sign of a tool defect. The history now runs to 2026-11-27, but that session is not selected (its low of 719.62 is above 695.45), so the later end changes nothing.\n\nThe auditor's side note is not supported by the data. It says that with one-minute lows the figure is 278 of 1,198 and that one session differs. In the data 13 sessions differ in selection, and the minute-source figure is 276 of 1,205.\n\nOn 2019-08-12 and every other session, the first 20 rows the tool lists agree with my selection. That is a sample: the tool's JSON output shows only 20 rows, so I did not compare all 1,205 dates one by one. The totals and the up-close counts match exactly."
+   }
+  }
+ ]
+}

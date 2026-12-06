@@ -1,0 +1,6 @@
+{"id": "qcec37a2c8c", "reference": false, "why": "Options backtest (SPY 0DTE iron condor): needs option prices, not a price-history question on the underlying price files."}
+{"id": "qdac698bb62", "reference": false, "why": "Options backtest (SPY 0DTE iron condor with a stop): needs option prices, out of scope for a price-history reference."}
+{"id": "qc23a874b5a", "reference": false, "why": "Options backtest (two-entry SPY 0DTE iron condor with daily loss limit): needs option prices, out of scope."}
+{"id": "qd03e1c9665", "reference": false, "why": "Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scope."}
+{"id": "q6746326618", "reference": false, "why": "Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."}
+{"id": "qf440aaa811", "reference": false, "why": "Options backtest (QQQ put credit spread after a down day): needs option prices, out of scope for a price-history reference."}

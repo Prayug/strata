@@ -1,0 +1,6 @@
+{"id": "qa6689c6157", "reference": true, "why": "Price-history question with determinate figures from SPY daily closes; program qa6689c6157.py (streak >= 3 lower closes, next-day return stats vs all sessions; streak-once reading as alternative)."}
+{"id": "qb659971f30", "reference": false, "why": "Options backtest; expected ask (spread width missing); not computable from price files."}
+{"id": "q3407544af3", "reference": true, "why": "Price-history count with determinate figure from SPY daily closes since 2000; program q3407544af3.py (total and per year)."}
+{"id": "q271315e627", "reference": false, "why": "Options backtest; expected ask (time zone); not computable from price files."}
+{"id": "qf9685d8696", "reference": true, "why": "Price-history question with determinate figures; program qf9685d8696.py (mean and median (high-low)/open by weekday over last 5 years; calendar-year and daily-record readings as alternatives)."}
+{"id": "qa8692f848c", "reference": false, "why": "Options backtest; expected ask (stop reading); not computable from price files."}

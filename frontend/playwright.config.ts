@@ -38,6 +38,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/api/health`,
     timeout: 120_000,
     reuseExistingServer: false,
-    env: { ...process.env, STRATA_DATA_DIR: dataDir, STRATA_OFFLINE: "1", STRATA_SECRET_STORE: "file", STRATA_MAX_WORKERS: "2", STRATA_FRONTEND_DIST: path.resolve(__dirname, "dist") } as Record<string, string>,
+    env: { ...process.env, STRATA_DATA_DIR: dataDir, STRATA_OFFLINE: "1", STRATA_SECRET_STORE: "file", STRATA_MAX_WORKERS: "2", STRATA_FRONTEND_DIST: path.resolve(__dirname, "dist"),
+      // V11: the scripted test model reads its script from this file on every request; e2e/zz_v11.spec.ts writes it
+      STRATA_SCRIPTED_LLM: path.join(dataDir, "scripted_llm.json") } as Record<string, string>,
   },
 });

@@ -1,0 +1,3 @@
+{"id": "q378e2348f4", "reference": true, "why": "Determinate statistic: mean (and median) of the daily ratio of the 09:30-10:00 range to the full-session range on QQQ one-minute bars; default period trailing three years from 2023-12-05."}
+{"id": "q576ecf214f", "reference": true, "why": "Determinate frequency on SPY one-minute history from 2016: gap-up above 0.5% after a lower close, share touching the previous close; alternatives for the red-day reading and daily history included."}
+{"id": "qf78b96986d", "reference": true, "why": "Determinate time distribution of the IWM session low over all whole-minute sessions, half-hour buckets, with most-common-minute and first/last-hour shares as alternatives."}

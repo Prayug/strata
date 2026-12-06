@@ -103,6 +103,12 @@ def _headline(res: dict) -> str:
     return " ".join(parts) if parts else (" ".join(res.get("summary", [])[:3]) or "No analysis produced a result.")
 
 
+def _listed_only(label: str, cap: dict) -> str:
+    """V11, after the evaluation: the limit for a study result stored before every qualifying session was kept (stats.capped_only)."""
+    return (f"\"{label}\" lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}); its earlier qualifying sessions are not in "
+            "these figures. Running the study again gives them all.")
+
+
 class ResearchV5:
     """Mixin for strata.ai.agent.Agent."""
 
@@ -351,7 +357,7 @@ class ResearchV5:
         return [db.add_message(sid, "assistant", "memory", {"text": MEM.summary_text(mem), "memory": mem, "view": "memory"})]
 
     def _independent(self, sid: str) -> list[dict]:
-        items = []
+        items, held = [], []
         for g in MEM.graphs_of(sid):
             d = MEM.sessions_of(g["result"])
             if d:
@@ -363,7 +369,11 @@ class ResearchV5:
             except Exception:  # noqa: BLE001
                 continue
             if r["kind"] == "study":
-                d = {x["date"] for x in res.get("sessions", [])}
+                # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones the
+                # "sessions" list keeps; a result stored before they were all kept has only those, and a limit says so
+                from strata.research import stats as ST
+                d = {x["date"] for x in ST.qualifying_sessions(res)}
+                held += [_listed_only(r["label"], ST.capped_only(res))] if ST.capped_only(res) else []
             else:
                 from strata.api.results import load_trades
                 d = {str(t["entry_date"])[:10] for t in load_trades(r["run_id"]) if t.get("entry_date")}
@@ -372,7 +382,7 @@ class ResearchV5:
         if len(items) < 2:
             return [self._say(sid, "Independence is a statement about two or more results, and this notebook has " + ("one result" if items else "no finished result") + " with qualifying sessions so far.")]
         out = MEM.independence(items)
-        limits = ["Sharing sessions is the only dependence measured here. Results on different sessions of the same volatile month are also related; the week-resampled tests allow for that, this table does not."]
+        limits = ["Sharing sessions is the only dependence measured here. Results on different sessions of the same volatile month are also related; the week-resampled tests allow for that, this table does not."] + held
         an = {"title": "Which results are independent", "answer": out["sentence"], "answerable": True, "limits": limits,
               "facts": [{"label": "Results compared", "value": str(out["results"])}, {"label": "Independent sets of sessions", "value": str(out["independent_groups"])}],
               "tables": [{"title": "Groups that rest on the same sessions", "columns": ["group", "results", "distinct_sessions"], "rows": [{"group": i + 1, "results": "; ".join(g["members"]), "distinct_sessions": g["sessions"]} for i, g in enumerate(out["groups"])]},
@@ -387,11 +397,13 @@ class ResearchV5:
             d = MEM.sessions_of(g["result"])
             if d:
                 pool.append({"label": g["question"][:80], "values": [v for v in d.values() if v is not None], "unit": "%", "n_clauses": len((g["graph"].get("core") or {}).get("clauses") or [])})
+        from strata.research import stats as ST
         for r in self._session_runs(sid):
             try:
                 if r["kind"] == "study":
                     res = load_run_result(r["run"])
-                    pool.append({"label": r["label"][:80], "values": [x["end_return_pct"] for x in res.get("sessions", [])], "unit": "%", "n_clauses": 0})
+                    # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones
+                    pool.append({"label": r["label"][:80], "values": [x["end_return_pct"] for x in ST.qualifying_sessions(res)], "unit": "%", "n_clauses": 0, "cap": ST.capped_only(res)})
                 else:
                     tr = load_trades(r["run_id"])
                     if tr:
@@ -410,7 +422,8 @@ class ResearchV5:
             return [self._say(sid, "To explain what a filter did I need two finished results in this notebook: one without the filter and one with it (the filtered one has fewer observations). Run both and ask again.")]
         a, b = pair
         fe = MEM.filter_effect(a["values"], b["values"], a["unit"])
-        limits = ["Computed from the stored per-observation results of the two runs; the comparison is descriptive and makes no claim about which version is better out of sample."]
+        limits = ["Computed from the stored per-observation results of the two runs; the comparison is descriptive and makes no claim about which version is better out of sample."] \
+            + [_listed_only(x["label"], x["cap"]) for x in pair if x.get("cap")]
         d = fe.get("decomposition") or {}
         u = (lambda v: f"{v:+.3f}%") if a["unit"] == "%" else (lambda v: f"{'+' if v >= 0 else '-'}${abs(v):,.2f}")
         an = {"title": "What the filter changed", "answer": fe["sentence"] + " " + " ".join(fe["facts"]), "answerable": fe["answerable"], "limits": limits,

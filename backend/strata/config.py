@@ -5,11 +5,18 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ENGINE_VERSION = "7.0.2"  # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
+# 7.0.3: a clock exit set for the session's closing minute is carried out at the close; before, the position was not sold
+#        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
+#        calculated again when asked for.
+# 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
+ENGINE_VERSION = "7.0.3"
 
 
 def _load_dotenv() -> None:
-    """Minimal .env loader so the app works without python-dotenv."""
+    """Minimal .env loader so the app works without python-dotenv. STRATA_NO_DOTENV=1 skips it: the processes that serve
+    research tools to a language model must not load provider keys at all."""
+    if os.environ.get("STRATA_NO_DOTENV") == "1":
+        return
     for candidate in (Path.cwd() / ".env", Path(__file__).resolve().parents[2] / ".env"):
         if candidate.is_file():
             for line in candidate.read_text().splitlines():

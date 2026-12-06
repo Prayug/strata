@@ -1,0 +1,6 @@
+{"id": "qeef231547f", "reference": true, "why": "Determinate frequency: SPY 2016 on, sessions opening below the previous low, percent closing above it."}
+{"id": "qf2a8ca840c", "reference": true, "why": "Determinate list: count of gap-down sessions closing at or below the previous low, ordered by close vs previous low in percent; close-to-close ordering as the alternative."}
+{"id": "qef456c840b", "reference": false, "why": "Open-ended description of what the worst days share; no determinate figure."}
+{"id": "q897d0ab664", "reference": true, "why": "Sample size and headline percent are determinate; program adds Wilson interval, all-sessions baseline, per-year shares and binomial tests."}
+{"id": "qafd53e5e3c", "reference": true, "why": "Determinate frequency with the previous session's VIX close above 25 added."}
+{"id": "q81d01d3262", "reference": true, "why": "Determinate: both versions (no filter and VIX above 25) with day counts and percentages."}

@@ -1,0 +1,6 @@
+{"id": "q46baebbb68", "reference": true, "why": "Determinate price-history count: QQQ breaks of the prior low split at 10:30, n and percent closing above; program written."}
+{"id": "q0c49efdbca", "reference": true, "why": "Determinate price-history statistic: SPY 10:30-to-close move after prior-day VIX > 25 and red at 10:30; mean and share up; program written."}
+{"id": "q25cae0ece1", "reference": false, "why": "An options backtest (covered calls on stored option prices), not a price-history question; out of scope for a reference program."}
+{"id": "q84b0a65058", "reference": true, "why": "Determinate frequency on daily data: SPY Fridays closing above the previous close; program written."}
+{"id": "qf27f3bb4d0", "reference": false, "why": "An options backtest (same-day puts with a compounding sleeve) whose position size was expected to be asked; not a price-history question."}
+{"id": "qcb3338e2fe", "reference": true, "why": "Determinate frequency: SPY Mondays from 2010 closing above the open; program written."}

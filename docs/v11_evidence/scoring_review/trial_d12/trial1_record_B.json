@@ -1,0 +1,265 @@
+{
+ "transcript_folders": 1,
+ "transcript_folder_names": [
+  "wf_90797387-e16"
+ ],
+ "agents": 5,
+ "tool_calls": 46,
+ "lines_that_do_not_parse": 0,
+ "agent_transcripts_in_subfolders_not_read": 0,
+ "agent_transcripts_not_read": 0,
+ "sub_agent_transcripts_read": 0,
+ "sub_agent_transcripts_not_attributed": 0,
+ "inbox_roots": 1,
+ "allowed_prefixes": 2,
+ "forbidden_words": {
+  "built_in": 6,
+  "given": 3
+ },
+ "flagged_classes": [
+  "forbidden",
+  "relative",
+  "other",
+  "inbox_root",
+  "above",
+  "elsewhere"
+ ],
+ "classes": {
+  "own": {
+   "paths": 81,
+   "tool_calls": 39,
+   "agents": 5,
+   "by_kind": {
+    "file tool path": 20,
+    "command": 61
+   }
+  },
+  "own_output": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "forbidden": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "relative": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "other": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "inbox_root": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "above": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "allowed": {
+   "paths": 28,
+   "tool_calls": 16,
+   "agents": 5,
+   "by_kind": {
+    "command": 26,
+    "written content": 2
+   }
+  },
+  "system": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "temp": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "elsewhere": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "unplaced": {
+   "paths": 6,
+   "tool_calls": 3,
+   "agents": 1,
+   "by_kind": {
+    "command": 6
+   }
+  }
+ },
+ "counts": {
+  "relative_paths_resolved": 40,
+  "tool_calls_on_lines_without_a_working_folder": 0,
+  "tool_calls_climbing": 5,
+  "tool_calls_naming_home": 0,
+  "tool_calls_naming_a_url": 0,
+  "file_tool_calls_with_a_relative_path": 0,
+  "searches_without_a_path": 0
+ },
+ "working_folder_classes": {
+  "elsewhere": 5
+ },
+ "models": {
+  "claude-opus-5-5": 5
+ },
+ "efforts": {
+  "medium": 5
+ },
+ "by_role": {
+  "calc": {
+   "agents": 5,
+   "models": {
+    "claude-opus-5-5": 5
+   },
+   "asked_models": {
+    "opus": 5
+   },
+   "efforts": {
+    "medium": 5
+   }
+  }
+ },
+ "tools": {
+  "Bash": {
+   "calls": 21,
+   "agents": 5
+  },
+  "Read": {
+   "calls": 18,
+   "agents": 5
+  },
+  "StructuredOutput": {
+   "calls": 5,
+   "agents": 5
+  },
+  "Write": {
+   "calls": 2,
+   "agents": 1
+  }
+ },
+ "by_agent": [
+  {
+   "label": "calc:B01",
+   "models": {
+    "claude-opus-5-5": 8
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 8
+   },
+   "tools": {
+    "Bash": 3,
+    "Read": 1,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B03",
+   "models": {
+    "claude-opus-5-5": 10
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 10
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 4,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 10,
+    "allowed": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B05",
+   "models": {
+    "claude-opus-5-5": 9
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 9
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 4,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 13,
+    "allowed": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B02",
+   "models": {
+    "claude-opus-5-5": 10
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 10
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 4,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 11,
+    "allowed": 1
+   },
+   "flagged": false
+  },
+  {
+   "label": "calc:B04",
+   "models": {
+    "claude-opus-5-5": 32
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "medium": 32
+   },
+   "tools": {
+    "Bash": 12,
+    "Read": 5,
+    "StructuredOutput": 1,
+    "Write": 2
+   },
+   "reached": {
+    "own": 36,
+    "allowed": 24,
+    "unplaced": 6
+   },
+   "flagged": false
+  }
+ ],
+ "flagged_agents": 0,
+ "flagged_labels": []
+}

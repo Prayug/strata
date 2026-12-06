@@ -1,0 +1,6 @@
+{"id": "qedcfcbeba3", "reference": true, "why": "SPY gap-up (open > previous close) days: count and percent closing above the open over the whole daily history; minute-only (2016 on) reading as an alternative."}
+{"id": "qb8ee23caf9", "reference": true, "why": "SPY days opening more than 1% above the previous close: count and percent closing above the open, whole daily history."}
+{"id": "q33c6da62db", "reference": true, "why": "QQQ days opening more than 1% above the previous close: count and percent closing above the open, whole daily history; SPY figure as an alternative."}
+{"id": "qccbe28ebf9", "reference": true, "why": "Lists the QQQ >1% gap-up days with whether each closed above its open, with the total and percent."}
+{"id": "q11918b3659", "reference": true, "why": "QQQ >1% gap-up close-above-open rate against the all-days baseline: counts, both percentages and an exact binomial test p-value; other tests as alternatives."}
+{"id": "qeaeb6ad63c", "reference": false, "why": "Options backtest; no reference from price history."}

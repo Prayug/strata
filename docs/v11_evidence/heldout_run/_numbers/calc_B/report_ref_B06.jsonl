@@ -1,0 +1,5 @@
+{"id": "q49033732d1", "reference": true, "why": "Determinate frequency on QQQ daily closes: sessions completing 3+ lower closes, share whose next close is higher; exactly-3 and close-vs-open readings given as alternatives."}
+{"id": "q5add3d0554", "reference": true, "why": "Same frequency with 4+ lower closes; 3 and 4 side by side, exactly-4 and close-vs-open given as alternatives."}
+{"id": "q1f2ff95081", "reference": true, "why": "Determinate list of QQQ sessions from 2022-01-01 completing 4+ lower closes, with counts of next-day up/down and each row."}
+{"id": "q4b6f902593", "reference": true, "why": "Conditional share vs all-days share are determinate; program reports both with an exact binomial test and a two-proportion z-test (test choice stated); 2022-onward check as alternative."}
+{"id": "qb510c564e8", "reference": true, "why": "Determinate per-weekday mean, median and count of IWM daily (high-low)/open*100 over 2010-2025 from the daily record as the author asks; tool's minute-bar convention given as alternative."}

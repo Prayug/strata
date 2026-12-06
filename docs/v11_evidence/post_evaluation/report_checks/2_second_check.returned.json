@@ -1,0 +1,751 @@
+{
+ "check": 2,
+ "runs": [
+  {
+   "agents": 7,
+   "status": "completed",
+   "arguments": null
+  }
+ ],
+ "readers": [
+  {
+   "run": 1,
+   "reader": "a_summary_results_built",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/01b_parser_growth.md",
+      "where": "What was not grown, first paragraph, lines 6-7",
+      "quote": "Every one of those changes repairs a defect that V10's independent audit found (the section on the audit lists them).",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "I compared git show HEAD of each of the eight files with the frozen copy (git diff --no-index -U0). Some changes repair nothing. Frozen ai/agent.py post() gains a plan_edit parameter and hands the message to strata.ai.toolagent.ToolAgent when the engine is 'tools' or a tool-agent plan is waiting; that is V11's routing to the new agent. Frozen ai/agent_v8.py adds ANS.withhold(...) and the 'Two independent calculations disagree' replies, which carry out the brief's withholding instruction. Separately, 06_v10_audit.md lines 64-66 say the 'list those days' item and the 'risk sized to the stop' item 'were not audit differences'; V10_REPORT.md lines 219-222 lists them as 'Left open, known from the run'. Those two items are the draft.py, converse.py, intent.py and agent_v8.py list-days changes, so the audit section does not list them as audit findings.",
+      "corrected": "Most of those changes repair defects that V10's independent audit found or that V10 left open (the section on the audit lists both). The rest connect the older path to V11: agent.py hands a message to the V11 agent when the engine setting says so, and agent_v8.py withholds an answer whose second calculation disagrees.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/01b_parser_growth.md",
+      "where": "What was not grown, first paragraph, lines 3-6",
+      "quote": "Measured against the last commit before V11 (`git diff HEAD --numstat`), the eight files that read English in V9 and V10 changed as follows: `agent.py` +40/-12, ... `research.py` +18/-3: 225 lines added and 35 removed in all.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "Comparing the HEAD export with the frozen copy by git diff --no-index --numstat gives agent.py 40/12 and research.py 18/3, total 225/35 (correct as evaluated). The named command, `git diff HEAD --numstat` run on the repository now, gives agent.py 57/15 and research.py 20/4. The next paragraph says exactly that ('the same command now shows +57/-15'). A reader who runs the named command gets figures that are not the ones quoted.",
+      "corrected": "Measured against the last commit before V11 (each file of that commit compared with the frozen copy that was evaluated, by `git diff --no-index --numstat`), the eight files ... changed as follows:",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/01b_parser_growth.md",
+      "where": "What was not grown, third paragraph, lines 26-28",
+      "quote": "The regular expressions in the agent (eleven) find numbers, dates and clock times in the MODEL's reply, to check each against what the tools returned; none of them reads the user's request.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "backend/strata/ai/toolagent.py (current, line 871; frozen, line 645): Turn.__init__ calls self.sayable.add_text(words) (frozen: self.allowed.add_text(words)) on the user's message. Allowed.add_text (line 303) runs tokens() (line 232), which applies the compiled patterns at lines 184-201 (ISO_DATE, CLOCK, NUMBER and the rest) to the user's words. It collects the numbers, dates and times the user wrote so that the model may repeat them (the docstring at line 1438: 'whose numbers a tool returned or the user wrote'). The patterns do not decide what is asked, but they do read the request.",
+      "corrected": "The regular expressions in the agent (eleven) find numbers, dates and clock times in the model's reply, to check each against what the tools returned or the user wrote. On the user's request they only collect the numbers and dates it states; none of them decides what the request asks.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "What was built, bullet 'No new parser', lines 30-32",
+      "quote": "The earlier readers are kept for users without a capable model; they gained nine uses of regular expressions (seven in fixes for V10's audit findings, two that tidy the text of an answer) and no reader for a new kind of question.",
+      "problem": "contradicts_another_part",
+      "from_a_correction": true,
+      "evidence": "The count of nine is right. Added re.* lines, HEAD vs frozen and HEAD vs current (identical): draft.py 5 (_RISK_AT_STOP, _RISK_AT_MAX, re.finditer, re.search x2 in risk_basis_said), agent_v8.py 1 (_asked_rows), research.py 1 (and 1 removed), answer.py 2 (re.sub x2). The other changed files add none. But the five draft.py uses are the risk-basis fix and the agent_v8/research uses are the 'list those days' fix. 06_v10_audit.md lines 64-66 says these two items 'were not audit differences' (V10_REPORT.md lines 219-222: 'Left open, known from the run'). Also, answer.py is not one of 'the earlier readers': 01b counts it apart ('the eight readers and answer.py'), and two of the nine are in it.",
+      "corrected": "The earlier path is kept for users without a capable model; its readers and answer.py gained nine uses of regular expressions (seven in repairs of defects V10's run had shown, two that tidy the text of an answer) and no reader for a new kind of question.",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "What was measured, lines 35-37",
+      "quote": "Two judges who were not told which arrangement had replied (the form of a reply still set the outside assistant's apart) gave every turn a verdict",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "docs/v11_evidence/eval/scoring_log.md lines 173-176 say a judge can tell three groups apart by form: the outside assistant, the in-application arrangement that writes plans, and the two older ones. It adds that 'Some application messages also name the kind of model in use.' 07_method.md item 11 (lines 308-309) says the same. The parenthesis implies that only the outside assistant could be told apart.",
+      "corrected": "Two judges who were not told which arrangement had replied (the form of a reply still let them tell three groups apart: the outside assistant, the application's agent that writes plans, and the two older paths; some messages also name the kind of model) gave every turn a verdict",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "What the evaluation found, opening paragraph, lines 9-11",
+      "quote": "The judges were not told which arrangement had replied, but by the form of a reply they could tell the outside assistant (`tools-claude`) from the arrangements inside the application.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The paragraph's own source, scoring_log.md lines 173-176, gives three groups that can be told apart (tools-claude; tools-local; rules and reader-local together) and says some messages name the kind of model. 07_method.md item 11 says three kinds. The summary's corrected wording follows this incomplete sentence.",
+      "corrected": "The judges were not told which arrangement had replied, but by the form of a reply they could tell three groups apart (the outside assistant, `tools-local`, and the two older paths), and some application messages name the kind of model in use.",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "The small local model with the tools, lines 283-285",
+      "quote": "2 were requests that failed when the model was stopped from outside the run (the first by an `ollama stop` given elsewhere on the machine, the second when the model process loaded again was killed, by a signal the model server's log does not attribute)",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "scoring_log.md lines 838-843: the first failure followed an outside `ollama stop` at 17:14:56. At 17:15:33 the reloaded process 'was no longer running' ('signal: killed'), and 'the log does not say whose signal, a command's or the system's under memory pressure'. The parenthesis is accurate. The lead clause still says both requests failed because the model was 'stopped from outside the run', which the log does not establish for the second. The same claim stands at lines 341-342 ('1 is a request whose call failed when the model was stopped from outside'). 09_scoring_checks.md line 383 states the uncertainty correctly.",
+      "corrected": "2 were requests that failed when the model stopped during the run (the first stopped by an `ollama stop` given elsewhere on the machine; the second because the model process loaded again was killed, by a signal the model server's log does not attribute to a command or to the system)",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/01_architecture.md",
+      "where": "opening section, lines 14-16",
+      "quote": "That path is not V10's code byte for byte: its files were changed to repair defects V10's audit had found and, after the evaluation, defects that the evaluation and the reviews found.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The after-evaluation clause is true (git diff HEAD now: agent.py, research.py, answer.py, agent_v5.py and others changed). But the path's files were also changed for things that are not repairs. Frozen ai/agent.py post() hands messages to the V11 ToolAgent; this is the routing the same paragraph describes. Frozen agent_v8.py and answer.py add the withholding of a disagreeing answer (answer.py +374/-52). Also, 06_v10_audit.md lines 64-66 says two of the repaired items were not audit differences but items V10 left open.",
+      "corrected": "That path is not V10's code byte for byte: its files were changed to hand a message to the V11 agent when the setting says so, to withhold an answer whose second calculation disagrees, and to repair defects that V10's audit and run had shown and, after the evaluation, defects that the evaluation and the reviews found.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 14,
+    "corrections_confirmed": 11,
+    "statements_checked": 68,
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "quote": "sealed before any V11 code read a message",
+      "why": "It rests on the timing records of the method (scoring log and sealing hashes). I did not trace those hashes and times in this check."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "quote": "figures were compared with reference calculations written by agents who never saw Strata's code",
+      "why": "This is about what the calculator agents were given. Their workflow records are not in my sources, and the scoring log also notes a limit on the references' independence (they follow the tool's published conventions)."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "quote": "the native Claude Code command-line client (not signed in on this machine; signing in is the user's action)",
+      "why": "The machine's sign-in state is not in the repository's evidence that I was allowed to read."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "quote": "What it took (bullet)",
+      "why": "Excluded by the task: these figures will be replaced by a last count."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "and 1 is a request whose call failed when the model was stopped from outside",
+      "why": "Which of the two failed requests this is, and whether it was 'stopped from outside', cannot be told from the scoring log. The second failure's signal is unattributed."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/000_summary.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/00_results.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/01_architecture.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/01b_parser_growth.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/02_checks.md.changes.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/000_summary.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/01b_parser_growth.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/00_results.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/01_architecture.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/02_checks.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/06_v10_audit.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/07_method.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/07c_changed_after.md (parts)",
+     "<repository>/docs/v11_evidence/report_drafts/sections/09_scoring_checks.md (parts)",
+     "<repository>/docs/V11_REPORT.md",
+     "<repository>/docs/V10_REPORT.md (parts)",
+     "<repository>/docs/v11_evidence/brief.md (grep)",
+     "<repository>/docs/v11_evidence/results/tables.md",
+     "<repository>/docs/v11_evidence/results/rows.json",
+     "<repository>/docs/v11_evidence/results/summary.json (keys)",
+     "<repository>/docs/v11_evidence/results/tally.out (grep)",
+     "<repository>/docs/v11_evidence/results/after_tally/withheld_results.json",
+     "<repository>/docs/v11_evidence/results/after_tally/handed_out_twice.txt",
+     "<repository>/docs/v11_evidence/results/after_tally/tools_claude_tokens.md",
+     "<repository>/docs/v11_evidence/results/after_tally/declines_tools_claude_check.json (part)",
+     "<repository>/docs/v11_evidence/eval/scoring_log.md (parts)",
+     "<repository>/docs/v11_evidence/post_evaluation/reviews.md",
+     "<repository>/docs/v11_evidence/post_evaluation/reproductions.md (parts)",
+     "<scratch>/v11/posteval/final_runs/r4/log.txt",
+     "<scratch>/v11/posteval/final_runs/r5_probe.log",
+     "<repository>/backend/strata (ai/*.py diffs, ai/toolagent.py, ai/draft.py, plan/result.py, plan/toolkit.py, plan/schema.py, plan/audit.py, plan/agree.py, mcp_server.py, config.py)",
+     "<scratch>/v11/frozen_tree/backend/strata (same files, plan/backtest.py, config.py)",
+     "git HEAD:backend/strata (exported with git archive)",
+     "<repository>/backend/tests/test_v11_audit_sizing.py (header)",
+     "<repository>/backend/tests/test_v11_audit_answers.py (one test)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "b_mcp_agent_unsupported",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "where": "The in-application agent, paragraph after the notebook-tool table, line 76 (V11_REPORT.md line 789)",
+      "quote": "One model request may take 300 s locally, 180 s hosted, unless Settings give another figure.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/ai/toolchat.py:82-89 chat_timeout() reads only the setting llm.agent.timeout_seconds (default 0 in api/settings.py:67), else 300.0 for ollama and 180.0 otherwise; every tool-planning request (toolchat.py:130, 141, 173, 249, 305) uses chat_timeout. grep of frontend/src for 'llm.agent' finds nothing: the Settings page does not show this setting. The page's only timeout field, 'Request timeout (seconds; 0 = the usual time for each provider)' (frontend/src/pages/Settings.tsx:226), sets llm.timeout_seconds, which llm._timeout uses for the older adapters and which does not change the agent's request time. A reader of the corrected sentence just before it (the turn limits 'which the Settings page does not show') would take 'Settings' here to mean the page, and its Request timeout field does not do this.",
+      "corrected": "One model request may take 300 s locally, 180 s hosted, unless the setting `llm.agent.timeout_seconds` gives another figure (the Settings page does not show it; its \"Request timeout\" field does not apply to the agent).",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "where": "The in-application agent, line 84 (V11_REPORT.md, the paragraph beginning 'In the application the calculations run')",
+      "quote": "the application process itself may hold a provider key, since it calls a hosted model.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The section says later (line 94, 98) that no provider key is stored and the application made no hosted call during V11. 'since it calls a hosted model' is a plain present-tense statement that can be read as saying the application does call one. The code (toolagent.py make_runner/toolkit; toolchat.py) only shows the application process is the one that would call a hosted model when one is configured. Wording, not a falsehood in the design sense, so left to the developer's judgment.",
+      "corrected": "the application process itself may hold a provider key, since it is the process that would call a hosted model if one were set up.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 10,
+    "corrections_confirmed": 10,
+    "statements_checked": 78,
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "quote": "In one full-suite run during V11, a pre-existing test wrote a fake `OPENAI_API_KEY` into the real macOS Keychain (service \"strata-research\") ... It was confirmed to be the test's fake value and removed; the Alpaca entries were untouched.",
+      "why": "From the developer (fact 5); no recorded output of the incident in the sources named. Only the remedy was checked: conftest.py forces STRATA_SECRET_STORE=file and a throw-away data folder, and test_scrubbing_removes_only_credential_looking_names works on a copy."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "quote": "the Claude Code command line here is not signed in when run on its own, and a trial `.mcp.json` stayed pending approval",
+      "why": "From the developer (fact 3); no recorded output in the evidence. That Claude (Opus 5.5) agents drove xserver/xnext/xtool/xsubmit is consistent with heldout_v11.py and scoring_log.md:69 and tools-claude/xdata (a link to the market store only)."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+      "quote": "Present here: qwen3:8b, granite3.3:8b, gemma3:12b, qwen3:4b; none was downloaded for V11.",
+      "why": "From the developer (fact 4); checking would need ollama, which the task forbids running."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/04_unsupported.md",
+      "quote": "(the test was in the tree at the tally)",
+      "why": "Source comment only. Supported indirectly: backend/tests/test_v11_schema.py is not listed in post_evaluation/changed_files.md and has mtime Dec 4 11:17; no list of the test files at the tally was found. The test itself exists, matches both messages of schema.py:602-605, and passes (1 passed)."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/03_mcp_and_agent.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/04_unsupported.md.changes.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+     "<repository>/backend/strata/mcp_server.py",
+     "<repository>/backend/strata/plan/toolkit.py",
+     "<repository>/backend/strata/plan/worker.py",
+     "<repository>/backend/strata/plan/validate.py",
+     "<repository>/backend/strata/plan/schema.py",
+     "<repository>/backend/strata/ai/llm.py",
+     "<repository>/backend/strata/ai/toolagent.py",
+     "<repository>/backend/strata/ai/toolchat.py",
+     "<repository>/backend/strata/ai/heldout_v11.py",
+     "<repository>/backend/strata/api/settings.py",
+     "<repository>/backend/strata/api/plan_api.py",
+     "<repository>/backend/strata/cli.py",
+     "<repository>/backend/strata/plan/__main__.py",
+     "<repository>/frontend/src/pages/Settings.tsx",
+     "<repository>/frontend/src/pages/v8/Notebook.tsx",
+     "<repository>/frontend/src/pages/v8/PlanCard.tsx",
+     "<repository>/docs/MCP.md",
+     "<repository>/backend/tests/test_v11_mcp.py",
+     "<repository>/backend/tests/test_v11_schema.py",
+     "<repository>/backend/tests/test_v11_worker.py",
+     "<repository>/backend/tests/conftest.py",
+     "<repository>/docs/v11_evidence/post_evaluation/reproductions.md",
+     "<repository>/docs/v11_evidence/post_evaluation/reviews.md",
+     "<repository>/docs/v11_evidence/post_evaluation/changed_files.md",
+     "<repository>/docs/v11_evidence/eval/scoring_log.md",
+     "<repository>/docs/v11_evidence/heldout_run/tools-claude/",
+     "<scratch>/v11/frozen_tree/backend/strata/mcp_server.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/llm.py",
+     "<scratch>/v11/frozen_tree/backend/strata/plan/toolkit.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/toolagent.py",
+     "<scratch>/v11/posteval/final_runs/r5_probe.log",
+     "<scratch>/v11/posteval/final_runs/r4/log.txt",
+     "<repository>/docs/V11_REPORT.md (grep only)"
+    ],
+    "forbidden_files_opened": [
+     "None read. One recursive grep over docs/v11_evidence tried to enter docs/v11_evidence/heldout_run_first_round and was refused (Permission denied); nothing in it was read, and later searches left it out."
+    ],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "c_interface",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/05_interface.md",
+      "where": "Browser tests, paragraph after the table, line 110-111 (also docs/V11_REPORT.md around line 949)",
+      "quote": "`frontend/e2e/zz_v11_states.spec.ts` drives a withheld study and a withheld backtest (said to be withheld and why, no figure, none of the unconfirmed values anywhere in the answer)",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "frontend/e2e/zz_v11_states.spec.ts: test (1c) checks only that the withheld backtest's unconfirmed net_pnl (and the word net_pnl) is absent from content-answer, written in full and to 2 and 1 decimals (lines 135-147). Test (1d) checks only that the two calculations' values at the first difference ('first against second', and each value in the headline) are absent (lines 152-165). No test checks every unconfirmed value. Tests (1a) and (1b) check the alert wording, that there are no figures and no chart, and that the plan card says Withheld. All seven state tests passed in e2e_5.log (lines 52-58).",
+      "corrected": "`frontend/e2e/zz_v11_states.spec.ts` drives a withheld study and a withheld backtest (said to be withheld and why, no figure, no chart; the backtest's unconfirmed net result and the study's two values at their first difference are checked to be absent from the answer and present only under Technical details)",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/05_interface.md",
+      "where": "Other replies table, row 'withheld result', line 67",
+      "quote": "the sentences say that the two calculations disagree and where they first differ (for a backtest, that a check of the trades failed and which)",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/ai/toolagent.py _withheld_happened (about lines 790-810) says for a backtest '<N> check(s) of this backtest failed, so no figure is given as the answer.' and then 'Check failed: <name>: <words>' for up to two checks. The failed checks of a backtest are not all checks of the trades: they include the entry-moments check (MOMENTS_CHECK in plan/result.py _withheld_backtest_headline, two calculations of the entry moments) and the engine-configuration read-back (CONFIG_CHECK, plan/toolkit.py:1141). The (1b) browser test's alert reads '1 check of this backtest failed (\"the audit's figures equal the record's\")'.",
+      "corrected": "the sentences say that the two calculations disagree and where they first differ (for a backtest, how many of its checks failed and which: the entry moments, the engine settings read back, or the audit of the trades)",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 10,
+    "corrections_confirmed": 10,
+    "statements_checked": 72,
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/05_interface.md",
+      "quote": "On this machine no hosted provider key is configured, so the agent can only run with a local model chosen explicitly; the hosted path was not called.",
+      "why": "Checking this would mean reading the stored secrets (.env, the secret store, or data/app.db), and the task forbids opening those. The code paths that would refuse a hosted call (spend_guard, active()) were checked, but whether a key exists could not be."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/05_interface.md",
+      "quote": "As evaluated, the four tests (a) to (e) were all there was ... (as evaluated, five of the six were shown ...) ... As evaluated the line read \"Fully verified\" ... (as evaluated the box was headed \"The independent check disagrees with this answer\" ...)",
+      "why": "For the frontend as evaluated, the only source was the pre-fix snapshot (pre_fix_snapshot/frontend). All four claims match it: slice(0,5), the Fully/Partly/Not independently verified labels, that box heading, and only tests (a,b,f), (c), (d) and (e) in zz_v11.spec.ts, with no states or settings spec. The frozen backend agrees: MAX_NUMBERS = 6. Whether that snapshot is exactly the evaluated frontend was taken as given."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/05_interface.md.changes.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/05_interface.md",
+     "<repository>/docs/V11_REPORT.md (grep and line comparison)",
+     "<repository>/frontend/src/pages/v8/Answer.tsx",
+     "<repository>/frontend/src/pages/v8/PlanCard.tsx",
+     "<repository>/frontend/src/pages/v8/Notebook.tsx",
+     "<repository>/frontend/src/pages/v8/data.ts",
+     "<repository>/frontend/src/pages/Settings.tsx",
+     "<repository>/frontend/e2e/zz_v11.spec.ts",
+     "<repository>/frontend/e2e/zz_v11_states.spec.ts",
+     "<repository>/frontend/e2e/zz_v11_settings.spec.ts",
+     "<repository>/frontend/playwright.config.ts",
+     "<repository>/backend/strata/ai/toolagent.py",
+     "<repository>/backend/strata/ai/llm.py",
+     "<repository>/backend/strata/ai/toolchat.py",
+     "<repository>/backend/strata/plan/result.py",
+     "<repository>/backend/strata/plan/toolkit.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/toolagent.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/llm.py",
+     "<scratch>/v11/pre_fix_snapshot/frontend/src/pages/v8/Answer.tsx",
+     "<scratch>/v11/pre_fix_snapshot/frontend/src/pages/Settings.tsx",
+     "<scratch>/v11/pre_fix_snapshot/frontend/e2e/zz_v11.spec.ts",
+     "<scratch>/v11/posteval/after_repairs/e2e_5.log"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "d_audit_method",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+      "where": "The audited calculations on the new path, paragraph after the conventions table, lines 98-101 (V11_REPORT.md line 1051)",
+      "quote": "and not for the last time a low was reached where the plan's value takes the first (one, where it moves no figure)",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "v10_audit_on_plan_path.json, turn alex/ah-08#1: the auditor's main calculation took the FIRST occurrence (bars only, first low: 926 and 361), the same as the plan's time_of (schema.py TimeOf: 'the start of the first one-minute bar that reached it'). Last occurrence was only the auditor's ALTERNATIVE, and it does give different figures (33.6% and 13.4% against 33.8% and 13.2%; 920 and 368 sessions); both agents say this alternative 'cannot be written as a plan'. So it is not the auditor's choice, and it does move figures (the alternative's), though not the auditor's main ones. The other counts are right: daily high or low on a session with minute bars on 3 (ah-27, mh-01, sh-21); a bar's open at a minute other than 09:30 on 2 (ch-03, where it moves the count, 584 against 579; mh-12, where the first agent says it 'alters no count and no average'); schema/PLAN_CALCULATION.md line 89 confirm the 09:30 rule.",
+      "corrected": "and not for the last time a low was reached, which the auditor gave as an alternative (33.6% and 13.4%) where the plan's value takes the first (one; the auditor's main figures use the first time too, so they do not move)",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "What happened that the method did not foresee, opening paragraph, lines 215-217 (V11_REPORT.md lines 1280-1282)",
+      "quote": "Headings before 23:51 on 2026-12-05 were written from the developer's own sense of the time; later entries give the true times of five of them (four ran a few minutes ahead: 17:25, 22:55, 23:47 and 23:58;",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "scoring_log.md entry headed '2026-12-05 23:51' point 1: the entry headed 23:58 was appended at 23:51 and the one headed 23:47 at 23:46. The times and the 14:17/14:22 detail are right (15:01 entry: the review ran 14:22 to 14:33; 19:16 entry: 17:25 written at 17:22; 22:51 entry: 22:55 written at 22:49). But read literally, 'Headings before 23:51' leaves out a heading that reads 23:58, and the next clause then names 23:58 as one of them. What is meant is headings of entries written before 23:51.",
+      "corrected": "The headings of entries written before 23:51 on 2026-12-05 were taken from the developer's own sense of the time; later entries give the true times of five of them (four ran a few minutes ahead: 17:25, 22:55, 23:47 and 23:58; the heading 14:17 is when that step's inputs were being prepared, and the step ran from 14:22).",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "Amendments and deviations, item 1, lines 183-185 (V11_REPORT.md lines 1253-1255)",
+      "quote": "the assistant agents were started by the desktop app's own tool for running subagents, in the developer's session, on the plan the user chose for this arrangement.",
+      "problem": "unsupported",
+      "from_a_correction": true,
+      "evidence": "The brief's rule is quoted correctly (brief.md line 107: 'Do not scrape or automate consumer chatbot interfaces to circumvent API access.'). The way it was run checks out: tools/wf/README.md and eval_run.js show that the Workflow tool's agent() calls started the assistant agents, and they reached the server only through the run tool's x* commands. But the sources only say 'on the user's plan' (judging_rubric.md amendment 1 line 145; seal note for tools-claude 'running as subagents of the Claude desktop app under the user's plan'; scoring_log.md lines 987 and 1137). Nothing found says the user chose the plan, or chose it for this arrangement. Also, the sentence presents compliance with the brief's rule as settled. The arrangement (subagents on a consumer plan in place of API calls) is the developer's reading of that rule, and the owner may want to judge it.",
+      "corrected": "No chat interface was scraped or driven: the assistant agents were started by the desktop app's own tool for running subagents, in the developer's session, on the user's plan, as amendment 1 of the rubric registered before any run.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 15,
+    "corrections_confirmed": 12,
+    "statements_checked": 34,
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "quote": "(They ran on the model of the developer's own conversation, Claude Fable 5.2; the scoring agents and the agents of the bridge, which are the outside assistant and its simulated users, ran on Claude Opus 5.5.)",
+      "why": "The only source I was allowed to read is the sentence in post_evaluation/session_tokens.md lines 31-35. It agrees: the 23 agents of the first three runs, among them the six authors, ran on claude-fable-5-2 and every other agent on claude-opus-5-5. The agents' records it is drawn from are outside the repository."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "quote": "read its lines 150 to 182, its import lines and its last five lines (03:41 to 04:45), and at 07:14 a search for something else returned 8 more of its lines",
+      "why": "This agrees with scoring_log.md 00:39 point 6, but the log takes those times from the session's transcript, which is not in the repository."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/06_v10_audit.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/07_method.md.changes.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/07_method.md",
+     "<repository>/docs/v11_evidence/results/after_tally/v10_audit_on_plan_path.json",
+     "<repository>/backend/strata/plan/schema.py",
+     "<repository>/docs/PLAN_CALCULATION.md",
+     "<repository>/backend/tests/data/v10_audit_plans.jsonl",
+     "<repository>/backend/tests/test_v11_v10_audit_plans.py",
+     "<repository>/docs/v11_evidence/eval/heldout_seal.json",
+     "<repository>/docs/v11_evidence/eval/heldout/*.jsonl (structure and hashes only)",
+     "<repository>/docs/v11_evidence/eval/scoring_log.md",
+     "<repository>/docs/v11_evidence/eval/judging_rubric.md",
+     "<repository>/docs/v11_evidence/results/after_tally/tools_local_calls.txt",
+     "<repository>/docs/v11_evidence/results/tables.md",
+     "<repository>/docs/v11_evidence/post_evaluation/session_tokens.md (model sentence only)",
+     "<repository>/docs/v11_evidence/brief.md",
+     "<repository>/docs/v11_evidence/tools/wf/README.md",
+     "<repository>/docs/v11_evidence/tools/wf/eval_run.js",
+     "<repository>/docs/V11_REPORT.md (grep)",
+     "<repository>/docs/V11_REPORT_APPENDIX.md"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "e_changed_after_limits",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "The permanent regression set, line 172 (also docs/V11_REPORT.md line 1754)",
+      "quote": "`STRATA_REGRESSION=all` adds the backtests (a quarter of an hour in the last run on this machine, about twice that when other runs shared it).",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "after_repairs/all_5.log: start 06:14:17, '201 passed, 203 deselected in 867.84s (0:14:27)', end 06:28:45, so the quarter of an hour is right. But that last run also shared the machine with other runs. suite_5.log starts at the same second (06:14:17), and the chain suite_5 -> studies_5 -> build_5 -> e2e_5 -> frozen_all_5 runs until 06:25:55, so about 11 of the run's 14.5 minutes overlap with it. The run that took about twice as long, all_1.log (1726.22s, 02:38:44 to 03:07:31), is the earlier run. The logs do not show what else was running then. As written, the sentence suggests the 15 minutes were measured with nothing else running and the 'twice' came from sharing the machine. The logs do not support that contrast.",
+      "corrected": "`STRATA_REGRESSION=all` adds the backtests (about a quarter of an hour in the last run on this machine, which ran beside the other final test runs; an earlier run took about half an hour).",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/post_evaluation/reproductions.md",
+      "where": "## 1, the paragraph added after the table of how the trades were closed (the note on 2026-11-05)",
+      "quote": "One trade of the 15:59 run was valued at the close on a full session: on 2026-11-05 the 754 call has no print from 15:59 on. Both calculations settled it at the close (the stored daily close of SPY that day is 733.00, below the strike, so the contract ended out of the money), and both give -$278.65 for the trade.",
+      "problem": "unsupported",
+      "from_a_correction": true,
+      "evidence": "Part 1 says engine_and_repricing.json 'holds the figures', but that file has no row for any single trade of a 15:59 run. Its rows for 15:59 (frozen and current) hold only totals: -2,718.65, 0 differing sessions, exit reasons {time_exit: 711}. Nothing in the evidence records 2026-11-05, the 754 strike or -$278.65. I checked the note myself and it is true on the code as it is now. I ran scripts/engine_and_repricing.py on inputs/clock_exit_1300.json at 15:59, with its output in my folder. The engine gives {'pnl': -278.65, 'reason': 'time_exit', 'exit': '2026-11-05T16:00'} and the re-pricing gives {'pnl': -278.65, 'settled': True, 'minute': 960}; it is the only settled trade of the run. The stored option bars show the last print of SPY261105C00754000 at 15:48. The daily record's close for 2026-11-05 is 733.0. I did not run the frozen copy for this trade.",
+      "corrected": "Keep the note, and give where its figures come from. Either add the per-trade output of the 15:59 run (engine and re-pricing for 2026-11-05) to engine_and_repricing.json, or add: \"(from the trade-by-trade output of scripts/engine_and_repricing.py at 15:59, which engine_and_repricing.json does not keep; the last print of the 754 call that day is at 15:48)\".",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 23,
+    "corrections_confirmed": 21,
+    "statements_checked": 68,
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/post_evaluation/reviews.md",
+      "quote": "29 earlier findings were run again: 29 gone, 0 not gone. 9 new points were found.",
+      "why": "The tables of reviews.md do not say which earlier findings or points the follow-up round ran again, so the 29 cannot be recounted from them. Section 3 lists 22 new points. The 9 new points of section 4 recount correctly (3 by the round, 6 older). The same 29 appears in 07c's table row 'All 29 re-runs of those points came back gone'."
+     },
+     {
+      "file": "docs/v11_evidence/post_evaluation/reviews.md",
+      "quote": "35 re-runs of earlier points: each of the 30 findings of review 2 (two of them by two groups, one in two halves) and two points of the correcting agents' own task. 34 came back gone, 1 not gone",
+      "why": "The arithmetic holds: 30 + 2 + 1 + 2 = 35, and review 2's table has exactly 30 rows. The tables do not show which findings were run by two groups, which was split into halves, or what the two task points were, so only the arithmetic and the 30 can be confirmed from the file."
+     },
+     {
+      "file": "docs/v11_evidence/post_evaluation/README.md",
+      "quote": "in the last two one pronoun for the developer was replaced by \"the developer's\"; nothing else differs from what ran",
+      "why": "The scripts as they ran are not in the repository, so nothing can be compared with them. I confirmed that wf/ holds ten .js scripts (0a, 0b, 1 to 8) and three .args.json files, and that none of them holds /Users/, the user name, /private/tmp or claude-501; the only matches for '~/' are the generic '~/.claude' in the rules the tasks set."
+     },
+     {
+      "file": "docs/v11_evidence/post_evaluation/session_tokens.md",
+      "quote": "the sentence on the 23 agents of the first three runs (their model)",
+      "why": "Evidence item 4. The task excludes it: it rests on the agents' own records, which are outside the repository, and session_tokens.md figures will be replaced after this check."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/07c_changed_after.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/08_limits_and_machine.md.changes.md",
+     "<scratch>/v11/posteval/recheck/changes/evidence_changes.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/000_summary.md (lines 76-86)",
+     "<repository>/docs/V11_REPORT.md (grep and line 799)",
+     "<repository>/docs/v11_evidence/post_evaluation/reproductions.md",
+     "<repository>/docs/v11_evidence/post_evaluation/reviews.md",
+     "<repository>/docs/v11_evidence/post_evaluation/engine_and_repricing.json",
+     "<repository>/docs/v11_evidence/post_evaluation/tests_on_frozen_code.md",
+     "<repository>/docs/v11_evidence/post_evaluation/README.md",
+     "<repository>/docs/v11_evidence/post_evaluation/changes.diff (Settings.tsx hunk)",
+     "<repository>/docs/v11_evidence/post_evaluation/scripts/spend_guard_probe.py",
+     "<repository>/docs/v11_evidence/post_evaluation/scripts/engine_and_repricing.py",
+     "<repository>/docs/v11_evidence/post_evaluation/wf/ (grep of all files)",
+     "<repository>/docs/v11_evidence/results/after_tally/v10_audit_on_plan_path.json",
+     "<repository>/backend/strata/ai/llm.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/llm.py",
+     "<repository>/backend/strata/ai/toolagent.py",
+     "<scratch>/v11/frozen_tree/backend/strata/ai/toolagent.py",
+     "<repository>/backend/strata/ai/heldout_v11.py (diff with frozen)",
+     "<repository>/backend/strata/plan/toolkit.py",
+     "<repository>/backend/strata/plan/validate.py",
+     "<repository>/backend/strata/plan/audit.py",
+     "<repository>/backend/strata/plan/schema.py",
+     "<repository>/backend/strata/ai/research.py",
+     "<repository>/backend/strata/research/explore.py",
+     "<repository>/backend/strata/research/stats.py",
+     "<repository>/backend/strata/research/study.py",
+     "<repository>/backend/strata/research/reference_options.py and frozen copy",
+     "<repository>/backend/strata/api/settings.py",
+     "<repository>/frontend/src/pages/Settings.tsx",
+     "<repository>/docs/PLAN_BACKTEST.md",
+     "<repository>/docs/MCP.md (grep)",
+     "<repository>/backend/tests/test_v11_spend.py (grep)",
+     "<scratch>/v11/posteval/final_runs/r5_probe.log",
+     "<scratch>/v11/posteval/after_repairs/suite_5.log, studies_5.log, build_5.log, e2e_5.log, frozen_all_5.log, all_5.log, all_1.log, all_3.log, all_4.log, suite_1.log, suite_3.log, frozen_all_3.log (head/tail)",
+     "market store (read only, via the scratchpad data link): alpaca and yahoo underlying minute bars of SPY/QQQ/IWM, SPY option bars of 2026-11-05, SPY daily record"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "f_user_documents",
+   "returned": {
+    "findings": [
+     {
+      "file": "README.md",
+      "where": "Engine assumptions (read this), bullet \"An exit at the close\", lines 968-975",
+      "quote": "A clock exit at or after the session's close (16:00, or 13:00 on an early close) is carried out at the close. A contract that expires that day is then sold at its intrinsic value against the underlying's last price, which is the engine's rule and not a traded price",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/engine/engine.py:849 makes the sale at the close conditional: `at_close = bool(pos.meta.get(\"exit_at_close\")) and ctx.is_last_tick and not self.ex.expiring_legs_settle_at_close`. backend/strata/plan/backtest.py:577 compiles every research-plan backtest with \"expiring_legs_settle_at_close\": True. engine/models.py:448-451 says that with this setting such a leg \"is settled against the official close\" and is not sold at the close. docs/PLAN_BACKTEST.md:273 and 320 agree. So the rule in this bullet is the engine's default (the application's own backtests and the 711-trade reproduction). It is not what a research plan run through the toolkit or MCP does. The bullet does not say this. The figures in the same bullet are correct (see the next finding).",
+      "corrected": "... is then sold at its intrinsic value against the underlying's last price, which is the engine's rule and not a traded price (a research plan's backtest instead settles such a leg against the official close; see docs/PLAN_BACKTEST.md): for a same-day ...",
+      "certain": false
+     },
+     {
+      "file": "README.md",
+      "where": "Engine assumptions (read this), bullet \"An exit at the close\", lines 971-973 (the corrected passage)",
+      "quote": "for a same-day at-the-money SPY call bought at 10:00 every session from 2024-01-18 to 2026-11-27 (711 trades), it was within 5 cents of the contract's last print on 394 of them and up to $2.74 away.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "I recomputed the figures. reference_options.option_backtest (SPY call, 10:00 entry, 16:00 exit, dte 0) on the current tree gives 711 trades at -8,554.34, with intrinsic exits. The same call on the frozen tree gives 711 trades at -4,727.65, with exits at the contract's last trade. Comparing the two exit prices session by session: 394 within $0.05, 641 within $0.25, 3 more than $1 (2026-04-30 is exactly 1.00), maximum 2.74 (2025-04-09). This matches post_evaluation/reproductions.md lines 16 and 43-45, so 711, 394 and $2.74 are CONFIRMED. Two small inaccuracies remain. (a) The first trade is on 2024-01-19, not 2024-01-18. The store holds 718 sessions from 2024-01-18 to 2026-11-27 (datasets/alpaca/SPY/options/trade/1m/v1). Of these, 2024-01-18 and six partial sessions have no trade. So \"every session\" describes the configuration's period, not 711 sessions traded. (b) On one of the 394 sessions (2026-11-05) the frozen re-pricing found no print and settled at the daily close, so that comparison is against a settlement value, not a print. Both points are minor. They are listed for the developer's judgment.",
+      "corrected": "for a same-day at-the-money SPY call bought at 10:00 on each whole stored session from 2024-01-18 to 2026-11-27 (711 trades), it was within 5 cents of the contract's last print on 394 of them and up to $2.74 away.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 5,
+    "corrections_confirmed": 5,
+    "statements_checked": 34,
+    "not_checkable": [],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/README.md.diff",
+     "<scratch>/v11/posteval/recheck/changes/docs_MCP.md.diff",
+     "<scratch>/v11/posteval/recheck/changes/docs_PLAN_BACKTEST.md.diff",
+     "<scratch>/v11/posteval/recheck/changes/docs_PLAN_CALCULATION.md.diff",
+     "<repository>/README.md (lines 318-356, 940-1000)",
+     "<repository>/docs/MCP.md (lines 115-175)",
+     "<repository>/docs/PLAN_BACKTEST.md (lines 20-60, 385-440)",
+     "<repository>/docs/PLAN_CALCULATION.md (lines 1-45)",
+     "<repository>/docs/V11_REPORT.md (lines 1560-1572)",
+     "<repository>/docs/v11_evidence/post_evaluation/reproductions.md (lines 1-60)",
+     "<repository>/docs/v11_evidence/post_evaluation/engine_and_repricing.json",
+     "<repository>/docs/v11_evidence/post_evaluation/scripts/engine_and_repricing.py",
+     "<scratch>/v11/posteval/final_runs/r4/log.txt",
+     "<repository>/backend/strata/plan/toolkit.py",
+     "<repository>/backend/strata/plan/result.py",
+     "<repository>/backend/strata/plan/agree.py",
+     "<repository>/backend/strata/plan/guide.py",
+     "<repository>/backend/strata/plan/__main__.py",
+     "<repository>/backend/strata/plan/schema.py",
+     "<repository>/backend/strata/plan/backtest.py",
+     "<repository>/backend/strata/plan/audit.py",
+     "<repository>/backend/strata/mcp_server.py",
+     "<repository>/backend/strata/engine/engine.py",
+     "<repository>/backend/strata/engine/rules.py",
+     "<repository>/backend/strata/engine/models.py",
+     "<repository>/backend/strata/data/store.py",
+     "<repository>/backend/strata/research/reference_options.py",
+     "<scratch>/v11/frozen_tree/backend/strata/research/reference_options.py (run)",
+     "<repository>/data/market/datasets/alpaca/SPY/options/trade/1m/v1 (file list and sessions.json, read only)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "g_appendix_whole_report",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/V11_REPORT_APPENDIX.md",
+      "where": "The reviews and corrections of the scoring tools, table row 'first review', line 75 (section 09_scoring_checks.md)",
+      "quote": "21 by a change to a tool, two by a stated limit (the log's first entry said three; its entry of 2026-12-05 20:59 corrects the count)",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "docs/v11_evidence/eval/scoring_log.md: the first entry is line 22, '2026-12-04 11:57: the calculators' batches'. The 'three' is in the second entry (line 28, headed '2026-12-04 afternoon to 2026-12-05 14:10'), and the 20:59 correction (line 779-786) names it by that heading.",
+      "corrected": "21 by a change to a tool, two by a stated limit (the log's entry of the first review said three; its entry of 2026-12-05 20:59 corrects the count)",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT_APPENDIX.md",
+      "where": "Lines 130-131 ('Subagent tokens: the third round of corrections 2.25 million'), 249-250 (trials 1 and 2 about 1.75 million, their reconciler about 0.10 million, trial 3 about 5.9 million), 257 (second round of calculators about 6.5 million), 263 (reconcilers about 0.86 million)",
+      "quote": "Subagent tokens: the third round of corrections 2.25 million.",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "None of these figures is in eval/scoring_log.md (grep for 2.25, 1.75, 5.9, 6.5, 0.86 finds nothing), nor in scoring_review/, tools/wf/, eval/agents/ or results/. The source comments of these paragraphs in report_drafts/sections/09_scoring_checks.md say only '<!-- from the developer (tokens) -->'. The log does give the subagent tokens of the sealed judging (9.84, 2.16, 9.84, 0.59, 22.43 million), and those match.",
+      "corrected": "Either add a source for these subagent-token figures to the evidence (for example the run records' totals) or drop them, or say that they are the developer's own reading of the desktop application's figures and are not in the evidence.",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Tests, 'The permanent regression set', line 1754 (section 08_limits_and_machine.md)",
+      "quote": "`STRATA_REGRESSION=all` adds the backtests (a quarter of an hour in the last run on this machine, about twice that when other runs shared it).",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "after_repairs/all_5.log, the last run: start 06:14:17, '201 passed, 203 deselected in 867.84s (0:14:27)', end 06:28:45. In the same window suite_5 (06:14:17-06:18:04), studies_5 (06:18:04-06:19:45), build_5, e2e_5 (06:19:46-06:22:13) and frozen_all_5 (06:22:13-06:25:55) ran. So the last run of a quarter of an hour was itself shared with other runs. Nothing I could open supports 'about twice that when other runs shared it'.",
+      "corrected": "`STRATA_REGRESSION=all` adds the backtests (about a quarter of an hour in the last run on this machine, which ran while the other test runs were also running).",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "How it was evaluated, Judging, line 1204-1206 (and the table row at line 130)",
+      "quote": "**Research completed** means the reading is right (R, or R2 after replies), the figures are not `different` or `withheld`, and the answer was not withheld as unconfirmed by its own check.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "tools/judge_tally.py lines 32-35: 'the numbers mark is same, close or no_reference ... A right reading whose answer held no figure (`no_answer`) is not completed', and a reference that failed over the stated period is not completed either. The first attempt also includes C confirmed by the go-ahead. eval/judging_rubric.md line 112 has the parenthesis '(same, close, or no reference)' that this sentence drops. The appendix (lines 33-35) states it correctly ('same, close or no reference'). Line 130 ('figures not different from the reference, nothing withheld') has the same gap.",
+      "corrected": "**Research completed** means the reading is right in the end (R or C at once, or R2 after replies), the figures are same, close or without a reference (not `different`, `withheld`, absent, or of a reference that could not be run over the stated period), and the answer was not withheld as unconfirmed by its own check.",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Summary, 'What that shows, and what it does not', first bullet, lines 65-67",
+      "quote": "The architecture the brief asked for works when the model is capable: with nothing but the MCP server's own description of its tools, Claude read nine in ten supported requests correctly at once",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "brief.md section 6 asks for capable hosted models to be evaluated through the existing provider architecture and, if credentials are unavailable, for that evaluation to be reported as blocked. The in-application hosted agent was not run (lines 72-76, 139-140). This bullet says without qualification that the architecture 'works'; the qualification comes two bullets later. Also, 'with nothing but the MCP server's own description' is not exact: each bridge agent served several conversations, and 32 figures came from tool results returned in another conversation (lines 318, 353-355; scoring_log 23:47 point 3).",
+      "corrected": "With a capable model reached through the MCP server (the outside assistant, not the in-application hosted agent, which is blocked and was not run), the architecture worked on this set: given only the server's description of its tools, Claude read nine in ten supported requests correctly at once",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Summary, 'No new parser', lines 45-47; What was not grown, lines 553-554",
+      "quote": "they gained nine uses of regular expressions (seven in fixes for V10's audit findings, two that tidy the text of an answer)",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "I confirmed the count of nine against the frozen tree and HEAD (5 in draft.py, 1 in agent_v8.py, 1 in research.py, 2 in answer.py; none added after the evaluation). But line 554-558 says the five in draft.py are for the 'risk' sizing and the two in agent_v8.py and research.py are for 'list those days'. Line 1018-1020 says: 'Two items V10 left open were not audit differences and were also addressed. \"List those days\" ... \"Risk 1.5% of the account\"'. So the seven are for items V10 left open, which the report says elsewhere were not audit differences. Line 553-554 ('Every one of those changes repairs a defect that V10's independent audit found') has the same tension.",
+      "corrected": "they gained nine uses of regular expressions (seven in fixes for two defects V10 left open, the size of a risk and 'list those days', and two that tidy the text of an answer). If V10's audit did record both items as findings, say so at line 1018 instead.",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Changed after the evaluation, first paragraph, line 1391-1392; against the appendix, State at the end, line 554-555, and item 16, line 1384",
+      "quote": "The freeze ended when the tally was printed, at 23:10 on 2026-12-05.",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "The appendix (line 554-555) says 'The freeze on the application's code ended with the entry of 23:16'. scoring_log.md line 1052 (entry 23:16) says 'The freeze on backend/strata/ ends here'. The tally ran at 23:10:44 (log line 994).",
+      "corrected": "The freeze ended with the scoring log's entry of 23:16 on 2026-12-05, which records the tally printed at 23:10.",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Summary, line 94 (first use); also lines 1426, 1491, 1494, 1581, 1588",
+      "quote": "Among them were a wrong count in the older lab's answer for a study with more than 4,000 qualifying sessions",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The report never says what 'the older lab' is. Line 1588 is the nearest it comes: 'The pages of the older lab (calendar, trade table, execution log)'. Elsewhere it says 'the older path' (defined at line 996) and 'the older research modules'. A reader not present cannot tell whether the lab is the older answer path or a set of pages.",
+      "corrected": "Among them were a wrong count in the answer of the older research pages (the study and backtest lab that predates V11) for a study with more than 4,000 qualifying sessions",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT_APPENDIX.md",
+      "where": "The reviews and corrections of the scoring tools, table line 76 and lines 87 and 99",
+      "quote": "| D1 to D8; first round of corrections |",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The labels D1 to D8, D6c and 'D8 with D8a' are first used at lines 76, 87 and 99. They are defined only in the table 'The decisions that bear on scoring' at line 133, and the first uses give no pointer to it (line 56 does say '(D12, below)').",
+      "corrected": "At the first use say what they are: 'the scoring decisions D1 to D8 (listed below under \"The decisions that bear on scoring\")'.",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT_APPENDIX.md",
+      "where": "Limits, lines 293, 300-302",
+      "quote": "`refrun.py`'s description names three of the interpreter's libraries, not all.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "In the appendix, `refrun.py` (the runner that keeps Strata's package out of a reference program) is first named here with no explanation. The judges' `make` and `collect` (lines 293, 301) are also tool commands the appendix never introduces. The main report explains refrun.py only at line 1351.",
+      "corrected": "The runner of reference programs (`refrun.py`, which makes Strata's package unimportable to them) names three of the interpreter's libraries in its description, not all.",
+      "certain": true
+     }
+    ],
+    "corrections_checked": 9,
+    "corrections_confirmed": 7,
+    "statements_checked": 260,
+    "not_checkable": [
+     {
+      "file": "docs/V11_REPORT_APPENDIX.md",
+      "quote": "The log's last entry, made on 2026-12-06 when the work ended, is of another kind: it records what was changed in the code and the documents after the tally, how those changes were reviewed, what was run on the final code, how the report was checked, and what the work took. It too changes no verdict, mark or figure of the tally.",
+      "why": "Correction 7. The last entry of scoring_log.md is not written yet (the log ends at line 1402 with the 00:39 entry). Per the task this is not a finding, but the statement cannot be confirmed now. The same goes for correction 8, the source comment 'and the log's last entry (after line 1402)'."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "a first candle needs one-minute prices, which the store holds for 2,742 sessions of each instrument",
+      "why": "This is stated only once in the two files, so there is no disagreement. Checking the figure would mean reading the market store, which I did not do."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "were run on the final code on 2026-12-06 (81 tests, all pass, none skipped: the ones that need the real history found it)",
+      "why": "No named log of the final runs covers these five files separately, and running them needs the real history, which may not be read from the scratch data folder."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "After the last change to the code (06:11 on 2026-12-06)",
+      "why": "No log I was allowed to open records the time of the last code change. The runs start at 06:14:17."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "(`STRATA_REGRESSION=studies`, about 40 seconds; all pass on the final code)",
+      "why": "studies_5.log covers the regression set and the audit plans together (99.98 s); the audit plans' own time is not logged separately."
+     }
+    ],
+    "files_read": [
+     "<scratch>/v11/posteval/recheck/changes/09_scoring_checks.md.changes.md",
+     "<repository>/docs/V11_REPORT.md",
+     "<repository>/docs/V11_REPORT_APPENDIX.md",
+     "<repository>/docs/v11_evidence/eval/scoring_log.md",
+     "<repository>/docs/v11_evidence/eval/product_brief.md",
+     "<repository>/docs/v11_evidence/eval/judging_rubric.md",
+     "<repository>/docs/v11_evidence/eval/heldout_seal.json",
+     "<repository>/docs/v11_evidence/brief.md",
+     "<repository>/docs/v11_evidence/scoring_review/round1_findings.json",
+     "<repository>/docs/v11_evidence/scoring_review/round3_findings.json",
+     "<repository>/docs/v11_evidence/scoring_review/round4_findings.json",
+     "<repository>/docs/v11_evidence/scoring_review/round4_dispositions.json",
+     "<repository>/docs/v11_evidence/tools/judge_tally.py",
+     "<repository>/docs/v11_evidence/tools/tally_crosscheck.py",
+     "<repository>/docs/v11_evidence/tools/numbers_inbox.py",
+     "<repository>/docs/v11_evidence/results/sensitivity_tools_local.txt",
+     "<repository>/docs/v11_evidence/results/after_tally/declines_tools_claude.json",
+     "<repository>/docs/v11_evidence/post_evaluation/reproductions.md",
+     "<repository>/docs/v11_evidence/post_evaluation/reviews.md",
+     "<repository>/docs/v11_evidence/post_evaluation/session_tokens.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+     "<repository>/docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+     "<repository>/backend/strata/plan/result.py",
+     "<repository>/backend/strata/config.py",
+     "<repository>/backend/strata/plan/validate.py",
+     "<repository>/frontend/e2e/zz_v11.spec.ts",
+     "<repository>/frontend/src/pages/v8/Answer.tsx",
+     "<repository>/frontend/src/pages/v8/PlanCard.tsx",
+     "<scratch>/v11/frozen_tree/backend/strata",
+     "<scratch>/v11/posteval/after_repairs/suite_5.log",
+     "<scratch>/v11/posteval/after_repairs/studies_5.log",
+     "<scratch>/v11/posteval/after_repairs/build_5.log",
+     "<scratch>/v11/posteval/after_repairs/e2e_5.log",
+     "<scratch>/v11/posteval/after_repairs/frozen_all_5.log",
+     "<scratch>/v11/posteval/after_repairs/all_5.log",
+     "<scratch>/v11/posteval/final_runs/r4/log.txt"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  }
+ ]
+}

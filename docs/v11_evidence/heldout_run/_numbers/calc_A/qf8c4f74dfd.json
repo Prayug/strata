@@ -1,0 +1,1 @@
+{"no_reference": "Options backtest (0DTE put credit spreads chosen by delta, compounding account, profit-target exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history."}

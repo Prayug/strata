@@ -94,7 +94,12 @@ def lookahead_probe_study(cfg: dict, res: dict, store, k: int = 6) -> dict:
     base = (res.get("baseline_sessions") or {}).get("dates") or []
     rng = np.random.default_rng(5)
     pick_q = list(rng.choice(sorted(qual), min(k, len(qual)), replace=False)) if qual else []
-    non = [d for d in base if d not in qual]
+    # V11, after the evaluation: the sessions that did not qualify leave out every qualifying session, not only the most recent
+    # ones the "sessions" list keeps (an older one, sampled as not qualifying, read as a rule that looks ahead). A result stored
+    # before they were all kept samples them from the period its list covers.
+    from strata.research import stats as ST
+    every, cap = {r["date"] for r in ST.qualifying_sessions(res)}, ST.capped_only(res)
+    non = [d for d in base if d not in qual and d not in every and (cap is None or d >= cap["from"])]
     pick_n = list(rng.choice(non, min(k, len(non)), replace=False)) if non else []
     checked = diff = 0
     examples = []
@@ -217,7 +222,11 @@ def challenge_study(run: dict, res: dict, store, trials: int = 1, holdout: dict 
     # --- dependence-aware statistics
     q, rest, qe = RS._study_sets(res)
     lt = RS._lift(q, rest)
-    all_q = [r["date"] for r in res.get("sessions") or []]
+    from strata.research import stats as ST
+    all_q = [r["date"] for r in ST.qualifying_sessions(res)]  # (every qualifying session: V11, after the evaluation)
+    cap = ST.capped_only(res)
+    capped = (f" This stored study lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}): the weeks, the intervals and the tests "
+              "in this review are counted on those and on the other sessions of the same period. Running the study again gives them for all.") if cap else ""
     weeks = int(np.unique(R.cluster_ids(all_q, "week")).size) if all_q else 0
     adj = None if lt.get("p_value") is None else min(1.0, lt["p_value"] * max(1, trials))
     # --- selection
@@ -246,10 +255,13 @@ def challenge_study(run: dict, res: dict, store, trials: int = 1, holdout: dict 
     # --- sample
     ci = R.cluster_prop_ci([float(v) for v in q.values()], list(q), "week") if q else {"ci": [None, None], "design_effect": None}
     sev = "high" if n < 30 or weeks < R.MIN_CLUSTERS else "medium" if n < 100 else "low"
-    out.append(_f("sample", sev, f"{n} qualifying sessions in {weeks} separate weeks",
-                  f"{n} qualifying sessions ({len(q)} with a known outcome) in {weeks} separate weeks. " + (f"The frequency is {st['probability'] * 100:.1f}% with a week-resampled 95% interval of {ci['ci'][0] * 100:.1f}% to {ci['ci'][1] * 100:.1f}% "
+    # (V11, after the evaluation: for a capped result stored without every qualifying session, the known outcomes and the weeks
+    # are counted on the sessions listed, and the title and the first sentence say so)
+    out.append(_f("sample", sev, f"{n} qualifying sessions; the {cap['n']} listed fall in {weeks} separate weeks" if cap else f"{n} qualifying sessions in {weeks} separate weeks",
+                  (f"{n} qualifying sessions; of the most recent {cap['n']} this stored result lists (from {cap['from']}), {len(q)} have a known outcome; those {cap['n']} fall in {weeks} separate weeks. " if cap else
+                   f"{n} qualifying sessions ({len(q)} with a known outcome) in {weeks} separate weeks. ") + (f"The frequency is {st['probability'] * 100:.1f}% with a week-resampled 95% interval of {ci['ci'][0] * 100:.1f}% to {ci['ci'][1] * 100:.1f}% "
                   f"(the interval assuming independence is {st['probability_ci95'][0] * 100:.1f}% to {st['probability_ci95'][1] * 100:.1f}%). " if st.get("probability") is not None and ci["ci"][0] is not None else "")
-                  + ("No statistical conclusion should be drawn from this sample." if sev == "high" else "")))
+                  + ("No statistical conclusion should be drawn from this sample." if sev == "high" else "") + (capped if sev == "high" else capped.lstrip())))
     # --- coverage
     ex = st.get("excluded_sessions") or 0
     ev = st.get("evaluated_sessions") or 0
@@ -266,12 +278,16 @@ def challenge_study(run: dict, res: dict, store, trials: int = 1, holdout: dict 
     sh = next((f["value"] for f in cz["facts"] if "busiest" in f["label"]), None)
     de = ci.get("design_effect")
     out.append(_f("concentration", "na", "Not applicable (no profits)", "A study has no profits to concentrate. See volatility clustering for how the observations bunch in time."))
-    sev = "high" if (de or 1) >= 2.5 or weeks < n * 0.4 else "medium" if (de or 1) >= 1.5 or weeks < n * 0.6 else "low"
-    out.append(_f("clustering", sev, f"Observations bunch in time: {weeks} weeks for {n} sessions",
-                  f"The {n} qualifying sessions fall in {weeks} separate weeks" + (f"; the three busiest months hold {sh} of them" if sh else "") + ". "
-                  + (f"Resampling whole weeks, the sample is worth about {n / de:.0f} independent observations (design effect {de:.1f}). " if de else "")
+    # (for a capped result stored without every qualifying session, the weeks and the design effect are of the sessions listed,
+    # so they are set beside the count of those: V11, after the evaluation)
+    nc = cap["n"] if cap else n
+    sev = "high" if (de or 1) >= 2.5 or weeks < nc * 0.4 else "medium" if (de or 1) >= 1.5 or weeks < nc * 0.6 else "low"
+    out.append(_f("clustering", sev, f"Observations bunch in time: {weeks} weeks for {nc} sessions" + (" listed" if cap else ""),
+                  (f"The {nc} most recent qualifying sessions this stored result lists (from {cap['from']}) fall in {weeks} separate weeks" if cap else f"The {n} qualifying sessions fall in {weeks} separate weeks")
+                  + (f"; the three busiest months hold {sh} of them" if sh else "") + ". "
+                  + (f"Resampling whole weeks, the sample is worth about {nc / de:.0f} independent observations (design effect {de:.1f}). " if de else "")
                   + ("Tests that treat each session as an independent draw overstate the evidence here; " if sev != "low" else "")
-                  + (f"with weeks resampled the p-value against other sessions is {_p(lt['p_value'])} (independence would give {_p(lt['p_iid'])})." if lt.get("p_value") is not None and lt.get("p_iid") is not None else ""),
+                  + (f"with weeks resampled the p-value against other sessions is {_p(lt['p_value'])} (independence would give {_p(lt['p_iid'])})." if lt.get("p_value") is not None and lt.get("p_iid") is not None else "") + capped,
                   "calendar-cluster bootstrap"))
     # --- regime
     vx = RS.volatility_explained(res, None, store)
@@ -279,7 +295,13 @@ def challenge_study(run: dict, res: dict, store, trials: int = 1, holdout: dict 
     pb = st.get("baseline_probability")
     above = sum(1 for y in yrs if pb is not None and y["probability"] > pb)
     expl = next((f["value"] for f in vx["facts"] if f["label"] == "Explained by volatility"), None) if vx["answerable"] else None
-    sev = "high" if expl not in (None, "n/a") and float(expl.rstrip("%")) >= 60 else "medium" if (yrs and above / len(yrs) < 0.6) or (expl not in (None, "n/a") and float(expl.rstrip("%")) >= 25) else "low"
+    # V11, after the evaluation: the fact is "more than 100%" when the difference has the opposite sign inside the bands (it used
+    # to be a share such as "1181%"); that counts as all of the difference
+    try:
+        share = None if expl in (None, "n/a") else 100.0 if expl == RS.MORE_THAN_ALL else float(str(expl).rstrip("%"))
+    except ValueError:
+        share = None
+    sev = "high" if share is not None and share >= 60 else "medium" if (yrs and above / len(yrs) < 0.6) or (share is not None and share >= 25) else "low"
     out.append(_f("regime", sev, "Depends on the volatility regime" if sev != "low" else "Similar across regimes",
                   (vx["answer"] + " " if vx["answerable"] else "Volatility could not be controlled for: " + vx["answer"] + " ")
                   + (f"By year: above the overall baseline in {above} of {len(yrs)} years with at least 5 qualifying sessions." if yrs else ""), "within-band comparison", vx["tables"][0] if vx.get("tables") else None))
@@ -301,7 +323,7 @@ def challenge_study(run: dict, res: dict, store, trials: int = 1, holdout: dict 
     if touch:
         b = res.get("baseline_sessions") or {}
         rest_e = [e for d, e in zip(b.get("dates", []), b.get("end_returns", [])) if d not in qe]
-        if rest_e and er is not None:
+        if rest_e and er is not None and cap is None:  # (with only the recent qualifying sessions listed, older ones cannot be told from the others)
             up = (cfg["target"].get("value") or 0) >= 0
             rob_dir = (er - float(np.mean(rest_e))) * (1 if up else -1)
     if touch and rob_dir is not None and rob_dir <= 0 and (lift or 0) > 0:

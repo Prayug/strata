@@ -1,0 +1,6 @@
+{"id": "qd665eab28c", "reference": true, "why": "Price-history question with a determinate distribution: time-of-low buckets on QQQ one-minute bars, 2016 on."}
+{"id": "qa6689c6157", "reference": true, "why": "Determinate daily statistics: next-day return after 3+ lower closes versus all days, SPY full history."}
+{"id": "q26edbd0d57", "reference": false, "why": "Options backtest (short calls with a buyback rule); out of scope for a reference."}
+{"id": "qad96fa6032", "reference": true, "why": "Determinate frequency: share of SPY sessions with close above open, full history."}
+{"id": "q85a4aebfc3", "reference": false, "why": "Options backtest (0DTE iron condor with sizing); out of scope for a reference."}
+{"id": "q4c3ca8ea1e", "reference": false, "why": "Options backtest (protective puts bought and sold); out of scope for a reference."}

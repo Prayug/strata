@@ -367,7 +367,10 @@ def compare_table(entries: list[dict]) -> dict:
         cols = COVERAGE_COLS + cols  # how much of the question was testable comes before what the tested part earned
     rows = []
     for e, facts in zip(entries, all_facts):
-        rows.append({"label": e["label"], "run_id": e["run"]["id"], "values": {k: fv(facts, k) for k, _, _ in cols}, "shown": {k: fs(facts, k) for k, _, _ in cols}})
+        row = {"label": e["label"], "run_id": e["run"]["id"], "values": {k: fv(facts, k) for k, _, _ in cols}, "shown": {k: fs(facts, k) for k, _, _ in cols}}
+        if is_study:  # V11: whether the study counts a target at all (without one its "frequency" is 0 / n, not a frequency)
+            row["target"] = ((e.get("result") or {}).get("config") or (e.get("run") or {}).get("config") or {}).get("target") is not None
+        rows.append(row)
     return {"kind": "study" if is_study else "backtest", "columns": [{"key": k, "label": l, "unit": u} for k, l, u in cols], "rows": rows}
 
 
@@ -377,6 +380,12 @@ def compare_text(table: dict, what: str = "") -> str:
         return ""
     study = table.get("kind") == "study"
     key, name, n_key = ("probability", "frequency", "qualifying_sessions") if study else ("net_pnl", "net P&L", "trades")
+    unit_ = "prob" if study else "usd"
+    if study and len({r.get("target", True) for r in rows}) > 1:
+        return "The variants measure different things: some count how often a target was reached, some how far the price moved, so they are not compared on one figure."
+    if study and not any(r.get("target", True) for r in rows):
+        # V11 (audit, morgan): no target, no frequency: compared on the average move from start to end instead
+        key, name, unit_ = "avg_end_return_pct", "average move", "pct"
     parts = []
     strip = lambda l: re.sub(r"^v[0-9]+ - ", "", l)  # noqa: E731
     if not study:
@@ -396,10 +405,10 @@ def compare_text(table: dict, what: str = "") -> str:
             n_small = min(a["values"].get(n_key) or 0, b["values"].get(n_key) or 0)
             if n_small < 30:
                 # too few observations to attribute the difference to the change
-                parts.append(f"The {name} is {'higher' if diff > 0 else 'lower' if diff < 0 else 'the same'} after the change" + (f" by {show(abs(diff), 'prob').replace('%', ' percentage points') if study else show(abs(diff), 'usd')}" if diff else "")
+                parts.append(f"The {name} is {'higher' if diff > 0 else 'lower' if diff < 0 else 'the same'} after the change" + (f" by {show(abs(diff), unit_).replace('%', ' percentage points') if study else show(abs(diff), 'usd')}" if diff else "")
                              + f", but with {int(n_small)} {'session' if study else 'trade'}{'' if n_small == 1 else 's'} behind the smaller figure that is a description of what happened, not evidence that the change is better or worse.")
             else:
-                parts.append(f"The change {'raised' if diff > 0 else 'lowered' if diff < 0 else 'did not change'} the {name}" + (f" by {show(abs(diff), 'prob').replace('%', ' percentage points') if study else show(abs(diff), 'usd')}." if diff else "."))
+                parts.append(f"The change {'raised' if diff > 0 else 'lowered' if diff < 0 else 'did not change'} the {name}" + (f" by {show(abs(diff), unit_).replace('%', ' percentage points') if study else show(abs(diff), 'usd')}." if diff else "."))
     else:
         ok = [r for r in rows if _fin(r["values"].get(key))]
         if ok:

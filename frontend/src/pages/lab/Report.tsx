@@ -255,7 +255,7 @@ function YearChart({ r, onYear }: { r: any; onYear?: (y: string) => void }) {
 const STUDY_FILTERS = [["all", "Qualifying"], ["target", "Target reached"], ["stop", "Stop reached"], ["neither", "Neither"], ["ambiguous", "Ambiguous"], ["baseline", "Every evaluated session"], ["excluded", "Could not be evaluated"]];
 const BT_FILTERS = [["all", "All trades"], ["win", "Winners"], ["loss", "Losers"], ["target", "Hit a target"], ["stop", "Hit a stop"], ["time", "Closed by time"], ["skipped", "Qualified, not traded"], ["excluded", "Could not be evaluated"]];
 const HEAD: Record<string, string> = { end_return_pct: "end %", mfe_pct: "best %", mae_pct: "worst %", prev_return_pct: "prev day %", gap_pct: "gap %", entry_minute: "start", minutes_to_target: "min to target",
-  target_level: "target", stop_level: "stop", entry_price: "entry", exit_price: "exit", vix_prev: "VIX", fill_delay_s: "fill delay s", price_source: "priced on", exit_reason: "closed by", entry_spot: "underlying in", exit_spot: "underlying out" };
+  target_level: "target", stop_level: "stop", entry_price: "entry", exit_price: "exit", vix_prev: "VIX", fill_delay_s: "fill delay s", price_source: "priced on", exit_basis: "exit at", exit_reason: "closed by", entry_spot: "underlying in", exit_spot: "underlying out" };
 
 function cell(k: string, v: any) {
   if (v === null || v === undefined || v === "") return <span className="text-faint">—</span>;
@@ -264,6 +264,8 @@ function cell(k: string, v: any) {
   if (k.endsWith("_pct")) return <span className={cn("num", v > 0 ? "text-up" : v < 0 ? "text-down" : "")}>{sgn(v, 2, "%")}</span>;
   if (k === "entry_minute" || k === "minute") return <span className="num">{`${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`}</span>;
   if (k === "price_source") return ({ trade_print: "trade print", quote: "bid/ask quote", model: "model", stock: "stock" } as any)[v] || v;
+  // V11, after the evaluation: an exit price that is not a recorded price says what it is (the price_source column is what the leg was priced on)
+  if (k === "exit_basis") return ({ expiration_value: "the value at expiration, not a trade", partly_expiration_value: "average of an earlier close and the value at expiration", assignment_value: "intrinsic value at assignment, not a trade", partly_assignment_value: "average of an earlier close and the intrinsic value at assignment" } as any)[v] || v;
   if (k === "exit_reason" || k === "kind" || k === "class") return String(v).replace(/_/g, " ");
   if (typeof v === "number") return <span className="num">{Number.isInteger(v) ? v : v.toFixed(Math.abs(v) < 10 ? 3 : 2)}</span>;
   return String(v);

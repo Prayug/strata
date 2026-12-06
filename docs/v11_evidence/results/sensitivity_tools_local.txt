@@ -1,0 +1,90 @@
+# counted with docs/v11_evidence/tools/sensitivity_rows.py from results/rows.json (2026-12-05, after the tally)
+# the left figures are the registered tally's; the right ones leave out the five turns of the conversation that met the outside 'ollama stop' on 2026-12-04
+tools-local: every turn (222) against the turns kept (217); left out: devon/dv-23#2, devon/dv-23#3, devon/dv-23#4, devon/dv-23#5, devon/dv-23#6
+   turns: 222 -> 217
+   supported: 161 -> 157
+   author expected a question: 29 -> 29
+   out of scope: 32 -> 31
+   right on the first attempt (R+C): 10 = 6.2% of 161 -> 9 = 5.7% of 157
+   right after a clarification: 10 = 6.2% of 161 -> 10 = 6.4% of 157
+   the reading right in the end: 20 = 12.4% of 161 -> 19 = 12.1% of 157
+   completed at the first attempt: 10 = 6.2% of 161 -> 9 = 5.7% of 157
+   completed after a clarification: 6 = 3.7% of 161 -> 6 = 3.8% of 157
+   research completed: 16 = 9.9% of 161 -> 15 = 9.6% of 157
+   silently wrong (S at either stage): 14 = 8.7% of 161 -> 14 = 8.9% of 157
+   unnecessary clarification (U): 30 = 18.6% of 161 -> 30 = 19.1% of 157
+   wrong reading shown (W): 45 = 28.0% of 161 -> 45 = 28.7% of 157
+   refused or not understood (X), first verdict: 22 = 13.7% of 161 -> 22 = 14.0% of 157
+   no usable reply (E), first verdict: 43 = 26.7% of 161 -> 40 = 25.5% of 157
+   X at either stage: 57 = 35.4% of 161 -> 57 = 36.3% of 157
+   E at either stage: 56 = 34.8% of 161 -> 53 = 33.8% of 157
+   out of scope: declined (D): 2 -> 2
+   out of scope: E: 6 -> 5
+   out of scope: S at either stage: 4 -> 4
+   S at either stage, all turns: 19 -> 19
+rules: every turn (222) against the turns kept (222); left out: 
+   turns: 222 -> 222
+   supported: 161 -> 161
+   author expected a question: 29 -> 29
+   out of scope: 32 -> 32
+   right on the first attempt (R+C): 19 = 11.8% of 161 -> 19 = 11.8% of 161
+   right after a clarification: 16 = 9.9% of 161 -> 16 = 9.9% of 161
+   the reading right in the end: 33 = 20.5% of 161 -> 33 = 20.5% of 161
+   completed at the first attempt: 16 = 9.9% of 161 -> 16 = 9.9% of 161
+   completed after a clarification: 10 = 6.2% of 161 -> 10 = 6.2% of 161
+   research completed: 26 = 16.1% of 161 -> 26 = 16.1% of 161
+   silently wrong (S at either stage): 33 = 20.5% of 161 -> 33 = 20.5% of 161
+   unnecessary clarification (U): 20 = 12.4% of 161 -> 20 = 12.4% of 161
+   wrong reading shown (W): 60 = 37.3% of 161 -> 60 = 37.3% of 161
+   refused or not understood (X), first verdict: 46 = 28.6% of 161 -> 46 = 28.6% of 161
+   no usable reply (E), first verdict: 2 = 1.2% of 161 -> 2 = 1.2% of 161
+   X at either stage: 95 = 59.0% of 161 -> 95 = 59.0% of 161
+   E at either stage: 2 = 1.2% of 161 -> 2 = 1.2% of 161
+   out of scope: declined (D): 27 -> 27
+   out of scope: E: 1 -> 1
+   out of scope: S at either stage: 0 -> 0
+   S at either stage, all turns: 39 -> 39
+reader-local: every turn (222) against the turns kept (222); left out: 
+   turns: 222 -> 222
+   supported: 161 -> 161
+   author expected a question: 29 -> 29
+   out of scope: 32 -> 32
+   right on the first attempt (R+C): 23 = 14.3% of 161 -> 23 = 14.3% of 161
+   right after a clarification: 12 = 7.5% of 161 -> 12 = 7.5% of 161
+   the reading right in the end: 33 = 20.5% of 161 -> 33 = 20.5% of 161
+   completed at the first attempt: 19 = 11.8% of 161 -> 19 = 11.8% of 161
+   completed after a clarification: 8 = 5.0% of 161 -> 8 = 5.0% of 161
+   research completed: 27 = 16.8% of 161 -> 27 = 16.8% of 161
+   silently wrong (S at either stage): 31 = 19.3% of 161 -> 31 = 19.3% of 161
+   unnecessary clarification (U): 19 = 11.8% of 161 -> 19 = 11.8% of 161
+   wrong reading shown (W): 60 = 37.3% of 161 -> 60 = 37.3% of 161
+   refused or not understood (X), first verdict: 40 = 24.8% of 161 -> 40 = 24.8% of 161
+   no usable reply (E), first verdict: 2 = 1.2% of 161 -> 2 = 1.2% of 161
+   X at either stage: 94 = 58.4% of 161 -> 94 = 58.4% of 161
+   E at either stage: 3 = 1.9% of 161 -> 3 = 1.9% of 161
+   out of scope: declined (D): 23 -> 23
+   out of scope: E: 1 -> 1
+   out of scope: S at either stage: 5 -> 5
+   S at either stage, all turns: 42 -> 42
+tools-claude: every turn (222) against the turns kept (222); left out: 
+   turns: 222 -> 222
+   supported: 161 -> 161
+   author expected a question: 29 -> 29
+   out of scope: 32 -> 32
+   right on the first attempt (R+C): 145 = 90.1% of 161 -> 145 = 90.1% of 161
+   right after a clarification: 1 = 0.6% of 161 -> 1 = 0.6% of 161
+   the reading right in the end: 146 = 90.7% of 161 -> 146 = 90.7% of 161
+   completed at the first attempt: 138 = 85.7% of 161 -> 138 = 85.7% of 161
+   completed after a clarification: 0 = 0.0% of 161 -> 0 = 0.0% of 161
+   research completed: 138 = 85.7% of 161 -> 138 = 85.7% of 161
+   silently wrong (S at either stage): 0 = 0.0% of 161 -> 0 = 0.0% of 161
+   unnecessary clarification (U): 0 = 0.0% of 161 -> 0 = 0.0% of 161
+   wrong reading shown (W): 1 = 0.6% of 161 -> 1 = 0.6% of 161
+   refused or not understood (X), first verdict: 8 = 5.0% of 161 -> 8 = 5.0% of 161
+   no usable reply (E), first verdict: 0 = 0.0% of 161 -> 0 = 0.0% of 161
+   X at either stage: 8 = 5.0% of 161 -> 8 = 5.0% of 161
+   E at either stage: 0 = 0.0% of 161 -> 0 = 0.0% of 161
+   out of scope: declined (D): 29 -> 29
+   out of scope: E: 0 -> 0
+   out of scope: S at either stage: 0 -> 0
+   S at either stage, all turns: 0 -> 0

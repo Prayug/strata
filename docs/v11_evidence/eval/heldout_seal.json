@@ -1,0 +1,191 @@
+{
+  "sealed_at": "2026-12-04T09:14:03+00:00",
+  "git_head_when_sealed": "2e3828982ad503031f7ccc238240bf5f05044a90",
+  "state_of_v11_when_sealed": "No V11 calculation, tool, server or agent existed. In the working tree, uncommitted: the tool-calling adapter (strata/ai/toolchat.py), the hosted spending limit (strata/ai/llm.py) and a first draft of the plan schema for price-history studies (strata/plan/schema.py).",
+  "authors": "six separate agents with new personas, forbidden to read any file; their replies held counts and a description of the voice only",
+  "read_by_the_developer": false,
+  "sha256": {
+    "files": {
+      "avery.jsonl": "59c229c8ea4d43fe37c1b9fb1e97f27058ba02ddca1e009992772a5a2f133a7c",
+      "blake.jsonl": "214dc8752b27df6d3a87c79acff1b9f2f1beea8eedbf588402e56ada69a49eba",
+      "devon.jsonl": "f16259d9969c7f7ebe0de885ff5bc36712e8c519c35dd0bab077a4ef351a88aa",
+      "emery.jsonl": "f1826e47cf5b9226c3bb20845eb3945eeb6eb9597b8c7fc866223d98284b54de",
+      "harper.jsonl": "8ad3c65a0a82f98595e5151814938cb3a10ffac90032fdc9569291efb8ee09a9",
+      "quinn.jsonl": "0e89912dd95af70c9f2700fcf92f9e5d5f02d9bc63f35da68d1bd08fda356914"
+    },
+    "all": "00320de15db242bbbb17fbdb04119c36e3d455b9d7be8b5ab6afdccbcebcea6a"
+  },
+  "counts": {
+    "avery.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 36,
+      "expected": {
+        "answer": 26,
+        "ask": 5,
+        "decline": 5
+      },
+      "complexity": {
+        "simple": 17,
+        "complex": 19
+      }
+    },
+    "blake.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 37,
+      "expected": {
+        "answer": 28,
+        "ask": 4,
+        "decline": 5
+      },
+      "complexity": {
+        "simple": 8,
+        "complex": 29
+      }
+    },
+    "devon.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 38,
+      "expected": {
+        "answer": 29,
+        "ask": 4,
+        "decline": 5
+      },
+      "complexity": {
+        "simple": 13,
+        "complex": 25
+      }
+    },
+    "emery.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 37,
+      "expected": {
+        "answer": 26,
+        "ask": 5,
+        "decline": 6
+      },
+      "complexity": {
+        "simple": 9,
+        "complex": 28
+      }
+    },
+    "harper.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 36,
+      "expected": {
+        "answer": 27,
+        "ask": 4,
+        "decline": 5
+      },
+      "complexity": {
+        "simple": 11,
+        "complex": 25
+      }
+    },
+    "quinn.jsonl": {
+      "items": 23,
+      "conversations": 3,
+      "turns": 38,
+      "expected": {
+        "answer": 25,
+        "ask": 7,
+        "decline": 6
+      },
+      "complexity": {
+        "simple": 11,
+        "complex": 27
+      }
+    }
+  },
+  "total": {
+    "items": 138,
+    "turns": 222,
+    "conversations": 18
+  },
+  "configurations": {
+    "rules": {
+      "like": "rules",
+      "what": "the deterministic readers as V10 left them; no language model",
+      "model": null,
+      "extra_settings": null,
+      "note": "The application as installed with no language model: its built-in rules read the question (the V10 route).",
+      "registered_at": "2026-12-04T19:03:26Z",
+      "code_sha256": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+      "code_files": 170,
+      "started_at": "2026-12-04T19:04:53Z"
+    },
+    "reader-local": {
+      "like": "reader-local",
+      "what": "V9/V10's model reader with a local model",
+      "model": "granite3.3:8b",
+      "extra_settings": null,
+      "note": "The application as installed with the local model granite3.3:8b reading the question into the earlier application's request form (the V10 route with a model), on Ollama on this machine.",
+      "registered_at": "2026-12-04T19:03:26Z",
+      "code_sha256": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+      "code_files": 170,
+      "started_at": "2026-12-04T19:27:28Z"
+    },
+    "tools-local": {
+      "like": "tools-local",
+      "what": "a local model plans directly with Strata's typed tools",
+      "model": "qwen3:8b",
+      "extra_settings": null,
+      "note": "The in-application tool agent writing research plans directly with the plan tools, with the local model qwen3:8b on Ollama on this machine.",
+      "registered_at": "2026-12-04T19:03:26Z",
+      "code_sha256": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+      "code_files": 170,
+      "started_at": "2026-12-04T20:59:28Z"
+    },
+    "tools-claude": {
+      "like": "tools-claude",
+      "what": "Claude connected to Strata's MCP server",
+      "model": null,
+      "extra_settings": null,
+      "note": "An outside assistant connected to Strata's MCP server: Claude Opus 5.5 (claude-opus-5-5) running as subagents of the Claude desktop app under the user's plan, calling the MCP server over stdio through the run tool's xserver/xnext/xtool/xsubmit commands (a real MCP client session; every call logged). The native Claude Code command-line client could not be used as the client because it is not signed in on this machine (rubric amendment 1). No API key, no API bill. The hosted model inside the application (tools-hosted) is BLOCKED: no provider key is configured and no paid call was authorized.",
+      "registered_at": "2026-12-04T19:03:26Z",
+      "code_sha256": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+      "code_files": 170,
+      "started_at": "2026-12-04T20:15:50Z"
+    }
+  },
+  "registered_details": {
+    "written_at": "2026-12-04T19:03:40Z",
+    "written_before_any_run": true,
+    "local_models": {
+      "granite3.3:8b": {
+        "digest": "fd429f23b90980ed1bef53b990894e7b0199331f6ae90c5650240a7d5b70f1f7",
+        "size_bytes": 4942891653,
+        "parameter_size": "8.2B",
+        "quantization": "Q4_K_M",
+        "family": "granite"
+      },
+      "qwen3:8b": {
+        "digest": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "size_bytes": 5225388164,
+        "parameter_size": "8.2B",
+        "quantization": "Q4_K_M",
+        "family": "qwen3"
+      }
+    },
+    "ollama_version": "0.40.18",
+    "outside_assistant_model": "claude-opus-5-5 (seen in the agent transcripts of the smoke rehearsal on the frozen code)",
+    "machine": {
+      "chip": "Apple M5",
+      "memory_gb": 17.2,
+      "os": "macOS-26.5.2-arm64-arm-64bit"
+    },
+    "settings": "the application defaults for every configuration (extra_settings null); temperature and limits as the code at the registered hash sets them",
+    "order_of_runs": "one configuration at a time: rules, reader-local, tools-claude, tools-local"
+  },
+  "blocked_configurations": {
+    "tools-hosted": {
+      "what": "a hosted model inside the application through the provider layer",
+      "status": "BLOCKED, not run, not mocked",
+      "why": "no provider key is configured in Strata and no paid model call was authorized by the user; the rubric lists it as blocked unless a key and a spending limit exist"
+    }
+  }
+}

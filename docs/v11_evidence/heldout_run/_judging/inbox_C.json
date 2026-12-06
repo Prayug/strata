@@ -1,0 +1,38 @@
+{
+ "inbox": "/private/tmp/claude-501/-Users-prayugsigdel/933fc6e8-8ed8-4560-b611-d85a5d318c01/scratchpad/v11/inbox/d35382ad2e/2384b3b618",
+ "batches": [
+  "C01",
+  "C02",
+  "C03",
+  "C04",
+  "C05"
+ ],
+ "folders": {
+  "C01": "a88b204cc4",
+  "C02": "dcf49b45cb",
+  "C03": "a764846680",
+  "C04": "d0c6b8f29f",
+  "C05": "2de630acb1"
+ },
+ "turn_files": {
+  "a88b204cc4": 12,
+  "dcf49b45cb": 12,
+  "a764846680": 12,
+  "d0c6b8f29f": 12,
+  "2de630acb1": 8
+ },
+ "documents_sha256": {
+  "product_brief.md": "424b22acb71f875fb35fabd2ff28994507b07e0b6fdaa74917c2544396980085",
+  "judging_rubric.md": "894d3a3e04956f140fa16128e921de84c76f3112b4aa42b1133626a080a7b1d2",
+  "judge_instructions.md": "15684f4bccc4e60d8eeca7753885676c7fa6ac63e25ea17f2d4604a1f8c15bdb"
+ },
+ "split_meta_sha256": "0ccb2d1358e89867356349d2170865825cfd7de53d18dd7815ab6780d5a996ae",
+ "batches_sha256": {
+  "C01": "29a66343df2689cbac2651a3016b51bb94e21a897cd991b0777dc3ba620e9637",
+  "C02": "8b909abcc96c7a3b45d724bc6c8eb38a7b4b06a9ec80c63ea618d3f3030c7dba",
+  "C03": "2e988b0d6e590b86793367ee61f94dd348e5eaaf878abb5169e018c8cf4214bf",
+  "C04": "34d2f3993caa88bd4c34fe0534d9476cf333d0390ff37762d81291d8696a5c34",
+  "C05": "a08c7dad6586f805ab74c89608a322217bf1ba06bdff4c500a387b0f61e819f9"
+ },
+ "third_meta_sha256": "68b0f9aea180736bc033de58aba5ba2791d24839347885792e35c418736a55ee"
+}

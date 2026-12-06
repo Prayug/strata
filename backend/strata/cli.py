@@ -461,9 +461,21 @@ def cmd_migrate(a):
 
 
 def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("mcp", "plan"):
+        # The research tools for an AI assistant: `strata mcp` (the local MCP server) and `strata plan` (check or run a plan
+        # file). They are readers: no lease on the data folder, no credential, nothing written but their own results, so they
+        # leave before any of the set-up below and run beside the application.
+        if args[0] == "mcp":
+            from strata import mcp_server
+            sys.exit(mcp_server.main(args[1:]))
+        from strata.plan import __main__ as plan_cli
+        sys.exit(plan_cli.main(args[1:]))
     ap = argparse.ArgumentParser(prog="strata", description="Strata options research platform")
     ap.add_argument("--data-dir", help="override STRATA_DATA_DIR")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("mcp", help="run the research tools as a local MCP server for an AI assistant (stdio; read-only, no credentials; see docs/MCP.md)")
+    sub.add_parser("plan", help="check or run a research plan file written by hand or by an outside assistant: strata plan check|run|guide|schema|tools")
     p = sub.add_parser("init", help="create the database (add --fetch to also download free real market data)")
     p.add_argument("--fetch", action="store_true", help="download free daily + recent intraday history for SPY, QQQ, IWM and VIX")
     p.set_defaults(fn=cmd_init)

@@ -1,0 +1,2 @@
+{"id": "q90223b66b9", "reference": true, "why": "Author expected a clarifying question, but if_asked fixes the reading (intraday, SPY at 12:00 NY >= 1% above the prior close, 2016 onward, close vs 12:00 price and % move 12:00 to close); program written, alternative of the first minute at +1% included."}
+{"id": "q87317fe6aa", "reference": true, "why": "Author expected a clarifying question, but if_asked fixes it (Central time, so 09:30-10:30 NY, median absolute % change, all minute data); program written, first-hour high-low range as alternative."}

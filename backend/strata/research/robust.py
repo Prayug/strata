@@ -359,7 +359,14 @@ def cluster_prop_ci(hits, dates, by: str = "week", reps: int = REPS, seed: int =
         return out
     # widen, never narrow: the reported interval is the union of the two, so a small cluster count cannot make it look tighter
     w = out["wilson"]
-    out.update(ci=[max(0.0, min(w[0], r["ci"][0])), min(1.0, max(w[1], r["ci"][1]))], design_effect=r["design_effect"], n_eff=r["n_eff"], method=f"{by}-cluster bootstrap")
+    lo, hi = min(w[0], r["ci"][0]), max(w[1], r["ci"][1])
+    # V11, after the evaluation: a resampled bound at 0 when a hit was observed (or at 1 when a miss was) is a rate the data
+    # rules out; there the bound is Wilson's, which never reaches 0 with a hit or 1 with a miss. Every other bound is the union.
+    if k > 0 and lo <= 0.0:
+        lo = w[0]
+    if k < n and hi >= 1.0:
+        hi = w[1]
+    out.update(ci=[max(0.0, lo), min(1.0, hi)], design_effect=r["design_effect"], n_eff=r["n_eff"], method=f"{by}-cluster bootstrap")
     return out
 
 

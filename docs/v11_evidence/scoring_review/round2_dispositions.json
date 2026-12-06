@@ -1,0 +1,1670 @@
+{
+ "what": "The second review of the scoring tools (2026-12-05, seven reviewers, 69 findings), the decision on each, what the fixers did and what four checkers found when they tried to break the result. Made before any sealed turn was reconciled, judged or compared.",
+ "counts": {
+  "findings": 69,
+  "by_severity": {
+   "medium": 30,
+   "low": 30,
+   "high": 9
+  },
+  "checkers_verdicts": {
+   "fixed": 60,
+   "decided_as_limit_and_stated": 6,
+   "partly": 6
+  }
+ },
+ "findings": [
+  {
+   "n": 1,
+   "reviewer": "tally",
+   "slug": "r-then-s-counted-completed",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "right_end is true for any turn whose first verdict is R, whatever its after_reply. A turn judged R, then S (or P, X or E) after a simulated user's reply, is counted as research completed and also as a silent failure. The rubric's completed reading is 'R, or R2 after replies': the reading the turn ended on was wrong. judge_inbox collect accepts such lines: its form rules only govern verdicts A, C, U and W, and turns with no reply. The rehearsal already holds non-paused first verdicts that carry a second one (X then X, X then S). Both independent tallies count the turn the same way, so the step-10 comparison will not catch it.",
+   "decision": "D1: right in the end is R with none or R2, or C/A/U/W with R2; R followed by S, P, X or E is not completed",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "Under D1 a reading is right in the end only for R with after_reply none or R2, or C/A/U/W with R2. R then S/P/X/E is not right and not completed; S after a reply still counts as silent. The R turns where a user replied are printed with their second verdicts."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "judge_tally.py line 440: right_end = (R and after none/R2) or (C/A/U/W and R2). t_probe.py case 01, on a completed R turn agreed by both judges in my fixture V0 (make_fixture seed 7319). Setting after_reply to S, P, X or E dropped completed 44->43 and ended_right 63->62 each time, and the author's completed 3->2. S also raised silent 15->16. Setting R2 changed nothing. My own count from the raw files (my_tally.py, D1 written from the SPEC) agreed with the summary on 2463 figures on V0 and 3219 on V1 (unusual fixture). Output: work/v-tally/t_probe.txt, my_tally runs."
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "reviewer": "tally",
+   "slug": "rehearsal-flag-unchecked-sealed",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "--rehearsal is a bare flag. It is accepted on a root whose exports say sealed: true, and on a clean root it leaves no trace in the output or the summary. With --without-numbers it prints every reading figure of every configuration before the comparers have run. After that, the developer still makes choices that move 'completed': --accept-no-reference turns are counted as without a reference and therefore completed, and the developer decides which batches go to a fresh comparer. It also skips the stops for a missing split_meta or packets_meta, --allow-unfinished and --allow-missing-reference. The docstring says 'every figure then carries a note', which is false when nothing is wrong.",
+   "decision": "rehearsal flags refused on a root whose export says sealed; whenever one is used the output and the files say so",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "--rehearsal (and --without-numbers) is refused when any export_meta.json in the root says sealed true. When the flag is used, the first note says so and the summary has _rehearsal true."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 02: with export_meta sealed true on app-tools, --rehearsal exits 1 ('--rehearsal is refused: the export of app-tools says it is sealed'), and so does --rehearsal --without-numbers. --without-numbers alone also exits 1. On a clean root --rehearsal exits 0, the first NOTE is 'run with --rehearsal ...', and the summary has _rehearsal true. One loose end: sealed written as the string \"true\" is not seen as sealed (exit 0), which is listed under new defects."
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "reviewer": "tally",
+   "slug": "none-words-counted-as-flags",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "Only exact words are read as 'no problem'. Ordinary judge phrasings such as 'None found.', 'No problems found.', 'No issues.', 'Nothing.', 'No explanation problem.' or an em dash each count as a flagged explanation problem. Since any judge's flag counts, the figure 'incorrect explanations flagged by the judges' is inflated, and by different amounts for different configurations.",
+   "decision": "D8: words that mean 'no problem' are read as an empty field",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "flag() applies D8 word for word (lower-cased, punctuation removed, at most four words, the first a word for none, the rest from the list). The count of none-word fields is given in a note."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "flag() follows D8 word for word. t_probe 03 wrote 20 phrases into judge A's lines on clean app-tools turns: 'None found.', 'No problems found.', 'No issues.', 'Nothing.', 'N/A', 'no problems found here', etc., plus 7 that are flags under D8 ('—', 'none — the explanation matches the numbers', 'None, none.', a 5-word sentence, 'No_problem', 'No, the median is wrong', 'Not found'). explanation_problems went up by exactly 7. On V0 the fixture's 110 none-phrases were read as empty (notes 55+48+7), and my own D8 count equals the summary. Note: '—' counts as a flag, because D8 has no 'only punctuation' clause."
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "reviewer": "tally",
+   "slug": "crash-keeps-old-summary",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "Only refusals that go through stop() remove --out and --summary. Every unhandled error exits with a traceback and leaves the files of an earlier run in place, looking current. This covers a missing key_map.json, a key_map configuration without a folder or files, a corrupt packets_meta.json or export_meta.json, a verdict or mark id that is a list or dict, and a measures row without 'key'. The traceback also does not tell the person what to do.",
+   "decision": "the earlier output and summary are removed at the start; every stop leaves no stale file",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "--out and --summary are removed at start-up, before anything is read. Every file is read through helpers that stop with a sentence naming the file (missing, not JSON, wrong form); ids and explanation fields are type-checked."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "--out and --summary are unlinked at start-up (lines 81-83). In t_probe 04 I wrote 'OLD' files and ran 14 broken inputs: key_map missing, packets_meta corrupt, export_meta corrupt, a verdict id that is a list, a configuration folder gone, a mark that is a list, not_scored as a list, a reference program replaced by a folder, reference.json edited, collect_compare in list form or as a list. Every one exited 1 with a sentence naming the file and no traceback, and in every case the old files were gone. One gap remains: a wrong-typed value inside measures.json (input_tokens \"1200\") still ends in a TypeError traceback, after 977 lines of figures have been printed. The stale files are gone in that case too (see new defects)."
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "reviewer": "tally",
+   "slug": "measures-keys-silently-defaulted",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "A measures row that lacks 'withheld', 'handed_out_again' or 'disposition_last' is read as not withheld, not handed out again, or not answered, with no note. A withheld turn can then count as completed. A duplicate row for one key silently replaces the earlier one. The hash check only proves that the file is the one split, not that it is complete.",
+   "decision": "the tally stops on a measures row with a missing key or a duplicate turn",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "A measures row lacking key, disposition_first, disposition_last, withheld or handed_out_again, or a key given twice, stops the tally. Faults from every configuration are listed in one sentence, and no value is defaulted."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 05 (split_meta re-hashed each time so the measures hash check would not stop it first): a row lacking withheld, a row lacking key, and a key given twice each stop with 'Measures not complete: app-reader/measures.json (rows lack withheld)' or '(a key is given twice)', exit 1, nothing written. Wrong types are still read silently: withheld \"true\" and handed_out_again null are both read as false (see new defects)."
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "reviewer": "tally",
+   "slug": "measures-not-reported-by-author",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "The rubric says 'Everything is reported by configuration and by author'. Seconds to the first response and to the final answer, tokens and cost, explanation problems, invented numbers and held-back replies are given only per configuration (SUMMARY[cfg]['_measures']). report() covers only the verdict and numbers figures per author. Also not given: per-turn cost ('per turn and in total'), the share (only the count) of D turns that offered the nearest question, and the percentages of the first-attempt and after-clarification parts of the reference-only completed figure (counts only, line 316).",
+   "decision": "measures by author, cost per turn and shares added to the summary",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "Added _measures_by_author: the full measures block for each author, printed after each author's figures and tabled by report_tables. Added cost per turn over the turns that state a cost (turns_with_cost), tokens per turn, the shares of D turns that offered the nearest question, and the percentages of the first-attempt and after-clarification parts of the reference-only completed figure."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "The summary has _measures_by_author for every configuration. print_measures runs for each author (times, tokens per turn, cost in total and per turn, invented / held back, explanation problems). The shares of D turns that offered the nearest question and the percentages of the reference-only completed parts are printed. In V0 the per-author measures add up to the configuration's for turns, tokens, explanation problems, turns_with_cost, handed_out_again, sec_first_n, sec_final_n and not_scored (my_tally.py, 0 differences). report_tables still shows the nearest-question figure as counts only ('4 (8)')."
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "reviewer": "tally",
+   "slug": "stop-messages-misdirect",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "When a whole verdict file is missing, or a judge's line was not read because it does not start with '{', the tally gives only 'Not every turn has been judged twice, or the first two judges differ ... (judge_third_split.py ... writes the third judge's batches)'. It names neither the letter nor the batch. The note counting unread lines is printed only after the figures (line 360), so it never appears when the tally stops. The person is pointed to the third split rather than to judge_inbox collect for the missing batch.",
+   "decision": "notes are printed before a stop; batches are named",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "stop() prints the notes gathered so far before its sentence. A stop for unsettled turns names the batches lacking a line (from batch_*.jsonl) and the collect command; for the third judge it points to judge_third_split only when turns are in no third batch."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 07: with verdicts_B03.jsonl deleted, the tally prints its notes and then 'judge B has no line for 12 turns: collect batch B03 (judge_inbox.py collect <run_root> <inbox> B)'. With 'json ' put before one line of verdicts_A02, the NOTE '1 lines that are not JSON objects (not read; in verdicts_A02.jsonl)' is printed before the stop, which names batch A02. With no C files, the stop names batches C01..C14 and the collect command."
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "reviewer": "tally",
+   "slug": "different-counted-two-ways",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "'Right readings with different numbers' (right_reading_different) counts a right-ended turn marked different even when the run tool withheld it. The breakdown 'figures different N, withheld M' puts the same turn under withheld. The two printed numbers for the rubric's figure then disagree in the same block.",
+   "decision": "one definition of the breakdown: 'different' wins over 'withheld'",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "Each right reading in the end that is not completed gets exactly one reason, in this order: different (whatever the withheld flag), reference failed, withheld, no figures. right_reading_different is the breakdown's 'different' count, so the two printed numbers are one number."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "why_not() puts 'different' first, and right_reading_different = wn['different'], so the two printed numbers come from one variable. V0 holds 7 turns that are both marked different and withheld on a right reading. The r2 line on V0 reads 'figures different 10 ... right readings with different numbers: 10', and my independent count (mark different, whatever the withheld flag) matches in every group."
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "reviewer": "tally",
+   "slug": "explanation-type-unchecked",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "explanation_problem is not type-checked, in the tally or in judge_inbox collect. A value of true becomes the flag 'True' and is counted. An id that is a list or dict crashes the tally (TypeError at line 96) instead of stopping. In judge_inbox collect it would crash too (`i not in replies`), so this is mainly a robustness gap.",
+   "decision": "types of the judges' fields checked",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "In read_verdicts, an explanation_problem that is not a string (null is read as absent) or an id that is not a string makes the line bad, which is a stop. The blind id is no longer printed with bad lines."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 09: explanation_problem true, or 0, gives 'verdicts_A44.jsonl line 8: not a value the judges' instructions allow: explanation_problem'. An id that is a dict or a list gives 'its id is not a string'. All exit 1 with no traceback and do not print the blind id."
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "reviewer": "tally",
+   "slug": "split-meta-configs-not-compared",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "The configurations are taken from key_map.json alone. A split_meta.json that names more configurations than the key map is accepted silently, so a configuration dropped from the key map would disappear from the report. One that names fewer stops, but with a misleading message: '<cfg>: its judge_packets.jsonl is not the file ... exported again after the split?'. Nothing checks that four configurations are present.",
+   "decision": "the configurations of the split must equal the key map's",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "The tally stops unless split_meta.json's configurations are exactly the key map's, with a sentence that says so."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 10: split_meta naming one extra configuration, or one fewer, stops with 'split_meta.json names other configurations than key_map.json ... Split and judge again.' (exit 1)."
+    }
+   ]
+  },
+  {
+   "n": 11,
+   "reviewer": "tally",
+   "slug": "choices-not-stated-in-output",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "Some choices the rubric leaves open are made but not stated where the figure is printed. (1) The seconds to the final answer include turns whose last disposition is 'replied' (words only); both independent tallies take 'answered' only. The printed line says just 'turns that ended in an answer'. (2) X, P, S, B, G or E followed by R2 is never right in the end or completed, although the completed line's words are 'R, or R2 after replies'; this is printed ('R2 after C, A, U or W'). (3) Turns cut off because the model's server went away (amendment 11: 'counted apart under that cause') are not given apart; only the total from not_scored.json is printed. (4) export_meta's exported_on_the_code_of_the_run: false (true of both rehearsal exports) passes without a note. Whether amendment 10's 'same code' means that is a suspicion.",
+   "decision": "every documented choice is stated in the cross-check's output",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "(1) The time lines say the final answer is taken over answered or replied turns, and how many ended in words alone. (2) The right-in-the-end line spells out D1, and the docstring says R2 after any other first verdict does not count. (3) Each configuration prints turns not scored and how many of them were because the model's server went away. (4) A note is printed for any export whose exported_on_the_code_of_the_run is not true."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "V0_tally.txt: the time lines say 'turns whose last response was an answer, in a result or in words alone' and '(of which N ended in words alone)'. The D1 line states that only R2 counts. Each configuration prints 'turns not scored ...: 3, of which because the model's server went away: 2', taken from export_meta. The NOTE 'ext-claude: its export was not made on the code of its run' is printed. _how in the summary records the dispositions."
+    }
+   ]
+  },
+  {
+   "n": 12,
+   "reviewer": "judging",
+   "slug": "collect-takes-stale-inbox",
+   "severity": "high",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "collect takes whatever verdicts.jsonl sits in <inbox_root>/<batch>/ as long as its ids are the batch's ids. Because ids are hash(cfg|key) and the split is deterministic, a re-export followed by a re-split (allowed: no verdicts_* had been collected yet) gives batches with the same names and ids but new content. Collect from the old inbox then copies verdicts that were judged on the old turns, with no stop; the tally's hash check passes because split_meta.json now holds the new hashes. inbox_A.json records the new inbox, but nothing reads it.",
+   "decision": "collect checks the recorded inbox, the split's hash and the pages; a second split is refused once folders exist",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "collect now refuses before moving anything unless four things hold: the inbox root is the one in inbox_<letter>.json; split_meta.json has the recorded hash; every batch has its recorded sha256; and every folder's turns/ (and documents) equal the pages make would write now. judge_split also refuses once any inbox_*.json exists."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "work/v-judging/t_stale.py (out_stale.txt): split, make A, all folders judged, packet changed, re-split -> refused 'The judging has begun (... holds inbox_A.json)'. After moving _judging away and re-splitting: collect from the old root -> 'No inbox_A.json'; with the old inbox_A.json copied back -> 'split_meta.json has changed since the folders of letter A were made ... Nothing was taken' rc 1; make on the old root -> 'The batch A05 has changed', then 'exists and is not empty'. No verdicts_* written."
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "reviewer": "judging",
+   "slug": "accept-reply-form-unchecked",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "--accept-reply-form is meant to take a batch only after a second judge has given the same form. The tool checks neither. (a) Given on the first collect, it takes the first judge's file at once. (b) After a rejection with no second judge, it takes the first judge's set-aside file (rejected/A01.1.jsonl). (c) A second judge whose form fault is on different turns (no reply but after_reply set, where the first had a reply with after_reply none) is accepted too. (d) When the file also has a fault that is not about form, the batch is rejected, yet collect_A.json still lists it under accepted_in_spite_of_the_reply_form. Since the developer may not open verdicts, nothing but the printed line numbers backs the 'same form' decision. A turn taken this way carries after_reply none on an A/C/U/W turn that had a reply, which changes research-completed counts.",
+   "decision": "D3: a batch whose only fault is the reply form goes to a fresh judge once; two judges with the same form faults: taken and recorded",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "--accept-reply-form is removed (giving it is an error that cites D3). The tool decides by itself: a file whose only faults are of form is taken only if its (id, kind) faults equal those of the last file set aside for the batch, and that file had no other fault. The batch is recorded only when its file is actually copied."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "t_collect.py (out_collect.txt): '--accept-reply-form A01' -> rc 1 'There is no --accept-reply-form any more (decision D3)'. A form-only file on the first collect is set aside (A01 round 1). A second judge with the same (id, kind) is taken and recorded (A01, A04). A second judge with a different form is set aside (A05: 'not the same reply form as the judge before'). After a file with another fault, the next form-only file is set aside ('the judge before had other faults', A03). collect_A.json lists a batch only once its file is taken."
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "reviewer": "judging",
+   "slug": "collect-prints-verdict-class",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "The docstring says collect prints 'never a verdict ... or anything of a turn'. But each reply-form reason gives a line number and says 'a simulated user replied and the verdict calls for a second one' (the verdict on that line is one of C, A, U, W, and the turn had a reply) or 'no simulated user replied, but after_reply is not none'. The developer, who must not see verdicts before step 9, learns the verdict class of named lines of a named batch. The batch file, which the developer has, maps a line to an id, and key_map maps the id to a configuration.",
+   "decision": "only counts are printed; reasons that depend on a verdict or mark go to a .why.json file",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "For the reply form collect prints only 'reply form not followed on N lines', and whether the faults are the same as the judge before. The ids and kinds go to rejected/<batch>.<k>.why.json."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "out_collect.txt: the only reply-form output is e.g. 'A01 (folder 54a9274a39, to a fresh judge): reply form not followed on 4 lines' and 'taken: reply form not followed on 4 lines, the same as the judge before (D3)'. No line numbers or verdict classes. The ids and kinds go only to rejected/<b>.<k>.why.json."
+    }
+   ]
+  },
+  {
+   "n": 15,
+   "reviewer": "judging",
+   "slug": "third-judge-folder-name",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "judge_third_split.py's docstring promises that the third judge is not told it is judging turns the first two disputed. But its folder, named in its prompt, is <inbox>/C01/. The rubric it must read says 'Two judges per turn; where they differ, a third decides.' A judge whose batch is lettered C, after A and B, can infer that it is the third and that every turn in front of it was disputed. On those turns its verdict alone decides the figure. The effect on verdicts is a suspicion, but the leak is concrete.",
+   "decision": "judges' folders are named by random tokens, not by letter and number",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Judge folders are secrets.token_hex(5) tokens for every letter. The batch-to-folder map is in _judging/inbox_<letter>.json, make prints FOLDERS, and collect prints TO_JUDGE_AGAIN with folder names."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "t_inbox.py and t_third.py: every A, B and C folder is a 10-hex token (C folders e.g. 3499723e6e). No batch name appears in any file name or file of a judge's folder. eval_judge.js gets the token and the label judge:<token>. What remains is stated in judge_third_split's docstring (the rubric line 'where they differ, a third decides'). The operator still chooses the inbox root's name (see new defect on '<inbox_3>')."
+    }
+   ]
+  },
+  {
+   "n": 16,
+   "reviewer": "judging",
+   "slug": "blinding-limit-understated",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "The stated limit is that a judge can tell a plan-writing from a settings-writing arrangement, '(not which model wrote the plan)'. Together with the form of the response (rubric 5), a judge can tell all four apart except rules from reader-local. The outside assistant fills only assistant_wrote (and lookups); the in-app tools arrangement fills reading_shown, answers and go_ahead_button_shown with the same plan-shaped record. So tools-claude and tools-local are each identifiable. README limit (a) and the docstring understate this; the report must not repeat '(not which model wrote the plan)'.",
+   "decision": "stated limit: three groups of arrangements can be told apart by form, and some messages name the kind of model",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "judge_split's docstring now states the limit as three form-recognisable groups (outside assistant; in-app plan writer; the two settings writers, which cannot be told apart), and drops '(not which model wrote the plan)'."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "judge_split.py docstring lines 38-48 now give the three form groups (outside assistant; in-app plan writer; the two settings writers) and the application messages that point to model-using arrangements. It says the report states this. A wording nit: my packet scan found the f-reader message 'The language model's reading (MODEL) left part of this unplaced'. On such turns it also separates reader-local from rules, which the docstring says 'cannot be told from each other by form'. 'a judge may know which arrangement' covers this only loosely."
+    }
+   ]
+  },
+  {
+   "n": 17,
+   "reviewer": "judging",
+   "slug": "shared-inbox-root-accepted",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "The docstring requires a different inbox root for each letter, so that no letter's folders sit beside another judge's verdicts on the same turns. make A and make B into the same inbox root both succeed silently, and inbox_A.json is simply overwritten by a second make A to another root. An A judge's folder then sits beside the B folders that hold the same turns and, later, their verdicts.",
+   "decision": "an inbox root shared with, inside or around another one is refused",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "make refuses an inbox root that equals, lies inside or contains the root recorded in another _judging/inbox_*.json or _numbers/inbox_*.json. It also refuses a second root for a letter already recorded, and a new root that is not empty."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "out_inbox1.txt: make B into A's root -> 'is the inbox root recorded in _judging/inbox_A.json' rc 1. Into j1/sub -> 'lies inside'. In t_third, x (holding jA) for C -> 'contains'. A second root for A -> 'inbox_A.json records the inbox root ... for letter A'. Nothing is created on any refusal."
+    }
+   ]
+  },
+  {
+   "n": 18,
+   "reviewer": "judging",
+   "slug": "collect-exit-midloop",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "When a taken batch's verdicts.jsonl later differs, collect exits in the middle of the loop. Batches already set aside in that run are moved to rejected/, but collect_A.json's rejected_files is not updated, and their reasons and TO_JUDGE_AGAIN are never printed. On the next run they only show as 'not judged yet', and every run keeps stopping on the same batch.",
+   "decision": "collect goes through every batch, then exits 1 on a conflict (finished in round 3: the record is always written)",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "A file that differs from one already taken is added to a conflicts list and left in place. Every batch is still gone through, collect_<letter>.json is written with rejected_files counted from rejected/, everything is printed (CONFLICT lines and TO_JUDGE_AGAIN), and then the exit code is 1."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "partly",
+     "evidence": "Conflict path fixed: in t_collect, with A02 taken then given a different file and A06 missing a line in the same run, collect printed A06's reason and 'CONFLICT: verdicts_A02.jsonl exists ...', TO_JUDGE_AGAIN, wrote the record and exited 1. Left over: any other exception in the loop still aborts after earlier batches were moved and before the record is written. In t_stale (out_stale.txt) a non-UTF-8 verdicts.jsonl gave a UnicodeDecodeError traceback. A01, taken under D3 in that run, is never recorded, and A02's set-aside reason is never printed (see new defect 2)."
+    }
+   ]
+  },
+  {
+   "n": 19,
+   "reviewer": "judging",
+   "slug": "split-config-list-unchecked",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "(1) A config given twice ('f-claude f-claude f-local') puts each of its turns into two different A batches and two B batches, so one letter judges them twice. It prints 'packets 9 from 3 configurations'. (2) No config given crashes with 'ValueError: max() iterable argument is empty', after key_map.json was rewritten as {}, beside the earlier split_meta.json. (3) A field-check refusal comes after the old batches are deleted, leaving the old key_map.json and split_meta.json with no batches. A missing fourth configuration is not refused either.",
+   "decision": "duplicate or empty configuration lists refused; checks before anything is written",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "An empty list is refused, and so is a configuration named twice (also with a trailing '/'). So are names that are not configuration folders, and an exported configuration that is not named (unless --allow-different-questions). All checks, the field check included, now come before anything is deleted or written."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "t_split.py (out_split.txt): no config -> 'No configuration given', nothing written. 'r2-claude r2-claude/', './r2-claude' and the absolute path -> 'named twice'. '.' and '..' -> 'not a folder directly inside'. An unnamed exported folder -> refused. A field-check refusal after an earlier split left every _judging file byte-identical. The reviewer's check_split.py on an F1 split: 'PROBLEMS: none'."
+    }
+   ]
+  },
+  {
+   "n": 20,
+   "reviewer": "judging",
+   "slug": "no-disagreement-stops-step7",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "When the first two judges agree everywhere, judge_third_split.py writes no batch, and step 7's next command, 'judge_inbox.py make ROOT <inbox_JC> C', exits 1 with 'No batch of letter C in ...'. That reads as an error, and SCORING_ORDER does not say that step 7 is then skipped.",
+   "decision": "third_meta.json records the disagreement count; with none, the third letter's steps exit 0",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "judge_third_split writes third_meta.json {differ, batches} even when batches is 0. make C and collect C then print 'no third judging is needed' and exit 0."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "t_third.py (out_third.txt): with identical A and B the third split printed 'differ on 0 - third judge: 0 batches' and 'no third judging is needed', writing third_meta {'differ': 0, 'batches': 0}. make C and collect C printed 'letter C: no third judging is needed' with rc 0, and no folder was made. Before the third split, make C -> 'No third_meta.json ... run judge_third_split.py first'. (Adding the case to SCORING_ORDER is the developer's.)"
+    }
+   ]
+  },
+  {
+   "n": 21,
+   "reviewer": "numbers",
+   "slug": "accept-no-reference-unverified-second",
+   "severity": "high",
+   "file": "v11_evidence/tools/numbers_inbox.py",
+   "what": "--accept-no-reference does not check that a second comparer ran or agreed. If the batch's inbox has no numbers.jsonl, compare-collect takes the newest file in _numbers/rejected/, and that can be the FIRST comparer's own rejected file. The flag also accepts every no_reference line in the batch, not only those a second comparer repeated. The tally then prints 'accepted when a second comparer said the same' (untrue) and counts the turn as completed with no reference. A turn the comparers had marked 'different' becomes research completed.",
+   "decision": "D2: a comparer's 'no reference' is taken only in the REFERENCE FAILED form and after the tool has run the program again with those bounds",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "--accept-no-reference is gone and giving it is an error. A comparer's no_reference is taken only when its note begins REFERENCE FAILED [--start D] [--end D] and refcheck.run with those bounds fails: it does not run, prints no object, or honours() says 'ignores'. A taken turn is recorded in reference_failed_over_the_stated_period (bounds and how) and under the old name. Any other no_reference sends the batch to a fresh comparer."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W=fix2/work/v-numbers. On cm (a copy of work/e2e/replay/root with packets written again), `compare-collect cm ib/cmp --accept-no-reference cmp_01` exits 1: '--accept-no-reference is gone ...'. The tool now runs the program again with the note's bounds. A first file with no_reference 'REFERENCE FAILED --start 2020-01-02 --end 2021-12-31' on a program that runs over those dates gave 'cmp_01: 1 lines need a fresh comparer', exit 2, and rejected/cmp_01.1.why.json says 'runs with the bounds its note gives ... and keeps to them'. Nothing was recorded. Only a claim that really fails (2030-01-01..2030-06-30) was taken: collect_compare.json has t4e4a38ffc5 {start, end, how: 'did not run'}. One gap is left: under a wrong interpreter a false claim is taken (new defect 3)."
+    }
+   ]
+  },
+  {
+   "n": 22,
+   "reviewer": "numbers",
+   "slug": "failed-reference-counts-completed",
+   "severity": "high",
+   "file": "v11_evidence/tools/judge_tally.py",
+   "what": "A reference program that fails over the period the configuration stated becomes 'no_reference', and the tally counts that as research completed. The configuration's figures are never checked. Real reference programs fail on ordinary inputs: a period after the stored history, or an end before the start. So a configuration that states an impossible or reversed period is rewarded with completed. The rubric's 'no reference' list is options backtests, no determinate figure, or calculators that could not agree. A reference that cannot run over the configuration's period is not on that list. The turn also drops out of the 'turns that have a reference' subset, so it is not counted against the configuration there either.",
+   "decision": "D2: a turn whose reference failed over the stated period is not completed and is counted apart",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "Under D2, a comparer's no_reference on a question with a reference program is reference_failed in the rows only when collect_compare.json lists it under reference_failed_over_the_stated_period. It is not completed, stays among the turns with a reference, and is counted apart (reference_failed, right_reading_reference_failed) for every configuration and author. If it is not listed the tally stops; under --rehearsal it gets a note and is counted as reference_failed."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "On the numbers side, compare-collect records a verified failure under reference_failed_over_the_stated_period. `judge_tally.py cm --rehearsal` (W/cm_tally.txt) prints 'reference_failed 1' in the marks line, then 'NOTE: 1 turns: the reference program could not be run over the period ... not research completed, kept among the turns whose question has a reference, and given apart for every configuration and author'. Each configuration's block also has a line 'the reference could not be run over the period the configuration stated (not completed, counted apart)'. A reversed period still cannot reach this path (new defect 4)."
+    },
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "As far as the tally goes. In V0 rows, the 12 verified failures on right readings all have numbers reference_failed, completed false and has_ref true. The 27 verified turns are counted apart per configuration and author (summary reference_failed / right_reading_reference_failed; report rows 44, 47, 62). My own D2 count from collect_compare.json and reference.json equals the summary. t_probe 22: an unverified one stops (with --rehearsal it is counted as reference_failed with a note). A missing collect_compare.json stops. A turn marked same but listed as failed stops."
+    }
+   ]
+  },
+  {
+   "n": 23,
+   "reviewer": "numbers",
+   "slug": "pretty-printed-json-not-run",
+   "severity": "high",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "run() takes the last stdout line that starts with '{' and parses only that line. A program that prints its one JSON object over several lines (json.dumps(..., indent=2)), or prints any line starting with '{' after the object, counts as 'did not run'. The registered instructions only say 'prints ONE JSON object'. The calculator's own check (run it, see the object) passes, and calc-collect never runs programs. If both calculators pretty-print, the turn goes to a reconciler with A_ran=false and B_ran=false. The reconciler may not name either program, so the turn ends as 'none', no reference, which the tally counts as completed for every configuration. There is no route that sends such a program back to its calculator.",
+   "decision": "one reader of a program's output (refcheck.last_object), also for an object printed over many lines",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Output is now read by refcheck.last_object through refcheck.run, so an object laid out over many lines, or one followed by a stray '{...}' line, is read correctly."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "The reviewer's p7 programs were copied to W/progs/pretty.py (indent=2) and trailing.py (a '{done in 1.2 s}' line after the object). Through refcheck.run both give the object. In the mini root m1 (q1 pretty/pretty, q2 trailing/trailing), numbers_reconcile reports them ok and settles them 'same' (reference.partial.json q1, q2 from A). A program that does not run now goes to a second round (D6a) instead of ending as 'none'. A remaining parse gap with lists of objects is new defect 5."
+    }
+   ]
+  },
+  {
+   "n": 24,
+   "reviewer": "numbers",
+   "slug": "period-ignored-not-caught",
+   "severity": "medium",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "The only check of --start/--end is that the program prints a dict when it is given a period. A program that accepts the arguments but ignores them passes, agrees with itself or with an honest program over the whole history, and becomes the reference. When the two programs agree, the one with more figures is kept even if it ignores the period and the other honours it. A comparer then runs it over the configuration's period and gets whole-history figures. Nothing tells the comparer to check that the printed period or session count matches what was asked, so a configuration that used the stated period correctly is marked different.",
+   "decision": "D5: a candidate reference must run with the test period and not be shown to ignore it",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Every program that runs over the whole history is run again with refcheck.PERIOD. If refcheck.honours(period run, whole=whole run) says 'ignores', its state is 'ignores the period': it cannot be the reference and its side goes back once to a fresh calculator (D5, D6a). The comparer-prompt part of this finding belongs to the developer."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "Fixed for programs that print a period or sessions_in_period. In m1, q4 (the reviewer's p4 q1 pair, both printing the whole-history period) went to state 'ignores the period' on both sides, was moved to calc_X/superseded and written to ref_A90/ref_B90. Not fixed for the reviewer's p4 q3: A (ign3.py) prints neither period nor sessions_in_period, so it counts as 'ok', agrees with the honest B over the whole history, and is kept: m1 reference.partial.json q3 from 'A'. This is D5 (honours != 'ignores'), and numbers_reconcile's docstring states it: 'one that prints neither is taken as keeping to it'. The tool has both PERIOD runs (A 744, B 31) but does not compare them (see new defect 6)."
+    }
+   ]
+  },
+  {
+   "n": 25,
+   "reviewer": "numbers",
+   "slug": "same-rule-unverified-figures",
+   "severity": "medium",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "The automatic 'same' rule differs from the registered one ('the same number of sessions meeting the conditions, and every figure of the program that reports fewer found among the other's to within the rounding they print with') in four ways. (1) It keeps the program with MORE figures, so the kept reference holds figures the other calculator never confirmed. A program reporting only two counts makes the other program's percentage or mean the reference unchecked. (2) 'alternatives' are never compared, though comparers use them for also-fine readings. (3) sessions_meeting_conditions missing from both counts as equal (None == None). (4) The tolerance is a fixed max(1e-4, 1e-4·|x|), not the printed rounding: counts 10000 and 10001 are 'the same' (the rubric says every count identical), and so are prices 450.12 and 450.16 printed to 6 decimals. Fraction against percentage is called different, which only costs a reconciler.",
+   "decision": "D4: the rule of 'the same figures' fixed in refcheck.py; the kept program's extra figures are one calculator's alone (stated limit)",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "partly",
+     "how": "'The same' is now refcheck.agree (D4): sessions_meeting_conditions must be present in both, whole numbers are compared exactly, and decimals within the rounding printed. The kept program's extra figures and its alternatives are not compared; the docstring states this as a limit, as D4 decides."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "W/agree_cases.py runs the reviewer's cases through a JSON round trip and refcheck.agree. Fixed: case 3 (no sessions_meeting_conditions) gives None, 5 (10000 vs 10001) gives None, 6 (450.12 vs 450.16) gives None, and m6 (33.3 vs 33.36) gives None, while m5 (33.3 vs 33.3333) gives A. Still the same: 1, 2, 4 and 9 keep the program with more figures (B), and 7 (alternatives differ) gives A. D4 decides this, and both refcheck's and numbers_reconcile's docstrings state it ('extra figures and its alternatives are one calculator's alone')."
+    }
+   ]
+  },
+  {
+   "n": 26,
+   "reviewer": "numbers",
+   "slug": "reference-hash-misses-programs",
+   "severity": "medium",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "reference.json holds only absolute program paths, so its recorded sha256 does not fix what the programs contain. A later calc-collect --replace, or any write to _numbers/calc_X, changes a reference program after its hash was recorded, and every check still passes (packets_meta and the tally compare only the hash of reference.json). Because the paths are absolute, a copied or moved ROOT keeps running the ORIGINAL root's programs without any notice.",
+   "decision": "the reference set is fixed: reference_programs/ with a sha256 each, reference_fixed.json, checked by every later step; calc-collect refused once fixed",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "When the set is fixed, the chosen programs are copied (the bytes as read) to reference_programs/<qid>.py. reference.json gives each one's relative path, sha256 and from, and reference_fixed.json records reference.json's sha256. Any later run checks all of these, plus that no extra file is present, and exits 1 on a mismatch. A changed calc_X program no longer reaches the set."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "My part: calc-collect is refused once reference_fixed.json exists, with --replace too. compare and numbers_packets check reference.json against reference_fixed.json and every program against its sha256. compare copies only the bytes it checked."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/tam is base_fixed with a line added to reference_programs/q5d11e61b14.py. numbers_reconcile exits 1 ('... does not have the sha256 reference.json gives it') and numbers_packets exits 1. W/tam2 changes calc_A/q5d11e61b14.py instead, which no longer touches the set: exit 0 with the same hash. After fixing, `calc-collect base ib/cA A --replace` exits 1: 'The reference set is fixed ... with --replace or without'. reference.json holds relative paths and sha256 per program."
+    }
+   ]
+  },
+  {
+   "n": 27,
+   "reviewer": "numbers",
+   "slug": "two-programs-one-turn",
+   "severity": "low",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "numbers_reconcile.py writes ref_A90 for skipped turns that are already listed in the original batch's todo.json. Two calculators can then each write a different program for the same turn. calc-collect keeps the one from the batch whose name sorts first, prints a one-line 'differ ... NOT taken' and exits 0 with 'to do again 0'. The person running the steps is not told which version should stand. A calculator's later note on a turn that already has a program is ignored silently.",
+   "decision": "no second-round batch is written for a skipped turn; second rounds only by D6",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "The tool no longer writes ref_X9N for skipped turns. A side whose collect_calc_X.json is missing or not complete, or a turn with neither program nor note, stops it with exit 2 ('finish step 1') and nothing is written. calc-collect's todo.json is the only way such a turn is redone."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/skip has a program removed: step 2 twice gives 'side A: 1 turns have neither a program nor a note ... nothing was written', exit 2 both times, and no ref_A9N. W/fl: a period-ignoring program was sent back as ref_A90 while A02/out still held the old version. calc-collect took only A90's program ('programs 1', exit 0, twice), and calc_A now equals the fresh program."
+    }
+   ]
+  },
+  {
+   "n": 28,
+   "reviewer": "numbers",
+   "slug": "innocent-docstring-refused",
+   "severity": "low",
+   "file": "v11_evidence/tools/refrun.py",
+   "what": "The pattern ^[ \\t]*(?:import|from)[ \\t]+strata\\b with re.M matches prose. A docstring line such as 'from strata/data (the stored price files) only.' gets an honest program refused by calc-collect and refrun, and the calculator is told it 'refers to the tool's own code'. A comment mentioning 'site-packages' or 'backend/strata' is refused the same way. The cost is one more round, not a wrong figure.",
+   "decision": "the runner's check for the tool's name reads the program's syntax tree, not its lines",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "names_the_tool now reads the syntax tree: Import/ImportFrom of strata (and backend.strata), import_module/__import__ called with a string beginning 'strata', and non-docstring, non-bare strings containing the four path words. It returns None for a source that does not parse. It now also catches 'import json, strata.core', which the old regex missed."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/cc: ib/ccA/A02/out/qb2765e38ad.py has a docstring line 'from strata/data (the stored price files) only; nothing from backend/strata or site-packages.' and q14fcb56cb5.py a comment naming site-packages and backend/strata. calc-collect took A02 whole, and numbers_reconcile ran all 12 as ok. qfca782111b.py with 'import strata.core' added was set aside and put in todo.json."
+    }
+   ]
+  },
+  {
+   "n": 29,
+   "reviewer": "numbers",
+   "slug": "guard-gaps-children-syspath",
+   "severity": "low",
+   "file": "v11_evidence/tools/refrun.py",
+   "what": "The import block exists only in the refrun process. With multiprocessing (spawn on macOS), the program's worker processes import the package freely. The backend folder also stays on sys.path under refrun (the .pth adds it), so any other top-level module in backend/ can be imported by a bare name. A program written without bad intent could pick up a same-named module this way (suspicion; I did not list backend/ because the rules forbid it). Mostly within limit (c), noted because the worker case needs no deliberate step.",
+   "decision": "the runner removes the tool's package from the import path; what a worker process could still do is stated",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Before the program runs, refrun removes every sys.path entry that holds strata/__init__.py and clears the importer cache. multiprocessing workers inherit that sys.path, so they cannot import the package either. The docstring states the remaining limit: another interpreter, or workers that rebuild sys.path."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "The reviewer's t6 probes were copied to W/t6. New refrun: mp.py gives 'child blocked: ModuleNotFoundError' and probe2.py gives backend_on_path []. Old refrun: 'child CAN import the package' and backend_on_path ['<repo>/backend']. The docstring states the limit that remains (another interpreter, or workers that rebuild sys.path)."
+    }
+   ]
+  },
+  {
+   "n": 30,
+   "reviewer": "numbers",
+   "slug": "words-figures-by-disposition",
+   "severity": "low",
+   "file": "v11_evidence/tools/numbers_packets.py",
+   "what": "Amendment 8 sends to a comparer every turn answered 'in words alone'. gave_figures counts words only when the stage's disposition is answered or replied, or when it has lookups. A stage whose disposition is asked, declined or waiting but whose assistant_wrote states figures (for example a figure plus a clarifying question) is marked no_answer by rule and never reaches a comparer. Suspicion only: in the rehearsal, none of the 13 no_answer turns had figures in its words (the 4 declined ones with digits only name tickers or data).",
+   "decision": "stated limit",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "decided_as_limit",
+     "how": "gave_figures is unchanged, as the SPEC says. numbers_packets' docstring now states the limit: a stage that only asked, declined or waited but states a figure in its words is marked no_answer by rule."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "gave_figures is unchanged (numbers_packets.py lines 98-107), as the SPEC decides. The docstring (lines 19-22) states the limit: a stage that asked, declined or waited but states a figure in its words is marked no_answer and reaches no comparer."
+    }
+   ]
+  },
+  {
+   "n": 31,
+   "reviewer": "fresh-losses",
+   "slug": "relative-root-breaks-reconcile",
+   "severity": "high",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "When ROOT is given as a relative path, numbers_reconcile.py hands each program to refrun.py as a relative path but starts it with cwd set to the program's own folder. The path then resolves to nothing, so every program 'did not run'. The tool still exits 0 and writes reference.json and reconcile_NN.jsonl. Each reconcile line says A_ran=false and B_ran=false. reconcile-collect then accepts only 'none' or a side that left a note, because it refuses any program that did not run. So the run can finish with a 'complete' reference set that holds no programs. numbers_packets would then mark every turn no_reference by rule, and the tally counts no_reference as completed research. Nothing stops along the way. numbers_inbox.py and judge_inbox.py resolve their root; this tool, numbers_packets.py, judge_split.py and judge_tally.py do not. The tools are run from the tools folder, so a relative ROOT such as ../../run is an easy slip.",
+   "decision": "roots are resolved first; the tool stops when not one program runs",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "The root is resolved first, and programs are run by refcheck.run (absolute path, cwd = the program's folder). If programs exist and none ran over the whole history, the tool exits 1 and writes nothing."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "Both tools resolve every root given on the command line first. numbers_inbox already resolved them; numbers_packets did not and now does."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "From TOOLS, `numbers_reconcile.py ../../../work/v-numbers/rel --python PY` gives 'programs 13 {ok: 13}', open 3, exit 2. The old tool on the same relative root gave same 0, open 7, exit 0. `--python ./nopython` gives 'Not one program ran ... Nothing was written.', exit 1. numbers_packets and numbers_inbox worked with relative roots (cm, ib/cmp)."
+    }
+   ]
+  },
+  {
+   "n": 32,
+   "reviewer": "fresh-losses",
+   "slug": "reference-hash-not-pinning-programs",
+   "severity": "high",
+   "file": "v11_evidence/tools/numbers_inbox.py",
+   "what": "The sha256 printed at step 4 and recorded as 'the reference set is fixed' covers reference.json only. That file holds program PATHS, not program contents. A later `calc-collect ... --replace` (for example, step 1 run again for a late calculator batch) silently overwrites a reference program after the set is 'fixed'. The comparers then run the new program. reference.json, packets_meta.json and the tally's hash check all still agree, so nothing notices that the reference figures changed.",
+   "decision": "the reference set is fixed: reference_programs/ with a sha256 each, reference_fixed.json, checked by every later step; calc-collect refused once fixed",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Same change as 26 for this file: program bytes are pinned by sha256 in reference.json, and a fixed set is never rewritten. Refusing calc-collect --replace and checking copies in compare belong to numbers_inbox (another owner); its current version does both."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "Same as 26: no --replace after the set is fixed. Comparers get only programs whose bytes match reference.json's sha256, and compare-collect checks the copies again."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "calc-collect --replace is refused once reference_fixed.json exists (exit 1, on base). compare checks every program's bytes: W/cmt (a reference program with a line added) gives `compare` exit 1 '1 reference programs are not at reference_programs/<qid>.py with the sha256 ...', and no folder is made."
+    }
+   ]
+  },
+  {
+   "n": 33,
+   "reviewer": "fresh-losses",
+   "slug": "resplit-accepts-stale-verdicts",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "judge_split refuses a second split only once collected verdicts are in _judging. Judges may already be working in inboxes made from the first split (_judging/inbox_A.json records that). Suppose a configuration is exported again with the same keys but different content and the split is run again. `collect` then takes verdicts that were written on the OLD packets as verdicts on the new batches. It checks ids only, not that the folder's turns are the batch's turns. The tally accepts the result, because split_meta.json now carries the new packets' hash. So turns are judged on stale material and nothing stops.",
+   "decision": "collect checks the recorded inbox, the split's hash and the pages; a second split is refused once folders exist",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Same fix as 12: collect compares each folder's turns with the current batch's pages and checks the split_meta and batch hashes. judge_split refuses when inbox_*.json exists."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "Same runs as 12. Also: one judge adding turns/notes.json makes collect refuse 'Nothing was taken: A03: its folder ... does not hold the batch's turns as make writes them now'. Batch files are checked against batches_sha256, and documents against documents_sha256."
+    }
+   ]
+  },
+  {
+   "n": 34,
+   "reviewer": "fresh-losses",
+   "slug": "one-inbox-root-shared-roles",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "Both tools say to use one inbox root per letter or side, but neither enforces it. `make A` and `make B` (or `calc A` and `calc B`) accept the same inbox root, and the two letters' batch folders end up side by side. A second judge's folder B03 then sits next to A01, which holds the first judge's verdicts.jsonl on the same turns. Calculator B sits next to calculator A's programs, so the two references are no longer independent. A comparer's inbox could likewise be a judge's. The tools already record each inbox path in inbox_<letter>.json and inbox_calc_<side>.json, but never compare them.",
+   "decision": "an inbox root shared with, inside or around another one is refused",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "calc, reconcile and compare refuse an inbox root that equals, holds or lies inside any inbox recorded in _numbers/inbox_*.json or _judging/inbox_*.json for another side, role or letter. They also refuse a root other than the one already recorded for the same side. Collecting modes refuse an unrecorded root."
+    },
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Same fix as 17. The check reads every inbox_*.json of _judging and _numbers."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "out_34.txt: make A into the root recorded in _numbers/inbox_calc_A.json -> refused 'is the inbox root recorded in _numbers/inbox_calc_A.json'. Inside it -> 'lies inside'. numbers_inbox calc B into calc A's root -> refused. numbers_inbox reconcile into a folder inside the judges' A root -> refused, citing _judging/inbox_A.json."
+    }
+   ]
+  },
+  {
+   "n": 35,
+   "reviewer": "fresh-losses",
+   "slug": "reference-paths-bound-to-root",
+   "severity": "medium",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "reference.json stores each reference program as the full path inside the ROOT where reconcile ran. If ROOT is copied or moved (for an archive, a rehearsal, or a disk change) before step 8, the copy's comparers are silently given the programs from the ORIGINAL folder. If that folder was changed or removed afterwards, the comparers get those other contents, or the step fails with an error that does not say why. No check ties the program paths to the ROOT being scored.",
+   "decision": "paths written inside the run root are relative",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Every path written (reference.json, reference.partial.json, reconcile rows, note paths) is relative to _numbers. The programs live inside the root, in reference_programs/."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "numbers_packets writes the relative path reference_programs/<qid>.py that reference.json gives, after checking it. compare resolves it against _numbers and copies the checked bytes."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "reference.json gives 'reference_programs/<qid>.py' relative to _numbers. W/moved_root_x (base_fixed copied and renamed) gives 'the reference set is fixed: sha256 ... 06a5b509...', exit 0. cm is a copy of the e2e root: compare read its programs from cm's own reference_programs, after checking their hashes, and cmp rows hold relative paths."
+    }
+   ]
+  },
+  {
+   "n": 36,
+   "reviewer": "fresh-losses",
+   "slug": "no-same-questions-check",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "SCORING_ORDER relies on 'every configuration ran the same questions', but no tool checks it. judge_split accepts configurations with different turn sets. The tally then works out each configuration's percentages over its own turns, so figures set side by side are over different questions. numbers_packets catches only a turn whose question is MISSING from the references, and only at step 8, after all judging is done. A configuration whose export LACKS turns that the others have is never caught: its denominators are silently smaller.",
+   "decision": "configurations must have the same questions unless --allow-different-questions (a rehearsal flag)",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "judge_split refuses unless every configuration has the same set of turn keys (interrupted ones included) and, when _numbers/ref_key_map.json exists, that set equals its values. --allow-different-questions lifts this for rehearsals; it is refused on a sealed run, and it is recorded in split_meta.json and said in the output."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "out_split.txt: one key dropped, or one key renamed, in r2-rules -> 'did not run the same turns ... (1 keys / 2 keys are not in every configuration)' rc 1. _numbers/ref_key_map.json missing one key -> 'not the reference calculators' ... 1 keys'. The matching map -> rc 0. A map that does not parse -> refused. Both flags are refused on a sealed export. F1 with its own ref_key_map: split_meta turn_keys says 'the same as the reference calculators' set'."
+    }
+   ]
+  },
+  {
+   "n": 37,
+   "reviewer": "fresh-losses",
+   "slug": "reconcile-rerun-overwrites-reference",
+   "severity": "medium",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "Running step 2 (without --apply) after step 4 has fixed the set overwrites reference.json with a partial file and exits 0. Every reconciled turn is dropped and listed again in a new reconcile_NN.jsonl. The 'fixed' hash no longer holds. The next step, numbers_packets, then stops with a misleading reason ('the configurations did not run the same questions, or the references were prepared from another set') and suggests --allow-missing-reference. The real cause is that turns are open. The same misleading stop appears whenever numbers_packets runs before every turn is settled.",
+   "decision": "a fixed marker, reference.partial.json while turns are open, exit 2, and a clear message from numbers_packets",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Step 1: when reference_fixed.json exists, any run (with or without --apply) only verifies the set, prints its hash and changes nothing (exit 0), or exits 1 on a mismatch."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "numbers_packets requires reference_fixed.json. Otherwise it says the set is not fixed and to finish steps 2 to 4, adding that turns are still open when reference.partial.json is there. It never says 'did not run the same questions' for an unfixed set, and never names a turn's key."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "On the fixed base root, step 2 without and with --apply prints the hash and 'nothing was changed', exit 0. A sha256 listing of every file in _numbers before and after is identical (W/s1.txt, W/s2.txt). Decisions in reconciled_*.jsonl are read with or without --apply. numbers_packets on an open set (W/base_pre_rec) says 'The reference set is not fixed ... (reference.partial.json is there: turns are still open). Finish steps 2 to 4', exit 1."
+    }
+   ]
+  },
+  {
+   "n": 38,
+   "reviewer": "fresh-losses",
+   "slug": "differing-program-batch-counted-taken",
+   "severity": "low",
+   "file": "v11_evidence/tools/numbers_inbox.py",
+   "what": "If calc-collect runs while a calculator is still writing, a half-written program is taken. When the calculator finishes, the complete program 'differs' and is NOT taken. Even so, the batch is counted as 'taken', is not listed under TO_DO_AGAIN, and the exit code is 0. Only a line above the summary says so. The truncated program then usually fails in numbers_reconcile and the turn goes to a reconciler as 'did not run', when it could have matched the other side.",
+   "decision": "a program that differs from the one taken is not taken silently",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "A program or note that differs from the one already taken puts its batch under TO_DO_AGAIN (exit 2) and sets collect_calc complete to false. The reason tells you to rerun with --replace. This also covers a note where a program was taken, and the reverse. --replace replaces it and removes the other kind."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/cc: after a taken program was edited in ib/ccA/A02/out, calc-collect printed 'A02: 1 programs or notes differ ... run calc-collect again with --replace' and 'TO_DO_AGAIN A02', exit 2, and collect_calc_A.json complete false. With --replace: 'replaced 1', exit 0. A batch with a differing program has no todo.json, though (new defect 7)."
+    }
+   ]
+  },
+  {
+   "n": 39,
+   "reviewer": "fresh-losses",
+   "slug": "repeated-ref-9n-batches",
+   "severity": "low",
+   "file": "v11_evidence/tools/numbers_reconcile.py",
+   "what": "Each run of step 2 while a calculator's skipped turns are still outstanding writes ANOTHER ref_A9N file with the same turns (ref_A90, then ref_A91, ...). `numbers_inbox.py calc` then makes a folder for each, and the same turns go to two calculators of one side. Whichever program is collected second is 'NOT taken' because it differs. This is wasted work and a confusing state, not a wrong figure.",
+   "decision": "no second-round batch is written for a skipped turn; second rounds only by D6",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "The tool no longer writes batches for skipped turns (as in 27). Second-round batches are written only once per turn and side (requeued.json), and their names sort after every batch of the side."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/skip: step 2 run twice wrote no ref_A90/ref_A91 (the _numbers listing has only ref_A01, A02, B01, B02). ref_X9N is now written only for D6 second rounds, which are recorded in requeued.json and not repeated."
+    }
+   ]
+  },
+  {
+   "n": 40,
+   "reviewer": "fresh-losses",
+   "slug": "id-collisions-not-detected",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "Blinded turn ids and question ids are 40 bits (10 hex digits) and are assigned with no collision check. A collision would silently overwrite a key_map entry, and the tally (which iterates key_map) would lose a turn without noticing. With about 900 packets the chance is about 4e-7, so this is a suspicion of form only, but a one-line check would rule it out.",
+   "decision": "a collision of blind ids stops the split; the key map of the real run was checked: 222 ids, 222 keys",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "The split stops when a blinded id is already in key_map. It also stops when a key is given twice in one configuration, which would collide in the same way."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "A copy of judge_split.py with ids cut to 2 hex digits (work/v-judging/mod/judge_split_2hex.py) on rehearsal printed 'Two packets get the same blinded id ... Nothing was written.' and _judging was not created. A key given twice -> 'a turn key is given twice'. A qid collision in numbers_prepare (unchanged) would drop a key from ref_key_map.json, and the split's reference-set check refuses that (shown with a map missing one key)."
+    }
+   ]
+  },
+  {
+   "n": 41,
+   "reviewer": "blinding",
+   "slug": "comparer-no-reference-counts-completed",
+   "severity": "high",
+   "file": "v11_evidence/tools/judge_tally.py",
+   "what": "When a comparer marks no_reference because the reference program fails over the configuration's own stated period, and a second comparer agrees (--accept-no-reference), the tally counts that turn as completed research if the reading is right. good_n treats no_reference the same as same/close. The turn also drops out of the 'counting only turns that have a reference' denominator, because has_ref is false for NOT_USABLE. So whether this happens depends on that one configuration's answer, not on the question. A configuration that states an unusual period (one where the program crashes, for example zero sessions meeting the conditions, or a period outside the data) gets credit for figures that might be wrong. Another configuration on the same question that stated a normal period is marked same or different on its figures. The rubric (Numbers section) lists only three reasons for 'no reference': an options backtest, no determinate figure, or calculators that could not agree. A failure over one configuration's own period is not among them. The tally reports only a total across all configurations, in one NOTE line, and never says that these turns count as completed. That is worse than the README's 'counts the turn as one without a reference, giving the number'.",
+   "decision": "D2: a turn whose reference failed over the stated period is not completed and is counted apart",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "Same change as finding 22. The turn no longer completes and no longer leaves the 'with a reference' set. The count is given per configuration and author in the figures and the summary, and the note says exactly what was verified."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "A comparer's no_reference is taken only after the program fails again with the stated bounds. It is recorded as reference_failed, and the tally does not count it as completed: in W/cm_tally.txt, per configuration, 'right in the end but not completed: ... the reference could not be run over the stated period N' and 'reference_failed' are counted apart. The question stays among the turns with a reference."
+    },
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "The same evidence as 22. good_n excludes reference_failed, and has_reference() is a property of the question, so the turn stays in ref_supported (V0: has_ref is true on every reference_failed row). A per-configuration count is printed: 'the reference could not be run ...: 4 supported turns, of which right readings in the end 3' (app-reader), and the same for every author."
+    }
+   ]
+  },
+  {
+   "n": 42,
+   "reviewer": "blinding",
+   "slug": "reference-programs-not-fixed-by-hash",
+   "severity": "high",
+   "file": "v11_evidence/tools/numbers_packets.py",
+   "what": "The reference set is 'fixed' only by the sha256 of reference.json, and reference.json holds only the paths of the programs. The programs themselves (_numbers/calc_A|B/q*.py) are not hashed anywhere. calc-collect --replace overwrites them at any time without checking whether reference.json or comparer batches exist. The tally never opens a program and never prints the hash of reference.json, so a reader cannot match the tally against the hash in the scoring log. Two consequences. (a) Programs can be swapped after step 4, or after step 9 followed by a new comparison. The sha in the log still matches, and the tally gives no sign. (b) reference.json itself can change after the comparison: rerun numbers_packets after moving the comparer files away (its own refusal message says to do this) and packets_meta takes the new hash. The tally then accepts marks that were made against the old references. It does not refuse and does not print anything that differs.",
+   "decision": "the reference set is fixed: reference_programs/ with a sha256 each, reference_fixed.json, checked by every later step; calc-collect refused once fixed",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "For this file, as in 26: programs are pinned by hash and reference_fixed.json is checked on every run. The tally, packets and compare checks belong to other owners."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "The programs are pinned by sha256 in reference.json, and reference.json by reference_fixed.json. reconcile, packets and compare each check every program (tam, tam2 and cmt runs above), and calc-collect refuses once the set is fixed. numbers_packets refuses while cmp_*/numbers_*/collect_compare.json are present (second run: '5 files of an earlier comparison ... move them away first', exit 1), and packets_meta records batches_sha256, which compare checks. judge_tally prints 'reference set: sha256 of reference.json ...' (judge_tally.py line 423)."
+    }
+   ]
+  },
+  {
+   "n": 43,
+   "reviewer": "blinding",
+   "slug": "reply-form-check-one-sided",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "The reply-form rule sends a batch back to a fresh judge only when a turn where the simulated user replied gets a verdict in {A,C,U,W} with after_reply none. If the same turn gets R (or G, S, P, D...) with after_reply none, the batch is accepted. Yet judge_instructions say after_reply must hold the final outcome whenever a simulated user replied, whatever the verdict. So which verdicts get redrawn depends on the verdict itself. A careless judge who writes C/U/W/A without the second verdict is replaced; one who folds a waiting or asked turn into 'R' is kept, and that turn counts as right on the first attempt. That is a U-to-R shift (unnecessary clarification turned into first-time right), and it favours the arrangements that wait or ask. These are the rules, reader-local and tools-local arrangements (waiting), and Claude (asked). The rule also accepts R together with after_reply S. The tally then counts such a turn both as right in the end, and so possibly as completed, and as a silent failure.",
+   "decision": "D3 applies whatever the first verdict",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "D3: the reply-form rule now applies whatever the verdict. A replied turn with after_reply none (R included) is a fault, and so is an unreplied turn with after_reply set."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "out_collect.txt: A04 with verdict R and after_reply none on replied turns is set aside ('reply form not followed on 2 lines', why.json kind 'a simulated user replied but after_reply is none'). A05 with after_reply R2 on unreplied turns -> kind 'no simulated user replied but after_reply is not none'. The rule no longer depends on the verdict (D3). R followed by S is a matter of D1 in the tally. Checking the verdict against the stage-1 disposition was not decided."
+    }
+   ]
+  },
+  {
+   "n": 44,
+   "reviewer": "blinding",
+   "slug": "tally-refusal-leaks-per-config-counts",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_tally.py",
+   "what": "When the tally refuses because some judged turns have no numbers mark, it prints how many unmarked turns each configuration has. Run between numbers_packets.py and compare-collect, the unmarked turns are exactly the turns of that configuration that gave figures on a question with a reference. From that, each configuration's count of no_answer turns (asked, declined, waited or failed with no figure) follows. The developer sees this before step 9, while still deciding on --accept-no-reference and on batches to do again. Lines 132-133 also print agreement counts before any refusal, but only in aggregate.",
+   "decision": "refusals print totals only, never counts by configuration",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "No refusal gives a count by configuration. The unmarked-turns stop gives the total and names the comparers' batches. Every check now runs before anything except notes is printed (the agreement and marks lines come after all checks)."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "t_probe 44: with the comparers' marks moved away, the stop gives '381 judged turns have no numbers mark ... Collect the comparers' batches cmp_01, ... cmp_28' (comparer batches mix configurations: numbers_packets shuffles them), and nothing but notes is printed before it. conversations_not_finished=3 on app-tools gives 'app-tools: conversations were not finished ...' with no count. I read every stop() call and none gives a count by configuration. Bad verdict lines no longer print the blind id."
+    }
+   ]
+  },
+  {
+   "n": 45,
+   "reviewer": "blinding",
+   "slug": "third-judge-knows-disputed",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "judge_third_split.py's docstring says the third judge is not given 'the fact that they differed on it'. It is. The third judge's folder is named C01, C02 ..., the prompt gives that path, and the rubric it must read in full says 'Two judges per turn; where they differ, a third decides.' Every turn in its batch is therefore known to be one the first two judges disagreed on, which can change how it judges borderline turns.",
+   "decision": "judges' folders are named by random tokens, not by letter and number",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Same as 15: the C folders are neutral tokens of the same form as A and B, and judge_third_split's docstring states what remains."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "Same as 15: C folders are random tokens and 'C01' appears nowhere in a judge's folder. The rubric sentence is a stated limit in judge_third_split.py's docstring. The inbox root's name is left to the operator (new defect 6)."
+    }
+   ]
+  },
+  {
+   "n": 46,
+   "reviewer": "blinding",
+   "slug": "sibling-inboxes-share-ids",
+   "severity": "medium",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "Each agent gets the absolute path of its folder. The sibling folders, and the other roles' inbox roots that SCORING_ORDER puts beside it, use the same ids. Outputs stay there after collection. A second or third judge can grep its turn's id under the other letter's inbox and read the earlier verdict, because verdicts.jsonl stays in the A folder after collect. Calculator B can open ../../inbox_calcA/*/out/<same qid>.py and see the other calculator's work. A comparer can find the same question from other configurations in sibling cmp folders through the identical programs/<qid>.py name; 171 questions appear in more than one comparer folder. Only the prompt's 'nothing above your folder' prevents any of this. The earlier fixes for blinding-3 and blinding-4 hold within one folder, but these cross-folder routes remain. This is a suspicion of misuse, not an observed one.",
+   "decision": "collected files are moved out of the agents' folders; separate roots; an audit of the agents' records (finished in round 3: D10, letters one after the other); the ids are not salted per letter: stated limit",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "partly",
+     "how": "Inbox roots are now kept apart (34). A taken reconciler's or comparer's file, with its trouble.txt, is moved to _numbers/originals/. A comparer's program copies are named programs/NN.py after the turn files, not by qid. Not changed: calculators' out/ stays in place, because later versions are compared with it, and both calculator sides still see the same qid ids, which numbers_prepare set."
+    },
+    {
+     "owner": "judging",
+     "status": "partly",
+     "how": "After collect no verdict stays in a judge's folder. A taken file goes to _judging/originals/ (with trouble.txt), and a file set aside goes to rejected/ with its .why.json and trouble.txt. Blind ids are still the same across letters: the SPEC does not ask for salting, and the stale verdicts are what this removes. The cross-role program names in numbers' folders belong to the numbers owner."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "partly",
+     "evidence": "Fixed part: a taken file is moved to _judging/originals/<b>.jsonl (with trouble.txt), and a set-aside file and its trouble go to rejected/. After collect the folder holds no verdicts (t_collect OK lines). Left: blind ids are the same for every letter, and in step 6 the A and B judges run at the same time. out_46.txt: with an A judge's verdicts.jsonl written but not yet collected, grep of one id found inbox/j1/<tok>/verdicts.jsonl, inbox/j1/<tok>/turns/01.json and inbox/j2/<tok>/turns/10.json. So a B judge that climbs out of its folder can find the A verdict on its turn. Only the prompt and agents_audit stop this, and no docstring states it as a limit. The calculator and comparer parts are numbers_inbox's."
+    }
+   ]
+  },
+  {
+   "n": 47,
+   "reviewer": "blinding",
+   "slug": "collect-prints-verdict-class",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_inbox.py",
+   "what": "The 'reasons of form' printed to the developer give the batch, the line, and a class of verdict ('the verdict calls for a second one' means A/C/U/W on a turn that paused). compare-collect likewise prints 'line n: no_reference from a comparer', which is a mark. Batches mix configurations, so this is not tied to a configuration in the clear. It is still a verdict class or mark shown before the tally, contrary to 'never a verdict'. The workflows' 'trouble' field is free text, and in compare mode the COUNT schema accepts a per-batch no_reference count.",
+   "decision": "only counts are printed; reasons that depend on a verdict or mark go to a .why.json file",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "compare-collect prints no mark. Reasons that depend on a mark go to rejected/<batch>.<k>.why.json under needs_a_fresh_comparer, and the printed line is 'N lines need a fresh comparer'."
+    },
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Same as 14 for the judging side: no verdict class is printed, only counts and same/different. (The compare-collect part is the numbers owner's.)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "For judge_inbox: as 14, only 'reply form not followed on N lines' is printed. The compare-collect part (no_reference) belongs to numbers_inbox.py and is not checked here."
+    }
+   ]
+  },
+  {
+   "n": 48,
+   "reviewer": "blinding",
+   "slug": "error-text-names-app-model",
+   "severity": "low",
+   "file": "v11_evidence/tools/judge_split.py",
+   "what": "Beyond the known limit (a), some packets' error and question_or_message_shown text tells a judge that the turn came from an in-app arrangement with a selectable model. That separates tools-local from tools-claude, although both write plans. judge_split says a judge cannot tell 'which model wrote the plan'.",
+   "decision": "stated limit: three groups of arrangements can be told apart by form, and some messages name the kind of model",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "judge_split's docstring now says that some application messages (error, question_or_message_shown) point to an in-app arrangement with a selectable model."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "judge_split.py docstring lines 44-47: 'Some application messages (an error, a question_or_message_shown) also say that the turn came from an application with a selectable model (the model's name itself is replaced by MODEL)'. My scan found 'The model (MODEL) wrote 4 plans' (f-local) and 'The language model's reading (MODEL)' (f-reader). The SPEC requires the docstring and report to state this."
+    }
+   ]
+  },
+  {
+   "n": 49,
+   "reviewer": "blinding",
+   "slug": "comparer-program-copy-unchecked",
+   "severity": "low",
+   "file": "v11_evidence/tools/numbers_inbox.py",
+   "what": "A comparer's programs/ folder holds copies, so ROOT cannot be changed from there (sound). But compare-collect never checks that the copies are unchanged, so a comparer that edits its copy marks against a changed reference and nothing notices. Also, reference.json stores program paths as written when it was made, absolute in the rehearsal. numbers_inbox compare copies from that path, so on a copied or moved ROOT it takes the programs from the original location, or fails partway when the path is relative (my F1b run stopped with FileNotFoundError after some folders were made).",
+   "decision": "a comparer's copies of the programs are hash-checked and put back",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "compare-collect hashes every copy in the comparer's programs/ against reference.json. If one was changed or removed, the batch is set aside with a printed reason of form and the checked copies are put back. compare resolves program paths against the root's own _numbers."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/cm: ib/cmp/cmp_02/programs/03.py was overwritten with 'print(1)'. compare-collect printed 'cmp_02: 1 of the reference programs in its programs/ folder were changed or removed (the copies were put back)', TO_DO_AGAIN cmp_02, exit 2. `cmp` with the original copy shows it was restored. Paths are relative to _numbers, so a copied root uses its own programs."
+    }
+   ]
+  },
+  {
+   "n": 50,
+   "reviewer": "prompts",
+   "slug": "comparer-also-fine-rule-unregistered",
+   "severity": "medium",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "The comparer prompt adds a rule of judgment that the registered comparer section does not have, and it asks the comparer to judge the reading, which the same prompt and the registered text forbid. Prompt: \"If the configuration's answer is one of the author's \\\"also fine\\\" readings and the reference program prints \\\"alternatives\\\", compare with the matching alternative and say so in the note.\" Registered (reference_instructions.md, Numerical comparers): \"Run the reference program over the period the configuration says it used ... Then mark the turn\", and \"You do not judge the reading: only the numbers.\" The registered comparer section never mentions `alternatives` (only the calculator's output format does). The rule decides whether an also_fine answer is marked same/close or different, so it changes research completed and 'right readings with different numbers'. The prompt also gives no instruction for an also_fine answer when the program prints no matching alternative.",
+   "decision": "D7: notes for an also-fine reading are recorded; marks stand",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "D7: notes for an also-fine reading are recorded; marks stand"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "The compare prompt in wf/eval_numbers.js (lines 89-93) now covers both cases. If the program prints the also-fine reading, the comparer begins the note with ALTERNATIVE: and the alternative's name. If it does not, the comparer marks by the main figures and begins with ALSO-FINE READING NOT IN THE REFERENCE. This is D7, which the SPEC writes into the scoring log. numbers_inbox.py compare-collect lists both kinds of note: begins() ignores case and leading spaces, and the marks stand. In work/e2e/replay/root/_numbers/collect_compare.json, compared_with_an_alternative and also_fine_reading_not_in_the_reference each hold one id. judge_tally.py counts them at lines 355-356."
+    }
+   ]
+  },
+  {
+   "n": 51,
+   "reviewer": "prompts",
+   "slug": "todo-round-note-loops",
+   "severity": "medium",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "On a todo.json round, the calculator is told to \"do those turns only, leave every other file in out/ as it is\". It is not told to remove the old out/<id>.py when it redoes a turn as a note. calc-collect checks the program before the note, so a turn whose rejected program (it names the tool) is still in out/ is rejected again on every round, and the batch is printed TO_DO_AGAIN forever. The todo reason text (\"write it again from the price files alone\") also pushes the calculator toward a program and away from a note.",
+   "decision": "a rejected program is moved aside, with a neutral reason, and the turn done again",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "Tool part: when todo.json is written, a refused program, or one that names its own inbox folder, is moved to out/_set_aside/. The reason in todo.json is neutral ('do this turn again: a program worked out from the price files alone, or a note'). A note written on the todo round is taken."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/cc: A01's qfca782111b.py with 'import strata.core' was moved to ib/ccA/A01/out/_set_aside/qfca782111b.py. todo.json says 'do this turn again: a program worked out from the price files alone, or a note'. After a note out/qfca782111b.json was written, calc-collect took it ('notes 1', taken 2, exit 0) and removed todo.json. The prompt (wf/eval_numbers.js line 48) now also says to delete the earlier file."
+    }
+   ]
+  },
+  {
+   "n": 52,
+   "reviewer": "prompts",
+   "slug": "trouble-text-leaks-questions",
+   "severity": "medium",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "The script returns each agent's free-text `trouble` to the person who ran it. The judge and comparer prompts say \"Do not quote or describe any turn\". The calculator and reconciler prompts do not. A calculator's trouble sentence (\"one short sentence if something could not be done\") will naturally name what the question asks (for example 'turn qX asks for VIX before 1990, which is not stored'). A reconciler's trouble sentence may say which side was right and why. The rubric says the developer does not read the held-out questions, and SCORING_ORDER says every tool up to step 9 prints counts, batch names and reasons of form only. The workflow's return value is the one channel that breaks this.",
+   "decision": "the agents return a boolean 'trouble' and write the sentence to trouble.txt in their folder (finished in round 3: only named fields are returned)",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "the agents return a boolean 'trouble' and write the sentence to trouble.txt in their folder (finished in round 3: only named fields are returned)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "partly",
+     "evidence": "`trouble` is now a boolean, and the detail goes to <folder>/trouble.txt. The calc and reconcile prompts now say 'Do not quote or describe any turn or question in your output'. What is left: both scripts still return `{batch, model, effort, ...r}`, every field the agent sent, and the schemas do not set additionalProperties:false. With my stand-in for agent() (work/v-prompts/harness.mjs, output in t_args.out), a comparer reply carrying an extra field came back to the operator word for word: RETURNED [{\"batch\":\"cmp_01\",...,\"trouble\":true,\"why\":\"turn 03 asks for the share of gap-ups above 1% in 2021; config said 41.2% vs reference 38.0%\"}]. The same happens with a judge's extra \"comment\". Whether the runtime strips fields the schema does not name is not known to me. Also see new defect 2: a set-aside trouble.txt stays behind for the next agent."
+    }
+   ]
+  },
+  {
+   "n": 53,
+   "reviewer": "prompts",
+   "slug": "judge-model-effort-unfixed",
+   "severity": "medium",
+   "file": "inputs/wf/eval_judge.js",
+   "what": "Every agent runs with `model: A.model || 'opus'` and no effort. SCORING_ORDER.md names no model or effort for any judge, calculator, reconciler or comparer, and nothing records which was used: inbox_<letter>.json records the documents' hashes only, and the returned objects carry no model. The alias 'opus' resolves to whatever the app's current Opus is, and effort is inherited from the session that launches the workflow (the workflow reference says 'omit to inherit the session effort'). So letters A, B and C, run on different days or from different sessions, can be judged by different models or effort levels without any record. That bears directly on judge agreement and on which turns go to a third judge.",
+   "decision": "model and effort are arguments of the scripts (finished in round 3: fixed values, and recorded from the transcripts by agents_audit.py)",
+   "fixers": [
+    {
+     "owner": "audit",
+     "status": "partly",
+     "how": "This finding is not listed under agents_audit.py, and the workflow scripts belong to the developer. It is related, though: the audit now reads each agent's message.model and effort from its transcript and prints how many agents ran with each one. A run with mixed models or efforts will show up there, which gives the scoring log a record to check against."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "partly",
+     "evidence": "Both scripts now refuse to start without args.model and args.effort, pass them to agent(), and echo them in every returned row. harness: 'REFUSED eval_judge: args.model and args.effort are required'. Still open: (1) The comment in both scripts suggests model: \"opus\", the alias the finding names, and any string is accepted: model \"opus\" with effort \"hgih\" ran, and so did model \"\" with effort \"\". (2) The SPEC's order of steps gives no model or effort for any role, and nothing writes them to a file. The only record is the workflow's return value. agents_audit.py, which reads them from the transcripts, is not in the order either."
+    }
+   ]
+  },
+  {
+   "n": 54,
+   "reviewer": "prompts",
+   "slug": "reconciler-both-wrong-gap",
+   "severity": "medium",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "A reconciler who finds both programs wrong (both run, neither follows the intent, yet the intent is clear) has no instruction. It can only name A or B, or say 'none' = 'the intent does not settle it'. 'none' makes the question one without a reference. The tally counts no_reference as a good numbers mark (good_n = same, close, no_reference), so every configuration with a right reading on that question counts as research completed, whatever its figures. The registered text has the same two options, but the prompt adds nothing for this case and does not tell the reconciler that a 'none' written for 'both wrong' will be read as 'no determinate figure'.",
+   "decision": "D6(b): a turn both of whose programs a reconciler finds wrong goes once more to two fresh calculators",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "D6(b): with --apply, a decision with 'use' none and a why beginning BOTH WRONG moves both sides' program or note to superseded/, writes ref_A9N/ref_B9N, sets both collect files to incomplete, records requeued.both_wrong, and exits 2. A BOTH WRONG in a later file gives no reference ('found wrong by a reconciler twice'). Without --apply, a pending BOTH WRONG stops the run with exit 2 and writes nothing. The prompt wording is the developer's."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "W/base: reconciled_01 says 'use none, why \"  both-wrong: ...\"'. Step 2 without --apply prints '1 reconcilers' decisions say BOTH WRONG ... run this again with --apply', exit 2, and writes nothing. With --apply, both sides go back (ref_A90, ref_B90; calc_A/superseded/q6a936bb03f.1.py; requeued both_wrong {q6a936bb03f: reconciled_01}). After fresh programs, the old decision no longer counts and the turn settles as 'same'. W/bw: BOTH WRONG again in reconciled_02 gives 'found wrong by a reconciler twice': reference.json q1 program null, why 'no reference: found wrong by a reconciler twice (reconciled_02)'. The prompt (wf line 69) names the case."
+    }
+   ]
+  },
+  {
+   "n": 55,
+   "reviewer": "prompts",
+   "slug": "scoring-order-no-workflow-args",
+   "severity": "medium",
+   "file": "inputs/SCORING_ORDER.md",
+   "what": "SCORING_ORDER says 'workflow eval_numbers.js (mode calc) over each side's batches' but never gives the args: inbox, batches, data, python, model, counts. Nothing in either script checks them. (a) `data` must be the folder that holds market/datasets, because the registered paths are `<data>/market/datasets/...`. Passing .../data/market/datasets, an easy guess, breaks every documented path, and the prompt's rules forbid listing anything but the price files. (b) A missing python or data puts the literal 'undefined' into the run command. (c) A wrong `mode` makes `make` undefined: each thunk throws, and parallel() resolves every batch to null with no message. (d) A duplicate in `batches` gives two agents the same folder. (e) Relaunching with resumeFromRunId and the same args returns cached agent results, so a 'fresh judge' for a rejected batch never runs, yet the script still shows judged counts.",
+   "decision": "SCORING_ORDER.md gives every command and every workflow argument (written when the tools are installed)",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "SCORING_ORDER.md gives every command and every workflow argument (written when the tools are installed)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "partly",
+     "evidence": "The script half is done. An unknown mode, a missing or relative inbox/data/python, data ending in market or market/datasets, empty batches and duplicate batches are all refused before any agent starts (harness: 'REFUSED eval_numbers: args.mode must be calc, reconcile or compare'; the version before failed with 'make is not a function'). The comments now say a redo is a new run, never a resume. The order half is not done. SPEC steps 1, 2, 3, 6, 7 and 8 still say only '-> calculators', '-> judges', '-> comparers': no Workflow invocation, no inbox/batches/data/python/model/effort/counts. Step 1 does not even name the first calculators' run; it starts at calc-collect. Also still accepted: data = .../market/datasets/yahoo, mode calc with batch cmp_01, an inbox with '..' or a trailing slash ('/x//A01/')."
+    }
+   ]
+  },
+  {
+   "n": 56,
+   "reviewer": "prompts",
+   "slug": "words-alone-no-answer-unsaid",
+   "severity": "low",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "Amendment 8 (judging_rubric.md) sends turns answered in words alone to the comparer and says 'The comparer marks no_answer itself when the words hold no figure'. The comparer is not given the rubric, and the prompt does not tell it this. Its registered list says no_answer is 'it asked, declined, waited or failed', and 'different' is 'anything else'. A words-only reply with no figure can therefore be marked 'different'. That moves a right-reading turn from 'no figures given' to 'right readings with different numbers'. The prompt also says nothing for an answer that states two periods (for example a year and the whole history).",
+   "decision": "the comparer's prompt carries amendment 8's sentence and the rule for an answer with two periods (D9)",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "the comparer's prompt carries amendment 8's sentence and the rule for an answer with two periods (D9)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "The compare prompt (line 87) now says: 'A turn that was answered in words alone is yours to mark too: mark it \"no_answer\" yourself when the words hold no figure'. That is amendment 8 of judging_rubric.md, almost word for word. Line 85 adds which period to take when the final answer states more than one. That added rule is not in D1 to D8 (see new defect 6)."
+    }
+   ]
+  },
+  {
+   "n": 57,
+   "reviewer": "prompts",
+   "slug": "judge-prompt-compare-three",
+   "severity": "low",
+   "file": "inputs/wf/eval_judge.js",
+   "what": "'Take the time to compare, for each turn, the author's intent, what the user was shown or told, and the technical record of what was computed.' The registered instructions say 'Compare THREE things' only as a point that decides between verdicts, chiefly to find S. The prompt repeats it as a standing instruction for every turn. It is close to the registered text, but it pre-empts the instructions' emphasis and leans slightly toward searching for hidden departures (S).",
+   "decision": "the leaning sentence was dropped from the judge's prompt",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "the leaning sentence was dropped from the judge's prompt"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "`grep -n \"THREE\\|Take the time\" wf/eval_judge.js` finds nothing. Line 34 now reads only 'Judge every turn by the instructions in file 3. Judge a turn only after you have read its file to the end.'"
+    }
+   ]
+  },
+  {
+   "n": 58,
+   "reviewer": "prompts",
+   "slug": "unreadable-turn-no-instruction",
+   "severity": "low",
+   "file": "inputs/wf/eval_judge.js",
+   "what": "For a turn file the judge cannot read to the end, the prompt says only 'Judge a turn only after you have read its file to the end' and to report `trouble`. It does not say whether to write a line for that turn. If the judge writes no line, collect rejects the batch ('N of the batch's turns have no line') and gives it to a fresh judge, who meets the same file. Unlike the reply-form and no_reference cases, there is no accept flag, so the batch can never be taken. The calculator prompt has the same gap for a program that fails over 2020-01-02..2021-12-31: 'both runs must end without an error' with no instruction if that cannot be achieved.",
+   "decision": "a turn that cannot be read gets no line (round 3: D11, no automatic rule)",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "a turn that cannot be read gets no line (round 3: D11, no automatic rule)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "partly",
+     "evidence": "The judge prompt now says: 'If a turn's file cannot be read to its end, write no line for that turn' and name it in trouble.txt. The tools give no way out of that case, and neither does the order. Reproduction (work/v-prompts/r58: a copy of e2e/replay, make A, and a judge that follows the prompt and leaves out turn 03). collect 1: 'A03 ... 1 of the batch's 12 turns have no line / TO_JUDGE_AGAIN 3e9b818490'. Collects 2 and 3 say the same ('... not a fresh judge's'), with no end. There is no flag, and the SPEC's step 6 only says 'TO_JUDGE_AGAIN folders -> fresh judges -> collect again'. The calculator half (a program that cannot run over 2020-01-02..2021-12-31) is now handled by D6's second round and the 'cannot be the reference' rule."
+    }
+   ]
+  },
+  {
+   "n": 59,
+   "reviewer": "prompts",
+   "slug": "rules-mention-evidence-folder",
+   "severity": "low",
+   "file": "inputs/wf/eval_numbers.js",
+   "what": "The rule 'nothing else of the repository those price files sit in (no code, no document, no evidence folder)' tells every calculator, reconciler and comparer that the price files sit in the tool's repository and that it holds an evidence folder. With the data path, that names the repository root. The prohibition stands, and limit (c) says refrun is not a sandbox. The same rules line, 'Read nothing but the files of your folder and the price files', also narrows the registered 'If a path does not exist, list the directory to find the right one and say so'. The VIX path in the registered text contains a '*' that has to be listed.",
+   "decision": "the rules of the prompts reworded: no mention of an evidence folder",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "the rules of the prompts reworded: no mention of an evidence folder"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "rules() now says 'Read nothing but the files of your folder and the price files under <data> = ... (read only; never write there; you may list the folders under it to find a file) ... nothing above or beside <data>'. `grep -n \"repository\\|evidence\" wf/eval_numbers.js` finds nothing. Listing under <data> is allowed, which the VIX '*' path needs."
+    }
+   ]
+  },
+  {
+   "n": 60,
+   "reviewer": "prompts",
+   "slug": "calc-turns-hold-earlier-intents",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/numbers_prepare.py",
+   "what": "The registered text says the calculator gets 'the conversation so far (the user's words only)'. numbers_prepare writes each earlier turn as {user, author_intent}. The prompt describes conversation_so_far without saying this. It is a departure from a registered rule, probably harmless, and it is not on the README's list of procedure rules.",
+   "decision": "recorded in the scoring log as a departure",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "recorded in the scoring log as a departure"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "decided_as_limit_and_stated",
+     "evidence": "No file of the SPEC lists finding 60, so by the SPEC's preamble it goes to the scoring log, the developer's job. numbers_prepare.py's docstring (line 8) states the behaviour: 'the user's words and the author's intent of each earlier turn, never a reply'. Confirmed in data: ref_A01 turn qd685c5df03 has earlier-turn keys ['author_intent','user']. Neither the SPEC nor the calc prompt calls this a departure from 'the user's words only', and the scoring-log entry does not exist yet."
+    }
+   ]
+  },
+  {
+   "n": 61,
+   "reviewer": "dry-run",
+   "slug": "reference-hash-misses-program-content",
+   "severity": "high",
+   "file": "inputs/v11_evidence/tools/numbers_reconcile.py",
+   "what": "The sha256 printed at step 4 and checked by numbers_packets and the tally covers only reference.json, which holds absolute PATHS to _numbers/calc_A|calc_B/<id>.py. It does not cover what is in those programs. Any later write to calc_A or calc_B changes the reference that the comparers run, and the recorded hash and the tally's check stay the same. A late `numbers_inbox.py calc-collect ... --replace` (a documented option, and SCORING_ORDER does not forbid running calc-collect after step 4) is one such write. So SCORING_ORDER's line \"From here the reference set is fixed; no later step may change it\" is not enforced, and the hash in the scoring log gives false assurance.",
+   "decision": "the reference set is fixed: reference_programs/ with a sha256 each, reference_fixed.json, checked by every later step; calc-collect refused once fixed",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "As in 26: reference_programs/ copies with their sha256 in reference.json, and reference_fixed.json records reference.json's hash and is checked on every later run."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "Same evidence as 26 and 32: a changed reference program or calc_X program cannot reach the comparers. tam and cmt are refused, calc-collect --replace is refused after fixing, and every program has its sha256 in reference.json, whose hash is in reference_fixed.json."
+    }
+   ]
+  },
+  {
+   "n": 62,
+   "reviewer": "dry-run",
+   "slug": "accepted-no-reference-counts-completed",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/numbers_inbox.py",
+   "what": "`--accept-no-reference BATCH` takes a comparer's no_reference on the operator's word alone. The tool does not check that a second comparer gave it, and it never re-runs the program over the period to confirm the claimed 'REFERENCE FAILED'. The tally then counts the turn as research completed, because no_reference is in the completing list. A turn whose figures would have been marked `different` therefore becomes completed. The tally's NOTE also states as fact that the no_reference was 'accepted when a second comparer said the same', which no tool verified. The developer is not allowed to read the comparers' notes, so the developer cannot check it either.",
+   "decision": "D2: a comparer's 'no reference' is taken only in the REFERENCE FAILED form and after the tool has run the program again with those bounds",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "Tool part, as in 21: no acceptance on the operator's word. The program is run again with the note's bounds, and a turn is recorded as reference_failed only when it really fails. Counting these turns in the tally belongs to the tally's owner."
+    },
+    {
+     "owner": "tally",
+     "status": "partly",
+     "how": "Tally side done: only turns that compare-collect verified (the reference_failed_over_the_stated_period dict) are accepted; the old 'accepted' list is no longer read. These turns are never completed, and the note states only what was verified. Re-running the program and checking for a second comparer belong to numbers_inbox.py (another owner)."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "The flag is gone (an error). The program is run again with the note's bounds, and a false claim sends the batch to a fresh comparer (cm cmp_01.1.why.json). The tally counts the turn apart, not as completed, and its NOTE says 'verified by compare-collect, D2'. Left open: under a wrong or missing interpreter a false claim is still verified as failed (new defect 3)."
+    },
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "As far as the tally goes: no_reference_accepted_from_a_comparer is no longer read (t_probe 22: a turn listed only under the old name, not in reference_failed_over_the_stated_period, stops the real run). The NOTE now says 'verified by compare-collect, D2', and a turn so verified is not completed. Whether compare-collect really re-runs the program is in the numbers owner's area, not checked here."
+    }
+   ]
+  },
+  {
+   "n": 63,
+   "reviewer": "dry-run",
+   "slug": "accept-reply-form-needs-no-second-judge",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/judge_inbox.py",
+   "what": "`--accept-reply-form B` takes a batch with a reply-form defect on its first judging. The docstring and the README both say it is for use 'after a second judge has given the same form', but no fresh judge has to have been asked. Nothing checks for an earlier set-aside file, or that one gave the same form on the same lines. collect_<letter>.json records the batch as accepted with rejected_files 0, so the record itself shows the rule was skipped, but nothing stops it.",
+   "decision": "D3: a batch whose only fault is the reply form goes to a fresh judge once; two judges with the same form faults: taken and recorded",
+   "fixers": [
+    {
+     "owner": "judging",
+     "status": "fixed",
+     "how": "Same as 13: a reply-form-only file is never taken on its first judging. It needs an earlier file set aside for the batch with the same (id, kind) form faults and no other fault."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-judging",
+     "verdict": "fixed",
+     "evidence": "The flag is refused (rc 1, explained). A first form-only file is never taken: A01 and A11 in round 1 went to TO_JUDGE_AGAIN with collect_A.json taken list []. A file byte-identical to the set-aside one is set aside ('not a fresh judge's'). See new defect 3 for the whitespace bypass."
+    }
+   ]
+  },
+  {
+   "n": 64,
+   "reviewer": "dry-run",
+   "slug": "open-reference-misleading-stop",
+   "severity": "medium",
+   "file": "inputs/v11_evidence/tools/numbers_reconcile.py",
+   "what": "With turns still open, numbers_reconcile writes an incomplete reference.json and exits 0. Only the absence of the 'sha256' line tells the operator that the set is incomplete. If step 8 is then run, numbers_packets stops with a wrong cause: 'the configurations did not run the same questions, or the references were prepared from another set'. It also suggests --allow-missing-reference, which the tally refuses on a real run. That message also names a turn's key (alex/ah-10#1).",
+   "decision": "a fixed marker, reference.partial.json while turns are open, exit 2, and a clear message from numbers_packets",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "While turns are open, the tool writes reference.partial.json and never reference.json; an old unfixed reference.json is removed and that is said. It exits 2 with 'N turns are open: to the reconcilers (reconcile_NN)'. The message in numbers_packets belongs to another owner."
+    },
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "Same as 37 for numbers_packets. A question missing from a fixed set is now reported as a count, without a key."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "With open turns, step 2 writes reference.partial.json and never reference.json, and exits 2 with 'to the reconcilers' (W/base first run). numbers_packets on that state says the set is not fixed and turns are still open, names no turn, and does not suggest --allow-missing-reference (W/base_pre_rec)."
+    }
+   ]
+  },
+  {
+   "n": 65,
+   "reviewer": "dry-run",
+   "slug": "scoring-order-omits-accept-flags",
+   "severity": "medium",
+   "file": "inputs/SCORING_ORDER.md",
+   "what": "SCORING_ORDER says only that batches printed after TO_JUDGE_AGAIN / TO_DO_AGAIN go to a fresh judge or comparer. It never mentions --accept-reply-form or --accept-no-reference. Nor does the tools' output on such a rejection mention them (it prints e.g. 'line 2: a simulated user replied and the verdict calls for a second one, but `after_reply` is none' and 'TO_JUDGE_AGAIN A03'). An operator following the order to the letter loops for as long as fresh judges or comparers keep giving the same form. The way out exists only in the README's 'rules of procedure' and the docstrings.",
+   "decision": "SCORING_ORDER.md gives every command and every workflow argument (written when the tools are installed)",
+   "fixers": [
+    {
+     "owner": "developer",
+     "status": "done in the workflow scripts, the scoring log or the order of steps",
+     "how": "SCORING_ORDER.md gives every command and every workflow argument (written when the tools are installed)"
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "Both flags are gone and refused with a reason: `judge_inbox.py collect ... --accept-reply-form A03` exits 1 with 'There is no --accept-reply-form any more (decision D3) ...', and `numbers_inbox.py compare-collect ... --accept-no-reference cmp_01` exits 1 with '--accept-no-reference is gone ...'. The loops now end by themselves. e2e/replay/out shows 'A02: taken: reply form not followed on 1 lines, the same as the judge before (D3)' and the same for B03. compare-collect reruns the reference program for D2 and recorded a reference_failed turn in collect_compare.json."
+    }
+   ]
+  },
+  {
+   "n": 66,
+   "reviewer": "dry-run",
+   "slug": "mark-counts-printed-early",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/numbers_packets.py",
+   "what": "Before step 9, numbers_packets prints counts of marks: 'marked by rule 26 {'no_answer': 17, 'no_reference': 9}'. The no_answer count, totalled over all configurations, is a count of turns on which the configurations gave no figure. That is an outcome measure, and SCORING_ORDER says nothing like it is shown before step 9. judge_third_split also prints how many turns the two judges differ on ('differ on 7'). That number is not by configuration and is needed to run step 7.",
+   "decision": "totals only",
+   "fixers": [
+    {
+     "owner": "numbers-inbox",
+     "status": "fixed",
+     "how": "numbers_packets prints only 'turns N - marked by rule N - to the comparers N in K batches', plus the rehearsal-flag line when the flag is used. The split by mark is in packets_meta.json under marked_by_rule_as."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-prompts",
+     "verdict": "fixed",
+     "evidence": "On my copy (work/v-prompts/r66, the e2e replay root with the comparison moved out), `numbers_packets.py ROOT 12` printed only 'turns 40 - marked by rule 18 - to the comparers 22 in 4 batches' and exited 0. The version before printed the {'no_answer': .., 'no_reference': ..} split (before/tools/numbers_packets.py line 92)."
+    }
+   ]
+  },
+  {
+   "n": 67,
+   "reviewer": "dry-run",
+   "slug": "p90-method-not-in-output",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_tally.py",
+   "what": "The 90th percentile is the nearest rank. The docstring says so, but the printed lines and summary.json do not. My interpolated p90 differs from the tally's by up to 5.6 s (f-reader, first response: 22.72 vs 28.3). Medians are printed with :.1f, so a value ending in 5 is shown rounded down (9.35 is printed 9.3s, 66.85 is 66.8s, 8.95 is 8.9s). summary.json keeps the exact value. Neither changes a count; a reader comparing with another tally may misread both.",
+   "decision": "the 90th percentile is the nearest rank, stated; medians with two decimals",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "The printed lines and report_tables labels say '90th percentile (nearest rank)'. Seconds are printed with two decimals. A note and the summary's _how state the method."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "sec() prints two decimals ('median 1.95s, 90th percentile (nearest rank) 2.80s'). The NOTE and summary _how say nearest rank. The report labels say '90th percentile (nearest rank)' and print '2.70 s'. Recorded seconds in pipe4 and rehearsal have one decimal, so a median has at most two and is printed exactly."
+    }
+   ]
+  },
+  {
+   "n": 68,
+   "reviewer": "dry-run",
+   "slug": "reference-paths-absolute",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/numbers_reconcile.py",
+   "what": "reference.json stores absolute paths to the programs. A root that is copied or moved still points at the original folder's programs. On a copy, `numbers_inbox.py compare` copies the ORIGINAL root's programs. If the original is gone it fails with an uncaught FileNotFoundError rather than a message saying what to do.",
+   "decision": "paths written inside the run root are relative",
+   "fixers": [
+    {
+     "owner": "reconcile",
+     "status": "fixed",
+     "how": "Same as 35: every path is relative to _numbers."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-numbers",
+     "verdict": "fixed",
+     "evidence": "The paths are relative ('reference_programs/<qid>.py', and 'calc_A/<qid>.py' in the partial file and the lists). A moved fixed root (W/moved_root_x) checks out, exit 0. compare reads `N / rp` of the root given, so no original root is needed."
+    }
+   ]
+  },
+  {
+   "n": 69,
+   "reviewer": "dry-run",
+   "slug": "export-off-run-code-unchecked",
+   "severity": "low",
+   "file": "inputs/v11_evidence/tools/judge_split.py",
+   "what": "Suspicion only. Every pipe4 export says \"exported_on_the_code_of_the_run\": false (run code 86e0ebe6..., export code 9f5ad453...). Neither the split nor the tally reads that field. They check only that the exports agree with each other. If amendment 10's 'packets written on the same code' means the code of the run, a mismatch passes silently. Amendment 4 allows an export on other code as long as it is recorded, so this may be intended.",
+   "decision": "a note when an export was not made on the code of the run",
+   "fixers": [
+    {
+     "owner": "tally",
+     "status": "fixed",
+     "how": "A note (not a stop, because amendment 4 allows it) for any configuration whose export_meta has exported_on_the_code_of_the_run other than true. The note gives both code hashes, shortened."
+    }
+   ],
+   "checkers": [
+    {
+     "checker": "v-tally",
+     "verdict": "fixed",
+     "evidence": "judge_tally lines 384-386 add a note for any export whose exported_on_the_code_of_the_run is not true. On V0: 'NOTE: ext-claude: its export was not made on the code of its run (... the run's code f1x788a5d5fd, the export's e9x788a5d5fd)'. It is also in the summary _notes and the report's notes."
+    }
+   ]
+  }
+ ]
+}

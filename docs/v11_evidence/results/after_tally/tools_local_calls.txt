@@ -1,0 +1,6 @@
+database: 1,007 requests, 7,464,760 tokens in, 217,118 out
+run tool, summed over the turns: 956 calls, 7,460,975 tokens in, 216,864 out
+difference: 51 requests, 3,785 tokens in, 254 out
+calls in which the model was asked a second time, as the turns' own records note them: 50
+requests left over: 1
+a database row with exactly the tokens of the difference: 3,785 in, 254 out, recorded 2026-12-05T01:13:36+00:00

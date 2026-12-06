@@ -1,0 +1,4 @@
+{"id": "qf99f2aa48c", "reference": false, "why": "Options backtest (weekly covered call at 30 delta): needs option prices, not a price-history question on the stock files."}
+{"id": "qfda846f1a8", "reference": true, "why": "Determinate count of runs of 5+ consecutive lower SPY daily closes since 1993; program written."}
+{"id": "qdc7e52407a", "reference": false, "why": "Options backtest (0DTE straddle P&L): needs option prices, not a price-history question on the stock files."}
+{"id": "q0e7aca6db1", "reference": false, "why": "Options backtest (monthly covered-call overwrite), and the author expected the tool to ask: no determinate figure from the price files."}

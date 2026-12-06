@@ -1,0 +1,6 @@
+{"id": "qcec37a2c8c", "reference": false, "why": "Options backtest (SPY 0DTE iron condor with delta-chosen strikes, profit target, sizing): not a price-history question with a determinate figure from the price files."}
+{"id": "qdac698bb62", "reference": false, "why": "Options backtest (iron condor with a stop on the credit): needs option prices, not a price-history question."}
+{"id": "qc23a874b5a", "reference": false, "why": "Options backtest (two daily condor entries, stop and daily loss limit): needs option prices, not a price-history question."}
+{"id": "qd03e1c9665", "reference": false, "why": "Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive."}
+{"id": "q6746326618", "reference": false, "why": "Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question."}
+{"id": "q0b13aee347", "reference": false, "why": "Options backtest (buying ATM 0DTE calls); the author expected to be asked, and even as clarified it needs option prices, not the price files."}

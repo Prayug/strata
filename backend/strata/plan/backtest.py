@@ -1,0 +1,1468 @@
+"""A backtest plan, compiled to the existing options engine, read back, run in memory and checked.
+
+`run(plan)` does, in order:
+  1. the static checks of the plan (`validate.require`), and the refusals of what this compiler cannot execute faithfully;
+  2. `scope`: what only the stored data can refuse (no option prices of this kind for the instrument, no overlap with the period);
+  3. `moments`: the sessions and minutes at which the plan enters, worked out by BOTH study calculators from the plan's own
+     condition language; when they differ the result is withheld before anything is run;
+  4. `compile`: one engine configuration with every field explicit; the engine is told exactly when to enter through the
+     `plan_moments` condition leaf, and every form of expiration is reduced to a number of days from each entry (entries are
+     grouped into one engine strategy per distinct set of day counts, all in one account);
+  5. `read_back`: the configuration read back into plan terms and compared with the plan; any difference is a defect and
+     stops the run;
+  6. the engine, in memory (nothing is written);
+  7. the independent audit (`strata.plan.audit`), which never reads this file;
+  8. the figures, the notes and a headline built by fixed rules from the figures.
+
+Nothing a plan says is dropped or replaced by something close: what cannot be executed is refused with the reason, and every
+entry moment that did not become a trade is counted under a plain-English reason.
+"""
+from __future__ import annotations
+
+import ast
+import json
+import math
+import statistics
+import time
+from collections import defaultdict
+from datetime import date, timedelta
+
+from strata.core import calendar as cal
+from strata.plan import agree, prices as P, render, schema as S, stats, validate as V
+from strata.plan.validate import PlanError, Problem
+
+METHOD = ("The entry moments were worked out twice by two independently written programs and compared; the engine configuration was read "
+          "back and compared with the plan; every trade was checked against the plan by an independent audit, which also read the "
+          "stored option prices for a sample of the trades when the prices are recorded ones.")  # no digit: it is shown with a withheld result
+# V11, after the evaluation: the method of a backtest withheld because its two calculations of the entry moments disagree. Nothing
+# is compiled, read back, run or audited then, so it says only what was done. No digit: it is shown with a withheld result.
+METHOD_MOMENTS = ("The entry moments were worked out twice by two independently written programs and compared; they disagree, so nothing "
+                  "further was run.")
+# V11, after the evaluation: the method of a backtest with no entry moment left to trade (no session met the entry conditions,
+# or each moment was skipped with a reason). Nothing is compiled, read back, run or audited then. No digit, as above.
+METHOD_EMPTY = ("The entry moments were worked out twice by two independently written programs and compared; no session met the entry "
+                "conditions, or each entry moment was skipped with a reason, so nothing was run.")
+PRICE_MODE = {"intraday": "trades", "end_of_day": "historical", "modeled": "modeled"}
+RIGHT = {"call": "C", "put": "P"}
+SHARES = "_shares"  # the stock leg's id: plan leg ids start with a letter, so it cannot collide with one
+MAX_UNITS = 1_000_000  # the engine's own cap (100 by default) must never decide a size silently
+MAX_ENTRIES_PER_DAY = 10_000
+MAX_AGE = 300  # seconds: "no recorded price within five minutes"
+SMALL_SAMPLE = 30
+EXAMPLES = 5
+SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
+
+
+class CompileDefect(RuntimeError):
+    """The compiled configuration does not say what the plan says. A defect of this module, never a property of the plan."""
+
+    def __init__(self, differences: list[dict]):
+        self.differences = differences
+        super().__init__("the compiled engine configuration differs from the plan: " + "; ".join(f"{d['path']}: {d['message']}" for d in differences[:5]))
+
+
+def _store(store):
+    if store is not None:
+        return store
+    from strata.data.store import MarketStore
+    return MarketStore()
+
+
+def _calculators():
+    from strata.plan import recheck, study
+    return study.calculate, recheck.calculate
+
+
+def close_minute(d: date) -> int:
+    t = cal.session_close_time(d)
+    return t.hour * 60 + t.minute
+
+
+def hhmm(m: int) -> str:
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def _iso(d) -> str | None:
+    return None if d is None else (d if isinstance(d, str) else d.isoformat())
+
+
+# ----------------------------------------------------------------------------- what the stored data covers
+def _coverage(plan: S.Backtest, store) -> dict:
+    """The price source the plan is tested on, the sessions it is stored for, and the tested period (the plan's period cut to
+    them). `problems` holds what only the stored data can refuse."""
+    import polars as pl
+    mode, why = P.price_mode(plan)
+    sym = plan.symbol
+    out: dict = {"mode": mode, "why": why, "provider": None, "dataset": None, "problems": []}
+    if sym not in store.stored_symbols() or not store.has_daily(sym):
+        out["problems"].append({"path": "symbol", "message": f"No price history is stored for {sym}. Use one of the instruments describe_data lists."})
+        return out
+    if mode == "intraday":
+        what = "recorded intraday option trades"
+        ds, days = option_sessions(store, sym, mode)
+    elif mode == "end_of_day":
+        what = "end-of-day option quotes"
+        ds, days = option_sessions(store, sym, mode)
+    else:
+        ds = None
+        what = f"{sym} prices to model option prices from"
+        if P.all_at_close(plan):
+            days = store.read_daily(sym)["date"].to_list()
+        else:
+            m = store.read_minutes(sym)
+            days = sorted(set(m["ts"].dt.convert_time_zone(S.NY).dt.date().to_list())) if not m.is_empty() else []
+    out["dataset"] = ds.id if ds is not None else None
+    out["provider"] = ds.provider if ds is not None else None
+    out["what"] = what
+    if not days:
+        # Never send the plan's writer to the other kind of price as if it were a remedy: it prices a different trade (end-of-day
+        # quotes need entries and exits at the close; the intraday trades stop 7 days out), and the two refusals used to point
+        # at each other.
+        hint = ""
+        if mode == "intraday":
+            eod = option_sessions(store, sym, "end_of_day")[1]
+            hint = (" So this cannot be tested on recorded prices as asked: tell the user."
+                    + (f" End-of-day option quotes are stored for {sym} ({eod[0]} to {eod[-1]}), one snapshot a session at the close: they price only "
+                       "a plan whose entries and exit are at the close." if eod else "")
+                    + " describe_data lists which instruments have which option prices.")
+        elif mode == "end_of_day":
+            intra = option_sessions(store, sym, "intraday")[1]
+            hint = (f" They are the only recorded prices for an expiration more than {P.INTRADAY_MAX_DAYS} days out, so this cannot be tested on {sym} as "
+                    "asked: tell the user."
+                    + (f" The recorded intraday trades of {sym} cover expirations up to {P.INTRADAY_MAX_DAYS} days out only; a nearer expiration is a "
+                       "different trade, to be tested only if the user asks for it." if intra else "")
+                    + " describe_data lists which instruments have which option prices.")
+        out["problems"].append({"path": "prices", "message": f"No {what} are stored for {sym} ({why}).{hint}"})
+        return out
+    first, last = days[0], days[-1]
+    a, b = plan.period.start, plan.period.end
+    start, end = max(a or first, first), min(b or last, last)
+    out.update(first=first, last=last, start=start, end=end, days=set(days))
+    if start > end:
+        out["problems"].append({"path": "period", "message": f"The {what} for {sym} are stored from {first} to {last}; the plan's period "
+                                                              f"({_iso(a) or 'the start of the history'} to {_iso(b) or 'the end of the history'}) does not overlap them. "
+                                                              "Choose a period inside those dates."})
+        return out
+    out["shorter"] = bool((a is not None and a < first) or (b is not None and b > last))
+    if out["shorter"]:
+        out["note"] = (f"Tested from {start} to {end} only: the {what} for {sym} are stored from {first} to {last}, and the plan asked for "
+                       f"{_iso(a) or 'the start of the history'} to {_iso(b) or 'the end of the history'}.")
+    else:
+        out["note"] = None
+    # the engine runs past the last entry session so that a position opened near the end still reaches its own exit
+    out["engine_end"] = last
+    return out
+
+
+def option_sessions(store, sym: str, mode: str) -> tuple:
+    """(dataset, sessions) of the option prices a backtest of `mode` ("intraday" or "end_of_day") reads for an instrument. The
+    one place that says which stored dataset that is: describe_data lists option prices through it, so that it can never name
+    a dataset no backtest uses (it once called a demonstration instrument's 15-minute quotes "end-of-day quotes")."""
+    import polars as pl
+    if mode == "intraday":
+        ds = store.option_dataset(sym, "trade", res="1m")
+        if ds is None:
+            return None, []
+        idx = store.option_bar_index(sym, dataset=ds)
+        return ds, (sorted(set(idx.filter(pl.col("status") == "ok")["date"].to_list())) if not idx.is_empty() else [])
+    ds = store.option_dataset(sym, "quote", res="EOD")
+    return ds, (store.option_days(sym, "quote", dataset=ds) if ds is not None else [])
+
+
+def scope(plan: S.Backtest, store=None) -> list[dict]:
+    """[{"path", "message"}]: what only the stored data can refuse; empty when the plan can run."""
+    return _coverage(plan, _store(store))["problems"]
+
+
+def _require_scope(cov: dict) -> None:
+    if cov["problems"]:
+        raise PlanError([Problem(p["path"], p["message"]) for p in cov["problems"]])
+
+
+# ----------------------------------------------------------------------------- entry moments
+def _bind_entry(node, at: S.At | None, path: str):
+    """The plan's conditions with every moment anchored to "entry" replaced by the entry time `at` moved by its minutes."""
+    if isinstance(node, dict):
+        if node.get("anchor") == "entry" and set(node) <= {"anchor", "minutes", "zone", "clock"}:
+            if at is None:
+                raise PlanError([Problem(path, 'a condition anchored to "entry" needs fixed entry times (`entry.at`); with a `trigger` the moment of entry differs '
+                                               'from session to session. Write the condition with a time of day or "open" instead')])
+            try:
+                return at.shifted(int(node.get("minutes", 0))).model_dump(mode="json", exclude_none=True)
+            except ValueError as e:
+                raise PlanError([Problem(path, f'"entry{int(node.get("minutes", 0)):+d}" from an entry at {render.at(at)} is not a moment of the session: {e}')]) from None
+        return {k: _bind_entry(v, at, path) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_bind_entry(v, at, path) for v in node]
+    return node
+
+
+def _entries(plan: S.Backtest) -> list[tuple[str, S.At | None, dict, bool]]:
+    """(path, entry time or None, the column whose value is the entry's minute, is a trigger)."""
+    if plan.entry.trigger is None:
+        return [(f"entry.at[{k}]", at, {"type": "clock", "at": at.model_dump(mode="json", exclude_none=True)}, False) for k, at in enumerate(plan.entry.at)]
+    tr = plan.entry.trigger
+    return [("entry.trigger", None, {"type": "first_time", "event": tr.event.model_dump(mode="json", by_alias=True, exclude_none=True),
+                                     "from": tr.from_.model_dump(mode="json", exclude_none=True), "to": tr.to.model_dump(mode="json", exclude_none=True)}, True)]
+
+
+def entry_study(plan: S.Backtest, pos: S.Position, at: S.At | None, column: dict, start: date, end: date, path: str = "entry") -> S.Study:
+    where = [c.model_dump(mode="json", by_alias=True, exclude_none=True) for c in list(plan.entry.where) + list(pos.when)]
+    st = S.Study.model_validate({"kind": "study", "symbol": plan.symbol, "period": {"start": start.isoformat(), "end": end.isoformat()},
+                                 "where": _bind_entry(where, at, path), "measure": {"type": "rows", "columns": [{"label": "entry", "value": column}], "limit": 10000}})
+    problems = V.check(st)
+    if problems:
+        raise PlanError([Problem(f"{path}: {p.path}" if p.path else path, p.message) for p in problems])
+    return st
+
+
+def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
+    """The moments at which the plan opens a position, from both calculators:
+    {"agree", "differences", "moments": [{"position", "date", "minute"}], "sessions_in_period", "sessions_meeting_conditions",
+     "not_evaluable", "per_position": {label: {...}}, "period": {"start", "end"}}."""
+    store = _store(store)
+    cov = _coverage(plan, store)
+    _require_scope(cov)
+    first, second = calculators or _calculators()
+    out: list[dict] = []
+    diffs: list[dict] = []
+    per: dict = {}
+    selected_all, unknown_all = set(), set()
+    in_period = 0
+    for pi, pos in enumerate(plan.alternatives()):
+        label = pos.label
+        info = {"entries": [], "moments": 0}
+        for path, at, column, trigger in _entries(plan):
+            st = entry_study(plan, pos, at, column, cov["start"], cov["end"], path)
+            a, b = first(st, store), second(st, store)
+            verdict = agree.compare(a, b)
+            for d in verdict["differences"]:
+                diffs.append({**d, "where": f"{label} / {path}: {d.get('where', '')}"})
+            m = a.get("measure") or {}
+            if (m.get("total") or 0) > len(m.get("rows") or []):
+                raise PlanError([Problem(path, f"{m.get('total')} sessions meet the entry conditions; at most 10,000 can be entered in one backtest. Shorten the period")])
+            in_period = max(in_period, (a.get("sessions") or {}).get("in_period") or 0)
+            sel, unk = set(a.get("selected") or []), set(a.get("not_evaluable") or [])
+            selected_all |= sel
+            unknown_all |= unk
+            n = 0
+            for r in m.get("rows") or []:
+                v = (r.get("values") or [None])[0]
+                if v is None:
+                    continue
+                out.append({"position": label, "date": r["date"], "minute": int(round(float(v))) + (1 if trigger else 0), "_order": (pi, path)})
+                n += 1
+            info["entries"].append({"entry": path, "at": "on the trigger" if trigger else render.at(at), "sessions_meeting_conditions": len(sel),
+                                    "not_evaluable": len(unk), "without_an_entry_minute": len(sel) - n, "moments": n})
+            info["moments"] += n
+        per[label] = info
+    out.sort(key=lambda x: (x["date"], x["minute"], x["_order"]))
+    return {"agree": not diffs, "differences": diffs,
+            "moments": [{k: x[k] for k in ("position", "date", "minute")} for x in out],
+            "sessions_in_period": in_period, "sessions_meeting_conditions": len(selected_all), "not_evaluable": len(unknown_all - selected_all),
+            "per_position": per, "period": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat()}}
+
+
+# ----------------------------------------------------------------------------- expirations, exit times and skipped moments
+def leg_days(e: S.Expiration, d: date) -> tuple[int | None, str]:
+    """Calendar days from an entry on `d` to the expiration the leg asks for, or (None, why there is no entry that day)."""
+    if e.days is not None:
+        return e.days, ""
+    if e.sessions is not None:
+        return (cal.next_trading_day(d, e.sessions) - d).days if e.sessions else 0, ""
+    if e.weekday is not None:
+        target = d - timedelta(days=d.weekday()) + timedelta(days=S.WEEKDAYS.index(e.weekday) + 7 * e.weeks_ahead)
+        if target < d:
+            return None, "the expiration's weekday had already passed in the entry's week"
+        return (target - d).days, ""
+    if e.date < d:
+        return None, "the expiration date had already passed"
+    return (e.date - d).days, ""
+
+
+def engine_pick(e: S.Expiration, days: int) -> str:
+    """The engine's `dte_mode` for the plan's `pick`. "nearest" to the same day is the first expiration on or after it (the engine
+    would otherwise treat 0 days as exact)."""
+    p = e.picked()
+    if p == "nearest" and days == 0:
+        return "at_least"
+    return p
+
+
+def _slack(e: S.Expiration, days: int) -> int:
+    """How much later than `days` the engine may still choose the expiration (for an estimate of when a position ends)."""
+    from strata.engine.selection import dte_tolerance
+    return 0 if e.picked() in ("exact", "at_most") else dte_tolerance(days)
+
+
+def _exit_day(plan: S.Backtest, legs: list[tuple[S.Leg, int]], d: date) -> tuple[date | None, bool]:
+    """The session on which a time-based exit happens (None when it depends on the contract the engine picks), and whether the
+    position can end later than that estimate."""
+    x = plan.exits
+    if x.time is not None and not x.on_expiration_day:
+        return (cal.next_trading_day(d, x.sessions_later) if x.sessions_later else d), False
+    if x.after_minutes is not None:
+        return d, False
+    opts = [(leg, days) for leg, days in legs]
+    if not opts:
+        return None, True
+    if x.on_expiration_day:
+        exact = all(_slack(l.expiration, n) == 0 for l, n in opts)
+        return min(_session_on_or_before(d + timedelta(days=n)) for _, n in opts), not exact
+    exact = all(_slack(l.expiration, n) == 0 for l, n in opts)
+    return max(_session_on_or_before(d + timedelta(days=n)) for _, n in opts), not exact
+
+
+def _session_on_or_before(d: date) -> date:
+    return d if cal.is_trading_day(d) else cal.prev_trading_day(d)
+
+
+def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | None) -> tuple[str | None, list[tuple[int, str]]]:
+    """Why a moment cannot be entered on the plan's own terms (or None), and each leg's (days, engine pick) for it."""
+    d = date.fromisoformat(m["date"])
+    minute = int(m["minute"])
+    close = close_minute(d)
+    legs, ls = [], []
+    for leg in pos.legs:
+        days, why = leg_days(leg.expiration, d)
+        if days is None:
+            return why, []
+        legs.append((days, engine_pick(leg.expiration, days)))
+        ls.append((leg, days))
+    x = plan.exits
+    if x.after_minutes is not None and minute + x.after_minutes > close:
+        return f"closing {x.after_minutes} minutes after the entry would be after the session's close", legs
+    day, open_ended = _exit_day(plan, ls, d)
+    if x.time is not None and day is not None:
+        xm = V.minute_on(x.time, day, close_minute(day))
+        if xm is None:
+            if V.minute_on(x.time, day, V.CLOSE) is not None:  # it exists on a full session: this one closes early
+                return "the exit time does not exist on the exit session (it closes at 13:00)", legs
+            # a time said in a zone whose clocks do not move with New York's: outside the session for part of the year
+            return "the exit time is outside the regular session on the exit session (said in another zone, it is a different New York time in part of the year)", legs
+        if day == d and xm <= minute:
+            return "the exit time is not after the entry time on that session", legs
+    if data_last is not None and day is not None:
+        late = day if not open_ended else max(_session_on_or_before(d + timedelta(days=n + _slack(l.expiration, n))) for l, n in ls)
+        if late > data_last:
+            return f"the position would still be open when the stored option prices end ({data_last})", legs
+    return None, legs
+
+
+def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None) -> tuple[dict, list[tuple[dict, str]]]:
+    """({(position index, legs' (days, pick)): {date: [minutes]}}, [(moment, why it is not entered)])."""
+    by_label = {p.label: (i, p) for i, p in enumerate(plan.alternatives())}
+    groups: dict = defaultdict(lambda: defaultdict(list))
+    skipped: list[tuple[dict, str]] = []
+    seen = set()
+    for m in mlist:
+        pi, pos = by_label[m["position"]]
+        key = (m["position"], m["date"], int(m["minute"]))
+        if key in seen:
+            skipped.append((m, "two of the plan's entry times fall on the same minute of that session"))
+            continue
+        seen.add(key)
+        why, legs = skip_reason(plan, pos, m, data_last)
+        if why:
+            skipped.append((m, why))
+            continue
+        groups[(pi, tuple(legs))][m["date"]].append(int(m["minute"]))
+    return {k: {d: sorted(v) for d, v in g.items()} for k, g in groups.items()}, skipped
+
+
+# ----------------------------------------------------------------------------- what the compiler refuses
+def _exit_clock(at: S.At) -> tuple[str, int]:
+    """("minute", New York minute of day) or ("before_close", minutes before the close)."""
+    if at.anchor == "close":
+        return ("minute", 960) if at.minutes == 0 else ("before_close", -at.minutes)
+    if at.anchor == "open":
+        return "minute", 570 + at.minutes
+    ms = {m for m in V.year_minutes(at) if m is not None}
+    return "minute", ms.pop()
+
+
+def _max_loss_defined(pos: S.Position) -> bool:
+    """Whether every unit of the position has a maximum loss the engine can work out at entry: one expiration for every leg, and
+    no more calls sold than bought or covered by shares (a sold put's loss is bounded by its strike)."""
+    if len({l.expiration.model_dump_json() for l in pos.legs}) > 1:
+        return False
+    short = sum(l.quantity for l in pos.legs if l.right == "call" and l.side == "sell")
+    long_ = sum(l.quantity for l in pos.legs if l.right == "call" and l.side == "buy")
+    return pos.shares >= 0 and short * 100 <= long_ * 100 + pos.shares
+
+
+def refusals(plan: S.Backtest) -> list[Problem]:
+    """What this compiler cannot execute faithfully, whatever the data: each says what to write instead."""
+    out: list[Problem] = []
+    mode, _ = P.price_mode(plan)
+    x = plan.exits
+    if mode == "end_of_day":
+        if not P.all_at_close(plan):
+            out.append(Problem("prices", "the end-of-day option quotes are one snapshot at the 16:00 close, so every entry and the exit must be at the close "
+                                         '("close"), or the position held to expiration. Move the times to the close, or use "prices": "intraday" for options '
+                                         "expiring within 7 days"))
+        if x.underlying_up is not None or x.underlying_down is not None:
+            out.append(Problem("exits", "on end-of-day option quotes a position can only be closed at the close, so an exit on the underlying's move during the "
+                                        'session cannot be filled when it happens. Remove `underlying_up` / `underlying_down`, or use "prices": "intraday"'))
+    if x.time is not None and x.time.clock is not None and len({m for m in V.year_minutes(x.time) if m is not None}) > 1:
+        out.append(Problem("exits.time", f"the exit at {render.at(x.time)} is inside the session at more than one New York time, and an exit time is executed "
+                                         "as one New York time, so this cannot be tested as one plan. Either tell the user it cannot be tested as asked, or "
+                                         "test each stretch of the period in which it is one New York time as a plan of its own (each year's stretches "
+                                         f"separately; the exit written as that New York time{V.stretch_outside(V.ny_clock_minutes(x.time))}), saying so "
+                                         "to the user"))
+    if x.time is not None and x.time.clock is not None and not any(m is not None for m in V.year_minutes(x.time)):
+        out.append(Problem("exits.time", "the exit time is outside the regular session (09:30 to 16:00 New York time)"))
+    pt, sl = x.profit_target, x.stop_loss
+    if pt is not None and sl is not None and pt.multiple is not None and sl.multiple is not None and (pt.multiple < 1) == (sl.multiple < 1):
+        out.append(Problem("exits", f"a target at {pt.multiple:g} times the entry price and a stop at {sl.multiple:g} times it cannot both hold: for a position sold "
+                                    "for a credit the target is below 1 and the stop above 1, for a position bought the reverse"))
+    if plan.size.basis == "stop_loss" and plan.size.type.startswith("risk") and sl is None:
+        out.append(Problem("size.basis", 'the size is set by the loss at the stop, and the plan has no `stop_loss`. Add the stop, or write "basis": "max_loss"'))
+    if plan.size.type.startswith("risk") and plan.size.basis == "max_loss":
+        for i, pos in enumerate(plan.alternatives()):
+            if not _max_loss_defined(pos):
+                out.append(Problem(f"positions[{i}]" if plan.positions else "legs",
+                                   f"the size is set by the maximum loss, and {'position ' + repr(pos.label) if plan.positions else 'the position'} has no maximum loss the "
+                                   "engine can work out at entry (calls sold without cover, or legs with different expirations). Size it by `contracts` or by premium, "
+                                   'or by the loss at the stop ("basis": "stop_loss")'))
+    return out
+
+
+# ----------------------------------------------------------------------------- the configuration
+def _strike(s, ids: dict) -> dict:
+    if isinstance(s, S.AtmStrike):
+        return {"method": "atm_offset", "value": float(s.strikes) if s.strikes else float(s.points), "unit": "strikes" if s.strikes else "points", "ref_leg": None}
+    if isinstance(s, S.DeltaStrike):
+        return {"method": "delta", "value": float(s.delta), "unit": "points", "ref_leg": None}
+    if isinstance(s, S.OtmStrike):
+        return {"method": "pct_otm", "value": float(s.percent), "unit": "points", "ref_leg": None}
+    if isinstance(s, S.LegStrike):
+        return {"method": "leg_offset", "value": float(s.strikes) if s.strikes is not None else float(s.points), "unit": "strikes" if s.strikes is not None else "points",
+                "ref_leg": ids[s.leg.lower()]}
+    if isinstance(s, S.FixedStrike):
+        return {"method": "fixed", "value": float(s.strike), "unit": "points", "ref_leg": None}
+    return {"method": "premium", "value": float(s.dollars), "unit": "points", "ref_leg": None}
+
+
+def _leg(leg: S.Leg, days: int, pick: str, ids: dict) -> dict:
+    return {"id": leg.id, "side": leg.side, "kind": "option", "right": RIGHT[leg.right], "quantity": leg.quantity, "dte": days, "dte_min": None, "dte_max": None,
+            "dte_mode": pick, "expiration": None, "strike": _strike(leg.strike, ids), "iv_min": None, "iv_max": None, "max_spread_abs": None, "max_spread_pct": None,
+            "min_bid": 0.0, "min_volume": None, "min_open_interest": None, "group": None}
+
+
+def cash_side(plan: S.Backtest) -> str | None:
+    """What a target or stop written as a multiple of the entry price presumes of the position: "credit" (a target below 1 time
+    the entry price, a stop above it) or "debit" (the reverse); None when no rule is a multiple. A moment at which the prices
+    would open the position the other way round is not traded: the rule would mean nothing there."""
+    pt, sl = plan.exits.profit_target, plan.exits.stop_loss
+    if pt is not None and pt.multiple is not None:
+        return "credit" if pt.multiple < 1 else "debit"
+    if sl is not None and sl.multiple is not None:
+        return "credit" if sl.multiple > 1 else "debit"
+    return None
+
+
+def _threshold(r: S.PremiumRule | None) -> dict:
+    if r is None:
+        return {"enabled": False, "mode": "pct", "value": 0.0}
+    if r.percent is not None:
+        return {"enabled": True, "mode": "pct", "value": float(r.percent)}
+    if r.dollars is not None:
+        return {"enabled": True, "mode": "dollars", "value": float(r.dollars)}
+    return {"enabled": True, "mode": "pct", "value": abs(float(r.multiple) - 1) * 100}
+
+
+def _exits(plan: S.Backtest) -> dict:
+    x = plan.exits
+    ex = {"profit_target": _threshold(x.profit_target), "stop_loss": _threshold(x.stop_loss),
+          "trailing_stop": {"enabled": False, "mode": "pct", "activate": 25.0, "trail": 15.0},
+          "time_exit": {"enabled": False, "time": "15:45", "dte_lte": 0}, "dte_exit": {"enabled": False, "dte": 1, "time": "09:45"},
+          "max_hold": {"enabled": False, "minutes": None, "days": None},
+          "underlying": {"enabled": False, "move_against_pct": None, "move_for_pct": None, "strike_breach": False, "breach_buffer_pct": 0.0, "atr_period": 14,
+                         "target_atr": None, "stop_atr": None, "trail_pct": None, "trail_atr": None},
+          "greeks": {"enabled": False, "max_abs_delta": None, "short_leg_delta": None}, "leg_rules": [], "stages": [], "custom": None,
+          "roll": {"enabled": False, "trigger": "dte", "value": 1.0, "max_rolls": 3}, "trigger_price": "close_price"}
+    leaves: list[tuple[str, str]] = []
+    if x.underlying_up is not None:
+        leaves.append(("underlying_up", f"position.underlying_move_pct >= {float(x.underlying_up)!r}"))
+    if x.underlying_down is not None:
+        leaves.append(("underlying_down", f"position.underlying_move_pct <= {-float(x.underlying_down)!r}"))
+    if x.time is not None:
+        kind, v = _exit_clock(x.time)
+        clock = f"time >= {v}" if kind == "minute" else f"minutes_to_close <= {v}"
+        if x.sessions_later:
+            n = x.sessions_later
+            if x.time.anchor == "close":  # that session's own close, 13:00 on an early close (never 16:00 fixed)
+                clock = f"minutes_to_close <= {-x.time.minutes}"
+            # the engine's own `max_hold.days` closes at the ENTRY's clock time; the plan says the exit's time of day
+            leaves.append(("time", f"position.sessions_held > {n} or (position.sessions_held >= {n} and {clock})"))
+        elif kind == "minute":
+            ex["time_exit"] = {"enabled": True, "time": hhmm(v), "dte_lte": 0 if x.on_expiration_day else None}
+        else:
+            leaves.append(("time", ("position.dte <= 0 and " if x.on_expiration_day else "") + clock))
+    if x.after_minutes is not None:
+        ex["max_hold"] = {"enabled": True, "minutes": int(x.after_minutes), "days": None}
+    if leaves:
+        ex["custom"] = {"id": "plan_exits", "kind": "group", "op": "or", "negate": False, "enabled": True, "type": None, "params": {},
+                        "children": [{"id": lab, "kind": "cond", "op": "and", "negate": False, "enabled": True, "children": [], "type": "expr", "params": {"expr": e, "label": lab}}
+                                     for lab, e in leaves]}
+    return ex
+
+
+def _sizing(plan: S.Backtest) -> dict:
+    z, a = plan.size, plan.account
+    method = {"contracts": "fixed", "risk_dollars": "risk_dollars", "risk_percent": "risk_pct", "premium_dollars": "premium_dollars", "premium_percent": "premium_pct"}[z.type]
+    return {"method": method, "contracts": int(z.value) if z.type == "contracts" else 1,
+            "pct": float(z.value) if z.type.endswith("percent") else 1.0, "dollars": float(z.value) if z.type.endswith("dollars") else 1.0,
+            "risk_basis": "stop" if z.basis == "stop_loss" else "max_loss", "reinvest": bool(a.reinvest), "daily_loss_stop": a.daily_loss_limit,
+            "max_contracts": MAX_UNITS, "at_least_one": bool(z.at_least_one), "daily_loss_account": True, "expr": None, "atr_multiple": 1.0, "atr_period": 14}
+
+
+def _interval(mode: str) -> int:
+    """Minutes between the engine's looks at targets, stops and the underlying. Once a minute; on end-of-day quotes once a session
+    (the open and the close, and the plan's moments, which are all at the close): the option prices exist only at the close, so a
+    look every minute sees nothing more. Measured on SPY 2020: the same trades and the same daily equity, 18.0 s against 3.4 s."""
+    return 390 if mode == "end_of_day" else 1
+
+
+def _max_open(plan: S.Backtest) -> int:
+    return plan.entry.max_open or 1
+
+
+def compile(plan: S.Backtest, moments: list[dict], store=None) -> dict:  # noqa: A001  (the name the interface fixes)
+    """The engine configuration (BacktestConfig as a dict, every field explicit) that executes the plan at these moments."""
+    from strata.engine.models import BacktestConfig
+    problems = refusals(plan)
+    if problems:
+        raise PlanError(problems)
+    store = _store(store)
+    cov = _coverage(plan, store)
+    _require_scope(cov)
+    groups, _ = schedule(plan, moments, cov["engine_end"])
+    if not groups:
+        raise PlanError([Problem("entry", "no entry moment is left to run: every moment of the plan is skipped for a reason given in the result")])
+    alts = plan.alternatives()
+    strategies = []
+    for k, ((pi, legs), dates) in enumerate(sorted(groups.items(), key=lambda kv: (kv[0][0], min(kv[1])))):
+        pos = alts[pi]
+        ids = {l.id.lower(): l.id for l in pos.legs}
+        spec = [_leg(l, n, pick, ids) for l, (n, pick) in zip(pos.legs, legs)]
+        if pos.shares:
+            spec.append({"id": SHARES, "side": "buy" if pos.shares > 0 else "sell", "kind": "stock", "right": "C", "quantity": abs(int(pos.shares)), "dte": 0,
+                         "dte_min": None, "dte_max": None, "dte_mode": "exact", "expiration": None,
+                         "strike": {"method": "atm_offset", "value": 0.0, "unit": "points", "ref_leg": None}, "iv_min": None, "iv_max": None,
+                         "max_spread_abs": None, "max_spread_pct": None, "min_bid": 0.0, "min_volume": None, "min_open_interest": None, "group": None})
+        strategies.append({
+            "name": f"p{pi}g{k}", "symbol": plan.symbol, "legs": spec,
+            "entry": {"conditions": {"id": "plan", "kind": "group", "op": "and", "negate": False, "enabled": True, "type": None, "params": {},
+                                     "children": [{"id": "moments", "kind": "cond", "op": "and", "negate": False, "enabled": True, "children": [], "type": "plan_moments",
+                                                   "params": {"moments": dates}}]},
+                      "sequence": [], "adds": [], "systems": [], "max_entries_per_day": MAX_ENTRIES_PER_DAY, "cooldown_minutes": 0,
+                      # the plan's limit is account-wide (`capital.max_concurrent_positions`); this per-strategy one must never be the one that binds
+                      "max_open_positions": _max_open(plan) + 1, "reentry_after": ["any"], "min_credit": None, "max_debit": None, "cash_side": cash_side(plan)},
+            "exits": _exits(plan), "sizing": _sizing(plan), "hedge": {"enabled": False, "rebalance_minutes": 30, "band": 5.0}, "allocation": 1.0, "vol_symbol": None})
+    c = plan.costs
+    cfg = {
+        "strategies": strategies, "start": cov["start"].isoformat(), "end": cov["engine_end"].isoformat(),
+        "capital": {"initial_capital": float(plan.account.capital), "margin_model": "regt", "max_bp_usage_pct": 100.0, "max_concurrent_positions": _max_open(plan),
+                    "risk_free_rate": 0.0, "cash_interest_rate": 0.0, "cash_benchmark_rate": 0.04, "liquidate_on_margin_call": False},
+        "execution": {"fill_model": "conservative", "custom_fraction": 0.5, "slippage_per_contract": float(c.slippage_dollars),
+                      "commission_per_contract": float(c.commission_per_contract), "fee_per_contract": 0.0, "commission_per_order": 0.0, "stock_commission_per_share": 0.0,
+                      "stock_slippage_bps": 0.0, "exercise_fee": 0.0, "participation_rate": 1.0, "max_volume_pct": None, "allow_partial_fills": False,
+                      "max_quote_age_seconds": MAX_AGE, "signal_interval_minutes": _interval(cov["mode"]), "latency_seconds": 0.0, "max_fill_delay_minutes": 0.0,
+                      "trade_bar_slippage_pct": 0.0, "max_trade_age_seconds": MAX_AGE, "extra_slippage_pct": float(c.slippage_percent), "multi_leg_extra_pct": 0.0,
+                      "no_entry_first_minutes": 0, "no_entry_last_minutes": 0, "auction_extra_pct": 0.0, "expiry_day_extra_pct": 0.0, "expiry_day_minutes": 60,
+                      "early_assignment": False, "assignment_extrinsic_threshold": 0.05, "physical_settlement": "intrinsic",
+                      "slippage_percent_first": True, "ignore_displayed_size": True,
+                      "exact_strike_offsets": True, "stock_ends_with_options": True, "expiring_legs_settle_at_close": True,
+                      "pending_exits_end_with_session": True},
+        "pricing": {"mode": PRICE_MODE[cov["mode"]]},
+        "data": {"options_provider": cov["provider"]},
+        "benchmark": None, "allow_synthetic": bool(store.is_synthetic(plan.symbol)), "label": f"research plan backtest of {plan.symbol}",
+    }
+    return BacktestConfig.model_validate(cfg).model_dump(mode="json")
+
+
+# ----------------------------------------------------------------------------- reading the configuration back
+# V11, after the evaluation: an exit expression is read back as its structure, not as the set of its comparisons. The set
+# lost "and", "or" and "not", so "position.sessions_held >= 1 or (position.sessions_held > 1 and minutes_to_close <= 0)",
+# which closes at the open of the session, read back as the plan's close one session later.
+def _cmp(name: str, op: str, value: float) -> tuple:
+    """One comparison of a rule expression, in the form `_shape` gives it."""
+    return ("cmp", name, op, float(value))
+
+
+_SHAPE_DEPTH = 50  # the compiler's deepest exit is three levels: "a or (b and c)"
+
+
+def _shape(src: str) -> tuple:
+    """A rule expression as its structure: ("or", parts) and ("and", parts) with the parts in their order, ("not", part), and
+    ("cmp", name, operator, number) for a comparison. Spelling does not count (spaces, brackets, "-0" for "0", "a or (b or c)"
+    for "a or b or c"); anything else, including the order of the parts, does. A part that is not one of these is kept as
+    ("?", its syntax tree), which no plan's exit equals. Raises (SyntaxError, ValueError or another error) on an expression it
+    cannot read, among them one nested more than `_SHAPE_DEPTH` levels deep."""
+    ops = {ast.GtE: ">=", ast.Gt: ">", ast.LtE: "<=", ast.Lt: "<", ast.Eq: "=="}
+
+    def name(n) -> str | None:
+        if isinstance(n, ast.Name):
+            return n.id
+        if isinstance(n, ast.Attribute):
+            inner = name(n.value)
+            return None if inner is None else f"{inner}.{n.attr}"
+        return None
+
+    def num(n) -> float | None:
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return float(n.value)
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            v = num(n.operand)
+            return None if v is None else -v
+        return None
+
+    def walk(n, depth: int = 0) -> tuple:
+        # V11, after the evaluation: a part nested deeper than any exit the compiler writes is not read at all (an expression
+        # with a thousand "not" used to take this walk past Python's recursion limit and crash the read-back)
+        if depth > _SHAPE_DEPTH:
+            raise ValueError(f"the expression is nested more than {_SHAPE_DEPTH} levels deep")
+        if isinstance(n, ast.BoolOp):
+            op = "and" if isinstance(n.op, ast.And) else "or"
+            parts: list = []
+            for v in n.values:
+                w = walk(v, depth + 1)
+                parts.extend(w[1] if w[0] == op else [w])
+            return (op, tuple(parts))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not):
+            return ("not", walk(n.operand, depth + 1))
+        if isinstance(n, ast.Compare) and len(n.ops) == 1 and type(n.ops[0]) in ops:
+            left, right = name(n.left), num(n.comparators[0])
+            if left is not None and right is not None:
+                return _cmp(left, ops[type(n.ops[0])], right)
+        return ("?", ast.dump(n))
+    return walk(ast.parse(src, mode="eval").body)
+
+
+def _num(v: float) -> str:
+    """A number in a read-back message: short when that is exact, else every digit, so two different numbers never read the
+    same (V11, after the evaluation: six significant digits showed 1.2345679 and 1.2345678 both as 1.23457)."""
+    short = f"{v:g}"
+    return short if float(short) == v else repr(float(v))
+
+
+def _cut(text: str, most: int = 200) -> str:
+    """`text`, cut short with "..." when it is longer than `most` characters (an expression the read-back cannot read, or one
+    it writes out)."""
+    return text if len(text) <= most else f"{text[:most]}... ({len(text)} characters)"
+
+
+def _shape_words(sh: tuple, inner: bool = False) -> str:
+    """A structure from `_shape` written back as an expression."""
+    if sh[0] == "cmp":
+        return f"{sh[1]} {sh[2]} {_num(sh[3])}"
+    if sh[0] == "not":
+        return f"not ({_shape_words(sh[1])})"
+    if sh[0] in ("and", "or"):
+        text = f" {sh[0]} ".join(_shape_words(p, True) for p in sh[1])
+        return f"({text})" if inner else text
+    return "(something that is not a comparison)"
+
+
+def _aimed(e: S.Expiration, d: date) -> date | None:
+    """The expiration date the plan aims at for an entry on `d` (None when there is none)."""
+    if e.date is not None:
+        return e.date if e.date >= d else None
+    if e.days is not None:
+        return d + timedelta(days=e.days)
+    if e.sessions is not None:
+        out = d
+        for _ in range(e.sessions):
+            out = cal.next_trading_day(out)
+        return out
+    monday = d - timedelta(days=d.weekday())
+    t = monday + timedelta(weeks=e.weeks_ahead, days=("mon", "tue", "wed", "thu", "fri").index(e.weekday))
+    return t if t >= d else None
+
+
+def _strike_back(s, plan_leg: S.Leg) -> str | None:
+    """Why the engine's strike rule does not say what the plan's strike says (None when it does)."""
+    p = plan_leg.strike
+    m, v, u = s.method, s.value, s.unit
+    if isinstance(p, S.AtmStrike):
+        ok = m == "atm_offset" and ((u == "points" and not p.strikes and abs(v - p.points) < 1e-9) or (u == "strikes" and p.strikes and int(v) == p.strikes and v == int(v)))
+    elif isinstance(p, S.DeltaStrike):
+        ok = m == "delta" and abs(v - p.delta) < 1e-9
+    elif isinstance(p, S.OtmStrike):
+        ok = m == "pct_otm" and abs(v - p.percent) < 1e-9
+    elif isinstance(p, S.LegStrike):
+        ok = (m == "leg_offset" and (s.ref_leg or "").lower() == p.leg.lower()
+              and ((p.points is not None and u == "points" and abs(v - p.points) < 1e-9) or (p.strikes is not None and u == "strikes" and v == p.strikes)))
+    elif isinstance(p, S.FixedStrike):
+        ok = m == "fixed" and abs(v - p.strike) < 1e-9
+    else:
+        ok = m == "premium" and abs(v - p.dollars) < 1e-9
+    return None if ok else f"the engine picks the strike by {m} {_num(v)} ({u}{', from ' + str(s.ref_leg) if s.ref_leg else ''}); the plan says {p.model_dump(exclude_none=True)}"
+
+
+def _rule_back(t, r: S.PremiumRule | None, what: str) -> str | None:
+    if r is None:
+        return None if not t.enabled else f"the engine has a {what} ({t.mode} {_num(t.value)}); the plan has none"
+    if not t.enabled:
+        return f"the plan has a {what}; the engine's is switched off"
+    if r.dollars is not None:
+        return None if t.mode == "dollars" and abs(t.value - r.dollars) < 1e-9 else f"the engine's {what} is {t.mode} {_num(t.value)}; the plan says ${_num(r.dollars)} per unit"
+    want = r.percent if r.percent is not None else abs(r.multiple - 1) * 100
+    return None if t.mode == "pct" and abs(t.value - want) < 1e-9 else f"the engine's {what} is {t.mode} {_num(t.value)}; the plan says {_num(want)}% of the premium"
+
+
+def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None) -> list[dict]:
+    """[{"path", "message"}]: every place where the configuration, read back into plan terms, says something other than the plan.
+    With `moments`, also that the configuration enters at exactly those moments (less the ones skipped for a stated reason)."""
+    from strata.engine.models import BacktestConfig
+    out: list[dict] = []
+
+    def diff(path: str, msg: str | None) -> None:
+        if msg:
+            out.append({"path": path, "message": msg})
+    try:
+        cfg = BacktestConfig.model_validate(config)
+    except Exception as e:  # noqa: BLE001
+        return [{"path": "(configuration)", "message": f"the configuration is not a valid engine configuration: {e}"}]
+    mode, _ = P.price_mode(plan)
+    if cfg.pricing.mode != PRICE_MODE[mode]:
+        diff("prices", f"the engine prices options by {cfg.pricing.mode!r}; the plan's prices are {mode}")
+    if mode != "modeled" and not cfg.data.options_provider:
+        diff("prices", "the configuration does not name the option dataset it reads")
+    ex, c = cfg.execution, plan.costs
+    diff("costs.commission_per_contract", None if abs(ex.commission_per_contract + ex.fee_per_contract - c.commission_per_contract) < 1e-9 and ex.commission_per_order == 0 else
+         f"the engine charges {_num(ex.commission_per_contract)} + {_num(ex.fee_per_contract)} a contract and {_num(ex.commission_per_order)} an order; the plan says {_num(c.commission_per_contract)} a contract")
+    diff("costs.slippage_percent", None if abs(ex.extra_slippage_pct - c.slippage_percent) < 1e-9 and ex.trade_bar_slippage_pct == 0 and ex.multi_leg_extra_pct == 0
+         and ex.auction_extra_pct == 0 and ex.expiry_day_extra_pct == 0 else
+         f"the engine makes fills {_num(ex.extra_slippage_pct)}% (+{_num(ex.trade_bar_slippage_pct)}% on prints, +{_num(ex.multi_leg_extra_pct)}% a leg, +{_num(ex.auction_extra_pct)}%, "
+         f"+{_num(ex.expiry_day_extra_pct)}%) worse; the plan says {_num(c.slippage_percent)}%")
+    diff("costs.slippage_dollars", None if abs(ex.slippage_per_contract - c.slippage_dollars) < 1e-9 else f"the engine adds ${_num(ex.slippage_per_contract)} a share; the plan says ${_num(c.slippage_dollars)}")
+    diff("costs", None if ex.slippage_percent_first and ex.fill_model == "conservative" and ex.stock_slippage_bps == 0 and ex.stock_commission_per_share == 0 and ex.exercise_fee == 0 else
+         "the engine's fills are not the recorded price made worse by the plan's percentage and then its dollars (fill model, order of the two, or stock and exercise costs)")
+    diff("execution", None if ex.signal_interval_minutes == _interval(mode) and ex.latency_seconds == 0 and ex.max_fill_delay_minutes == 0 and ex.max_trade_age_seconds == MAX_AGE
+         and ex.max_quote_age_seconds == MAX_AGE and ex.no_entry_first_minutes == 0 and ex.no_entry_last_minutes == 0 else
+         "the engine does not look once a minute and fill at the moment itself from prices at most five minutes old")
+    diff("execution", None if ex.ignore_displayed_size and not ex.allow_partial_fills and ex.participation_rate == 1 and ex.max_volume_pct is None else
+         "the engine limits a fill by displayed size or volume, which the plan does not say")
+    diff("execution", None if ex.exact_strike_offsets else
+         "the engine may take a strike up to $0.50 (or 10% of the offset) away from the one a dollar offset asks for, or the next strike to a percentage out of the money")
+    diff("exits", None if ex.physical_settlement == "intrinsic" and not ex.early_assignment else
+         "the engine delivers shares or assigns early; the plan's positions end only by its own rules or by settlement at expiration")
+    diff("exits", None if ex.pending_exits_end_with_session else
+         "an exit that finds no recent price waits for the next trade on any later session; in the plan it waits until that session's close")
+    diff("exits", None if ex.stock_ends_with_options else
+         "the engine keeps a position's shares after its options have expired; the plan's shares are bought and sold with the options")
+    diff("exits", None if ex.expiring_legs_settle_at_close else
+         "on a session that closes early the engine sells an expiring option at that close; in the plan an exit at the close of the day an option expires is its expiration")
+    cap = cfg.capital
+    diff("account.capital", None if abs(cap.initial_capital - plan.account.capital) < 1e-6 else f"the engine starts with {_num(cap.initial_capital)}; the plan with {_num(plan.account.capital)}")
+    diff("entry.max_open", None if cap.max_concurrent_positions == _max_open(plan) else f"the engine allows {cap.max_concurrent_positions} open positions; the plan {_max_open(plan)}")
+    diff("account", None if not cap.liquidate_on_margin_call and cap.max_bp_usage_pct == 100 and cap.cash_interest_rate == 0 else
+         "the engine closes positions on a margin call, limits buying power or credits interest, which the plan does not say")
+    if plan.period.start and cfg.start < plan.period.start:
+        diff("period.start", f"the engine starts on {cfg.start}, before the plan's period ({plan.period.start})")
+    alts = plan.alternatives()
+    seen: dict = {}
+    for si, s in enumerate(cfg.strategies):
+        where = f"strategies[{si}]"
+        try:
+            pi = int(s.name[1:s.name.index("g")]) if s.name.startswith("p") else -1
+        except ValueError:
+            pi = -1
+        if not 0 <= pi < len(alts):
+            diff(where, f"the engine strategy {s.name!r} is not one of the plan's positions")
+            continue
+        pos = alts[pi]
+        tag = f"positions[{pi}]" if plan.positions else "legs"
+        if s.symbol != plan.symbol:
+            diff(where, f"the engine trades {s.symbol}; the plan {plan.symbol}")
+        opts = [l for l in s.legs if l.kind == "option"]
+        stock = [l for l in s.legs if l.kind == "stock"]
+        if [l.id for l in opts] != [l.id for l in pos.legs]:
+            diff(tag, f"the engine's legs are {[l.id for l in opts]}; the plan's {[l.id for l in pos.legs]}")
+            continue
+        shares = sum((1 if l.side == "buy" else -1) * l.quantity for l in stock)
+        diff(f"{tag}.shares", None if shares == pos.shares and len(stock) <= 1 else f"the engine holds {shares} shares a unit; the plan {pos.shares}")
+        mom = None
+        for leaf in [s.entry.conditions] + list(s.entry.conditions.children):
+            if leaf.kind == "cond" and leaf.type == "plan_moments" and leaf.enabled and not leaf.negate:
+                mom = leaf.params.get("moments") or {}
+        e = s.entry
+        if mom is None or len(e.conditions.children) != 1 or e.conditions.negate or e.conditions.op != "and" or e.sequence or e.adds or e.systems:
+            diff(f"{where}.entry", "the engine enters on something other than the plan's moments alone")
+            mom = mom or {}
+        if e.cooldown_minutes or e.min_credit is not None or e.max_debit is not None or "any" not in e.reentry_after or e.max_open_positions <= _max_open(plan) \
+                or e.max_entries_per_day < max((len(v) for v in mom.values()), default=0):
+            diff(f"{where}.entry", "an engine entry limit (per day, cooldown, re-entry, credit, debit or open positions) can block one of the plan's moments")
+        if e.cash_side != cash_side(plan):
+            diff(f"{where}.entry", "the engine does not hold the position to the credit or debit that the plan's multiple of the entry price is written for")
+        for d, mins in mom.items():
+            for mn in mins:
+                k = (pos.label, d, int(mn))
+                if k in seen:
+                    diff("entry", f"the moment {d} {hhmm(int(mn))} of {pos.label!r} is entered by two engine strategies")
+                seen[k] = si
+        for j, (el, pl) in enumerate(zip(opts, pos.legs)):
+            lp = f"{tag}[{j}]"
+            diff(f"{lp}.side", None if el.side == pl.side else f"the engine {el.side}s leg {el.id!r}; the plan {pl.side}s it")
+            diff(f"{lp}.right", None if el.right == RIGHT[pl.right] else f"the engine's leg {el.id!r} is a {'call' if el.right == 'C' else 'put'}; the plan's a {pl.right}")
+            diff(f"{lp}.quantity", None if el.quantity == pl.quantity else f"the engine holds {el.quantity} of leg {el.id!r} a unit; the plan {pl.quantity}")
+            diff(f"{lp}.strike", _strike_back(el.strike, pl))
+            if el.expiration is not None or el.dte_min is not None or el.dte_max is not None or el.min_bid or el.iv_min is not None or el.iv_max is not None \
+                    or el.max_spread_abs is not None or el.max_spread_pct is not None or el.min_volume is not None or el.min_open_interest is not None:
+                diff(f"{lp}", f"the engine's leg {el.id!r} has a filter or a fixed expiration the plan does not state")
+            want_pick = pl.expiration.picked()
+            for d in mom:
+                aimed = _aimed(pl.expiration, date.fromisoformat(d))
+                got = date.fromisoformat(d) + timedelta(days=el.dte)
+                pick = "nearest" if (el.dte_mode == "at_least" and el.dte == 0 and want_pick == "nearest") else el.dte_mode
+                if el.dte == 0 and el.dte_mode == "nearest":
+                    pick = "exact"  # the engine never falls through from a same-day leg
+                if aimed != got or pick != want_pick:
+                    diff(f"{lp}.expiration", f"on {d} the engine aims leg {el.id!r} at {got} ({pick}); the plan at {aimed} ({want_pick})")
+                    break
+        x, xe = plan.exits, s.exits
+        diff("exits.profit_target", _rule_back(xe.profit_target, x.profit_target, "profit target"))
+        diff("exits.stop_loss", _rule_back(xe.stop_loss, x.stop_loss, "stop loss"))
+        if xe.trailing_stop.enabled or xe.dte_exit.enabled or xe.underlying.enabled or xe.greeks.enabled or xe.leg_rules or xe.stages or xe.roll.enabled or xe.trigger_price != "close_price":
+            diff("exits", "the engine has an exit rule the plan does not state (trailing stop, days-to-expiration, underlying, greeks, legs, stages or roll)")
+        mh = xe.max_hold
+        held_ok = (not mh.enabled) if x.after_minutes is None else (mh.enabled and mh.minutes == x.after_minutes and not mh.days)
+        diff("exits.after_minutes", None if held_ok else
+             f"the engine closes after {mh.minutes} minutes / {mh.days} sessions held ({'on' if mh.enabled else 'off'}); the plan says {x.after_minutes or 'nothing about minutes held'}")
+        # V11, after the evaluation: each exit expression is compared by its structure (`_shape`), so a changed "and" / "or",
+        # a changed order of its parts or an added "not" is a difference, as a changed operator or number already was
+        got: dict[str, tuple] = {}
+        if xe.custom is not None and xe.custom.enabled:
+            if xe.custom.op != "or" or xe.custom.negate or any(ch.kind != "cond" or ch.type != "expr" or ch.negate or not ch.enabled for ch in xe.custom.children):
+                diff("exits", "the engine's own exit conditions are not a plain list of the plan's exits")
+            for ch in xe.custom.children:
+                try:
+                    got[str(ch.params.get("label"))] = _shape(str(ch.params.get("expr", "")))
+                except Exception:  # noqa: BLE001 - V11, after the evaluation: whatever the reason (also nesting too deep), it is a difference, never a crash
+                    diff("exits", f"an engine exit expression cannot be read: {_cut(repr(ch.params.get('expr')))}")
+        want: dict[str, tuple] = {}
+        if x.underlying_up is not None:
+            want["underlying_up"] = _cmp("position.underlying_move_pct", ">=", float(x.underlying_up))
+        if x.underlying_down is not None:
+            want["underlying_down"] = _cmp("position.underlying_move_pct", "<=", -float(x.underlying_down))
+        te = xe.time_exit
+        if x.time is not None:
+            if x.time.anchor == "close":
+                clock = _cmp("time", ">=", 960) if x.time.minutes == 0 and not x.sessions_later else _cmp("minutes_to_close", "<=", -x.time.minutes)
+            elif x.time.anchor == "open":
+                clock = _cmp("time", ">=", 570 + x.time.minutes)
+            else:
+                ms = {m for m in V.year_minutes(x.time) if m is not None}
+                clock = _cmp("time", ">=", min(ms) if len(ms) == 1 else -1)
+            if x.sessions_later:
+                n = float(x.sessions_later)  # held beyond the N-th session, or in it from the plan's time of day on
+                want["time"] = ("or", (_cmp("position.sessions_held", ">", n), ("and", (_cmp("position.sessions_held", ">=", n), clock))))
+                diff("exits.time", None if not te.enabled else "the engine also has a time-of-day exit")
+            elif clock[1] == "time":
+                ok = te.enabled and cal.parse_hhmm(te.time) == int(clock[3]) and te.dte_lte == (0 if x.on_expiration_day else None)
+                diff("exits.time", None if ok else f"the engine's time exit is {te.time} ({'on' if te.enabled else 'off'}, front days to expiration <= {te.dte_lte}); the plan says "
+                                                   f"{render.at(x.time)}{' on the expiration day' if x.on_expiration_day else ''}")
+            else:
+                want["time"] = ("and", (_cmp("position.dte", "<=", 0), clock)) if x.on_expiration_day else clock
+                diff("exits.time", None if not te.enabled else "the engine also has a time-of-day exit")
+        else:
+            diff("exits.time", None if not te.enabled else f"the engine closes at {te.time}; the plan has no time of day")
+        if got != want:
+            # V11, after the evaluation: each written-out condition is cut short as an unreadable one is, so that a long flat
+            # expression (thousands of parts joined by "or") cannot make a message of megabytes
+            diff("exits", f"the engine's own exit conditions read {sorted((k, _cut(_shape_words(v))) for k, v in got.items())}; the plan's exits are "
+                          f"{sorted((k, _cut(_shape_words(v))) for k, v in want.items())}")
+        z, w = s.sizing, _sizing(plan)
+        for f in ("method", "risk_basis", "reinvest", "daily_loss_stop", "at_least_one", "daily_loss_account"):
+            if getattr(z, f) != w[f]:
+                diff(f"size.{f}" if f not in ("reinvest", "daily_loss_stop") else f"account.{'daily_loss_limit' if f == 'daily_loss_stop' else f}",
+                     f"the engine's {f} is {getattr(z, f)!r}; the plan says {w[f]!r}")
+        if z.method == "fixed" and z.contracts != w["contracts"]:
+            diff("size.value", f"the engine trades {z.contracts} units; the plan {_num(plan.size.value)}")
+        if z.method in ("risk_pct", "premium_pct") and abs(z.pct - w["pct"]) > 1e-9:
+            diff("size.value", f"the engine sizes by {_num(z.pct)}%; the plan by {_num(plan.size.value)}%")
+        if z.method in ("risk_dollars", "premium_dollars") and abs(z.dollars - w["dollars"]) > 1e-9:
+            diff("size.value", f"the engine sizes by ${_num(z.dollars)}; the plan by ${_num(plan.size.value)}")
+        if z.max_contracts < MAX_UNITS or s.allocation != 1 or s.hedge.enabled:
+            diff("size", "the engine caps the size, allocates part of the account or hedges, which the plan does not say")
+    if moments is not None:
+        expected = set()
+        for m in moments:
+            pos = next(p for p in alts if p.label == m["position"])
+            why, _ = skip_reason(plan, pos, m, cfg.end)
+            if not why:
+                expected.add((m["position"], m["date"], int(m["minute"])))
+        missing, extra = sorted(expected - set(seen)), sorted(set(seen) - expected)
+        if missing:
+            diff("entry", f"{len(missing)} of the plan's entry moments are not in the configuration, the first {missing[0][1]} {hhmm(missing[0][2])} ({missing[0][0]})")
+        if extra:
+            diff("entry", f"the configuration enters at {len(extra)} moments that are not the plan's, the first {extra[0][1]} {hhmm(extra[0][2])} ({extra[0][0]})")
+    return out
+
+
+# ----------------------------------------------------------------------------- the engine's reasons in plain words
+def plain_reason(kind: str, why: str, max_open: int) -> str:
+    """The engine's reason for not taking a moment, in the words of the record. An unknown reason keeps the engine's own text."""
+    w = (why or "").lower()
+    if "max concurrent positions" in w:
+        return f"a position was already open (the plan allows {max_open} at a time)"
+    if "daily loss stop" in w:
+        return "the daily loss limit was reached"
+    if "takes in a credit" in w:
+        return "the size is set by premium spent, and the position took in a credit"
+    if "insufficient buying power" in w:
+        return "the account did not have the buying power for it"
+    if kind == "no_option_data" or "no option trade data is stored" in w or "no option chain is stored" in w:
+        return "the session has no option data"
+    if "where the exits are written for a" in w:
+        side = "credit" if w.rstrip().endswith("credit") else "debit"
+        return (f"the recorded prices at that moment gave no {side} (the plan's target or stop is a multiple of the {side}, so the position is only opened for one)")
+    if kind in ("no_recent_trade", "no_price", "no_quote") or "no usable recent price" in w:
+        return "no recorded price within five minutes"
+    if "expiration" in w:
+        return "no contract with that expiration"
+    if kind == "contract_not_stored" or "strike" in w or "out of the money" in w:
+        return "no strike near enough"
+    if "stale_quote" in w or "future_quote" in w or "no deltas" in w or "no prices" in w:
+        return "no recorded price within five minutes"
+    if "candidates filtered" in w:
+        return "no usable recorded price for the contract (no bid, or a crossed quote)"
+    if kind == "capital" or "budget" in w or "below one" in w:
+        return "the size came to less than one unit"
+    return f"not taken by the engine: {why}"
+
+
+EXIT_WORDS = {"profit_target": "profit target", "stop_loss": "stop loss", "time_exit": "the plan's time of day", "max_hold": "the plan's minutes after the entry",
+              "expiration": "expiration", "end_of_backtest": "the end of the stored prices", "underlying_up": "the underlying rose", "underlying_down": "the underlying fell",
+              "time": "the plan's time of day", "margin_call": "a margin call"}
+
+
+def exit_words(t: dict) -> str:
+    r = t.get("exit_reason") or ""
+    if r == "custom_exit":
+        for e in t.get("exit_explain") or []:
+            lab = str(e.get("text", "")).split(":", 1)[0].strip()
+            if lab in EXIT_WORDS:
+                return EXIT_WORDS[lab]
+        return "the plan's exit conditions"
+    return EXIT_WORDS.get(r, r.replace("_", " "))
+
+
+# ----------------------------------------------------------------------------- figures
+def _leg_slippage(l: dict) -> float:
+    """Dollars a leg's fills were worse than the recorded prices they were taken from (the print, or the ask when buying and the
+    bid when selling); a settlement is no fill."""
+    if l.get("kind") != "option":
+        return 0.0
+    n, mult, buy = float(l.get("contracts") or 0), float(l.get("multiplier") or 100), l.get("side") == "buy"
+    if l.get("price_source") == "trade_print":
+        ref_in, ref_out = l.get("entry_print"), l.get("exit_print")
+    else:
+        ref_in, ref_out = (l.get("entry_ask") if buy else l.get("entry_bid")), (l.get("exit_bid") if buy else l.get("exit_ask"))
+    s = abs(float(l["entry_price"]) - float(ref_in)) * n * mult if l.get("entry_price") is not None and ref_in is not None else 0.0
+    if (l.get("exit_reason") or "") not in SETTLED and l.get("exit_price") is not None and ref_out is not None:
+        s += abs(float(l["exit_price"]) - float(ref_out)) * n * mult
+    return s
+
+
+def _drawdown(equity: list[tuple[str, float]], capital: float | None = None) -> tuple[float | None, float | None]:
+    """The largest fall of the account from its highest value so far: in dollars, and as a percentage of that high. The account
+    starts at its capital, so a loss on the first day is a fall from there. (A peak begun at the first day's close left that
+    loss out: a test that lost $454 on its first trade and never recovered it reported no drawdown at all.)"""
+    if not equity:
+        return None, None
+    peak, dd, ddp = (float(capital) if capital is not None else -math.inf), 0.0, 0.0
+    for _, v in equity:
+        peak = max(peak, v)
+        dd = max(dd, peak - v)
+        if peak > 0:
+            ddp = max(ddp, (peak - v) / peak * 100)
+    return dd, ddp
+
+
+def per_unit_cash(trades: list[dict]) -> tuple[float | None, float | None]:
+    """The average cash to open, and to close or settle, ONE unit of the position (all legs together, at the fills, before
+    commissions): positive is cash received, negative cash paid. A trader's "average debit" and "average payout"."""
+    rows = [(float(t["entry_cash"]) / float(t["units"]), float(t["exit_cash"]) / float(t["units"])) for t in trades
+            if t.get("entry_cash") is not None and t.get("exit_cash") is not None and float(t.get("units") or 0) > 0]
+    if not trades or len(rows) != len(trades):
+        return None, None
+    return sum(a for a, _ in rows) / len(rows), sum(b for _, b in rows) / len(rows)
+
+
+def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]], underlying: dict | None) -> dict:
+    pnl = [float(t["pnl"]) for t in trades]
+    cash_in, cash_out = per_unit_cash(trades)
+    underlying = underlying or {}
+    wins, losses = [p for p in pnl if p > 0], [p for p in pnl if p < 0]
+    mi = stats.mean_interval(pnl)
+    comm = sum(float(t.get("commissions") or 0) for t in trades)
+    slip = sum(_leg_slippage(l) for t in trades for l in t.get("legs") or [])
+    dd, ddp = _drawdown(equity, plan.account.capital)
+    ml = [t.get("max_loss") for t in trades]
+    largest = None if (not trades or any(v is None for v in ml)) else max(float(t["max_loss"]) + _round_trip_commission(t) for t in trades)
+    past = beyond_max_loss(trades)
+    reasons: dict = {}
+    for t in trades:
+        w = exit_words(t)
+        reasons[w] = reasons.get(w, 0) + 1
+    multi = len(plan.alternatives()) > 1
+    dte: dict = {}
+    for t in trades:
+        d0 = date.fromisoformat(t["entry_date"])
+        for l in t.get("legs") or []:
+            if l.get("kind") != "option" or not l.get("expiration"):
+                continue
+            key = f"{_label_of(plan, t)}.{l['id']}" if multi else l["id"]
+            n = str((date.fromisoformat(l["expiration"]) - d0).days)
+            dte.setdefault(key, {})
+            dte[key][n] = dte[key].get(n, 0) + 1
+    out = {
+        "trades": len(trades), "winners": len(wins), "losers": len(losses),
+        "win_rate_percent": 100 * len(wins) / len(trades) if trades else None,
+        "net_pnl": sum(pnl) if trades else None, "average_pnl": sum(pnl) / len(pnl) if pnl else None,
+        "median_pnl": statistics.median(pnl) if pnl else None, "best_pnl": max(pnl) if pnl else None, "worst_pnl": min(pnl) if pnl else None,
+        "average_winner": sum(wins) / len(wins) if wins else None, "average_loser": sum(losses) / len(losses) if losses else None,
+        "profit_factor": (sum(wins) / -sum(losses)) if losses else None,
+        "average_pnl_interval_95": [mi["low"], mi["high"]] if mi else None, "t_stat": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
+        "total_costs": comm + slip if trades else None, "commissions": comm if trades else None, "slippage": slip if trades else None,
+        "return_percent": 100 * sum(pnl) / plan.account.capital if trades else None,
+        "max_drawdown_dollars": dd, "max_drawdown_percent": ddp,
+        "largest_max_loss": largest, "largest_realized_loss": -min(losses) if losses else None,
+        "trades_beyond_max_loss": len(past), "largest_loss_beyond_max": round(max(x for x, _ in past), 2) if past else None,
+        "average_units": sum(float(t["units"]) for t in trades) / len(trades) if trades else None,
+        "average_entry_cash_per_unit": cash_in, "average_exit_cash_per_unit": cash_out,
+        "exit_reasons": reasons, "days_to_expiration_used": dte,
+        "underlying_change_percent": underlying.get("change_percent"), "underlying_first_close": underlying.get("first_close"),
+        "underlying_last_close": underlying.get("last_close"), "underlying_change_per_100_shares": underlying.get("change_per_100_shares"),
+    }
+    if multi:
+        out["by_position"] = []
+        for pos in plan.alternatives():
+            ts = [t for t in trades if _label_of(plan, t) == pos.label]
+            p = [float(t["pnl"]) for t in ts]
+            out["by_position"].append({"label": pos.label, "trades": len(ts), "net_pnl": sum(p) if ts else None,
+                                       "win_rate_percent": 100 * sum(1 for x in p if x > 0) / len(p) if p else None})
+    return out
+
+
+BEYOND = 0.005  # a loss counts as beyond the maximum when it is more than half a cent past it
+
+
+def beyond_max_loss(trades: list[dict]) -> list[tuple[float, dict]]:
+    """(by how much, the trade) for every trade that lost more than its maximum loss at expiration plus the commissions it paid.
+    The maximum is a payoff at expiration; a position closed before that is closed at each leg's last recorded trade (not made
+    at the same moment), made worse by the plan's slippage, and can lose more."""
+    out = []
+    for t in trades:
+        if t.get("max_loss") is None:
+            continue
+        over = -float(t["pnl"]) - (float(t["max_loss"]) + _round_trip_commission(t))
+        if over > BEYOND:
+            out.append((over, t))
+    return out
+
+
+def _round_trip_commission(t: dict) -> float:
+    """The commissions of opening and closing the position (what `max_loss`, a payoff at expiration, leaves out)."""
+    return float(t.get("commissions") or 0)
+
+
+def _label_of(plan: S.Backtest, t: dict) -> str:
+    name = str(t.get("strategy") or "")
+    if name in {p.label for p in plan.alternatives()}:  # run() renames a trade's strategy to its position's label
+        return name
+    try:
+        return plan.alternatives()[int(name[1:name.index("g")])].label
+    except (ValueError, IndexError):
+        return "?"
+
+
+# ----------------------------------------------------------------------------- the record
+def _clean(o):
+    if isinstance(o, dict):
+        return {str(k): _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple, set)):
+        return [_clean(v) for v in o]
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, (str, int, bool)) or o is None:
+        return o
+    if isinstance(o, date):
+        return o.isoformat()
+    try:
+        import numpy as np
+        if isinstance(o, np.generic):
+            return _clean(o.item())
+    except Exception:  # noqa: BLE001
+        pass
+    return str(o)
+
+
+def money(x: float) -> str:
+    return f"-${abs(x):,.2f}" if x < 0 else f"${x:,.2f}"
+
+
+def _reading(plan: S.Backtest) -> tuple[str, list, list]:
+    """The plain-English reading from strata.plan.render. A reading that cannot be written is said, never replaced by another text."""
+    try:
+        return render.sentence(plan), render.parts(plan), render.conventions(plan)
+    except Exception as e:  # noqa: BLE001
+        return f"(The plain-English reading of this backtest plan could not be written: {type(e).__name__}: {e}.)", [], []
+
+
+def _underlying_change(store, sym: str, start: date, end: date) -> dict | None:
+    """What the underlying itself did over the tested period, close of the first session to close of the last (the price
+    alone: no dividends), for setting a result against simply holding the shares."""
+    import polars as pl
+    d = store.read_daily(sym).filter((pl.col("date") >= start) & (pl.col("date") <= end) & pl.col("close").is_not_null())
+    if d.height < 2:
+        return None
+    a, b = float(round(d["close"][0], 4)), float(round(d["close"][-1], 4))
+    if not a:
+        return None
+    return {"change_percent": (b / a - 1) * 100, "first_close": a, "last_close": b, "change_per_100_shares": round(100 * (b - a), 2)}
+
+
+def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, skipped: list[dict], n_moments: int) -> str:
+    head = f"{plan.symbol}, {cov['start']} to {cov['end']}"
+    if cov.get("shorter"):
+        head = (f"{plan.symbol}, tested only from {cov['start']} to {cov['end']} (the plan asked for {_iso(plan.period.start) or 'the start of the history'} to "
+                f"{_iso(plan.period.end) or 'the end of the history'}; the {cov['what']} are stored for those dates only)")
+    if prices == "modeled":
+        head += " on THEORETICAL option prices from a volatility estimate, not recorded ones"
+    if status == "empty":
+        if not n_moments:
+            return f"{head}: no trade, because no session met the entry conditions."
+        top = max(skipped, key=lambda s: s["count"]) if skipped else None
+        return f"{head}: no trade: all {n_moments} entry moments were skipped" + (f", most often because {top['reason']} ({top['count']})." if top else ".")
+    net = f["net_pnl"]
+    word = "net profit" if net > 0 else "net loss" if net < 0 else "net result"
+    return (f"{head}: {f['trades']:,} trade{'s' if f['trades'] != 1 else ''}, {f['win_rate_percent']:.1f}% profitable, {word} of {money(abs(net)) if net else '$0.00'} "
+            f"after {money(f['total_costs'])} of costs (average {money(f['average_pnl'])} a trade).")
+
+
+def _check(name: str, ok: bool, checked: int, failed: int, detail: str, examples=None) -> dict:
+    return {"name": name, "ok": bool(ok), "checked": int(checked), "failed": int(failed), "detail": detail, "examples": list(examples or [])[:EXAMPLES]}
+
+
+def _default_auditor():
+    from strata.plan import audit  # written independently of this file, at the same time
+    return audit.audit
+
+
+def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
+    """The record of a backtest plan (see the module docstring). Raises validate.PlanError for a plan that cannot be run as
+    written and CompileDefect when the compiled configuration does not say what the plan says."""
+    from strata.engine.engine import run_backtest
+    from strata.plan import result as RS
+    V.require(plan)
+    problems = refusals(plan)
+    if problems:
+        raise PlanError(problems)
+    store = _store(store)
+    cov = _coverage(plan, store)
+    _require_scope(cov)
+    reading, parts, conventions = _reading(plan)
+    t0 = time.time()
+    mo = moments(plan, store, calculators)
+    t1 = time.time()
+    mlist = mo["moments"]
+    rec: dict = {
+        "kind": "backtest", "plan": RS.plan_json(plan), "reading": reading, "parts": parts, "assumptions": list(plan.assumptions), "conventions": conventions,
+        "prices": {"used": cov["mode"], "why": cov["why"]},
+        "period": {"asked": {"start": _iso(plan.period.start), "end": _iso(plan.period.end)},
+                   "tested": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat(), "sessions": mo["sessions_in_period"]}, "note": cov.get("note")},
+        "seconds": {"moments": round(t1 - t0, 3), "engine": 0.0, "audit": 0.0},
+    }
+    entries = {"sessions_in_period": mo["sessions_in_period"], "sessions_meeting_conditions": mo["sessions_meeting_conditions"], "not_evaluable": mo["not_evaluable"],
+               "moments": len(mlist), "trades": 0, "skipped": [], "per_position": mo["per_position"]}
+    rec["entries"] = entries
+    if not mo["agree"]:
+        # V11, after the evaluation: the failed check carries no count that could be read as "N of M checked". `checked` was the
+        # first calculation's own count of moments (the value in dispute) and `failed` a count of differences, not of moments:
+        # nothing is counted as checked, and the number of differences is said as such in the detail. The headline says where
+        # the first difference lies in plain words (strata.plan.result.withheld_headline), with no value of either calculation.
+        # Its method (METHOD_MOMENTS) says only what was done: nothing is compiled, read back, run or audited.
+        n = len(mo["differences"])
+        rec.update(status="withheld", figures={}, notes=["The two calculations of the entry moments must agree session for session before anything is run. "
+                                                         "This disagreement is a defect to report, not a result."],
+                   check={"method": METHOD_MOMENTS, "agree": False, "checks": [_check("the two calculations of the entry moments agree", False, 0, n,
+                                                                                       f"they pick different sessions or minutes ({n} difference{'s' if n != 1 else ''} between "
+                                                                                       "the two calculations; the examples hold the values of both)", mo["differences"][:EXAMPLES])]},
+                   _trades=[], _raw={"moments": mlist, "config": None, "equity": [], "differences": mo["differences"][:50]})
+        rec["headline"] = RS.withheld_headline(rec)
+        return _clean(rec)
+    groups, pre = schedule(plan, mlist, cov["engine_end"])
+    checks = [_check("the two calculations of the entry moments agree", True, len(mlist), 0, "both programs select the same sessions and the same minutes")]
+    trades: list[dict] = []
+    equity: list = []
+    cfg = None
+    diag: dict = {}
+    if groups:
+        cfg = compile(plan, mlist, store)
+        diffs = read_back(plan, cfg, mlist)
+        if diffs:
+            raise CompileDefect(diffs)
+        checks.append(_check("the engine configuration read back equals the plan", True, len(cfg["strategies"]), 0,
+                             "every leg, expiration, exit, size, cost and entry moment of the configuration was read back into plan terms and matches"))
+        t2 = time.time()
+        res = run_backtest(cfg, store, record_paths=False, sessions={date.fromisoformat(d) for g in groups.values() for d in g})
+        rec["seconds"]["engine"] = round(time.time() - t2, 3)
+        trades = [_clean(t) for t in res.trades]
+        diag = res.diagnostics
+        if not res.daily.is_empty():
+            equity = [[d.isoformat(), float(e)] for d, e in zip(res.daily["date"].to_list(), res.daily["equity"].to_list())]
+    # every moment: a trade, or skipped with a reason
+    label_of = {f"p{pi}": p.label for pi, p in enumerate(plan.alternatives())}
+    by_moment = {(m["position"], m["date"], int(m["minute"])): m for m in mlist}
+    traded, outside = set(), []
+    for t in trades:
+        lab = _label_of(plan, t)
+        sig = cal.to_et(int(t.get("signal_ts") or t["entry_ts"]) * 1_000_000_000)
+        k = (lab, sig.date().isoformat(), sig.hour * 60 + sig.minute)
+        # the record names the plan's position, as the reader and the audit know it; the engine's own name is kept beside it
+        t["engine_strategy"], t["strategy"] = t.get("strategy"), lab
+        t["plan_check"] = {"position": lab, "moment": {"position": k[0], "date": k[1], "minute": k[2]}, "credit": bool(t.get("credit"))}
+        x = plan.exits
+        if t.get("exit_reason") == "expiration" and not x.hold_to_expiration and x.time is not None and not x.on_expiration_day:
+            # its options expired on a session before the one of the plan's time exit (an entry on a Friday of "this week's Friday
+            # expiration, out at the next session's close"): settled, as every option still open at its expiration is
+            planned = cal.next_trading_day(sig.date(), x.sessions_later) if x.sessions_later else sig.date()
+            exps = [date.fromisoformat(str(l["expiration"])[:10]) for l in t.get("legs") or [] if l.get("kind", "option") == "option" and l.get("expiration")]
+            if exps and _session_on_or_before(min(exps)) < planned:
+                t["plan_check"]["expired_before_time_exit"] = True
+        if k not in by_moment or k in traded or t.get("fill_delay_seconds"):
+            outside.append(f"{t['id']}: {k[1]} {hhmm(k[2])}")
+        traded.add(k)
+    reasons: dict = defaultdict(list)
+    for m, why in pre:
+        reasons[why].append(m["date"])
+    accounted = set(traded) | {(m["position"], m["date"], int(m["minute"])) for m, _ in pre}
+    for s in diag.get("skipped_signals") or []:
+        sig = cal.to_et(int(s["signal_t"]) * 1_000_000_000)
+        name = str(s.get("strategy") or "")
+        k = (label_of.get(name[:name.index("g")] if "g" in name else name, "?"), sig.date().isoformat(), sig.hour * 60 + sig.minute)
+        if k in accounted or k not in by_moment:
+            continue
+        accounted.add(k)
+        reasons[plain_reason(s.get("kind", ""), s.get("reason", ""), _max_open(plan))].append(k[1])
+    for k in by_moment:
+        if k not in accounted:
+            reasons["the engine never reached this moment (no underlying price bar ends at that minute)"].append(k[1])
+    skipped = sorted(({"reason": r, "count": len(v), "examples": sorted(set(v))[:EXAMPLES]} for r, v in reasons.items()), key=lambda x: -x["count"])
+    entries["trades"] = len(trades)
+    entries["skipped"] = skipped
+    n_skip = sum(s["count"] for s in skipped)
+    checks.append(_check("every entry moment is a trade or skipped with a reason", len(mlist) == len(trades) + n_skip and not outside, len(mlist),
+                         abs(len(mlist) - len(trades) - n_skip) + len(outside),
+                         f"{len(mlist)} moments = {len(trades)} trades + {n_skip} skipped" + (f"; {len(outside)} trades were not entered at one of the plan's moments" if outside else ""),
+                         outside))
+    blocked = sum(s["count"] for s in skipped if s["reason"].startswith("a position was already open"))
+    if plan.entry.max_open is None:
+        checks.append(_check("no moment was skipped because a position was still open (the plan gives no `max_open`, so positions must never overlap)", blocked == 0,
+                             len(mlist), blocked, "the static checks should have asked for `max_open`" if blocked else "no overlap",
+                             [d for s in skipped if s["reason"].startswith("a position was already open") for d in s["examples"]]))
+    # the direction a `multiple` implies against what each trade was
+    bad_dir = []
+    for t in trades:
+        imp = []
+        if plan.exits.profit_target is not None and plan.exits.profit_target.multiple is not None:
+            imp.append(("profit_target", plan.exits.profit_target.multiple < 1))
+        if plan.exits.stop_loss is not None and plan.exits.stop_loss.multiple is not None:
+            imp.append(("stop_loss", plan.exits.stop_loss.multiple > 1))
+        t["plan_check"]["multiple_implies_credit"] = {k: v for k, v in imp}
+        t["plan_check"]["multiple_agrees"] = all(v == bool(t.get("credit")) for _, v in imp)
+        if not t["plan_check"]["multiple_agrees"]:
+            bad_dir.append(f"{t['id']}: {'credit' if t.get('credit') else 'debit'}")
+    if any(r is not None and r.multiple is not None for r in (plan.exits.profit_target, plan.exits.stop_loss)):
+        checks.append(_check("each trade was a credit or a debit as the plan's multiple of the entry price implies", not bad_dir, len(trades), len(bad_dir),
+                             "a target below 1x or a stop above 1x the entry price is for a position sold for a credit; the reverse for one bought", bad_dir))
+    capped = [t for t in trades if int(t["units"]) >= MAX_UNITS]
+    checks.append(_check("no size was cut by the engine's cap on units", not capped, len(trades), len(capped), f"largest size taken: {max((int(t['units']) for t in trades), default=0)} units",
+                         [t["id"] for t in capped]))
+    ended = [t for t in trades if t.get("exit_reason") == "end_of_backtest"]
+    checks.append(_check("every trade ended by a rule of the plan", not ended, len(trades), len(ended), "positions still open when the stored prices end are closed at the last "
+                         "recorded prices, which the plan does not say" if ended else "no trade was closed by the end of the stored prices", [t["id"] for t in ended]))
+    # the independent audit
+    audit_out = None
+    if trades:
+        t3 = time.time()
+        try:
+            fn = auditor or _default_auditor()
+            audit_out = fn(plan, trades, mlist, store=store, prices=cov["mode"])
+        except ImportError as e:
+            checks.append(_check("independent audit of the trades", False, len(trades), len(trades), f"the audit could not be run: {e}"))
+        rec["seconds"]["audit"] = round(time.time() - t3, 3)
+    f = figures(plan, trades, equity, _underlying_change(store, plan.symbol, cov["start"], cov["end"]))
+    if audit_out is not None:
+        checks += [_check(c.get("name", "audit"), bool(c.get("ok")), c.get("checked") or 0, c.get("failed") or 0, c.get("detail", ""), c.get("examples")) for c in audit_out.get("checks") or []]
+        per = audit_out.get("trades") or {}
+        for t in trades:
+            t["audit"] = per.get(t["id"], per.get(str(t["id"])))
+        summ = audit_out.get("summary") or {}
+        mism = [f"{k}: {f[k]} against {summ.get(k)}" for k in ("trades", "winners", "losers", "trades_beyond_max_loss") if k in summ and summ.get(k) != f[k]]
+        if "largest_loss_beyond_max" in summ:
+            x, y = summ["largest_loss_beyond_max"], f["largest_loss_beyond_max"]
+            if (x is None) != (y is None) or (x is not None and abs(float(x) - float(y)) > 0.01):
+                mism.append(f"largest_loss_beyond_max: {y} against {x}")
+        if "net_pnl" in summ and not (summ["net_pnl"] is not None and f["net_pnl"] is not None and abs(float(summ["net_pnl"]) - float(f["net_pnl"])) <= 0.01 + 1e-9 * abs(float(f["net_pnl"]))):
+            mism.append(f"net_pnl: {f['net_pnl']} against {summ.get('net_pnl')}")
+        for k in ("average_entry_cash_per_unit", "average_exit_cash_per_unit"):  # the audit works them out from the legs' fills
+            if summ.get(k) is not None and (f.get(k) is None or abs(float(summ[k]) - float(f[k])) > 0.01):
+                mism.append(f"{k}: {f.get(k)} against {summ[k]}")
+        # the largest fall of the account, which the audit can work out from the trades alone when none is held overnight
+        for k, tol in (("max_drawdown_dollars", 0.01), ("max_drawdown_percent", 1e-4)):
+            if summ.get(k) is not None and (f.get(k) is None or abs(float(summ[k]) - float(f[k])) > tol + 1e-9 * abs(float(f[k]))):
+                mism.append(f"{k}: {f.get(k)} against {summ[k]}")
+        # the costs: commissions from the plan's rate, and each fill's distance from the price it was taken from
+        for k, mine in (("commissions", "commissions_recomputed"), ("slippage", "slippage_recomputed")):
+            if summ.get(mine) is not None and (f.get(k) is None or abs(float(summ[mine]) - float(f[k])) > 0.01 + 1e-9 * abs(float(f[k]))):
+                mism.append(f"{k}: {f.get(k)} against {summ[mine]}")
+        # the audit's own failed checks are listed above already: this one is only about the figures
+        checks.append(_check("the audit's figures equal the record's", not mism, len(trades), len(mism),
+                             "the trades, winners, losers, net result, commissions, slippage, average cash to open and to close a unit, the trades "
+                             "that lost more than their maximum loss at expiration, and (when no trade is held overnight) the largest fall of the "
+                             "account, worked out independently"
+                             + ("" if not mism else ": " + "; ".join(mism)), mism))
+    ok = all(c["ok"] for c in checks)
+    status = "withheld" if not ok else ("confirmed" if trades else "empty")
+    notes = _notes(plan, cov, f, trades, diag, equity)
+    if cov.get("note"):
+        notes = [cov["note"]] + notes
+    if status == "withheld":
+        bad = [c for c in checks if not c["ok"]]
+        if [c["name"] for c in bad] == ["late_exits"]:
+            # not a disagreement between calculations: the stored prices cannot close these positions when the plan says
+            first = ("This is a limit of the recorded prices, not a fault in the plan's wording: an option with no stored price on that session (it did not "
+                     "trade, or its strike is outside the strikes stored for that day) has no price to close it at, and none is guessed. A strike nearer "
+                     "the money, a nearer expiration, or holding to expiration meets this less often or not at all.")
+        else:
+            first = "A failed check is a defect to report, not a result."
+        rec["figures"], rec["unconfirmed_figures"] = {}, f
+        # V11, after the evaluation: a note that holds a value of the run (any digit: a count, a dollar figure, a date) is not a
+        # note of the answer. It is kept with the unconfirmed values, and `notes` holds only what is free of them.
+        rec["unconfirmed_notes"] = [x for x in notes if any(ch.isdigit() for ch in x)]
+        notes = [first] + [x for x in notes if not any(ch.isdigit() for ch in x)]
+    else:
+        rec["headline"] = _headline(plan, cov, f, cov["mode"], status, skipped, len(mlist))
+        rec["figures"] = f
+    rec.update(status=status, notes=notes, check={"method": METHOD if cfg is not None else METHOD_EMPTY, "agree": ok, "checks": checks}, _trades=trades,
+               _raw={"moments": mlist, "config": cfg, "equity": equity})
+    if status == "withheld":
+        # each failed check by its name and its words (strata.plan.result.withheld_headline); never its detail or examples,
+        # which carry the withheld figures, and never a count of the withheld record's trades
+        rec["headline"] = RS.withheld_headline(rec)
+    return _clean(rec)
+
+
+def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict, equity: list) -> list[str]:
+    out: list[str] = []
+    n = len(trades)
+    if 0 < n < SMALL_SAMPLE:
+        out.append(f"Only {n} trade{'s' if n != 1 else ''}: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.")
+    if cov["mode"] == "modeled":
+        out.append("The option prices are THEORETICAL (the engine's default model: American options priced from a volatility taken from the VIX), not recorded "
+                   "prices: every figure is an estimate.")
+    if any(t.get("max_loss") is None for t in trades):
+        k = sum(1 for t in trades if t.get("max_loss") is None)
+        out.append(f"The maximum loss is undefined for {k} trade{'s' if k != 1 else ''} (calls sold without cover, short shares, or legs with different expirations), "
+                   "so the largest possible loss is not given.")
+    over = beyond_max_loss(trades)
+    if over:
+        by, worst = max(over, key=lambda x: x[0])
+        risk = (" The size was set from that maximum, so on those trades more was lost than the size allowed for."
+                if plan.size.type.startswith("risk") and plan.size.basis == "max_loss" else "")
+        out.append(f"The maximum loss is the most the position can lose AT EXPIRATION. {len(over)} of the {n} trades lost more than that plus their commissions "
+                   f"(the largest by {money(by)}, entered {worst['entry_date']}; the largest loss of any trade was {money(-min(float(t['pnl']) for t in trades))}): "
+                   "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), made worse by the "
+                   "slippage in the plan." + risk)
+    if trades and equity:
+        eq = {d: v for d, v in equity}
+        worst = None
+        for t in trades:
+            prior = [v for d, v in equity if d < t["entry_date"]]
+            base = prior[-1] if prior else plan.account.capital
+            share = float(t.get("max_risk") or 0) / base * 100 if base > 0 else None
+            if share is not None and (worst is None or share > worst[0]):
+                worst = (share, t)
+        if worst is not None:
+            out.append(f"The largest position tied up {worst[0]:.1f}% of the account at its entry ({worst[1]['entry_date']}, {worst[1]['units']} unit"
+                       f"{'s' if worst[1]['units'] != 1 else ''}, buying power {money(float(worst[1].get('max_risk') or 0))}).")
+        del eq
+    if trades:
+        out.append(f"The largest size taken was {max(int(t['units']) for t in trades)} unit{'s' if max(int(t['units']) for t in trades) != 1 else ''}; no size was capped.")
+    deferred = [t for t in trades if "deferred_exit" in (t.get("flags") or [])]
+    if deferred:
+        out.append(f"{len(deferred)} exit{'s were' if len(deferred) != 1 else ' was'} carried out later than the plan's moment because a leg had no recorded price "
+                   "in the five minutes before it; the exit was made at the next recorded price (or at settlement, for options that expired first).")
+    old_price = [t for t in trades if "exit_at_last_session_price" in (t.get("flags") or [])]
+    if old_price:
+        out.append(f"{len(old_price)} exit{'s were' if len(old_price) != 1 else ' was'} made at the session's close at a leg's last recorded trade of that session, "
+                   f"older than five minutes, because the option did not trade again before the close (for example the trade entered {old_price[0]['entry_date']}): "
+                   "that price can be far from what the option was worth at the close.")
+    first = [t for t in trades if t.get("exit_reason") == "expiration" and not plan.exits.hold_to_expiration and (t.get("plan_check") or {}).get("expired_before_time_exit")]
+    if first:
+        out.append(f"{len(first)} trade{'s' if len(first) != 1 else ''} ended at expiration before the plan's time exit came: the option{'s' if len(first) != 1 else ''} "
+                   f"expired first (for example the one entered {first[0]['entry_date']}), and an expired option is settled, not sold.")
+    settled = [t for t in trades if any((l.get("exit_reason") or "") in SETTLED for l in t.get("legs") or [])]
+    if plan.exits.hold_to_expiration or settled:
+        out.append("Options that expire while held are settled at their value against the underlying's official close: no shares are delivered and no option is "
+                   "assigned early" + (f" ({len(settled)} trade{'s' if len(settled) != 1 else ''} had a leg settled this way)." if settled else ".")
+                   + _settled_shares(plan, trades))
+    c = plan.costs
+    out.append(f"Costs: ${c.commission_per_contract:.2f} a contract each time it is bought or sold, and every option fill {c.slippage_percent:g}% worse than the recorded price "
+               + (f"plus ${c.slippage_dollars:.2f} a share " if c.slippage_dollars else "")
+               + ("(the price of the last trade printed in the five minutes before the moment)." if cov["mode"] == "intraday" else
+                  "(the ask when buying, the bid when selling)." if cov["mode"] == "end_of_day" else "(the model's ask when buying, bid when selling)."))
+    if cov["mode"] == "end_of_day" and (plan.exits.profit_target or plan.exits.stop_loss):
+        out.append("On end-of-day quotes the position's price is known once a session, at the close, so a target or a stop is looked at only then.")
+    if any(t.get("exit_reason") in ("time_exit", "custom_exit") and t.get("exit_time") and cal.is_trading_day(date.fromisoformat(t["exit_time"][:10]))
+           and close_minute(date.fromisoformat(t["exit_time"][:10])) == 780 and plan.exits.time is not None and plan.exits.on_expiration_day for t in trades):
+        out.append("A time exit on an expiration day that closed at 13:00 was made at that close.")
+    return out
+
+
+def _settled_shares(plan: S.Backtest, trades: list[dict]) -> str:
+    """What happened to the shares of the trades whose options were all settled: closed by the settlement itself, at the official
+    close (the shares recorded with the settlement's name), or sold by the plan's exit at that close, at the underlying's price at
+    the minute of the exit (the shares recorded with the exit's name). The audit checks each against that price."""
+    if not any(pos.shares for pos in plan.alternatives()):
+        return ""
+    by_close, by_exit = [], []
+    for t in trades:
+        opts = [l for l in t.get("legs") or [] if l.get("kind", "option") == "option"]
+        stock = [l for l in t.get("legs") or [] if l.get("kind") == "stock"]
+        if not stock or not opts or not all((l.get("exit_reason") or "") in SETTLED for l in opts):
+            continue
+        r = stock[0].get("exit_reason") or ""
+        (by_close if r in SETTLED or r == "expiration" else by_exit).append(t)
+    if not by_close and not by_exit:
+        return " The shares of a position whose options are settled are closed at that same official close." if plan.exits.hold_to_expiration else ""
+    out = ""
+    if by_close:
+        out += f" In {len(by_close)} of them the shares were closed at that same official close, by the settlement."
+    if by_exit:
+        out += (f" In {len(by_exit)} of them the plan's exit sold the shares at the close at which the options were settled (for example the "
+                f"trade entered {by_exit[0]['entry_date']}), at the underlying's price at the minute of that exit, which can differ from the "
+                "official close.")
+    return out
+
+
+# ----------------------------------------------------------------------------- the chart
+def chart(rec: dict) -> dict:
+    trades = rec.get("_trades") or []
+    eq = (rec.get("_raw") or {}).get("equity") or []
+    if not trades or not eq or rec.get("status") == "withheld":
+        why = ("the result is withheld" if rec.get("status") == "withheld" else "no trade was taken")
+        return {"result_id": rec.get("result_id"), "chart": "none", "why": why}
+    cap = float(((rec.get("plan") or {}).get("account") or {}).get("capital") or 100_000)
+    return {"result_id": rec.get("result_id"), "title": rec.get("reading"), "chart": "lines", "unit": "$", "x": [d for d, _ in eq],
+            "series": [{"name": "cumulative profit or loss after costs", "values": [round(v - cap, 2) for _, v in eq]}], "trades": len(trades)}
+
+
+def to_json(rec: dict) -> str:
+    return json.dumps(rec, sort_keys=True)

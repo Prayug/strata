@@ -1,0 +1,1 @@
+{"no_reference": "An options backtest (same-day SPY calls with profit and stop exits); it needs option prices, not underlying price history, so it is outside what a reference calculator computes."}

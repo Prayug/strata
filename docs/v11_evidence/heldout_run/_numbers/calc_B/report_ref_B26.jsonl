@@ -1,0 +1,6 @@
+{"id": "q80e7fb6f1a", "reference": true, "why": "Determinate: mean open-to-close % per weekday for IWM, 2016-2025; program written with the recent-ten-years alternative."}
+{"id": "q3182eecfe5", "reference": false, "why": "An options backtest (0DTE calls/puts selected by delta, option-price exits, account sizing); not a price-history question with a figure computable from the underlying price files."}
+{"id": "q91b95d3ebb", "reference": true, "why": "Determinate: count and percent of IWM >1% gap-downs reaching the previous close the same session, all history, with the 2016-on alternative."}
+{"id": "q14cbb8aec4", "reference": true, "why": "Determinate: SPY sessions opening above the previous high, share trading below it before 12:00 and median first time, 2016 on."}
+{"id": "qc052482fc5", "reference": true, "why": "Determinate: IWM time-of-low distribution in 30-minute bins, 2016 on."}
+{"id": "q2568f51e3b", "reference": false, "why": "An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs option prices, not the underlying price files."}

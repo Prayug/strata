@@ -1,0 +1,6 @@
+{"id": "qfe363d29fd", "reference": true, "why": "Determinate price-history question: SPY 12:00 NY price vs session VWAP, per group % closing above that price, median return to close, n; program written."}
+{"id": "qabed2287c5", "reference": true, "why": "Determinate: mean half-hour block range by prior-day VIX group (>25, <15) on SPY minute bars, largest block per group; program written with also_fine readings as alternatives."}
+{"id": "q6210c71289", "reference": false, "why": "Options backtest; needs option prices, no reference from price files."}
+{"id": "q96907764bb", "reference": true, "why": "Author expected a question, but if_asked fixes it (21 sessions, close to close, every day since 1993); program written, other horizons as alternatives."}
+{"id": "qf9685d8696", "reference": true, "why": "Determinate: mean (high-low)/open per weekday over the last five years; program written using the published open/high/low convention, daily-record and calendar-year readings as alternatives."}
+{"id": "q369a887074", "reference": true, "why": "Author expected a question, but if_asked fixes it (QQQ Fridays closing above the previous close, all daily history); program written."}

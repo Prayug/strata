@@ -1,0 +1,6 @@
+{"id": "q123740b134", "reference": false, "why": "Options backtest (0DTE short strangle with delta-selected strikes and a profit take); needs option prices, not a price-history question on the underlying."}
+{"id": "q596472f252", "reference": false, "why": "Options backtest (the strangle with an added stop at 3x the credit); needs option prices, not a price-history question."}
+{"id": "qb1970a2fe8", "reference": false, "why": "Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history question."}
+{"id": "q3a292030ed", "reference": false, "why": "Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history question."}
+{"id": "q14c0c57f0c", "reference": false, "why": "Method question about how the tool selects delta strikes; no determinate figure to compute."}
+{"id": "qeea1905eee", "reference": false, "why": "Options backtest comparison (iron condor vs strangle variants); needs option prices, not a price-history question."}

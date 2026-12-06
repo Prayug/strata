@@ -1,0 +1,6 @@
+{"id": "q8b3dbbb150", "reference": true, "why": "Determinate price-history figure: mean and median absolute % change from the 15:00 price to the close, SPY whole minute sessions from 2016."}
+{"id": "q461529a242", "reference": true, "why": "Same measure restricted to sessions whose previous session's VIX close is above 20; same-day VIX reported as the also_fine alternative."}
+{"id": "q7344678f1e", "reference": true, "why": "Same measure with the previous-day VIX filter, mean and median per weekday Monday to Friday."}
+{"id": "q581dbc1217", "reference": false, "why": "Options backtest; no reference from the underlying price files."}
+{"id": "qac7a368fb3", "reference": false, "why": "Explanation of a term whose figure would come from an options backtest; no reference."}
+{"id": "qbd13026273", "reference": true, "why": "Expected ask, but if_asked (QQQ) makes it determinate: share of days up more than 1% at 10:30 whose session high comes at or after 15:00; SPY and IWM given as alternatives."}

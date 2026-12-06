@@ -14,6 +14,7 @@ limits stated next to every number.
 
 ## Contents
 - [Quick start](#quick-start)
+- [What V11 changes](#what-v11-changes)
 - [What V10 changes](#what-v10-changes)
 - [What V9 adds](#what-v9-adds)
 - [What V8 adds](#what-v8-adds)
@@ -81,6 +82,68 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
    option contract's own prints underneath; press `?` for the keyboard shortcuts.
 5. **Market Explorer**, **Strategy Builder**, **Backtests** and **Data** remain for working
    by hand. Everything the lab runs appears there too.
+
+## What V11 changes
+V11 stops trying to read English with Strata's own code. A language model reads the request and writes a **research
+plan** (one typed JSON object); Strata's tools check the plan, read it back in plain English, calculate it, check the
+calculation independently and say how far the result was verified. The same tools are served to outside AI assistants by
+a local MCP server. The full record, with the evaluation on sealed questions, is [docs/V11_REPORT.md](docs/V11_REPORT.md).
+
+**What the evaluation found.** Six new authors wrote 138 conversations (222 turns) against V10's product brief, sealed
+before any V11 code read one, and four arrangements answered all of them on one frozen copy of the code. On the 161
+turns that ask for something Strata supports:
+
+| | read correctly at the first attempt | research completed | answered a different question without saying so |
+|---|---|---|---|
+| V10's built-in rules | 11.8% | 16.1% | 20.5% |
+| V10's local reader (granite3.3:8b) | 14.3% | 16.8% | 19.3% |
+| the V11 tools driven by a small local model (qwen3:8b) | 6.2% | 9.9% | 8.7% |
+| the V11 tools over MCP driven by Claude Opus 5.5 | 90.1% | 85.7% | 0 |
+
+So the architecture works when the model is capable, and it does **not** work with the small local model, which read
+fewer requests correctly than V10's rules. The hosted model *inside* the application was not evaluated: no provider key
+is configured and no paid call was authorised, so that test is blocked and nothing stands in for it. The Claude figure
+comes from Claude driving the MCP server's tools from outside the application, on the developer's plan (nothing billed;
+about 17 to 21 cents a turn at list price). Everything changed after the evaluation is listed in the report and has
+not been measured.
+
+- **One representation, from the request to the number** (`strata/plan/`). A plan is a *study* (what the price did:
+  conditions, a measure, an optional split or two or more groups kept apart) or a *backtest* (an options position opened
+  and closed by fixed rules on recorded option prices). Every object refuses fields it does not define, so a part the
+  language cannot say is refused with its place in the plan, never dropped. Every valid plan is read back in English by
+  fixed rules, from the plan alone; no model writes that sentence.
+- **Fourteen typed tools, and no tool that reads English** (`strata/plan/toolkit.py`): what is stored, the guide to
+  writing a plan, check a plan, run a study, run a backtest, compare results, the sessions behind a figure, one
+  session's bars, chart data, stored results, saved research, a backtest's trades. Plain JSON in and out; a failure
+  names the place in the plan and the remedy.
+- **Checked between the plan and the answer.** A study is calculated twice, by two independently written programs, and
+  compared session by session. A backtest's entry moments are calculated twice, its compiled engine settings are read
+  back and compared with the plan, and every trade is audited against the plan by separately written code, which reads
+  the recorded option prices for a sample of up to 200 trades. A result whose checks disagree is **withheld**: no
+  figure is given as the answer. ([docs/PLAN_CALCULATION.md](docs/PLAN_CALCULATION.md),
+  [docs/PLAN_BACKTEST.md](docs/PLAN_BACKTEST.md))
+- **A local MCP server** (`python -m strata.mcp_server`, [docs/MCP.md](docs/MCP.md)): the fourteen tools over standard
+  input and output for Claude Code, Claude Desktop or any MCP client. It reads the market store, writes only its own
+  folder of results, holds no provider credential, makes no network request, has no order or account code behind any
+  tool, and runs each calculation in a worker with a time limit and a memory limit.
+- **A research agent in the notebook** (`strata/ai/toolagent.py`): the chosen model drives the same tools. It asks one
+  question when a request can mean two calculations, shows a plan and waits when it is unsure or when you changed a
+  part, declines what cannot be calculated, and never states a number a tool did not return (a reply that does is not
+  shown). Local models through Ollama cost nothing; a hosted model is called only under a spending limit you set, which
+  defaults to none. The limit is counted in whole cents, and when the server's record of what was spent cannot be
+  read, no hosted model is called. A stored limit that is not a finite number above zero counts as no limit, and a
+  stored price that cannot be used never makes a model cheaper: the model is costed on the high side and Settings
+  names it once a use of it is on record in the last 30 days. If a table of prices is stored and cannot be read at all, the amount spent cannot be worked out, and no
+  hosted model is called until that setting is corrected or removed.
+- **A plan can be written anywhere.** `python -m strata.plan guide | check | run` on the command line, "Import a plan"
+  in the notebook, or `/api/plan/check` and `/api/plan/run`: every way in is validated and run by the same toolkit.
+- **The earlier readers are kept, and were not grown.** With no model that can call tools, a message is read by the
+  built-in rules as in V10 (Settings: `ai.engine`). No reader for a new kind of question was written. The files that
+  read English changed to hand a message to the new agent, to withhold an answer whose second calculation disagrees, and
+  to repair defects: those V10's audit found or its report left open and, after this evaluation, those the evaluation
+  and the reviews of the corrections found.
+- **V10's audit discrepancies were traced one by one**, and an answer whose second calculation disagrees is now withheld
+  instead of shown.
 
 ## What V10 changes
 V10 adds no feature. It set out to make Strata read what was typed and stop instead of answering a different question,
@@ -682,7 +745,8 @@ Off by default. When switched on (Data -> Collector) it runs after each close, o
 from cron with `strata collect --once`. It refreshes the watch list's bars and downloads option
 trade bars for 0, 1, 3, 7, 14 and 30 DTE contracts around the previous close, nearest the money
 first, within a request budget and rate limit. It only issues GET requests for market data: the
-single HTTP helper refuses any trading path, and a test scans the code for anything else.
+HTTP helper of its data sources refuses any trading path, and a test asks that helper for a trading address and requires
+the refusal.
 A session it did not reach while the data was still served is recorded as missed, not filled in.
 One real cycle from this machine: 246 requests in 69 seconds stored 14,797 trade bars for SPY
 and QQQ; 24 contract-sessions failed and were left for the next cycle.
@@ -904,6 +968,25 @@ counted as "condition false".
   rules need a fresh quote. An exit requested without a fresh quote is deferred to the next one
   and recorded with both timestamps. If a loss-side and a profit-side rule fire together, the
   loss is recorded and the trade is flagged.
+- **An exit at the close.** A clock exit at or after the session's close (16:00, or 13:00 on an
+  early close) is carried out at the close. A contract that expires that day is then sold at its
+  intrinsic value against the underlying's last price, which is the engine's rule and not a traded
+  price: for a same-day at-the-money SPY call bought at 10:00 over the stored sessions from
+  2024-01-18 to 2026-11-27 (711 trades), it was within 5 cents of the contract's last print on 394
+  of them and up to $2.74 away. "Sell at the close" and "sell at 15:59" are different
+  instructions. A research plan's backtest does not sell such a contract: it settles it at its
+  expiration against the official close (see `docs/PLAN_BACKTEST.md`). (Until V11 an exit set for
+  exactly the closing minute was not carried out; see the V11 report.)
+- **How a leg's exit was priced.** Each leg of a trade records `exit_basis`. It is empty when the
+  exit price is the price the run used at the exit time (a recorded print or quote, or a
+  theoretical price when the run uses those). `expiration_value`: the whole leg was closed at its
+  expiration, at the contract's value there, which is not a trade. `assignment_value`: the whole
+  leg was closed by early assignment, at its intrinsic value. `partly_expiration_value` and
+  `partly_assignment_value`: part of the leg was closed earlier, and the exit price is the
+  average over the contracts. The calendar, the trade table and the execution log say which, and
+  the log does not compare a value set by rule with a stored bar. A result stored before this
+  record existed is read from the leg's exit reason and time. Forward-test records do not carry
+  it.
 - **Missing data is never filled with model prices** in historical mode. Stale quotes are
   rejected for entries; missing quotes defer exits; contracts at expiration settle at intrinsic.
 - **Settlement.** Cash-settled index options settle at the close (or the open for AM-settled

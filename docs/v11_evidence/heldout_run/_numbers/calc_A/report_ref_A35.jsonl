@@ -1,0 +1,6 @@
+{"id": "qcbe6f62ca3", "reference": true, "why": "Price-history frequency on QQQ minute bars: share of days closing above the 10:00 price among days up more than 0.4% by 10:00, with an all-days baseline; program written."}
+{"id": "q00ff45dbab", "reference": false, "why": "An options backtest (same-day call bought and sold intraday); the reference covers only price-history questions on the underlying price files."}
+{"id": "q10221fa9d4", "reference": false, "why": "A question about the strike-selection rule of the options backtest just run; no price-history figure is asked."}
+{"id": "q8f890dbe9e", "reference": false, "why": "Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference."}
+{"id": "q9488e8a2b2", "reference": false, "why": "A request for suggestions of further analyses; no determinate figure is asked (running checks is only an also-fine option)."}
+{"id": "q68fa90d468", "reference": true, "why": "Price-history frequency on SPY: share of sessions closing above the open since 1993, with n; program written (session open per the published convention, daily-open reading as an alternative)."}

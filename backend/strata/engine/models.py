@@ -104,6 +104,10 @@ class EntryRules(Strict):
     reentry_after: list[Literal["any", "target", "stop", "time", "none"]] = Field(default_factory=lambda: ["any"])
     min_credit: Optional[float] = None  # per unit, $ per share
     max_debit: Optional[float] = None
+    # "credit" | "debit": the position is opened only when its fills bring in a credit (or cost a debit). A research plan sets it
+    # when a target or stop is a multiple of the entry price, which is written for one of the two and means nothing for the other
+    # (two legs both printing at one cent can turn a credit spread into a debit).
+    cash_side: Optional[Literal["credit", "debit"]] = None
 
 
 class Threshold(Strict):
@@ -244,6 +248,10 @@ class Sizing(Strict):
     reinvest: bool = True
     daily_loss_stop: Optional[float] = Field(None, gt=0)
     max_contracts: int = 100
+    # V11 research plans, off by default: one unit when the budget covers less than one (the budget methods only), and the
+    # daily loss stop counted over every strategy of the account instead of this strategy's own positions
+    at_least_one: bool = False
+    daily_loss_account: bool = False
     expr: Optional[str] = None
     atr_multiple: float = Field(1.0, gt=0)
     atr_period: int = Field(14, ge=2, le=100)
@@ -426,6 +434,26 @@ class Execution(Strict):
     early_assignment: bool = True
     assignment_extrinsic_threshold: float = 0.05
     physical_settlement: Literal["close_next_open", "intrinsic"] = "close_next_open"
+    # V11 research plans (strata.plan.backtest), both off by default. A plan says a fill is `extra_slippage_pct` worse than the
+    # recorded price and THEN `slippage_per_contract` worse on top; the default order adds the dollars first and scales them too.
+    slippage_percent_first: bool = False
+    # a plan says nothing about displayed size: every fill is the whole order at the recorded price (no partial fill, no refusal)
+    ignore_displayed_size: bool = False
+    # a plan's "5 dollars from leg sp" or "at the money +3 dollars" means that strike: when it is not tradable the entry is skipped
+    # and says so, instead of taking a neighbour within the usual tolerance of max($0.50, 10% of the offset)
+    exact_strike_offsets: bool = False
+    # a plan's shares are bought and sold WITH its options ("100 shares and one sold call"): once the position's last option leg has been
+    # settled at expiration, its shares are sold at the price of that settlement, instead of living on as a stock position
+    stock_ends_with_options: bool = False
+    # a plan's clock exit that falls on the close of the day a leg expires IS that leg's expiration, on a 13:00 close as on any
+    # other: the leg is settled against the official close. Without this a clock exit cut off by a short session sells the
+    # expiring leg at that close instead (RuleStrategy.check_exits), at its settlement value and with an exit commission
+    expiring_legs_settle_at_close: bool = False
+    # a research plan's exit that finds no fresh price waits for the leg's next trade of THAT session and no longer: on the
+    # session's last tick it is made at each such leg's last trade of the session, however old (the trade is flagged
+    # `exit_at_last_session_price`). A leg with no trade at all that session cannot be priced: the exit stays pending, and the
+    # plan's audit then withholds the result. Without the option a pending exit waits for the next trade on any later session.
+    pending_exits_end_with_session: bool = False
 
 
 class Capital(Strict):

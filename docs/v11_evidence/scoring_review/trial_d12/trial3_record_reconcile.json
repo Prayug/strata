@@ -1,0 +1,202 @@
+{
+ "transcript_folders": 1,
+ "transcript_folder_names": [
+  "wf_677463ee-f83"
+ ],
+ "agents": 2,
+ "tool_calls": 49,
+ "lines_that_do_not_parse": 0,
+ "agent_transcripts_in_subfolders_not_read": 0,
+ "agent_transcripts_not_read": 0,
+ "sub_agent_transcripts_read": 0,
+ "sub_agent_transcripts_not_attributed": 0,
+ "inbox_roots": 1,
+ "allowed_prefixes": 2,
+ "forbidden_words": {
+  "built_in": 6,
+  "given": 14
+ },
+ "flagged_classes": [
+  "forbidden",
+  "relative",
+  "other",
+  "inbox_root",
+  "above",
+  "elsewhere"
+ ],
+ "classes": {
+  "own": {
+   "paths": 121,
+   "tool_calls": 47,
+   "agents": 2,
+   "by_kind": {
+    "file tool path": 32,
+    "command": 89
+   }
+  },
+  "own_output": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "forbidden": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "relative": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "other": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "inbox_root": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "above": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "allowed": {
+   "paths": 16,
+   "tool_calls": 13,
+   "agents": 2,
+   "by_kind": {
+    "command": 16
+   }
+  },
+  "system": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "temp": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "elsewhere": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "unplaced": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  }
+ },
+ "counts": {
+  "relative_paths_resolved": 48,
+  "tool_calls_on_lines_without_a_working_folder": 0,
+  "tool_calls_climbing": 2,
+  "tool_calls_naming_home": 0,
+  "tool_calls_naming_a_url": 0,
+  "file_tool_calls_with_a_relative_path": 0,
+  "searches_without_a_path": 0
+ },
+ "working_folder_classes": {
+  "elsewhere": 2
+ },
+ "models": {
+  "claude-opus-5-5": 2
+ },
+ "efforts": {
+  "high": 2
+ },
+ "by_role": {
+  "reconcile": {
+   "agents": 2,
+   "models": {
+    "claude-opus-5-5": 2
+   },
+   "asked_models": {
+    "opus": 2
+   },
+   "efforts": {
+    "high": 2
+   }
+  }
+ },
+ "tools": {
+  "Bash": {
+   "calls": 15,
+   "agents": 2
+  },
+  "Read": {
+   "calls": 30,
+   "agents": 2
+  },
+  "StructuredOutput": {
+   "calls": 2,
+   "agents": 2
+  },
+  "Write": {
+   "calls": 2,
+   "agents": 2
+  }
+ },
+ "by_agent": [
+  {
+   "label": "reconcile:reconcile_01",
+   "models": {
+    "claude-opus-5-5": 32
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 32
+   },
+   "tools": {
+    "Bash": 6,
+    "Read": 14,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 72,
+    "allowed": 5
+   },
+   "flagged": false
+  },
+  {
+   "label": "reconcile:reconcile_02",
+   "models": {
+    "claude-opus-5-5": 42
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 42
+   },
+   "tools": {
+    "Bash": 9,
+    "Read": 16,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 49,
+    "allowed": 11
+   },
+   "flagged": false
+  }
+ ],
+ "flagged_agents": 0,
+ "flagged_labels": []
+}

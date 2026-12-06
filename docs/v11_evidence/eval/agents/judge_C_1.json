@@ -1,0 +1,254 @@
+{
+ "transcript_folders": 1,
+ "transcript_folder_names": [
+  "wf_246e7edb-956"
+ ],
+ "agents": 5,
+ "tool_calls": 87,
+ "lines_that_do_not_parse": 0,
+ "agent_transcripts_in_subfolders_not_read": 0,
+ "agent_transcripts_not_read": 0,
+ "sub_agent_transcripts_read": 0,
+ "sub_agent_transcripts_not_attributed": 0,
+ "inbox_roots": 1,
+ "allowed_prefixes": 0,
+ "forbidden_words": {
+  "built_in": 6,
+  "given": 20
+ },
+ "flagged_classes": [
+  "forbidden",
+  "relative",
+  "other",
+  "inbox_root",
+  "above",
+  "elsewhere"
+ ],
+ "classes": {
+  "own": {
+   "paths": 93,
+   "tool_calls": 82,
+   "agents": 5,
+   "by_kind": {
+    "file tool path": 72,
+    "command": 21
+   }
+  },
+  "own_output": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "forbidden": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "relative": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "other": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "inbox_root": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "above": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "allowed": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "system": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "temp": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "elsewhere": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  },
+  "unplaced": {
+   "paths": 0,
+   "tool_calls": 0,
+   "agents": 0,
+   "by_kind": {}
+  }
+ },
+ "counts": {
+  "relative_paths_resolved": 6,
+  "tool_calls_on_lines_without_a_working_folder": 0,
+  "tool_calls_climbing": 0,
+  "tool_calls_naming_home": 0,
+  "tool_calls_naming_a_url": 0,
+  "file_tool_calls_with_a_relative_path": 0,
+  "searches_without_a_path": 0
+ },
+ "working_folder_classes": {
+  "elsewhere": 5
+ },
+ "models": {
+  "claude-opus-5-5": 5
+ },
+ "efforts": {
+  "high": 5
+ },
+ "by_role": {
+  "judge": {
+   "agents": 5,
+   "models": {
+    "claude-opus-5-5": 5
+   },
+   "asked_models": {
+    "opus": 5
+   },
+   "efforts": {
+    "high": 5
+   }
+  }
+ },
+ "tools": {
+  "Bash": {
+   "calls": 10,
+   "agents": 5
+  },
+  "Read": {
+   "calls": 71,
+   "agents": 5
+  },
+  "StructuredOutput": {
+   "calls": 5,
+   "agents": 5
+  },
+  "Write": {
+   "calls": 1,
+   "agents": 1
+  }
+ },
+ "by_agent": [
+  {
+   "label": "judge:a764846680",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:2de630acb1",
+   "models": {
+    "claude-opus-5-5": 18
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 18
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 11,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 15
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:a88b204cc4",
+   "models": {
+    "claude-opus-5-5": 25
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 25
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 19
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:dcf49b45cb",
+   "models": {
+    "claude-opus-5-5": 29
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 29
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1,
+    "Write": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  },
+  {
+   "label": "judge:d0c6b8f29f",
+   "models": {
+    "claude-opus-5-5": 26
+   },
+   "asked_model": "opus",
+   "efforts": {
+    "high": 26
+   },
+   "tools": {
+    "Bash": 2,
+    "Read": 15,
+    "StructuredOutput": 1
+   },
+   "reached": {
+    "own": 20
+   },
+   "flagged": false
+  }
+ ],
+ "flagged_agents": 0,
+ "flagged_labels": []
+}

@@ -1,0 +1,6 @@
+{"id": "q6474d279b1", "reference": true, "why": "Determinate daily-data figure: percentiles and n of 5-session forward return after >2% SPY down days, per period group."}
+{"id": "q5f576d39e3", "reference": true, "why": "Determinate daily-data figure: share of up next days and mean next-day change after QQQ 2%-or-worse down days."}
+{"id": "q47580939ed", "reference": true, "why": "Determinate one-minute-data frequency: close below open given 9:45 up >0.5% and 11:00 below VWAP, QQQ 2018-2024."}
+{"id": "q1131879618", "reference": false, "why": "Options backtest; no reference from the price files."}
+{"id": "q6724f9f128", "reference": true, "why": "Determinate daily-data figure: median T+5 return and count after QQQ 2%-or-worse down days."}
+{"id": "qe39fabea76", "reference": false, "why": "Options backtest; no reference from the price files."}

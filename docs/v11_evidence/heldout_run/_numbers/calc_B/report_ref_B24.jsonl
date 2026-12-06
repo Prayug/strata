@@ -1,0 +1,6 @@
+{"id": "qa11fb106e2", "reference": false, "why": "Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history question with a figure from the stock price files."}
+{"id": "q85a4aebfc3", "reference": false, "why": "Options backtest (0DTE iron condor with sizing and drawdown); needs option prices and deltas, not computable from the price files."}
+{"id": "qbd36a5a6d8", "reference": false, "why": "Options backtest (0DTE short strangle by delta); needs option prices, and the author expected a clarifying question on the entry time."}
+{"id": "q0ff4a1b77c", "reference": true, "why": "Determinate price-history frequency (QQQ, two down closes then gap below prior close; same direction open->10:00 vs 10:00->close; VIX split on previous close per if_asked, flat legs left out); program written."}
+{"id": "qf25098b819", "reference": true, "why": "Determinate price-history frequency (IWM gap down >= 0.5% vs prior close, touch of prior close before 12:00); program written."}
+{"id": "q4c2fa85b43", "reference": false, "why": "Options backtest (covered call / buy-write vs holding shares); needs option prices and deltas, not computable from the price files."}

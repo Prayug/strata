@@ -21,6 +21,7 @@ Reliability
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 
@@ -49,10 +50,13 @@ RETRYABLE = (408, 409, 425, 429, 500, 502, 503, 504, 529)
 
 
 def _timeout(default: float) -> float:
+    """Seconds allowed for one request: the setting when it holds a positive number, otherwise the default coded for the
+    provider (a local model reading a long prompt needs longer than a hosted one). Settings: llm.timeout_seconds, 0 = unset."""
     try:
-        return float(get_setting("llm.timeout_seconds") or default)
+        v = float(get_setting("llm.timeout_seconds") or 0)
     except (TypeError, ValueError):
-        return default
+        v = 0.0
+    return v if v > 0 else default
 
 
 def _retries() -> int:
@@ -78,6 +82,154 @@ def record_usage(llm: "LLM", input_tokens, output_tokens) -> None:
         db.add_usage(llm.provider, llm.model, getattr(llm, "purpose", "") or "", llm.last_usage["input_tokens"], llm.last_usage["output_tokens"])
     except Exception:  # noqa: BLE001
         pass
+
+
+# ----------------------------------------------------------------------------- cost and the spending limit (V11)
+# US dollars per million tokens (input, output): list prices as published by the provider when this was written (2026-11).
+# They change; Settings can replace or add entries ("llm.prices": {"provider:model": [input, output]}). A hosted model that is
+# not listed is costed at UNKNOWN_PRICE, on the high side, so that the limit cannot be passed by an unlisted model.
+PRICES = {
+    "anthropic:claude-fable-5-2": (8.0, 40.0), "anthropic:claude-opus-5-5": (4.0, 20.0), "anthropic:claude-opus-5": (5.0, 25.0),
+    "anthropic:claude-sonnet-5-5": (2.0, 10.0), "anthropic:claude-sonnet-5": (2.0, 10.0), "anthropic:claude-haiku-5-5": (0.10, 0.50),
+}
+UNKNOWN_PRICE = (15.0, 75.0)
+HOSTED = ("anthropic", "openai", "gemini", "openrouter")
+
+
+PRICES_UNREADABLE = "the stored prices for hosted models (the setting llm.prices) could not be read"
+
+
+def _custom_prices() -> tuple[dict | None, bool]:
+    """(the stored table of prices, or None when none is stored; whether what is stored could be read).
+
+    V11, after the evaluation. The setting llm.prices is {"provider:model": [input, output]}, stored as an object or as text
+    that holds one. Nothing stored, empty or blank text, and null are no table. Anything else that is not an object cannot be
+    read as a table: text Python's JSON parser does not accept (which includes JSON it refuses, such as an integer of
+    thousands of digits or nesting too deep), and a list, a number, true or false, or text inside text. Most such settings
+    used to be set aside without notice, and the listed prices were then used in place of the ones the user had stored."""
+    custom = get_setting("llm.prices")
+    if isinstance(custom, str):
+        if not custom.strip():
+            return None, True
+        try:
+            custom = json.loads(custom)
+        except (ValueError, RecursionError):
+            return None, False
+    if custom is None:
+        return None, True
+    if isinstance(custom, dict):
+        return custom, True
+    return None, False
+
+
+def price(provider: str, model: str) -> tuple[tuple[float, float], bool]:
+    """((input, output) in US$ per million tokens, whether the price is known). A local model costs nothing per call.
+
+    V11, after the evaluation: an entry of llm.prices is used only when it is a pair of prices that are both finite numbers of zero
+    or more. Any other entry (NaN, infinity, a negative number, as numbers or as text, true or false, or not a pair) is not used,
+    and the model is then a model without a usable price: it is costed, input and output each, at the larger of its listed price
+    (if it is listed) and UNKNOWN_PRICE, so never below what it would cost without the entry, and spent_usd names it among the
+    unpriced models. A NaN price used to make the amount spent NaN, which the guard's comparison let through; an unusable entry
+    was then for a time set aside without notice. A model with no entry is priced at its listed price or, if it is not listed, at
+    UNKNOWN_PRICE.
+
+    When a table is stored and cannot be read at all (see _custom_prices), spent_usd gives no amount and spend_guard refuses
+    every hosted call: what was spent cannot be worked out at prices nobody can read. price() itself then answers for every
+    hosted model as for a model without a usable price, so that a cost shown beside a turn is never below the listed one."""
+    if provider not in HOSTED:
+        return (0.0, 0.0), True
+    key = f"{provider}:{model}"
+    table, readable = _custom_prices()
+    if not readable or (table is not None and key in table):
+        entry = table[key] if readable else None
+        if isinstance(entry, (list, tuple)) and len(entry) == 2 and not any(isinstance(x, bool) for x in entry):
+            try:
+                a, b = float(entry[0]), float(entry[1])
+                if math.isfinite(a) and math.isfinite(b) and a >= 0 and b >= 0:
+                    return (a, b), True
+            except (TypeError, ValueError, OverflowError):
+                pass
+        listed = PRICES.get(key, (0.0, 0.0))
+        return (max(listed[0], UNKNOWN_PRICE[0]), max(listed[1], UNKNOWN_PRICE[1])), False
+    if key in PRICES:
+        return PRICES[key], True
+    return UNKNOWN_PRICE, False
+
+
+def cost_usd(provider: str, model: str, input_tokens, output_tokens) -> float:
+    (pin, pout), _ = price(provider, model)
+    return (int(input_tokens or 0) * pin + int(output_tokens or 0) * pout) / 1_000_000
+
+
+def spend_limit() -> float:
+    """US dollars of hosted-model use allowed in any 30 days (Settings: llm.spend_limit_usd). Zero, the default, allows none:
+    a hosted model is paid for per call, and the amount is the user's to set.
+
+    V11, after the evaluation: a value that is not a finite number (infinity, 1e999, NaN, as a number or as text) counts as no
+    limit set, as does a negative one or one that is not a number at all: each gives 0, and every hosted call is refused. An
+    infinite limit used to let every hosted call through while Settings, given it as null, said that no limit was set."""
+    try:
+        value = float(get_setting("llm.spend_limit_usd") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return value if math.isfinite(value) and value > 0 else 0.0
+
+
+def spent_usd(days: int = 30) -> dict:
+    """Estimated spending on hosted models over the last `days` days, from the recorded token counts and the price table.
+
+    "usd" is None when the record of use cannot be read (the database is locked, or any other error): the amount is then
+    unknown, and spend_guard refuses every hosted call. (V11, after the evaluation: an unreadable record used to count as
+    $0, which let hosted calls through.) A cost or total that is not a finite number of zero or more is treated the same way
+    (V11, after the evaluation): it cannot be a true amount, and a NaN total used to let every hosted call through. "usd" is
+    also None, with the error PRICES_UNREADABLE, when a table of prices is stored and cannot be read (V11, after the
+    evaluation): the amount cannot be worked out at the prices the user stored. "limit" is the limit in whole cents, the same
+    figure spend_guard compares with."""
+    out = {"usd": None, "days": days, "limit": round(spend_limit(), 2), "unpriced_models": []}
+    try:
+        if not _custom_prices()[1]:
+            out["error"] = PRICES_UNREADABLE
+            return out
+        from strata.api import db
+        rows = db.usage_summary(days).get("rows") or []
+        total, unknown = 0.0, []
+        for r in rows:
+            if r.get("provider") not in HOSTED:
+                continue
+            cost = cost_usd(r["provider"], r["model"], r.get("input_tokens"), r.get("output_tokens"))
+            if not (math.isfinite(cost) and cost >= 0):
+                raise ValueError(f"the cost of {r['provider']}:{r['model']} is not a finite amount of zero or more")
+            total += cost
+            if not price(r["provider"], r["model"])[1]:
+                unknown.append(f"{r['provider']}:{r['model']}")
+        if not (math.isfinite(total) and total >= 0):
+            raise ValueError("the total is not a finite amount of zero or more")
+    except Exception:  # noqa: BLE001
+        out["error"] = "the record of hosted-model use could not be read"
+        return out
+    out["usd"], out["unpriced_models"] = round(total, 4), sorted(set(unknown))
+    return out
+
+
+def spend_guard(llm: "LLM") -> None:
+    """Refuse a hosted call when no spending limit is set, the amount spent cannot be read, or the limit is used up. Called
+    before every hosted request. The limit is compared in whole cents, as Settings shows it (V11, after the evaluation)."""
+    if getattr(llm, "provider", "") not in HOSTED:
+        return
+    limit = round(spend_limit(), 2)
+    label = PROVIDERS.get(llm.provider, {}).get("label", llm.provider)
+    if limit <= 0:
+        raise LLMError(f"no spending limit is set for hosted models, so {label} was not called (set one under Settings; a local model needs none)")
+    spent = spent_usd()
+    if spent.get("error") == PRICES_UNREADABLE:
+        raise LLMError(f"{PRICES_UNREADABLE}, so the amount spent cannot be worked out and {label} was not called (correct or remove that setting; a local model needs no limit)")
+    used = spent["usd"]
+    # V11, after the evaluation: an amount that is not a finite number of zero or more is refused as unreadable too ("NaN >= limit"
+    # is false, and a negative amount would leave room under any limit)
+    if used is None or isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or used < 0:
+        raise LLMError(f"the amount spent on hosted models in the last 30 days could not be read, so {label} was not called (a local model needs no limit)")
+    if used >= limit:
+        raise LLMError(f"the spending limit for hosted models is used up (about ${used:,.2f} of ${limit:,.2f} in the last 30 days), so {label} was not called")
 
 
 def extract_json(text: str) -> dict:
@@ -183,6 +335,7 @@ class OpenAICompat(LLM):
         self.provider, self.base_url, self.key, self.model, self.timeout = provider, base_url.rstrip("/"), key, model, timeout or _timeout(90)
 
     def _call(self, system, messages, max_tokens, fmt):
+        spend_guard(self)
         body = {"model": self.model, "messages": [{"role": "system", "content": system}] + messages, "max_completion_tokens" if self.provider == "openai" else "max_tokens": max_tokens}
         if fmt is not None:
             body["response_format"] = fmt
@@ -251,6 +404,7 @@ class Gemini(LLM):
         self.key, self.model, self.timeout = key, model, timeout or _timeout(90)
 
     def _call(self, system, messages, max_tokens, json_mode):
+        spend_guard(self)
         contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages]
         cfg = {"maxOutputTokens": max_tokens, "temperature": 0}
         if json_mode:
@@ -272,6 +426,23 @@ class Gemini(LLM):
         return extract_json(self._call(system + "\n\nReply with a single JSON object and nothing else.", messages, max_tokens, True))
 
 
+def anthropic_input_tokens(usage) -> int:
+    """All the prompt tokens of one Anthropic response: uncached, read from the cache, and written to it."""
+    return sum(int(getattr(usage, k, 0) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+
+
+class Scripted(LLM):
+    """A model for tests only: it answers from a script file instead of from a provider (strata.ai.toolchat._scripted). It is
+    accepted only when the environment variable STRATA_SCRIPTED_LLM names the file, makes no network call and costs nothing."""
+    provider = "scripted"
+
+    def __init__(self, path: str):
+        self.path, self.model = path, "script"
+
+    def text(self, system, messages, max_tokens=1500):
+        raise LLMError("the scripted test model answers only requests that offer tools")
+
+
 class Anthropic(LLM):
     """Claude through the official SDK.
 
@@ -290,6 +461,7 @@ class Anthropic(LLM):
         self.model, self.effort = model, effort
 
     def _create(self, system, messages, max_tokens, schema):
+        spend_guard(self)
         a = self._sdk
         if self.cancel is not None and self.cancel():
             raise LLMError("cancelled")
@@ -323,7 +495,9 @@ class Anthropic(LLM):
     def _text_of(self, resp) -> str:
         u = getattr(resp, "usage", None)
         if u is not None:
-            record_usage(self, getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0))
+            # input_tokens is only the part of the prompt that was neither read from nor written to the cache; every request
+            # here asks for caching, so the cached parts must be counted too or the spending estimate is too low
+            record_usage(self, anthropic_input_tokens(u), getattr(u, "output_tokens", 0))
         if getattr(resp, "stop_reason", None) == "refusal":
             cat = getattr(getattr(resp, "stop_details", None), "category", None)
             raise LLMError("Claude declined this request" + (f" ({cat})" if cat else ""))
@@ -405,6 +579,12 @@ def list_models(provider: str) -> list[str]:
 
 
 def build(provider: str) -> LLM:
+    if provider == "scripted":
+        import os
+        path = os.environ.get("STRATA_SCRIPTED_LLM", "").strip()
+        if not path:
+            raise LLMError("the scripted model is for tests only: start the server with STRATA_SCRIPTED_LLM naming a script file, or choose another model under Settings")
+        return Scripted(path)
     if provider not in PROVIDERS:
         raise LLMError(f"unknown provider {provider!r}")
     if provider == "ollama":
@@ -451,6 +631,7 @@ def status() -> dict:
     """What the Settings page shows: which providers are usable, and which one is active. No secrets."""
     choice = str(get_setting("llm.provider") or "auto")
     out = {"choice": choice, "providers": [], "active": None, "error": None}
+    out["spend"] = spent_usd()
     for p, info in PROVIDERS.items():
         ready = bool(get_secret(info["secret"])) if info["secret"] else None
         out["providers"].append({"id": p, "label": info["label"], "model": _model_for(p) or None, "default_model": info["default_model"], "configured": ready, "needs_key": bool(info["secret"])})

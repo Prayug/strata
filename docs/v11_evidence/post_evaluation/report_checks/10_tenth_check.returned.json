@@ -1,0 +1,462 @@
+{
+ "check": 10,
+ "runs": [
+  {
+   "agents": 3,
+   "status": "completed",
+   "arguments": null
+  }
+ ],
+ "readers": [
+  {
+   "run": 1,
+   "reader": "a_corrections",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+      "where": "What V11 did about each, rows 'condition not applied (sh-02)' and '\"N sessions later\" (mh-18, jh-16)', lines 54-55",
+      "quote": "No further V11 change in the four `test_v11_audit_*.py` files.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "git status shows all four test_v11_audit_*.py files untracked ('??'): each is entirely a V11 file, so read literally the sentence is false (they are nothing but V11 change). What the row means is that none of them tests a further change for this difference: grep of the four files for sh-02, mh-18, jh-16, 'sessions later', 'cannot be combined', 'relation engine' finds nothing, and their docstrings (answers: items 1, 2, 4, 9; levels; sizing; leftovers) cover other matters. The old-path refusal 'cannot be combined with this measurement yet' (strata/ai/semantics.py:1841) is already in V10 (git show HEAD).",
+      "corrected": "None of the four `test_v11_audit_*.py` files tests a further V11 change here.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "What V11 does not do, paragraph 'Sessions the provider holds only in part blind a position that is already open.', line 51",
+      "quote": "stored in part or, in the case of 2024-02-02, with no trade at all (the report speaks of all seven as held only in part)",
+      "problem": "contradicts_another_part",
+      "from_a_correction": true,
+      "evidence": "The facts hold: in the SPY, QQQ and IWM index files the six other dates have trades (SPY 01-22: 333 ok rows, 19,375 bars; 01-23: 297 ok, 4,565 bars, etc.) and 2024-02-02 has 382/370/156 rows, all status 'empty', 0 bars; every one of the seven is status 'partial' in each sessions.json, which is the engine's rule (engine.py _partial_trade_sessions: status == 'partial' -> chain None, session excluded). But the same round of corrections changed 00_results.md (devon/dv-08#1 row: 'holds only in part or not at all') and 07c_changed_after.md (bullet title 'Sessions the data provider holds only in part or not at all'), so the report no longer speaks of all seven as held only in part everywhere: this parenthesis now contradicts those two places.",
+      "corrected": "stored in part or, in the case of 2024-02-02, with no trade at all (the engine's record marks all seven as held in part), the same seven for SPY, QQQ and IWM,",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "Left as it is, bullet 'What the older path's answer still shows beside a withheld total.', line 22 of the subsection",
+      "quote": "Every other part of the answer stays as the engine's run in dispute gave it. Among them: on the page, without that label, the lines under \"The money at risk\"",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "Each part is drawn for a withheld answer: answer.withhold (answer.py:107-149) clears matters, viz, story, followups and replaces numbers, and leaves sizing, example, limits, details; Answer.tsx draws 'The money at risk' (sizing.lines > 2), 'One actual trade' with 'Replay this trade', and 'What this cannot tell you' regardless of withholding, and none of them carries an '(unconfirmed)' label. But for such an answer (check.status 'differs', kind not 'plan', and withhold sets out['check']) Answer.tsx draws above the headline a box 'The independent check disagrees with this answer' saying 'Until this is traced, treat the numbers below as unconfirmed'. These parts are below that box. Read with 'without that label', the bullet suggests nothing on the page warns about them.",
+      "corrected": "Every other part of the answer stays as the engine's run in dispute gave it. Among them: on the page, without that label of their own (only the box above the headline, which says to treat the numbers below as unconfirmed), the lines under \"The money at risk\"",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "Left as it is, same bullet, lines 21-23 of the subsection",
+      "quote": "When its two calculations of a backtest disagree, the answer gives neither total as the answer, shows both labelled unconfirmed, ... at the Explore level the run's list of trades, under a button that carries its figure's label, which says unconfirmed",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "withhold has two branches. With the full re-pricing (check has pnl and ref_pnl) the figures become 'This calculation (unconfirmed)' (carrying the first figure's explore, the trades list) and 'Independent recalculation (unconfirmed)': the bullet fits. But an older-path backtest that the re-pricing does not cover gets VF.fills (agent_v8.py ~1180-1183; 08 calls it the lesser check, and says a difference there withholds the answer). Its 'differs' result has pnl and no ref_pnl, so the else branch runs: there are no 'both' totals, and the engine's own figures are kept, each relabelled '<label> (unconfirmed)' with its explore. So at the Explore level the trades list sits under several buttons ('Total after fees (unconfirmed)' for all trades, 'Trades that made money (unconfirmed)' for winners, and possibly 'Days that could not be tested (unconfirmed)'). Each label does say unconfirmed, so the corrected words hold in both branches. What fails in the fills case is 'shows both' and the single button.",
+      "corrected": "When a check of a backtest finds a difference, the answer gives no total as the answer: after a full re-pricing it shows both totals labelled unconfirmed, after the check of the fills it shows the run's own figures, each labelled unconfirmed ... at the Explore level the run's list of trades, under buttons that carry their figures' labels, each of which says unconfirmed",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "Left as it is, first bullet, lines 3-7 of the subsection",
+      "quote": "because the correction decides what a position is worth on a session with partial prices",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The title now says 'only in part or not at all', and 2024-02-02 has no stored trade at all in any of the three index files (all rows 'empty', 0 bars). For that session the correction would have to decide a position's worth with no prices, not partial ones. A small mismatch between the new title and the sentence under it.",
+      "corrected": "because the correction decides what a position is worth on a session with partial prices or none",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+      "where": "opening paragraph, line 7",
+      "quote": "The sixth, which holds the plans of the audited calculations, is described under \"The audited calculations on the new path\".",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The heading exists (V11_REPORT.md:1091), and the section describes test_v11_v10_audit_plans.py. The part's text names six test files (the five plus test_v11_v10_audit_plans.py; test_v11_toolkit.py only in a comment). But the plans are held in backend/tests/data/v10_audit_plans.jsonl, as that section itself says ('data in ...'), not in the test file. The sixth file was also in the same last suite run (suite_5.xml: 116 tests, 59 passed, 57 skipped), which 'Five ... were run' leaves unsaid. Minor.",
+      "corrected": "The sixth, `test_v11_v10_audit_plans.py`, which re-runs the plans of the audited calculations, is described under \"The audited calculations on the new path\" (in that run its 57 tests on the stored history were skipped).",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 13,
+    "corrections_confirmed": 10,
+    "statements_checked": 30,
+    "reproduced": [
+     {
+      "what": "06 source comment: tests per file of the five audit files in the last suite run",
+      "how": "parsed after_repairs/suite_5.xml by classname and compared with final_suite_by_file.md",
+      "same": true,
+      "differences": "none: 7, 15, 23, 9, 27 (81), no skip, no failure; test_v11_v10_audit_plans 116 with 57 skipped"
+     },
+     {
+      "what": "08: the seven option sessions by status",
+      "how": "polars over the SPY/QQQ/IWM trade index.parquet and sessions.json in the scratch data folder",
+      "same": true,
+      "differences": "six sessions have trades (status partial in sessions.json); 2024-02-02 has only 'empty' rows, 0 bars; all seven are 'partial', the same in all three instruments; an ordinary session (2024-01-25) has no state entry and normal rows"
+     },
+     {
+      "what": "PLAN_BACKTEST and summary: share of stored rows beyond 7 days",
+      "how": "polars: expiration minus date > 7 on the index files",
+      "same": true,
+      "differences": "SPY 2,563 rows (1,773 ok), QQQ 0, IWM 88 (63 ok); bars beyond 7 days 150,712 of about 89 million"
+     },
+     {
+      "what": "00_results: quoted headline of devon/dv-08#1",
+      "how": "compared with post_evaluation/reproductions.md part 4 and result.py _withheld_backtest_headline",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "09: refcheck.py and agents_audit.py new, hashes",
+      "how": "tar listing of tools_before_corrections.tgz; shasum of the current files against scoring_log.md 19:26 entry",
+      "same": true,
+      "differences": "none: neither is in the tgz; hashes a1502d545ae13115 and b3f5da5f199ef092 match"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+      "quote": "57 that re-run every plan on the stored history (`STRATA_REGRESSION=studies`, about 40 seconds; all pass on the final code)",
+      "why": "studies_5.log records '180 passed, 79 skipped, 279 deselected' with no file names, so whether all 57 plan tests are among the passed cannot be told from the logs I was allowed to read; not one of the corrections of this round"
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+      "quote": "No further V11 change",
+      "why": "whether V11 made no change at all elsewhere in the old path for sh-02 and N sessions later would need a reading of the whole V11 diff of strata/ai and strata/research; only the four test files and the V10 refusal message were checked"
+     }
+    ],
+    "files_read": [
+     "scratchpad/v11/posteval/recheck3/changes9/*.changes.md (all seven)",
+     "docs/v11_evidence/report_drafts/sections/06_v10_audit.md",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md (Left as it is)",
+     "docs/v11_evidence/report_drafts/sections/00_results.md (withheld results part)",
+     "docs/v11_evidence/report_drafts/sections/000_summary.md (bullets)",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md (partial sessions paragraph)",
+     "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md (Installed)",
+     "docs/V11_REPORT.md (headings, corrected passages)",
+     "docs/V11_REPORT_APPENDIX.md (headings)",
+     "docs/PLAN_BACKTEST.md (sections 2 and 12)",
+     "docs/v11_evidence/post_evaluation/final_suite_by_file.md",
+     "docs/v11_evidence/post_evaluation/reproductions.md part 4",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/eval/scoring_log.md 455-485",
+     "docs/v11_evidence/tools/refcheck.py",
+     "docs/v11_evidence/scoring_review/tools_before_corrections.tgz (listing)",
+     "backend/strata/ai/answer.py withhold",
+     "backend/strata/ai/agent_v8.py around 1180",
+     "backend/strata/research/verify.py (function list, differs results)",
+     "frontend/src/pages/v8/Answer.tsx",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py 1030-1075",
+     "backend/strata/plan/result.py _withheld_backtest_headline",
+     "backend/strata/engine/engine.py 1440-1465",
+     "backend/strata/data/store.py session_states",
+     "backend/tests/test_v11_audit_*.py (grep, docstrings)",
+     "scratch data: SPY/QQQ/IWM options trade index.parquet and sessions.json",
+     "scratchpad/v11/posteval/after_repairs/suite_5.xml",
+     "scratchpad/v11/posteval/after_repairs/studies_5.log"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "b_whole_report",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "Changed after the evaluation > Left as it is, bullet \"What the older path's answer still shows beside a withheld total\", line 1658-1659",
+      "quote": "When its two calculations of a backtest disagree, the answer gives neither total as the answer, shows both labelled unconfirmed, and leaves out the explanation, the chart, the story lines and the follow-up questions. Every other part of the answer stays as the engine's run in dispute gave it.",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "backend/strata/ai/answer.py:107-149 (withhold): besides setting matters, viz and story to None and followups to [], it replaces the headline and also replaces `happened`, the supporting sentences, with the check's own text (line 136: out[\"happened\"] = [c.get(\"text\") or \"\"] + ...); its docstring says the comparisons with any day and the intervals are not shown. The report's own description under \"When two calculations disagree now\" (line 1150) says the old path \"removes the comparison with any day, the intervals, the chart and the follow-ups\". So the supporting sentences do not stay as the engine's run gave them, and the two places name different sets of removed parts.",
+      "corrected": "When its two calculations of a backtest disagree, the answer gives neither total as the answer, shows both labelled unconfirmed, replaces the supporting sentences (among them the comparison with any day and the intervals) with the check's own text, and leaves out the explanation, the chart, the story lines and the follow-up questions. Every other part of the answer stays as the engine's run in dispute gave it.",
+      "certain": true
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "From the plan to the number > Backtests: from the plan to the trades, status table, row `withheld`, line 734",
+      "quote": "When only `late_exits` failed, it says that trades could not be closed on the session the plan closes them on.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "This table is named as the one full statement of the withheld backtest's headline (line 296 points to it). backend/strata/plan/result.py:_withheld_backtest_headline: when the only failed check is late_exits, the headline gives how many trades could not be closed and their share of the exits checked (\"Withheld: K trades could not be closed ... (about X% of those checked)\"), or, when every exit checked failed, \"(all of those checked failed)\" with no number. The cell's sentence for that case gives neither, so a reader of the one full statement can take it that this headline states no count, while line 285 and line 1757 say it gives how many (or says all failed, without a number).",
+      "corrected": "When only `late_exits` failed, it says how many trades could not be closed on the session the plan closes them on and what share of the exits checked that is (or, when every exit checked failed, says so with no number).",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "V10's audit discrepancies > The audited calculations on the new path, paragraph after the tables, line 1128-1129",
+      "quote": "and 57 that re-run every plan on the stored history (`STRATA_REGRESSION=studies`, about 40 seconds; all pass on the final code)",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "The test file this paragraph names gives another time: backend/tests/test_v11_v10_audit_plans.py docstring, line 18: \"every plan still gives what it gave (about a minute)\". The final run of that level (after_repairs/studies_5.log) ran these 57 together with the 122 regression studies and one compile check: \"180 passed, 79 skipped ... in 99.98s\", so it gives no time for the 57 alone. The paragraph's source comment names no log for the 40 seconds. No source found for that figure.",
+      "corrected": "and 57 that re-run every plan on the stored history (`STRATA_REGRESSION=studies`, about a minute by the test file's own note; all pass on the final code)",
+      "certain": false
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "where": "What V11 does not do, paragraph \"The stored history limits what can be tested\", line 1736-1737 (same wording at lines 90, 309, 1376, 1720, 1739 and appendix 336, 509)",
+      "quote": "A plan that asks for the one-minute trades by name is refused on this ground when a leg whose expiration is given in days, in sessions or as a weekday always expires more than 7 days out.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "backend/strata/plan/validate.py:1033-1047 and _least_days (1087-1096): for a leg given in days the bound is `e.days` itself, whatever its `pick` (schema.py:695, picked(): nearest, exact, at_least, at_most). A leg of \"days\": 8 with pick \"nearest\" or \"at_most\" can be priced on a listed expiration 7 days or less out on some entries, yet the plan is refused. In the same way, backend/strata/plan/prices.py:max_days takes `e.days` as the most days, so a leg of \"days\": 7 with pick \"at_least\" counts as one that \"can only expire within 7 days\" although it can expire later where no 7-day expiration is listed. The rule in the report holds for the default pick (exact up to 7 days, nearest above). The difference is an edge case and may be judged too small to state.",
+      "corrected": "A plan that asks for the one-minute trades by name is refused on this ground when a leg whose expiration is given in sessions or as a weekday always expires more than 7 days out, or one given in days names more than 7 (whatever its `pick`). (Optionally, at the rule \"every leg can only expire within 7 days\": for a leg given in days, its number of days is what counts.)",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 165,
+    "reproduced": [
+     {
+      "what": "The examples of the number check in \"The in-application agent\" (three lists: pass with no number allowed; pass only once allowed; pass in neither case)",
+      "how": "Ran strata.ai.toolagent.unsupported() on each example with an empty Allowed and with the example's own text and number added, first on the code as it is now, then with the frozen copy first on the path (scratch script numcheck.py, -B, PYTHONDONTWRITEBYTECODE=1)",
+      "same": true,
+      "differences": "none: all 14 of the first list pass in both cases; '3 trades', '5 sessions', '$3', '13', 'seven percent' fail with nothing allowed and pass once allowed; '5k', '2M', 'thirteen', 'a hundred' fail in both cases. Identical on the frozen code."
+     },
+     {
+      "what": "Stored option trades index: 775,697 rows (SPY 335,734, QQQ 303,809, IWM 136,154), 719 sessions listed, 718 with a trade, 2024-02-02 with none; seven partial sessions the same for the three instruments",
+      "how": "polars read of data/market/datasets/alpaca/<SYM>/options/trade/1m/v1/index.parquet (read only) and of each sessions.json",
+      "same": true,
+      "differences": "none; the 0-to-7-day split (2,563 SPY rows on 142 sessions, 1,773 with trades; 88 IWM rows on 7, 63 with trades) matches results/after_tally/stored_option_contracts.md and stored_option_contracts_added.md, which I did not recount"
+     },
+     {
+      "what": "Final suite and level runs: 3,127 passed and 272 skipped (259 = 201 + 57 + 1, 12 live, 1 test_v8); studies level 180 passed, 79 skipped; all level 201 passed in about 14.5 minutes; browser 55 passed; frozen tree 363 failed; last code change 06:11",
+      "how": "Read after_repairs/suite_5.log, suite_5.xml, studies_5.log, all_5.log, e2e_5.log, frozen_all_5.log; stat of the newest file under backend/strata, backend/tests, frontend/src and frontend/e2e (06:11:51)",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "The five audit test files named under \"V10's audit discrepancies\": 81 tests, all pass, none skipped",
+      "how": "Counted testcases in suite_5.xml by class: leftovers 27, levels 23, answers 15, sizing 9, v10_heldout 7",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "Line counts and file counts of \"What was not grown\"",
+      "how": "git diff HEAD --numstat on the readers (agent.py +57/-15, research.py +20/-4, answer.py +439/-57, agent_v5.py +18/-5 and the others); diff of HEAD against the frozen copy (28 changed files of 148); git diff HEAD --numstat backend/strata (38 files, +1,902/-277); wc -l of the new files (14,569 frozen, 15,392 now); diff frozen to now of the four files for added regular expressions (none)",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "Sums and percentages of the result tables (161 supported turns, 32 out of scope, 222 turns, per-author counts, figures table, own-word figures table, 56 of 888, 181 agents, 22.43 million)",
+      "how": "Arithmetic by hand from the tables and from the seal's counts in eval/heldout_seal.json; replies after X (56) and D (7) and none after A/U (15) counted from results/rows.json",
+      "same": true,
+      "differences": "none"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "They ran on the model of the developer's own conversation, Claude Fable 5.2",
+      "why": "The model of the developer's conversation is recorded only in the session's records, which are not in the repository or the logs I was allowed to open"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "Counted from the agents' own records, the 82 agents of these ten steps made 2,927 model replies, read 360 million tokens from cache, wrote 11.6 million to it and produced 2.46 million.",
+      "why": "The agents' records are not in the repository. The 82 agents do add up from the table's column (12+12+10+6+10+14+8+4+4+2); the replies and tokens could not be checked"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "the Claude Code command line here is not signed in when run on its own, and a trial `.mcp.json` stayed pending approval",
+      "why": "This depends on the state of this machine and the session's records, not on files in the repository"
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "and the headline too for the 200 whose recorded result is not withheld",
+      "why": "Partly checked: backend/tests/data/v10_regression.jsonl has 201 plans with an expected result, 200 of them 'confirmed', and the test compares the headline only when the expected status is not withheld. So the figure 200 is consistent. The run's per-test outcome was not read beyond its totals"
+     }
+    ],
+    "files_read": [
+     "docs/V11_REPORT.md",
+     "docs/V11_REPORT_APPENDIX.md",
+     "docs/v11_evidence/brief.md",
+     "docs/v11_evidence/eval/heldout_seal.json",
+     "docs/v11_evidence/eval/assistant_instructions.md",
+     "docs/v11_evidence/eval/authoring_brief.md",
+     "docs/v11_evidence/eval/scoring_log.md (headings and grep only)",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json (blake/bk-17 record)",
+     "docs/v11_evidence/results/rows.json",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/agents_named.txt",
+     "docs/v11_evidence/results/after_tally/withheld_results.json (grep)",
+     "docs/v11_evidence/results/after_tally/declines_tools_claude.json (grep)",
+     "docs/v11_evidence/post_evaluation/tests_on_frozen_code.md",
+     "docs/v11_evidence/post_evaluation/reproductions.md (headings)",
+     "docs/v11_evidence/post_evaluation/changes.diff (PLAN_CALCULATION hunk)",
+     "docs/v11_evidence/tools/wf/eval_loop.js, eval_run.js (grep)",
+     "docs/v11_evidence/report_drafts/sections/06_v10_audit.md (one paragraph and its source comment)",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md (one source comment)",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py (prices section)",
+     "backend/strata/plan/backtest.py (coverage, refusals)",
+     "backend/strata/plan/result.py (withheld headline)",
+     "backend/strata/plan/toolkit.py (run_backtest description)",
+     "backend/strata/plan/schema.py (expiration pick)",
+     "backend/strata/ai/toolagent.py (number check, check titles, withheld sentences, stop messages)",
+     "backend/strata/ai/answer.py (withhold)",
+     "backend/strata/ai/agent_v8.py (where checks are made)",
+     "backend/strata/research/verify.py",
+     "backend/strata/engine/selection.py (_choose_expiration)",
+     "backend/strata/config.py",
+     "backend/tests/test_v11_v10_audit_plans.py (docstring)",
+     "backend/tests/test_v11_regression.py",
+     "backend/tests/data/v10_regression.jsonl",
+     "frontend/src/pages/v8/Answer.tsx",
+     "the frozen copy of backend/strata (ai/toolagent.py via the number-check run; diffs of four reader files)",
+     "data/market/datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/index.parquet and sessions.json (read only)",
+     "scratchpad after_repairs/suite_5.log, suite_5.xml, studies_5.log, all_5.log, build_5.log, e2e_5.log, frozen_all_5.log",
+     "scratchpad final_runs/r4/log.txt, final_runs/r5_probe.log"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "c_numbers_of_summary_and_results",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "first table of 'What the evaluation found', header and row 'seconds to the first response, median', line 15 and line 28",
+      "quote": "| of the 161 supported turns | `rules` | `reader-local` | `tools-local` | `tools-claude` | ... | seconds to the first response, median | 0.1 | 4.0 | 46.1 | 17.9 |",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The table's header says every row is 'of the 161 supported turns'. The medians come from tables.md:94, which is the per-configuration 'Time and model use' table taken over every turn timed: 222 turns each, and 202 for tools-claude (tables.md:96). I recomputed from rows.json. Over all turns timed (again=false) the medians are 0.1, 4.0, 46.1 and 17.9, which match the report. Over the 161 supported turns only (147 timed for tools-claude) they are 0.1, 3.9, 46.9 and 19.8. So the row's base is not the one its header names.",
+      "corrected": "Take the row out of the table of supported turns, or label it: 'seconds to the first response, median (over all 222 turns; 202 for `tools-claude`)'. Over the supported turns alone the medians are 0.1, 3.9, 46.9 and 19.8 (147 turns timed for `tools-claude`).",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "Summary, table under 'What was measured', header and rows 'median seconds to a first response' and 'model cost', lines 51, 56-57",
+      "quote": "| of the 161 supported turns | ... | median seconds to a first response | 0.1 | 4.0 | 46.1 | 17.9 | | model cost | none | none | none | none billed (on the user's plan; about 17 cents a turn at list price) |",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "This has the same base problem as the first table of 00_results.md. The medians are taken over all 222 turns timed (202 for tools-claude), per tables.md:94 and :96. Recomputed from rows.json, over the 161 supported turns they would be 0.1, 3.9, 46.9 and 19.8. The 17 cents a turn is $36.72 / 222 turns (results/after_tally/tools_claude_tokens.md: '16.5 cents' for 'a turn (222 turns)'), not a figure per supported turn.",
+      "corrected": "Label the two rows as over all turns: 'median seconds to a first response (all 222 turns; 202 timed for the tools over MCP)' and 'about 17 cents a turn over the 222 turns at list price'. Or move them out of a table headed 'of the 161 supported turns'.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "where": "Summary, bullet 'The checks earned their place', line 80",
+      "quote": "Results were withheld on six turns of the evaluation (on one of them in both older arrangements), all rightly:",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "00_results.md lines 168-169 say that five of the six were examined after the tally by one agent and attacked by a second, and that 'on each of the five withholding was right'. It adds that blake/bk-17#1 'is described from its record only'. results/after_tally/withheld_results.json has five cases (em-20#1, av-22#3, dv-08#1, hp-11#1, qn-22#1) and no case for bk-17#1. For bk-17#1, 'rightly' rests only on the developer's own counts in bk17_exits.txt and bk17_band.txt, which do fit a correct withholding ('Counted by the developer; not examined by an agent'). So the summary states as a finding for all six what the results section claims for five only.",
+      "corrected": "Results were withheld on six turns of the evaluation (on one of them in both older arrangements); on the five examined after the tally the withholding was right, and the sixth (`blake/bk-17#1`) fits the same cause by the developer's own count of its record:",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 245,
+    "reproduced": [
+     {
+      "what": "Every count and percentage of the supported-turn tables in 000_summary.md and 00_results.md: R+C, R;C, right in the end, after a clarification, after-the-reply breakdown, completed first/after, completed of 78 with a reference, S, W, U, P, X, E, X/P/E at either stage, simple/complex, by author",
+      "how": "python3 over results/rows.json (supported = in_scope and expected 'answer'; first right = v in R,C; S at either stage; paused = v in C,A,U,W)",
+      "same": true,
+      "differences": "none: 19/23/10/145 (11.8/14.3/6.2/90.1%), 33/33/20/146, 26/27/16/138, S 33/31/14/0, W 60/60/45/1, U 20/19/30/0, P 1/2/3/6, X 46/40/22/8, E 2/2/43/0, either stage 95;2;2 / 94;2;3 / 57;4;56 / 8;7;0, R;C 14;5 / 18;5 / 5;5 / 145;0, after a clarification 16/12/10/1, completed of 78: 18/16/11/74, simple;complex 9;10 / 9;14 / 4;6 / 53;92, authors as stated"
+     },
+     {
+      "what": "Out-of-scope and expected-a-question tables, S over all 222 turns",
+      "how": "python3 over rows.json (in_scope false; in_scope and expected 'ask')",
+      "same": true,
+      "differences": "none: D 27/23/2/29, nearest by both judges 15/11/1/26, S 0/5/3+1/0, D+ 3, 'other' lists, asked 7/4/5/19, G 6, B 1/1/0/0, S 1;5 / 2;4 / 0;1 / 0;0, right after reply 7/5/5/18; S all turns 39 (17.6%), 42 (18.9%), 19 (8.6%), 0"
+     },
+     {
+      "what": "Numbers-comparison table and the right-reading-but-different turns",
+      "how": "python3 over rows.json (numbers field, has_ref, right_end, completed, withheld)",
+      "same": true,
+      "differences": "none: same 20/20/12/71, close 3/1/2/3, different 8/7/10/4, no reference 47/50/25/75, no figures 83/83/112/8, gave figures 31/28/24/78, completed 58.1/57.1/45.8/94.9%; different with right reading: av-21#5 (rules, reader-local), em-21#2, em-21#6, hp-21#3, qn-08#1; bk-10#1 and hp-15#1 are ask turns"
+     },
+     {
+      "what": "Withheld turns and counts",
+      "how": "rows.json withheld field; withheld_results.json; heldout_run/tools-claude/state.json; bk17_exits.txt, bk17_band.txt; store's sessions.json (7 partial sessions); reproductions.md parts 1, 3, 4; current plan/result.py share_in_words",
+      "same": true,
+      "differences": "none: av-22#3 in rules and reader-local; 5 for tools-claude, 4 supported; 22 of 72 (29 checked), 5 of 37 (17), 129 of 154, missed_exits 1 of 200, headline '16 of 154'; $1.94 of -$66,115.83, -$66,113.89; $4.12 of -$9,379.61, '19 of 57'; -$1,221.26 vs -$518.30, 7 of 711, -$384.30; paid $147.00 lost $381.23; 1/57 gives 'about 2%', 1/108 gives 'under 1%'"
+     },
+     {
+      "what": "Claude's 16 misses and the 12 long-expiration turns",
+      "how": "rows.json for tools-claude supported non-R/C turns, and the 12 Emery keys across configurations",
+      "same": true,
+      "differences": "none: 12 Emery (X 8, W then P 1, P 2, A then R2 1), other 4 (bk-14, dv-16, qn-03, qn-12); none completed in any configuration; S rules 2, reader-local 1; on the other 149 turns 145 right at once and 138 completed"
+     },
+     {
+      "what": "Times and model use",
+      "how": "rows.json sec_first/sec_total, median and nearest-rank p90, again=false; tools_claude_tokens.md; tools_local_calls.txt; handed_out_twice.txt; scoring_log.md:826-833",
+      "same": true,
+      "differences": "Over all turns timed the figures match (0.1/4.0/46.1/17.9; p90 0.3/9.0/156.1/41.5; final 0.8/3.35/41.85/23.2 over 99/106/78/167; p90 23.2/27.4/143.1/46.7). Over supported turns only the first-response medians differ (0.1, 3.9, 46.9, 19.8): reported as a finding about the tables' header"
+     },
+     {
+      "what": "Explanation flags, own-word figures, failure kinds, sensitivity, stored option rows, crosscheck, reviews",
+      "how": "read explanation_flags_*_checked.json, own_word_figures.json, failure_kinds.json, sensitivity_tools_local.txt, stored_option_contracts(_added).md, crosscheck.out, post_evaluation/reviews.md; sums done by hand",
+      "same": true,
+      "differences": "none: 47/33/43/49; 44/27/39/14; 30/22/32/2; 0/3/0/23; 1/1/3/11; 2/2/1/1; 39 = 20+12+4+3; 525 = 229+102+65+54+36+32+7, 52 right; 104/109/86 and kinds; 9 of 157 (5.7%); 2,563 of 335,734 on 142 sessions, 88 on 7; 2,466/2,400/66; 105 = 26+30+22+9+9+6+3, 51 older; nine regex uses (5+1+1+2) by git diff of HEAD against the frozen copy; 14 tools from toolkit.TOOLS; ENGINE_VERSION 7.0.3 now and 7.0.2 frozen"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "no agent stopped while it held a message",
+      "why": "handed_out_twice.txt records the repeated requests, but none of the evidence files I read records whether an agent stopped while holding a message; it rests on the agents' transcripts, which are not in the repository"
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "examples are given under \"The in-application agent\"; they come out the same on the code as evaluated",
+      "why": "The pointer leads to a section that does give the examples. That they come out the same on the frozen code would need the number check run on the frozen copy, which I did not do"
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "quote": "That command line is not signed in on this machine",
+      "why": "rests on the session's records, not on a file of the repository"
+     }
+    ],
+    "files_read": [
+     "docs/v11_evidence/report_drafts/sections/000_summary.md",
+     "docs/v11_evidence/report_drafts/sections/00_results.md",
+     "docs/v11_evidence/report_drafts/sections/01b_parser_growth.md (lines 5-39)",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md (grep)",
+     "docs/V11_REPORT.md (headings and parts)",
+     "docs/V11_REPORT_APPENDIX.md (headings)",
+     "docs/V10_REPORT.md (lines 10-16, 78-82)",
+     "docs/v11_evidence/results/tables.md",
+     "docs/v11_evidence/results/rows.json",
+     "docs/v11_evidence/results/summary.json",
+     "docs/v11_evidence/results/crosscheck.out",
+     "docs/v11_evidence/results/sensitivity_tools_local.txt",
+     "docs/v11_evidence/results/own_word_figures.json",
+     "docs/v11_evidence/results/after_tally/tools_claude_tokens.md",
+     "docs/v11_evidence/results/after_tally/handed_out_twice.txt",
+     "docs/v11_evidence/results/after_tally/tools_local_calls.txt",
+     "docs/v11_evidence/results/after_tally/failure_kinds.json",
+     "docs/v11_evidence/results/after_tally/explanation_flags_*_checked.json (four files)",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/results/after_tally/number_differences.json",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/eval/scoring_log.md (lines 780-860, 950-1090, 1130-1345)",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json",
+     "docs/v11_evidence/heldout_run/rules/state.json",
+     "docs/v11_evidence/heldout_run/reader-local/state.json",
+     "docs/v11_evidence/post_evaluation/reproductions.md (lines 1-110)",
+     "docs/v11_evidence/post_evaluation/reviews.md",
+     "backend/strata/plan/result.py",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py (grep)",
+     "backend/strata/plan/toolkit.py (TOOLS)",
+     "backend/strata/ai/answer.py (grep)",
+     "backend/strata/config.py",
+     "the market store's option sessions.json files for SPY, QQQ and IWM (under data/market/datasets/alpaca)",
+     "the frozen copy: plan/backtest.py lines 1250-1272 and config.py",
+     "git show HEAD for ten backend/strata/ai files, compared with the frozen copy and the current tree"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+{"id": "q5acaeb4e0c", "reference": false, "why": "SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. Also the author expected a clarifying question (time zone)."}
+{"id": "q0feda2b831", "reference": false, "why": "SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files."}
+{"id": "qde4569a79a", "reference": false, "why": "SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files."}
+{"id": "qe55addccee", "reference": false, "why": "SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. (with a stop on the option price)"}
+{"id": "q89858e955e", "reference": false, "why": "SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. (ranking of worst trades)"}
+{"id": "qa6ba104e06", "reference": true, "why": "Daily price-history question with determinate figures (VIX close > 30 on SPY sessions, SPY 10-session forward change: share higher, mean, worst); program written."}

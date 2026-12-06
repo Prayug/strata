@@ -1,0 +1,6 @@
+{"id": "q779cb2ae05", "reference": false, "why": "An options backtest (same-day put credit spread selected by delta); not a price-history question with a figure computable from the underlying price files."}
+{"id": "q45162a20b8", "reference": false, "why": "An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files."}
+{"id": "q4eb325a622", "reference": false, "why": "An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files."}
+{"id": "q51ce6abc95", "reference": false, "why": "A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files."}
+{"id": "qc1cb7a7d2d", "reference": false, "why": "An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files."}
+{"id": "qb510c564e8", "reference": true, "why": "Determinate daily-bar question: per-weekday mean, median and count of (high-low)/open*100 for IWM, 2010-2025, from the daily record as the author asked."}

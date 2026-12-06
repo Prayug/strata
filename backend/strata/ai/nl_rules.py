@@ -1142,7 +1142,9 @@ def parse_followup(text: str, cur: Draft, known: list[str], last_field: str | No
         changed.append("mode")
     if not changed:
         return {"action": "unknown"}
-    return {"action": "modify", "draft": n, "changed": changed, "compare": wants_compare or "period" in changed}
+    # V11 (audit, morgan): a period change alone no longer forces a comparison with the previous version (it compared a
+    # study without a target as "both happened equally often (0.0%)"); a comparison is made when one is asked for
+    return {"action": "modify", "draft": n, "changed": changed, "compare": wants_compare}
 
 
 CORRECTION = re.compile(r"^\s*(?P<cue>(?:(?:no+|nope|not quite|wrong|sorry|oops|wait|actually|rather)\b[\s,.:;!-]*)*"

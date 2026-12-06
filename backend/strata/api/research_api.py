@@ -298,9 +298,21 @@ def run_day(rid: str, day: date):
         ex = next((k for k, v in (res.get("excluded_sessions") or {}).items() if day.isoformat() in v), None)
         base = res.get("baseline_sessions") or {"dates": [], "outcomes": ""}
         bi = base["dates"].index(day.isoformat()) if day.isoformat() in base["dates"] else -1
+        # V11, after the evaluation: a qualifying session older than the "sessions" list (which keeps only the most recent ones) is
+        # found in the compact list of every qualifying session; only its outcome and end return are kept. A result stored before
+        # that list was kept cannot tell whether a session before its list qualified.
+        from strata.research import stats as ST
+        older = None if row else next((r for r in ST.qualifying_sessions(res) if r["date"] == day.isoformat()), None)
+        cap = ST.capped_only(res)
+        what = {"target": "the target was reached first", "stop": "the stop was reached first", "neither": "neither level was reached", "ambiguous": "target and stop fell inside the same bar, so their order is unknown"}
         if row:
-            what = {"target": "the target was reached first", "stop": "the stop was reached first", "neither": "neither level was reached", "ambiguous": "target and stop fell inside the same bar, so their order is unknown"}[row["outcome"]]
-            out["status"], out["why"] = row["outcome"], f"Qualified: the condition held. Observed from {cal.fmt_hhmm(row.get('entry_minute', 570))} ET at {row['entry_price']:.2f}; {what}. The session ended {row['end_return_pct']:+.2f}% from that price."
+            out["status"], out["why"] = row["outcome"], f"Qualified: the condition held. Observed from {cal.fmt_hhmm(row.get('entry_minute', 570))} ET at {row['entry_price']:.2f}; {what[row['outcome']]}. The session ended {row['end_return_pct']:+.2f}% from that price."
+        elif older:
+            out["status"], out["why"] = older["outcome"], (f"Qualified: the condition held; {what[older['outcome']]}. The session ended {older['end_return_pct']:+.2f}% from the entry price. This result lists the entry time and "
+                                                           f"price only for its most recent {len(res.get('sessions') or []):,} qualifying sessions (from {res['sessions'][0]['date']}).")
+        elif cap and bi >= 0 and day.isoformat() < cap["from"] and not ex:
+            out["status"], out["why"] = "missing", (f"This stored result lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}), so whether this earlier session "
+                                                    "qualified is not kept. Running the study again gives it.")
         elif ex:
             out["status"], out["why"] = "missing", f"Excluded: {ex}. A session that cannot be evaluated is not counted as one where the condition failed."
         elif bi >= 0:
@@ -309,13 +321,16 @@ def run_day(rid: str, day: date):
             out["status"], out["why"] = "missing", "This session is outside the evaluated period or has no stored prices."
         return J(out)
     trades = [t for t in load_trades(rid) if t["entry_date"] == day.isoformat() or (t.get("exit_time") or "")[:10] == day.isoformat()]
+    # V11, after the evaluation: a leg's exit_basis is read with performance.exit_basis, which also reads a trade stored by older
+    # code (no such key), so a value at expiration or at an assignment is not shown as a trade print
+    from strata.research.performance import exit_basis
     cov = res.get("coverage") or {}
     skip = next((r for r in ((cov.get("skipped_signals") or {}).get("rows") or []) if r["date"] == day.isoformat()), None)
     ex = next((k for k, v in ((res.get("diagnostics") or {}).get("excluded_sessions") or {}).items() if day.isoformat() in v), None)
     out["trades"] = [{"id": t["id"], "lot": t.get("lot"), "signal_time": cal.fmt_hhmm(cal.minute_of_day_et(t["signal_ts"] * 1_000_000_000)), "entry_time": t["entry_time"][11:16], "exit_time": (t.get("exit_time") or "")[11:16],
                       "exit_date": (t.get("exit_time") or "")[:10], "fill_delay_seconds": t.get("fill_delay_seconds"), "exit_delay_seconds": t.get("exit_delay_seconds"), "pnl": t["pnl"], "exit_reason": t.get("exit_reason"), "entry_spot": t.get("entry_spot"),
-                      "exit_spot": t.get("exit_spot"), "signal_ts": t["signal_ts"], "entry_ts": t["entry_ts"], "exit_ts": t.get("exit_ts"), "flags": t.get("flags"), "legs": [{k: l.get(k) for k in ("right", "strike", "expiration", "side", "contracts", "price_source",
-                      "entry_price", "exit_price", "entry_print", "exit_print", "entry_bid", "entry_ask", "exit_bid", "exit_ask", "exit_reason")} for l in t["legs"]],
+                      "exit_spot": t.get("exit_spot"), "signal_ts": t["signal_ts"], "entry_ts": t["entry_ts"], "exit_ts": t.get("exit_ts"), "flags": t.get("flags"), "legs": [{k: exit_basis(l, t) if k == "exit_basis" else l.get(k) for k in ("right", "strike", "expiration", "side", "contracts", "price_source",
+                      "entry_price", "exit_price", "entry_print", "exit_print", "exit_basis", "entry_bid", "entry_ask", "exit_bid", "exit_ask", "exit_reason")} for l in t["legs"]],
                       "entry_explain": [x["text"] for x in (t.get("entry_explain") or [])][:10], "exit_explain": [x["text"] for x in (t.get("exit_explain") or [])][:6]} for t in trades]
     # observed prices of the traded contracts on that day (trade prints or quote marks recorded by the engine)
     series = []

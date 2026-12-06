@@ -1,0 +1,29 @@
+transcript folders 1 - agents 11 - tool calls 184
+inbox roots 1 - allowed prefixes 0 - forbidden words 6 built in, 12 given
+paths by where they point (paths, and words in forbidden; tool calls; agents):
+  own           197;   173;  11   (file tool path 150, command 47)
+  own_output      0;     0;   0
+  forbidden       0;     0;   0
+  relative        0;     0;   0
+  other           0;     0;   0
+  inbox_root      0;     0;   0
+  above           0;     0;   0
+  allowed         0;     0;   0
+  system          0;     0;   0
+  temp            0;     0;   0
+  elsewhere       0;     0;   0
+  unplaced        3;     3;   3   (command 3)
+relative paths resolved against the folder they ran in: 12
+tool calls climbing out of a folder (..): 0 by 0 agents
+tool calls naming the home folder (~, $HOME): 0 by 0 agents
+tool calls naming a URL (not counted as paths): 0 by 0 agents
+file tool calls given a relative path: 0 by 0 agents
+searches given no path (they search the working folder): 0 by 0 agents
+working folder recorded in the transcripts (agents): elsewhere 11
+models (agents): claude-opus-5-5 11
+efforts (agents): high 11
+role judge: agents 11; models claude-opus-5-5 11; asked for opus 11; efforts high 11
+tools (calls; agents): Bash 23; 11, Read 150; 11, StructuredOutput 11; 11
+no agent named a forbidden word, an unresolved relative path, or a path in another agent's folder, an inbox root, above its own folder or elsewhere
+details written: 11 agents
+record written: 11 agents, 0 flagged

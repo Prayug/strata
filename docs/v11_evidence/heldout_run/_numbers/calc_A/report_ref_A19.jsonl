@@ -1,0 +1,6 @@
+{"id": "q0c49efdbca", "reference": true, "why": "Determinate: SPY, prior-session VIX close > 25 and 10:30 price below previous close; mean 10:30-to-close percent change and share positive, one-minute history from 2016."}
+{"id": "q977f1ea643", "reference": false, "why": "Options backtest (covered calls with option prices and deltas); not a price-history question with a figure from the price files."}
+{"id": "qf440aaa811", "reference": false, "why": "Options backtest (put credit spreads with option prices and deltas); not a price-history question with a figure from the price files."}
+{"id": "q4a010b0a13", "reference": true, "why": "Determinate: QQQ, open >= 0.5% above previous close; distribution of the time of the session high in half-hour buckets, one-minute history from 2016."}
+{"id": "q576ecf214f", "reference": true, "why": "Determinate: SPY, open > 0.5% above previous close after a down close; share of sessions trading back to the previous close, one-minute history from 2016."}
+{"id": "qe1258ba7d8", "reference": true, "why": "Determinate: SPY, open >= 0.75% below previous close; share of sessions trading back up to the previous close, from 2016."}

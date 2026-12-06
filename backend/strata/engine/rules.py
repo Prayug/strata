@@ -182,12 +182,18 @@ class RuleStrategy(Strategy):
         # 0 DTE position meant to be sold at 14:30 on a 13:00 close was exercised instead (QQQ 2024-11-29, found by the
         # independent re-pricing in strata.research.reference_options)
         t_exit = cal.parse_hhmm(ex.time_exit.time) if ex.time_exit.enabled else None
-        if ex.time_exit.enabled and (ctx.minute >= min(t_exit, ctx.close_minute) or (ctx.is_last_tick and t_exit > ctx.close_minute)) \
+        # A time exit AT the close is the same case (V11 after the evaluation: a 13:00 exit on a 13:00 close fired at the
+        # closing instant without the flag, sold nothing, and the same-day call was exercised into shares)
+        if ex.time_exit.enabled and (ctx.minute >= min(t_exit, ctx.close_minute) or (ctx.is_last_tick and t_exit >= ctx.close_minute)) \
                 and (ex.time_exit.dte_lte is None or front <= ex.time_exit.dte_lte):
-            if t_exit > ctx.close_minute:
+            if t_exit >= ctx.close_minute:
                 pos.meta["exit_at_close"] = True  # the close instant itself may trade (Engine.close_position)
             hits.append(("time_exit", f"time {cal.fmt_hhmm(ctx.minute)} >= {ex.time_exit.time} with front DTE {front}" + (" (early close)" if t_exit > ctx.close_minute else "")))
-        if ex.dte_exit.enabled and front <= ex.dte_exit.dte and ctx.minute >= min(cal.parse_hhmm(ex.dte_exit.time), ctx.close_minute):
+        # the days-to-expiration exit and the maximum hold follow the same rule when their time is at or after the close
+        t_dte = cal.parse_hhmm(ex.dte_exit.time) if ex.dte_exit.enabled else None
+        if ex.dte_exit.enabled and front <= ex.dte_exit.dte and (ctx.minute >= min(t_dte, ctx.close_minute) or (ctx.is_last_tick and t_dte >= ctx.close_minute)):
+            if t_dte >= ctx.close_minute:
+                pos.meta["exit_at_close"] = True
             hits.append(("dte_exit", f"front DTE {front} <= {ex.dte_exit.dte}"))
         if ex.max_hold.enabled:
             held_min = (ctx.t - pos.entry_ts) / 60
@@ -198,7 +204,10 @@ class RuleStrategy(Strategy):
                 sessions = cal.trading_days_between(from_day_num(pos.entry_day), ctx.today)
                 entry_min = cal.minute_of_day_et(pos.entry_ts * 1_000_000_000)
                 # N sessions later at the same time of day (or that session's close if it ends earlier)
-                if sessions > ex.max_hold.days or (sessions == ex.max_hold.days and ctx.minute >= min(entry_min, ctx.close_minute)):
+                at_close = sessions == ex.max_hold.days and entry_min >= ctx.close_minute
+                if sessions > ex.max_hold.days or (sessions == ex.max_hold.days and ctx.minute >= min(entry_min, ctx.close_minute)) or (at_close and ctx.is_last_tick):
+                    if at_close:
+                        pos.meta["exit_at_close"] = True
                     hits.append(("max_hold", f"held {sessions} sessions >= {ex.max_hold.days}"))
         ue = ex.underlying
         spot = ctx.price(pos.symbol)
@@ -397,9 +406,9 @@ class RuleStrategy(Strategy):
     def _units(self, ctx: Context, sel) -> tuple[int, str]:
         s = self.cfg.sizing
         if s.daily_loss_stop:
-            # the positions of this strategy closed in this session, and what they lost
+            # the positions of this strategy (or, with `daily_loss_account`, of the whole account) closed in this session, and what they lost
             day0 = int(cal.session_bounds(ctx.today)[0].timestamp())
-            lost = -sum(p.pnl_close() for p in ctx.account.closed if p.strategy_idx == self.idx and p.exit_ts >= day0)
+            lost = -sum(p.pnl_close() for p in ctx.account.closed if (s.daily_loss_account or p.strategy_idx == self.idx) and p.exit_ts >= day0)
             if lost >= s.daily_loss_stop - 1e-9:
                 return 0, f"the daily loss stop is reached: positions closed today lost {lost:,.2f} (stop {s.daily_loss_stop:,.0f})"
         if s.method == "fixed":
@@ -439,7 +448,7 @@ class RuleStrategy(Strategy):
         cash = 0.0
         legs = []
         shares = 0.0
-        from strata.engine.execution import fill_price
+        from strata.engine.engine import fill_price
         for x in sel:
             if x.row < 0:
                 shares += x.leg.sign * x.leg.quantity
@@ -458,6 +467,8 @@ class RuleStrategy(Strategy):
                 return 0, "sizing by premium spent needs a position that is paid for (a debit); this one takes in a credit - size it by risk"
             budget = s.dollars if s.method == "premium_dollars" else s.pct / 100 * base
             units = min(int(budget // debit), s.max_contracts)
+            if units < 1 and s.at_least_one:
+                return 1, ""
             if units < 1:
                 return 0, f"one contract costs {debit:,.2f} in premium, more than the {budget:,.2f} budget per trade"
             return units, ""
@@ -476,6 +487,8 @@ class RuleStrategy(Strategy):
         budget = s.dollars if s.method == "risk_dollars" else s.pct / 100 * base
         units = int(budget // risk) if math.isfinite(risk) and risk > 0 else 0
         units = min(units, s.max_contracts)
+        if units < 1 and s.at_least_one and math.isfinite(risk) and risk > 0:
+            return 1, ""
         if units < 1:
             what = f"{s.pct:g}% budget" if s.method != "risk_dollars" else "risk budget"
             return 0, f"sizing: {what} {budget:,.0f} < risk per unit {risk:,.0f}"

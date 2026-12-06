@@ -109,7 +109,29 @@ class DayChain:
         self._filled = np.isfinite(self._iv) & np.isfinite(self._delta)
         self._unfilled = int(self._filled.size - self._filled.sum())  # rows still to work out: read on every access, so it is a count and not a scan
         self._exp_close: dict[int, int] = {}
-        self.iv, self.delta, self.gamma, self.theta, self.vega = (_LazyGreek(self, n) for n in ("_iv", "_delta", "_gamma", "_theta", "_vega"))
+
+    # The lazy columns are made on each read and never stored on the chain: stored, each pointed back at the chain that held it,
+    # and a chain in such a cycle (several hundred MB of arrays for a session of trade bars) was not freed when the engine moved
+    # to the next session but only when Python's cycle collector next ran. A run over a few hundred sessions held several GB.
+    @property
+    def iv(self) -> "_LazyGreek":
+        return _LazyGreek(self, "_iv")
+
+    @property
+    def delta(self) -> "_LazyGreek":
+        return _LazyGreek(self, "_delta")
+
+    @property
+    def gamma(self) -> "_LazyGreek":
+        return _LazyGreek(self, "_gamma")
+
+    @property
+    def theta(self) -> "_LazyGreek":
+        return _LazyGreek(self, "_theta")
+
+    @property
+    def vega(self) -> "_LazyGreek":
+        return _LazyGreek(self, "_vega")
 
     def _fill_missing_greeks(self, rows=None):
         """Compute IV/Greeks from observed mid quotes where the provider omitted them, for `rows` (all rows when None).

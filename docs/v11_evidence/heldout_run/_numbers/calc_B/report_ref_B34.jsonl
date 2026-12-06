@@ -1,0 +1,6 @@
+{"id": "q977f1ea643", "reference": false, "why": "Options backtest (short weekly ~30-delta calls); needs option prices and deltas, not a price-history figure from the underlying files."}
+{"id": "qec2e610088", "reference": true, "why": "Determinate frequency: SPY Fridays down 1% or more close to close, share whose next session closed below Friday's close, 1993 to the present."}
+{"id": "q2533bebe2b", "reference": true, "why": "Same frequency at the 2% threshold over the whole history, with the list of those Fridays (Friday change and next-session change)."}
+{"id": "q2514607aab", "reference": true, "why": "Author expected a question about the period, and if_asked fixes it (2020 to the present); program defaults to 2020-01-01 onward at the 2% threshold."}
+{"id": "qa56b5a0f15", "reference": true, "why": "Underlying figure is determinate (2% Fridays, 2020 on, k of n next session lower); program adds base rates (all sessions, all Fridays) and exact binomial p-values as support for the judgment asked."}
+{"id": "q19976f660b", "reference": true, "why": "Returns to the first question (1% Fridays, 1993 on); the figure part is determinate, the suggestions part has no figure."}

@@ -1,0 +1,6 @@
+{"id": "q9d71a53809", "reference": false, "why": "An options backtest (iron condor on stored option prices); out of scope for a price-history reference."}
+{"id": "qb2c4ed1e78", "reference": false, "why": "Follow-up on an options backtest asking what losing trades have in common; options backtest and no determinate figure."}
+{"id": "q50d1f4b1d4", "reference": false, "why": "Options backtest variant; the author expected a clarifying question and it remains an options backtest, out of scope."}
+{"id": "q20fe30f9f9", "reference": false, "why": "Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."}
+{"id": "q76548898d6", "reference": false, "why": "Asks for an explanation of how a drawdown figure is defined; no price-history figure to compute."}
+{"id": "qdfdd77ccfe", "reference": true, "why": "Price-history question with a determinate figure: share of SPY sessions closing above the 15:00 price, and mean/median 15:00-to-close change, over the minute-bar history."}

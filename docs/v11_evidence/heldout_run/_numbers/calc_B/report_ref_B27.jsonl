@@ -1,0 +1,6 @@
+{"id": "q6210c71289", "reference": false, "why": "options backtest; option prices are not in the price files"}
+{"id": "q1a9f7b6bbd", "reference": true, "why": "SPY daily (open from first minute bar where whole minute session): VIX previous close > 25 and open < prev close by more than 1%; share closing above open and mean/median open-to-close move; same-day VIX and prev-close bounce as alternatives"}
+{"id": "q4a010b0a13", "reference": true, "why": "QQQ whole minute sessions 2016 on with open >= 0.5% above prev close; time-of-high distribution in half-hour buckets (hourly and morning/midday/last-hour alternatives)"}
+{"id": "q3b3e4d6ef1", "reference": true, "why": "IWM daily: three strict lower closes then open <= -0.5% vs prev close; share close > open and share close[i+5] > close[i]; five-day from open as alternative"}
+{"id": "qf66a4fa98e", "reference": true, "why": "SPY Mon-Sun calendar weeks: week close <= -3% vs prior week close; next week up share and mean change, grouped 1993-2009 and 2010 on; last stored week excluded by the period_close 'ended' rule (alternative includes it); rolling 5-day reading as alternative"}
+{"id": "q0b13aee347", "reference": false, "why": "options backtest and expected to be asked about; option prices are not in the price files"}

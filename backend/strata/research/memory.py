@@ -341,7 +341,10 @@ def sessions_of(result: dict) -> dict[str, float]:
     if result.get("kind") == "graph":
         r = next((n["result"] for n in result["nodes"] if n.get("result") and n["result"].get("kind") == "probability"), None)
         return {s["date"]: s.get("end_return_pct") for s in (r or {}).get("sessions", [])}
-    return {s["date"]: s.get("end_return_pct") for s in result.get("sessions", [])}
+    # V11, after the evaluation: every qualifying session of a study (stats.qualifying_sessions), not only the most recent ones its
+    # "sessions" list keeps; a result stored before they were all kept has only those (stats.capped_only)
+    from strata.research import stats as ST
+    return {s["date"]: s.get("end_return_pct") for s in ST.qualifying_sessions(result)}
 
 
 def independence(items: list[dict], threshold: float = 0.5) -> dict:

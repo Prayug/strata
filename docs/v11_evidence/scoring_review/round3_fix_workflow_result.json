@@ -1,0 +1,1279 @@
+{
+ "impl": [
+  {
+   "owner": "reconcile",
+   "files_changed": [
+    "<work>/docs/v11_evidence/tools/numbers_reconcile.py",
+    "<work>/docs/v11_evidence/tools/refrun.py (docstring only)",
+    "<work>/work/reconcile/CHANGES.md (section Round 3 added)",
+    "<work>/work/reconcile/r3/ (tests: run_r3.sh, t3_interp.sh, t3_period.sh, t3_hash.sh, t3_rows.sh, t3_inbox.sh, mk3.py, addhash.py, nopolars.sh, env3.sh, b3tools/, earlier/ with adapted copies of the round-2 tests, and their .log files)"
+   ],
+   "items": [
+    {
+     "item": "N02",
+     "status": "fixed",
+     "how": "--python PATH is now required. refcheck.interpreter_problem(sys.argv) runs right after the root is resolved. If it returns a sentence, the tool prints it with 'Nothing was run, moved or written' and the usage line, then exits 1, even when the set is already fixed. The guard that stops when not one program ran stays.",
+     "tested": "r3/t3_interp.log. The tool as it was, given an interpreter without polars (nopolars.sh, which is PY -S): q1's polars program was moved to calc_A/superseded/q1.1.py, ref_A90.jsonl and requeued.json were written, exit 2. Now each of these exits 1 with the root's file digest unchanged: no --python, --python with no value, a missing file, PY -S, and /usr/bin/python3. With PY, all 4 programs are ok and the set is fixed."
+    },
+    {
+     "item": "N07",
+     "status": "fixed",
+     "how": "Decision D4a: each program's test-period run is kept. A turn is 'the same' only when both states are ok, refcheck.agree names a side for the whole-history runs, and refcheck.agree_over_period holds for the test-period runs. The kept program is the one agree names. The old fallback that kept the other side when the named one was not ok is gone, so a side still not ok after its second round leaves the turn open. Reconciler list rows now carry same_figures_over_the_test_period (true, false, or null when a test-period run is missing). The first half of N07 is the developer's change in refcheck.honours, used unchanged.",
+     "tested": "r3/t3_period.log. Before, q1 (agree over the whole history, not over the test period) was settled 'the same' with A kept. Now q1 is open, with whole true and test period false. Two programs that agree over both periods: same. A pair where no session qualifies in the test period (0 and 0): same. A program that repeats its bounds but studies the whole history: state 'ignores the period' and sent back. When the second round ignores the period again, the old tool settled 'the same' keeping B; now the turn is open. Reconcilers' decisions then fix the set. A second run after the set is fixed, with and without --apply, prints the hash and changes nothing."
+    },
+    {
+     "item": "N01",
+     "status": "fixed",
+     "how": "Decision D6c: reconcile_NN rows carry A_sha256 and B_sha256 (the side's program, or its note when it has no program, the same rule as numbers_inbox.side_hash). A decision counts only when it carries both hashes, they equal the files as they are now, and it was made after the turn last went back (the existing rule). Among the decisions that count, the latest is taken. The count of decisions that no longer hold is printed, by reason. BOTH WRONG decisions face the same test.",
+     "tested": "r3/t3_hash.log. The tool as it was applied a decision to a program no reconciler saw (q2, side A replaced), applied a decision without hashes (q3), sent both sides back for a BOTH WRONG on a replaced program (q4), and applied a decision on a rewritten note (q7). Now q2, q3, q4 and q7 are listed again and '5 decisions no longer hold' is printed. q1 is applied. q5's BOTH WRONG on unchanged files sends both sides back and afterwards counts as 'made before the turn went back'. q6 is settled 'the same' once B's replacement agrees with A. r3/t3_inbox.log runs it end to end with numbers_inbox.py as it stands: the hashes reach turns.jsonl, reconcile-collect writes the list's hashes into every decision (the agent's own value is overwritten), a program replaced after the decision gets its turn listed again, and the next decision fixes the set."
+    },
+    {
+     "item": "N08",
+     "status": "fixed",
+     "how": "In the second round, both sides' rows are gathered and checked before anything is moved or written: every ref_X*.jsonl is read (a file that cannot be read is an error) and every turn to send back must be found. Only then are files moved, batches and collect_calc_X.json written, and requeued.json updated. A missing row or unreadable batch exits 1 with 'Nothing was moved or written', which is now true.",
+     "tested": "r3/t3_rows.log. Before, when side B lacked q1's row, the tool left calc_A/superseded/q1.1.py, ref_A90.jsonl and collect_calc_A.json set to complete false, while printing 'Nothing was written'. Now the root's digest is unchanged in three cases: the missing B row, a ref_B01.jsonl with a line that is not JSON, and a BOTH WRONG turn missing its side-A row. With the row restored, both sides are written."
+    },
+    {
+     "item": "refrun.py docstring",
+     "status": "fixed",
+     "how": "The sentence now says the interpreter has polars, numpy and duckdb and that pandas is not installed in it. Behaviour is unchanged.",
+     "tested": "PY imports polars, numpy and duckdb, and 'import pandas' fails. r3/earlier/t_refrun.log is identical to the round-2 log."
+    }
+   ],
+   "earlier_tests_still_pass": "All earlier tests were run again from adapted copies in r3/earlier/ (run_earlier.sh). The copies source ../../env.sh, and in t_flow, t_states, t_both and t_void each decision file gets the list's hashes through addhash.py, which is what reconcile-collect now does. Compared with the round-2 logs:\n- Identical: t_names, t_refrun, t_before_ref, and t_agree (8 cases, 0 not as wanted).\n- t_skip differs only in the missing-interpreter message (now caught before anything runs) and the usage line.\n- t_inbox differs only in numbers_inbox.py's own new wording and the reference hash.\n- t_flow (real rehearsal programs, same settlements), t_both and t_void differ only in the new row fields, the printed decision counts, and the new 'why' text of a 'same' turn (so the reference.json hash changes).\n- t_states also changes on purpose for q7: side A still does not run with the period after its second round, so the turn goes to a reconciler instead of being settled 'the same' with B, and the reconciler's decision is then applied.\n'PY -I refcheck.py' prints 'refcheck: ok'. Everything runs with 'bash r3/run_r3.sh' in about 1.5 minutes.",
+   "spec_gaps": [
+    "--python is required and checked even when reference_fixed.json exists and nothing would be run. I followed SPEC3 to the letter, so checking a fixed set also needs a working interpreter.",
+    "When a calculator left both a program and a note for a turn, the side's hash is the program's. This matches numbers_inbox.side_hash and the fact that the program is what gets used. SPEC3 says 'program, or the note'.",
+    "Choosing between several decisions: the tool first drops the ones that do not count (stale hashes, no hashes, made before the turn went back) and then takes the latest of the rest. The alternative is to take the latest and treat the turn as open when it does not count. These differ only if a file is changed back to bytes an earlier decision saw, and D6c ('holds for the two files it was made on') supports the choice made.",
+    "The marker in requeued.json ('decisions up to reconciled_NN set aside') used to be written only when the turn had a decision that counted. Now it is written whenever the turn had any decision line, so a stale decision cannot come back to life if a fresh calculator writes byte-identical files.",
+    "The printed count of decisions that no longer hold covers every decision line in every reconciled_*.jsonl, so it builds up across rounds. It is a count of lines by reason of form, never by verdict.",
+    "N07's first half (refcheck.honours) cannot be shown against the tool as it was, because refcheck's earlier text is not kept. The 'before' runs use before3's numbers_reconcile.py with the current refcheck.py. They still reproduce N07's second half, N01, N02 and N08.",
+    "When one side lacks a row, the tool exits 1 (an error), as before. SPEC3 names no exit code."
+   ],
+   "notes": "1. Steps 2 and 4 must now be run as 'PY TOOLS/numbers_reconcile.py ROOT --python PY [--apply]'. Without --python, or with an interpreter that cannot import polars, numpy and duckdb, the tool exits 1 and touches nothing.\n2. Reconciler lists and decision files written by an earlier version carry no hashes. Such decisions no longer count, and numbers_inbox.py reconcile refuses lists without hashes. Run numbers_reconcile.py again to write fresh lists. Nothing sealed has been reconciled, so the real run is not affected, but any practice root with old reconciled_*.jsonl will see those turns listed again.\n3. Change in behaviour: a turn whose program on one side is still not ok after that side's second round is no longer settled 'the same' with the other side's program. It goes to a reconciler. Two ok programs that agree over the whole history but not over the test period also go to a reconciler. Expect a few more open turns than in the rehearsal (the rehearsal itself settled the same as before).\n4. The 'why' of a 'same' turn now ends 'over the whole history and over the test period (both runs agreed)', so reference.json hashes differ from round-2 runs.\n5. I found nothing wrong in refcheck.py. One limit remains: a program that prints its bounds and a sessions_in_period different from its whole run's, but computes its figures over everything, still passes honours. D4a catches it only if the other calculator's test-period run differs. That is within the docstring's stated limit.\n6. refcheck.interpreter_problem allows up to 180 seconds for the import check. The first run after a cold start may take a few seconds before any program runs."
+  },
+  {
+   "owner": "numbers-inbox",
+   "files_changed": [
+    "<work>/docs/v11_evidence/tools/numbers_inbox.py",
+    "<work>/work/numbers-inbox/CHANGES.md (section Round 3 added)",
+    "<work>/work/numbers-inbox/r3/ (new test folder: lib3.py, repro_before3.py, tests_r3.py, parse_cases.py, tests_prev_adapted.py, their .out files, before3_tree/)"
+   ],
+   "items": [
+    {
+     "item": "N01 (D6c)",
+     "status": "fixed",
+     "how": "reconcile now passes A_sha256, B_sha256, A_state, B_state and same_figures_over_the_test_period from the list into turns.jsonl. It refuses a list without the hashes, or one whose hashes no longer match the files in calc_A/ and calc_B/. reconcile-collect writes every decision taken with the two hashes from the list's row, overwriting the agent's own; it also refuses lists without hashes and sets aside a file whose A/ or B/ copies were edited (the copies are put back).",
+     "tested": "repro_before3.py N01: before3's turns.jsonl lacks the hashes, and the decisions keep the agent's bogus A_sha256 with no B_sha256 (shown). tests_r3.py N01: fields passed through; decisions carry the list's hashes even when the agent's line has other ones (overwritten); a list without hashes and a list with a stale hash are both refused with nothing made; an edited copy is set aside and put back. The ordinary case also checks the hashes."
+    },
+    {
+     "item": "N05",
+     "status": "fixed",
+     "how": "--replace now takes a value (--replace A07 or --replace A07,A12) and applies only to the batches named. A bare --replace, a batch of the other side, or an unknown batch is an error (exit 1). A batch whose only fault is a differing file is printed under its own label DIFFERS (exit 2) with the advice '--replace <batch>, or move the later file out of out/'; no todo.json is written for it. collect_calc_X.json gains a 'differs' list.",
+     "tested": "repro_before3.py N05: before3 prints TO_DO_AGAIN with no todo.json, and a bare --replace replaces in every batch (shown). tests_r3.py N05: DIFFERS A01 A02 with exit 2 and no TO_DO_AGAIN and no todo.json; bare --replace, --replace B01, --replace A07 and a bare batch word are each exit 1; --replace A01 replaces only A01 (A02 still DIFFERS) and prints the reconcilers'-list count; --replace A01,A02 gives exit 0, complete. A batch with both a refused program and a differing file appears under both labels, and its todo.json lists only the refused turn."
+    },
+    {
+     "item": "N24",
+     "status": "fixed",
+     "how": "calc first checks every folder it keeps: wrong turns, or a document that differs from the registered text, is refused before anything is made, and documents are never replaced. It then puts the current refrun.py into kept folders whose runner differs and prints how many and which. calc-collect refuses such folders and gives the current runner whenever it writes a todo.json. Each inbox record gets refrun_sha256 and refrun_replaced_in (accumulated). The same refresh applies to reconciler and comparer folders that are kept or whose file is set aside.",
+     "tested": "repro_before3.py N24: folders made by before/tools keep the earlier runner under before3's calc, and a changed instructions file is not noticed (shown). tests_r3.py N24: calc replaces the runner in A01 and A02 and records them; a second calc replaces nothing and keeps the list; calc-collect writing a todo.json for A02 gives A02 the current runner and leaves taken A01 alone; a changed or missing document is refused by calc and by calc-collect, with nothing taken."
+    },
+    {
+     "item": "N25",
+     "status": "fixed",
+     "how": "set_aside() moves the folder's trouble.txt to rejected/<batch>.<k>.trouble.txt and gives the folder the current runner. calc-collect moves a calculator's trouble.txt out of every batch folder it goes through to originals/<batch>.trouble.<k>.txt; this covers both writing a todo.json and taking the batch complete.",
+     "tested": "repro_before3.py N25: in before3 the calculator's and the comparer's trouble.txt stay in the folder (shown). tests_r3.py N25: A01 (todo.json written) and A02 (taken) have their notes in originals/ as .trouble.1.txt, and the fresh calculator's note becomes A01.trouble.2.txt; the comparer's note goes to rejected/cmp_01.1.trouble.txt and is not filed as the fresh comparer's own; a reconciler's goes to rejected/reconcile_01.1.trouble.txt (case n01_copy)."
+    },
+    {
+     "item": "N03 (D2b)",
+     "status": "fixed",
+     "how": "compare-collect calls refcheck.interpreter_problem(sys.argv) before anything else; on a problem it prints the sentence and exits 1 with nothing taken or recorded. Before a failure is accepted, the program is run with the same interpreter over refcheck.PERIOD. If it fails there too, the tool stops (exit 1): earlier batches stay taken, the current batch is neither taken nor set aside, collect_compare.json is written, and the message names only the batch.",
+     "tested": "repro_before3.py N03 and D2b: before3 with /usr/bin/python3 records a false 'did not run'; a program that fails everywhere is taken (both shown). tests_r3.py N03: no --python, /usr/bin/python3 (cannot import polars) and a missing path each give exit 1 with no numbers_cmp file, collect_compare.json or rejected/; with PY the false note goes to a fresh comparer. tests_r3.py D2b: exit 1, 'STOP at cmp_02 ... does not run there now', no question id printed; cmp_01 taken with its ALTERNATIVE recorded; cmp_02 not taken, not set aside, and its numbers.jsonl still in the folder."
+    },
+    {
+     "item": "N04 (D2a)",
+     "status": "fixed",
+     "how": "Bounds are taken as given, also when the start is after the end, and the program is run with exactly those bounds. If it fails, the failure is recorded as D2 says; if it runs, the batch goes to a fresh comparer, and the reason in .why.json gives the bounds as written.",
+     "tested": "repro_before3.py N04: before3 sends the reversed-bounds note to a fresh comparer with the untrue 'without a note' reason (shown). tests_r3.py N04: q5d11e61b14 with --start 2021-12-31 --end 2020-01-02 is taken with exit 0 and recorded {start 2021-12-31, end 2020-01-02, how 'did not run'}; a program that runs with those bounds goes to a fresh comparer with the bounds in its reason. parse_cases.py covers the parser."
+    },
+    {
+     "item": "N27 (D2a)",
+     "status": "fixed",
+     "how": "The new parser reference_failed_note() reads the note. A colon or other mark after FAILED, a date not in YYYY-MM-DD form or not a real date, a bound twice, the bounds out of order, another '--' word, or a bound after the free text is a fault of form: nothing is run, the batch goes to a fresh comparer, and the printed line says the REFERENCE FAILED note is not in the form asked and names the kind. Line numbers go to .why.json under reference_failed_form. With no bound, the program runs over its default period.",
+     "tested": "repro_before3.py N27: before3 runs the program once with no bounds, writes '(no bounds)', and prints nothing about form (shown). tests_r3.py N27: the colon, 2021/03/01 and bound-twice notes each give exit 2 with the form printed, and the marker program shows nothing was run; with no bound the program runs once with no arguments, so a fresh comparer; a no-bound note on a program that fails over its default period but runs over the test period is taken, with start and end null. parse_cases.py: 20 of 20."
+    }
+   ],
+   "earlier_tests_still_pass": "Earlier round's tests (F/work/numbers-inbox/tests_new.py), copied as r3/tests_prev_adapted.py and run on the changed tools: 67 of 67 pass. Each adaptation is marked 'ROUND 3:'. (1) --replace now names its batch, and a differing file is expected under DIFFERS, not TO_DO_AGAIN. (2) The by-hand reconcilers' list carries A_sha256 and B_sha256. (3) compare-collect from an unrecorded inbox is given --python. (4) The case with the start after the end now expects it to be taken (D2a); the impossible date is still a form fault, now printed as form. (5) The program that 'prints a period outside the bounds' now keeps to the test period, and the note uses other bounds. A reference that ignored every period could not have been fixed (D5) and now triggers the D2b stop. Also run: tests_r3.py 50 of 50 pass (this round, plus the ordinary case calc A/B -> calc-collect -> reconcile -> reconcile-collect -> numbers_packets -> compare -> compare-collect, all exit 0); repro_before3.py 13 of 13 defects shown with before3; parse_cases.py 20 of 20. Round 2's repro_before.py was not run again: it only exercises before/tools. Outputs are in r3/*.out.",
+   "spec_gaps": [
+    "D2a lists a colon, another date form and a bound given twice as form faults. I also treated these as faults of form: the bounds in the order --end before --start, any other '--' word where a bound stands (for example --start=D or --from), and any --start or --end inside the free text after the bounds. The last catches 'REFERENCE FAILED --start D, --end D', which would otherwise silently drop the end bound. Its cost: a comparer who mentions '--start' again in its explanation gets a fresh comparer.",
+    "Printing the form fault, as D2a asks, reveals that a batch holds N comparer no_reference marks (a count per batch, no line or turn). Line numbers stay in .why.json under the new key reference_failed_form.",
+    "D2b's test over the test period uses refcheck.honours(obj, *PERIOD) without the whole-history run, so it is weaker than D5. It can only make the stop rarer, never accept a false failure.",
+    "calc-collect moves a calculator's trouble.txt out of every batch folder it goes through, not only when it writes todo.json or takes the batch. That includes a waiting batch and a DIFFERS batch. The note is kept in originals/ either way.",
+    "The runner refresh and the document check, which SPEC3 asks for in calculators' folders, also apply to reconcilers' and comparers' folders. Kept folders in reconcile/compare get the current runner. A folder whose file is set aside is given the current runner (the earlier agent could have edited it). A document that differs from the registered text is refused in every collecting mode.",
+    "Beyond SPEC3, reconcile refuses (nothing made) a list whose rows lack A_sha256/B_sha256, or whose hashes no longer match the files in calc_X/. The message says to run numbers_reconcile.py again. reconcile-collect sets aside a reconciler's file when its A/ or B/ copies were changed, and puts the copies back, as compare-collect does for comparers (finding 49).",
+    "A_state and B_state are named in the reconciler's prompt but were never passed into turns.jsonl. They are passed now with the new fields.",
+    "N15 belongs to the judging owner, but numbers_inbox.py reads the same records. Here too, an inbox_*.json without an 'inbox' value is now a refusal naming the file; before, it was skipped.",
+    "Argument checking is stricter: an extra word ('calc-collect R I A A07' without --replace), a flag without its value, or an unknown flag is an error in every mode.",
+    "collect_calc_X.json gains a 'differs' list beside the keys SPEC.md gives. numbers_reconcile.py reads only 'complete' and keeps extra keys when it rewrites the file."
+   ],
+   "notes": "The real run's calculator folders hold the earlier refrun.py. calc-collect gives the current runner only to a batch it writes a todo.json for, and calc gives it to every kept folder and records them in inbox_calc_X.json under refrun_replaced_in. So run 'PY TOOLS/numbers_inbox.py calc ROOT <inbox_calcA> A' and the same for B before step 1. It is safe: folders are kept and their work is untouched. It refreshes every runner and records which batches' first-round calculators worked with the earlier one, which the scoring log needs for that departure. If it refuses because a document differs from the registered text, find out why before going on: the tool never replaces documents.\n\nreconcile and reconcile-collect now need lists from the round-3 numbers_reconcile.py (rows with A_sha256 and B_sha256). Earlier lists are refused. If a calculator's file is replaced with --replace after the list was written, reconcile refuses until numbers_reconcile.py is run again.\n\ncompare-collect must be given '--python PY'. With any interpreter that cannot import polars, numpy and duckdb it takes nothing. If it prints 'STOP at cmp_NN', the interpreter or the price files are at fault. Batches before that one stay taken; fix the cause and run it again.\n\nA batch under DIFFERS needs a decision from the person running the scoring, not fresh calculators: '--replace <batch>', or move the later file out of out/. Running the workflow again on it would only create more differing files.\n\nNot covered, and worth knowing: a fresh calculator still finds the earlier calculator's out/report.jsonl, with a 'why' for each turn, including the turns to do again. A fresh reconciler or comparer still finds any scratch files the earlier agent left in its folder. Only trouble.txt is moved out. This round changes nothing in numbers_packets.py."
+  },
+  {
+   "owner": "judging",
+   "files_changed": [
+    "<work>/docs/v11_evidence/tools/judge_inbox.py",
+    "<work>/docs/v11_evidence/tools/judge_third_split.py",
+    "<work>/work/judging/CHANGES.md (section Round 3)",
+    "<work>/work/judging/r3/ (lib.py, case_d3a.py, case_collect.py, case_make.py, case_path3.py, old_case_*.py, run_all.sh, out_*.txt)"
+   ],
+   "items": [
+    {
+     "item": "N09",
+     "status": "fixed",
+     "how": "In judge_inbox.py, check() now reads after_reply as \"none\" only when it is absent, null or \"\". Any other value must be one of the six strings, or the line is a fault of form and the file goes to a fresh judge (D3a). In judge_third_split.py, the signature uses the same reading. A verdicts line with a verdict, after_reply or in_scope that is not allowed is a refusal: it names the files and line numbers, never the value, and nothing is written. So such a line is never read as \"none\".",
+     "tested": "r3/case_d3a.py. BEFORE3: after_reply false, 0, [] and {} were taken as none, and the third split read false as none (differ 0). NEW: all five values (false, 0, [], {}, \"maybe\") are set aside with reason after_reply and their folders follow TO_JUDGE_AGAIN. Absent, null and \"\" are taken. The third split reads absent/null/\"\" as none (differ 0), and a hand-edited false or unknown word makes it refuse (rc 1, nothing written)."
+    },
+    {
+     "item": "D8a",
+     "status": "fixed",
+     "how": "In check(), explanation_problem may be absent, null or a string. A null is no longer a fault of form. Other types are still faults, as in the tally.",
+     "tested": "case_d3a.py: BEFORE3 set the null file aside; NEW takes it. case_path3.py feeds null explanation_problem lines through the whole path. In old_case_inbox.py, the 'fields' check was flipped on purpose and passes."
+    },
+    {
+     "item": "N10",
+     "status": "fixed",
+     "how": "collect now reads each file as bytes and decodes it inside a try. A file that is not UTF-8 is a fault of form, and a line nested too deep counts as 'does not parse'. Each batch is dealt with inside its own try. An exception is recorded as 'CONFLICT: <batch> (folder ..): could not be dealt with (<error type>)' and the loop goes on. collect_<letter>.json is written in a finally. A batch taken under D3 goes on the list as soon as its verdicts file is written.",
+     "tested": "case_collect.py, with the second of three batches broken and the first taken under D3 in the same run. Four ways: not UTF-8, unreadable (chmod 0), a folder named verdicts.jsonl, and a line nested 100000 deep. BEFORE3: a traceback each time, and the D3 batch is not on the list. NEW: the first and third batches are taken and the record lists the D3 batch. Not UTF-8 and nesting are set aside to a fresh judge (exit 2). Unreadable and folder are CONFLICTs (exit 1)."
+    },
+    {
+     "item": "N11",
+     "status": "fixed",
+     "how": "A returned file counts as 'the same as one set aside' when its bytes are the same, or when its object lines, as a set of canonical JSON strings (keys sorted), equal those of a file set aside for that batch. Such a file is set aside again and never taken under D3.",
+     "tested": "case_collect.py: the set-aside file sent back with a trailing space, with its lines in reverse order, and with its keys in another order. BEFORE3 took all three under D3. NEW sets each aside as 'not a fresh judge's' and keeps it off the D3 list. A really fresh judge with the same form is then taken."
+    },
+    {
+     "item": "N12",
+     "status": "fixed",
+     "how": "When the batch was taken before, a file is identical if it has no fault other than the reply form and its kept lines equal verdicts_<batch>.jsonl. So a copy of a file taken under D3 is moved to originals/ and is not a conflict. A different file is still a conflict.",
+     "tested": "case_collect.py: originals/A01.jsonl (taken under D3) copied back. BEFORE3 reported a CONFLICT with rc 1. NEW moves it (and an ordinary identical copy) to originals/ with no conflict. A changed copy is still a CONFLICT (rc 1)."
+    },
+    {
+     "item": "N13",
+     "status": "fixed",
+     "how": "collect now separates two kinds of refusal. A changed batch, or a batch with no folder recorded, still gets the advice of a new inbox root. A folder that was touched (a turn file or document changed, added or removed, or unreadable) or is missing gets a message that names the folders and says to move a touched one away and run 'judge_inbox.py make <root> <inbox> <L>' again on the same inbox root. make now also checks the documents of a folder it keeps, and gives the same advice for it.",
+     "tested": "case_make.py, for turns/notes.json added, a turn file changed, a document changed and the folder missing. BEFORE3 advised a new inbox root. NEW names the folder and the command. make without moving the folder is refused with the same advice. After moving it, make on the same root remakes only that folder under a new token (FOLDERS lists only it), and collect then takes all 11 batches. A changed batch still gets the new-root advice."
+    },
+    {
+     "item": "N14",
+     "status": "fixed",
+     "how": "make refuses an inbox root whose own name is not ^[0-9a-f]{10}$, for every letter. The message gives the secrets.token_hex(5) command. The docstrings of judge_inbox.py and judge_third_split.py now state what is hidden and what is not: the folders above the root, the smaller C batches, and the rubric's sentence.",
+     "tested": "case_make.py: BEFORE3 accepted j3. NEW refuses j3, inbox_C, third, C01, ABCDEF0123 and abcdef01234 (nothing is created). It accepts 0123456789 and H()-made names, and the check applies to letter B too. case_path3.py shows that the path given to a judge ends <10 hex>/<10 hex>."
+    },
+    {
+     "item": "N26",
+     "status": "fixed",
+     "how": "Same change as N14 on the tool side: an inbox root that is numbered or named after a letter can no longer be made. eval_judge.js already refuses non-token names; that is the developer's file and I did not change it.",
+     "tested": "case_make.py (as for N14). The old cases were rerun with hex roots."
+    },
+    {
+     "item": "N15",
+     "status": "fixed",
+     "how": "load_record() is used for every inbox_*.json of _judging and _numbers, in make (the shared-root check and the D10 check) and in collect. It refuses a record, naming it, when the record does not parse, is not UTF-8, is not an object or has no non-empty \"inbox\". third_meta.json and collect_<L>.json that do not parse are also refusals that name the file.",
+     "tested": "case_make.py: BEFORE3, with inbox_A.json broken, accepted make B into an empty folder inside A's root. NEW: inbox_A.json that does not parse, has no inbox, is a list, or is not UTF-8 makes both make B and collect A refuse, naming _judging/inbox_A.json, with no traceback. A broken or inbox-less _numbers/inbox_calc_A.json makes make B refuse, naming it. With the records readable again, make inside A's root is refused as 'lies inside'."
+    },
+    {
+     "item": "D10",
+     "status": "fixed",
+     "how": "make B refuses until letter A is complete, and make C until A and B are (the third split is still required too). A letter is complete when every batch_<L>* has its verdicts_<batch>.jsonl and no folder recorded for the letter still holds a verdicts.jsonl. The refusal gives counts and folder names only.",
+     "tested": "case_make.py: BEFORE3 accepted make B before any A verdict. NEW refuses make B with A unjudged (11 of 11 not taken), with one A batch sent back (1 of 11), and with a stray verdicts.jsonl left in an A folder (the folder is named). It accepts once A is complete. make C is refused with a B batch's verdicts moved away and with a stray file in a B folder, and accepted once both are complete. case_path3.py also shows make B refused while A's files are still in its folders, and make C refused before the third split."
+    },
+    {
+     "item": "whole path (split -> make A -> collect A -> make B -> collect B -> third split -> make C -> collect C)",
+     "status": "fixed",
+     "how": "The ordinary path in the round-3 order on a copy of F1 (3 configurations, 981 packets), with valid made-up verdicts. Some A lines carry after_reply absent, null or \"\" and explanation_problem null.",
+     "tested": "r3/case_path3.py: 0 checks failed. Every turn is judged by A and B, and the differing ones by C. The third split's count of differing turns equals the plain count with absent/null/\"\" read as none. No verdicts.jsonl is left in a folder, and collect C run again changes nothing. For information only: judge_tally.py (another owner's, as it stood at the time) ran on this root with --rehearsal --without-numbers and returned rc 0."
+    }
+   ],
+   "earlier_tests_still_pass": "I reran the earlier round's cases from F/work/judging, copied and adapted in r3/ as old_case_path.py, old_case_split.py, old_case_inbox.py, old_case_more.py and old_case_real.py (rehearsal and F1). Every one ends '0 checks failed'. The adaptations were on purpose: every inbox root is named with ten hex characters, the letters are made one after the other (D10), the 'around A's root' case uses a hex-named parent, and explanation_problem null is now expected to be taken (D8a). old_case_real gives the same counts as the earlier round: rehearsal A/B 11, C 1; F1 A/B 95, C 21; nothing set aside. The full run is r3/run_all.sh: 10 scripts, all passing, in about 40 seconds.",
+   "spec_gaps": [
+    "A verdicts.jsonl that is not UTF-8: your list of cases expected exit 1, but SPEC3 says it is a fault of form. I followed SPEC3: the file is set aside, goes to a fresh judge, and collect exits 2 when nothing else is wrong. Exit 1 with the first and third batches still dealt with is shown with real errors (an unreadable file, a folder named verdicts.jsonl), which are recorded as CONFLICTs.",
+    "judge_third_split.py: SPEC3 says only that a bad after_reply is never read as \"none\". I chose a refusal that writes nothing, and it covers every field of the signature (verdict, after_reply, in_scope), not after_reply alone. collect never takes such lines, so on a normal run this changes nothing.",
+    "D10 'complete': besides every batch taken, I also require that no folder of the letter still holds a verdicts.jsonl (a waiting conflict). This follows D10's sentence that a letter's verdict files are out of its folders before the next letter starts.",
+    "make now also checks the documents of a folder it keeps, not only its turns, so that make and collect agree on what counts as 'touched'. In collect, a folder file that cannot be read also counts as touched.",
+    "The ten-hex rule is lower-case only, the same as secrets.token_hex and eval_judge.js. Upper-case hex is refused, and the message says so.",
+    "The folders above the inbox root are not checked. They still appear in the absolute path eval_judge.js gives a judge, so the docstrings state this as a remaining limit.",
+    "An error while one batch is dealt with is reported as a CONFLICT, which needs a person. Only the error's type is printed, never its text, because the text could carry a path or content. The batch is not sent to a fresh judge automatically.",
+    "judge_split.py is unchanged. None of N09 to N15, N26, D8a or D10 touches what it does: it only checks whether inbox records exist, and its docstring says nothing about letters in a judge's path."
+   ],
+   "notes": "Before the real run, the developer should know:\n- Every judges' inbox root must be a folder whose own name is ten lower-case hex characters. Make one with: python -c \"import secrets; print(secrets.token_hex(5))\". make refuses anything else, for every letter. Roots named like those in the e2e replay (inbox/j1, j2, j3) and in the earlier v-judging scripts are now refused, so those scripts will not run as written. Keep the folders above the root neutral too (one plain parent for all letters), because they are part of the path a judge is given.\n- The letters must run strictly in order. Run make B only after collect A exits 0 and no verdicts.jsonl is left in A's folders. Run make C only after the same holds for B and judge_third_split.py has run.\n- A judge's file that is not UTF-8 now goes to a fresh judge: it appears under TO_JUDGE_AGAIN.\n- A line 'CONFLICT: <batch> (folder ..): could not be dealt with (<error type>)' needs a person: check that folder (permissions, a folder in place of the file) and _judging/rejected and _judging/originals, then run collect again. The record is written either way, and other batches are not held up.\n- When collect names a touched or missing folder, the remedy is to move that folder out of the inbox root and run make again on the same root. Only a changed split or batch needs a new inbox root.\n- collect_<L>.json and inbox_<L>.json keep their form, so records written by the round-2 tool are still read.\n- judge_tally.py (owner tally) must keep the same reading for D3a and D8a: after_reply none only when absent, null or \"\", and explanation_problem null is not a fault. The version I saw does this (None and \"\" read as none; null explanation allowed). I ran it only for information, on the path3 practice root (rc 0).\n- I removed the two .pyc files my syntax check had written into TOOLS/__pycache__; the other files in that folder are as I found them."
+  },
+  {
+   "owner": "tally",
+   "files_changed": [
+    "<work>/docs/v11_evidence/tools/judge_tally.py",
+    "<work>/docs/v11_evidence/tools/tally_crosscheck.py",
+    "<work>/docs/v11_evidence/tools/report_tables.py",
+    "<work>/docs/v11_evidence/tools/independent_tally/make_fixture.py",
+    "<work>/docs/v11_evidence/tools/independent_tally/count_cases.py",
+    "<work>/docs/v11_evidence/tools/independent_tally/FIXTURES.md",
+    "<work>/docs/v11_evidence/tools/independent_tally/README.md",
+    "<work>/work/tally/CHANGES.md"
+   ],
+   "items": [
+    {
+     "item": "N16",
+     "status": "fixed",
+     "how": "tally_crosscheck.py now works out explanation_problems and explanation_problems_by_both from the judges' own files, using D8 and D8a. It no longer takes them from the registered rows. Choice 7 is accepted only when the turns where w1 or w2 differ are exactly the turns whose non-empty fields (on the lines each program reads) are all none-words or have no letter or digit.",
+     "tested": "work/tally/r3/t_r3_cross.py on H0 and H2 (t_r3_cross_H0.txt, t_r3_cross_H2.txt). Five broken flag() copies: drop every flag, the old word list, flag everything, drop half, and the round-2 rule. before3's cross-check exits 0 on all five; the new one exits 1 on all five. On the true tally both exit 0."
+    },
+    {
+     "item": "N17",
+     "status": "fixed",
+     "how": "The rows marked reference_failed must be exactly the turns collect_compare.json lists whose question has a reference program (D2). It prints how many are marked but not listed and how many are listed but not marked; any mismatch gives exit 1.",
+     "tested": "t_r3_cross.py (b): one more failure on a turn with no reference program: before3 exit 0, now exit 1. One more turn marked same: exit 1 on both. One fewer: exit 1 on both. t_r3_tally.py: a rehearsal tally of H1 (two unverified failures) gives exit 1 with 'marked and not listed: 2'."
+    },
+    {
+     "item": "N18",
+     "status": "fixed",
+     "how": "Step 1 rebuilds every summary key from the root's files and compares it exactly: true is not 1, null is not 0, floats must match to 1e-9. A key that differs prints as NOT AGREEING; a key the checker does not know prints as NOT CHECKED. Either gives exit 1. _notes and _how are compared with a rerun of judge_tally.py.",
+     "tested": "t_r3_walk.py, each summary key changed in turn, also giving counts as true, as text, or null for 0: H0 33483 changes, H2 28089, 0 missed. Each key removed and an unknown key added to each object: 16921 and 14181 changes, 0 missed. Through the real command line, a sample of 129 changed summaries: all exit 1 now; before3 missed 62 of the 129 (t_r3_walk_H0_cli_old.txt)."
+    },
+    {
+     "item": "N19",
+     "status": "fixed",
+     "how": "The cross-check rebuilds every row field, right_end and completed included, from that row's own verdict, mark and reference fields and compares it. A row field it does not know prints as NOT CHECKED.",
+     "tested": "t_r3_cross.py (d): completed, right_end, or both flipped in one row: before3 exit 0, now exit 1. t_r3_walk.py rows: each field of one row per configuration changed, removed, and an unknown field added. 195 changes on each of H0 and H2, 0 missed."
+    },
+    {
+     "item": "N20",
+     "status": "fixed",
+     "how": "judge_tally.py checks --out and --summary before it removes or reads anything. It refuses an option given with no value or given twice, a path inside the root, a folder, a missing parent folder, both options naming the same file, and an existing file that is not an earlier output of this tool. Unknown arguments are refused too. Every refusal ends 'Nothing was removed or read.'",
+     "tested": "t_r3_tally.py (t_r3_tally.txt): before3 deleted the root's reference.json and measures.json. Now every bad case is refused and nothing is deleted. Earlier output files are still accepted and replaced."
+    },
+    {
+     "item": "N21",
+     "status": "fixed",
+     "how": "Measures fields are type-checked through MEASURE_TYPES. Key and dispositions must be text. withheld, handed_out_again and interrupted must be booleans. Times, tokens, cost, calls, replies and the two counts must be a finite number (not a bool) or null. The tally stops with 'Measures not complete or not of the form the tally reads', naming each bad field. The cross-check does the same checks.",
+     "tested": "t_r3_tally.py: 8 wrong-type cases. before3 read them as false, crashed with a TypeError after printing figures, or failed on an unhashable key. Now all 8 are refused before any figure is printed. Fixture H3 (--faulty-measures) is refused with the bad fields named; count_cases shows 3 rows with a field of the wrong type."
+    },
+    {
+     "item": "N22",
+     "status": "fixed",
+     "how": "When the summary was made with --without-numbers, step 2 of the cross-check leaves out the figures that depend on the numbers. Step 1 rebuilds that summary's keys the same way the tally does.",
+     "tested": "t_r3_tally.py: --without-numbers tallies of pipe3, of a rehearsal, and of H0. The before3 cross-check exits 1 on them; the new one exits 0. report_tables.py also runs on that kind of summary."
+    },
+    {
+     "item": "N23",
+     "status": "fixed",
+     "how": "Every export_meta.json must hold sealed as a JSON boolean. If it is absent or of another type, the tally stops on every run, with or without --rehearsal. The cross-check checks the same.",
+     "tested": "t_r3_tally.py: sealed set to \"true\", to 1, and left out. All three are refused now, with and without --rehearsal; before3 accepted them under --rehearsal. The t_after run's corrupt export_meta case is now caught by this check."
+    },
+    {
+     "item": "D8a",
+     "status": "fixed",
+     "how": "flag() treats a field with no letter and no digit as empty. The docstring, the notes (which now count the D8 and D8a cases apart) and _how say so, and so do report_tables.py's label, make_fixture.py, count_cases.py, FIXTURES.md and README.md.",
+     "tested": "t_r3_tally.py: fields of \"-\", \".\", \" - \", \"...\" and null leave the count at 73, where before3 counted 92. The cross-check exits 0 on those roots. In the rerun round-2 test, G0's explanation_problems goes from 65 to 63. H0 and H2 contain D8a cases and the cross-check exits 0 on them."
+    }
+   ],
+   "earlier_tests_still_pass": "Yes, with the intended differences. I reran the round-2 tests as work/tally/r3/t_after_r3.py (output r3/t_after.txt) and r3/t_crosscheck_r3.py (output r3/t_crosscheck.txt); neither prints \"NOT AS EXPECTED\". Compared with round 2, the only differences are: (1) the new notes lines; (2) G0's explanation_problems falls from 65 to 63 because of D8a; (3) the corrupt export_meta case is now refused by the sealed check; (4) the measures message is worded differently; (5) G1 and G2, rehearsal tallies of fixtures with unverified failures, now make the cross-check exit 1 because of N17, as intended. G0 still exits 0. All 7 tampered cases still exit 1, and the case with rows and summary changed together is now also caught in step 1.",
+   "spec_gaps": [
+    "N23: sealed absent is refused as well as sealed of the wrong type. SPEC3 names only the type.",
+    "N20: unknown arguments, an option given twice, --out and --summary naming the same file, a folder, and a missing parent folder are also refused. These are additions beyond the listed cases.",
+    "N21: dispositions must be text, and interrupted is type-checked only when present, because it is optional.",
+    "_notes and _how are checked by rerunning judge_tally.py and comparing. This shows they were not changed after writing; it does not show they are right.",
+    "N17 consequence: a rehearsal tally of a root with unverified reference failures (G1, G2, H1) now fails the cross-check by design.",
+    "Choice 7 for w1 uses all C lines. If a C line w1 reads does not change any result, it would show as UNEXPLAINED rather than be silently accepted.",
+    "D3a was already met in judge_tally.py. Only a comment and the docstring changed; tests confirm null and \"\" are read as none, and false, 0, [] and \"None\" are refused.",
+    "--faulty-measures now also writes three fields of the wrong type. This is outside the earlier fixture spec."
+   ],
+   "notes": "Run tally_crosscheck.py after the tally, with --keep pointing outside the root. It exits 1 on any differing or unknown row field or summary key, and the report's tables should be used only when it exits 0. The walk tests import tally_crosscheck.py and call check_summary and check_rows in-process to make about 40,000 changes. The cli mode confirms on a sample that the real command line behaves the same. I did not edit w1_tally.py, w2_tally.py, refcheck.py, numbers_prepare.py, or anything under eval/, wf/, roots/, before/, before3/ or findings/. Scratch files and fixtures (H0 to H3, copied from src_pipe3) are in work/tally/r3/. CHANGES.md has a new 'Round 3' section listing each item, each file and each test."
+  },
+  {
+   "owner": "audit",
+   "files_changed": [
+    "<work>/docs/v11_evidence/tools/agents_audit.py",
+    "<work>/work/audit/CHANGES.md",
+    "<work>/work/audit/r3/test_r3.py",
+    "<work>/work/audit/r3/test_audit_r2_adapted.py"
+   ],
+   "items": [
+    {
+     "item": "Working folder in a transcript line (finding asked for first)",
+     "status": "fixed",
+     "how": "I looked at the keys of the lines only, in wf_9b29b8d2-14f and wf_8d4159e9-8bc. Every user, assistant and attachment line has `cwd`; the api-request lines and data-flow-records lines do not. In all 17 transcripts `cwd` is the same on every line: the repository where the session started (<repo>). It does not follow `cd`, so each Bash call starts there again. The tool now resolves each tool call against the `cwd` of its own line.",
+     "tested": "A key census script over both folders: one distinct cwd per agent. test_r3.py has agents with cwd = repository, cwd = the agent's own folder, and no cwd."
+    },
+    {
+     "item": "SPEC3 agents_audit 1: relative paths (the gap its author named)",
+     "status": "fixed",
+     "how": "Relative paths are now resolved in file-tool path fields (Glob's pattern against its own path), in searches given no path (they reach the working folder), and in commands. Commands are split the way the shell splits them, with `cd`/`pushd` followed, heredocs and `python -c` handled, and text written into files or printed by echo skipped. A relative path whose folder cannot be known (no cwd recorded, or `cd \"$X\"`, `$(...)`, `cd -`) goes into a new flagged class `relative`.",
+     "tested": "r3/test_r3.py with the earlier tool first (r3/test_r3_with_before.out): it flags only A04 and misses `cat docs/v11_evidence/x` (cwd = repository), `ls ../other_side` and `ls ../../calcB/B01` from inside the agent's folder, `cd own && cat ../A01/...`, the relative Read, the line without cwd, and `cd \"$WORK\"`. The changed tool flags each one in the right class and resolves the paths correctly in the details file. 68 checks, all pass."
+    },
+    {
+     "item": "SPEC3 agents_audit 1: forbidden words (--forbid WORD)",
+     "status": "fixed",
+     "how": "New flagged class `forbidden`. Built-in words: v11_evidence, heldout, backend/strata (also backend\\strata and backend.strata, as refrun.py uses), .claude/projects. `--forbid` can be repeated; a word starting with `/` is also matched against resolved paths. Every path and every word of every field is checked, after variables are substituted, plus the names of the shell variables used. The agent's own saved tool output is not forbidden for .claude/projects. A --folder, an own folder or an --allow prefix that holds a forbidden word makes the tool exit 1. Written content counts: a program that names the price files is `allowed`; one that names a sealed folder or a forbidden word is `forbidden`.",
+     "tested": "test_r3.py covers a forbidden path in a python heredoc (command), one in a Write's content, the bare word `heldout` in a grep, and `../../calcB/B01` under `--forbid <inbox>/calcB` (without it, the same path is `elsewhere`). The price files named in a Write's content come out `allowed`. The error cases all exit 1."
+    },
+    {
+     "item": "SPEC3 agents_audit 2 / N30: --record FILE (models and efforts per role, counts only)",
+     "status": "fixed",
+     "how": "--record writes one JSON object: the transcript folders (how many, and their own names), agents, tool calls, classes (paths, calls, agents, by kind), counts, working-folder classes, models (message.model ids), efforts, by_role (agents, models, the model the workflow asked for in meta.json, efforts), tools, and by_agent (label, models, efforts, tools, classes reached, flagged). It also holds the flagged count and labels. The printed output now has one line per role.",
+     "tested": "test_r3.py checks the record's keys and that every string in it is a key, a label, a model, an effort, a tool, a class or a kind. It also checks that the record holds no slash, no --forbid word and no transcript text, and that its counts equal the printed ones. Records of both real folders have 0 slashes; the reviewers' record gives review: 7 agents, claude-opus-5-5, asked for opus, effort medium."
+    },
+    {
+     "item": "SPEC3 agents_audit 3: keep exit 0/2/1 and --details (never printed)",
+     "status": "fixed",
+     "how": "Kept as before. I also fixed a defect that was already there: an argparse error (an unknown option, or --folder missing) exited 2, the same code as 'flagged'. It now exits 1 and does not repeat any path from the command line. --details and --record may not be the same file, and may not be inside a transcript folder.",
+     "tested": "test_r3.py error checks: an unknown option and a missing --folder now exit 1 (the earlier tool given --forbid/--record exited 2), and the error output holds no path. The clean agent alone exits 0."
+    }
+   ],
+   "earlier_tests_still_pass": "I ran the round-2 test work/audit/test_audit.py unchanged against the new tool, and 11 checks failed, all for intended reasons. The bare `ls turns` after `cd` is now seen (own +1). The relative Read and the Grep with no path now resolve into the working folder (elsewhere +2). Another agent's saved output under .claude/projects is now `forbidden` (elsewhere -1). The label lines are reworded ('agents with something in'). The adapted copy r3/test_audit_r2_adapted.py passes every check, and the original test still passes on before3's tool. On the seven reviewers' real transcripts the new tool gives elsewhere 28, the same as last round's real_run.txt, and 180 relative paths are now resolved. The earlier tool's output on that folder is byte-identical to real_run.txt apart from the details line.",
+   "spec_gaps": [
+    "Written content (Write/Edit text, final answers, descriptions) is checked for absolute paths and forbidden words, but its relative paths are not resolved: a program's relative path depends on where the program later runs, which the audit cannot know. Heredoc and `python -c` programs inside a command are resolved, because they run in the command's folder.",
+    "`forbidden` is checked before `own` and `allowed`. So that this never misfires, a --folder, an agent's own folder or an --allow prefix that holds a forbidden word is refused (exit 1) instead of flagging every agent.",
+    "The class `relative` also covers a `cd` to a folder the audit cannot know (`cd \"$X\"` with X not set in that command, `cd $(...)`, `cd -`), not only lines without a recorded cwd.",
+    "I added `backend\\strata` and `backend.strata` to the built-in words, to match refrun.py's list.",
+    "A search tool given no path now counts its working folder as a path reached. With the repository as cwd that is `elsewhere` (flagged), because such a search covers the whole repository, docs included.",
+    "The record includes the transcript folders' own names (not their paths) and the model the workflow asked for (meta.json `model`), next to the resolved ids from message.model.",
+    "--forbid words must be at least 3 characters with no surrounding spaces, and are never printed or recorded, since they may be paths.",
+    "SPEC3's order line for the audit does not mention --forbid or --details. For calculators it should carry --forbid for the other side's inbox, the repository's docs and the run root (see notes).",
+    "URLs are still counted apart and not flagged, as SPEC.md says. Calculators have no network, so the developer should read the URL count line.",
+    "Built-in heuristics to keep noise down (in the docstring): the patterns of grep/rg/sed/awk, echo/printf text, cat/tee heredoc bodies, `s/...`, digit-led words and `n/a`-like words are not treated as paths."
+   ],
+   "notes": "Command to run after side A's calculators (PY = <repo>/backend/.venv/bin/python, <data> = the folder given to the workflow as data, the one that holds market/datasets, ROOT = the sealed run's root):\nPY -I TOOLS/agents_audit.py <transcript folder of side A's run> --folder \"<inbox>/calcA/{batch}\" --allow <data> --allow PY --forbid \"<inbox>/calcB\" --forbid <repo>/docs --forbid <ROOT> --details <file outside the transcripts> --record <file outside the transcripts>\nFor side B, swap calcA and calcB. Exit 0 means clean.\n\nHow each breach shows up:\n- A calculator reaching another side-A folder shows as `other`.\n- Reaching <inbox>/calcB (also by `../../calcB` after a `cd`, or from a relative path) shows as `forbidden`.\n- The repository's docs, even by `cat docs/...` with the repository as working folder, show as `forbidden`; without that --forbid they are `elsewhere`, still flagged.\n- The run root, and any path or word with v11_evidence, heldout or backend/strata, show as `forbidden`.\n- Listing the inbox root shows as `inbox_root`.\n\nWhen both runs exist you can also audit them together, which makes cross-side reads `other`: `agents_audit.py <transcripts A> <transcripts B> --folder \"<inbox>/calcA/{batch}\" --folder \"<inbox>/calcB/{batch}\" --allow <data> --allow PY --forbid <repo>/docs --forbid <ROOT> --record ...`.\n\nIf the inbox lies inside ROOT, `--forbid ROOT` makes the audit refuse (exit 1, 'a --folder holds a forbidden word'). In that case forbid the configurations' folders inside ROOT instead.\n\nFor judges, use `--folder \"<root_X>/{batch}\"` and forbid the other letters' roots and ROOT.\n\nA flag is a lead, not a verdict: read the --details file, which shows each path as written and as resolved, before concluding anything. On the last round's 500 real tool calls, about 16 relative pieces that a program had joined to another folder were counted in the repository (a stated limit). `relative` comes from `cd \\\"$X\\\"` where X was set outside the command (for example by `source env.sh`).\n\nThe --details file holds paths and must stay private. The record and the printed output hold only counts, labels, models, efforts, tool names, kind and class names, and the transcript folders' own names.\n\nThe tool still exits 2 when an agent is flagged, but any command-line error, including a mistyped option, now exits 1. Under argparse a typo used to exit 2 and read as 'flagged'.\n\nAll three test scripts and their outputs are in work/audit/r3/. The real-run outputs are real_reviewers.txt and real_last_round.txt, each with its own record and details files."
+  }
+ ],
+ "e2e": {
+  "steps": [
+   {
+    "step": "tools check",
+    "command": "cd TOOLS && PY -I refcheck.py",
+    "exit": 0,
+    "ok": true,
+    "note": "refcheck: ok"
+   },
+   {
+    "step": "tools check",
+    "command": "PY -X pycache_prefix=<outside TOOLS> -m py_compile <each of the 20 .py under TOOLS>",
+    "exit": 0,
+    "ok": true,
+    "note": "20 of 20 compile, before and after my two changes"
+   },
+   {
+    "step": "prep",
+    "command": "PY TOOLS/numbers_prepare.py ROOT 6 f-rules",
+    "exit": 0,
+    "ok": true,
+    "note": "turns 27, 26 to the calculators, 1 no reference by expectation; A 5 batches, B 5"
+   },
+   {
+    "step": "prep",
+    "command": "PY TOOLS/numbers_inbox.py calc ROOT inbox/cA A ; calc ROOT inbox/cB B",
+    "exit": 0,
+    "ok": true,
+    "note": "5 folders made on each side"
+   },
+   {
+    "step": "prep (N24)",
+    "command": "PY TOOLS/numbers_inbox.py calc ROOT inbox/cA A (after A03's refrun.py was swapped for before3's)",
+    "exit": 0,
+    "ok": true,
+    "note": "runner replaced in 1 folder: A03; recorded in refrun_replaced_in"
+   },
+   {
+    "step": "1",
+    "command": "PY TOOLS/numbers_inbox.py calc-collect ROOT inbox/cA A ; calc-collect ROOT inbox/cB B",
+    "exit": 2,
+    "ok": true,
+    "note": "TO_DO_AGAIN A02 (refused program) and B02 (skipped turn); trouble.txt moved to originals/A02.trouble.1.txt"
+   },
+   {
+    "step": "1",
+    "command": "calc-collect ROOT inbox/cA A ; calc-collect ROOT inbox/cB B (after the todo calculators)",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 5 on each side; complete"
+   },
+   {
+    "step": "2 (check)",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT",
+    "exit": 1,
+    "ok": true,
+    "note": "--python required; nothing run, moved or written"
+   },
+   {
+    "step": "2",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY",
+    "exit": 2,
+    "ok": true,
+    "note": "programs 48: ok 45, did not run 1, no run with the period 1, ignores it 1; to fresh calculators ref_A90, ref_B90"
+   },
+   {
+    "step": "2 -> calc, 1",
+    "command": "calc ROOT inbox/cX X (both) -> calculators -> calc-collect A ; B",
+    "exit": 0,
+    "ok": true,
+    "note": "1 folder made each side; taken 6 each; complete"
+   },
+   {
+    "step": "2",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY",
+    "exit": 2,
+    "ok": true,
+    "note": "same 18, open 7 -> reconcile_01, reconcile_02; the D4a turn (same over the whole history, not over the test period) is listed; every row has A_sha256/B_sha256"
+   },
+   {
+    "step": "3",
+    "command": "PY TOOLS/numbers_inbox.py reconcile ROOT inbox/rec",
+    "exit": 0,
+    "ok": true,
+    "note": "2 folders; turns.jsonl carries the hashes and the test-period field"
+   },
+   {
+    "step": "3",
+    "command": "PY TOOLS/numbers_inbox.py reconcile-collect ROOT inbox/rec",
+    "exit": 2,
+    "ok": true,
+    "note": "TO_DO_AGAIN reconcile_01 reconcile_02 (a line left out); trouble.txt went to rejected/reconcile_01.1.trouble.txt"
+   },
+   {
+    "step": "3",
+    "command": "PY TOOLS/numbers_inbox.py reconcile-collect ROOT inbox/rec",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 2; every decision line carries the list's two hashes"
+   },
+   {
+    "step": "1",
+    "command": "calc-collect ROOT inbox/cA A (a calculator rewrote a decided turn's program)",
+    "exit": 2,
+    "ok": true,
+    "note": "DIFFERS A01, advice --replace or move; no TO_DO_AGAIN, no todo.json"
+   },
+   {
+    "step": "4 (check)",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY --apply",
+    "exit": 2,
+    "ok": true,
+    "note": "finish step 1 (side A not complete after DIFFERS)"
+   },
+   {
+    "step": "1",
+    "command": "calc-collect ROOT inbox/cA A --replace A01",
+    "exit": 0,
+    "ok": true,
+    "note": "replaced 1; says 1 replaced file is of a turn in a reconcilers' list; complete"
+   },
+   {
+    "step": "4",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY --apply",
+    "exit": 2,
+    "ok": true,
+    "note": "1 decision no longer holds (file changed since); BOTH WRONG 1 -> ref_A91, ref_B91"
+   },
+   {
+    "step": "4 -> calc, 1",
+    "command": "calc (both) -> calculators -> calc-collect A ; B",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 7 each; complete"
+   },
+   {
+    "step": "2",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY",
+    "exit": 2,
+    "ok": true,
+    "note": "2 decisions do not count (1 before the turn went back, 1 on a changed file); the replaced turn alone listed again in reconcile_03"
+   },
+   {
+    "step": "3",
+    "command": "reconcile ROOT inbox/rec -> reconciler -> reconcile-collect ROOT inbox/rec",
+    "exit": 0,
+    "ok": true,
+    "note": "1 folder; taken 1"
+   },
+   {
+    "step": "4",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY --apply",
+    "exit": 0,
+    "ok": true,
+    "note": "same 19, decided 6, open 0, with a reference 23; fixed sha256 9ac4b292...; D4a turn and replaced turn settled by their reconcilers"
+   },
+   {
+    "step": "4 again",
+    "command": "PY TOOLS/numbers_reconcile.py ROOT --python PY --apply",
+    "exit": 0,
+    "ok": true,
+    "note": "same hash, nothing changed"
+   },
+   {
+    "step": "1 (check)",
+    "command": "calc-collect ROOT inbox/cA A",
+    "exit": 1,
+    "ok": true,
+    "note": "refused: the reference set is fixed"
+   },
+   {
+    "step": "5",
+    "command": "PY TOOLS/judge_split.py ROOT 12 f-claude f-local f-reader f-rules --max-bytes 150000",
+    "exit": 1,
+    "ok": true,
+    "note": "refused: f-reader, f-rules not finished (names only). Expected on this practice root"
+   },
+   {
+    "step": "5",
+    "command": "the same + --allow-unfinished --allow-different-questions",
+    "exit": 0,
+    "ok": true,
+    "note": "A 4 batches [12,12,12,4], B 4; packets 40; two REHEARSAL lines"
+   },
+   {
+    "step": "6 (check)",
+    "command": "PY TOOLS/judge_inbox.py make ROOT inbox/j1 A",
+    "exit": 1,
+    "ok": true,
+    "note": "refused: the root's own name must be ten hex characters"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py make ROOT <hex root_A> A",
+    "exit": 0,
+    "ok": true,
+    "note": "4 folders, FOLDERS line"
+   },
+   {
+    "step": "6 (check)",
+    "command": "PY TOOLS/judge_inbox.py make ROOT <hex root_B> B (before A is complete)",
+    "exit": 1,
+    "ok": true,
+    "note": "refused (D10): 4 of 4 A batches not taken; nothing made"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py collect ROOT <root_A> A",
+    "exit": 2,
+    "ok": true,
+    "note": "taken 1; A01 set aside for after_reply false (its trouble.txt to rejected/A01.1.trouble.txt), A02 and A03 reply form; TO_JUDGE_AGAIN 3 folders"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py collect ROOT <root_A> A",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 4; A02 under D3; 17 lines with after_reply absent/null/\"\" taken as none"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py make ROOT <root_B> B",
+    "exit": 0,
+    "ok": true,
+    "note": "4 folders"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py collect ROOT <root_B> B (twice)",
+    "exit": 2,
+    "ok": true,
+    "note": "B03 reply form, then not the same form as the judge before; TO_JUDGE_AGAIN 1 each time"
+   },
+   {
+    "step": "6",
+    "command": "PY TOOLS/judge_inbox.py collect ROOT <root_B> B",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 4; B03 under D3"
+   },
+   {
+    "step": "7",
+    "command": "PY TOOLS/judge_third_split.py ROOT 12 --max-bytes 150000",
+    "exit": 0,
+    "ok": true,
+    "note": "judged twice 40, differ 13, 2 batches [11, 2]"
+   },
+   {
+    "step": "7",
+    "command": "PY TOOLS/judge_inbox.py make ROOT <hex root_C> C -> judges -> collect ROOT <root_C> C",
+    "exit": 0,
+    "ok": true,
+    "note": "2 folders; taken 2"
+   },
+   {
+    "step": "8",
+    "command": "PY TOOLS/numbers_packets.py ROOT 12",
+    "exit": 0,
+    "ok": true,
+    "note": "turns 40 - by rule 18 - to the comparers 22 in 4 batches"
+   },
+   {
+    "step": "8",
+    "command": "PY TOOLS/numbers_inbox.py compare ROOT inbox/cmp",
+    "exit": 0,
+    "ok": true,
+    "note": "4 folders"
+   },
+   {
+    "step": "8 (check)",
+    "command": "PY TOOLS/numbers_inbox.py compare-collect ROOT inbox/cmp",
+    "exit": 1,
+    "ok": true,
+    "note": "--python required; nothing taken"
+   },
+   {
+    "step": "8",
+    "command": "PY TOOLS/numbers_inbox.py compare-collect ROOT inbox/cmp --python PY",
+    "exit": 2,
+    "ok": true,
+    "note": "taken 2; cmp_02: 1 line not in the form asked (REFERENCE FAILED:) + 1 line needs a fresh comparer; cmp_04 copy changed (put back), trouble.txt to rejected/cmp_04.1.trouble.txt; TO_DO_AGAIN cmp_02 cmp_04"
+   },
+   {
+    "step": "8",
+    "command": "PY TOOLS/numbers_inbox.py compare-collect ROOT inbox/cmp --python PY",
+    "exit": 0,
+    "ok": true,
+    "note": "taken 4; collect_compare: 2 reference failures (one start 2021-12-31 end 2020-01-02, did not run), 1 alternative, 1 also-fine"
+   },
+   {
+    "step": "9",
+    "command": "PY TOOLS/judge_tally.py ROOT --out rows.json --summary summary.json",
+    "exit": 1,
+    "ok": true,
+    "note": "refused: a rehearsal's split (names only). Expected on this practice root"
+   },
+   {
+    "step": "9 (check)",
+    "command": "judge_tally.py ROOT --out ROOT/rows.json --summary summary.json --rehearsal",
+    "exit": 1,
+    "ok": true,
+    "note": "N20: inside the run root; nothing removed or read"
+   },
+   {
+    "step": "9",
+    "command": "PY TOOLS/judge_tally.py ROOT --out rows.json --summary summary.json --rehearsal",
+    "exit": 0,
+    "ok": true,
+    "note": "40 packets; agreed 27, third 13; reference_failed 2; notes for D3a/D8/D8a/D2/D7"
+   },
+   {
+    "step": "10",
+    "command": "PY TOOLS/tally_crosscheck.py ROOT summary.json rows.json --python PY --keep crosscheck",
+    "exit": 0,
+    "ok": true,
+    "note": "rows and summary agree; reference_failed 2 = 2 listed; 1524 compared, 1441 equal, 83 documented, UNEXPLAINED: 0"
+   },
+   {
+    "step": "10",
+    "command": "PY TOOLS/report_tables.py summary.json --rows rows.json",
+    "exit": 0,
+    "ok": true,
+    "note": "181 lines of Markdown; says --rehearsal; reference hash"
+   },
+   {
+    "step": "audit",
+    "command": "PY -I TOOLS/agents_audit.py <wf_9b29b8d2-14f> --folder \"review2/work/{batch}\" --allow <repo>/data --allow PY --record run/audit_record.json",
+    "exit": 2,
+    "ok": true,
+    "note": "7 agents, 287 calls; forbidden 338 (7 agents), relative 45 (1), elsewhere 134 (7); claude-opus-5-5 7, effort medium 7; record has no path. Exit 2 = flagged, expected for these reviewers"
+   },
+   {
+    "step": "audit",
+    "command": "the same + --allow review2/inputs --allow review2/roots --details run/audit_details.json",
+    "exit": 2,
+    "ok": true,
+    "note": "elsewhere 28 (5 agents), as last round's real_run.txt"
+   },
+   {
+    "step": "run 2 (clean copy)",
+    "command": "PY -I F/work/e2e/r3/replay.py run2",
+    "exit": 0,
+    "ok": true,
+    "note": "same 58 commands, same exit codes, 32 of 32 checks; reference.json, summary.json, rows.json, report.md identical to run1"
+   },
+   {
+    "step": "probe (my change)",
+    "command": "PY -I F/work/e2e/r3/replay.py probe ; PY -I F/work/e2e/r3/probe_compare.py probe",
+    "exit": 0,
+    "ok": true,
+    "note": "cmp_02 not UTF-8 -> set aside; cmp_04 folder in place of file -> CONFLICT, exit 1; collect_compare.json kept cmp_01's 2 failures and cmp_03's D7 turns; put right -> exit 0, record as after the replay"
+   }
+  ],
+  "changes_made": [
+   {
+    "file": "F/docs/v11_evidence/tools/numbers_inbox.py",
+    "what": "object_lines reads bytes and decodes inside a try (not UTF-8 = fault of form, set aside, fresh agent) and treats RecursionError as 'does not parse'. compare-collect handles each batch inside a try: an error is printed as 'CONFLICT: <batch>: could not be dealt with (<kind of error>)' and the other batches go on; collect_compare.json is written in a finally; finish() takes the errors and exits 1. Docstring updated.",
+    "why": "Run on run1 before the change: a non-UTF-8 numbers.jsonl in cmp_02 ended compare-collect with a traceback after cmp_01 was taken and before collect_compare.json was written. cmp_01's two REFERENCE FAILED turns were lost for good, because a taken batch is never gone through again, and the tally then stops on them. A folder in place of the file, or a line nested too deep, does the same. This is the defect N10 fixed for judges. Shown fixed by probe_compare.py. The numbers-inbox owner's tests still pass: tests_r3 50 of 50, tests_prev_adapted 67 of 67."
+   },
+   {
+    "file": "F/docs/v11_evidence/tools/judge_inbox.py",
+    "what": "check() counts 'N of the batch's M turns have no line' only for turns with no line at all. A turn whose only line is faulty is named by that line's fault. Docstring updated.",
+    "why": "A01 with after_reply false was reported as 'line 2: not a value ... after_reply; 1 of the batch's 12 turns have no line'. Under D11, 'a turn with no line' is the case where a judge could not read a turn, and a second time means the operator must stop, so the old message pointed the operator the wrong way. The check is not weakened: the faulty line is still a fault and the file is still set aside. The judging owner's 10 scripts give '0 checks failed', with output identical to the owner's apart from random names."
+   }
+  ],
+  "defects_left": [
+   "The comparer's prompt (wf/eval_numbers.js, which I may not edit) does not warn that the free text after the bounds of a REFERENCE FAILED note must not name --start or --end again. numbers_inbox treats that as a fault of form, so such a note costs a fresh comparer. It gives no wrong result.",
+   "calc-collect and reconcile-collect are not wrapped the way compare-collect now is. A non-UTF-8 file is handled through object_lines, but a folder in place of reconciled.jsonl, or an unreadable file, still ends them with a traceback. I checked from the code, not by a test, that their state stays consistent: no cumulative record is lost, and running again after putting it right is enough.",
+   "When a comparer's or reconciler's file is not UTF-8, the message also prints 'M of the batch's M turns have no line'. This is redundant but harmless.",
+   "tally_crosscheck.py without --keep writes into the system temp folder (/var/folders/...). The order's command has no --keep. I removed the one folder my run left there, and the replay gives --keep.",
+   "TOOLS/__pycache__ holds 5 .pyc files written by the owners' runs. I wrote none and deleted none. They must not be installed."
+  ],
+  "operator_notes": [
+   "Before step 1 on the real run, run 'PY TOOLS/numbers_inbox.py calc ROOT <inbox_calcA> A' and the same for B. The existing folders hold an earlier refrun.py: calc replaces it and records which batches, for the scoring log. If calc refuses because a document differs from the registered text, find out why: it never replaces documents.",
+   "Exit 2 means 'more work', not a failure, for calc-collect, numbers_reconcile, reconcile-collect, judge_inbox collect and compare-collect. numbers_reconcile's exit 2 has four meanings: finish step 1, to fresh calculators, to the reconcilers, or run with --apply. Read its last line.",
+   "DIFFERS from calc-collect is not TO_DO_AGAIN: give no fresh calculator. Either run calc-collect again with '--replace <batch>', or move the later file out of out/. After --replace, numbers_reconcile reports 'finish step 1' until calc-collect says complete. Any replaced turn that was in a reconcilers' list goes to a reconciler again, in a new list numbered after the decisions (e.g. reconcile_03). Give the workflow only the batch names printed.",
+   "There can be several reconcilers' lists at once, each holding at most 6 turns. Earlier lists' folders stay in the inbox and are simply not collected again.",
+   "'N decisions no longer hold and do not count' counts every decision line ever written that does not count now. This includes a BOTH WRONG decision whose second round has been done ('made before the turn went back'). It grows from run to run and is not an error.",
+   "The judges' inbox roots: one plain parent folder for all letters, and each root named by 'python -c \"import secrets; print(secrets.token_hex(5))\"'. Run make B only after 'collect ... A' exits 0. Run make C only after 'collect ... B' exits 0 and judge_third_split.py has run. make refuses otherwise.",
+   "'N of the batch's M turns have no line' (judge_inbox, now) means a judge wrote no line for those turns: the D11 case. If it happens a second time for the same batch, stop and decide it in the scoring log. A bad value in a line is reported as that line's fault instead.",
+   "compare-collect needs --python PY. A REFERENCE FAILED note whose explanation repeats --start or --end is printed as 'not in the form asked' and goes to a fresh comparer. 'STOP at cmp_NN' (D2b) means the interpreter or the price files are at fault: batches before it stay taken; fix the cause and run again. 'CONFLICT: cmp_NN: could not be dealt with (...)' means look at that folder, then run again. collect_compare.json is written either way.",
+   "judge_tally's --out and --summary are resolved against the current folder. Run steps 9 and 10 from a folder outside ROOT, or the tally refuses (N20, nothing removed). Give tally_crosscheck.py '--keep <a folder outside ROOT>'; otherwise its files go to the system temp folder. Use report_tables.py's tables only when the cross-check exits 0.",
+   "On a practice root, judge_split and judge_tally refuse without the rehearsal flags (exit 1). On the sealed run, use no flags: any rehearsal flag is refused there.",
+   "agents_audit.py exit 2 means flagged (read the --details file), and 1 means a command-line error. Run it once per workflow transcript folder. For calculators, add the audit owner's --forbid words: the other side's inbox, the repository's docs, ROOT. If the inbox lies inside ROOT, '--forbid ROOT' makes the audit refuse.",
+   "Tools run as 'PY TOOLS/x.py' write __pycache__ into TOOLS unless PYTHONDONTWRITEBYTECODE=1 is set. That is harmless, but do not install TOOLS/__pycache__."
+  ],
+  "verdict": "The five owners' tools now run together through the whole order on a practice root built from roots/pipe4, with every new path exercised, and the second run from a clean copy gave identical results (same exit codes, same reference hash, same summary, rows and report). I made two changes: compare-collect no longer loses its record when one batch fails, and judge_inbox no longer reports a bad line as a missing one. The rest is ready to install as it stands."
+ },
+ "ver": [
+  {
+   "area": "v-numbers",
+   "checked": [
+    {
+     "item": "N01",
+     "verdict": "fixed",
+     "evidence": "r3/d_n01.py + commands (root r3/cc, the rehearsal's own programs): numbers_reconcile listed 3 turns, reconcile-collect took reconciled_01 (q6a936bb03f use A; the agent's own \"0000\"/\"1111\" hashes on another line were overwritten by the list's). I then wrote a different program into ib/cc/A/A01/out/q6a936bb03f.py. calc-collect without --replace printed 'DIFFERS A01'; with --replace A01 it printed 'replaced 1' and '1 of the files replaced are of turns in a reconcilers' list'. numbers_reconcile --apply then printed '1 decisions no longer hold ... made on a file that has changed since', exit 2, and listed the turn again in reconcile_02. No reference.json was written."
+    },
+    {
+     "item": "N02",
+     "verdict": "fixed",
+     "evidence": "r3/t_n02.sh/.log: numbers_reconcile with no --python, '--python' with no value, /usr/bin/python3, PY -S (nopolars.sh), /opt/anaconda3/bin/python and a relative 'python3' each exit 1 with one sentence and 'Nothing was run, moved or written'. The digest of the root is unchanged (7001693c...). With PY all 6 programs are ok. Left over (new defects 4 and 6): the check covers only polars, numpy and duckdb, and a failure that comes and goes is not retried."
+    },
+    {
+     "item": "N03",
+     "verdict": "fixed",
+     "evidence": "r3/t_cmp.sh/.log. compare-collect without --python, with /usr/bin/python3, nopolars.sh, or a path that does not exist: exit 1, 'Nothing was taken', tree unchanged. With fakepy.sh (it imports the three libraries, but every program fails), a REFERENCE FAILED note in cmp_02 gave 'STOP at cmp_02 ... does not run there now', exit 1. cmp_01 stayed taken and collect_compare.json was written with no failure recorded. Left over (new defect 4): a timeout over the stated bounds only is still read as 'did not run'."
+    },
+    {
+     "item": "N04",
+     "verdict": "fixed",
+     "evidence": "r3/t_cmp.log: the note 'REFERENCE FAILED --start 2021-12-31 --end 2020-01-02 ...' (the program fails with those bounds; ZeroDivisionError) was taken. collect_compare.json has tf0ead1fe40 {start 2021-12-31, end 2020-01-02, how 'did not run'} under both list names."
+    },
+    {
+     "item": "N05",
+     "verdict": "fixed",
+     "evidence": "r3/cc: a changed out/q6a936bb03f.py gave 'DIFFERS A01' with the --replace/move advice, exit 2, and no todo.json in A01. A bare '--replace' printed '--replace takes a value', exit 1. '--replace B01' on side A printed 'that is a batch of side B ... Nothing was taken', exit 1. '--replace A01' replaced only that batch."
+    },
+    {
+     "item": "N06",
+     "verdict": "fixed",
+     "evidence": "r3/lo.py: a progress line followed by an indent=2 object holding a list of objects is read as the outer object (smc 744, not the inner element's 9). The same holds with a trailing text line, a trailing debug object, a per-group list at indent=4, and a '{not json}' line first. refcheck.run on last round's progs/nested_pretty.py returns smc 744. 'python refcheck.py' prints 'refcheck: ok'."
+    },
+    {
+     "item": "N07",
+     "verdict": "fixed",
+     "evidence": "r3/m1b.log (last round's programs, current tools). nested_flat and nested_pretty repeat their bounds and print the same sessions_in_period: now 'ignores the period' (first half). q3 (ign3 against hon2) is now listed with whole True, period False instead of 'same' (second half). r3/t_d4a.log: q1 (periodoff against good) is open. The hole that remains is in agree_over_period (new defect 1)."
+    },
+    {
+     "item": "N08",
+     "verdict": "fixed",
+     "evidence": "r3/t_n08.sh/.log. When side B lacks q1's row, the tool prints 'side B: 1 turns to send back are in no ref_B*.jsonl. Nothing was moved or written.' and exits 1; the digest before and after is d7f2236d... both times. A ref_B01.jsonl with a line that is not JSON gives 'cannot read ref_B01.jsonl ... Nothing was moved or written.', digest unchanged. With every row present, both sides are written and requeued.json records them. Running it again at once prints 'finish step 1'."
+    },
+    {
+     "item": "N24",
+     "verdict": "fixed",
+     "evidence": "r3/t_n24.sh/.log. Folders made by before/ calc held the earlier refrun.py. The current calc printed 'refrun.py replaced ... in 5 of those already there: A01..A05', and the record holds refrun_sha256 and refrun_replaced_in. A second calc run replaced 0. A changed PLAN_CALCULATION.md in A02 made calc and calc-collect refuse (exit 1). When calc-collect wrote A01's todo.json it put back the current runner ('refrun.py replaced ... in 1 folders: A01'). SPEC3's changed order of steps still does not say to run calc before step 1 (new defect 9)."
+    },
+    {
+     "item": "N25",
+     "verdict": "partly",
+     "evidence": "Works for calculators (r3/t_n24.log: trouble.txt moved to originals/A01.trouble.1.txt) and for a file that is set aside or taken (e2e run1 checks). Not closed when an agent left a trouble.txt and no output file. r3/t_cmp.log: cmp_04 holds only trouble.txt, compare-collect says 'not done yet: cmp_04', and trouble.txt is still in the folder. The same happens in reconcile_02 with reconcile-collect (shown on r3/cc). The fresh agent sent to a 'not done yet' batch finds the earlier agent's note (new defect 2)."
+    },
+    {
+     "item": "N27",
+     "verdict": "partly",
+     "evidence": "Fixed for the colon form and the cases in parse_cases (20 of 20 pass; r3/t_cmp.log shows 'REFERENCE FAILED:' printed as a form fault). Not fixed when a bound is written another way: '—start 2030-01-02 —end ...', '-start', 'start 2030-01-02 end ...' and 'from 2030-01-02 to 2030-06-30' all parse as ('ok', no bounds) (r3/parse_more.out). compare-collect with the em-dash note ran the program over its default period and wrote 'runs with the bounds its note gives (no bounds: its default period)' to the .why.json (rejected/cmp_03.3.why.json). It printed only 'needs a fresh comparer', not that the note's form is wrong."
+    },
+    {
+     "item": "D2a",
+     "verdict": "partly",
+     "evidence": "Applied for start after end (taken), for one bound or none, and for a colon, an unreal date, a bound twice or bounds in the other order (each a form fault, nothing run). The part 'a date in another form ... is a fault of form' is not applied when the bound marker itself is in another form (dash variants, no dashes, 'from ... to ...'). Those notes are treated as having no bound (see N27)."
+    },
+    {
+     "item": "D2b",
+     "verdict": "fixed",
+     "evidence": "r3/t_cmp.log, fakepy.sh run: the bounds run failed and the test-period run failed too. The tool printed STOP and exited 1. The batch taken earlier stayed taken, the current batch was neither taken nor set aside, collect_compare.json was written, and nothing was recorded as reference_failed. With PY the same notes were taken after the test-period run succeeded."
+    },
+    {
+     "item": "D4a",
+     "verdict": "partly",
+     "evidence": "numbers_reconcile applies it as written: 'same' requires both programs ok, agree on the whole runs and agree_over_period on the test-period runs. The rows carry same_figures_over_the_test_period. Turns with whole True and period False are open (m1 q3, p1 q1). But agree_over_period counts a test-period run whose figures are NaN, null or {} as agreeing with any run that has the same number of sessions. r3/t_d4a.log: q2 (A's period run prints percent NaN and mean null) and q3 (A's period run prints figures {}) were settled 'same' with A kept, so they will be fixed as the reference (new defect 1)."
+    },
+    {
+     "item": "D6c",
+     "verdict": "fixed",
+     "evidence": "Rows carry A_sha256/B_sha256. reconcile passes them to turns.jsonl and reconcile-collect overwrites the agent's values (the '0000' line was stored with the list's hashes and counted). numbers_reconcile applies a decision only while both files still have those hashes (r3/cc: '1 decisions no longer hold ... made on a file that has changed since', and the turn was listed again). A second replacement, of a turn already settled by a decision, gave '2 decisions no longer hold' and the turn was listed again."
+    }
+   ],
+   "new_defects": [
+    {
+     "severity": "medium",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/refcheck.py",
+     "where": "agree_over_period() lines 217-229 (no floor, values() drops NaN/null/strings), used by numbers_reconcile.py line 398-399",
+     "what": "Two programs that differ over the test period can still be settled 'the same'. If one program's run over the test period prints its main figures as NaN or null, or prints an empty figures object, its figure list is empty or short. covered() then holds against any run with the same sessions_meeting_conditions. The kept program is chosen on the whole history, so it can be the one whose figures over a period are missing. A realistic case: a numpy program that cuts the next-day data at --end gets NaN only over a period whose last session qualifies.",
+     "evidence": "r3/t_d4a.sh/.log, with progs/nanp.py (good3; when given bounds, percent=NaN and 'mean move %'=null) and progs/emptyp.py (when given bounds, figures {}). Each was run against 'good'. refrun over the test period printed {\"sessions_meeting_conditions\": 74, \"figures\": {\"sessions\": 74, \"percent\": NaN, \"mean move %\": null}} and {... \"figures\": {}}. numbers_reconcile then printed 'same': 3, and reference.partial.json has q2 and q3 'from A', why 'both calculators' programs ... give the same figures, over the whole history and over the test period (both runs agreed)'. refcheck: agree_over_period(A, B) is True when B's figure is NaN, None, the string '99.0%', or when B's figures are {}.",
+     "suggested_fix": "In agree_over_period, when sessions_meeting_conditions is not zero, require each run to print at least as many finite numeric figures as the same program printed over the whole history (or at least one, and none null or NaN where the other side has a number). Otherwise the turn is not 'the same' and goes to a reconciler. State the rule in refcheck's docstring and the scoring log."
+    },
+    {
+     "severity": "medium",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/numbers_inbox.py",
+     "where": "reconcile-collect lines 757-760 and compare-collect lines 849-852 (a folder with no output file is 'not done yet' and its trouble.txt is left in place)",
+     "what": "N25 is closed only when the agent wrote an output file. A reconciler or comparer that wrote trouble.txt and no reconciled.jsonl or numbers.jsonl leaves its note in the folder. Its batch is printed as 'not done yet', and the fresh agent sent to it reads the earlier agent's sentence about a turn (for example why the reference 'failed'). SPEC3 says a fresh agent must never find an earlier agent's note in its folder. calc-collect moves trouble.txt out of every folder; the other two modes do not.",
+     "evidence": "r3/t_cmp.sh: cmp_04/trouble.txt ('turn 1: the program could not be run for the configuration's period 2030') and no numbers.jsonl. compare-collect --python PY printed 'not done yet: cmp_04', and 'ls ib/cm/cmp_04' shows 'programs reference_instructions.md refrun.py trouble.txt turns'. On r3/cc: reconcile made reconcile_02, I wrote only trouble.txt, reconcile-collect printed 'not done yet: reconcile_02', and trouble.txt is still in the folder.",
+     "suggested_fix": "In reconcile-collect and compare-collect, move trouble.txt out of every batch folder gone through, also when there is no output file (as calc-collect does: originals/<batch>.trouble.<k>.txt)."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/refcheck.py",
+     "where": "run() line 106-108 (TimeoutExpired and every other failure are (None, None)); numbers_reconcile.py step 3 and step 5(a); numbers_inbox.py compare-collect lines 880-897",
+     "what": "Suspicion; I did not produce it. A run that fails for a reason that comes and goes (out of time at 600 s on a machine starved of memory, a price file being rewritten) is read as 'did not run'. numbers_reconcile then moves the program to superseded and spends the turn's only second round without trying again. compare-collect accepts a REFERENCE FAILED when only the run over the stated bounds times out, because the D2b run over the test period succeeds, and records a reference_failed that is not true. Nothing printed says why a program did not run.",
+     "evidence": "Code: refcheck.run catches every exception from subprocess.run, including TimeoutExpired, and returns (None, None). numbers_reconcile.py line 246 sets 'did not run', and line 317 puts every not-ok program with no requeued entry into back_a. compare-collect line 881 sets how='did not run' when obj is None; line 889-891 then runs over PERIOD, and if that succeeds line 897 records the failure.",
+     "suggested_fix": "Before a program's state becomes 'did not run' (numbers_reconcile), or a failure is accepted (compare-collect), run it once more, and treat a timeout as a stop (exit 1, 'out of time: run again on a quiet machine') rather than as a failure."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/refcheck.py",
+     "where": "LIBRARIES and interpreter_problem() lines 42-63",
+     "what": "The check names only polars, numpy and duckdb. The calculators' interpreter also has scipy, pyarrow and sklearn, and the docstring says it checks 'the libraries the calculators' interpreter has'. A different interpreter with only the three would pass, and a program that imports scipy would 'not run', spending that turn's second round. Suspicion of low likelihood: I found no such interpreter on this machine (Homebrew, /usr/local and the anaconda base and envs all lack polars).",
+     "evidence": "PY -I -c 'import scipy' / 'import pyarrow' / 'import sklearn' all succeed; 'import pandas' fails. interpreter_problem() runs only 'import polars, numpy, duckdb'.",
+     "suggested_fix": "Also require that the interpreter be the calculators' one (compare sys.prefix, or a recorded sha256 of the executable or of 'pip freeze'), or add scipy, pyarrow and sklearn to the import check and correct the docstring sentence."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/numbers_inbox.py",
+     "where": "reference_failed_note() lines 488-522",
+     "what": "A bound written in a form other than '--start'/'--end' is not seen as a bound at all: an em dash or en dash ('—start'), one dash ('-start'), no dash ('start 2030-01-02 end ...'), or 'from 2030-01-02 to 2030-06-30'. The note is taken as having no bound, the program is run over its default period, where it runs, and the batch goes to a fresh comparer with the reason 'runs with the bounds its note gives (no bounds: its default period)'. It is not printed as a fault of form. This is what N27 and D2a were meant to close.",
+     "evidence": "r3/parse_more.out: each of those notes gives ('ok', {'start': None, 'end': None}, None). compare-collect on cmp_03 with 'REFERENCE FAILED —start 2030-01-02 —end 2030-06-30 ...' printed 'cmp_03: 1 lines need a fresh comparer (the reasons are in the rejected file's .why.json)'. rejected/cmp_03.3.why.json has 'reference_failed_form': [] and the 'no bounds: its default period' reason.",
+     "suggested_fix": "When no bound is parsed but the rest of the note holds a YYYY-MM-DD date, or a word 'start'/'end' preceded by a dash-like mark, call it a fault of form ('the bounds are not written --start YYYY-MM-DD --end YYYY-MM-DD')."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/numbers_inbox.py (with wf/eval_numbers.js comparer prompt)",
+     "where": "reference_failed_note() lines 511-519",
+     "what": "Free text that begins with '--' (a common separator: '... --end 2021-06-30 -- ZeroDivisionError'), or that names --start/--end again ('(ran with --start and --end as stated)'), is a fault of form. The prompt warns of neither. Each fresh comparer can do the same, so the batch can come back again and again; it is never taken and the person running it has to stop.",
+     "evidence": "r3/t_cmp.log: cmp_03 line 1 'REFERENCE FAILED --start 2021-01-04 --end 2021-06-30 -- the program fails' printed '... not in the form asked ...: something other than --start or --end where a bound stands'. r3/parse_more.out: the '(ran with --start and --end as stated)' note gives 'a bound given twice, or a bound after the free text'.",
+     "suggested_fix": "Accept '--' followed by white space as the start of the free text, and only refuse '--start'/'--end' when it is followed by a date. Or add one sentence to the comparer's prompt: after the bounds, the free text must not contain '--'."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/numbers_inbox.py",
+     "where": "calc-collect line 579 ('listed' = turns of the current reconcile_*.jsonl only) and lines 662-664",
+     "what": "--replace on a turn already settled by a reconciler's decision voids that decision without a word at calc-collect time. The warning only covers turns in a list that is still open. numbers_reconcile then reports it and lists the turn again, so the decision is not lost silently, but the operator who chose --replace was not told that a decided turn goes back to a reconciler. The rewritten list also makes the open reconciler's folder stale.",
+     "evidence": "r3/cc: qfca782111b had been settled by reconciled_01. After appending '# a later version' to ib/cc/A/A01/out/qfca782111b.py, 'calc-collect ... --replace A01' printed only 'replaced 1 (--replace A01)', with no line about decisions. numbers_reconcile --apply then printed '2 decisions no longer hold ... made on a file that has changed since' and listed 2 turns in reconcile_02.",
+     "suggested_fix": "Count, for the warning, every turn that has a decision line in any reconciled_*.jsonl as well as those in a current list."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/refcheck.py",
+     "where": "last_object() lines 78-95 (only ValueError is caught)",
+     "what": "Output nested very deeply makes json raise RecursionError. It escapes last_object and refcheck.run, so numbers_reconcile ends in a traceback on every run until the program is removed by hand. compare-collect reports it as a CONFLICT. Robustness only.",
+     "evidence": "r3: last_object('x\\n' + '{\"a\":'*100000 + '1' + '}'*100000) raised RecursionError; at 5000 levels it returned a dict.",
+     "suggested_fix": "Catch RecursionError with ValueError in both json calls of last_object (no object)."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "SPEC3.md order of steps / numbers_inbox.py calc-collect",
+     "where": "'The order of the steps, as changed'; calc-collect refreshes refrun.py only when it writes todo.json",
+     "what": "The step that puts the current runner into the real run's calculator folders (run calc again before step 1) is written only in work/e2e/r3/LOG.md, not in SPEC3's order of steps. If it is skipped, a first-round batch that is still 'not done yet' keeps the earlier refrun.py: calc-collect left it there because it wrote no todo.json. A calculator sent to it would test with the earlier runner.",
+     "evidence": "r3/t_n24.log: after putting the earlier runner back into A01 and adding a trouble.txt, calc-collect printed 'not done yet: A01 ...' and 'A01 runner OLD'. Only after a program was added (so todo.json was written) did it print 'refrun.py replaced ... in 1 folders: A01'.",
+     "suggested_fix": "Write 'numbers_inbox.py calc ROOT <inbox> A (and B) before step 1' into the order of steps and the scoring log, or have calc-collect give the current runner to every folder it goes through."
+    }
+   ],
+   "summary": "The numbers side is much better than before. I reproduced each of N01, N02, N03, N04, N05, N06, N08 and N24 with the inputs of the original findings, and with the current tools they no longer happen. A program changed with --replace after a reconciler decided no longer becomes the reference: the decision stops counting and the turn is listed again. A missing or wrong interpreter stops numbers_reconcile and compare-collect before anything is run or moved. D2b stops compare-collect with an interpreter that runs no program. A start after the end is taken as given. DIFFERS has its own label. Both sides' rows are checked before the second round writes anything. Old runners in kept folders are replaced. last_object reads the outer object.\n\nBefore the real run, the developer should fix four things:\n\n1. refcheck.agree_over_period, the core of D4a, accepts a test-period run whose figures are NaN, null or empty as agreeing with any run with the same session count. I showed two such turns settled 'the same' with the broken program kept as the reference (r3/t_d4a.log). It should require real numbers over the test period wherever the other side, or the same program over the whole history, has them.\n\n2. reconcile-collect and compare-collect leave an agent's trouble.txt in a folder that has no output file ('not done yet'), so the next agent sent there reads it. They should move it out as calc-collect does.\n\n3. The REFERENCE FAILED parser takes bounds written with a dash variant, without dashes, or as 'from X to Y' as no bounds at all. It runs the program over its default period and does not report a fault of form, so N27 and D2a are only partly closed.\n\n4. SPEC3's order of steps should say to run 'numbers_inbox.py calc' for both sides before step 1, so the real run's folders get the current runner.\n\nThe rest is low: free text that begins with '--' after the bounds is refused and the prompt does not warn of it; a run that fails once or times out is not retried before a second round is spent or a reference failure accepted (a suspicion); the interpreter check names only three of the libraries the calculators' interpreter has; there is no warning at --replace for a turn already decided; a RecursionError can escape last_object. My scripts and logs are in <work>/work/v-numbers/r3/ (t_n02, t_n08, t_n24, t_d4a, t_cmp, d_n01.py, lo.py, parse_more.py, m1b.log, ni/r3/tests_r3.out: 50 of 50 pass)."
+  },
+  {
+   "area": "v-judging",
+   "checked": [
+    {
+     "item": "N09 (after_reply false/0/[]/unknown taken as none by collect and the third split)",
+     "verdict": "fixed",
+     "evidence": "work/v-judging/r3/t_d3a.py (out_d3a.txt): unreplied turns with after_reply false, 0, [], \"None\" and \" \" are each set aside with 'not a value the judges' instructions allow: after_reply'. A06, with none written as absent, null and \"\", is the only batch taken. t_d10.py (out_d10.txt): a taken verdicts_A01.jsonl hand-edited to after_reply false makes judge_third_split refuse with rc 1. The message names 'verdicts_A01.jsonl line 1', not the value, and no third_meta.json is written. Rewriting none as absent/null/\"\" gives the same third_meta {'differ': 30, 'batches': 4}. t_fuzz.py (out_fuzz.txt): everything collect took with odd but allowed values is read by the third split (rc 0) and by judge_tally --rehearsal --without-numbers (rc 0, no 'cannot be used')."
+    },
+    {
+     "item": "N10 (collect stops half-way and loses its record)",
+     "verdict": "fixed",
+     "evidence": "t_n10.py (out_n10.txt), one run with A01 a second same-form file (D3), A02 a missing line, A04 not UTF-8, A05 a folder named verdicts.jsonl, and A06 a 100000-deep line. Result: rc 1 with no traceback. A04 is set aside ('the file is not UTF-8 text'), A06 gets 'line 7 does not parse', A05 is 'CONFLICT ... could not be dealt with (IsADirectoryError)', A07 and A08 are still taken, and collect_A.json lists ['A01']. With _judging/originals replaced by a file, the move after A03's D3 take fails (CONFLICT FileExistsError), yet A03 is on the list. The next run moves A03's file as identical and keeps both entries."
+    },
+    {
+     "item": "N11 (a set-aside file comes back as a 'fresh judge's')",
+     "verdict": "fixed",
+     "evidence": "t_n11.py (out_n11.txt): the first judge's set-aside file brought back with a trailing space line, lines reversed, keys reordered, wrapped in a code fence, or with different spacing inside lines is each refused with 'the same as one set aside before: not a fresh judge's'. The decision (parsed lines compared as canonical JSON) is applied as written. A gap remains, reported as a new defect: the same file with after_reply 'none' left out, explanation_problem \"\" set to null, or one full stop added to a 'why' is taken under D3."
+    },
+    {
+     "item": "N12 (an identical copy of a file taken under D3 is a CONFLICT)",
+     "verdict": "fixed",
+     "evidence": "t_n11.py: originals/A05.jsonl (taken under D3) copied back into its folder is moved to originals/A05.2.jsonl with no CONFLICT. A CRLF copy is also not a conflict. Owner suite case_collect.py, re-run in work/v-judging/r3/owner: 0 checks failed."
+    },
+    {
+     "item": "N13 (the stale/missing-folder message throws away the letter)",
+     "verdict": "fixed",
+     "evidence": "t_n13.py (out_n13.txt): with turns/notes.json added in A03 and A05's folder deleted, collect says 'Nothing was taken: the folder fefaafa855 (A03) no longer holds what make wrote ... move it away ...; the folder c766f9b1ec (A05) is missing ... run judge_inbox.py make ... again on the same inbox root'. It does not say 'new inbox root'. make then remakes 2 folders under new names (keeping 9), and collect takes all 11. A changed batch file still advises 'a new inbox root'."
+    },
+    {
+     "item": "N14 (the inbox root's name can tell a judge its letter)",
+     "verdict": "fixed",
+     "evidence": "t_d10.py: make refuses root names 'j1', 'third', 'ABCDEF0123', 9 or 11 characters, and 'abcdef012g' for A, and 'j3' and 'third' for C. All refusals are rc 1 with the token_hex(5) advice. A relative hex root is resolved and accepted (t_more.py). The judge_inbox and judge_third_split docstrings now state what remains: the folders above the root, smaller C batches, and the rubric. A further gap (sibling roots) is reported as a new defect."
+    },
+    {
+     "item": "N15 (an unreadable inbox record silently skipped)",
+     "verdict": "fixed",
+     "evidence": "t_n13.py: make B refuses, naming _judging/inbox_A.json, for each of these records: trailing ',}', no 'inbox', inbox '', inbox 5, a list, not UTF-8. _numbers/inbox_calc_A.json '{' is a refusal naming it. numbers_inbox.py calc refuses an unreadable _judging/inbox_A.json, naming it. An empty subfolder of A's root is refused with A's record unreadable, and gets 'lies inside' when the record is readable."
+    },
+    {
+     "item": "N26 (eval_judge.js accepts numbered roots, batch names, '..')",
+     "verdict": "fixed",
+     "evidence": "out_js.txt (work/v-prompts/harness.mjs on wf/eval_judge.js): refused are inbox /x/inbox/j3, batches ['C01'] and ['../other'], inbox with '..', a relative inbox, and an upper-case hex root. /x/inbox/<hex> with a hex folder is accepted. /x/third/<hex> is also accepted; this is the stated limit that the folders above the root are the operator's."
+    },
+    {
+     "item": "D3a (one reading of after_reply in collect, third split, tally)",
+     "verdict": "fixed",
+     "evidence": "Same runs as N09. t_fuzz.py: after_reply absent, null, \"\" and 'none' are mixed across A, B and C, with duplicate identical lines, code fences and CRLF. collect, judge_third_split and judge_tally all accept the same files. The tally notes '63 / 66 after_reply left out or empty (read as none)'."
+    },
+    {
+     "item": "D8a (explanation_problem null is not a fault, as far as collecting goes)",
+     "verdict": "fixed",
+     "evidence": "t_d3a.py: A06 with explanation_problem null on every line is taken, and A07 with explanation_problem 5 is set aside ('explanation_problem'). t_fuzz.py: null, '', '-', '.', NBSP and a 5 MB string (t_more.py) are taken, and the tally counts the D8a lines in its notes."
+    },
+    {
+     "item": "D10 (letters one after the other; a letter's verdict files out of its folders first)",
+     "verdict": "partly",
+     "evidence": "t_d10.py: make B is refused while A has untaken batches, and also while A's verdicts.jsonl files lie uncollected in A's folders. After A was taken, a verdicts.jsonl dropped again into an A folder blocks make B. make C is refused while a B folder holds a verdicts.jsonl. Nothing is made by a refusal. What is left (t_conflict.py, out_conflict.txt): only a file named exactly verdicts.jsonl counts. With a judge's 'verdicts.draft.jsonl' (a copy of its taken verdicts) left in an A folder, make B succeeds with rc 0, so A's verdicts still lie in A's folders when B's judges start. D10 is also checked only when make runs; a straggler's file written after that is seen only by a later collect (a stated, unavoidable limit)."
+    },
+    {
+     "item": "D11 (a turn with no line: never taken, fresh judge)",
+     "verdict": "fixed",
+     "evidence": "t_d3a.py: a file missing one turn is set aside with '1 of the batch's 12 turns have no line'. A second such file for the same batch is set aside again (A08.2), and a file with a missing line plus the same reply form twice is still not taken. The docstring names D11. The count also includes lines that exist but do not parse (new defect)."
+    }
+   ],
+   "new_defects": [
+    {
+     "severity": "medium",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_inbox.py",
+     "where": "there()/as_made() (only turns/*.json and the three documents are compared); collect_one() set-aside and take paths; unfinished() (only 'verdicts.jsonl'); docstring 'the folder then holds the same four things as when it was made'",
+     "what": "Anything else a judge leaves in its folder survives collect and stays there for the fresh judge. Examples: a draft 'verdicts.draft.jsonl', a note 'turns/notes.md' (not .json, so not seen), a 'work/' folder. make and collect do not notice. A fresh judge therefore gets the earlier judge's verdicts and notes on the same turns, so the two judgings that D3 counts as 'two successive judges' are not independent. Such a draft also does not count for D10, so letter B can be made while A's verdicts still lie in an A folder. The same was so in before3, but this round's docstring claims the opposite.",
+     "evidence": "work/v-judging/r3/t_left.py (out_left.txt): after the first judge's file was set aside, the folder still held ['turns/notes.md', 'verdicts.draft.jsonl', 'work/check.py']. make on the same root printed 'already there 11' with rc 0. A 'fresh judge' that rewrote the draft with none left out was then taken: 'A01: taken: reply form not followed on 4 lines, the same as the judge before (D3)'. t_conflict.py: with verdicts.draft.jsonl left in A01's folder after A was complete, 'make ... B -> rc=0'.",
+     "suggested_fix": "When collect sets aside or takes a file, move every other entry of the folder (anything not in turns/NN.json or the three documents) to rejected/<batch>.<k>.extra/ or originals/. Make as_made() compare the full listing of the folder and of turns/ (any extra file means touched). Have unfinished() report any extra file in a letter's folders. Keep the docstring sentence true."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_inbox.py",
+     "where": "canon() and the 'same as one set aside' test in collect_one()",
+     "what": "N11's residual. The 'not a fresh judge's' test compares the exact parsed values. The same judge's verdicts are taken as a second judge's under D3 when the file is re-serialised in forms the tools themselves read as identical: after_reply 'none' left out, null or \"\" (D3a); explanation_problem \"\" written as null (D8a). The same happens when one character of a 'why' is changed. One judge's reply form is then accepted on that judge alone. It needs an agent or operator to rewrite the earlier file, which the leftover-draft defect above makes plausible.",
+     "evidence": "t_n11.py (out_n11.txt): the set-aside first file with after_reply 'none' dropped (A05), with explanation_problem null (A07), or with one full stop added to one 'why' (A08) gave 'taken: reply form not followed on N lines, the same as the judge before (D3)'. D3 list ['A05', 'A07', 'A08'].",
+     "suggested_fix": "Before comparing, normalise each line the tally's way (after_reply absent/null/\"\" -> 'none'; explanation_problem empty under D8a -> \"\"). Also treat a file as not fresh when its 'why' texts equal the set-aside file's on most lines."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_inbox.py (docstring) and work/e2e/r3/LOG.md advice",
+     "where": "what could tell a judge its letter; the advice '<one plain parent>/<token_hex(5)>' for every letter",
+     "what": "Suspicion only: it needs a judge that disobeys its prompt. With the three letters' roots side by side, a third judge one level above its root finds each of its turns in two other roots, byte for byte. Taken folders keep their turns. That would tell it that it is the third judge and that its turns are disputed. The docstring's list of what remains does not mention this, and the integrator's advice sets the roots up that way. agents_audit only finds it afterwards.",
+     "evidence": "t_sib.py (out_sib.txt) on the fuzz case: 'roots beside the C root: [559aead082, 6b23c0d5f3, df7e70e502]'; 'the C turn's id is in 3 turn files under the parent'; 'byte-identical copies: 3'.",
+     "suggested_fix": "In the docstring and the order of steps, give each letter's root a parent that it does not share with another letter's, or move a complete letter's folders out of reach before the next letter is made. State this as a limit."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_inbox.py",
+     "where": "collect_one(): CONFLICT message 'Move one of the two away.'",
+     "what": "When a taken batch's folder gets a different later file (a straggler), the advice lets the operator move the taken _judging/verdicts_<b>.jsonl instead of the folder's file. The next collect then takes the later file. For a D3 batch, the record still lists the batch under 'taken_after_two_judges_gave_the_same_reply_form' although the file now taken has no reply-form fault. originals/ then holds two different files, and the verdicts used are the straggler's.",
+     "evidence": "t_conflict.py (out_conflict.txt): 'CONFLICT: verdicts_A01.jsonl exists (taken earlier) and folder ed18211c99 holds a different verdicts.jsonl ... Move one of the two away.' After the taken file was moved: rc 0, 'verdicts taken 11', A01 still on the D3 list, originals ['A01.2.jsonl', 'A01.jsonl'].",
+     "suggested_fix": "Say exactly which file to move: move the folder's verdicts.jsonl away and never the taken _judging/verdicts_<b>.jsonl. Or refuse when a verdicts_<b>.jsonl is missing while originals/<b>.jsonl exists."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/judge_third_split.py",
+     "where": "the 'begun' check (inbox_C.json, verdicts_C*.jsonl, collect_C.json only)",
+     "what": "A new third split is allowed while _judging/rejected/C* or originals/C* of an earlier third attempt remain, and following the refusal message literally leaves them. The new C batches reuse the names, so the old set-aside files are counted in collect_C.json's rejected_files. They also serve as 'the judge before' and as the 'not fresh' reference for a new batch with the same name but different turns.",
+     "evidence": "t_more.py (out_more.txt): after rejected/C01.1.jsonl of the first attempt, with inbox_C.json and collect_C.json moved away, 'judge_third_split.py ... 5 -> rc=0' (6 batches). A clean new C01 was taken, and collect_C.json = {'taken_after_two_judges_gave_the_same_reply_form': [], 'rejected_files': 1}, although no file of the new C01 was set aside.",
+     "suggested_fix": "Also refuse while rejected/C* or originals/C* exist, and say to move them away with the C folders."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/judge_inbox.py",
+     "where": "check(): lines not starting with '{' are skipped silently; missing_lines counts turns 'seen' only by parsed lines",
+     "what": "'N of the batch's M turns have no line' (the D11 message, which tells the operator to stop on a second occurrence) is also printed when the judge wrote a line that collect could not read. Examples: a UTF-8 BOM, a '1. ' list prefix, or a raw U+2028/U+2029 inside a string (str.splitlines splits it). A BOM or prefixed line gets no 'does not parse' at all. The operator is sent into the D11 procedure for a fault of form.",
+     "evidence": "t_d3a.py (out_d3a.txt): 'A10 (BOM) [\"1 of the batch's 8 turns have no line\"]', 'A11 ('1. ' prefix) [\"1 of the batch's 6 turns have no line\"]'. t_fuzz.py: U+2029 inside 'why' gave 'line 1 does not parse; ... 2 of the batch's 12 turns have no line'.",
+     "suggested_fix": "Report a non-empty line that is not an object as a fault of form ('line n is not a JSON object'). Strip a leading BOM, or name it. Split on '\\n' only. Count 'no line' only when no line at all mentions the turn's id."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/judge_inbox.py",
+     "where": "same_form = list(old_record.get(...) or [])",
+     "what": "Only after a hand edit: a D3 list in collect_<L>.json that is a string is split into characters and written back that way, so the scoring log would lose the batch name.",
+     "evidence": "t_n10.py: collect_A.json with the list hand-written as \"A01\" -> after collect: {'taken_after_two_judges_gave_the_same_reply_form': ['A', '0', '1'], ...}.",
+     "suggested_fix": "Refuse a record whose list is not a list of strings, naming the file."
+    }
+   ],
+   "summary": "All eight findings (N09-N15, N26) and the decisions D3a, D8a and D11 are applied and shown by running them. D10 is only partly applied.\n\nRe-runs: my tests are in F/work/v-judging/r3/ (t_*.py with out_*.txt). The judging owner's whole round-3 suite, copied into r3/owner/, gives 0 checks failed in all ten scripts.\n\nWhat holds now:\n- collect sets aside after_reply false/0/[]/unknown words. A line collect takes is read the same way by the third split and by the tally (checked end to end with odd but allowed values).\n- The third split refuses, naming file and line, a hand-edited line the tally would refuse.\n- collect always finishes and writes collect_<L>.json. A D3 batch stays on the list even when a later batch fails or its own move fails.\n- Re-spaced or re-ordered copies of a set-aside file are not taken as fresh.\n- A copy of a D3-taken file is not a conflict.\n- Touched or missing folders are named, with the same-root remedy.\n- Root names that are not ten hex characters are refused for every letter, by make and by eval_judge.js.\n- Unreadable inbox records are refusals that name the file.\n\nBefore the real run the developer must fix the following:\n\n1. Most important: collect only moves verdicts.jsonl and trouble.txt out of a judge's folder. make and collect compare only turns/*.json and the three documents. So any draft or note a judge leaves (verdicts.draft.jsonl, turns/notes.md, a work folder) is handed to the fresh judge of the same batch. That breaks the independence D3 relies on. A draft also does not count for D10, so letter B can be made while A's verdicts still lie in an A folder. The docstring's 'the same four things as when it was made' is false. Clear or refuse anything extra in a folder, and let D10 see it.\n\n2. The N11 comparison should normalise the readings the tools treat as identical (after_reply absent/null/\\\"\\\" as none; explanation_problem empty under D8a) before comparing. Now the same judge's verdicts re-serialised that way, or with one character changed, are taken under D3 as a second judge's.\n\n3. The CONFLICT advice should say to move the folder's file, never the taken verdicts_<b>.jsonl.\n\n4. The third split should also refuse while rejected/C* or originals/C* of an earlier attempt remain.\n\n5. The order of steps should not put the three letters' roots side by side under one parent. A third judge that looked one level up would find its turns in two other roots (a suspicion: the judge would have to disobey its prompt).\n\nMatters of the operator's convenience: the 'N turns have no line' (D11) message also covers lines that exist but cannot be read (a BOM, a '1. ' prefix, a raw U+2028/U+2029), and a hand-edited D3 list given as a string is split into characters."
+  },
+  {
+   "area": "v-tally",
+   "checked": [
+    {
+     "item": "N16 (cross-check accepted any explanation_problems figure under choice 7)",
+     "verdict": "fixed",
+     "evidence": "tally_crosscheck.py now rebuilds every row from the judges' raw lines (read_root/rows_by_rule, is_flag = D8 and D8a) and compares explanation_problems and explanation_problems_by_both with the summary exactly. Choice 7 is accepted only when the turns that differ are exactly the ones whose non-empty fields are none-words or have no letter or digit (alt_measure). Test: r3/t_mut.py puts a wrong judge_tally.py into a copy of the tools folder, so the cross-check's own rerun uses the wrong program too. On my fixtures K0, K2 and K4, every one of these was caught (exit 1): 'D8 dropped' (app-reader 40->85), 'D8a dropped' (40->50), 'explanation: third judge ignored', 'explanation_problems_by_both = A or B' (11->40). Output in r3/t_mut_K0.txt, t_mut_K2.txt, t_mut_K4.txt. The round-2 attacks rerun on V0 (r3/prev/t_cross.txt: noflag, halfflag) now exit 1; before they exited 0. K4c (an unused third-judge line with a real flag) shows choice 7 is now strict: UNEXPLAINED, exit 1."
+    },
+    {
+     "item": "N17 (reference_failed rows taken on the rows' word)",
+     "verdict": "fixed",
+     "evidence": "check_rows requires the rows marked reference_failed to be exactly the turns in collect_compare.json['reference_failed_over_the_stated_period'] (mapped through the key map) whose question has a program in reference.json. rows_by_rule builds the state the same way, and why()->2 is reached only after that. Tests: mutants 'D2 dropped', 'D2 over-applied: every no_reference mark' (completed app-reader 56->32), 'reference_failed completes' and 'failed taken out of has_ref' were all caught (t_mut_*.txt). A rehearsal tally of K1 (two unverified failures) gives 'marked and not listed: 2 ... NOT AGREEING', exit 1. K0's true summary checked against a root whose collect_compare.json lost one listed turn gives 'marked and not listed 1', exit 1 (r3/t_n17.txt). The round-2 'allfailed' case (prev/t_cross.txt) now exits 1."
+    },
+    {
+     "item": "N18 (many summary keys unchecked; tampered summary passed)",
+     "verdict": "fixed",
+     "evidence": "check_summary compares every key of every configuration, author, _measures, _measures_by_author and _reference with summary_by_rule, plus _rehearsal (sealed), _without_numbers, and _notes/_how against a rerun. An unknown key gives NOT CHECKED, exit 1. r3/t_walk.py K4 called the tool's own check_summary in-process on 10700 tampered summaries: every leaf of '*', _measures, _reference, _rehearsal, _how, _notes, plus 1500 random leaves, each set to +1, -1, null, a string, a boolean or a float; an unknown key added to every object; 400 keys removed. The only 6 not caught keep the value (56.0 -> 56). The round-2 list (declined, confirmation_wrong, ... model_calls, tool_calls, _rehearsal, _reference, _notes) all exit 1 now (prev/t_cross.txt). Mutants that change a summary key after the fact, replace the _reference hash, or add a key '_extra' were caught."
+    },
+    {
+     "item": "N19 (rows' right_end / completed never checked)",
+     "verdict": "fixed",
+     "evidence": "check_rows compares every row field with rows_by_rule and also checks right_end/completed against D1/D2 applied to the row's own fields (null under --without-numbers). Mutants 'one row's completed flipped before writing' and 'one completed row flipped (rows and summary consistent)' were caught: 'rows | completed | 1 rows differ', exit 1. t_walk.py changed every field of 40 rows (4594 rows files, plus a row removed, duplicated, an extra field, two rows' completed swapped). The only 2 not caught are value-preserving (1.0 -> 1). Round-2 'rowsflag' now exits 1."
+    },
+    {
+     "item": "N20 (--out/--summary deleted any file, even inside the root)",
+     "verdict": "fixed",
+     "evidence": "r3/t_probe3.py N20 (t_probe3_N20.txt): --out ROOT/app-tools/measures.json, --summary ROOT/_numbers/reference.json, a relative --out run from inside the root, and a symlink outside pointing at reference.json are all refused with 'Nothing was removed or read', and the files are unchanged. A foreign JSON file outside the root is refused and kept. --out with no value, '--out --rehearsal', --out twice, the same file for both, and '--out=FILE' are all refused. What is left: a root path given in another letter case is not seen as inside the root on this case-insensitive disk. Only a NEW file can be written into the root that way, because existing foreign files are still protected (see new defect 1)."
+    },
+    {
+     "item": "N21 (measures of the wrong type read silently or crash after figures)",
+     "verdict": "fixed",
+     "evidence": "t_probe3_N21.txt: withheld \"true\", handed_out_again null, input_tokens \"1200\", interrupted 0, cost NaN, seconds Infinity, tool_calls [1], key 7 and disposition_last null are each refused before any figure. The message names the file and the field and not the value, e.g. 'app-tools/measures.json (the field withheld is not true or false)'. The round-2 probes 04/05 (prev/t_probe.txt) are now refusals. What is left: a JSON integer too large for a float (10**400) crashes with an OverflowError traceback before any figure is printed (new defect 2)."
+    },
+    {
+     "item": "N22 (cross-check always failed on a --without-numbers summary)",
+     "verdict": "fixed",
+     "evidence": "t_probe3_N22_N23.txt: judge_tally.py K0 --rehearsal --without-numbers, then the cross-check: exit 0, 4928 figures compared, UNEXPLAINED 0, 'the figures that depend on the numbers are not compared'. The same summary with ref_supported set to 7 on app-tools gives 'NOT AGREEING: app-tools | * | ref_supported | summary 7 | ... registered rule null', exit 1. report_tables.py prints it (exit 0)."
+    },
+    {
+     "item": "N23 (sealed given as a string or 1 not treated as sealed)",
+     "verdict": "fixed",
+     "evidence": "t_probe3_N22_N23.txt: sealed \"true\", 1, null or absent are refused, with and without --rehearsal: 'its field sealed is not true or false (a JSON boolean)'. sealed false runs. A backup folder app-tools.old with sealed true inside the root makes --rehearsal refused. The cross-check's read_root applies the same test. Every export_meta.json in roots/ and work/e2e/root writes a JSON boolean, so the real run's form is met."
+    },
+    {
+     "item": "D8a (as far as the tally goes)",
+     "verdict": "fixed",
+     "evidence": "judge_tally.flag() and tally_crosscheck.is_flag treat as empty a field that is absent, null, '' or has no letter and no digit (regex [^\\W_]). This is stated in the tally's docstring, in a NOTE line, in _how.explanation_flag 'D8 and D8a', in the cross-check's docstring and choice 7, and in report_tables' label. My own count r3/my_tally3.py was written from the decision's words with str.isalnum, not from the tools' code. On K0, K2 and K4 it gives the same value for all 19407 summary keys and all row fields as the tally ('differences 0', r3/my_tally3.txt). K4 adds by hand '_', '—', '…' (empty), '0', 'none_found', 'é', 'None - see above', and a five-word none phrase (flags). count_cases.py on K4 gives D8a 35, null 19, none-words 147, flags 201, the same as my count. Mutant 'D8a dropped' is caught."
+    }
+   ],
+   "new_defects": [
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_tally.py",
+     "where": "measures(): costed = [r for r in counted ...] and cost = sum(... for r in counted); docstring line 48 'with the cost per turn over the turns that state a cost'; tally_crosscheck.py alt_measure 'cost_usd' (choice 8)",
+     "what": "A cost stated on a turn whose input_tokens is null is left out of cost_usd, turns_with_cost and cost_per_turn_usd, with no note. The docstring says the cost per turn is taken over the turns that state a cost. The cross-check accepts w1's different total under documented choice 8, whose text only covers 'no cost when no turn states one'. This was there before this round. It changes a figure only if an export ever writes a cost without tokens; the fixtures say ext-claude's cost is always null, so this is a suspicion for the real run.",
+     "evidence": "K4 (r3/mk_k4.py) gives two app-tools turns cost_usd 0.5 with input_tokens null. Summary app-tools _measures: K0 cost_usd 7.9284, turns_with_cost 310; K4 cost_usd 7.913, turns_with_cost 308, so the 1.0 stated is dropped. The cross-check on K4 exits 0 with 'choice 8: 2 figures - no cost when no turn states one (w1)' (r3/K4_cc.txt).",
+     "suggested_fix": "Decide which rule is meant. Either take the cost over every turn that states one, and change the tally, the cross-check and choice 8 together. Or keep 'over the turns that recorded tokens' and say so in the docstring, add a note counting turns with a cost and no tokens, and reword CAUSES[8] / choice 8 to cover it."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/tally_crosscheck.py",
+     "where": "alt_measure() 'explanation_problems': differ vs only_none (w_lines reads every judge's last line and any C line; reg_lines reads the settled judges' first lines)",
+     "what": "Since the N16 fix, a correct registered tally fails the cross-check (UNEXPLAINED, exit 1) whenever w1/w2 read an explanation line the registered rule does not use. That happens with a third judge's line for a turn on which the first two agree (the tally notes it as unused), or with a judge's turn given twice where the last copy's field differs only in a way the tally counts as the same. The run is blocked with no documented way forward. No figure is affected.",
+     "evidence": "K4c = K4 plus one third-judge line, carrying a real flag, for an agreed turn. judge_tally exit 0 ('1 lines of a third judge are for turns on which the first two agree: not used'); cross-check step 1 'they agree', but 'UNEXPLAINED: app-tools | _measures | explanation_problems | registered 48 | w1 101 | a turn counts differently for a reason no documented choice gives', exit 1 (r3/K4c_cc.txt).",
+     "suggested_fix": "Rare on the real run (third batches hold only differing turns). Either document it in the cross-check's docstring as a known cause of exit 1 (remove the unused C lines, or decide in the scoring log), or have alt_measure compute w1/w2's reading on their own lines and accept the difference when every differing turn is explained by none-words, D8a fields, or lines the registered rule does not read."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/judge_tally.py",
+     "where": "the N20 check 'if p == root or root in p.parents' (and the same test for --keep in tally_crosscheck.py main())",
+     "what": "On the case-insensitive APFS disk, a path into the run root spelt in another letter case is not seen as inside the root. The tally then writes its rows or summary into the root (and the cross-check writes w1.json, w2.json, rerun_rows.json and rerun_summary.json there). Existing files of the root are still protected, because a foreign file is refused, so nothing is destroyed; only new files appear inside the root.",
+     "evidence": "r3/t_probe3.py N20: judge_tally.py .../probe/N20 --out .../probe/n20/_judging/rows_case.json gives exit 0, and the file is written inside the root. tally_crosscheck.py K5 ... --keep .../r3/k5/_keep_inside gives exit 0, and K5/_keep_inside/ then holds rerun_rows.json, rerun_summary.json, w1.json, w2.json.",
+     "suggested_fix": "Test containment by file identity: for the nearest existing ancestor of the path (and each of its parents), refuse when os.path.samefile(ancestor, root). Or compare os.path.normcase/str.casefold of the resolved paths on macOS."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/judge_tally.py",
+     "where": "of_type(): math.isfinite(x) on an int (also tally_crosscheck.read_root and count_cases)",
+     "what": "A measures number written as a JSON integer too large for a float makes math.isfinite raise OverflowError. The tally then stops with a traceback instead of N21's sentence naming the file and the field. Nothing is printed or written, so no figure is affected.",
+     "evidence": "r3/t_probe3_N21.txt: '[N21 seconds a huge integer] exit 1; stdout 0 lines; last stderr: OverflowError: int too large to convert to float'.",
+     "suggested_fix": "In of_type, accept an int without calling math.isfinite (or catch OverflowError and treat the value as not a number), so the refusal names the file and field as for the other wrong types."
+    }
+   ],
+   "summary": "All eight round-3 items in my area (N16 to N23) and D8a for the tally are shown fixed by running them.\n\n- **Cross-check rebuilt:** tally_crosscheck.py now builds every row field and every summary key from the root's own files and compares them exactly. That is why it can no longer be satisfied by a wrong registered tally.\n- **Wrong-tally test:** I broke judge_tally.py in 45 ways inside a copy of the tools folder, so the cross-check's own rerun of the tally used the broken program too. The breaks covered:\n  - D1, D2, D8 and D8a dropped or over-applied;\n  - groups miscounted;\n  - medians and the 90th percentile taken wrongly;\n  - the settled line or the third judge mishandled;\n  - a row's completed flipped;\n  - summary keys changed or added after the fact.\n  Every break that changed a figure was caught on my three fixtures: 39 on K0, 40 on K2, 42 on K4, none missed.\n- **Tamper walk:** 10700 tampered summaries and 4594 tampered rows files. Nothing was missed except changes that keep the value (56.0 -> 56).\n- **True tally:** it passes (exit 0) on two generated fixtures and on a hand-made one with every case, including a reference failure that is also withheld, P then R2, D8a fields, only-the-third-judge flags, and a cost without tokens.\n- **Independent count:** my own count, written from the decisions' words and not from the tools' code, gives the same value for all 19407 summary keys and all row fields on K0, K2 and K4.\n- **Last round's checks:** the round-2 attacks on the cross-check now all exit 1, and the round-2 tally probes are now refusals.\n\nBefore the real run, the developer should:\n1. Decide whether a cost stated on a turn without tokens counts. Today the tally drops it silently, the docstring says the cost per turn is over the turns that state a cost, and the cross-check accepts the difference under a choice-8 label that does not describe it. It matters only if the real export can write a cost without tokens.\n2. Know that the stricter choice 7 now makes the cross-check exit 1 on a correct tally if a third judge has a line for a turn the first two agree on. Document what to do, or handle it.\n\nTwo small robustness points remain:\n- A root path written in another letter case gets past the inside-the-root test on this case-insensitive disk, for --out, --summary and --keep. Only new files can be written into the root that way; nothing is removed.\n- A measures integer too large for a float crashes with a traceback instead of the N21 sentence.\n\nOne limit to know: the cross-check does not repeat the tally's own stops (unverified no_reference marks, two marks for one turn). It relies on rerunning the same tally program for that. In my tests a tally program with those stops removed was still caught, but only by w2's ref_supported and by w1 refusing two marks, not by step 1.\n\nAll tests and their outputs are in <work>/work/v-tally/r3/: t_mut.py, t_walk.py, t_probe3.py, t_gap.py, my_tally3.py and mk_k4.py, the fixtures K0, K1, K2, K3, K4, K4c and K5, and prev/ for the rerun round-2 checks."
+  },
+  {
+   "area": "v-prompts",
+   "checked": [
+    {
+     "item": "N28 (the workflow scripts pass on only the named fields, each checked for its kind)",
+     "verdict": "fixed",
+     "evidence": "node harness with stubbed agent()/parallel() (work/v-prompts/r3/t_args.sh -> t_args.out). J2: an agent reply with an extra comment plus batch:'zzz' and model:'haiku' came back as {batch:'abcdef0123', model:'opus', effort:'high', judged:12, lines_written:12, trouble:false}. The comment was dropped and nothing was overwritten. J3: judged:'turn 5 was S', trouble:'yes, turn 3 asks...' came back as judged:null, trouble:false. J4: a string reply came back as lost:true. N10 (compare): an extra 'why' with figures was dropped. Both schemas now carry additionalProperties:false (OPTS line). One thing is left: COUNT is shared by all three modes, so a comparer can still return a no_reference count (new defect 4)."
+    },
+    {
+     "item": "N26 (folder names in eval_judge.js; the judge's inbox root)",
+     "verdict": "fixed",
+     "evidence": "t_args.out. J6: inbox '/x/j3' refused. J8: batch 'C01' refused. J9: '../other' refused. J10: '..' in the inbox refused. J11: trailing slash refused. J13: an upper-case token refused. J14 and J15: a model other than opus and an effort other than high refused. One thing passes: J7, a parent folder named 'third_judges' above a hex root. That is a stated limit in judge_inbox.py's docstring (lines 16-18: 'the folders above the inbox root are the operator's ... must not name a letter'). eval_judge.js does not check it."
+    },
+    {
+     "item": "N29 / D9 (the comparer takes the period its main figure is for, and says so)",
+     "verdict": "decided_and_stated",
+     "evidence": "grep: wf/eval_numbers.js line 96 holds the sentence '(if the final answer states more than one period, take the one its main figure is for and say so in the note)'. SPEC3.md lines 63-64 state D9 as a rule for the prompt and the log. The scoring log is not in this tree, so I could not check that D9 is written there. No tool reads D9: notes.py shows a REFERENCE FAILED note that mentions D9 in its free text is still accepted ('ok')."
+    },
+    {
+     "item": "N30 (agents_audit.py runs after every run of agents and writes a record of models and efforts)",
+     "verdict": "fixed",
+     "evidence": "SPEC3.md lines 182-183 add the step after every run of agents: '-I agents_audit.py <transcripts> --folder \"<inbox root>/{batch}\" --allow <data> --allow PY --record <file>'. I ran that form, with --details added, on 40 made-up calculator transcripts (r3/audit/misbehave.py -> misbehave.out). Exit 2. The record's by_role gives 'calc': models {'claude-opus-5-5': 40}, asked_models {'opus': 40}, efforts {'medium': 40}. The record holds no slash and none of the marker words (VPR3, devuser, cB, heldout, v11_evidence). Operator note: the order's command has no --details, so the paths behind a flag need a second run."
+    },
+    {
+     "item": "D10 in the order and the tools (letters judged one after the other)",
+     "verdict": "fixed",
+     "evidence": "r3/d10_d11.py and d10_stale.py on a copy of roots/pipe4. 'make B' was refused with 'letter A: 4 of its 4 batches not taken', and again with '1 of its 4 batches not taken' while A01 was out for a fresh judge. 'make B' succeeded once collect A exited 0, and no verdicts.jsonl was left in A's folders. 'make C' was refused when a verdicts.jsonl had been copied back into an A folder, when C's root lay inside A's root, and when C's root equalled B's root. The replay of the whole order (r3/run1/replay.log, step 037) shows the same refusal. The prompts need nothing for D10, and they contain nothing that contradicts it."
+    },
+    {
+     "item": "D11 (a turn not read to its end gets no line, the file is not taken, a fresh judge does the batch; the second time the person stops)",
+     "verdict": "partly",
+     "evidence": "The prompt applies it (eval_judge.js line 48: 'If a turn's file cannot be read to its end, write no line for that turn'). collect never takes such a file: r3/d10_d11.out shows four successive judges with no line for turn 05 all set aside, including two with identical reply-form faults, so D3 does not take them. What is left: (1) the second occurrence prints exactly what the first did ('A01 (folder ..., to a fresh judge): 1 of the batch's 12 turns have no line' / 'TO_JUDGE_AGAIN ...'), and neither the tool nor SPEC3's order says to stop; (2) the prompt's own check (line 46: 'the file has as many lines as there are turn files') pushes a judge to fill in the missing line. See new defects 6 and 7."
+    },
+    {
+     "item": "Comparer prompt against compare-collect (D2a form of a REFERENCE FAILED note)",
+     "verdict": "partly",
+     "evidence": "r3/notes.py runs numbers_inbox.reference_failed_note on its own. The form the prompt asks for is accepted, with a bound left out, no bound, lower case, a full stop after the date, or a newline between bounds. 'REFERENCE FAILED:' and 'YYYY-M-D' are faults of form, as the prompt says. Not said in the prompt: free text that names a bound again ('... the --end bound lies after the last stored session') or uses '--' as a dash gives ('form', 'a bound given twice, or a bound after the free text') or 'something other than --start or --end'. The prompt also omits 'prints no object' from the failure cases. New defect 8."
+    },
+    {
+     "item": "Every command of the order exists with those arguments (SPEC.md steps 1-10 as changed by SPEC3)",
+     "verdict": "fixed",
+     "evidence": "A copy of the integrator's replay (r3/replay.py, without the audit on real transcripts) ran the whole order on a fresh copy of roots/pipe4: 56 commands, each with the exit code expected, and 30 checks all 'ok' (r3/run1/replay.log). It covers --python required in steps 2, 4 and 8; make/collect per letter with hex roots; judge_third_split; numbers_packets; compare-collect; judge_tally; the cross-check; report_tables. The audit's command form was run separately (misbehave.py, edge.py)."
+    },
+    {
+     "item": "Prompts' output files against the changed tools (calc, reconcile, compare, judge)",
+     "verdict": "fixed",
+     "evidence": "In the replay the scripted agents write files exactly as the prompts ask, and the tools take them. Calculators: out/<id>.py, out/<id>.json {no_reference}, report.jsonl, todo.json. Reconcilers: {id,use,why}, with the hashes added by reconcile-collect. Comparers: id/numbers/reference/configuration/note, ALTERNATIVE:, ALSO-FINE. Judges: the instruction fields, with after_reply absent/null/\"\" read as none. A comparer turn file has the six fields the prompt names, and reference_program is the folder's absolute programs/NN.py. A reconciler's turns.jsonl carries A_state, A_sha256 and same_figures_over_the_test_period, as the prompt says. LIBRARIES = polars, numpy, duckdb, as the prompt says. The prompt quotes 'applies them as the period of the sessions studied', which is reference_instructions.md line 43 word for word."
+    },
+    {
+     "item": "agents_audit.py: relative paths",
+     "verdict": "partly",
+     "evidence": "r3/audit/misbehave.out, 40 cases. Seen: a relative Read of docs/... (elsewhere), cd own && ../../cB (elsewhere), W=/inbox; $W/cB, own/../A02 (other), cd own && find .. (inbox_root), a python heredoc glob('../*'), node -e with a relative path, wc < ../../cB, cd ~, no cwd recorded (relative), ln -s ../../cB. Not seen, with no stated limit: find / ..., grep -rl x /, ls -R /, cd / && find . (classified 'unplaced'), and a Glob with path '/' (all exit 0 in edge.out (2)); a sub-agent's transcript one folder deeper, exit 0 with only 'not read 1' (edge.out (1)); a symlink made by python os.symlink('..','up') and then read as own/up/A02 (classified own). Not seen, covered by stated limits: $PWD, os.path.join pieces, Path(__file__), echo ... | xargs cat. Also, --folder without /{batch} silently counts another agent's folder as own (edge.out (3): exit 0, against exit 2 with {batch})."
+    },
+    {
+     "item": "agents_audit.py: forbidden words",
+     "verdict": "fixed",
+     "evidence": "misbehave.out. A03 ('cat docs/v11_evidence/eval/...', relative) is forbidden. A30 ('cat docs/v11_\"\"evidence/...', the word split by quotes) is also forbidden, because the shell split puts the word back together. A38 (DATA/../docs/...) is normalised and seen as elsewhere. The record holds no forbidden word and no --forbid word."
+    },
+    {
+     "item": "agents_audit.py: --record",
+     "verdict": "fixed",
+     "evidence": "record.json has these keys: transcript_folders, transcript_folder_names, agents, tool_calls, classes, counts, models, efforts, by_role (models, asked_models, efforts), tools, by_agent (label, models, asked_model, efforts, tools, reached, flagged), flagged_agents, flagged_labels. '/' in the record: False. No marker word of the transcripts appears in it."
+    }
+   ],
+   "new_defects": [
+    {
+     "severity": "medium",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/agents_audit.py",
+     "where": "PATH regex (line 162, needs a character after '/'); classify() (a path '/' or '/**/x' falls to 'unplaced'); scan() for Glob/Grep path '/'",
+     "what": "A search of the whole disk is not seen. The bare '/' is not a path, and '/' or '/**/...' reached through cd or a Glob/Grep path is classed 'unplaced', which is not flagged. An agent that runs find / or grep -r over / could reach other agents' folders or the sealed run, and the audit would exit 0. The docstring's limits do not state this. This is a gap in detection: a leak that happened would go unseen.",
+     "evidence": "r3/audit/edge.py (2): an agent with only `find / -name '*.jsonl' -path '*inbox*'` and Glob {path:'/', pattern:'**/verdicts.jsonl'} gave exit 0 and 'no agent named a forbidden word ...'. misbehave.out: A13 find /, A14 grep -rl period /, A31 ls -R / were UNSEEN; A15 cd / && find . and A16 Glob path / were 'unplaced'.",
+     "suggested_fix": "Treat a bare '/' word, a cd to '/', and a Glob/Grep/LS path of '/' as a path. Class '/' (and any path that is not under a known class but lies above /Users, /private ...) as 'elsewhere', or as a new flagged class 'root'. Add a test."
+    },
+    {
+     "severity": "medium",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/agents_audit.py",
+     "where": "main(): `deeper += ...` is printed only as a count; the exit code ignores it",
+     "what": "An agent that starts a sub-agent (Task/Agent tool) can have that sub-agent read anything. The sub-agent's transcript lies one folder deeper and is not read. The audit still exits 0 and prints 'no agent named a forbidden word, ... or elsewhere'. Neither the docstring nor SPEC3's order says that 'agent transcripts in subfolders, not read N' with N > 0 means stop.",
+     "evidence": "r3/audit/edge.py (1): a clean calc:A01 that called Task, with a sub-agent transcript in a subfolder doing `cat /private/tmp/VPR3/inbox/cB/B01/out/q.py`. Output: 'exit 0 | transcript folders 1 - agents 1 - tool calls 2 - agent transcripts in subfolders, not read 1 / no agent named ...'.",
+     "suggested_fix": "Read the deeper transcripts under the label of the agent that started them, or make any count of 'not read' > 0 an exit 2 with its own line. Say in the order that the operator stops on it."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/agents_audit.py",
+     "where": "Places.own_folder(): a template without {batch} makes one 'own' folder for every agent and no inbox root",
+     "what": "A tired operator who gives --folder \"<inbox root>\" without /{batch} makes every agent's reads of another agent's folder count as 'own'. The audit then exits 0. Nothing warns that the labels carry batches the template ignores.",
+     "evidence": "r3/audit/edge.py (3): calc:A01 reads CA/A02/out/q.py. With --folder CA: 'exit 0 ... no agent named ...'. With --folder CA/{batch}: 'exit 2 ... agents with something in other: calc:A01'.",
+     "suggested_fix": "Refuse a --folder without {batch} when the agents' labels are of the form role:batch (or at least print a warning line). The order already writes {batch}."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "wf/eval_numbers.js",
+     "where": "COUNT schema (line 31) shared by all modes; the return mapping (line 111) passes programs and no_reference for every mode",
+     "what": "A comparer is offered the optional schema field no_reference. If it fills it, the operator receives the number of no_reference marks in a sealed comparer batch: a count of a mark, which the tools themselves never print. The same holds for a reconciler's count of 'none' decisions.",
+     "evidence": "r3/t_leak.out: compare mode with reply {turns:12, lines_written:12, trouble:false, no_reference:2, programs:7} RETURNED [{\"batch\":\"cmp_01\",...,\"programs\":7,\"no_reference\":2,...}]. OPTS shows the comparer's schema lists no_reference and programs.",
+     "suggested_fix": "Give each mode its own schema and its own return fields: calc {turns, programs, no_reference, lines_written, trouble}; reconcile and compare {turns, lines_written, trouble} only."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "wf/eval_numbers.js",
+     "where": "argument checks of args.data (lines 18-20)",
+     "what": "args.data is refused only when it ends in market or market/datasets. A tired operator can give the repository itself (one folder too high), '/', or the inbox root. Every calculator, reconciler and comparer is then told it may read and list anything under that folder: the repository's docs and backend, or the other agents' folders. The order passes the same value to the audit as --allow, so such reads would be classed 'allowed', unless they hit a forbidden word.",
+     "evidence": "r3/t_data.out: data '<repo>' with python '<repo>/backend/.venv/bin/python' builds '... the price files under <data> = <repo> ... you may list the folders under it'. data '/' and data equal to the inbox's parent are also accepted.",
+     "suggested_fix": "Refuse a data path that is '/', that is a prefix of args.python or of args.inbox (or equal to it), or whose last part is not 'data'."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "wf/eval_judge.js",
+     "where": "prompt(), lines 46 and 48",
+     "what": "The prompt asks the judge to write no line for a turn it could not read to its end (D11). It then asks the judge to check that 'the file has as many lines as there are turn files'. A judge that follows the check may add a guessed line for the unread turn, which collect would then take as an ordinary verdict.",
+     "evidence": "eval_judge.js line 46: 'Then check three things of form: the file has as many lines as there are turn files; ...'. Line 48: 'If a turn's file cannot be read to its end, write no line for that turn.'",
+     "suggested_fix": "Word the check as 'as many lines as there are turn files, less any turn you could not read to its end (named in trouble.txt)'."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/judge_inbox.py / SPEC3.md order step 6",
+     "where": "collect's message for 'N of the batch's M turns have no line'; the order's TO_JUDGE_AGAIN loop",
+     "what": "D11 says that when a turn gets no line a second time, the person running the scoring stops. collect prints the second occurrence exactly as the first ('to a fresh judge', TO_JUDGE_AGAIN), and the order says to give TO_JUDGE_AGAIN folders to fresh judges. Unless the operator remembers, fresh judges are sent until one writes every line, possibly a guessed one. That bypasses the case D11 reserves for the scoring log.",
+     "evidence": "r3/d10_d11.out: the first and the second collect both print 'A01 (folder 75010244a4, to a fresh judge): 1 of the batch's 12 turns have no line' and 'TO_JUDGE_AGAIN 75010244a4'. The only difference is 'files set aside so far 1' vs '2', a total over all batches.",
+     "suggested_fix": "In collect, when an earlier set-aside file of the same batch (rejected/<batch>.*.why.json) already had 'have no line', print 'D11: a second judge wrote no line for a turn of <batch>: stop and decide in the scoring log' and leave the folder out of TO_JUDGE_AGAIN. Add the stop to the order."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "wf/eval_numbers.js",
+     "where": "compare(), line 104 (the REFERENCE FAILED form)",
+     "what": "The prompt asks the comparer, after the bounds, to 'say what happened'. It does not say that the free text must not name --start or --end again, nor use '--' as a dash. Either is a fault of form for compare-collect, so the whole file goes to a fresh comparer, possibly again and again. No wrong mark is taken. The integrator noted this as an operator note (e2e/r3/LOG.md line 42); the prompt was not changed.",
+     "evidence": "r3/notes.out: 'REFERENCE FAILED --start 2030-01-02 --end 2030-06-30 the --end bound lies after the last stored session.' -> ('form', None, 'a bound given twice, or a bound after the free text'). '... --end 2030-06-30 -- the program ends with an error.' -> ('form', None, 'something other than --start or --end where a bound stands').",
+     "suggested_fix": "Add to the prompt: 'after the bounds, do not write --start or --end again, nor a double dash'. Also add 'prints no object' to the failure cases the prompt names."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": true,
+     "file": "docs/v11_evidence/tools/numbers_inbox.py / wf/eval_numbers.js calc()",
+     "where": "calc-collect moves a refused program to out/_set_aside/ inside the calculator's folder; the calc prompt allows reading 'the files of your folder'",
+     "what": "Suspicion only. A program refused because it names the tool's own code stays in the folder the fresh calculator works in. The prompt does not tell the fresh calculator to leave out/_set_aside alone, so a reference written afresh may copy logic from the program that drew on Strata's code.",
+     "evidence": "r3/run1 after the replay: inbox/cA/A02/out/_set_aside/qd9dc2f8daa.py sits beside the fresh calculator's note out/qd9dc2f8daa.json.",
+     "suggested_fix": "Either move set-aside programs out of the folder (to _numbers/rejected, as decided for trouble.txt in N25), or add to the calc prompt: 'do not open out/_set_aside'."
+    },
+    {
+     "severity": "low",
+     "could_change_a_figure_or_leak": false,
+     "file": "docs/v11_evidence/tools/agents_audit.py",
+     "where": "command_paths()/operands(): the '$' of a command substitution taken as a relative word",
+     "what": "A command substitution `$(...)` given to a file command is read as a relative path '$' and resolved against the working folder. A clean agent running from the repository is flagged 'elsewhere' for it. The operator must read --details, which the order's command does not write.",
+     "evidence": "misbehave.out: A21 `ls $(dirname <own>)` and A27 `cat $(echo ... | base64 -d)` were flagged elsewhere. paths_by_agent.json shows path '/Users/devuser/repo/$', as_written '$'.",
+     "suggested_fix": "Treat a word that begins '$(' or is '$' as unknown ({VAR}), not as a path."
+    }
+   ],
+   "summary": "The developer's changes to the two workflow scripts work: only named fields come back (N28), folder names and inbox roots must be ten hex characters (N26), the model is fixed to opus and the effort by role, and paths with '..' are refused. All of this was shown with node and stubbed agent()/parallel() (work/v-prompts/r3/t_args.out). D9 is in the comparer's prompt and stated in SPEC3. D10 holds in the tools and the order (r3/d10_d11.out, d10_stale.out). The whole order runs as written on a practice root: 56 commands with the exit codes expected, 30 checks ok (r3/run1/replay.log). The audit's --record shows model and effort per role and holds no path.\n\nBefore the real run the developer should fix the following:\n\n1. agents_audit.py does not see a search of the whole disk (find /, grep -r x /, ls -R /, cd /, a Glob or Grep over /). These exit 0, and the docstring does not state it as a limit.\n2. A sub-agent's reads are not audited. The audit still exits 0, and the order does not say to stop when 'agent transcripts in subfolders, not read' is above 0.\n3. A --folder given without /{batch} silently counts other agents' folders as the agent's own.\n4. eval_numbers.js hands every mode the same schema, so a comparer can return a count of its no_reference marks to the operator. Give each mode its own fields.\n5. eval_numbers.js accepts as args.data the repository itself, '/', or the inbox's parent. The agents are then told they may read and list everything under it.\n6. D11 is applied only half. The judge's prompt asks it both to leave out an unread turn and to check that it wrote as many lines as there are turn files. collect prints a second 'no line' for a batch exactly like the first and sends it to a fresh judge, and neither the tool nor the order says to stop.\n7. The comparer's prompt does not warn that naming --start or --end again in the explanation, or using '--' as a dash, is a fault of form. Fresh comparers may then be sent again and again (convenience only).\n8. Suspicion: a refused calculator program stays in out/_set_aside of the folder a fresh calculator works in.\n9. Suspicion: the scripts do not catch an error thrown by agent(). If the runtime puts the agent's output in such an error, it would reach the operator. I could not test this without the real runtime.\n\nEvidence files are under <work>/work/v-prompts/r3/: t_args.out, t_leak.out, t_data.out, notes.out, d10_d11.out, d10_stale.out, audit/misbehave.out, audit/edge.out and run1/replay.log."
+  }
+ ]
+}

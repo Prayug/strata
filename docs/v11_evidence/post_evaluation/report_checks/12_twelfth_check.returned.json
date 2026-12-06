@@ -1,0 +1,691 @@
+{
+ "check": 12,
+ "runs": [
+  {
+   "agents": 4,
+   "status": "completed",
+   "arguments": null
+  }
+ ],
+ "readers": [
+  {
+   "run": 1,
+   "reader": "a_corrections_and_diff",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "What V11 does not do, paragraph \"The stored history limits what can be tested\", lines 12-13 (V11_REPORT.md, same paragraph)",
+      "quote": "Left to choose its prices, a plan uses the one-minute trades only when every leg can only expire within 7 days of the entry. ... A plan that asks for the one-minute trades by name is refused on this ground when a leg whose expiration is given in days, in sessions or as a weekday always expires more than 7 days out. ... Neither rule reads a leg's `pick` (asked for by name, a leg of 10 days with the pick `at_most` is refused; left to choose, a leg of 5 days with the pick `at_least` is priced on the one-minute trades).",
+      "problem": "contradicts_another_part",
+      "from_a_correction": true,
+      "evidence": "Both examples come out as stated. I ran them through validate.check and prices.price_mode on plans I built: days 10/at_most with prices intraday gets the refusal on legs[0].expiration; days 5/at_least with prices auto gives mode intraday and no problem. prices.max_days, prices.far, prices.price_mode and validate._least_days (validate.py:1087-1096) never read `pick`. The new parenthesis contradicts the two rule sentences before it, because those are worded by when a leg CAN or ALWAYS expires, and `pick` decides that (schema.py:687-689: at_least is the first expiration on or after the named day, at_most the last on or before it). A days-5/at_least leg can expire after day 7, yet it is priced on the one-minute trades, so it is not true that the trades are used 'only when every leg can only expire within 7 days'. A days-10/at_most leg can expire within 7 days, so it does not 'always expire more than 7 days out', yet it is refused. A careful reader gets a rule and then a counter-example to it. (In the code, the refusal itself tells the model 'leg 'c' always expires at least 10 days after the entry' for the at_most leg, which is untrue. That is code text, not report text.)",
+      "corrected": "Left to choose its prices, a plan uses the one-minute trades only when, for every leg, the days its rule names (`days` n: n; `sessions` and `weekday` by their longest gap; an exact date from the period's first day) are at most 7, whatever the leg's `pick`. ... A plan that asks for the one-minute trades by name is refused on this ground when a leg given in days, in sessions or as a weekday names, by its rule alone, more than 7 days in every case. ... Neither rule reads a leg's `pick`: asked for by name, a leg of 10 days with the pick `at_most` is refused, though it may expire sooner; left to choose, a leg of 5 days with the pick `at_least` is priced on the one-minute trades, though it may expire later.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "What V11 does not do, paragraph \"What follows for the user of a research plan left to choose its prices\", lines 16-17",
+      "quote": "A position with a leg that can expire later, even on some entries only, is tested on recorded prices only through the end-of-day quotes",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "Next to the corrected paragraph directly above, this sentence is now contradicted. price_mode (prices.py:48-66) chooses intraday for a days-5 leg with pick at_least (I ran it: mode intraday, no problem). Such a leg can expire after day 7 when no listed expiration falls on days 5 to 7 (for example over a holiday on a series that does not expire every day). So a position with a leg that can expire later is not always sent to the end-of-day quotes. The other five places that say 'only when every leg can only expire within 7 days of the entry' (000_summary.md:75, 00_results.md:202, 07_method.md:244, 07c_changed_after.md:246, 09_scoring_checks.md:564) are about legs 10 to 60 days out, and I do not find them misleading in their context. This one gives the user a general rule. How often this happens on the stored data depends on which expirations are listed, which I did not count.",
+      "corrected": "A position with a leg whose rule names more than 7 days from the entry, even on some entries only (whatever its `pick`), is tested on recorded prices only through the end-of-day quotes",
+      "certain": false
+     },
+     {
+      "file": "docs/PLAN_BACKTEST.md",
+      "where": "## 12. What cannot be tested, second bullet, line 492-495",
+      "quote": "An entry or exit during the day for an option that can expire more than 7 days later. In a plan left to choose its prices (`\"auto\"`) the end-of-day quotes are chosen for it, and they price only entries and exits at the close, so the plan is refused, with ways out offered (section 2).",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "This bullet is next to the corrected sentence about \"intraday\". Section 2 (line 44-45, corrected) now says the days are 'counted from its rule alone, whatever its `pick`'. So an option of `days` 5 with `pick` at_least, which can expire more than 7 days later, is put on the intraday trades under \"auto\" (price_mode, which I ran), not on the end-of-day quotes, and the plan is not refused. The changed second sentence ('refused for such a leg only in the cases section 2 gives') does lead to section 2's refusal cases, and that pointer works. The trouble is the first sentence's 'can expire'.",
+      "corrected": "An entry or exit during the day for an option whose rule names more than 7 days from the entry (counted as section 2 says, whatever its `pick`). In a plan left to choose its prices (`\"auto\"`) the end-of-day quotes are chosen for it, ...",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 14,
+    "corrections_confirmed": 13,
+    "statements_checked": 38,
+    "reproduced": [
+     {
+      "what": "post_evaluation/changes.diff and changed_files.md counts",
+      "how": "Counted the ---/+++ headers and the +/- lines of changes.diff in Python, for each file and in total. Compared them row by row with the table in changed_files.md, counted the backend/strata rows, then ran scripts/verify_diff.py with an output folder in my own folder.",
+      "same": true,
+      "differences": "None. 66 files: 51 changed and 15 new (15 with /dev/null as the old side). 7,093 lines added and 358 removed. 27 files under backend/strata, so 39 outside it. Every file's counts and new/changed status match the table, plus one data fixture listed but not printed. verify_diff gave: patch -R exit 0; frozen list: 170 OK, 0 not; files outside backend/strata: 39 as in the snapshot, 0 not; 66 files in the diff, 15 new. These figures match 07c_changed_after.md:16-22 and post_evaluation/README.md:46-50. docs/PLAN_BACKTEST.md was last modified at 11:27:16, before the 11:28:50 diff, and the reverse apply succeeds against the current files."
+     },
+     {
+      "what": "tools-local sensitivity moves (07 item 6, 09)",
+      "how": "Recomputed the 13 shares of supported turns from the counts in results/sensitivity_tools_local.txt (of 161 against of 157).",
+      "same": true,
+      "differences": "None. The largest move is no usable reply (E), first verdict: 26.708% to 25.478%, -1.23 points. The next is E at either stage at -1.025, then X at either stage at +0.902. It is the last row of the appendix table. The log's line 1083 says 'moves no measure by more than 1.2 points'."
+     },
+     {
+      "what": "turns per conversation in the six sealed files",
+      "how": "Counted the turns of each line of docs/v11_evidence/eval/heldout/*.jsonl in Python.",
+      "same": true,
+      "differences": "None. Each file has 20 one-turn conversations and 3 of 5 or 6 turns (avery 5,5,6; blake 6,6,5; devon 6,6,6; emery 6,6,5; harper 5,5,6; quinn 6,6,6). authoring_brief.md:36 asks for 3 to 6."
+     },
+     {
+      "what": "the two pick examples of 08",
+      "how": "Built plans with S.Backtest.model_validate and ran validate.check and prices.price_mode on them (script ex1.py in my folder).",
+      "same": true,
+      "differences": "None. days 10/at_most with prices intraday is refused. days 5/at_least with prices auto runs on intraday with no problem."
+     },
+     {
+      "what": "after_tally/scripts contents, and what the draft log entry names",
+      "how": "ls -T with dates, shasum, and a grep of log_entry_draft.md.",
+      "same": true,
+      "differences": "None. The three scripts from 00:37 (named in the entry of 00:39) plus four from 2026-12-06 08:45-09:29: agents_named.py, bk17_exits.py, bk17_band.py, stored_options_added.py. The draft names all four (lines 365-366) and gives hashes that match."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/post_evaluation/README.md",
+      "quote": "copied from the desktop application's record of each run, with the folders of this machine replaced by placeholders",
+      "why": "The desktop application's run records are outside what this task allows me to open. What I checked: the folder holds 11 .js and 11 .returned.json files, one pair for each of the eleven checks. Every .returned.json parses. No file contains the user's name. Paths appear as placeholders such as <home>, <scratch> and <repository>, and the only literal /private/tmp or /Users/ strings are inside readers' prose about paths, with no person's name."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "quote": "A position with a leg that can expire later ... (frequency of at_least legs actually going past 7 days)",
+      "why": "How often an at_least leg goes past day 7 on the stored data depends on which expirations are listed for each instrument and session. I did not count that."
+     }
+    ],
+    "files_read": [
+     "scratchpad/v11/posteval/recheck3/changes11/02_checks.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes11/03_mcp_and_agent.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes11/07_method.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes11/08_limits_and_machine.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes11/09_scoring_checks.md.changes.md",
+     "scratchpad/v11/posteval/recheck3/changes11/docs__PLAN_BACKTEST.md.changes.md",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+     "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+     "docs/v11_evidence/report_drafts/sections/02_checks.md",
+     "docs/v11_evidence/report_drafts/sections/07_method.md",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+     "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+     "docs/V11_REPORT.md",
+     "docs/V11_REPORT_APPENDIX.md",
+     "docs/PLAN_BACKTEST.md",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/schema.py",
+     "backend/strata/plan/toolkit.py",
+     "backend/tests/test_v11_backtest.py",
+     "frozen_tree/backend/strata/plan/toolkit.py",
+     "frozen_tree/backend/strata/plan/result.py",
+     "docs/v11_evidence/eval/heldout/*.jsonl",
+     "docs/v11_evidence/eval/authoring_brief.md",
+     "docs/v11_evidence/eval/scoring_log.md",
+     "docs/v11_evidence/results/sensitivity_tools_local.txt",
+     "docs/v11_evidence/results/tables.md",
+     "docs/v11_evidence/results/after_tally/scripts/",
+     "docs/v11_evidence/post_evaluation/changes.diff",
+     "docs/v11_evidence/post_evaluation/changed_files.md",
+     "docs/v11_evidence/post_evaluation/README.md",
+     "docs/v11_evidence/post_evaluation/report_checks/",
+     "docs/v11_evidence/post_evaluation/scripts/verify_diff.py (run)",
+     "scratchpad/v11/posteval/finish/log_entry_draft.md"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "b_entry_points_1_to_10",
+   "returned": {
+    "findings": [
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 2, first sentence (\"Two runs of agents, each correction written by one agent ...\")",
+      "quote": "Two runs of agents, each correction written by one agent and reviewed by a second that had to reproduce the before and the after with a program of its own, and repaired by a third where the review found a fault.",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "The two scripts that ran these steps are post_evaluation/wf/0a_first_corrections_gaps.js and 0b_first_corrections_defects.js. In 0b (line 197) the reviewer is told to \"rerun the real-data reproduction yourself and compare trade by trade with the implementer's before and after\", and to run each new test against the uncorrected code. In 0a, the first run (the four gaps: results bound, check wording, spending shown, browser tests), the reviewer is told (line 135) to diff, read, run the named tests, and check that a new test would fail \"by reasoning (or by a scratch copy of the code ...)\". The 0a reviewer was never asked to reproduce a before and an after with a program of its own, and several of the gaps (the browser tests of four states, the spending line in Settings) have no before-and-after to reproduce. The report itself (V11_REPORT.md, 'How the changes were made', line 1507) limits this to 'The first corrections of calculations'. As written, the entry says more than its source does about the first run.",
+      "corrected": "Two runs of agents, each correction written by one agent and reviewed by a second, and repaired by a third where the review found a fault; in the second run the reviewer had to rerun the before and the after on the stored history itself.",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "opening paragraph, third sentence (\"None of it was evaluated, and no figure of the evaluation was worked out again.\")",
+      "quote": "None of it was evaluated, and no figure of the evaluation was worked out again.",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "The same entry's point 11 table says check 10 had 'the figures of the summary and of the results recomputed' (245 by its reader's count), and check 11 had 'the figures of the sections check 10 had not recomputed, and of the appendix, recomputed' (501 by their count). Point 11 also works out again a figure from the 23:20 entry: 43 of 161 against 40 of 157 is 1.23 points, and the next measure moves 1.02. Figures of the evaluation were therefore worked out again from the stored results, although none was changed. Read whole, the opening sentence contradicts point 11.",
+      "corrected": "None of it was evaluated, and no figure of the evaluation was changed (the checks of the report recomputed some of them from the stored results: point 11).",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 10, fifth sentence (\"The report's appendix also gives such figures for runs of 2026-12-05 ...\")",
+      "quote": "those were summed afterwards from the agents' records in the same way and are listed in `post_evaluation/session_tokens.md`.",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "post_evaluation/session_tokens.md as it is now (dated 07:00) has three tables: the totals, the totals by model and the ten runs after the evaluation. It lists none of the runs of 2026-12-05 this sentence names: the second review of the scoring tools, the three rounds of corrections (2.21, 2.25 and 2.28 million), the check of the first set by hand (0.61), the practice trials (1.76, 0.10, 5.86), the second round of calculators (6.52) or the reconcilers (0.855). The appendix (V11_REPORT_APPENDIX.md lines 27-28) makes the same promise ('lists those runs'). The file is to be made again after this check, so the sentence holds only if the new version adds those runs. As the file stands, the pointer leads nowhere.",
+      "corrected": "Either add those runs, with their summed figures, to the remade `post_evaluation/session_tokens.md`, or end the sentence at 'those were summed afterwards from the agents' records in the same way' and drop 'and are listed in `post_evaluation/session_tokens.md`' (here and in the appendix).",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 128,
+    "reproduced": [
+     {
+      "what": "changed_files.md counts (66 files, 51 changed, 15 new, 27 of backend/strata, 7,093 added, 358 removed, fixture listed by name and hash) and hashes of changes.diff (03c29f26c6c7049c) and changed_files.md (8311fe5d38989a4b)",
+      "how": "parsed the rows of changed_files.md with Python; shasum -a 256 of both files; counted '+++ ' headers in changes.diff (66)",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "reverse application of changes.diff (point 1: 170 frozen files hash for hash, 39 files outside backend/strata as in the copy, 15 new gone)",
+      "how": "ran post_evaluation/scripts/verify_diff.py with the frozen copy, the pre-fix snapshot and frozen_code_files.sha256, writing into my own folder",
+      "same": true,
+      "differences": "none: 'patch -R exit 0', 'frozen list: 170 OK, 0 not', '39 as in the snapshot (or new and gone), 0 not; 66 files in the diff, 15 new'"
+     },
+     {
+      "what": "benchmarks/frontend.jsonl gaining 5 lines, written by a test older than V11",
+      "how": "wc -l on the repository copy (39) and the snapshot copy (34); git show HEAD:frontend/e2e/research.spec.ts line 160 appends to frontend.jsonl; the 5 new lines' UTC times map to 01:31, 02:42, 05:42, 06:00 and 06:20 Pacific, one inside each browser-test run of point 8",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "the counts of reviews.md by review (point 4 table and the 105 / 54 / 51 totals)",
+      "how": "counted the 'introduced' column of every table in reviews.md by hand",
+      "same": true,
+      "differences": "none: 15/11, 13/17, 14/8, 3/6, 6/3, 2/4, 1/2; totals 54 and 51 of 105; agents, tokens and tool calls match session_tokens.md"
+     },
+     {
+      "what": "final suite and frozen-tree run figures (point 8)",
+      "how": "read the tails of suite_5.log, studies_5.log, build_5.log, e2e_5.log, frozen_all_5.log and all_5.log; counted skips and failures by file in suite_5.xml and frozen_all_5.xml",
+      "same": true,
+      "differences": "none: 3,127 passed, 272 skipped (201+57+1+12+1); 180/79/279; 201/203 in 867.84 s; 55 passed; frozen 363 failed, 2,761 passed, 276 skipped, with 301 in the twelve new files and 62 in older ones"
+     },
+     {
+      "what": "reproduction figures (points 3, 5 and 8): 711 trades, +374.50, -4,727.65, 703, -8,554.34, 274 trades and -66,113.89, the dv-08 headline, 14 tools, 4,459 of 8,516, 3620 in 829 weeks against 6336 in 1698, and the spend probe of 06:48",
+      "how": "read final_runs/r4/log.txt, em20.out, capped_evaluated.json, capped_now.json, r5_probe.log, engine_and_repricing.json and reproductions.md",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "session_tokens figures of point 10 (2,927; 360,254,073; 11,610,372; 2,464,587; 0.012%; $1,183.40 to $1,458.76) and tools_claude_tokens.md ($36.72 to $46.05)",
+      "how": "read both files",
+      "same": true,
+      "differences": "none"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The first run (12 agents, 23:31 to 00:18 by its record's date) ... The second (12 agents, 00:23 to 01:11)",
+      "why": "The times come from the desktop application's records of the runs, which are not in the repository. The agent counts (12 and 12) match session_tokens.md."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "| repairs | 02:07 to 02:35 |",
+      "why": "reviews.md gives no times for the repair round; they come only from the application's records."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "A first diff had been made at 06:22:25",
+      "why": "No file of the evidence records that time. What can be checked is that no code or test file is dated after 06:11:51, and that holds."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "No reviewing or correcting agent reported opening a file it was told not to open. Several reported one side effect ...",
+      "why": "The agents' returned outputs are not in the repository. The one thing that can be seen: no file in backend/strata/core/__pycache__ is dated after the tally."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The developer ran the last two against the evaluated code at 05:18",
+      "why": "Only the runs of 06:27 (reproductions.md) and 06:48 (r5_probe.log) have a record I may read."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "(05:51:08, and one sentence of a docstring at 05:53:58)",
+      "why": "The files changed at 05:51:08 were changed again later. Only llm.py's date of 05:53:58 can be seen; it matches."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "each was undone piece by piece in a copy of the tree to see that a test notices (9, 21, 24 and 25 such changes after the four steps; each fails at least one test), and the function was run on 4,500 made-up studies",
+      "why": "These are the developer's own runs, and they left no log I may read."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Earlier runs of the same checks, on the states of the code between the rounds: after the first corrections (01:16 to 01:55) 2,780 passed and 271 skipped ... One run on the tree as evaluated was discarded because its layout lacked two folders.",
+      "why": "As the task says, these earlier runs have no log I may read. The five browser-test runs do match the five lines added to benchmarks/frontend.jsonl, and 1,726.22 s is twice 867.84 s."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "It was found at 00:57 on 2026-12-06 by listing the archive's names; the archive was rewritten without the file (1,038 entries before, 1,037 after), which was never extracted or read.",
+      "why": "The archive may not be opened. Its date (00:58:02) and that of .gitignore (00:57:01) fit the account; git check-ignore confirms _work_backup/ is ignored, and docs/v11_evidence is untracked."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Two working copies of the repository made in the session's scratch folder had taken the `.env` file with them; both copies of the file were deleted unread.",
+      "why": "Only the developer's session shows this."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "SQLite rewrites that file whenever a database in write-ahead mode is opened, also for reading, and the examinations after the tally opened both",
+      "why": "The dates of the two app.db-shm files (23:56:32 and 00:37:28) match. Which examinations opened them is the developer's account."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Each reply's record states how long what it wrote to the cache is kept ... an hour for the developer's conversation, 5 minutes for every agent.",
+      "why": "The application's records are not in the repository."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The engine and the re-pricing were given to different agents and neither was given the other's file; that held in every later round.",
+      "why": "In 0b the engine task's forbidden list names reference_options.py and verify.py, and the re-pricing task is a separate agent. I did not read every later script's task assignment closely enough to confirm 'every later round'."
+     }
+    ],
+    "files_read": [
+     "the draft of the log's entry (scratchpad v11/posteval/finish/log_entry_draft.md)",
+     "docs/v11_evidence/post_evaluation/README.md",
+     "docs/v11_evidence/post_evaluation/changed_files.md",
+     "docs/v11_evidence/post_evaluation/changes.diff (headers, hash)",
+     "docs/v11_evidence/post_evaluation/reviews.md",
+     "docs/v11_evidence/post_evaluation/reproductions.md",
+     "docs/v11_evidence/post_evaluation/engine_and_repricing.json",
+     "docs/v11_evidence/post_evaluation/session_tokens.md",
+     "docs/v11_evidence/post_evaluation/tests_on_frozen_code.md",
+     "docs/v11_evidence/post_evaluation/scripts/make_diff.py (exclusions)",
+     "docs/v11_evidence/post_evaluation/wf/0a_first_corrections_gaps.js",
+     "docs/v11_evidence/post_evaluation/wf/0b_first_corrections_defects.js",
+     "docs/v11_evidence/post_evaluation/wf/1_final_review.js, 3_review_of_the_repairs.js, 6_..., 8_... (grep)",
+     "docs/v11_evidence/results/after_tally/tools_claude_tokens.md",
+     "docs/v11_evidence/eval/scoring_log.md (entries of 23:11, 23:16, 23:47 and the headings)",
+     "docs/V11_REPORT.md (Changed after the evaluation; Tests; What changes on your machine; What the work took)",
+     "docs/V11_REPORT_APPENDIX.md (token paragraphs)",
+     "git show HEAD:backend/strata/engine/rules.py; git show HEAD:frontend/e2e/research.spec.ts",
+     "backend/strata/config.py and the frozen copy's config.py (ENGINE_VERSION)",
+     "backend/tests/test_v11_posteval_tail.py, test_v11_posteval_plan.py, test_v11_v10_audit_plans.py (grep)",
+     "scratchpad v11/pre_fix_snapshot (listing and file dates; frontend/src/pages/Settings.tsx grep)",
+     "scratchpad v11/posteval/after_repairs/*_5.log, suite_5.xml, frozen_all_5.xml",
+     "scratchpad v11/posteval/final_runs/r4/log.txt, em20.out, capped_*.json, r5_probe.log"
+    ],
+    "forbidden_files_opened": [
+     "None was opened. One find command over the repository's docs folder, run to list file dates after 05:30, was meant to exclude docs/v11_evidence/* but still tried to descend into docs/v11_evidence/heldout_run_first_round. The folder has mode 000, so this was refused ('Permission denied') and nothing in it was listed or read."
+    ],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "c_entry_point_11_the_checks",
+   "returned": {
+    "findings": [
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, paragraph after the table, sentence beginning \"Check 10 found more than check 9\"",
+      "quote": "Check 10 found more than check 9, and one of its readers did what no reader had done before: it recomputed the figures of the summary and of the results.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "Earlier readers were given the same job and did it. post_evaluation/report_checks/3_third_check.js line 83: reader a1_results_first_half (00_results.md lines 1-182) was told to \"recompute every count and percentage of the tables and of the prose from rows.json; say how you counted\". Line 85: reader a2_results_second_half was told to \"Recompute every count from the files (... the medians and percentiles of the times if rows.json holds them)\". Their returned findings in 3_third_check.returned.json quote counts they took from rows.json (for example 'rules has 6 right-in-the-end supported turns with no figures'). 1_first_check.js gave reader a_results the summary and the results with the rule 'recompute or look up every number'. 5_fifth_check a_results_summary also lists recomputations from rows.json under 'reproduced' (withheld turns per arrangement; the row 'the same three at either stage'). What was new in check 10 is that one reader had no task except recomputing the figures of those two sections (10_tenth_check.js line 3 and line 101).",
+      "corrected": "Check 10 found more than check 9; one of its readers had no task but to recompute the figures of the summary and of the results.",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, paragraph after the table, sentence beginning \"By a mechanical test the words a finding quotes\"",
+      "quote": "for the others the quoted words were kept and an addition beside them met the finding.",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "The sentence before says check 1's two findings on when the count of what the work took ends were not acted on (point 10 settles them). I ran the test for check 1 on today's text: 3 of the 55 quotes still stand. Two of them are those two findings, both quoting the summary's bullet 'What it took' (000_summary.md line 100, 'From the brief to the final checks, the developer's conversation and 1,370 agents made 23,902 ...'). Their text was not changed, and nothing was added beside it. The third is 05_interface.md ('\"Fully verified\", \"Partly verified\" or \"Not independently verified\"'). So for check 1 the clause 'for the others ... an addition beside them met the finding' is true of only one of the three.",
+      "corrected": "for the others, apart from check 1's two findings named above, the quoted words were kept and an addition beside them met the finding.",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, table row of check 3, and the lesson paragraph beginning \"The lesson is the one of point 6\"",
+      "quote": "| 3: every section read slowly, in two runs | ... || the developer's own corrections were found wrong at every check that read them (10 of 86, 26 of 197, 22 of 80, 13 of 52, 7 of 50, 3 of 26, 3 of 21, 3 of 13, 1 of 14 entries not confirmed)",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "3_third_check.js line 110: one of check 3's fifteen readers, b6_second_round_corrections, was given the developer's corrections made after check 2 ('After the second check the developer corrected 29 statements. Nobody has checked those corrections ...'). It returned 9 findings (3_third_check.returned.json), several of them on corrected text: 01b, the summary, 00_results, 05, 07 and 08. Check 3's output schema has no corrections_checked or corrections_confirmed and no from_a_correction field, so check 3 has no term in the series. Read together, the row (only 'every section read slowly') and the nine-term series (checks 2 and 4 to 11) tell the owner that check 3 did not read the developer's corrections. It did, and the statement 'found wrong at every check that read them' holds of check 3 as well.",
+      "corrected": "| 3: every section read slowly, and the corrections made after check 2, in two runs | ... and in the lesson: \"... (10 of 86, 26 of 197, 22 of 80, 13 of 52, 7 of 50, 3 of 26, 3 of 21, 3 of 13, 1 of 14 entries not confirmed; check 3's reader of the corrections did not count the entries it confirmed)\"",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, table row of check 2",
+      "quote": "| 2: the corrections made after check 1, and four sections read in full |",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "2_second_check.js gives four sections to read in full: 000_summary.md and 01b (line 76), 03 (line 80) and 05 (line 84). Its reader g_appendix_whole_report was also told (line 98): 'THEN READ THE WHOLE ASSEMBLED REPORT as its owner will ... from the first line to the last'. The rows of checks 4 to 9 name 'the report read whole', so this row reads as if check 2 did not read the whole report. This is minor and changes no figure.",
+      "corrected": "| 2: the corrections made after check 1, four sections read in full, and the assembled report read whole |",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 118,
+    "reproduced": [
+     {
+      "what": "Table columns 'when', 'agents', 'model replies', 'tool calls' for checks 1 to 11",
+      "how": "Ran post_evaluation/scripts/round_tokens.py with the eleven run ids (check 3 = two runs) into my own folder (rounds.json). Compared agents, replies, tool_calls, first_record, last_record with the table",
+      "same": true,
+      "differences": "none: 7/434/453 06:35:54-06:42:05; 7/413/428 07:15:14-07:22:45; 15/880/902 07:36:46-07:49:20; 8/525/539 08:19:01-08:27:05; 8/456/467 09:04:48-09:15:12; 6/290/302 09:39:15-09:45:26; 5/224/234 10:03:55-10:11:07; 3/151/157 10:20:09-10:27:04; 3/168/173 10:42:03-10:50:03; 3/197/202 10:55:15-11:04:30; 4/322/330 11:13:18-11:22:32"
+     },
+     {
+      "what": "Column of the application's 'subagent tokens'",
+      "how": "One python command printing only totalTokens and agentCount of the twelve workflow records",
+      "same": true,
+      "differences": "none: 1,559,756; 1,248,131; 1,557,840 + 1,370,451 = 2,928,291; 1,567,674; 1,371,308; 986,810; 856,194; 568,182; 576,416; 648,751; 872,608. agentCount agrees with the agents column"
+     },
+     {
+      "what": "Column 'findings' and its counts (findings, from_a_correction, corrections checked and confirmed, statements_checked, not_checkable, check 3 by problem)",
+      "how": "python over report_checks/N_*_check.returned.json, summing over readers",
+      "same": true,
+      "differences": "none: 55 (1,325; 43); 29 = 11 + 18, 76 of 86; 150 (1,470; 47), overstated 62, misleading 47, untrue 23, contradicts 10, unsupported 6, out_of_date 1, old_statement 1; 54 = 32 + 22, 171 of 197; 46 = 43 + 3, 58 of 80; 33 = 22 + 11, 39 of 52; 20 = 16 + 4, 43 of 50; 15 = 11 + 4, 23 of 26; 9 = 5 + 4, 18 of 21; 13 = 6 + 7, 10 of 13, 3 from c_numbers (245); 6 = 1 + 5, 13 of 14, readers b/c/d 2 + 2 + 1, statements 131 + 135 + 235 = 501"
+     },
+     {
+      "what": "Series of entries not confirmed",
+      "how": "corrections_checked minus corrections_confirmed per check from the returned files",
+      "same": true,
+      "differences": "none: 10/86, 26/197, 22/80, 13/52, 7/50, 3/26, 3/21, 3/13, 1/14"
+     },
+     {
+      "what": "Replacements and files in the rows of checks 4 to 11",
+      "how": "Counted lines starting '## <number>' in each file of changes3 to changes10, plus the files named by changes3/other_files.changes.md (V10_REPORT.md, README.md, PLAN_BACKTEST.md)",
+      "same": true,
+      "differences": "none: 182 in 16 (13 + 3); 80 in 16; 52 in 11; 50 in 15 (3 after_tally notes); 26 in 11 (1 note); 21 in 11 (2 notes); 13 in 7; 14 in 6"
+     },
+     {
+      "what": "The entry of 23:20: moves of the thirteen measures given as shares for tools-local",
+      "how": "python on the counts in results/sensitivity_tools_local.txt (x/161 vs y/157)",
+      "same": true,
+      "differences": "none: largest E first verdict 26.708% to 25.478% = 1.230 points; next E at either stage 1.025 (1.02); the others 0.10 to 0.90. The entry's sentence 'moves no measure by more than 1.2 points' is quoted rightly (scoring_log.md line 1083)"
+     },
+     {
+      "what": "Mechanical test for check 11 (6 of 6) and the changes for every finding",
+      "how": "python: whitespace-normalised quote of each finding searched in the file named",
+      "same": true,
+      "differences": "none: none of the six quotes stands now, and each finding's place was changed. Also tested: check 1 gives 52 of 55 now (the 3 that stand are the two 'What it took' findings and one in 05_interface.md), check 9 gives 9 of 9. Check 10 gives 11 of 13 now, not 12: the sentence of 08 quoted by check 10 stands again because the check-10 parenthesis was later removed. That fits a count made after round 10"
+     },
+     {
+      "what": "Descriptions of check 11's findings",
+      "how": "Read toolkit.py _fill_dates (it catches the ToolError of _dates_of and raises invalid_plan); counted turns in eval/heldout/*.jsonl (each file has 23 conversations, of which the 3 multi-turn ones have 5 or 6 turns); frozen plan/result.py:358 figures first/second_calculation; listed results/after_tally/scripts (7 scripts)",
+      "same": true,
+      "differences": "none"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "the draft of the log's entry",
+      "quote": "By a mechanical test the words a finding quotes no longer stand in the file for 52 of 55, 26 of 29, 138 of 150, 51 of 54, 43 of 46, 33 of 33, 20 of 20, 15 of 15, 9 of 9, 12 of 13 and 6 of 6 findings",
+      "why": "These were counted on the text as it stood after each round. Only the last term (6 of 6) and the values that are the same today (check 1: 52 of 55; check 9: 9 of 9) could be confirmed. Today check 10 gives 11 of 13, which fits a later edit."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The developer looked up every finding in the sources before correcting anything.",
+      "why": "Only the developer's session shows this."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Each check was a run of agents on `claude-opus-5-5`",
+      "why": "The scripts name only model: 'opus'. The exact model id is in the agents' records, which I was not allowed to open except through round_tokens.py."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "(copied from the desktop application's own record of each run, with the folders of this machine replaced by placeholders)",
+      "why": "I could not compare with the application's records. The copies hold no folder of this machine (grep for /Users/ and the user name found only generic mentions such as /private/tmp in readers' evidence)."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "After check 5 the developer changed the way of correcting: state a fact once and point to it, and take out or weaken what cannot be shown rather than add to it.",
+      "why": "This is a statement of the developer's practice; no record of it exists apart from the lists of changes, which I may only count."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "After each check the text was changed for every finding",
+      "why": "Tested only for check 11 (true) and, by the quote test, partly for checks 1, 9 and 10. Checks 2 to 8 cannot be repeated on the text as it then stood."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "five in text that every earlier check had passed",
+      "why": "No earlier returned file has a finding on those five passages (searched the quotes). Whether every earlier reader actually read them cannot be shown."
+     }
+    ],
+    "files_read": [
+     "scratchpad/v11/posteval/finish/log_entry_draft.md (lines 175-275, plus headings and lines 320-345)",
+     "docs/v11_evidence/post_evaluation/report_checks/*.returned.json (all eleven)",
+     "docs/v11_evidence/post_evaluation/report_checks/*.js (descriptions and reader keys; 2_second_check.js lines 75-102; 3_third_check.js lines 80-114)",
+     "docs/v11_evidence/post_evaluation/README.md (row of report_checks)",
+     "rounds.json in my own folder (output of post_evaluation/scripts/round_tokens.py)",
+     "the twelve workflow records (keys totalTokens and agentCount only)",
+     "scratchpad/v11/posteval/recheck3/changes3..changes10 (file listing, entry counts, headings of changes3/other_files.changes.md)",
+     "docs/v11_evidence/eval/scoring_log.md (lines 1055-1119, headings)",
+     "docs/v11_evidence/results/sensitivity_tools_local.txt",
+     "docs/v11_evidence/results/after_tally/scripts/ (listing)",
+     "docs/v11_evidence/eval/heldout/*.jsonl (turn counts)",
+     "docs/v11_evidence/report_drafts/sections/02_checks.md, 03_mcp_and_agent.md, 07_method.md, 08_limits_and_machine.md, 09_scoring_checks.md, 000_summary.md (passages of check 11's findings)",
+     "docs/V11_REPORT.md and docs/V11_REPORT_APPENDIX.md (greps, lines 1546-1556)",
+     "backend/strata/plan/toolkit.py (_fill_dates)",
+     "frozen copy plan/result.py (grep)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "d_entry_point_11_what_changed",
+   "returned": {
+    "findings": [
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'User documents corrected', sentence beginning 'User documents corrected: README.md, docs/MCP.md'",
+      "quote": "and the note of corrections at the end of `docs/V10_REPORT.md` (added on 2026-12-04; check 3 found that it called two of V10's sentences wrong that can only be read wrongly)",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "The note as corrected (changes.diff, part of docs/V10_REPORT.md) now says 'Of these three statements in it the first is wrong and the other two can be read wrongly'. The report says the same (V11_REPORT.md line 1034: 'do not add up in one place and can be read wrongly in two'). Check 3's findings (3_third_check.returned.json, reader a5_unsupported_audit, findings 1 and 2) say V10's wording 'is ambiguous, but it does not clearly fail to add up' and that one sentence is true by V10's own counting. 'Can only be read wrongly' says the opposite: that the sentences cannot be read rightly. Those findings were made on the report's section 06_v10_audit.md, which states the same as the note. The note itself was also reworded after check 4 (finding c_summary_parser_audit_documents #6, the added Contents line; the file is dated 08:51:58).",
+      "corrected": "and the note of corrections at the end of `docs/V10_REPORT.md` (added on 2026-12-04; check 3 found that it called wrong two of V10's sentences that are only open to a wrong reading, and check 4 that it said the text above was left untouched where a Contents line had been added)",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'Scripts of this evidence changed or added after the first diff of 06:22'",
+      "quote": "`post_evaluation/scripts/spend_guard_probe.py` (06:48, the third probe), `post_evaluation/wf/0a_*.js` and `0b_*.js` (07:01, copied in), `post_evaluation/scripts/session_tokens.py` (07:16) and `round_tokens.py` (07:41), `post_evaluation/scripts/suite_by_file.py`, and under `results/after_tally/scripts/` `agents_named.py`, `bk17_exits.py`, `bk17_band.py` and `stored_options_added.py`.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "I ran find with -newermt '2026-12-06 06:22:25' on every folder of docs/v11_evidence except the closed one, for .py/.js/.sh/.mjs/.ts files. It returns the ten files the bullet names and also post_evaluation/scripts/verify_diff.py (dated 2026-12-06 06:24:01) and the eleven post_evaluation/report_checks/N_<name>_check.js (dated 11:28:39, copied in, like wf/0a and 0b). The list is written as complete and leaves out twelve scripts. (The sentence after it, on the code: find over backend/strata, backend/tests, frontend/src, frontend/e2e and scripts for files newer than 06:11:51 returns only backend/tests/test_v11_posteval_tail.py at 06:11:51.52, the same second, and two __pycache__ folders. That sentence holds.)",
+      "corrected": "... and under `results/after_tally/scripts/` `agents_named.py`, `bk17_exits.py`, `bk17_band.py` and `stored_options_added.py`; `post_evaluation/scripts/verify_diff.py` is dated 06:24, and the eleven scripts of `post_evaluation/report_checks/` were copied in at 11:28.",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'The last run of the whole suite by test file', last sentence",
+      "quote": "the sixth, `test_v11_v10_audit_plans.py`, has 116 tests, of which 59 passed and 57 were skipped in that run (checks 8 and 9).",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "The figures are right: final_suite_by_file.md gives 116, 59 passed and 57 skipped, and the record totals 3,399. The checks are not. In report_checks/, check 8 (c_whole_report) found only that the fifth file, test_v11_audit_sizing.py, was not named in the part. Check 9 (a_results_checks_agent_audit #1) found the sixth file. Check 10 (a_corrections #5) found that the part did not say its 57 tests were skipped in that run. Check 8's mention of 116 (59+57) is in its 'reproduced' list, not in a finding.",
+      "corrected": "(checks 8, 9 and 10)",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'Other statements the checks showed wrong', first clause, beginning 'on the older path a backtest that the full re-pricing does not cover'",
+      "quote": "is shown as \"Partly verified\" when that check passes (the report had said \"Not independently verified\", and after check 5 that every such backtest is shown as \"Partly verified\"), and an answer for which no check is made, a comparison of runs or a sweep among them, carries no verification line at all (check 7)",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "Every other clause of this bullet names its checks. In this one the only check named is 7, at the end. But the 'Partly verified' part was found by check 5 (d_changed_after_limits #0: 'a position held across a partial session normally shows Partly verified, not Not independently verified') and by check 6 (d_limits_appendix_documents #4: not every such backtest). Check 7 (b_agent_interface_changed #3) found only the answers that carry no line. A reader will take '(check 7)' to cover the whole clause. The facts of the clause agree with the report now (V11_REPORT.md lines 926, 1153 and 1776).",
+      "corrected": "... is shown as \"Partly verified\" when that check passes (the report had said \"Not independently verified\", and after check 5 that every such backtest is shown as \"Partly verified\": checks 5 and 6), and an answer for which no check is made, a comparison of runs or a sweep among them, carries no verification line at all (check 7)",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'Evidence corrected', sentence beginning 'Evidence corrected: `post_evaluation/reviews.md`'",
+      "quote": "Evidence corrected: `post_evaluation/reviews.md` and `post_evaluation/reproductions.md` (wording, no figure), and `post_evaluation/tests_on_frozen_code.md` (now 9676787574bc6b27): ...",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "post_evaluation/final_suite_by_file.md was also corrected after a check. Check 5 (g_other_new_evidence #4 and #5) found two problems in its header: the command line, and the claim that every skipped test needing the history was run separately, while the test of test_v8.py was not. The file is dated 09:34, after check 5 (09:15), and its header now has the corrected wording. The draft's bullet on that file says only that it was 'made at the fourth check's asking', and this list of corrected evidence leaves it out. The other evidence corrected after checks (agents_named.txt, the bk17 notes) has bullets of its own; this file's correction is recorded nowhere in the entry. The hashes given here are right: tests_on_frozen_code.md 9676787574bc6b27, and its first table counts 3,399 tests with 2,760 passed against the log's 2,761 (frozen_all_5.log: '363 failed, 2761 passed, 276 skipped'). It was found by check 8.",
+      "corrected": "Evidence corrected: `post_evaluation/reviews.md` and `post_evaluation/reproductions.md` (wording, no figure), the header of `post_evaluation/final_suite_by_file.md` (after check 5: the command line, and that the skipped test of `test_v8.py` was not run separately), and `post_evaluation/tests_on_frozen_code.md` (now 9676787574bc6b27): ...",
+      "certain": true
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, last paragraph, beginning 'Steps outside their task that readers reported themselves'",
+      "quote": "Steps outside their task that readers reported themselves: one reader of check 3 opened `checks.sh`, the script beside the logs it had been given; ... The readers of checks 6 to 11 reported none.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "The forbidden_files_opened fields in report_checks/*.returned.json agree with the paragraph: check 2 b_mcp_agent_unsupported, check 3 a8_limits_machine and b3_appendix_first_third, all others empty. But the files_read fields show that the same file, after_repairs/checks.sh, was read by readers whose task did not name it and who did not report it. Two of check 1 (d_audit_method, e_changed_after_limits), one more of check 3 (a5_unsupported_audit), one of check 4 (f_limits_agent_interface) and one of check 11 (c_numbers_audit_and_method) did so. The scripts of checks 1, 3, 4 and 11 say 'open only what this task names ... and the logs named below', and grep finds checks.sh only in 5_fifth_check.js and 6_sixth_check.js, which allowed it. Only the self-reports are covered, which the heading says. Still, 'one reader of check 3 opened checks.sh' and 'checks 6 to 11 reported none' lead an owner to think that one reader took that step, where by their own lists of files read five more did. The step is harmless: a script that runs the tests.",
+      "corrected": "... and gave nothing. The readers of checks 6 to 11 reported none. By their own lists of files read, five other readers whose task did not name it also read `checks.sh` without reporting it (two of check 1, one of check 3, one of check 4, one of check 11); checks 5 and 6 allowed it.",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'The user's two decisions of 2026-12-04', last sentence",
+      "quote": "Nothing in this evidence records them; the report says so where it relies on them.",
+      "problem": "untrue",
+      "from_a_correction": false,
+      "evidence": "The report relies on the first decision in amendment 1 (V11_REPORT.md lines 1338-1340, 'Asked on 2026-12-04 how a capable model should be reached, the user had chosen Claude over MCP on that plan, with no API key and no paid call...') and in the summary (line 87, 'which the user had chosen as the client'). Neither place says that nothing in the evidence records the choice. Only the report's opening paragraph (lines 3-8) lists 'the user's choice of how Claude was to be reached' among what rests on the session's records. The second decision (a large evaluation) is named nowhere in the report. Nothing in docs/v11_evidence records either decision (grep of README.md, brief.md, eval/*.md and post_evaluation/*.md). That part is right.",
+      "corrected": "Nothing in this evidence records them; the report's opening paragraph names the user's choice of how Claude was to be reached among what rests on the session's records.",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'User documents corrected', the parenthesis after docs/PLAN_BACKTEST.md",
+      "quote": "`README.md`, `docs/MCP.md`, `docs/PLAN_BACKTEST.md` (after checks 1, 4, 5, 6, 7, 8, 9 and 11)",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "The returned findings name docs/PLAN_BACKTEST.md as their file in checks 1, 5, 6, 7, 8 and 9. In check 11 the 7-day rule finding was on 08_limits_and_machine.md, and a list of PLAN_BACKTEST changes exists for after check 11 (the file is dated 11:27:16). No finding of check 4 is on PLAN_BACKTEST.md: check 4's only mention of it (b_architecture_checks_unsupported #2) calls it 'correctly qualified'. If the parenthesis is meant for all three documents, it leaves out check 2, which had two findings on README.md (f_user_documents); README.md also had findings in checks 1 and 4 and MCP.md in check 1. The earlier states of the documents are not kept, so I cannot see which check led to which change.",
+      "corrected": "`README.md` (after checks 1, 2 and 4), `docs/MCP.md` (after check 1), `docs/PLAN_BACKTEST.md` (after checks 1, 5, 6, 7, 8, 9 and 11), or name the checks the developer's own record shows",
+      "certain": false
+     },
+     {
+      "file": "the draft of the log's entry",
+      "where": "point 11, bullet 'Token figures'",
+      "quote": "The appendix had given 2.25 million as the \"subagent tokens\" of the third round of corrections to the scoring tools; by the agents' records that is the second round's, and the third's is 2.28 million. All such figures of the appendix that this log had not recorded were counted from the records (point 10).",
+      "problem": "unsupported",
+      "from_a_correction": false,
+      "evidence": "Point 10, to which this points, says these figures 'are listed in post_evaluation/session_tokens.md'. In session_tokens.md as it is now (dated 07:00) there is no row for the second review of the scoring tools, the three rounds of corrections, the check by hand, the practice trials, the calculators or the reconcilers. A grep of post_evaluation/*.md, results/, results/after_tally/ and eval/scoring_log.md finds neither 2.21, 2.25 and 2.28 million nor a matching figure in full. Check 2 (g_appendix_whole_report #1) had found that the appendix's figures had no source. The appendix (line 139) now agrees with the draft: 2.21, 2.25 and 2.28. No file of the repository supports which round each figure belongs to, unless the replacement of session_tokens.md adds those rows.",
+      "corrected": "Keep the sentence only if the last version of `post_evaluation/session_tokens.md` lists these runs with their figures; otherwise say where the counts are kept, or that they rest on the agents' records alone.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 84,
+    "reproduced": [
+     {
+      "what": "Hashes the bullets give: PLAN_CALCULATION.md e0dbd6e331b8fd7d; the four other registered documents 894d3a3e04956f14, 15684f4bccc4e60d, dcbc1b503c510187, 424b22acb71f875f; tests_on_frozen_code.md 9676787574bc6b27; agents_named.txt b8b6f5d6cec20d3f; agents_named.py 0dc1c001aec46bb1; earlier_versions 7ac3e5c0a4015795 and 86b85b66223a4125; bk17_exits.txt b2f3e3d8caf0c222; bk17_band.txt fdc196db3c970d2c; bk17_exits.py 56880b3e77adab79; bk17_band.py cf5ca6980db7b812; stored_option_contracts_added.md 7d33989d6d26e38c; stored_options_added.py 4bedd5aa26bf3c7c; final_suite_by_file.md a5d1eac987fca213; suite_by_file.py 9bb8c1a53630ea2d",
+      "how": "shasum -a 256, first 16 hex digits",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "The registered text of docs/PLAN_CALCULATION.md",
+      "how": "Extracted the PLAN_CALCULATION part of changes.diff, applied it in reverse to a copy in my folder (patch -R) and hashed the result",
+      "same": true,
+      "differences": "It gives back 67a69251a91cee8f. The withheld-record hunk is 5 lines added and 2 removed. The file is dated 2026-12-06 07:06:08."
+     },
+     {
+      "what": "The 23 examples of the number check, in three lists of 14, 5 and 4",
+      "how": "Ran strata.ai.toolagent.unsupported on the current tree and on the frozen copy, with nothing allowed and again with each example's own numbers allowed",
+      "same": true,
+      "differences": "All 23 come out as the three lists say, on both trees"
+     },
+     {
+      "what": "2,563 stored rows of SPY and 88 of IWM expiring more than 7 days out",
+      "how": "Read the three index.parquet files of the stored option trades with polars: rows with expiration minus date > 7",
+      "same": true,
+      "differences": "SPY 2,563 on 142 sessions, QQQ 0, IWM 88 on 7, as in stored_option_contracts_added.md"
+     },
+     {
+      "what": "Final run figures: 3,399 tests; 2,760 against 2,761 passed on the frozen tree; 81 tests in five audit files; 116 = 59 + 57",
+      "how": "Tails of after_repairs/frozen_all_5.log and suite_5.log; summed final_suite_by_file.md rows",
+      "same": true,
+      "differences": "none"
+     },
+     {
+      "what": "Script and file dates; code files changed after 06:11:51",
+      "how": "stat of the named scripts; find -newermt over backend/strata, backend/tests, frontend/src, frontend/e2e and scripts; find over the evidence folders except the closed one",
+      "same": false,
+      "differences": "The named dates agree. The list of evidence scripts leaves out verify_diff.py (06:24:01) and the eleven report_checks/*.js (11:28:39). Only test_v11_posteval_tail.py is at 06:11:51."
+     },
+     {
+      "what": "Findings and steps outside the task per check",
+      "how": "Parsed every report_checks/N_*_check.returned.json: counted findings (55, 29, 150, 54, 46, 33, 20, 15, 9, 13, 6), and read forbidden_files_opened, files_written_outside_own_folder and files_read",
+      "same": false,
+      "differences": "The self-reported steps match the paragraph. files_read shows five more readers that read checks.sh without their task naming it."
+     },
+     {
+      "what": "blake/bk-17#1 and avery/av-22#3 records",
+      "how": "Read heldout_run/tools-claude/state.json (headline '16 of 154', the two failed checks 154/129 and 200/1, and the assistant's reply naming both) and rules/ and reader-local/state.json (the money-at-risk line 'paid $147.00, lost $381.23'); withheld_results.json for the 7 trades (two losses of -176.12 and -381.23, re-priced +44.70 and +83.70)",
+      "same": true,
+      "differences": "none"
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Six are installed under Ollama (qwen3:8b, granite3.3:8b, gemma3:12b, gemma3:4b, qwen3:4b, qwen2.5vl:7b; from the names in its folder of manifests). ... None was downloaded for V11; no model was loaded for these checks.",
+      "why": "The task forbids running ollama and does not name its folder. The list agrees with the report (V11_REPORT.md lines 857, 1210-1211, 1792)."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The six authors, and the 17 other agents of the first three runs of 2026-12-04 (00:48 to 01:42), ran on the model of the developer's conversation, `claude-fable-5-2`; every later agent ... on `claude-opus-5-5`",
+      "why": "This rests on the agents' records, which are not in the repository. session_tokens.md agrees (23 = 6 + 9 + 6 + 2). Its by-model table cannot show which model the one 'agent started on its own' used."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Its paragraph on what a withheld study's record holds was changed ... (5 lines added and 2 removed, in the first diff of 06:22)",
+      "why": "The first diff of 06:22 is not kept. The current diff's hunk for that paragraph is 5 added and 2 removed."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "Evidence corrected: `post_evaluation/reviews.md` and `post_evaluation/reproductions.md` (wording, no figure)",
+      "why": "Their earlier versions are not kept, so I cannot see whether a figure changed."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "the first version (08:14; its script was not kept)",
+      "why": "Only the developer's session could show that. earlier_versions/ holds the outputs only."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "No file of `backend/strata`, ... was changed after 06:11:51 (by the files' dates, read at 11:30)",
+      "why": "The time of reading is the developer's. The dates hold as I read them at 11:40."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "The user's two decisions of 2026-12-04 ... were given in the session and are in its transcript only.",
+      "why": "The transcript is not in the repository. I checked only that nothing in the evidence records them."
+     },
+     {
+      "file": "the draft of the log's entry",
+      "quote": "the report said \"none saw Strata's code\" and \"worked only through four commands\" on the strength of the instructions alone",
+      "why": "The earlier wording of the report is not kept. It may appear only in the readers' returned findings."
+     }
+    ],
+    "files_read": [
+     "finish/log_entry_draft.md (draft of the log's entry)",
+     "docs/v11_evidence/eval/scoring_log.md (head, 'What was fixed before any scoring step', entry 23:47)",
+     "docs/v11_evidence/eval/assistant_instructions.md",
+     "docs/v11_evidence/eval/judging_rubric.md, judge_instructions.md, reference_instructions.md, product_brief.md (hashes only)",
+     "docs/PLAN_CALCULATION.md (hash, copy reversed in own folder)",
+     "docs/v11_evidence/post_evaluation/changes.diff (PLAN_CALCULATION and V10_REPORT parts)",
+     "docs/v11_evidence/post_evaluation/README.md",
+     "docs/v11_evidence/post_evaluation/session_tokens.md",
+     "docs/v11_evidence/post_evaluation/tests_on_frozen_code.md",
+     "docs/v11_evidence/post_evaluation/final_suite_by_file.md",
+     "docs/v11_evidence/post_evaluation/report_checks/*.returned.json and *.js (grep and parse)",
+     "docs/v11_evidence/results/after_tally/agents_named.txt, bk17_exits.txt, bk17_band.txt, stored_option_contracts_added.md, scripts/stored_options_added.py, withheld_results.json (grep)",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json, rules/state.json, reader-local/state.json (the named records)",
+     "docs/v11_evidence/tools/wf/eval_run.js, eval_loop.js (grep)",
+     "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md and 07_method.md (parts)",
+     "docs/V11_REPORT.md and docs/V11_REPORT_APPENDIX.md (parts and grep)",
+     "backend/strata/ai/toolagent.py, backend/strata/plan/prices.py, backend/strata/plan/validate.py (parts); the same toolagent.py in the frozen copy (imported)",
+     "data/market/datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/index.parquet (read only)",
+     "after_repairs/suite_5.log, studies_5.log, all_5.log, e2e_5.log, frozen_all_5.log (tails)"
+    ],
+    "forbidden_files_opened": [
+     "None opened. Disclosure: to confirm that I had left no cache folder, I ran one find over backend, frontend, scripts and docs, and docs includes docs/v11_evidence/heldout_run_first_round. That folder is mode 000, so find could not enter it (its error was suppressed), and nothing of it was read or printed."
+    ],
+    "files_written_outside_own_folder": []
+   }
+  }
+ ]
+}

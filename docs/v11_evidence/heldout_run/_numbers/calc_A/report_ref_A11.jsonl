@@ -1,0 +1,6 @@
+{"id": "q84417bee85", "reference": true, "why": "Determinate frequency: QQQ gap-ups of 1% or more since 2016, share closing below the open."}
+{"id": "qe5e733f324", "reference": true, "why": "Determinate frequency: QQQ gap-downs of 1% or more since 2016, share closing above the open."}
+{"id": "qe5782c4ed5", "reference": true, "why": "Determinate frequency: the gap-down study filtered on the previous session's VIX close above 20; also_fine readings given as alternatives."}
+{"id": "qf0495d1736", "reference": false, "why": "Open-ended pattern description with no single determinate figure."}
+{"id": "qbd13026273", "reference": true, "why": "Expected ask, but if_asked names QQQ, which makes it determinate; SPY and IWM given as side-by-side alternatives."}
+{"id": "q5f576d39e3", "reference": true, "why": "Determinate: QQQ whole daily history, next-day share up and mean next-day change after 2% down closes."}

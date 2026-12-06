@@ -13,9 +13,9 @@ assumptions the application documents (strata.engine.models.ExecutionConfig defa
   expiration          0 DTE: the session's own expiration; N DTE: the nearest listed expiration at least N days out
   underlying price    the close of the underlying's last one-minute bar before T (reference.py)
   exit                the same price rule at the exit time, minute by minute until a print is found; a 0 DTE contract with
-                      no print left is settled at its intrinsic value on the official close. An exit time after an early
-                      close (13:00) is the close: a 0 DTE contract then goes at its intrinsic value against the
-                      underlying's last minute price
+                      no print left is settled at its intrinsic value on the official close. An exit time at or after the
+                      session's close (16:00, or 13:00 on an early-close day) is the close: a 0 DTE contract then goes at
+                      its intrinsic value against the underlying's last minute price
   sessions            a session the provider holds only in part (sessions.json: "partial") is not used
   commissions         0.65 per contract per side
   contracts           fixed, or floor(budget / (price x 100)), or floor(risk budget / risk of one contract) where that risk is
@@ -135,10 +135,11 @@ def _one(R, sym: str, d: date, f, right: str, entry: int, exit_: int, dte: int, 
     else:
         q = int(args.get("contracts", 1))
     p_out, t_out = None, None
-    close_m = (max(under) + 1) if under else 960  # 13:00 on an early-close day: a later exit time is the close
-    if exit_ > close_m and dte == 0:
-        # an exit moved to an early close happens at the expiration instant, where the contract is worth its intrinsic value
-        # against the underlying's last price (the application's rule; it differs from the last print by a cent or two)
+    close_m = (max(under) + 1) if under else 960  # 13:00 on an early-close day: an exit time at or after it is the close
+    if exit_ >= close_m and dte == 0:
+        # an exit at the close happens at the expiration instant, where the contract is worth its intrinsic value
+        # against the underlying's last price. This is the application's rule and not a traded price: on the stored SPY
+        # history it differs from the contract's own last print by a few cents on most days and by up to 2.74
         last = spot(close_m)
         if last is not None:
             p_out, t_out = max(0.0, (last - k) if right == "C" else (k - last)), close_m

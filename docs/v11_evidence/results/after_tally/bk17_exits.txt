@@ -1,0 +1,34 @@
+The exits of the withheld result of blake/bk-17#1 (tools-claude), counted from its stored record.
+Made on 2026-12-06 at 08:44 by scripts/bk17_exits.py from docs/v11_evidence/heldout_run/tools-claude/results/f3d18c99b680.json, after the fourth
+check of the report found that this result had failed a second check (missed_exits) that the scoring log and the report had not named.
+Counted by the developer; not examined by an agent. Times are New York time.
+That record is one of the run's stored plan results. They are kept on the developer's machine and not in the repository (README.md
+of this evidence, "What is not in the repository"), so this count cannot be made again from the repository alone. The two failed
+checks and their counts are also in heldout_run/tools-claude/state.json, which is in the repository. (This paragraph was added at 09:01.)
+
+result f3d18c99b680: status withheld; 263 trades; closed by: {'custom_exit': 154, 'profit_target': 109}
+  failed check late_exits: checked 154, failed 129
+  failed check missed_exits: checked 200, failed 1
+exits by the clock:
+     2  closed on a later session; the signal's session is one held only in part
+   127  closed on a later session; the signal's session is stored whole
+    16  closed on the signal's session, at a later minute
+     9  no signal time on record
+  those whose signal fell on a session held only in part: trade 1 (signal 2024-01-24 15:30, closed 2024-01-26 16:00); trade 13 (signal 2024-03-15 15:30, closed 2024-03-18 16:00)
+trades open across one of the seven sessions held only in part: 8 of 263:
+  trade 1: entered 2024-01-19 15:30, closed 2024-01-26 16:00 by custom_exit, exit signal 2024-01-24 15:30
+  trade 2: entered 2024-01-25 15:30, closed 2024-01-31 09:31 by custom_exit, exit signal 2024-01-30 15:30
+  trade 3: entered 2024-01-26 15:30, closed 2024-02-02 16:00 by custom_exit, exit signal 2024-01-31 15:30
+  trade 8: entered 2024-02-22 15:30, closed 2024-02-28 16:00 by custom_exit, exit signal 2024-02-27 15:30
+  trade 9: entered 2024-02-23 15:30, closed 2024-03-01 16:00 by custom_exit, exit signal 2024-02-28 15:30
+  trade 12: entered 2024-03-08 15:30, closed 2024-03-15 16:00 by custom_exit, exit signal 2024-03-13 15:30
+  trade 13: entered 2024-03-12 15:30, closed 2024-03-18 16:00 by custom_exit, exit signal 2024-03-15 15:30
+  trade 14: entered 2024-03-13 15:30, closed 2024-03-20 16:00 by custom_exit, exit signal 2024-03-18 15:30
+
+The failed check missed_exits names trade 8: closed by the clock (signal 2024-02-27 15:30), although at 11:36 on 2024-02-26 the position
+had gained past the plan's target (the record of the run: heldout_run/tools-claude/state.json, blake/bk-17#1). 2024-02-26 is one of
+the seven sessions held only in part, on which the engine reads no option prices, so a target passed on it is not seen (the defect of
+devon/dv-08#1, left in place). For the two exits by the clock that were decided on such a session (trades 1 and 13) that defect
+applied as well, and they would have been late without it: bk17_band.txt beside this file shows that a leg of each had no stored row
+then or on any later session before it expired. (The words after "held only in part" were corrected, and this pointer added, after
+the fifth check of the report; this sentence was reworded at 09:57, after the sixth.)

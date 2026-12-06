@@ -1,0 +1,6 @@
+{"id": "q123740b134", "reference": false, "why": "An options backtest (same-day short strangle priced from option data); not a price-history question with a figure computable from the underlying price files."}
+{"id": "q596472f252", "reference": false, "why": "An options backtest (short strangle with profit take and stop); needs option prices, not computable from the underlying price files."}
+{"id": "qb1970a2fe8", "reference": false, "why": "A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files."}
+{"id": "q3a292030ed", "reference": false, "why": "A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files."}
+{"id": "q14c0c57f0c", "reference": false, "why": "A method question about how the tool selects option strikes; no determinate figure."}
+{"id": "qeea1905eee", "reference": false, "why": "A comparison of options backtests (iron condor vs strangles); needs option prices, not computable from the underlying price files."}

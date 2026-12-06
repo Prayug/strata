@@ -43,6 +43,7 @@ below, with what was fixed after the run. Nothing fixed after the run has been m
 - [Tests](#tests)
 - [What V10 does not do](#what-v10-does-not-do)
 - [What changes on your machine](#what-changes-on-your-machine)
+- [Corrections](#corrections)
 
 ## How it was evaluated
 
@@ -594,3 +595,22 @@ improvement: the held-out set of V10 has now been read by the developer, and joi
 - **An options test with no period** runs on the stored option history (from 2024-01-18) instead of asking how to
   proceed.
 - Stored notebooks, strategies and results are unchanged, and nothing was downloaded, bought or sent.
+
+## Corrections
+
+Added on 2026-12-04, while the audit was gone through again for V11 (`docs/V11_REPORT.md`), and reworded on 2026-12-06
+after a check of that report. The text above is left as it was written (only an entry for this note was added to
+the contents). Of these three statements in it the first is
+wrong and the other two can be read wrongly; the audit record (`docs/v10_evidence/heldout_run/A/audit_report.jsonl`
+and `audit_sample.jsonl`) is right.
+
+- The opening summary names five kinds of difference, which add up to 11. There were 12 differences: it leaves out the
+  undisclosed second level ("+1% from the open" counted as "+1% before -0.5%"), which the table under "The held-out
+  result" does list.
+- "Of the audit's 12 differences, 10 were on answers the check did not cover and 1 on an answer it had flagged; the
+  dropped condition was in an answer it did not cover": the record shows 11 on answers the check did not cover and 1
+  on the answer it had flagged. The sentence says that only if the dropped condition is counted beside the ten.
+- "The audit's wrong answers were all among the unverified ones" (under "What V10 does not do"): the 35 answers that
+  sentence calls unverified include the 2 whose check showed a disagreement. 11 of the 12 were answers the check did
+  not cover. The twelfth, the boundary difference, was an answer Strata's own check had recalculated and flagged as
+  disagreeing; it was still shown with the engine's figure as its headline.

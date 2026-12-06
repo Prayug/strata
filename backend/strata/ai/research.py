@@ -16,6 +16,7 @@ single strategy. The conclusions are assembled from the engine's numbers by
 """
 from __future__ import annotations
 
+import json
 import re
 
 from strata.ai import nl_rules as NL
@@ -254,7 +255,9 @@ def detect_followup(text: str, cur: Draft, known: list[str]) -> dict | None:
     if re.search(r"(?:estimate|how much|what would it cost|what does it cost|cost)\b[^.?]{0,70}\b(?:acquire|obtain|buy|get|download|fill in|purchase)\b[^.?]{0,50}\b(?:missing|data|observations|sessions|prices)|cost (?:of|to get) (?:the )?missing|"
                  r"what would (?:the )?(?:missing )?data cost|how much (?:would|does) (?:the )?(?:missing )?data cost", low):
         return {"action": "cost"}
-    m = re.search(r"\b(show|list|display|see|give me|open|view)\b[^.?]{0,40}\b(sessions?|days|dates|trades|observations|occurrences|instances)\b", low)
+    # V11 (audit, alex): anchored to the start of a sentence, as CV.EXPLORE is. Unanchored, "from the OPEN to the close, in
+    # percent from the day's open, on DAYS" in a restated question was taken for a request to list days.
+    m = re.search(r"(?:^|[.?!;]\s*)\s*(?:(?:ok(?:ay)?|so|now|and|then|just|please|can you|could you|would you|pls)[\s,]+)*\b(show|list|display|see|give me|open|view)\b[^.?]{0,40}\b(sessions?|days|dates|trades|observations|occurrences|instances)\b", low)
     if m and not re.search(r"skipped|not taken|unexecuted|missed signal|why", low):
         w = low[m.start():m.end()]
         f = "loss" if re.search(r"losing|loser|unprofitable|missed|failed|unsuccessful", w) else "win" if re.search(r"winning|winner|profitable|successful|hit", w) else "all"
@@ -373,7 +376,8 @@ def _agreement_report(plan: dict, rows: list[dict], studies: list[dict], trials:
         w = u["n"] / n
         chance = None if u["baseline"] is None or d["baseline"] is None else w * u["baseline"] + (1 - w) * d["baseline"]
         both = all(x["adjusted_p_value"] is not None and x["adjusted_p_value"] < 0.05 and (x["lift"] or 0) > 0 for x in (u, d))
-        dates = [s_["date"] for lab in (pr["up"], pr["down"]) for s_ in (res_of[lab].get("sessions") or [])]
+        # (every qualifying session, not only the most recent ones a capped "sessions" list keeps: V11, after the evaluation)
+        dates = [s_["date"] for lab in (pr["up"], pr["down"]) for s_ in ST.qualifying_sessions(res_of[lab])]
         table.append({"minutes": pr["minutes"], "scope": pr["scope"], "from": pr["from"], "sessions": n, "agree": k, "agreement": k / n, "ci95": wilson(k, n), "if_unrelated": chance,
                       "up": {"n": u["n"], "probability": u["probability"], "all_sessions": u["baseline"], "adjusted_p_value": u["adjusted_p_value"], "run_id": u["run_id"]},
                       "down": {"n": d["n"], "probability": d["probability"], "all_sessions": d["baseline"], "adjusted_p_value": d["adjusted_p_value"], "run_id": d["run_id"]},
@@ -434,6 +438,12 @@ def _agreement_report(plan: dict, rows: list[dict], studies: list[dict], trials:
     return {"kind": "study", "rows": rows, "findings": findings, "verdict": verdict, "level": level, "limitations": limits, "comparisons": len(rows), "trials": trials, "agreement": table}
 
 
+def _measured(result: dict) -> str:
+    """What a study result measures (where it starts, its levels, how and until when it is measured), as one comparable key."""
+    c = result.get("config") or {}
+    return json.dumps([c.get(k) for k in ("entry_time", "reference", "target", "stop", "measure", "direction", "horizon")], sort_keys=True, default=str)
+
+
 def investigation_report(plan: dict, entries: list[dict], trials: int) -> dict:
     """Findings of an investigation, computed from the variants' stored results.
 
@@ -456,12 +466,18 @@ def investigation_report(plan: dict, entries: list[dict], trials: int) -> dict:
             return _agreement_report(plan, rows, studies, trials)
         sig = [r for r in rows if r["adjusted_p_value"] is not None and r["adjusted_p_value"] < 0.05 and r["n"] >= 30]
         small = [r for r in rows if r["n"] < 30]
-        measure = plan.get("measure", "the outcome")
+        # The plan's one `measure` sentence describes every variant only when the variants measure the same thing. Variants
+        # read from one question can measure different outcomes (a close above the open, a close above the previous close):
+        # each is then worded by its own label, which names what it measures, never by another variant's measure.
+        same = len({_measured(e["result"]) for e in studies}) == 1
+        measure = plan.get("measure") or "the outcome"
+        if not same:
+            findings.append("The variants measure different things (each is named by its label), so each percentage is of its own outcome.")
         for r in rows:
             if r["n"] == 0:
                 findings.append(f"{r['label']}: no qualifying sessions in the stored history.")
                 continue
-            findings.append(f"{r['label']}: {measure} on {pct(r['probability'])} of {r['n']} sessions (95% interval {pct(r['ci95'][0])} to {pct(r['ci95'][1])}) versus {pct(r['baseline'])} on other sessions"
+            findings.append(f"{r['label']}: {measure if same else 'it happened'} on {pct(r['probability'])} of {r['n']} sessions (95% interval {pct(r['ci95'][0])} to {pct(r['ci95'][1])}) versus {pct(r['baseline'])} on other sessions"
                             + (f"; adjusted p = {r['adjusted_p_value']:.3f}" if r["adjusted_p_value"] is not None else "") + ".")
         if sig:
             same_oos = [r for r in sig if r["oos_n"] and r["oos_probability"] is not None and r["oos_baseline"] is not None and (r["oos_probability"] > r["oos_baseline"]) == ((r["lift"] or 0) > 0)]

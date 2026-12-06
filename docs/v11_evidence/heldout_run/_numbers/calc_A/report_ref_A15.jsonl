@@ -1,0 +1,6 @@
+{"id": "qb190145fbe", "reference": false, "why": "Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files."}
+{"id": "q49dd44c4fe", "reference": false, "why": "Follow-up on an options backtest (trade and winner counts of option trades); needs option prices, not a price-history figure."}
+{"id": "q5cf90d4e20", "reference": false, "why": "Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure."}
+{"id": "qb40fd8c9aa", "reference": false, "why": "Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference."}
+{"id": "q6db8efae15", "reference": false, "why": "Options backtest restored to its original rules; not a price-history question with a determinate figure from the price files."}
+{"id": "q249d7f1ab9", "reference": true, "why": "Determinate frequency on IWM one-minute bars: sessions up from the open at 09:45 New York, share that trade back to the open by the close; alternative reading reported too."}

@@ -1,0 +1,76 @@
+{
+ "kind": "backtest",
+ "symbol": "SPY",
+ "period": {
+  "start": "2024-01-18"
+ },
+ "legs": [
+  {
+   "id": "long_call",
+   "side": "buy",
+   "right": "call",
+   "strike": {
+    "type": "delta",
+    "delta": 0.5
+   },
+   "expiration": {
+    "days": 7,
+    "pick": "nearest"
+   }
+  },
+  {
+   "id": "short_call",
+   "side": "sell",
+   "right": "call",
+   "strike": {
+    "type": "delta",
+    "delta": 0.25
+   },
+   "expiration": {
+    "days": 7,
+    "pick": "nearest"
+   }
+  }
+ ],
+ "entry": {
+  "at": [
+   "09:45"
+  ],
+  "where": [
+   {
+    "type": "compare",
+    "left": {
+     "type": "streak",
+     "of": {
+      "type": "compare",
+      "left": "day_change_percent",
+      "op": "<",
+      "right": 0
+     },
+     "ending_day": -1
+    },
+    "op": ">=",
+    "right": 2
+   }
+  ],
+  "max_open": 1
+ },
+ "exits": {
+  "profit_target": {
+   "percent": 80
+  },
+  "underlying_down": 1,
+  "time": "15:45",
+  "sessions_later": 2
+ },
+ "size": {
+  "type": "premium_dollars",
+  "value": 1000
+ },
+ "assumptions": [
+  "closed lower two days running: the two sessions before the entry day each closed below the close before them (two or more in a row)",
+  "the third trading day counts the entry day as the first, so the time exit is 15:45 two sessions after entry",
+  "one position open at a time; signals while a spread is open are skipped",
+  "default costs: $0.70 a contract and 3% slippage"
+ ]
+}

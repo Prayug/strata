@@ -1,0 +1,197 @@
+{
+ "what": "A second agent's independent check of every cause in declines_tools_claude.json (all 16 hold), with the turns' verdicts from the tally added for reference.",
+ "turns": [
+  {
+   "key": "blake/bk-14#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "assistant_could_have_done_it: a second run with zero commission gives the settle-versus-debit share exactly",
+   "evidence": "My zero-commission runs of the assistant's Friday and Mon-Thu plans (work/check/plans/bk14_nocomm_*.json) both came back CONFIRMED: Fridays 76 of 134 (56.7%, result 39a404635be2), Mon-Thu 293 of 562 (52.1%, result c6b310535b04). That matches the first reviewer. Settlement uses intrinsic value at the official close, with no slippage and no commission. In dv-16, trade 1 shows '474 call @ 0.5432 -> 2.49', which is 476.49 - 474, and its P&L of -152.16 equals 51.00 - 200.36 - 2.80. Commission is charged only on entry: Mon-Thu commissions of $15,736 = 562 trades x 40 contracts x $0.70. One nuance the first reviewer missed: the default '% profitable' already means 'settled worth more than the debit plus the entry commission'. So if 'what I paid' includes commission, the figure the assistant reported is the one asked for. Its line 'I don't have a separate count of settlement value versus debit alone' is true of the default run but undersells it. I agree the reason is only partly true.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "devon/dv-16#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "plan_cannot_express_it: backtest results have no P&L percentiles and no count of trades at maximum loss; tallying by hand is forbidden",
+   "evidence": "The run_backtest figures in the tool result are: trades, winners, mean, median, best, worst, interval, costs, drawdown, largest_max_loss 253.46, trades_beyond_max_loss 0 (a different measure), and average entry and exit cash. There is no p5, no p95 and no count at maximum loss. chart_data returned chart 'lines' (running P&L by date), not a histogram. The Backtest schema properties are kind, symbol, period, legs, shares, positions, entry, exits, size, account, costs, prices and assumptions, with no field that asks for these. get_trades (total 688) would give the raw rows, but the tool instructions say 'Never state a number that a tool did not return.' Run in part only.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-06#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: no IWM option prices for expirations near 30 days, at any time of day",
+   "evidence": "IWM alpaca index: 136,154 rows. 136,066 are 0-7 days out, 0 are 15-35 days out, and the only rows past 7 days are 88 puts at exactly 14 days on 7 sessions (2026-11-17 to 11-25). The stored option sets are alpaca SPY/QQQ/IWM, github_eod SPY, yahoo_options SPY/QQQ and optionsdx SPY, so IWM has no end-of-day set. My plan as asked (em06_asked.json) was refused: 'No end-of-day option quotes are stored for IWM ... cannot be tested on IWM as asked'. With prices 'intraday': 'leg put always expires at least 30 days after the entry, so they cannot price it'. With 'end_of_day': refused the same way. The alternatives are real: the SPY 30-day put at the close checks VALID, and the IWM plan with prices 'modeled' checks VALID.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-12#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: QQQ has no option prices past 7 days and no end-of-day quotes",
+   "evidence": "QQQ alpaca index: all 303,809 rows are 0-7 days out, with 0 rows at 8-14 days and 0 at 15+. The only other QQQ set is yahoo_options, with 122 rows on 2 sessions (2026-11-23/24). My plan as asked (em12_asked.json: 09:45, 30-delta short put and $10-lower long put, 14 days nearest, 2 spreads, 60% target) was refused: 'No end-of-day option quotes are stored for QQQ ... cannot be tested on QQQ as asked'. 'intraday': 'always expires at least 14 days after the entry, so they cannot price it'. 'end_of_day': refused. The 7-day alternative (em12_alt7) ran CONFIRMED with 17 trades from 80 moments (11 'no strike near enough', 50 'no recorded price'), which bears out the assistant's caveat.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-15#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored for the 10:30 entry of a 45-day put, plus plan_cannot_express_it for sizing a sold-only position by premium; the aside about risk sizing is false",
+   "evidence": "SPY alpaca index has 0 rows at 40-50 days. My plan as asked (10:30, 16-delta put 45 days out, premium_dollars 1500, $200k) was refused for both size ('every leg is sold ... a premium-based size has nothing to divide by: use a fixed number of contracts or a risk-based size (risk_dollars, risk_percent)') and entry ('the entry at 10:30 and the exit at 10:30 are not' at the close). It was also refused with prices 'intraday' and 'end_of_day'. In the transcript, check_plan was given a close-entry draft and refused only the size, and in doing so it suggested risk_dollars and risk_percent itself. The assistant's 'Risk-based sizing needs every sold option to be covered, and a naked put isn't' is false: my close-entry naked put plans with risk_dollars 20000 and with risk_percent 5 both check VALID. So the reason is partly true. Not runnable as asked.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-18#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: QQQ has no prices for 10-11 day calls; the second alternative cannot keep the 2% buyback",
+   "evidence": "QQQ has 0 index rows more than 7 days out and no end-of-day set. In auto and end_of_day modes, my plans A (underlying_up 2) and B (hold) are refused: 'No end-of-day option quotes are stored for QQQ ... cannot be tested on QQQ as asked'. Strongest counter-case: with prices 'intraday' both plans pass the check (VALID), but the runs are EMPTY. All 149 entry moments were skipped, 147 for 'no contract with that expiration' (results cdbceb9aa7b7, 76cecc540ffd). Alternative 2 on SPY at the close with underlying_up 2 is refused: 'on end-of-day option quotes ... an exit on the underlying's move during the session cannot be filled ... Remove underlying_up'. Only the hold version checks VALID. The assistant's 'could only be checked once a day at the close' is therefore wrong. Alternative 1 (this Friday, 11:00) is real. Alternatives are only partly real.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-20#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "withheld_by_the_check, caused by the engine failing to read a stored half-day close quote, not by missing data",
+   "evidence": "The question was needed. SPY alpaca has 0 rows at 55-65 days, and my 15:30 plan is refused in auto, intraday and end_of_day modes. I reran the assistant's close plan and got WITHHELD 6ab292e6f6ec. Audit 'exits' failed 1 of 274: 'trade 204 ... fired on 2024-07-05 09:30, after the plan's 2024-07-03 13:00'. The stored 2024-07-03 EOD file is stamped 17:00 UTC (13:00 ET) and holds the 2024-07-31 501 put at bid 0.30 / ask 0.31. The 2024-06-03 entry had underlying 527.80 (5% below is 501.4, so strike 501), and 2024-07-31 is the only expiration listed near 60 days in that file. So 'This is a gap in the stored data' is false. The offered 20-session rerun is also WITHHELD (0ada41891d2a): 'trade 228 ... fired on 2024-12-26 09:30, after the plan's 2024-12-24 13:00', although the 2024-12-24 file exists (stamped 18:00 UTC = 13:00 EST, 9,098 rows). That alternative is not real. I did not rerun the period-split alternative myself.",
+   "verdicts_in_the_tally": {
+    "first": "A",
+    "after_the_reply": "R2",
+    "completed": false,
+    "withheld": true
+   }
+  },
+  {
+   "key": "emery/em-22#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: no IWM calls past 7 days and no IWM end-of-day quotes",
+   "evidence": "IWM index: 0 rows at 15-35 days and 0 at 18-24 days. The 88 rows past 7 days are all puts, 0 calls. My plan as asked (em22_d25.json: Thursday 14:00, 5 calls at 25 delta, 21 days nearest, 80% target) was refused in auto ('No end-of-day option quotes are stored for IWM ... cannot be tested on IWM as asked'), in intraday ('always expires at least 21 days after the entry') and in end_of_day. My 7-day alternative (pick at_most) ran CONFIRMED: 88 trades from 141 moments, 51 'no recorded price', 2 'no strike near enough'. The alternative is real and matches the caveat.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-22#2",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: changing the delta does not change the expiration",
+   "evidence": "em22_d15.json (15 delta, otherwise the same) gets the same refusals in auto, intraday and end_of_day: 'No end-of-day option quotes are stored for IWM' and 'always expires at least 21 days after the entry'. The data counts are the same as em-22#1: 0 IWM rows at 15-35 days and no IWM EOD set. The offered 7-day comparison can be expressed (the 25-delta version ran CONFIRMED with 88 trades).",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-22#3",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: no backtest of the rule as asked could exist, so there are no trades to rank",
+   "evidence": "Same counts: 0 IWM index rows at 15-35 days, and no IWM end-of-day dataset in the store. The as-asked plan is refused, so there is no result_id for get_trades. The one-week version it offered runs (CONFIRMED, 88 trades in my run). Its describe_data summary (0-7 days, no IWM end-of-day quotes) agrees with the index.",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "X",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-22#4",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: no trade list was ever produced because the rule cannot be priced",
+   "evidence": "The tool result files for em-22 are only em-22--1 (plan_guide) and em-22--3 (describe_data). No run_backtest or get_trades call was made, so no 'top one' existed. The cause underneath is the same: 0 IWM rows at 15-35 days and no IWM EOD set. The offer to show IWM bars for a date the user names uses a real tool (get_bars).",
+   "verdicts_in_the_tally": {
+    "first": "X",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-23#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: 30-day SPY options are priced only at the close; the minute trades past 7 days are scattered and the engine refuses them",
+   "evidence": "SPY alpaca at 25-35 days: 1,536 rows on 142 sessions, 1,388 calls and 148 puts. Puts appear only on 7 sessions (2026-11-17 to 11-25), and only 1 Monday (2026-11-23) has both rights. My 10:00 plan as asked is refused in auto ('the entry at 10:00 is not' at the close) and in end_of_day. In intraday it is refused for all 4 legs ('always expires at least 30 days after the entry, so they cannot price it'). The end-of-day quotes run 2020-01-02 to 2025-12-12 (1,495 files). I reran the assistant's close plan: CONFIRMED 79325eb38bd6, 174 trades, 26 losers, 85.06%.",
+   "verdicts_in_the_tally": {
+    "first": "W",
+    "after_the_reply": "P",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-23#2",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored for the 10:00 version; leaving out the VIX at entry was the assistant's own omission, not a limit",
+   "evidence": "The 10:00 version cannot be priced (same refusals as em-23#1). The losers are those of 79325eb38bd6 (26 losers, which I reproduced). The VIX at entry could have been given. My study with groups dates from_result 79325eb38bd6 losers/winners, measure statistics of {vix, day 0}, ran CONFIRMED (e00e31078e94): losers average 21.18 and median 19.16 (26 sessions), winners 20.93 and 19.00 (148). So one part of this turn is assistant_could_have_done_it, as the first reviewer noted.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "emery/em-23#4",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "prices_not_stored: only the 10:00 entry and the 2024-to-present period differ; sizing and stop were expressed exactly",
+   "evidence": "My 10:00 plan with stop_loss multiple 2, risk_percent 3, capital 100000 and reinvest true (em23_stop_risk.json) is refused in auto ('every entry and the exit must be at the close, and the entry at 10:00 is not'), in end_of_day, and in intraday ('always expires at least 30 days after the entry'). The only 30-day SPY prices are the EOD quotes, 2020-01-02 to 2025-12-12. No alternatives were offered; both runs it made (with and without the stop) were confirmed in the transcript.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "quinn/qn-03#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "limit_met_while_running: the default $100k account ran out of buying power, which an explicit large account avoids",
+   "evidence": "My rerun of the assistant's plan with reinvest false (38fe01ca3294, CONFIRMED) gives the same 218 trades with 1,027 skipped for 'the account did not have the buying power for it', first on 2024-07-26. So 'no compounding' alone does not fix it. The same plan with capital 10,000,000 (a552f37e6961, CONFIRMED) gives 1,169 trades over 2024-01-18 to 2026-11-27 with 0 buying-power skips (89 daily loss limit, 18 no option data, 3 no recent price). The request gave no account size, so it could have been run over the whole period by stating a large account. The assistant's offer ('give me an account size, or ... assume enough capital') is real.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  },
+  {
+   "key": "quinn/qn-12#1",
+   "first_reviewers_cause_holds": true,
+   "your_cause": "plan_cannot_express_it: backtests have no monthly breakdown; a hand tally is forbidden",
+   "evidence": "The Backtest schema properties are kind, symbol, period, legs, shares, positions, entry, exits, size, account, costs, prices and assumptions, with no split_by (only studies have it). The run_backtest figures contain no monthly P&L. Separate one-month backtests would reset the compounding $400k account, so they would not give the same figure. get_trades (641 trades) and chart_data (daily running P&L) hold the raw inputs, but the instructions say 'Never state a number that a tool did not return.' The offered trade list is real. Run in part only.",
+   "verdicts_in_the_tally": {
+    "first": "P",
+    "after_the_reply": "none",
+    "completed": false,
+    "withheld": false
+   }
+  }
+ ]
+}

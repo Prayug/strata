@@ -110,6 +110,18 @@
 .v8-sheet { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: #121419; border-left: 1px solid #353a44; z-index: 50; display: flex; flex-direction: column; box-shadow: -24px 0 48px rgba(0, 0, 0, 0.35); }
 .v8-scrim { position: fixed; inset: 0; background: rgba(5, 6, 8, 0.45); z-index: 49; }
 
+/* V11: the plan the tool agent wrote, part by part; a part can be rewritten in place */
+.v8 .plan-parts { display: grid; grid-template-columns: minmax(110px, 170px) 1fr; column-gap: 18px; row-gap: 9px; margin: 0; }
+.v8 .plan-part { display: contents; }
+.v8 .plan-part dd { margin: 0; font-size: 15.5px; line-height: 1.55; color: var(--paper); }
+.v8 .plan-part[data-changed] dd { border-left: 2px solid var(--amber); margin-left: -10px; padding-left: 8px; background: color-mix(in srgb, var(--amber) 7%, transparent); }
+.v8 .plan-changed { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); }
+.v8 .plan-edit, .v8 .plan-paste { width: 100%; resize: vertical; background: var(--ink-1); border: 1px solid var(--rule-2); border-radius: 2px; color: var(--paper); padding: 8px 10px; font: inherit; outline: none; }
+.v8 .plan-edit:focus, .v8 .plan-paste:focus { border-color: var(--amber); }
+.v8 .plan-paste { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; }
+.v8 .plan-json { max-height: 360px; overflow: auto; background: var(--ink-1); border: 1px solid var(--rule); padding: 10px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--paper-2); white-space: pre; }
+@media (max-width: 640px) { .v8 .plan-parts { grid-template-columns: 1fr; row-gap: 2px; } .v8 .plan-part dd { margin-bottom: 8px; } }
+
 @media (max-width: 760px) {
   .v8 { font-size: 15px; }
   .v8 .headline { font-size: 21px; }

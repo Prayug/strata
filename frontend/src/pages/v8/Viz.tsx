@@ -1,22 +1,9 @@
 /* The one picture an answer gets, chosen by what was asked (V8 brief: "different questions require different visualizations").
    Hand-drawn SVG: every mark is data the server computed, every clickable mark opens the observations behind it. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { fmtDate, fmtPct, fmtSigned, fmtUsd } from "./data";
-
-const C = { paper: "#ece8e0", paper2: "#c4beb3", mute: "#8f897f", faint: "#615d56", rule: "#262a32", rule2: "#353a44", amber: "#e8a33d", amber2: "#f3c071", up: "#45b58f", down: "#e3654f", ink: "#0c0d10" };
-
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [w, setW] = useState(720);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver((e) => setW(Math.max(280, Math.floor(e[0].contentRect.width))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w];
-}
+import { C, useWidth } from "./chartkit";
+import { PlanChart } from "./PlanChart";
 
 type Open = (spec: any) => void;
 
@@ -494,6 +481,7 @@ export function Viz({ a, onOpen, onTrade }: { a: any; onOpen: Open; onTrade: (id
     case "compare_strategies": return <CompareViz v={v} onOpen={onOpen} />;
     case "sweep": return <SweepViz v={v} onOpen={onOpen} />;
     case "variants": return <VariantsViz v={v} onOpen={onOpen} />;
+    case "plan_chart": return <PlanChart v={v} onOpen={onOpen} />; // V11: the tool agent's answer, drawn from the `chart_data` tool
     default: return null;
   }
 }

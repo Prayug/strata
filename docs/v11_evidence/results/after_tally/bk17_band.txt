@@ -1,0 +1,24 @@
+The late exits of the withheld result of blake/bk-17#1 (tools-claude) against the index of stored option trades.
+Made on 2026-12-06 at 09:22 by scripts/bk17_band.py from the stored result (heldout_run/tools-claude/results/f3d18c99b680.json) and the
+store's index of IWM option trades and list of sessions, after the fifth check of the report: two of its readers had counted, each
+with a program of its own, that every one of the 129 late exits has a leg with no stored row on the session the exit was decided on,
+the 2 decided on a session held only in part included. bk17_exits.txt beside this file does not count that; it only says on which
+kind of session each exit was decided. Neither the stored result nor the market store is in the repository, so this cannot be made
+again from the repository alone. Times are New York time.
+
+sessions the store does not hold whole: 2024-01-22, 2024-01-23, 2024-01-24, 2024-01-29, 2024-02-02, 2024-02-26, 2024-03-15
+trades closed by the clock on a later session than the one the exit was decided on: 129
+     2  the decision's session is one the store does not hold whole; 1 of its 2 legs without a row; each such leg's strike outside the strikes stored
+   127  the decision's session is stored whole; 1 of its 2 legs without a row; each such leg's strike outside the strikes stored
+those decided on a session the store does not hold whole:
+  trade 1: decided 2024-01-24 15:30, closed 2024-01-26 16:00; C197 expiring 2024-01-26: a row that session (strikes stored that session for its expiration and right: 190 to 202; sessions on which this contract has a row: 2024-01-19, 2024-01-22, 2024-01-23, 2024-01-24, 2024-01-25, 2024-01-26); P187 expiring 2024-01-26: no row that session (strikes stored that session for its expiration and right: 190 to 202; sessions on which this contract has a row: 2024-01-19, 2024-01-22)
+  trade 13: decided 2024-03-15 15:30, closed 2024-03-18 16:00; C210 expiring 2024-03-18: no row that session (strikes stored that session for its expiration and right: 195 to 209; sessions on which this contract has a row: 2024-03-11, 2024-03-12, 2024-03-13, 2024-03-14); P200 expiring 2024-03-18: a row that session (strikes stored that session for its expiration and right: 195 to 209; sessions on which this contract has a row: 2024-03-11, 2024-03-12, 2024-03-13, 2024-03-14, 2024-03-15, 2024-03-18)
+
+What this shows. On the session each of the 129 exits was decided on, one leg of the position has no row in the index, and its strike
+lies outside the strikes stored that session for its expiration and right. That fits the cause given for this kind of late exit (a leg
+that has moved out of the band of strikes the collector keeps has no stored price on that session); the collector's rule itself is not
+tested here, nor how late each exit then was. For the 2 decided on a session held only in part, the defect of devon/dv-08#1 applied
+as well (on such a session the engine reads no option prices); the leg without a row has none on any later session before it expired
+either, so these two would have been late without that defect too. The one failed item of this result that comes from the sessions
+held only in part alone is its missed target (trade 8, 2024-02-26; bk17_exits.txt). (This paragraph was reworded at 09:57, after the
+sixth check of the report; nothing above it changed.)

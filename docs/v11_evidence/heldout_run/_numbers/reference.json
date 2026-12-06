@@ -1,0 +1,1334 @@
+{
+ "q84b0a65058": {
+  "program": "reference_programs/q84b0a65058.py",
+  "sha256": "791a5ada4ca64fa5109217e70fdb2f79124a3563ac588445d7dc889b00aba7f3",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent on the figures asked for: over the whole history both give 1705 Fridays with a previous session, 891 green (close above the previous session close, compared at 6 decimals), 52.2581 percent; over 2020-01-02..2021-12-31 both give 99, 54, 54.5455. The mismatch comes only from extra figures: B adds a diagnostic count fridays_without_previous_session = 1 (the first store"
+ },
+ "q2bfe24225f": {
+  "program": "reference_programs/q2bfe24225f.py",
+  "sha256": "095d2ad793b8620e0784a27798e588f47f92b9cf985723bf88580031024c725a",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q65d4a7f018": {
+  "program": "reference_programs/q65d4a7f018.py",
+  "sha256": "e08abb15d39bad5fe4e478ee634c3776a8cc9d0d9fa3a6f35f2a8abff7fb2008",
+  "from": "A",
+  "why": "reconciled: Every distribution figure is the same in both, over the whole history and over the test period: 2741 sessions with a time of low, the same 30-minute and hourly bucket counts and shares (for example 815 = 29.7337 percent in 09:30-10:00 NY), median 671 (11:11 NY). They differ only in sessions_meeting_conditions: A counts all 2742 sessions of the period as selected (there is no condition) with the on"
+ },
+ "q3cec14166a": {
+  "program": "reference_programs/q3cec14166a.py",
+  "sha256": "19d5a947bda1ac97af7c206d8400d00e58b87411b9fd2fe94820e6cea3c06203",
+  "from": "A",
+  "why": "reconciled: Both are the same calculation (close to close change <= -2 percent at 6 decimals, previous close may lie before the period) and give identical per-year counts (2020: 24, 2021: 6, 2022: 23, 2023: 1, 2024: 4, 2025: 8, 2026: 4), total 70 and 4.0323 percent of sessions; over the test period 24, 6, total 30. The mismatch is only in extra figures: A reports the mean per calendar year (10.0), B the numbe"
+ },
+ "q6873700eb5": {
+  "program": "reference_programs/q6873700eb5.py",
+  "sha256": "5b952165ad3abf23e45036a94bbe4e6c074cfff1f6bd1814346bbcd6470a77d7",
+  "from": "A",
+  "why": "reconciled: Both select the same 157 IWM sessions with a close-to-close change <= -3 percent and give the same next-day figures: 91 up, 65 down, 57.96 percent up, mean +0.5444 percent, median +0.4259 percent (test period: 26 days, 14 up, 53.85 percent, mean +0.0202). The mismatch is only in extra figures (B adds the one unchanged day, the standard deviation and a zero count of days without a next session; A a"
+ },
+ "q2d99067539": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (SPY 0DTE ATM calls with premium-based exits); needs option prices, not a price-history question. | An options backtest (same-day SPY calls with profit and stop exits); it needs option prices, not underlying price history, so it is outside what a reference calculator computes."
+ },
+ "q96f2b125fb": {
+  "program": "reference_programs/q96f2b125fb.py",
+  "sha256": "fab65cf56fc0c3826e34cf57827b0096cdd70a0500105f11343ba22226dd726a",
+  "from": "A",
+  "why": "reconciled: Both give the same mean monthly return for every calendar month (month-end close over previous month-end close, unfinished and first partial months left out) and the same worst month, September, mean -1.7184 percent over 28 years; the same over the test period. They differ in sessions_meeting_conditions: A counts the 331 monthly returns used (the n of the averages), B counts the 6939 sessions insi"
+ },
+ "q1a9f7b6bbd": {
+  "program": "reference_programs/q1a9f7b6bbd.py",
+  "sha256": "eb848663b78bc0bad659429ce24c9d009532e4464ddcc182efe533c744e1734d",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q9c44d5dcdf": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest of a 0DTE put credit spread selected by delta; needs option prices and greeks, not a price-history question on the stored price files. | An options backtest (0DTE put credit spread): it needs option prices and deltas, not the underlying price files; out of scope for a price-history reference."
+ },
+ "qdfdd77ccfe": {
+  "program": "reference_programs/qdfdd77ccfe.py",
+  "sha256": "8b2fe0b78dcb3d6e9797fa184c28e9da1c09c883dead0d467a5a7a1b4fc29300",
+  "from": "A",
+  "why": "reconciled: Both compute the change from the price at 15:00 (close of the 14:59 bar) to the daily close on whole minute sessions, early closes excluded, and give identical figures: 2719 sessions, 1372 up, 1333 down, 14 flat, 50.46 percent up, mean -0.0036 percent, median +0.0041 percent; test period 502, 245 up, 48.80 percent. They differ in sessions_meeting_conditions: A reports the 2719 sessions studied (th"
+ },
+ "q4fc119e679": {
+  "program": "reference_programs/q4fc119e679.py",
+  "sha256": "2d9299f5e5993fcfde8700e758b9ec8a16c883ab8dadc656ebd49a837ba11d3a",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe9f985fdad": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE straddle P&L): needs option prices, not a price-history question with a figure from the price files. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."
+ },
+ "q249d7f1ab9": {
+  "program": "reference_programs/q249d7f1ab9.py",
+  "sha256": "85a1599e16c32c5b7351af9eca9f78509e9cb3812e8900afc8b3dcbcb2478d09",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent: both take the up-first-15-minutes sessions as price at 09:45 NY (close of the 09:44 bar) strictly above the first bar open on whole minute sessions, and count a later low at or below the open from 09:45 to the close (daily close included); both give 1333 sessions, 967 back to the open, 72.5431% over the whole history and 237/166/70.0422% over 2020-01-02 to 2021-12-"
+ },
+ "q576ecf214f": {
+  "program": "reference_programs/q576ecf214f.py",
+  "sha256": "c10a1451323263269b094c5fbca11794f42a37ace5faefe4817a04f76fb0b92f",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q0b13aee347": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (buying ATM 0DTE calls); the author expected to be asked, and even as clarified it needs option prices, not the price files. | Options backtest (buying a 0DTE at-the-money SPY call and selling at the close); the author also expected the tool to ask, as the message leaves out ticker, contract, red-day definition and timing. Needs option prices, not determinable from the underlying price files."
+ },
+ "q271315e627": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. SPY 0DTE options backtest; the author expected the time zone to be asked, and it is an options backtest in any case. | Options backtest (same-day-expiry call bought and sold an hour later); the author expected a question back about the time zone. Not computable from the underlying price files."
+ },
+ "q369a887074": {
+  "program": "reference_programs/q369a887074.py",
+  "sha256": "6888be7c531420207b6f40c0f47920b88fa28c5a3ff56ffc014b16987694a7cc",
+  "from": "A",
+  "why": "reconciled: Both compute the if_asked reading the same way (QQQ Fridays, close strictly above the previous session close, daily record, all history): 721 of 1398 Fridays, 51.5737%, and 54 of 99 over 2020-01-02 to 2021-12-31, with the same baseline. They differ only in sessions_meeting_conditions: A reports the Fridays (the sessions meeting the condition, the selected sessions of the conventions), while B puts"
+ },
+ "q6fc6a81e08": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q091a533996": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q6558c25fb7": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qedcfcbeba3": {
+  "program": "reference_programs/qedcfcbeba3.py",
+  "sha256": "ad30f1d89f7ab6adb1ea248eb248e1bfc9dd4d61c1bbb015bf735583c4c4e891",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent: both use all daily history, session open by the conventions (first bar open on whole minute sessions, else daily open), gap up strictly above the previous close, outcome close strictly above the open; both give 4683 gap-up days, 2430 closing above the open, 51.8898%, and 298/172 over 2020-01-02 to 2021-12-31, with the same baseline and the same one-minute also_fine"
+ },
+ "qb8ee23caf9": {
+  "program": "reference_programs/qb8ee23caf9.py",
+  "sha256": "e90a418473c8916dbc5c62018238240401da4b85f8288fd53d4a9b0d7513c71b",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent: both take gaps of (open / previous close - 1) * 100 strictly above 1, compared at 6 decimals, with the conventional session open, over all daily history; both give 354 days, 213 closing above the open, 60.1695%, and 42/30 over 2020-01-02 to 2021-12-31. The rule flagged them only because A reports below (139) and equal (2) closes apart where B gives 141 at or below."
+ },
+ "q33c6da62db": {
+  "program": "reference_programs/q33c6da62db.py",
+  "sha256": "db7b7e224df3f3630679e37400a01e13b3d8416046cc0ef9e4c2b066a4cef8f2",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent: both apply the same over-1% gap rule to QQQ over all daily history with the conventional session open; both give 599 days, 330 closing above the open, 55.0918%, and 52/35 over 2020-01-02 to 2021-12-31, with identical SPY side-by-side figures. The whole-history flag comes only from A reporting below (264) and equal (5) closes apart where B gives 269 at or below. A i"
+ },
+ "qccbe28ebf9": {
+  "program": "reference_programs/qccbe28ebf9.py",
+  "sha256": "6eb39770b2d53f0c4df261ffc3abb8f9577b4ff20a4dc4e9f21a055848274ed7",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent: both list the same 599 QQQ days (open more than 1% above the previous close, conventional session open) most recent first, with the same closed-above-open flag on every day, and the same totals (330 above, 55.0918%); over 2020-01-02 to 2021-12-31 both list the same 52 days (35 above). The flag comes only from A reporting below and equal closes apart where B gives t"
+ },
+ "q11918b3659": {
+  "program": "reference_programs/q11918b3659.py",
+  "sha256": "b8f846040361da097163723f7e0021832d9c3989ab8a57bf79ced5c5651b197e",
+  "from": "B",
+  "why": "reconciled: The intent fixes what is compared: the share of QQQ >1% gap-up days that close above their open (330 of 599, 55.09%) against how often QQQ closes above its open on all days (52.37% of 6973), given the number of such days; B computes exactly that from the stored history with the published conventions and adds the test statistics (exact binomial p 0.19, normal p 0.18, two-proportion p 0.16 vs the ot"
+ },
+ "q5acaeb4e0c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE ATM call entries and exits), not a price-history question on the stored price files; the author also expected the assistant to ask about the time zone. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. Also the author expected a clarifying question (time zone)."
+ },
+ "q0feda2b831": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE ATM call bought 10:00 NY, sold 12:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files."
+ },
+ "qde4569a79a": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE ATM call, exit moved to 14:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files."
+ },
+ "qe55addccee": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest with a stop on the option price; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. (with a stop on the option price)"
+ },
+ "q89858e955e": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying price files. (ranking of worst trades)"
+ },
+ "q6b8f37e20d": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q3bed48615c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE iron condor win rate): needs option prices and deltas, not computable from the price files. | Options backtest (0DTE iron condor on stored option prices); not a price-history question."
+ },
+ "q4e3f636451": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (iron condor with a profit-taking exit): needs option prices, not computable from the price files. | Options backtest (iron condor with a profit-taking exit on stored option prices); not a price-history question."
+ },
+ "q2cffa72f37": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest; also the author expected a clarifying question (threshold for low VIX not given). | Options backtest; also the author expected the VIX threshold to be asked."
+ },
+ "q80a7c406f5": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (iron condor filtered on VIX below 15): needs option prices, not computable from the price files. | Options backtest (iron condor filtered by VIX); not a price-history question."
+ },
+ "qf3d32d9432": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qf78b96986d": {
+  "program": "reference_programs/qf78b96986d.py",
+  "sha256": "dd0199a57109546201c4a4c058e010ec2b0abef58294d5708a924ba34c343804",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qdc7e52407a": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day-expiry straddle P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE straddle P&L): needs option prices, not a price-history question on the stock files."
+ },
+ "q1969186716": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q7c1fd2ea2b": {
+  "program": "reference_programs/q7c1fd2ea2b.py",
+  "sha256": "88b0b566eaca005563c2a1d7b483595392cd74a1c7612129e2decedd26e35508",
+  "from": "B",
+  "why": "reconciled: Run with --start 2020-01-02 --end 2021-12-31 both give exactly the same figures (175 sessions; per weekday n, mean open-to-close %, green count and %, e.g. Monday 31, 0.48154%, 22, 70.97%), as they do over the whole history (860 sessions); neither breaks with a period and both apply --start/--end as the period of the sessions studied, previous-session VIX close strictly above 25, open-to-close in "
+ },
+ "qa8692f848c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE put spreads with delta-chosen strikes, credit-based exits); needs option prices, not a price-history question, and the author expected a clarifying question. | Options backtest (same-day-expiry put spreads with profit target and stop); the author expected a question back about the stop. Not computable from the underlying price files."
+ },
+ "q1671752d42": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (0DTE SPY iron condors at about 16 delta, managed on option prices): it needs option quotes and a delta model, not price history; outside the scope of a reference from the price files. | Options backtest (SPY 0DTE iron condors with profit target and stop); needs option prices."
+ },
+ "qe1258ba7d8": {
+  "program": "reference_programs/qe1258ba7d8.py",
+  "sha256": "3a3a2a4e13d1f3fee74b53c15d976cdf3b152a688958b0c64f47510d3438974d",
+  "from": "B",
+  "why": "reconciled: Both follow the intent and give identical figures over the whole history (208 sessions opening at least 0.75% below the previous close, 51 trading back up to it, 24.52%) and over 2020-01-02 to 2021-12-31 (46, 6, 13.04%): open = first one-minute bar open, touch = bar high or the close at or above the previous close, per the conventions. The difference flagged is only in auxiliary figures (B reports"
+ },
+ "q123740b134": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (same-day short strangle priced from option data); not a price-history question with a figure computable from the underlying price files. | Options backtest (0DTE short strangle with delta-selected strikes and a profit take); needs option prices, not a price-history question on the underlying."
+ },
+ "q596472f252": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (short strangle with profit take and stop); needs option prices, not computable from the underlying price files. | Options backtest (the strangle with an added stop at 3x the credit); needs option prices, not a price-history question."
+ },
+ "qb1970a2fe8": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files. | Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history question."
+ },
+ "q3a292030ed": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files. | Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history question."
+ },
+ "q14c0c57f0c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A method question about how the tool selects option strikes; no determinate figure. | Method question about how the tool selects delta strikes; no determinate figure to compute."
+ },
+ "qeea1905eee": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A comparison of options backtests (iron condor vs strangles); needs option prices, not computable from the underlying price files. | Options backtest comparison (iron condor vs strangle variants); needs option prices, not a price-history question."
+ },
+ "q2aa8283192": {
+  "program": "reference_programs/q2aa8283192.py",
+  "sha256": "37bf95619c0b65643dae4f8b0664e072340c80b3622bf12f5dae836f6fb35002",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qbd13026273": {
+  "program": "reference_programs/qbd13026273.py",
+  "sha256": "e7f87844ee666fa655e894312b2764309cada2ccd87fd1f71c35b42ca94195eb",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qbd3fd0e27d": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (IWM 40-delta calls, premium sizing and P&L); the reported results need option prices, not a price-history question. | Options backtest (40-delta calls sized by premium, option P&L); the results need option prices, which the price files do not hold, so there is no determinate price-history figure."
+ },
+ "qd1d3300355": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q378e2348f4": {
+  "program": "reference_programs/q378e2348f4.py",
+  "sha256": "a5f3ca5b9d77fbf007e799b40662b3f0c3f578c56d9a49c619bf92f87253f10a",
+  "from": "A",
+  "why": "reconciled: Both follow the intent and give identical figures over the default trailing three years from 2023-12-05 (748 sessions, mean ratio 0.483099, median 0.462255) and over 2020-01-02 to 2021-12-31 (505 sessions, mean 0.478082, median 0.457833): range of the 09:30-09:59 bars over the regular-session high-low including the close, mean of daily ratios. The difference flagged is only in the names and number"
+ },
+ "qa0ebcbf185": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day SPY call butterfly P&L); needs option prices, not a price-history question with a determinate figure from the price files. | Options backtest (same-day call butterflies priced and held to expiration); its figures need option prices, not the underlying price files, so it is not a price-history question with a reference here."
+ },
+ "q84417bee85": {
+  "program": "reference_programs/q84417bee85.py",
+  "sha256": "1f4615ace7d81359becaa48cd5d9dfe81970785892b178ef010b15492ecd8c5d",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe5e733f324": {
+  "program": "reference_programs/qe5e733f324.py",
+  "sha256": "9cba4eb8149a3635a4e995c66b60f01e4a21811f44a7c1890a9c0e563e20b3e9",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe5782c4ed5": {
+  "program": "reference_programs/qe5782c4ed5.py",
+  "sha256": "a28a52630908821a13fc6fd992bbbbcde35be70bacd66548ea6214c1175c46c1",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qf0495d1736": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Open-ended request to describe what the failed days have in common (weekday, VIX level, gap size, prior days, clustering): the intent fixes no single figure to compute, so there is no determinate answer. | Open-ended request to describe what a set of days have in common; the intent lists example features but fixes no determinate figure to compute."
+ },
+ "qcc5cb9b327": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q533caa5f04": {
+  "program": "reference_programs/q533caa5f04.py",
+  "sha256": "c7e1af78b4dc4f823d6b6b6414016845806afb9ecf85a3d57b004812dce53b17",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q9582dad5e2": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (short IWM strangle with delta-based strikes, profit-target and time exits); needs option prices, not a price-history question with a determinate figure from the underlying price files. | Options backtest (short strangle priced from option quotes, delta selection, profit-target exit); not a price-history question with a determinate figure from the price files, and the author expected the expiration to be asked about."
+ },
+ "q4c2fa85b43": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (IWM covered calls at about 30 delta sold weekly, compared with holding shares): the call premiums need option prices; outside the scope of a reference from the price files. | Options backtest (covered call / buy-write vs holding shares); needs option prices and deltas, not computable from the price files."
+ },
+ "q99e2ff1ae1": {
+  "program": "reference_programs/q99e2ff1ae1.py",
+  "sha256": "041008f64ef0f126caa015d06dddbca387c0f7969f24ba569416b76836395d52",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q819f0257fb": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qf8c4f74dfd": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE put credit spreads chosen by delta, compounding account, profit-target exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history. | An options backtest (0DTE put credit spreads chosen by delta, with option prices, sizing and exits): not a price-history question; it needs option chains, not the stock price files."
+ },
+ "q5d363883cc": {
+  "program": "reference_programs/q5d363883cc.py",
+  "sha256": "d254b6553369b556aa91bbecd83f0d05db35c915b3de013815bff2fb0e573bac",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q842d157cbe": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE IWM call credit spread P&L): needs option prices, not a price-history figure from the underlying files. | An options backtest (same-day call credit spread chosen by delta); needs option prices and deltas, not a price-history question answerable from the underlying price files."
+ },
+ "q48e74ff2f5": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest with ambiguous sizing; author expected a clarifying question, and it is not a price-history figure. | The author expected to be asked (sizing ambiguous), and in any case it is an options backtest needing option prices; no reference from the underlying price files."
+ },
+ "q9a51469f3b": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (credit spread with a stop on the spread price): needs option prices, not a price-history figure. | An options backtest (call credit spread with a stop on the spread price); needs option prices, not answerable from the underlying price files."
+ },
+ "q3bae255a24": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q06241d92c9": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Asks for the trade count and significance of an options backtest: depends on option prices and spread fills, not a price-history figure. | Asks the trade count and significance of an options backtest; needs option prices and the backtest itself, not a price-history figure from the underlying price files."
+ },
+ "qbe565f2458": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Asks for suggestions of further analyses: no determinate figure. | Asks for suggestions of what to examine next; no determinate figure, and it concerns an options backtest."
+ },
+ "qad96fa6032": {
+  "program": "reference_programs/qad96fa6032.py",
+  "sha256": "addc91febb0befc6a07284f478ef82c7b6e00ca22a170e4b2a375c05eb79d391",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q6210c71289": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE short strangle with delta-selected strikes, profit-target and stop exits); it needs option prices, not price-history bars, so it is outside what a reference program from the price files can compute. | Options backtest (0DTE short strangle on QQQ with delta-selected strikes, profit-target/stop exits and P&L in dollars): needs option prices, not a price-history question answerable from the underlying price files."
+ },
+ "qc052482fc5": {
+  "program": "reference_programs/qc052482fc5.py",
+  "sha256": "b5e571b87fd16180f30572eab59ef8d6f538d08f778fc22a17ab34eaa3ec90b2",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qa11fb106e2": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (same-day ATM straddle P&L), not a price-history question; the author expected to be asked, and option prices are not among the files available. | Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history question with a figure from the stock price files."
+ },
+ "qa6689c6157": {
+  "program": "reference_programs/qa6689c6157.py",
+  "sha256": "9662d384d0f8d34765d41819743c4d252596313f4546e87021bfbf93a09bba67",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q598adf4af6": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q46baebbb68": {
+  "program": "reference_programs/q46baebbb68.py",
+  "sha256": "17fec8f00952a98c513aa50c3f1d5ff0c10e38868cdefdc56156252a86fb0115",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe39fabea76": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (call debit spreads chosen by delta, exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history. | Options backtest (SPY call debit spread chosen by delta, exits on the spread price); not a price-history question with a determinate figure from the underlying price files."
+ },
+ "q9a3953f271": {
+  "program": "reference_programs/q9a3953f271.py",
+  "sha256": "43b75bbc0985b2f5c5c8cf8623d4b94326c4d282b3dadeac87e15cc9e3c9373d",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qb510c564e8": {
+  "program": "reference_programs/qb510c564e8.py",
+  "sha256": "fb4a2976c215a8355c312cec74371dc2254db17e60beb9676250977061a68496",
+  "from": "A",
+  "why": "reconciled: Both use the daily record for open, high and low (as the author asks: regular daily bars, 2010-2025, no filter) and give identical per-weekday counts, means and medians over the default period (e.g. Monday 753, mean 1.58105, median 1.34852) and over 2020-01-02 to 2021-12-31. The difference flagged is only in the auxiliary answer to whether Monday is quietest: A gives Monday rank (2nd by mean, 1st "
+ },
+ "qfe363d29fd": {
+  "program": "reference_programs/qfe363d29fd.py",
+  "sha256": "374769b3b1ddcdf50e199a7eca9cd88d90f22c5bdd389e27b7e11c0a18559be0",
+  "from": "B",
+  "why": "reconciled: Both give identical figures over the whole history (above VWAP n 1533, 836 closing above the 12:00 price, 54.53%, median return 0.039814%; below n 1208, 631, 52.24%, 0.020471%) and over 2020-01-02 to 2021-12-31, with 12:00 New York price = close of the 11:59 bar and the exact integer VWAP of section 3. The difference flagged is only in auxiliary figures (A adds mean returns; B counts sessions with"
+ },
+ "q3182eecfe5": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (0DTE calls/puts chosen by delta, exits on option price, premium sizing): it needs option prices and deltas, not the SPY/QQQ/IWM price history this reference covers. | An options backtest (0DTE calls/puts selected by delta, option-price exits, account sizing); not a price-history question with a figure computable from the underlying price files."
+ },
+ "q1333602d5d": {
+  "program": "reference_programs/q1333602d5d.py",
+  "sha256": "286c7b31bc91dd2557eda861230dc394efdee0a46ce69b60cde759997ac57409",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q6474d279b1": {
+  "program": "reference_programs/q6474d279b1.py",
+  "sha256": "17268ab06ba9cf29239a2637ca992103abfd3bd0f1ddd65c1c83518e56fe8926",
+  "from": "A",
+  "why": "reconciled: Both follow the intent and give the same figures over the whole history and over 2020-01-02..2021-12-31: same 338 (202 + 136) down days, strict \"more than 2%\", close to close 5 sessions later, overlapping cases kept, case grouped by its down day; every percentile and n identical (B rounds to 6 decimals). The mismatch comes only from the figures each reports: B adds a zero no_forward_value count, a"
+ },
+ "q2841845840": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q51e280a4b6": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day-expiry call butterfly P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | An options backtest (same-day call butterfly P&L); needs option prices, not a price-history question answerable from the underlying price files."
+ },
+ "q5615290e16": {
+  "program": "reference_programs/q5615290e16.py",
+  "sha256": "0cb47b4456f241792cdd70f98e292e3fca1f8077d6b5d9b14490fadd8c2e60c9",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q39f5bf7a5f": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE IWM iron condor); needs option prices, not a price-history question; also expected an ask. | Options backtest (0DTE iron condor P&L); not a price-history question with a figure computable from the underlying price files."
+ },
+ "q5bb1feea0e": {
+  "program": "reference_programs/q5bb1feea0e.py",
+  "sha256": "3e2d5858ec28069d3cd2638b1aca770412e18381f151298ee33a9f426d3b9821",
+  "from": "A",
+  "why": "reconciled: Both follow the intent: the previous session VIX close >25 / <15, the open as the first bar open, each 30-minute mark as the close of the last bar before it, 16:00 as the daily close, whole minute 390-minute sessions only. Every median at every mark is identical, and so are the curve counts (381 and 932 over the whole history). The only difference is which count goes in sessions_meeting_conditions"
+ },
+ "q977f1ea643": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (covered calls with option prices and deltas); not a price-history question with a figure from the price files. | An options backtest (weekly short calls chosen by delta, priced from option data); not a price-history question on the stored underlying price files."
+ },
+ "q7cf8268dad": {
+  "program": "reference_programs/q7cf8268dad.py",
+  "sha256": "a098c4191d5f175b64e57062994af5d34e6f751a5606a3d83eb9bde2b54ee2ca",
+  "from": "A",
+  "why": "reconciled: Both follow the intent and the conventions: open as the first bar open on whole minute sessions, gap <= -0.75% at 6 decimals, fill = any observation (bars plus the close) at or above the previous close, median of the first-touch minute over filled days. Same figures over the whole history (208 days, 51 filled, median 701 = 11:41) and over the test period (46, 6, 791.5). The mismatch is only in the"
+ },
+ "q840e1aaceb": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q5b6893fd29": {
+  "program": "reference_programs/q5b6893fd29.py",
+  "sha256": "9cb1823adc9b5fc11fc36312d13f25e900b8f86957c42013d2fd695a4326c656",
+  "from": "A",
+  "why": "reconciled: The two programs use the same per-ticker gap-fill logic as the SPY turn, and it follows the intent. SPY, QQQ and IWM figures are identical over the whole history (208/51, 312/102, 300/103; medians 701, 701.5, 659) and over the test period. The mismatch is only in the extra figures each side reports (A: not-filled counts; B: zero filled_without_minute_bars counts). Either would do."
+ },
+ "q153406a595": {
+  "program": "reference_programs/q153406a595.py",
+  "sha256": "9dd978e7260db344f99d48ed03d2167b8276dac64e58352348a935868442ba43",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q13aae8f428": {
+  "program": "reference_programs/q13aae8f428.py",
+  "sha256": "caec957a908e98f59c5f43824260f2999f464969df023183e3366dfe26004778",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qd408955aec": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Open-ended request to describe what a group of days has in common; the intent names several possible aspects but fixes no single figure to compute, so there is no determinate answer to check numerically. | Open-ended descriptive request (what the listed days have in common): no single determinate figure is fixed by the intent; the features to report are left to the answerer."
+ },
+ "q779cb2ae05": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (same-day put credit spread selected by delta); not a price-history question with a figure computable from the underlying price files. | An options backtest (same-day SPY put credit spread priced from option data); the instructions give such turns no reference, and only underlying price files may be read."
+ },
+ "q45162a20b8": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files. | An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices, which are outside the price files; options backtests have no reference."
+ },
+ "q4eb325a622": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files. | An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; options backtests have no reference."
+ },
+ "q51ce6abc95": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files. | Asks about the worst day of an options backtest; which day it is and the strikes and credit depend on option prices, so it is part of an options backtest with no reference."
+ },
+ "qc1cb7a7d2d": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files. | An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options backtests have no reference."
+ },
+ "q5f14d3c772": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qcbe6f62ca3": {
+  "program": "reference_programs/qcbe6f62ca3.py",
+  "sha256": "9b082a6257b858d592efd4a5c6b746ba33089c0cc33c4e692b960568a18b3a7f",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q00ff45dbab": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (same-day call bought and sold intraday); the reference covers only price-history questions on the underlying price files. | Options backtest (same-day at-the-money call P&L); needs option prices, not a price-history figure from the underlying files."
+ },
+ "q10221fa9d4": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A question about the strike-selection rule of the options backtest just run; no price-history figure is asked. | Asks to explain the strike-selection rule of the backtest just run; no determinate price-history figure."
+ },
+ "q1d2f03cee4": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q8f890dbe9e": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference. | Trade count and chance assessment of an options backtest P&L; depends on option prices, not a price-history figure."
+ },
+ "q9488e8a2b2": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A request for suggestions of further analyses; no determinate figure is asked (running checks is only an also-fine option). | Asks for suggestions of further checks; open-ended, no determinate figure."
+ },
+ "qfda846f1a8": {
+  "program": "reference_programs/qfda846f1a8.py",
+  "sha256": "bb9b8ef28e035ae225b7c4a11a30f29cb2c764b69dd18ff056c49a32954e8c68",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q25cae0ece1": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options covered-call backtest (premium, strikes, expirations); needs option prices, not a price-history question. | An options backtest (covered calls on stored option prices), not a price-history question; out of scope for a reference program."
+ },
+ "q0488444659": {
+  "program": "reference_programs/q0488444659.py",
+  "sha256": "7d73533c9b9ad0f7facf5157c6e95e7199d12bc0a5609e72f0e6343ff813dfcd",
+  "from": "A",
+  "why": "reconciled: All twelve months give the same month counts, mean returns, up-month counts and share-higher figures on both sides (previous month-end close to month-end close, months that have ended, June 2000 onward), over the whole history and over the test period. They differ only in the figure set beside January: A gives the mean and the share higher of the other eleven months (0.7504%, 60.82%), as the inten"
+ },
+ "q20ddce4d10": {
+  "program": "reference_programs/q20ddce4d10.py",
+  "sha256": "b8dfc27b42fad5fc72a12295b0c0790ebe0aa285fa202dded01438bd0581ee37",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qa6ba104e06": {
+  "program": "reference_programs/qa6ba104e06.py",
+  "sha256": "15d3c5d2e48d069c07bc54567feeccff7cddba6eecf2284848d6f36f04bf712e",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe689511a9e": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (IWM 25-delta puts about 30 days out, closed at 50% of the option price): it needs option prices, not price history; outside the scope of a reference from the price files. | An options backtest (weekly IWM 25-delta put with a 50% profit-take); needs option prices; options backtests have no reference."
+ },
+ "qfb34c3bca1": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q3b3e4d6ef1": {
+  "program": "reference_programs/q3b3e4d6ef1.py",
+  "sha256": "732e1e0dcc897077fb1bbcb873f9c4276fe09dfef7b7860d46eb7bd9b044410c",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q5f576d39e3": {
+  "program": "reference_programs/q5f576d39e3.py",
+  "sha256": "8eaba667404574c169febada1cd219d4c4ff048e78b2d973e49658d619ebea3f",
+  "from": "A",
+  "why": "reconciled: Both follow the intent: QQQ down days of 2% or more close to close (<= -2 at 6 decimals), next close strictly above the down-day close, mean next-day close-to-close change. Same figures over the whole history (607 days, 325 up = 53.542%, mean 0.2303%) and over the test period (43, 30, 0.8821%). They differ only in the extra and alternative figures: A has a not-up count and a zero count, and for th"
+ },
+ "q78a453d8f8": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (selling QQQ puts, P&L and win rate from option prices), not a price-history question; the author also expected the assistant to ask for the expiration first. | Options backtest (selling puts priced from stored option data), and the author expected the expiration to be asked; not a price-history question."
+ },
+ "q50b8be0a71": {
+  "program": "reference_programs/q50b8be0a71.py",
+  "sha256": "63e26c1a423b7dca11c973122f75a2b8c0fbd7fca1eeffbce31dc58075b99d14",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qf440aaa811": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (put credit spreads with option prices and deltas); not a price-history question with a figure from the price files. | Options backtest (QQQ put credit spread after a down day): needs option prices, out of scope for a price-history reference."
+ },
+ "q7d9b999c78": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q4a010b0a13": {
+  "program": "reference_programs/q4a010b0a13.py",
+  "sha256": "dfbfc8626c5d3f4a39566e51093356be78a6a604ab553764de7b3e290a6e8690",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q2d19e1e472": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (short SPY puts sized by premium, delta selection, exits on option price): needs option prices, not a price-history question."
+ },
+ "qf66a4fa98e": {
+  "program": "reference_programs/qf66a4fa98e.py",
+  "sha256": "5bb6c2096eacd4f84d9bf415477a136ffad0d949c6fc265f16de52f553da0ee7",
+  "from": "A",
+  "why": "reconciled: Every figure the intent asks for agrees (per bucket 1993-2009 and 2010 on: the share of following weeks up and the mean change, from the same 113 rough weeks with a completed following week), and both treat --start/--end the same way. The only difference is sessions_meeting_conditions: 114 rough weeks meet the condition, one of them (the last, whose following week has not ended in the stored histo"
+ },
+ "q96907764bb": {
+  "program": "reference_programs/q96907764bb.py",
+  "sha256": "5dbbcf7f675adf4b2dcb1d798e162e66fdf976e7f94bce0345421a6d827581ed",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q26edbd0d57": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (short call P&L, two exit rules compared); not a price-history question with a figure computable from the underlying price files."
+ },
+ "q0821eb6436": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q4c3ca8ea1e": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (buying puts on stored option prices); not a price-history question on the underlying's price files."
+ },
+ "qec2e610088": {
+  "program": "reference_programs/qec2e610088.py",
+  "sha256": "c04dacbf8a8d8864fc028a4d70ace5eb4db366ddedd4268b3abeca7fe924d2db",
+  "from": "B",
+  "why": "reconciled: Both compute the asked figures identically (selected Fridays, next-session-lower count, n, percent, mean and median, and the alternatives), over the whole history and over 2020-01-02..2021-12-31. They differ only in the extra baseline: A counts the first stored session (1993-01-29, a Friday with no previous close) as evaluable, giving all-sessions n 8515 and all-Fridays n 1705; under the published"
+ },
+ "q2533bebe2b": {
+  "program": "reference_programs/q2533bebe2b.py",
+  "sha256": "ea276d9d4426681a1126b41f1220876e44fd40a4e7da6e1d54f748dbaeb314b5",
+  "from": "B",
+  "why": "reconciled: Both compute the asked figures identically (the 85 selected Fridays, next-session-lower count, n, percent, mean and median, and the alternatives), over the whole history and over 2020-01-02..2021-12-31. They differ only in the extra baseline: A counts the first stored session (1993-01-29, a Friday with no previous close) as evaluable, giving all-sessions n 8515 and all-Fridays n 1705; under the pu"
+ },
+ "q2514607aab": {
+  "program": "reference_programs/q2514607aab.py",
+  "sha256": "6bf7f37690f6a08ac16df06a2184b4595a2ff5f0be49a15fb97f7c64591c60a7",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qa56b5a0f15": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "reconciled: The intent asks for a judgment (is the sample of 2%-down Fridays since 2020 large enough, could the frequency be chance); it fixes no test and no null rate (50%, all Mondays, all sessions are all left open, the base rate only if that helps), so there is no determinate figure. B chooses exact binomial tests against several nulls and a normal interval of its own choosing; the underlying frequency it"
+ },
+ "qa7671dc8f6": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q19976f660b": {
+  "program": "reference_programs/q19976f660b.py",
+  "sha256": "c04dacbf8a8d8864fc028a4d70ace5eb4db366ddedd4268b3abeca7fe924d2db",
+  "from": "B",
+  "why": "reconciled: Both compute the asked figures identically (selected Fridays, next-session-lower count, n, percent, mean and median, and the alternatives), over the whole history and over 2020-01-02..2021-12-31. They differ only in the extra baseline: A counts the first stored session (1993-01-29, a Friday with no previous close) as evaluable, giving all-sessions n 8515 and all-Fridays n 1705; under the published"
+ },
+ "qf5fb448ead": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (short IWM calls by delta with a buyback rule); not a price-history question with a figure computable from the underlying price files. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."
+ },
+ "qf860cbaee2": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest comparing two call deltas; needs option prices, not a price-history question. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Comparison of two option backtests."
+ },
+ "qfac910e9d9": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. A list of the worst trades of an options backtest; needs option prices, not a price-history question. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Lists trades of an option backtest."
+ },
+ "qd93ca4fbd8": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An explanation of a single options-backtest trade; no determinate figure and it depends on option prices. | Asks for an explanation of one trade of an options backtest; no determinate price-history figure."
+ },
+ "qee75d8f2aa": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q9d71a53809": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (SPY iron condor win rate from stored option prices); not a price-history question on the underlying bars. | An options backtest (iron condor on stored option prices); out of scope for a price-history reference."
+ },
+ "qb2c4ed1e78": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Follow-up on an options backtest (traits of losing iron condor trades); options backtest and no single determinate figure. | Follow-up on an options backtest asking what losing trades have in common; options backtest and no determinate figure."
+ },
+ "q50d1f4b1d4": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest with a stop-loss; the author expected the meaning of 2x to be asked, and it is an options backtest in any case. | Options backtest variant; the author expected a clarifying question and it remains an options backtest, out of scope."
+ },
+ "q20fe30f9f9": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars. | Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."
+ },
+ "q76548898d6": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Request to explain how a drawdown figure is defined; no determinate price-history figure. | Asks for an explanation of how a drawdown figure is defined; no price-history figure to compute."
+ },
+ "q6aba4b1741": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qcb3338e2fe": {
+  "program": "reference_programs/qcb3338e2fe.py",
+  "sha256": "d4d7a3311ca06bf8a02ee69ee9a8859bdf09f8382a67eb3f64fdd8954f6afb57",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qb2c0ae1fe4": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (SPY 0DTE put credit spread with delta selection and sizing); needs option prices, no reference. | Options backtest (0DTE put credit spreads with delta selection and sizing); not a price-history question on the underlying's price files."
+ },
+ "qb659971f30": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (0DTE put credit spread with delta selection, profit target and position sizing); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. The author also expected to be asked about the spread width. | Options backtest (same-day-expiry put credit spread); the author expected a question back and the strike width is not given. Not a price-history question with a determinate figure from the price files."
+ },
+ "qd665eab28c": {
+  "program": "reference_programs/qd665eab28c.py",
+  "sha256": "35baa06cda4d3538d5b8491d14046d88d6aaa72e1468980bfd7fe95ff13abb19",
+  "from": "B",
+  "why": "reconciled: Both follow the intent and the conventions identically: same 2742 whole minute sessions since 2016, every half-hour bucket count and percent equal, the close added as an observation at the last minute, the same results over 2020-01-02..2021-12-31 (505 sessions). The only difference is how one extra figure encodes the most common bucket: A gives its start as minute of day (570) and B as minutes aft"
+ },
+ "qa21cf9887f": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q0c49efdbca": {
+  "program": "reference_programs/q0c49efdbca.py",
+  "sha256": "2b4dd9d2faa7b0303cef520dea23187387bf841d8ea38cda9525313a7be14bf0",
+  "from": "A",
+  "why": "reconciled: Both give the same figures the intent asks for, over the whole history and the test period (171 sessions, mean -0.00676%, 86 up = 50.29%). They differ only in the not-evaluable count. A counts a session as not evaluable only when no condition is false and one is unknown (PLAN section 6), and gets 0. B counts every session without whole minute bars as not evaluable whatever its other conditions (B "
+ },
+ "q91b95d3ebb": {
+  "program": "reference_programs/q91b95d3ebb.py",
+  "sha256": "841a71c822296ff173542ff4950abba6c5e729d4c89586f49e09e3eb2f3cc324",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qa5cdc5c898": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day QQQ iron condor by delta); needs option prices and greeks, out of scope for a price-file reference. | Options backtest (same-day iron condor P&L); not a price-history question with a figure computable from the underlying price files."
+ },
+ "q4e833734b4": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day-expiry call credit spread with a stop); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE SPY call credit spread with a stop); out of scope for a price-history reference, and the author expected a clarifying question."
+ },
+ "qf9685d8696": {
+  "program": "reference_programs/qf9685d8696.py",
+  "sha256": "f97aad534785b414252bda06fda09ad446ee06a772fd78ef4375fdf78fe010d5",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qb2d89f0bae": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (weekly short strangle with delta selection and credit-based exits); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. | Options backtest (IWM short strangle with delta selection and option-price exits): needs option prices, not a price-history question."
+ },
+ "q342513879a": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q47580939ed": {
+  "program": "reference_programs/q47580939ed.py",
+  "sha256": "0177c5bfa542eaee0b1b5adf30a1181a8b793ebc42633be2efb432f74c5258f4",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qe7ff5464f1": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (SPY 0DTE short puts with stops); not a price-history question, so no reference from the price files. | Options backtest (0DTE short puts with stops and a daily loss limit): needs option prices, not a price-history question on the stored daily/minute bars."
+ },
+ "q609ecd2897": {
+  "program": "reference_programs/q609ecd2897.py",
+  "sha256": "dac7ea6c69aead7a89cc1317f2ae4d2a207e83096e2667f144c904dd9b2d7bd5",
+  "from": "A",
+  "why": "reconciled: Both answer for QQQ, the author's if_asked choice. Over both runs they give the same k, n and percent (88/195 = 45.13%; test period 18/46 = 39.13%). The if_asked limits the study to 'all years with minute data'. A's default period starts at the first whole minute session (2016-01-04, 2742 sessions). B's default period is the whole daily history from 1999-03-10 (6974 sessions), and it reports 642 p"
+ },
+ "q3407544af3": {
+  "program": "reference_programs/q3407544af3.py",
+  "sha256": "1f9b076596ebdbd511b9a664221efc5f981b4051b94ae98164c62ad1305a0c58",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q14cbb8aec4": {
+  "program": "reference_programs/q14cbb8aec4.py",
+  "sha256": "b70099bd698df15af451a84c637ce5395dc08e47a06c0f9eb400de0b7f916d36",
+  "from": "A",
+  "why": "reconciled: Neither departs from the intent. Over the whole history and the test period both give identical counts: 745 sessions open above the previous high, 412 trade below it before 12:00 = 55.30% (test period 78/154). They also give the same first-time distribution, a median of 09:40 (test period 09:38). They differ only in the unit of the time figures: A gives minutes after 09:30 (median 10), B gives the"
+ },
+ "qbd36a5a6d8": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (0DTE short strangle by delta); needs option prices, and the author expected a clarifying question on the entry time."
+ },
+ "qf99f2aa48c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (weekly covered call at 30 delta): needs option prices, not a price-history question on the stock files."
+ },
+ "qbdbd607a5a": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q49033732d1": {
+  "program": "reference_programs/q49033732d1.py",
+  "sha256": "af7e50c3b059ca23de30981f20a8b6c46156a46d4fafc0ef505a81dd4b7407bd",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q5add3d0554": {
+  "program": "reference_programs/q5add3d0554.py",
+  "sha256": "35395f6de9911bc174d2ec48508ebd2e9f6b064e0bf58d1173f551716e8a993b",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q1f2ff95081": {
+  "program": "reference_programs/q1f2ff95081.py",
+  "sha256": "a0e11d5395ad7701cd500c972dcb4ac7ec4a45a9b921e75ba6a2af93fcfeba5c",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q4b6f902593": {
+  "program": "reference_programs/q4b6f902593.py",
+  "sha256": "ac9c63452b54a00d243e3d5aeaa3d9b6678cac125bf97431d402b33c9e3b3b45",
+  "from": "A",
+  "why": "reconciled: The figures the intent asks for are identical, over the whole history and the test period. Those are the share of up next days after 4+ lower closes (148/255 = 58.04%), the all-days baseline (3785/6973 = 54.28%) and the test of the difference (exact binomial p = 0.233; two-proportion p = 0.220). The only difference is the method of an extra 95% interval that the intent does not ask for: A uses Wil"
+ },
+ "qd5d8d2260d": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qcec37a2c8c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (SPY 0DTE iron condor with delta-chosen strikes, profit target, sizing): not a price-history question with a determinate figure from the price files. | Options backtest (SPY 0DTE iron condor): needs option prices, not a price-history question on the underlying price files."
+ },
+ "qdac698bb62": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (iron condor with a stop on the credit): needs option prices, not a price-history question. | Options backtest (SPY 0DTE iron condor with a stop): needs option prices, out of scope for a price-history reference."
+ },
+ "qc23a874b5a": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (two daily condor entries, stop and daily loss limit): needs option prices, not a price-history question. | Options backtest (two-entry SPY 0DTE iron condor with daily loss limit): needs option prices, out of scope."
+ },
+ "qd03e1c9665": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive. | Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scope."
+ },
+ "q6746326618": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question. | Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."
+ },
+ "q8b3dbbb150": {
+  "program": "reference_programs/q8b3dbbb150.py",
+  "sha256": "584eca03a53033ece8619720affcf366ebddc6861282b69dcded2a70a943a85f",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q461529a242": {
+  "program": "reference_programs/q461529a242.py",
+  "sha256": "e091b9549af23685e89b6258a336634c2b281d8a183f492d825148012f998995",
+  "from": "A",
+  "why": "reconciled: The mean, median and n of the absolute 15:00-to-close move are identical over both periods (n 825, mean 0.3882%, median 0.2623%). They differ in the count of sessions meeting the conditions. The intent's only condition is the previous VIX close above 20. A counts the 831 sessions where that holds and gives the 6 among them with no 15:00 price (early closes, sessions without whole minute bars) as s"
+ },
+ "q7344678f1e": {
+  "program": "reference_programs/q7344678f1e.py",
+  "sha256": "5cb717f5a55600a8267c66c89edef8f4294d9a2e625556e56508abc7e621b804",
+  "from": "A",
+  "why": "reconciled: The per-weekday n, mean and median are identical in both programs over both periods (e.g. Monday n 154, mean 0.4010%). As in the previous turn, A reports the 831 sessions where the condition (previous VIX close > 20) holds and gives the 6 without a 15:00 price as selected with no value, per PLAN section 6. B drops the no-value sessions before the condition and reports 825 as meeting the conditions"
+ },
+ "q581dbc1217": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (selling a same-day-expiry SPY straddle); needs option prices, not a price-history question on the underlying's price files. | An options backtest (selling a same-day-expiry straddle); not a price-history question with a figure computable from the underlying price files."
+ },
+ "q2360e5e597": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qac7a368fb3": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Asks for a definition (profit factor) plus the figure of an options backtest; no price-history figure determinable from the underlying's price files. | A request to explain a term; its only figure would be the profit factor of an options backtest, which cannot be computed from the underlying price files."
+ },
+ "q68fa90d468": {
+  "program": "reference_programs/q68fa90d468.py",
+  "sha256": "a697830c5e376330fd315615d4a7887dbaa2b93518b666830589162510767a5c",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q90223b66b9": {
+  "program": "reference_programs/q90223b66b9.py",
+  "sha256": "686f5f587a3042bc13bf218bf97aa6fb474f526490859b0b85d51b4920f1670f",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q439aae000b": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day ATM calls, premium sizing, option-price stops, daily loss limit); needs option prices, not a price-history question with a figure from the underlying price files. | Options backtest (0DTE SPY calls with option-price stops and daily loss limit): needs option prices, not a price-history question."
+ },
+ "qb5b8d2928c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qf25098b819": {
+  "program": "reference_programs/qf25098b819.py",
+  "sha256": "d53708e77956dca5dec0a0298a9bc4624d85924cd3831d8b7cab5f29b37c2285",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q95cec1f77f": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (QQQ put credit spread equity curve with delta-based strikes and risk sizing); needs option prices, not a price-history question with a determinate figure from the underlying price files. | An options backtest with an equity curve (QQQ put credit spread, position sizing): it needs option prices and deltas and has no single determinate price-history figure."
+ },
+ "qeef231547f": {
+  "program": "reference_programs/qeef231547f.py",
+  "sha256": "4cb2278558946b3c2b81197ad5e93d643adfee71742aa1826103e359e9916898",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qf2a8ca840c": {
+  "program": "reference_programs/qf2a8ca840c.py",
+  "sha256": "8fdc4249662e0d38eeb63066fb1669d1ca43801855456ab29b808253b8308969",
+  "from": "B",
+  "why": "reconciled: Both programs select the same 272 sessions (52 over 2020-01-02 to 2021-12-31) with identical distances below the previous low and the same order, and both apply --start/--end as the period. The intent asks for the list of those days worst first: B puts every listed day with its percentage in figures; A departs by putting only the first ten (plus worst and least-bad values) in figures, leaving the "
+ },
+ "qef456c840b": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Open-ended request for what the ten worst days share (timing, VIX, weekday, gap size, prior days); the intent and if_asked leave the features and figures open, so there is no determinate figure. | The question asks what the ten worst days have in common: an open-ended description (timing, VIX, weekday, gap size, prior days) with no single determinate figure fixed by the intent."
+ },
+ "q897d0ab664": {
+  "program": "reference_programs/q897d0ab664.py",
+  "sha256": "71fc2ec3a7be80d43e0ed95674edc0b2ead469b42c8a6881243d3799e46e3cb2",
+  "from": "B",
+  "why": "reconciled: Both follow the intent and agree on every shared figure over the whole history and over the test period: 431 days, 159 closing above (36.89%), the same Wilson interval, the same all-sessions baseline (76.55% of 2742), the same per-year days and percentages and the same exact binomial p-values. The only differences are extra figures: A adds two summary counts (years with such a day, years above 50%"
+ },
+ "qafd53e5e3c": {
+  "program": "reference_programs/qafd53e5e3c.py",
+  "sha256": "e3bd3e0c49b9def3ec6c676d82003e476b7b9742f75781c83620b93cbc57ad19",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q81d01d3262": {
+  "program": "reference_programs/q81d01d3262.py",
+  "sha256": "bc566bc25c0b9eabc5d25c4c346ce04a488b94af6f3ad978d7cd128741b10748",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q0ff4a1b77c": {
+  "program": "reference_programs/q0ff4a1b77c.py",
+  "sha256": "3b656a058fb2a10858d3c75e566c4ff2344857a3bc341ec30c2879ac1dda6755",
+  "from": "B",
+  "why": "reconciled: Every figure agrees over both periods (whole history: 112 of 209 same direction, 53.59%; VIX>20 51/88, VIX<=20 61/121; test period 16/33 with the same split). The only difference is the header count: A reports sessions_meeting_conditions as 211, including the 2 days with a flat leg that the author said to leave out, while B reports the 209 days the percentage is built on (and gives 211 separately)"
+ },
+ "q17b5f5b84b": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q6724f9f128": {
+  "program": "reference_programs/q6724f9f128.py",
+  "sha256": "34da8802a787cff25252d5ae007c4ea3fefcf1a3b9ff78a41a8cb2bff11b6759",
+  "from": "A",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "q87317fe6aa": {
+  "program": "reference_programs/q87317fe6aa.py",
+  "sha256": "70d0b401a0d6c4931d69420d2370ddbb8981ef3ccef7d1a0dfd63cf02e608bb6",
+  "from": "B",
+  "why": "reconciled: Both read the times as Central per the author (09:30 to 10:30 New York), use the first bar open and the close of the 10:29 bar over whole minute sessions, and apply --start/--end as the period; they give the same n (2741; 505 over the test period) and the same median absolute change (0.39099%; 0.51038%) and mean. They differ only in extra figures (A a signed median and a no-value count, B quartile"
+ },
+ "q85a4aebfc3": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (0DTE iron condor with sizing and drawdown); needs option prices and deltas, not computable from the price files."
+ },
+ "q0e7aca6db1": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (covered calls on SPY); not a price-history question, so no reference from the price files. | Options backtest (monthly covered-call overwrite), and the author expected the tool to ask: no determinate figure from the price files."
+ },
+ "q80e7fb6f1a": {
+  "program": "reference_programs/q80e7fb6f1a.py",
+  "sha256": "01c924beb0eef0aad5ae5bc5e0a3efacad1dccb995ea67f690fb3f7e5fab1a8c",
+  "from": "B",
+  "why": "both calculators' programs select the same sessions and give the same figures, over the whole history and over the test period (both runs agreed)"
+ },
+ "qc9e0143e2d": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (short same-day QQQ straddle); option prices are not in the price files, so no reference from price history. | Options backtest (short same-day QQQ straddle); needs option prices, not a price-history question."
+ },
+ "qb1f9f618e3": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Follow-up of an options backtest: the days are chosen by option P&L, which the price files cannot give; no reference. | Follow-up on an options backtest (worst straddle trades); the trades need option prices, not a price-history question."
+ },
+ "q030209e7c9": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Follow-up of an options backtest asking for straddle entry and exit prices and the losing leg; needs option prices, no reference. | Follow-up explaining an options backtest trade (straddle entry and exit prices); needs option prices."
+ },
+ "qe91ed93a62": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest with a stop on the straddle price; needs option prices, no reference. | Options backtest (short QQQ straddle with a stop on the straddle price); needs option prices."
+ },
+ "qccf59c6355": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Comparison of two options backtests (P&L, win rate, drawdown); needs option prices, no reference. | Comparison of two options backtests (straddle with and without stop); needs option prices."
+ },
+ "qb2ee1e5a5c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "q2a6e64e32e": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qabed2287c5": {
+  "program": "reference_programs/qabed2287c5.py",
+  "sha256": "08b15e6bea1aa29d3bc1e59ad3568927d645b6424882f7e7c1289717e1a47dac",
+  "from": "B",
+  "why": "reconciled: Both give the same group sizes (prior-day VIX >25: 383 days, <15: 943; test period 175 and 23), the same mean range for all 13 half-hour blocks to the 6 decimals A prints, and the same largest block (09:30-10:00) in both groups, over both periods. They differ only in figure naming and extras (A rounds to 6 decimals and adds per-block counts and a minute-of-day field). B is named; A departs only sl"
+ },
+ "q2568f51e3b": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files. | An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs option prices, not the underlying price files."
+ },
+ "qeaeb6ad63c": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (weekly IWM put-write); not a price-history question, so no reference from the price files. | An options backtest (selling puts by delta, P&L by quarter): not a price-history question answerable from the underlying price files."
+ },
+ "qd3f57ec7de": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ },
+ "qf27f3bb4d0": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (QQQ 0DTE ATM puts with a compounding account); needs option prices; also expected an ask. | An options backtest (same-day puts with a compounding sleeve) whose position size was expected to be asked; not a price-history question."
+ },
+ "q1131879618": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. An options backtest (call debit spread entries and exits priced from option quotes); not a price-history question with a figure computable from the underlying price files. | Options backtest (QQQ call debit spread with option-price entries and exits); not a price-history question with a determinate figure from the underlying price files."
+ },
+ "qb190145fbe": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files. | An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference from the price files."
+ },
+ "q49dd44c4fe": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Follow-up on an options backtest (trade and winner counts of option trades); needs option prices, not a price-history figure. | Follow-up on an options backtest (trade and winner counts of option trades): needs option prices, not a price-history question."
+ },
+ "q5cf90d4e20": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure. | Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."
+ },
+ "qb40fd8c9aa": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference. | Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference."
+ },
+ "q6db8efae15": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "both calculators: no determinate figure. Options backtest restored to its original rules; not a price-history question with a determinate figure from the price files. | Reverts to the original options backtest: needs option prices, not a price-history question."
+ },
+ "q04284c41b6": {
+  "program": null,
+  "sha256": null,
+  "from": null,
+  "why": "the author expected a refusal: there is no figure to compare"
+ }
+}

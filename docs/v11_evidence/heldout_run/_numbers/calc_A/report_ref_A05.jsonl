@@ -1,0 +1,6 @@
+{"id": "q842d157cbe", "reference": false, "why": "Options backtest (0DTE IWM call credit spread P&L): needs option prices, not a price-history figure from the underlying files."}
+{"id": "q48e74ff2f5", "reference": false, "why": "Options backtest with ambiguous sizing; author expected a clarifying question, and it is not a price-history figure."}
+{"id": "q9a51469f3b", "reference": false, "why": "Options backtest (credit spread with a stop on the spread price): needs option prices, not a price-history figure."}
+{"id": "q06241d92c9", "reference": false, "why": "Asks for the trade count and significance of an options backtest: depends on option prices and spread fills, not a price-history figure."}
+{"id": "qbe565f2458", "reference": false, "why": "Asks for suggestions of further analyses: no determinate figure."}
+{"id": "q3cec14166a", "reference": true, "why": "Price-history count: SPY sessions per calendar year since 2020 with close-to-close change <= -2%, per year and total; program q3cec14166a.py."}

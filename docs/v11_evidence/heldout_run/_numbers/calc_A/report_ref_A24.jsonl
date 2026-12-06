@@ -1,0 +1,5 @@
+{"id": "q7cf8268dad", "reference": true, "why": "Determinate gap-fill frequency for SPY since 2016-01-01 with n and median first-fill time; program written."}
+{"id": "q5b6893fd29", "reference": true, "why": "Same determinate gap-fill statistics per ticker for SPY, QQQ and IWM; program written."}
+{"id": "q153406a595", "reference": true, "why": "Determinate fill rate and n per previous-day VIX bucket with the author's bucket edges (25 included in the middle bucket); tool's edges given as alternative."}
+{"id": "q13aae8f428", "reference": true, "why": "Determinate list of unfilled gap days with previous-day VIX above 25, with gap % and close vs open %; program written."}
+{"id": "qd408955aec", "reference": false, "why": "Open-ended description of common traits; no determinate figure."}

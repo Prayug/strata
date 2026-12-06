@@ -1,0 +1,5 @@
+{"id": "q3b3e4d6ef1", "reference": true, "why": "Determinate price-history question on IWM daily data; program written."}
+{"id": "q20ddce4d10", "reference": true, "why": "Author expected a question but if_asked fixes the measure (5-day close-to-close drop of 5%, recovery to the pre-drop close within 10 sessions); program written."}
+{"id": "qa8692f848c", "reference": false, "why": "Options backtest (0DTE put spreads with delta-chosen strikes, credit-based exits); needs option prices, not a price-history question, and the author expected a clarifying question."}
+{"id": "qa6ba104e06", "reference": true, "why": "Determinate price-history question on SPY with the VIX close; program written."}
+{"id": "q439aae000b", "reference": false, "why": "Options backtest (same-day ATM calls, premium sizing, option-price stops, daily loss limit); needs option prices, not a price-history question with a figure from the underlying price files."}

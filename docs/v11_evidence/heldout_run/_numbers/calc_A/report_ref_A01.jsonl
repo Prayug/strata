@@ -1,0 +1,6 @@
+{"id": "qbd36a5a6d8", "reference": false, "why": "Options backtest (option prices and deltas); not a price-history question with a figure from the price files."}
+{"id": "q2d19e1e472", "reference": false, "why": "Options backtest with account sizing and drawdown; not a price-history question with a figure from the price files."}
+{"id": "qf99f2aa48c", "reference": false, "why": "Options backtest (covered calls) compared with buy-and-hold; needs option prices, out of scope for a reference program."}
+{"id": "q46baebbb68", "reference": true, "why": "Determinate: QQQ sessions since 2016 breaking below the prior session low, split by first break before / at-or-after 10:30 ET; n and % closing above that low per group (gap-open group as alternative)."}
+{"id": "q96f2b125fb", "reference": true, "why": "Determinate: QQQ mean monthly close-to-close return by calendar month over all stored history; lowest mean is the worst month (down-frequency ranking as alternative)."}
+{"id": "q533caa5f04", "reference": true, "why": "Determinate: IWM 2018-2025 sessions with red first 5 minutes and 10:30 price below session VWAP; median % move 10:30 to close and % closing below the 10:30 price."}

@@ -1,0 +1,10 @@
+1. the registered tally's rows and summary against the root's files: they agree (every row field and every key of the summary recomputed)
+   turns marked reference_failed in the rows: 0; turns collect_compare.json lists whose question has a reference program: 0
+   explanation problems (D8, D8a) counted from the judges' files: reader-local 33 (by both of the first two judges 16), rules 47 (by both of the first two judges 27), tools-claude 49 (by both of the first two judges 16), tools-local 43 (by both of the first two judges 25)
+2. figures compared (each of the two programs against the registered tally): 2466; equal: 2400; different and exactly as a documented choice gives: 66; UNEXPLAINED: 0
+   choice 1: 20 figures - no figures given on a question without a reference (w1 completes it)
+   choice 3: 35 figures - X, P, E at either stage (w2)
+   choice 5: 6 figures - the 90th percentile by interpolation (w2)
+   choice 6: 9 figures - seconds to the final answer over turns that ended in a shown result only (w1, w2)
+   (a figure can have more than one cause, and is then counted under each)
+the two programs' own files, and the tally run again: results/crosscheck (w1.json, w2.json; the tally run again gave files equal to rows.json and summary.json, not kept twice)

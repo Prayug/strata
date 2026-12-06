@@ -1,0 +1,6 @@
+{"id": "q84417bee85", "reference": true, "why": "Determinate frequency: QQQ gap-up >= 1% days since 2016, share closing below the open; program written."}
+{"id": "qe5e733f324", "reference": true, "why": "Determinate frequency: QQQ gap-down >= 1% days since 2016, share closing above the open; program written."}
+{"id": "qe5782c4ed5", "reference": true, "why": "Determinate frequency: gap-down days with prior-session VIX close > 20, share closing above the open; program written with also_fine alternatives."}
+{"id": "qf0495d1736", "reference": false, "why": "Open-ended comparison of features with no determinate figure."}
+{"id": "q4e833734b4", "reference": false, "why": "Options backtest; out of scope and expected to be asked about."}
+{"id": "q6873700eb5", "reference": true, "why": "Determinate statistics: IWM next-day close-to-close move after -3% days, all history; program written."}

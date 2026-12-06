@@ -1,0 +1,6 @@
+{"id": "qad96fa6032", "reference": true, "why": "Determinate price-history count: SPY share of sessions with close strictly above open, with n, over all stored history."}
+{"id": "q96f2b125fb", "reference": true, "why": "Determinate: QQQ average month-end-to-month-end percent return per calendar month, lowest one named; down-frequency ranking as alternative."}
+{"id": "q9582dad5e2", "reference": false, "why": "Options backtest needing option prices; expiration left for the user to specify."}
+{"id": "qbd3fd0e27d", "reference": false, "why": "Options backtest needing option prices; no determinate figure from the price files."}
+{"id": "q4fc119e679", "reference": true, "why": "Determinate: SPY 5-session forward change after three consecutive down closes (overlapping), mean and share higher."}
+{"id": "q68fa90d468", "reference": true, "why": "Determinate price-history count: SPY share of sessions with close strictly above open, with n, since 1993."}

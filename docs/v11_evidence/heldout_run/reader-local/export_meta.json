@@ -1,0 +1,23 @@
+{
+ "config": "reader-local",
+ "like": "reader-local",
+ "sealed": true,
+ "turns": 222,
+ "conversations_started_again_after_a_stop": 0,
+ "stages_with_a_model_call_that_got_no_answer_in_time": 0,
+ "stages_by_who_read_the_message": {
+  "the built-in rules": 332,
+  "not recorded": 101,
+  "the model (its reading or its rewording was used)": 17
+ },
+ "not_scored_because_the_run_was_cut_off": 0,
+ "of_which_because_the_models_server_went_away": 0,
+ "stages_with_fields_not_foreseen": 0,
+ "code_sha256_of_the_run": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+ "kind": "app",
+ "engine": "rules",
+ "conversations_not_finished": 0,
+ "code_sha256_at_export": "8cd2b949dba5d42b3330c8541b12580681d7ef8f7c547ef7f6a97f97c6792524",
+ "exported_on_the_code_of_the_run": true,
+ "exported_at": "2026-12-04T20:15:41Z"
+}

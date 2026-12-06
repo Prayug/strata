@@ -1,0 +1,1 @@
+{"no_reference": "An options backtest (0DTE SPY iron condors at about 16 delta, managed on option prices): it needs option quotes and a delta model, not price history; outside the scope of a reference from the price files."}

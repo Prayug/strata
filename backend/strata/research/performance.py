@@ -29,6 +29,40 @@ WORSE_FILLS = (1.0, 2.0, 5.0, 10.0)
 SETTLED = ("expired_worthless", "exercised", "assigned", "expiration", "expired")  # the position was not closed by a trade
 
 
+def exit_basis(l: dict, t: dict) -> str | None:
+    """How an option leg's exit price was arrived at: the leg's `exit_basis` (V11, after the evaluation; see
+    strata.engine.engine.trade_record). null: the price the run used at the exit time. "expiration_value": the whole leg was
+    closed at its expiration at the contract's value there. "partly_expiration_value": part was closed earlier at the prices
+    the run used, the rest at its expiration at the contract's value there, and the exit price is the average over the
+    contracts. "assignment_value": the whole leg was closed by early assignment at its intrinsic value.
+    "partly_assignment_value": part was closed earlier at the prices the run used, the rest by early assignment at its
+    intrinsic value, and the exit price is the average over the contracts.
+
+    A trade stored by older code has no such key. Its basis is read from what every version of the engine has done: a leg
+    closed by early assignment was closed at its intrinsic value, and an option leg whose exit is at or after the close of its
+    expiration session was closed at the contract's value there (no version trades a contract at or after that instant). Such a
+    leg closed at its expiration was partly closed earlier when the trade records a stage before that close, or a partial exit.
+    A leg closed by early assignment is read as "assignment_value" even when part of it was closed earlier: older code set the
+    exit price of every contract of such a leg to the intrinsic value, so that is what its exit price is, and its leg-level
+    profit counts every contract at the assignment value."""
+    if "exit_basis" in l:
+        return l["exit_basis"]
+    if l.get("kind", "option") != "option" or not l.get("expiration"):
+        return None
+    if l.get("exit_reason") == "early_assignment":
+        return "assignment_value"
+    ts = l.get("exit_ts") or t.get("exit_ts")
+    if ts is None:
+        return None
+    from strata.engine.market import day_num, from_day_num
+    from strata.engine.selection import effective_expiration
+    exp_close = int(cal.session_bounds(from_day_num(effective_expiration(day_num(date.fromisoformat(l["expiration"])))))[1].timestamp())
+    if int(ts) < exp_close:
+        return None
+    earlier = any(int(x.get("t") or 0) < exp_close for x in (t.get("stage_exits") or [])) or "partial_exit" in (t.get("flags") or [])
+    return "partly_expiration_value" if earlier else "expiration_value"
+
+
 def _turnover(t: dict) -> float:
     return sum(abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100.0) * (float(l.get("entry_price") or 0.0) + float(l.get("exit_price") or 0.0)) for l in t["legs"] if l.get("kind") == "option")
 
@@ -223,7 +257,7 @@ def fills(rid: str, store: MarketStore | None = None) -> dict:
             b = store.read_option_bars(sym, d, dataset=datasets[sym]) if datasets[sym] is not None else None
             cache[(sym, d)] = None if b is None or b.is_empty() else b.with_columns(pl.col("ts").dt.epoch("s").alias("t")).sort(["occ", "t"])
         return cache[(sym, d)]
-    rows, checked, matched, settled = [], 0, 0, 0
+    rows, checked, matched, settled, partly, assigned, partly_assigned = [], 0, 0, 0, 0, 0, 0
     for t in trades:
         sym = t["symbol"]
         for l in t["legs"]:
@@ -238,13 +272,44 @@ def fills(rid: str, store: MarketStore | None = None) -> dict:
                 side = l["side"] if which == "entry" else ("sell" if l["side"] == "buy" else "buy")
                 decided = t.get("signal_ts") if which == "entry" else (t.get("exit_signal_ts") or ts)
                 why = "entry" if which == "entry" else (l.get("exit_reason") or t.get("exit_reason"))
-                if which == "exit" and why in SETTLED:
-                    # held to expiration: the contract was not sold, it was settled at its intrinsic value. That is arithmetic on the
-                    # underlying's close, not a fill, and there is no print to compare it with
-                    rows.append({"trade": t["id"], "leg": l["id"], "action": "settlement", "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": cal.to_et(int(ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S"),
-                                 "filled_et": cal.to_et(int(ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S"), "fill_price": price, "print_used": None, "price_source": "intrinsic value at expiration",
-                                 "reason": why, "note": f"settled at expiration ({str(why).replace('_', ' ')}) at its intrinsic value with the underlying at {t.get('exit_spot')}: not a trade"})
+                basis = exit_basis(l, t) if which == "exit" else None
+                at = cal.to_et(int(ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S")
+                # V11, after the evaluation: an exit whose price is not a recorded price (the leg's exit_basis) is reported as what it
+                # is. Before, a clock sale at the close of the expiration session was shown as a fill priced from a stored print, and
+                # its value at expiration was compared with the last stored bar and reported as "stored bar differs"
+                if basis == "partly_expiration_value":
+                    # part closed earlier at the prices the run used, the rest at its expiration: the exit price is the average over the
+                    # contracts, and the record does not keep the earlier close's price apart, so there is no single print to compare
+                    rows.append({"trade": t["id"], "leg": l["id"], "action": "exit", "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": cal.to_et(int(decided or ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S"),
+                                 "filled_et": at, "fill_price": price, "print_used": None, "price_source": "average of an earlier close and the value at expiration", "reason": why,
+                                 "note": f"part of this leg was closed earlier at the prices the run used and the rest at its expiration ({str(why).replace('_', ' ')}) at its value there; "
+                                         "the exit price is the average over the contracts, so there is no single print to compare"})
+                    partly += 1
+                    continue
+                if basis == "partly_assignment_value":
+                    # V11, after the evaluation: part closed earlier at the prices the run used, the rest by early assignment: the exit
+                    # price is the average over the contracts, and there is no single print to compare
+                    rows.append({"trade": t["id"], "leg": l["id"], "action": "exit", "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": at,
+                                 "filled_et": at, "fill_price": price, "print_used": None, "price_source": "average of an earlier close and the intrinsic value at assignment", "reason": why,
+                                 "note": "part of this leg was closed earlier at the prices the run used and the rest was assigned early, at its intrinsic value against the session's close; "
+                                         "the exit price is the average over the contracts, so there is no single print to compare"})
+                    partly_assigned += 1
+                    continue
+                if which == "exit" and (basis == "expiration_value" or why in SETTLED):
+                    # closed at its expiration (settled, exercised, expired, or sold by a clock exit at the close of its expiration
+                    # session): its price is the contract's intrinsic value there. That is arithmetic on the underlying's close, not a
+                    # fill, and there is no print to compare it with
+                    how = f"settled at expiration ({str(why).replace('_', ' ')})" if why in SETTLED or why == "cash_settled" else f"closed at the close of its expiration session ({str(why).replace('_', ' ')})"
+                    rows.append({"trade": t["id"], "leg": l["id"], "action": "settlement", "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": at,
+                                 "filled_et": at, "fill_price": price, "print_used": None, "price_source": "intrinsic value at expiration",
+                                 "reason": why, "note": f"{how} at its intrinsic value with the underlying at {t.get('exit_spot')}: not a trade"})
                     settled += 1
+                    continue
+                if basis == "assignment_value":
+                    rows.append({"trade": t["id"], "leg": l["id"], "action": "assignment", "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": at,
+                                 "filled_et": at, "fill_price": price, "print_used": None, "price_source": "intrinsic value at assignment", "reason": why,
+                                 "note": "assigned early, at its intrinsic value against the session's close: not a trade"})
+                    assigned += 1
                     continue
                 row = {"trade": t["id"], "leg": l["id"], "action": which, "side": side, "contract": occ, "contracts": l.get("contracts"), "decided_et": cal.to_et(int(decided or ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S"),
                        "filled_et": cal.to_et(int(ts) * 1_000_000_000).strftime("%Y-%m-%d %H:%M:%S"), "fill_price": price, "print_used": prt, "price_source": l.get("price_source"),
@@ -271,6 +336,7 @@ def fills(rid: str, store: MarketStore | None = None) -> dict:
                         checked += 1
                 rows.append(row)
     return {"run": rid, "fills": rows, "checked_against_stored_bars": checked, "matching": matched, "settled_at_expiration": settled,
+            "partly_at_expiration": partly, "assigned_early": assigned, "partly_assigned_early": partly_assigned,
             "columns": ["trade", "leg", "action", "side", "contract", "contracts", "decided_et", "filled_et", "fill_price", "print_used", "adjustment_against_the_order", "price_source", "stored_bar_start_et", "stored_bar_close",
                         "stored_bar_high", "stored_bar_low", "stored_bar_volume", "print_age_seconds", "matches_stored_bar", "reason", "note"],
             "reading": ("Each fill is the close of the last stored one-minute trade bar of its contract that had ended by the fill time, moved against the order by the run's slippage assumption. "

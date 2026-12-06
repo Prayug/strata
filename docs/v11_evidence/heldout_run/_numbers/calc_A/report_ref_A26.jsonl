@@ -1,0 +1,6 @@
+{"id": "qe9f985fdad", "reference": false, "why": "Options backtest (0DTE straddle P&L): needs option prices, not a price-history question with a figure from the price files."}
+{"id": "q3bed48615c", "reference": false, "why": "Options backtest (0DTE iron condor win rate): needs option prices and deltas, not computable from the price files."}
+{"id": "q4e3f636451", "reference": false, "why": "Options backtest (iron condor with a profit-taking exit): needs option prices, not computable from the price files."}
+{"id": "q2cffa72f37", "reference": false, "why": "Options backtest; also the author expected a clarifying question (threshold for low VIX not given)."}
+{"id": "q80a7c406f5", "reference": false, "why": "Options backtest (iron condor filtered on VIX below 15): needs option prices, not computable from the price files."}
+{"id": "q65d4a7f018", "reference": true, "why": "Determinate price-history figure: distribution of the time of the SPY regular-session low over whole minute sessions; program written, run on both periods and checked on four sessions."}

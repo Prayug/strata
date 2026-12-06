@@ -16,10 +16,12 @@ hold, period, clarify, clarify_ok, flag, alternatives), with these additions:
 
   prev_otc        the previous session's open-to-close move, for "red day" / "green day" read as the candle's colour:
                   "prev_otc<0" (prev_return is the close-to-close move)
-  touch:prev_high the price trades at or above the previous session's high (like touch:prev_low)
+  touch:prev_high the price trades above the previous session's high, strictly: a price equal to it does not count
+                  (like touch:prev_low, strictly below the previous session's low; docs/PLAN_CALCULATION.md sections 1, 3)
   sizing          how much each trade buys: "contracts:N" | "dollars:N" (premium spent per trade) | "risk_dollars:N"
-                  (dollars lost if the stop is hit, or the whole premium without a stop) | "risk_pct:N" (the same, as a
-                  share of the account) | "equity_pct:N" (premium spent as a share of the account)
+                  (dollars of risk per trade, where one contract's risk is the most the position can lose: the premium
+                  paid for a bought option, the width less the credit for a credit spread; it is the loss at the stop
+                  only when the sentence says so) | "risk_pct:N" (the same, as a share of the account) | "equity_pct:N" (premium spent as a share of the account)
   capital         the starting account in dollars;  reinvest  profits change the size of later trades (true/false)
   daily_loss_stop no new entries that session once the day's realised loss reaches this many dollars
   entries         entries allowed per session

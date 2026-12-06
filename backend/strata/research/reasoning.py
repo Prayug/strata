@@ -24,6 +24,7 @@ import re
 import numpy as np
 
 from strata.research import robust as R
+from strata.research import stats as ST
 
 
 def _out(title, answer, facts=None, tables=None, limits=None, answerable=True, **extra) -> dict:
@@ -48,12 +49,25 @@ def is_study(res: dict) -> bool:
 
 def _study_sets(res: dict):
     """(qualifying {date: hit?}, others {date: hit?}, end returns of both) from a study result."""
-    q = {r["date"]: (r["outcome"] == "target") for r in res.get("sessions", []) if r["outcome"] != "ambiguous"}
-    qe = {r["date"]: r["end_return_pct"] for r in res.get("sessions", [])}
+    # V11, after the evaluation: every qualifying session (stats.qualifying_sessions), not only the most recent ones the
+    # "sessions" list keeps. A result stored before they were all kept is compared with the other sessions of the period its
+    # list covers (an older qualifying session would otherwise be counted as another session); _capped_limits says so.
+    rows = ST.qualifying_sessions(res)
+    cap = ST.capped_only(res)
+    q = {r["date"]: (r["outcome"] == "target") for r in rows if r["outcome"] != "ambiguous"}
+    qe = {r["date"]: r["end_return_pct"] for r in rows}
     b = res.get("baseline_sessions") or {"dates": [], "outcomes": "", "end_returns": []}
     signal = (res.get("config") or {}).get("entry_time") == "signal" or bool((res.get("config") or {}).get("sequence"))
-    rest = {d: (o == "t") for d, o in zip(b["dates"], b["outcomes"]) if o != "a" and (signal or d not in qe)}
+    rest = {d: (o == "t") for d, o in zip(b["dates"], b["outcomes"]) if o != "a" and (signal or d not in qe) and (cap is None or d >= cap["from"])}
     return q, rest, qe
+
+
+def _capped_limits(res: dict) -> list[str]:
+    """V11, after the evaluation: the limit a reasoning answer carries when its study result lists only its most recent
+    qualifying sessions and was stored before every one of them was kept (stats.capped_only)."""
+    cap = ST.capped_only(res) if is_study(res) else None
+    return [f"This stored study lists only the most recent {cap['n']:,} of its {cap['of']:,} qualifying sessions (from {cap['from']}), so the figures here are of those "
+            "sessions and of the other sessions of the same period. Running the study again gives them for all."] if cap else []
 
 
 def _lift(q: dict, rest: dict) -> dict:
@@ -79,7 +93,11 @@ def subperiod(res: dict, trades: list[dict] | None, split: str) -> dict:
         if a.get("se") and b.get("se"):
             from scipy.stats import norm
             p_change = float(2 * (1 - norm.cdf(abs(d_lift) / math.sqrt(a["se"] ** 2 + b["se"] ** 2))))
-        vq = [r for r in res.get("sessions", []) if r.get("vix_prev") is not None]
+        # (the volatility index is kept for the sessions listed, which are the most recent ones when the list is capped, and, since
+        # V11 after the evaluation, for every qualifying session in the compact list a capped study keeps)
+        vrows = ST.qualifying_sessions(res) if "vix_prev" in (res.get("all_qualifying_sessions") or {}) else res.get("sessions", [])
+        vq = [r for r in vrows if r.get("vix_prev") is not None]
+        listed = len(vrows) < int((res.get("stats") or {}).get("qualifying_sessions") or 0)
         va, vb = [r["vix_prev"] for r in vq if r["date"] < cut], [r["vix_prev"] for r in vq if r["date"] >= cut]
         ans = (f"Before {cut}: {_pct(a['p'])} of {a['n']} qualifying sessions against {_pct(a['rest_p'])} on other sessions ({_pts(a['lift'])}). "
                f"From {cut}: {_pct(b['p'])} of {b['n']} against {_pct(b['rest_p'])} ({_pts(b['lift'])}). "
@@ -91,8 +109,9 @@ def subperiod(res: dict, trades: list[dict] | None, split: str) -> dict:
         else:
             ans += f"The change in the condition's effect is distinguishable from chance (p = {p_change:.3f})."
         if va and vb:
-            ans += f" Qualifying sessions had an average volatility-index level of {np.mean(va):.1f} before and {np.mean(vb):.1f} after."
-        lim = []
+            ans += ((f" The {len(vq):,} most recent qualifying sessions (the ones this result lists) had an average volatility-index level of {np.mean(va):.1f} before and {np.mean(vb):.1f} after." if listed else
+                     f" Qualifying sessions had an average volatility-index level of {np.mean(va):.1f} before and {np.mean(vb):.1f} after."))
+        lim = _capped_limits(res)
         if min(a["n"], b["n"]) < R.MIN_OBS:
             lim.append(f"One period has only {min(a['n'], b['n'])} qualifying sessions; its frequency is very imprecise.")
         lim.append(f"Splitting at {cut} is itself a choice; a split picked after looking at the results is one more hypothesis tried.")
@@ -143,13 +162,14 @@ def threshold_difference(res_a: dict, res_b: dict, label_a: str, label_b: str) -
         tab = [{"group": f"only in \"{lb}\"", "sessions": lt["rest_n"], "frequency": lt["rest_p"]}, {"group": f"\"{ls}\"", "sessions": lt["n"], "frequency": lt["p"]}]
         return _out("Are the two thresholds different?", ans, facts + [{"label": "Difference", "value": _pts(lt["lift"])}, {"label": "p-value", "value": "n/a" if lt["p_value"] is None else f"{lt['p_value']:.3f}"}],
                     [{"title": "Non-overlapping groups", "columns": ["group", "sessions", "frequency"], "rows": tab}],
-                    ["A threshold chosen because it looked best among several is one more hypothesis tried; the comparison above does not correct for that."])
+                    ["A threshold chosen because it looked best among several is one more hypothesis tried; the comparison above does not correct for that."] + _capped_limits(res_a) + _capped_limits(res_b))
     if only_a and only_b:
         lt = R.lift_test([float(v) for v in only_a.values()], list(only_a), [float(v) for v in only_b.values()], list(only_b), "week", 1000)
         ans = (f"The two share {len(both)} sessions" + (f" (their outcomes differ on {len(disagree)} of them, so they measure different things)" if disagree else "") + f". On the sessions only one of them includes: {_pct(lt['p'])} of {lt['n']} for \"{label_a}\" "
                f"against {_pct(lt['rest_p'])} of {lt['rest_n']} for \"{label_b}\", {_pts(lt['lift'])}" + (f", p = {lt['p_value']:.2f}." if lt["p_value"] is not None else "; too few independent weeks to test it."))
-        return _out("Are the two different?", ans, facts, [], [])
-    return _out("Are the two different?", f"The two studies cover the same {len(both)} sessions" + (f" and disagree on the outcome of {len(disagree)} of them." if disagree else ", with the same outcomes: they are the same result."), facts)
+        return _out("Are the two different?", ans, facts, [], _capped_limits(res_a) + _capped_limits(res_b))
+    return _out("Are the two different?", f"The two studies cover the same {len(both)} sessions" + (f" and disagree on the outcome of {len(disagree)} of them." if disagree else ", with the same outcomes: they are the same result."), facts,
+                limits=_capped_limits(res_a) + _capped_limits(res_b))
 
 
 # ----------------------------------------------------------------------------- costs
@@ -158,16 +178,17 @@ def cost_survival(res: dict, trades: list[dict] | None, stress: dict | None = No
         st = res["stats"]
         edge = None
         b = res.get("baseline_sessions") or {}
-        qd = {r["date"] for r in res.get("sessions", [])}
+        qd = {r["date"] for r in ST.qualifying_sessions(res)}
         rest = [e for d, e in zip(b.get("dates", []), b.get("end_returns", [])) if d not in qd]
-        if st.get("avg_end_return_pct") is not None and rest:
+        # (with only the most recent qualifying sessions listed, the older ones cannot be told from the other sessions)
+        if st.get("avg_end_return_pct") is not None and rest and ST.capped_only(res) is None:
             edge = st["avg_end_return_pct"] - float(np.mean(rest))
         ans = ("This is a market study: it has no trades, so no transaction costs were applied. "
                + (f"Qualifying sessions end {st['avg_end_return_pct']:+.2f}% from the entry on average, {edge:+.2f} points different from other sessions. " if edge is not None else "")
                + "Trading the underlying itself costs roughly 0.01-0.03% per round trip in a liquid ETF. Options are different: the spread and the premium paid are usually many times the size of an edge like this, "
                  "and only a backtest on observed option prices can say whether anything is left. Ask to test an option position on it.")
         return _out("Would it survive costs?", ans, [{"label": "Average move of qualifying sessions", "value": f"{st['avg_end_return_pct']:+.2f}%" if st.get("avg_end_return_pct") is not None else "n/a"},
-                                                    {"label": "Difference from other sessions", "value": f"{edge:+.2f} pts" if edge is not None else "n/a"}], [], ["No option prices are involved in a market study."], answerable=False)
+                                                    {"label": "Difference from other sessions", "value": f"{edge:+.2f} pts" if edge is not None else "n/a"}], [], ["No option prices are involved in a market study."] + _capped_limits(res), answerable=False)
     cs = res.get("cost_sensitivity") or {}
     rows = cs.get("rows") or []
     tables, facts = [], []
@@ -214,7 +235,7 @@ def cost_survival(res: dict, trades: list[dict] | None, stress: dict | None = No
 # ----------------------------------------------------------------------------- concentration
 def concentration(res: dict, trades: list[dict] | None) -> dict:
     if is_study(res):
-        rows = [r for r in res.get("sessions", []) if r["outcome"] != "ambiguous"]
+        rows = [r for r in ST.qualifying_sessions(res) if r["outcome"] != "ambiguous"]
         if not rows:
             return _out("Concentration", "There are no qualifying sessions.", answerable=False)
         by_m: dict[str, list] = {}
@@ -231,7 +252,7 @@ def concentration(res: dict, trades: list[dict] | None) -> dict:
                + ("That is heavy clustering: the sample behaves like far fewer than " + str(n) + " independent observations, which is why the intervals here resample whole weeks. " if share >= 0.25 or weeks < n * 0.6 else "They are fairly spread out. ")
                + f"{k} of the {n} reached the target.")
         return _out("Are the observations concentrated?", ans, [{"label": "Qualifying sessions", "value": str(n)}, {"label": "Separate weeks", "value": str(weeks)}, {"label": "Share in the 3 busiest months", "value": f"{share * 100:.0f}%"}],
-                    [{"title": "Busiest months", "columns": ["month", "sessions", "hits"], "rows": [{"month": m, "sessions": v[0], "hits": v[1]} for m, v in top]}])
+                    [{"title": "Busiest months", "columns": ["month", "sessions", "hits"], "rows": [{"month": m, "sessions": v[0], "hits": v[1]} for m, v in top]}], _capped_limits(res))
     tr = sorted(trades or [], key=lambda t: -t["pnl"])
     n = len(tr)
     if not n:
@@ -268,6 +289,9 @@ def concentration(res: dict, trades: list[dict] | None) -> dict:
 
 
 # ----------------------------------------------------------------------------- volatility as a confounder
+MORE_THAN_ALL = "more than 100%"  # the fact "Explained by volatility" when the difference has the opposite sign inside the bands
+
+
 def volatility_explained(res: dict, trades: list[dict] | None, store=None) -> dict:
     """How much of a study's difference from its baseline remains inside volatility bands."""
     bands = [(0, 15, "below 15"), (15, 20, "15 to 20"), (20, 30, "20 to 30"), (30, 1e9, "30 or more")]
@@ -290,7 +314,10 @@ def volatility_explained(res: dict, trades: list[dict] | None, store=None) -> di
         return _out("How much is explained by volatility?", ans, [], [{"title": "By volatility band at entry", "columns": ["band", "trades", "net_pnl", "per_trade", "win_rate"], "rows": rows}],
                     ["Bands with fewer than 10 trades are shown but excluded from the test."])
     q, rest, _ = _study_sets(res)
+    # V11, after the evaluation: the volatility index of every qualifying session (stats.qualifying_sessions gives it when a capped
+    # study keeps it in its compact list); a session without one is looked up in the feature store below
     vix = {r["date"]: r.get("vix_prev") for r in res.get("sessions", [])}
+    vix.update({r["date"]: r["vix_prev"] for r in ST.qualifying_sessions(res) if "vix_prev" in r})
     sym = res.get("symbol") or (res.get("config") or {}).get("symbol")
     try:
         from strata.research.features import get_features
@@ -316,16 +343,35 @@ def volatility_explained(res: dict, trades: list[dict] | None, store=None) -> di
     if raw["lift"] is None or not wtot:
         return _out("How much is explained by volatility?", "There are too few comparable sessions inside each volatility band to separate the effect.", [], [{"title": "By volatility band", "columns": ["band", "qualifying", "frequency", "other_sessions", "other_frequency", "difference"], "rows": rows}], answerable=False)
     adj = wsum / wtot
+    # V11, after the evaluation: a difference inside the bands that shows as 0.0 pts is shown as zero and is not read as a
+    # difference of the opposite sign (an exact zero can come out of the weighted mean as -1e-17). The share explained is
+    # worked out from the figures as they are, not as they show; only a share above 100% that rests on a difference too small
+    # to show is brought back to 100%.
+    within = 0.0 if abs(adj) < 0.0005 else adj
     expl = (1 - adj / raw["lift"]) if raw["lift"] else None
+    if expl is not None and expl > 1.0 and within == 0.0:
+        expl = 1.0
     share_hi = sum(r["qualifying"] for r in rows if r["band"] in ("20 to 30", "30 or more")) / max(1, sum(r["qualifying"] for r in rows))
     rest_hi = sum(1 for d in rest if allv.get(d, 0) >= 20) / max(1, len(rest))
-    ans = (f"Qualifying sessions happen in high volatility far more often than other sessions do ({share_hi * 100:.0f}% of them have the volatility index at 20 or more, against {rest_hi * 100:.0f}% of other sessions). "
-           if share_hi - rest_hi > 0.15 else f"Qualifying sessions are spread over volatility levels much like other sessions ({share_hi * 100:.0f}% versus {rest_hi * 100:.0f}% with the index at 20 or more). ")
-    ans += f"Overall the outcome is {_pts(raw['lift'])} more frequent on qualifying sessions. Comparing only sessions inside the same volatility band, the difference averages {_pts(adj)}. "
+    # V11, after the evaluation: the two shares are compared in both directions. "Much like other sessions" used to be said
+    # whenever qualifying sessions were not MORE often in high volatility, also at 28% against 100%.
+    if share_hi - rest_hi > 0.15:
+        ans = f"Qualifying sessions happen in high volatility far more often than other sessions do ({share_hi * 100:.0f}% of them have the volatility index at 20 or more, against {rest_hi * 100:.0f}% of other sessions). "
+    elif rest_hi - share_hi > 0.15:
+        ans = f"Qualifying sessions happen in high volatility far less often than other sessions do ({share_hi * 100:.0f}% of them have the volatility index at 20 or more, against {rest_hi * 100:.0f}% of other sessions). "
+    else:
+        ans = f"Qualifying sessions are spread over volatility levels much like other sessions ({share_hi * 100:.0f}% versus {rest_hi * 100:.0f}% with the index at 20 or more). "
+    ans += f"Overall the outcome is {_pts(raw['lift'])} more frequent on qualifying sessions. Comparing only sessions inside the same volatility band, the difference averages {_pts(within)}. "
     if expl is None:
         pass
+    elif expl > 1.0:
+        # V11, after the evaluation: inside the bands the difference has the other sign. This used to be said as a share of the
+        # raw difference above 100% ("About 1181% of the raw difference is therefore explained ...").
+        ans += "Inside the volatility bands the difference has the opposite sign from the overall one: the overall difference does not hold when sessions at similar levels of volatility are compared."
     elif expl >= 0.6:
-        ans += f"About {expl * 100:.0f}% of the raw difference is therefore explained by WHEN these sessions occur (volatile periods), not by the condition itself."
+        # (V11, after the evaluation: "(volatile periods)" was said whichever way the two shares differed, and when they did not)
+        when = " (volatile periods)" if share_hi - rest_hi > 0.15 else " (calm periods)" if rest_hi - share_hi > 0.15 else ""
+        ans += f"About {expl * 100:.0f}% of the raw difference is therefore explained by WHEN these sessions occur{when}, not by the condition itself."
     elif expl >= 0.25:
         ans += f"Roughly {expl * 100:.0f}% of the raw difference is explained by volatility; the rest remains within bands."
     elif expl <= -0.25:
@@ -333,8 +379,15 @@ def volatility_explained(res: dict, trades: list[dict] | None, store=None) -> di
     else:
         ans += "Volatility explains little of it: the difference is about the same within bands."
     lim = ["Four fixed bands of the volatility index's previous close are a coarse control; within a band, volatility still varies.",
-           "Bands with fewer than 10 other sessions are left out of the within-band average."]
-    return _out("How much is explained by volatility?", ans, [{"label": "Raw difference", "value": _pts(raw["lift"])}, {"label": "Within volatility bands", "value": _pts(adj)}, {"label": "Explained by volatility", "value": "n/a" if expl is None else f"{expl * 100:.0f}%"}],
+           "Bands with fewer than 10 other sessions are left out of the within-band average."] + _capped_limits(res)
+    # V11, after the evaluation: a capped study stored before its compact list kept the volatility index has it only for the
+    # sessions listed; an older qualifying session the feature store has no value for falls in no band, and is said to
+    aq = res.get("all_qualifying_sessions")
+    if aq and "vix_prev" not in aq:
+        out_ = len(q) - sum(r["qualifying"] for r in rows)
+        if out_:
+            lim.append(f"{out_} qualifying session{'s' if out_ != 1 else ''} with a known outcome {'have' if out_ != 1 else 'has'} no stored volatility-index value and {'are' if out_ != 1 else 'is'} left out of the bands.")
+    return _out("How much is explained by volatility?", ans, [{"label": "Raw difference", "value": _pts(raw["lift"])}, {"label": "Within volatility bands", "value": _pts(within)}, {"label": "Explained by volatility", "value": "n/a" if expl is None else MORE_THAN_ALL if expl > 1.0 else f"{expl * 100:.0f}%"}],
                 [{"title": "By volatility band", "columns": ["band", "qualifying", "frequency", "other_sessions", "other_frequency", "difference"], "rows": rows}], lim)
 
 
@@ -512,7 +565,7 @@ def benchmarks(res: dict, trades: list[dict] | None) -> dict:
 # ----------------------------------------------------------------------------- options versus the underlying
 def options_vs_underlying(study: dict, bt: dict, trades: list[dict]) -> dict:
     """Why an option position's profitability differs from the behaviour of the underlying."""
-    q = {r["date"]: r for r in study.get("sessions", [])}
+    q = {r["date"]: r for r in ST.qualifying_sessions(study)}
     tr = {}
     for t in trades:
         tr.setdefault(t["entry_date"], []).append(t)
@@ -554,6 +607,7 @@ def options_vs_underlying(study: dict, bt: dict, trades: list[dict]) -> dict:
     lim = [f"Only {n} sessions overlap ({len(q)} qualifying sessions, {len(trades)} trades): the rest of the study has no option prices."] if n < len(q) else []
     if n < R.MIN_OBS:
         lim.append("Too few overlapping sessions for any statistical statement; this is a description of what happened.")
+    lim += _capped_limits(study)
     return _out("Why options differ from the underlying", ans, [{"label": "Sessions in both", "value": str(n)}, {"label": "Underlying outcome", "value": f"{hit_n}/{n}"}, {"label": "Options profitable", "value": f"{win}/{n}"},
                                                                 {"label": "Study frequency (all sessions)", "value": _pct(st.get("probability"))}],
                 [{"title": "Session by session", "columns": ["date", "underlying_outcome", "underlying_move_pct", "option_pnl", "premium_pct_of_spot"], "rows": rows[-60:]}], lim)

@@ -1,0 +1,5 @@
+{"id": "q3182eecfe5", "reference": false, "why": "Options backtest: needs option prices and deltas, outside the price-history references."}
+{"id": "q7c1fd2ea2b", "reference": true, "why": "Determinate daily-price question (SPY, prior-session VIX close > 25, by weekday mean open-to-close move and percent green); program written, same-day VIX given as alternative."}
+{"id": "q4fc119e679", "reference": true, "why": "Determinate daily-price question (SPY 5-session change after 3+ consecutive down closes, mean and share higher); program written, exactly-three-streak readings as alternatives."}
+{"id": "q47580939ed", "reference": true, "why": "Determinate one-minute question (QQQ 2018-2024, 09:45 > open +0.5% and 11:00 price < VWAP, share closing below the open); program written."}
+{"id": "q90223b66b9", "reference": true, "why": "Expected ask, but if_asked fixes it (SPY 2016 on, noon price >= 1% over prior close, noon-to-close direction and move); program written, first-minute-up-1% reading as alternative."}

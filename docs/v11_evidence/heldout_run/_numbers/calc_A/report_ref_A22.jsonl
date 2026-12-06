@@ -1,0 +1,6 @@
+{"id": "qf5fb448ead", "reference": false, "why": "An options backtest (short IWM calls by delta with a buyback rule); not a price-history question with a figure computable from the underlying price files."}
+{"id": "qf860cbaee2", "reference": false, "why": "An options backtest comparing two call deltas; needs option prices, not a price-history question."}
+{"id": "qfac910e9d9", "reference": false, "why": "A list of the worst trades of an options backtest; needs option prices, not a price-history question."}
+{"id": "qd93ca4fbd8", "reference": false, "why": "An explanation of a single options-backtest trade; no determinate figure and it depends on option prices."}
+{"id": "q25cae0ece1", "reference": false, "why": "An options covered-call backtest (premium, strikes, expirations); needs option prices, not a price-history question."}
+{"id": "q1333602d5d", "reference": true, "why": "Price-history question; the author's answer to the clarifying question (12:15 New York) makes it determinate. Program written."}

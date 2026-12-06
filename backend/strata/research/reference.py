@@ -11,6 +11,13 @@ Definitions (choices, stated with every result):
   open            "minute" (default, as the application): the open of the session's first minute bar where minute bars
                   are stored, otherwise the daily record's open. "official": always the daily record's open
   close           the daily record's close (the official closing print)
+  high, low       on a session covered by minute bars, the highest bar high (lowest bar low) together with the close;
+                  otherwise the daily record's. The previous session's high and low are the previous session's own, by
+                  the same rule (V11: one source for both sides of "trades below the previous session's low")
+  above, below    a session trades above the previous high / below the previous low only strictly (an equal print is not
+                  above it); the previous close and the open are reached by touching them (at or through)
+  prices          every stored price is rounded to 4 decimals as it is read (round_even, as numpy.round): the daily
+                  record is stored in single precision (280.68 held as 280.679993), which must not decide a tie
   price at T      the close of the last minute bar that starts before T (the price when the clock reads T); at the open,
                   the open; at the close, the official close
   window [S, E)   the minute bars that start at or after S and before E; a high or low inside it "touches" a level
@@ -85,7 +92,8 @@ class Reference:
         dp = self._daily_file(sym)
         if dp is None:
             raise LookupError(f"no daily record stored for {sym}")
-        self.con.execute(f"create or replace table d_{sym} as select cast(date as date) date, open::double d_open, high::double d_high, low::double d_low, close::double d_close "
+        self.con.execute(f"create or replace table d_{sym} as select cast(date as date) date, round_even(open::double, 4) d_open, round_even(high::double, 4) d_high, "
+                         f"round_even(low::double, 4) d_low, round_even(close::double, 4) d_close "
                          f"from read_parquet('{dp}') where close is not null order by date")
         mf = self._minute_files(sym)
         if mf:
@@ -93,7 +101,7 @@ class Reference:
             self.con.execute(f"""create or replace table b_{sym} as
                 select cast(timezone('{ET}', ts) as date) date,
                        (extract(hour from timezone('{ET}', ts)) * 60 + extract(minute from timezone('{ET}', ts)))::int m,
-                       open::double o, high::double h, low::double l, close::double c, coalesce(volume, 0)::double v
+                       round_even(open::double, 4) o, round_even(high::double, 4) h, round_even(low::double, 4) l, round_even(close::double, 4) c, coalesce(volume, 0)::double v
                 from read_parquet([{files}]) order by ts""")
             # a session's minute bars are used only when they cover it: the first bar within 15 minutes of the open and the last
             # ending within 15 minutes of the close (13:00 on an early-close day). A fragment would give a wrong high, low and
@@ -109,9 +117,13 @@ class Reference:
             with x as (
               select d.date, d.d_open, d.d_high, d.d_low, d.d_close close, m.m_open, m.m_close, (m.m_open is not null) has_minute,
                      coalesce(m.m_open, d.d_open) open,
+                     case when m.m_open is not null then greatest(m.m_high, d.d_close) else d.d_high end high,
+                     case when m.m_open is not null then least(m.m_low, d.d_close) else d.d_low end low,
                      lag(d.d_close) over w prev_close, lag(d.d_close, 2) over w prev2_close, lag(d.d_open) over w prev_d_open,
-                     lag(coalesce(m.m_open, d.d_open)) over w prev_open, lag(greatest(d.d_high, coalesce(m.m_high, d.d_high))) over w prev_high,
-                     lag(least(d.d_low, coalesce(m.m_low, d.d_low))) over w prev_low, isodow(d.date) dow
+                     lag(coalesce(m.m_open, d.d_open)) over w prev_open,
+                     -- the previous session's own high and low (V11; V10 took the higher / lower of the daily record and the minute bars)
+                     lag(case when m.m_open is not null then greatest(m.m_high, d.d_close) else d.d_high end) over w prev_high,
+                     lag(case when m.m_open is not null then least(m.m_low, d.d_close) else d.d_low end) over w prev_low, isodow(d.date) dow
               from d_{sym} d left join mo_{sym} m using (date) window w as (order by d.date))
             select *, (close / prev_close - 1) * 100 ret, (prev_close / prev2_close - 1) * 100 prev_ret, (prev_close / prev_open - 1) * 100 prev_otc,
                    (open / prev_close - 1) * 100 gap, (d_open / prev_close - 1) * 100 d_gap, (close / open - 1) * 100 otc, (close / d_open - 1) * 100 d_otc,
@@ -164,9 +176,14 @@ class Reference:
     # ---------------------------------------------------------------------------------------------------- conditions
     def _cond_sql(self, c: dict, sym: str, at: str, joins: dict) -> str | None:
         """A V8 frame condition as a SQL predicate on the sessions table `s` (with joined per-date tables)."""
-        k, op, v = c.get("key"), c.get("op") or ">", c.get("value")
-        sqlop = {"<=": "<=", ">=": ">=", "<": "<", ">": ">", "=": "="}.get(op, op)
-        val = 0.0 if v is None or isinstance(v, str) else float(v)
+        k, op, v = c.get("key"), c.get("op"), c.get("value")
+        if k in ("prev_return", "prev_otc", "gap", "vix", "up_streak", "down_streak", "from_open", "change"):
+            # A missing operator was read as ">" and a missing value as 0 until V11: both are refused, never assumed.
+            if op not in ("<=", ">=", "<", ">", "=") and not (k == "prev_return" and op == "abs>="):
+                raise ValueError(f"The condition on {k} has no usable comparison ({op!r}); state one of <, <=, =, >=, >.")
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ValueError(f"The condition on {k} has no number to compare with ({v!r}); state the number.")
+        sqlop, val = op, float(v) if isinstance(v, (int, float)) else None
         if k == "prev_return":
             if op == "abs>=":
                 return f"abs(s.prev_ret) >= {val}"
@@ -247,12 +264,15 @@ class Reference:
             joins["w"] = f"({self._window(sym, start, end)})"
             level = {"prev_close": "s.prev_close", "prev_high": "s.prev_high", "prev_low": "s.prev_low", "open": open_col}[o.get("level") or "prev_close"]
             d = o.get("direction")
+            # above the previous high / below the previous low is strict (an equal print is not above it); the previous close
+            # and the open are reached by touching them
+            ge, le = (">", "<") if o.get("level") in ("prev_high", "prev_low") else (">=", "<=")
             if d is None:  # a gap fill: back to the level from whichever side the session opened on
-                hit = f"((s.open > {level} and w.w_low <= {level}) or (s.open < {level} and w.w_high >= {level}) or s.open = {level})"
+                hit = f"((s.open > {level} and w.w_low {le} {level}) or (s.open < {level} and w.w_high {ge} {level}) or s.open = {level})"
             elif d == "up":
-                hit = f"w.w_high >= {level}"
+                hit = f"w.w_high {ge} {level}"
             else:
-                hit = f"w.w_low <= {level}"
+                hit = f"w.w_low {le} {level}"
             valid = "w.w_bars > 0"
         elif okey == "event":
             ev = o.get("event") or {}
@@ -371,8 +391,8 @@ class Reference:
 
     def relation(self, sym: str, outcome: dict, conditions: list[dict] | None = None, period=(None, None), then: dict | None = None) -> dict:
         """How often one price of the session stood above or below a level (profile.relation_frequency), counted in SQL.
-        A price at a time is the close of the last minute bar that ended by then; the previous session's high and low are
-        the daily record's."""
+        A price at a time is the close of the last minute bar that ended by then; a session's high and low, and the previous
+        session's, are its own (minute bars with the close where they cover it, else the daily record)."""
         sym = sym.upper()
         self.load(sym)
         conds = list(conditions or [])
@@ -381,7 +401,7 @@ class Reference:
 
         def feat(f: str) -> str:
             if ":" not in f:
-                return {"open": "s.open", "close": "s.close", "high": "s.d_high", "low": "s.d_low", "prev_close": "s.prev_close", "prev_high": "p.ph", "prev_low": "p.pl"}[f]
+                return {"open": "s.open", "close": "s.close", "high": "s.high", "low": "s.low", "prev_close": "s.prev_close", "prev_high": "p.ph", "prev_low": "p.pl"}[f]
             kind, t = f.split(":", 1)
             mm = MIN(t)
             alias = "f_" + re.sub(r"\W", "", f)
@@ -402,7 +422,7 @@ class Reference:
         hit2 = pred(then) if then else "false"
         js = " ".join(f"join ({q}) {a} using (date)" for a, q in timed.items()) + " " + " ".join(f"left join {t} {a} using (date)" for a, t in cj.items())
         rows = self.q(f"""select s.date, ({hit}) hit, ({hit2}) hit2 from s_{sym} s
-                          join (select date, lag(d_high) over (order by date) ph, lag(d_low) over (order by date) pl from s_{sym}) p using (date) {js}
+                          join (select date, prev_high ph, prev_low pl from s_{sym}) p using (date) {js}
                           where {' and '.join(where)} order by s.date""")
         hits = [str(d) for d, h, _ in rows if h]
         return {"n": len(rows), "k": len(hits), "dates": [str(d) for d, _, _ in rows], "hits": hits, "then_k": sum(1 for _, h, h2 in rows if h and h2) if then else None}

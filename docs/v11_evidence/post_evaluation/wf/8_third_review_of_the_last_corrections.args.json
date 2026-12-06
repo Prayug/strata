@@ -1,0 +1,27 @@
+{
+ "parts": [
+  {
+   "key": "older_answer",
+   "title": "the older lab's answer to 'How much is explained by volatility?' (strata.research.reasoning.volatility_explained) as it stands after the developer's third small correction of it",
+   "files": [
+    "backend/strata/research/reasoning.py",
+    "backend/strata/research/challenge.py",
+    "backend/tests/test_v11_posteval_tail.py",
+    "backend/tests/test_v11_spend.py"
+   ],
+   "changes": [
+    "The share explained is again worked out from the figures as they are: expl = 1 - adj / raw (as it was before the developer's corrections). The previous correction had divided the snapped within-band value (0 when |adj| < 0.0005) by the raw difference, which gave 100% for a small raw difference with an equally small within-band difference.",
+    "Only a share above 100% that rests on a within-band difference too small to show (|adj| < 0.0005) is brought back to exactly 100%: the answer then says 'About 100% of the raw difference is therefore explained by WHEN these sessions occur ...' and the fact reads '100%', not the opposite-sign sentence and 'more than 100%'.",
+    "The figure shown for the within-band difference (in the sentence and in the fact 'Within volatility bands') stays the snapped one, so '+0.0 pts' when |adj| < 0.0005.",
+    "Tests added: a one-band study whose raw and within-band differences are both +0.04 pts (must read 'Volatility explains little of it', fact '0%'); a within-band difference of -0.02 pts against a raw difference of +40 pts (must read 'About 100% ... (calm periods)', fact '100%'); and, in backend/tests/test_v11_spend.py, the table of prices stored as text that holds the table (test_a_valid_custom_price_is_still_used, now run in both forms). No file of backend/strata other than research/reasoning.py is changed by this diff."
+   ],
+   "look": [
+    "The function as it now stands, compared with the tree before ANY of the developer's corrections to it, which is at the folder named pre beside pre3 (the cumulative diff of reasoning.py, challenge.py and the new test file is tail_all_reasoning.diff in the same place): find any input for which the answer or a fact is now wrong, or contradicts another sentence or figure of the same answer, where that older tree was right. Report those as by_these_changes; what is wrong in the same way in the tree at pre3 AND follows from the third correction's lines is by_these_changes too, anything already wrong before the third correction and untouched by it is before_these_changes.",
+    "The boundaries: a within-band difference just below, at and just above 0.0005 in size, of either sign; a share explained just below, at and just above 1.0, 0.6, 0.25 and -0.25; a negative raw difference; raw and within-band differences of every combination of signs; any '-0%' or '-0.0 pts' that can still be shown.",
+    "Whether the fact 'Explained by volatility' and the grade that strata.research.challenge gives from it agree with the sentence in every branch.",
+    "Already known, listed as left, and NOT to be reported again: (a) a raw difference that itself shows as 0.0 pts can be read as having the opposite sign from a visible within-band difference, or as the base of a share; (b) other sessions without a stored volatility index are counted as below 20 in the share of other sessions at 20 or more; (c) the challenge can grade a near-zero raw difference as high.",
+    "Whether each added test fails when its change is undone (try it in a copy), and whether any line of the third correction is held by no test."
+   ]
+  }
+ ]
+}

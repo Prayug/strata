@@ -1,0 +1,6 @@
+{"id": "q39f5bf7a5f", "reference": false, "why": "Options backtest (0DTE iron condor P&L); not a price-history question with a figure computable from the underlying price files."}
+{"id": "q609ecd2897", "reference": true, "why": "Determinate once asked: QQQ over all sessions with minute bars (if_asked); SPY and IWM given as alternatives."}
+{"id": "qa5cdc5c898", "reference": false, "why": "Options backtest (same-day iron condor P&L); not a price-history question with a figure computable from the underlying price files."}
+{"id": "q50b8be0a71", "reference": true, "why": "Determinate price-history frequency on IWM daily data (touch within 15 sessions and 15th-session close, 5% below the start close)."}
+{"id": "q7c1fd2ea2b", "reference": true, "why": "Determinate per-weekday mean open-to-close move and share green on SPY, filtered on the previous session VIX close above 25."}
+{"id": "q26edbd0d57", "reference": false, "why": "Options backtest (short call P&L, two exit rules compared); not a price-history question with a figure computable from the underlying price files."}

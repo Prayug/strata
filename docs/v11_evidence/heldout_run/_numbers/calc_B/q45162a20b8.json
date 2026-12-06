@@ -1,0 +1,1 @@
+{"no_reference": "An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices, which are outside the price files; options backtests have no reference."}

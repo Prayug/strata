@@ -1,0 +1,6 @@
+{"id": "qedcfcbeba3", "reference": true, "why": "SPY gap-up days (open above previous close), share closing above the open; daily history with the convention open; daily-open and 2016-on minute-only readings as alternatives."}
+{"id": "qb8ee23caf9", "reference": true, "why": "SPY days opening more than 1% above previous close, share closing above the open; determinate count and percentage."}
+{"id": "q33c6da62db", "reference": true, "why": "QQQ days opening more than 1% above previous close, share closing above the open; SPY figure as alternative."}
+{"id": "qccbe28ebf9", "reference": true, "why": "QQQ list of >1% gap-up days, most recent first, with close-above-open flag; counts are the reference figures."}
+{"id": "q11918b3659", "reference": false, "why": "Significance judgement; the intent fixes no test or threshold, so no determinate figure."}
+{"id": "q5d363883cc", "reference": true, "why": "QQQ 2016-on, days after a close-to-close drop of 1.5% or more: shares trading below the low, above the high, and both; open-to-close as alternative."}

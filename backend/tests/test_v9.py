@@ -210,10 +210,13 @@ def test_a_vix_condition_is_the_previous_close_the_reading_names():
 def test_sizing_in_a_traders_terms_compiles_onto_the_engine():
     from strata.ai.draft import Draft, DraftSizing, compile_draft, sizing_config, sizing_text
     d = Draft(kind="options", symbol="TST", structure="long_call", dte=0, entry_time="10:00", exit_time="15:30", premium_stop_pct=50,
-              sizing=DraftSizing(mode="risk_dollars", value=300, capital=10000, daily_loss_stop=200))
+              sizing=DraftSizing(mode="risk_dollars", value=300, capital=10000, daily_loss_stop=200, basis="stop"))
     cfg = sizing_config(d)
     assert cfg["method"] == "risk_dollars" and cfg["dollars"] == 300 and cfg["risk_basis"] == "stop" and cfg["daily_loss_stop"] == 200
     assert "the loss if the 50% stop" in sizing_text(d) and "$10,000" in sizing_text(d)
+    # V11: the premium stop alone never makes the stop the risk basis (it used to, unsaid); only the stated basis does
+    d0 = d.model_copy(update={"sizing": d.sizing.model_copy(update={"basis": "max_loss"})})
+    assert sizing_config(d0)["risk_basis"] == "max_loss" and "the most the position can lose (the premium paid)" in sizing_text(d0)
     comp = compile_draft(d)
     assert comp["strategy"]["sizing"]["method"] == "risk_dollars" and all(l["quantity"] == 1 for l in comp["strategy"]["legs"])
     assert any(i["field"] == "sizing" for i in comp["items"])
@@ -277,7 +280,8 @@ def test_a_contrast_reports_what_random_splits_give_and_how_many_things_were_com
 
 
 # ----------------------------------------------------------------------------- the hosted path, without calling anyone
-def test_the_hosted_reader_asks_for_the_schema_caches_the_instructions_and_never_reads_a_refusal(monkeypatch):
+def test_the_hosted_reader_asks_for_the_schema_caches_the_instructions_and_never_reads_a_refusal(monkeypatch, tmp_settings):  # noqa: F811
+    # tmp_settings: the call records its token usage in the application database; never the user's real one
     """No paid call: a stand-in for the Anthropic SDK client records what the adapter sends."""
     from types import SimpleNamespace
     import anthropic

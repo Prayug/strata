@@ -1,0 +1,186 @@
+[
+ {
+  "id": "losses-1",
+  "severity": "high",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "A supported turn whose numbers mark is `no_answer` counts as research completed. `bad_n` excludes only `different` and `withheld`, so R, or C/A/U/W followed by R2, together with `no_answer` passes as completed. Amendment 7 and 'What is reported' say only same, close and no reference complete a turn. An R2 can be given when the assistant only ended on a correct reading (judge_instructions line 117: 'a reading or answer'), so a turn that never showed a figure can still be counted as completed research.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: only same, close and no_reference complete a turn (good_n); a right reading marked no_answer is never completed and is counted apart ('right in the end but no figures')."
+ },
+ {
+  "id": "losses-2",
+  "severity": "high",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "The 'counting only turns that have a reference' figure uses as its denominator only turns marked same, close, different or withheld. Supported turns that have a reference but gave no figure (E, D, X, or a reading that only waited) are marked `no_answer` and left out of that denominator. Turns where a configuration failed therefore disappear, which flatters configurations that fail or refuse. The printed label adds 'and gave figures', but the rubric (line 113) says only 'counting only turns that have a reference'. The tally cannot recover which turns have a reference anyway: numbers_packets.py lines 55-58 mark `no_answer` before looking at the reference.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: 'turns that have a reference' is now a property of the question (reference.json has a program for it), so supported turns that gave no figure stay in that denominator."
+ },
+ {
+  "id": "losses-3",
+  "severity": "high",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "`explanation_problem` (and `offered_nearest`) are taken only from the record that becomes the final one, which is judge A's whenever the two judges agree on verdict, after_reply and in_scope. A problem flagged only by judge B is silently dropped, so the figure 'explanation problems flagged by the judges' depends on which split a judge happened to be in.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: an explanation problem counts when ANY judge who judged the turn flagged it (expl_by gives the letters; a count 'by both' is also given); offered_nearest counts when both first judges say true (or the third judge on a third-judge turn); nearest_any is given beside it."
+ },
+ {
+  "id": "losses-4",
+  "severity": "high",
+  "file": "docs/v11_evidence/tools/numbers_reconcile.py",
+  "what_was_found": "If neither calculator wrote a .py, the turn gets 'no reference' without going to a reconciler, even when one or both calculators wrote nothing at all, i.e. skipped the turn. Only the 'why' string contains '(no file)', and the printed count lumps these with real 'neither' turns. numbers_packets then marks the turn `no_reference`, and the tally counts it as completed whatever the configuration's figures were.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "numbers_reconcile.py: a side counts as 'no determinate figure' only with a note file holding a non-empty no_reference sentence; if a calculator left neither a program nor such a note the tool stops before writing anything and writes ref_A9N/ref_B9N rerun batches. numbers_inbox.py calc-collect lists such turns in todo.json before that."
+ },
+ {
+  "id": "losses-5",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Final outcomes P, X and E after a reply are not counted in any figure. Only S at the second stage is counted (silent). P, X and E are counted from the first verdict only. A turn that ends A/U/W then X (the user never got an answer) appears only as W/A/U. The ask-turn line likewise prints only after R2 and after S.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: X, P and E stay first-verdict counts (the rubric says 'either stage' for S only), and beside them the summary gives refused_either_stage, partly_either_stage, errors_either_stage, the second verdicts on paused supported turns, and how C turns ended."
+ },
+ {
+  "id": "losses-6",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Verdict fields are never checked against the allowed values or types. `bool(x.get('in_scope'))` makes the string \"false\" true. An unknown verdict letter (for example 'r', 'R ' or 'R2') that both judges agree on is accepted: the turn stays in the supported denominator but falls into no printed numerator, so it silently counts against the configuration. The printed lines list only the known letters.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py read_verdicts(): verdict must be one of the 13 letters, after_reply one of the 6 values (absent or empty is read as none and counted in a note), in_scope a real boolean, offered_nearest a boolean or null, the id a turn of the judging; any other line stops the tally. judge_inbox.py collect applies the same checks before a verdict file is taken."
+ },
+ {
+  "id": "losses-7",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Any non-empty `explanation_problem` counts as a flagged problem. A judge who writes \"none\", \"n/a\" or \"no problem\" instead of an empty string adds one to 'explanation problems flagged by the judges'.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: an explanation_problem holding only a word for none (none, n/a, no problem, ...) is not a flag (NOT_A_FLAG) and is counted in a note."
+ },
+ {
+  "id": "losses-8",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/numbers_packets.py",
+  "what_was_found": "Old comparer outputs are never removed. The ids are deterministic (judge_split line 81), and the tally reads every `_numbers/numbers_*.jsonl` in sorted order with the last line winning. A `numbers_cmp_NN.jsonl` left from an earlier pass therefore overrides the new `numbers_by_rule.jsonl` mark without notice ('by_rule' sorts before 'cmp'). numbers_packets also leaves old cmp_NN.jsonl batches in place. Unlike judge_split, it has no guard for outputs that already exist.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "numbers_packets.py refuses to run while cmp_*.jsonl or numbers_*.jsonl (other than numbers_by_rule.jsonl) of an earlier comparison are in the folder; judge_tally.py stops when a turn has two numbers marks."
+ },
+ {
+  "id": "losses-9",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Blinding leak: batch_C01 holds every disagreement in one file. The same conversation from two configurations can therefore reach one third judge side by side, which judge_split avoids for the A and B batches.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_third_split.py (new) writes the third judge's batches by the same rule as the first split (a conversation of one configuration in one batch; never the same conversation from two configurations); the tally's --write-disagreements is gone."
+ },
+ {
+  "id": "losses-10",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "The 'median' is xs[int(n*0.5)], which is the upper of the two middle values when n is even, not the median. The '90th percentile' is xs[int(0.9n)], which is the maximum when n is 10 and one rank above nearest-rank whenever 0.9n is an integer. Both lean upward, and how much differs by configuration.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: the median is statistics.median; the 90th percentile is the nearest rank xs[ceil(0.9 n) - 1]; both over the turns with a recorded time, whose number is given."
+ },
+ {
+  "id": "losses-11",
+  "severity": "low",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "`meas.get((cfg, key), {})` silently defaults a turn that is missing from measures.json to withheld=False, handed_out_again=False and seconds None. Such a turn could count as completed although it was withheld. The time line prints 'over len(timed) turns' even though turns with no seconds are dropped inside q(); the summary's sec_first_n is the true count.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py stops when a judged turn has no row in measures.json or no packet; no silent defaults."
+ },
+ {
+  "id": "losses-12",
+  "severity": "low",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Several problems pass quietly. Lines that do not parse, or do not start with '{', are skipped, and a duplicate id keeps the last line; this only shows up as 'not judged twice' or 'still open'. With open or missing turns the tally exits with status 0 before the --summary file is written, so a summary from an earlier run stays on disk and looks current. A second --write-disagreements round rewrites batch_C01, and the judge workflow then writes verdicts_C01.jsonl again, which overwrites the first round's third-judge verdicts.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: a verdict line starting with { that does not parse stops the tally; two different lines for a turn by one judge stop it; every refusal goes through stop(), which removes the --out and --summary files and exits non-zero."
+ },
+ {
+  "id": "blinding-1",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "--write-disagreements puts every open turn into one file, batch_C01.jsonl, whatever the batch size and whatever configuration each turn came from. So the third judge can get the same conversation from two configurations side by side. That breaks the promise in judge_split.py's docstring (lines 7-8): 'the same conversation from two configurations never shares a batch'. The third judge's verdict is the one that counts for these turns (line 55), so this side-by-side view can move the final figures.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "Same as losses 9: judge_third_split.py."
+ },
+ {
+  "id": "blinding-2",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_split.py",
+  "what_was_found": "The 'same fields at every level' check only looks at the packet, the earlier turns, the stages, the answers, and technical-record entries that contain a 'plan' key. It never checks other technical-record entries, lookups_of_earlier_results, or the dicts nested inside answers. The tools engine and the rules engine write technical records with completely different field names, and the split still goes through. That contradicts rubric point 5 ('the fields present do not tell which arrangement produced it'). What a judge can tell: (a) a record with assumptions, conditions, entries, figures_by_strata, headline_by_strata, kind and period_tested means a tools-engine configuration (tools-local or tools-claude). A record with dte, entry, exit, strike, structure, hold and conditions such as 'expr:open>prev_high' means the rules engine (rules or reader-local). (b) Filled lookups_of_earlier_results[].tool values ('get_rows', 'compare_results', 'get_trades') mean the outside MCP assistant. (c) A filled assistant_wrote means the outside assistant; an empty one means the app.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "Not changed in code (the exporter is frozen with the application code until every run is finished): judge_split.py's description now says exactly what the check of fields covers and that the form of the technical record can tell a judge which kind of arrangement produced a turn; this limit is to be stated in the report."
+ },
+ {
+  "id": "blinding-3",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/numbers_packets.py",
+  "what_was_found": "Each comparer packet carries reference_program. Its path depends only on the question (the qid hash of the key), so it is the same for every configuration that answered that question. cmp batches mix configurations at random. A comparer therefore sees the same question from two configurations in one batch, can match them up by the identical program path, and can compare the two answers before marking them. what_the_configuration_did also contains the full stage: assistant_wrote, lookups with tool names, or answer cards. That gives the arrangement away to the comparer just as it does to the judges.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "numbers_packets.py: the same question never appears twice in one comparer batch. numbers_inbox.py compare: every comparer gets a folder of its own with copies of its programs only."
+ },
+ {
+  "id": "blinding-4",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_split.py",
+  "what_was_found": "The judges read their batch from <run_root>/_judging. The same folder holds key_map.json (blind id to configuration and key), not_scored.json, every other batch, and every verdicts_A, B and C file. Blind ids are identical in the A and B splits and in C01, because the id depends only on cfg|key. A second judge or a third judge can look up the earlier verdicts for its own turns by id, and any judge can de-blind a turn with key_map.json. Only the prompt's 'read ONLY the four files' prevents this, and nothing checks it.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_inbox.py (new): every judge gets a folder of its own, apart from the run's folder, holding only its turns (one file per turn) and the three documents; verdicts are checked and copied back by 'collect'. eval_judge.js names only that folder."
+ },
+ {
+  "id": "blinding-5",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/numbers_reconcile.py",
+  "what_was_found": "The reference programs run with the backend venv interpreter. That venv has strata as an editable install (_editable_impl_strata.pth), so a calculator's program can 'import strata' even under -I and reproduce the tool's own computation, which would make 'same' come out by construction. The rule against this exists only in the prompt and in reference_instructions.md. numbers_reconcile.py runs whatever program it finds and never checks for an import of strata or a read of backend/strata. Comparers run the same programs with the same interpreter.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "refrun.py (new) runs every reference program with the tool's package made unimportable and refuses a program whose source names the tool's code; numbers_reconcile.py runs programs only through it; numbers_inbox.py calc-collect refuses such a program statically; eval_numbers.js tells every agent to run programs only through the runner."
+ },
+ {
+  "id": "blinding-6",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_split.py",
+  "what_was_found": "With --allow-unfinished, conversations that are still waiting go to the judges. By the docstring, those turns are 'scored as errors'. The split prints nothing about the flag or about the unfinished count. key_map.json and not_scored.json record nothing either. judge_tally.py reads export_meta.json but never prints conversations_not_finished (only kind and engine, lines 180-195). On the real run, error and failure counts and every percentage would change, and nothing printed would show it. The only trace left is the number inside each export_meta.json. This also breaks rubric point 10.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_split.py writes _judging/split_meta.json (allow_unfinished, the unfinished counts, the hash of each configuration's packets and measures) and prints the flag; judge_tally.py refuses a split made with --allow-unfinished unless --rehearsal, and stops when packets or measures differ from the hashes recorded at the split."
+ },
+ {
+  "id": "blinding-7",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/numbers_packets.py",
+  "what_was_found": "--allow-missing-reference marks every turn whose question is missing from reference.json as no_reference. The tally counts no_reference as 'figures not different', so RESEARCH COMPLETED goes up. numbers_packets prints only the total number of no_reference turns, which also includes the legitimate ones. The tally never says that the flag was used. The only trace is the note 'no reference was made for this turn' in numbers_by_rule.jsonl.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "numbers_packets.py writes packets_meta.json (the reference.json hash, whether --allow-missing-reference was used, how many turns were marked for a missing reference) and marks such lines reference_missing; judge_tally.py refuses them unless --rehearsal."
+ },
+ {
+  "id": "blinding-8",
+  "severity": "medium",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "Order of steps. The judges' verdicts are complete before numbers_prepare, the calculators and the reconcilers run, and judge_tally --without-numbers then prints every configuration's reading figures, including R+C, silent failures and a provisional 'completed'. After that, the developer still controls choices that move 'completed': which reconciled_*.jsonl files to --apply, the reconcilers' 'none' outcomes (which become no_reference and count as completed), and re-running numbers_reconcile. Nothing records whether results were seen before the reference set was fixed. numbers_prepare needs only the questions, so it could run, and reference.json could be sealed, before any configuration is judged.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "The order of the scoring steps is changed: the reference set is completed and its hash recorded before any figure of any configuration is printed. --without-numbers needs --rehearsal. judge_third_split.py and judge_inbox.py collect print no count by configuration and no count of verdicts."
+ },
+ {
+  "id": "blinding-9",
+  "severity": "low",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "lines() reads every numbers_*.jsonl in sorted order, and a later file wins. numbers_by_rule.jsonl sorts after numbers_01 and later files, so a rule mark silently replaces a comparer's verdict for the same id. Comparer files left over from an earlier comparison are still read after the cmp batches are rewritten. A changed reference set can therefore mix stale and new verdicts without any notice.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "Same as losses 8."
+ },
+ {
+  "id": "blinding-10",
+  "severity": "low",
+  "file": "docs/v11_evidence/tools/judge_tally.py",
+  "what_was_found": "With --without-numbers, numbers verdicts that already exist are still applied: a turn marked different or withheld is excluded from completed, and an unmarked turn counts as not different. Yet the tag reads 'readings only'. A partly finished comparison therefore gives a mixed figure under a label that says no numbers were used.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "judge_tally.py: --without-numbers is refused without --rehearsal; with it the numbers are ignored entirely and every figure that depends on them is None / 'not given'."
+ },
+ {
+  "id": "blinding-11",
+  "severity": "low",
+  "file": "docs/v11_evidence/eval/reference_instructions.md",
+  "what_was_found": "The reference calculators are told to adopt the tool's own published conventions (docs/PLAN_CALCULATION.md sections 1-5) wherever the intent is silent. So a convention the tool gets wrong, compared with what users mean, cannot show up as 'different'. This is a deliberate limit on independence, not a leak, and is worth one sentence in the report.",
+  "fix_then_proposed": null,
+  "what_the_developer_says_was_done": "Not a code change: to be stated in the report as a limit on the references' independence."
+ }
+]

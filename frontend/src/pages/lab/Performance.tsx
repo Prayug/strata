@@ -135,7 +135,10 @@ export function FillsLedger({ runId, onTrade }: { runId: string; onTrade?: (tid:
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-5 py-2.5 text-[13px]">
         <span className={cn("num", bad ? "text-warn" : "text-up")}>{d.matching} of {d.checked_against_stored_bars}</span><span className="soft">fills match the stored bar they were priced from</span>
         {bad > 0 && <button className={cn("chip", only && "on")} onClick={() => setOnly((o) => !o)}>{bad} that do not</button>}
-        {d.settled_at_expiration > 0 && <span className="text-xs dim">{d.settled_at_expiration} settled at expiration at intrinsic value: not fills, so there is no print to compare</span>}
+        {d.settled_at_expiration > 0 && <span className="text-xs dim">{d.settled_at_expiration} closed at expiration at intrinsic value: not fills, so there is no print to compare</span>}
+        {d.assigned_early > 0 && <span className="text-xs dim">{d.assigned_early} assigned early at intrinsic value: not fills, so there is no print to compare</span>}
+        {d.partly_at_expiration > 0 && <span className="text-xs dim">{d.partly_at_expiration} partly closed earlier and the rest at expiration: the exit price is an average, so there is no single print to compare</span>}
+        {d.partly_assigned_early > 0 && <span className="text-xs dim">{d.partly_assigned_early} partly closed earlier and the rest assigned early: the exit price is an average, so there is no single print to compare</span>}
         <span className="flex-1" /><a className="btn quiet sm" href={`/api/backtests/${runId}/fills.csv`} download data-testid="fills-csv"><Download />CSV of every fill</a>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -143,10 +146,10 @@ export function FillsLedger({ runId, onTrade }: { runId: string; onTrade?: (tid:
           <thead><tr><th className="r">Trade</th><th>Action</th><th>Contract</th><th>Decided</th><th>Filled</th><th className="r">Fill</th><th className="r">Print used</th><th className="r">Against order</th><th>Stored bar</th><th className="r">Its close</th><th className="r">Low – high</th><th className="r">Volume</th><th className="r">Print age</th><th>Matches</th></tr></thead>
           <tbody>{rows.slice(0, 2000).map((x, i) => (
             <tr key={i} className={cn(onTrade && "click")} onClick={() => onTrade?.(x.trade)}>
-              <td className="r num">{x.trade}</td><td>{x.action === "settlement" ? <span className="text-warn">settled</span> : <>{x.side} <span className="dim">({x.action})</span></>}</td><td className="num">{x.contract}</td><td className="num dim">{x.decided_et?.slice(5)}</td><td className="num">{x.filled_et?.slice(5)}</td>
+              <td className="r num">{x.trade}</td><td>{x.action === "settlement" ? <span className="text-warn">at expiration</span> : x.action === "assignment" ? <span className="text-warn">assigned early</span> : <>{x.side} <span className="dim">({x.action})</span></>}</td><td className="num">{x.contract}</td><td className="num dim">{x.decided_et?.slice(5)}</td><td className="num">{x.filled_et?.slice(5)}</td>
               <td className="r num">{x.fill_price?.toFixed(2)}</td><td className="r num">{x.print_used?.toFixed(2) ?? "–"}</td><td className="r num dim">{x.adjustment_against_the_order ? x.adjustment_against_the_order.toFixed(3) : "0"}</td>
               <td className="num dim">{x.stored_bar_start_et ?? "–"}</td><td className="r num">{x.stored_bar_close?.toFixed(2) ?? "–"}</td><td className="r num dim">{x.stored_bar_low != null ? `${x.stored_bar_low.toFixed(2)} – ${x.stored_bar_high.toFixed(2)}` : "–"}</td><td className="r num dim">{x.stored_bar_volume ?? "–"}</td>
-              <td className="r num">{x.print_age_seconds != null ? `${x.print_age_seconds}s` : "–"}</td><td>{x.matches_stored_bar === true ? <Check className="size-3.5 text-up" /> : x.matches_stored_bar === false ? <span className="flex items-center gap-1 text-warn"><X className="size-3.5" />{x.note || "stored bar differs"}</span> : <span className="dim" title={x.note || ""}>{x.action === "settlement" ? "intrinsic value, not a trade" : "–"}</span>}</td>
+              <td className="r num">{x.print_age_seconds != null ? `${x.print_age_seconds}s` : "–"}</td><td>{x.matches_stored_bar === true ? <Check className="size-3.5 text-up" /> : x.matches_stored_bar === false ? <span className="flex items-center gap-1 text-warn"><X className="size-3.5" />{x.note || "stored bar differs"}</span> : <span className="dim" title={x.note || ""}>{x.action === "settlement" ? "intrinsic value, not a trade" : x.action === "assignment" ? "intrinsic value at assignment, not a trade" : x.price_source === "average of an earlier close and the value at expiration" || x.price_source === "average of an earlier close and the intrinsic value at assignment" ? x.price_source : "–"}</span>}</td>
             </tr>))}</tbody>
         </table>
       </div>

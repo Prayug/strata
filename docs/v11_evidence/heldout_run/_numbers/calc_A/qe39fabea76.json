@@ -1,0 +1,1 @@
+{"no_reference": "Options backtest (call debit spreads chosen by delta, exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history."}

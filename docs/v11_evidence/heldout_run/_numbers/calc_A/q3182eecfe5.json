@@ -1,0 +1,1 @@
+{"no_reference": "An options backtest (0DTE calls/puts chosen by delta, exits on option price, premium sizing): it needs option prices and deltas, not the SPY/QQQ/IWM price history this reference covers."}

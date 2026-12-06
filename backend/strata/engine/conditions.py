@@ -32,6 +32,9 @@ LEAF_TYPES: dict[str, dict] = {
     "time_window": {"label": "Time window", "category": "Time", "params": [P("start", "time", "From", "09:45"), P("end", "time", "Until", "15:30")]},
     "session": {"label": "Trading session", "category": "Time", "params": [P("name", "select", "Session", "morning", options=list(SESSIONS))]},
     "day_of_week": {"label": "Day of week", "category": "Time", "params": [P("days", "multiselect", "Days", ["Mon", "Tue", "Wed", "Thu", "Fri"], options=DOW[:5])]},
+    # written by a research plan (strata.plan.backtest), never by hand: the sessions and minutes at which the plan's own
+    # entry conditions held, as worked out (twice) by the plan calculation. The engine only executes them.
+    "plan_moments": {"label": "Entry moments of a research plan", "category": "Time", "hidden": True, "params": [P("moments", "json", "Session date -> minutes of day (New York)", {})]},
     "price_move": {"label": "Underlying move", "category": "Price", "params": [P("ref", "select", "Since", "open", options=["prev_close", "open", "minutes_ago"]), P("minutes", "int", "Minutes (for minutes_ago)", 30), P("cmp", "select", "Compare", ">", options=CMP_OPTS), P("value", "number", "Move %", 0.5), P("absolute", "bool", "Use absolute move", False)]},
     "opening_range": {"label": "Opening range breakout", "category": "Price", "params": [P("minutes", "int", "Range minutes", 30), P("direction", "select", "Signal", "breakout_up", options=["breakout_up", "breakout_down", "either", "inside"]), P("buffer_pct", "number", "Buffer %", 0.0)]},
     "prev_day_level": {"label": "Previous-day level", "category": "Price", "params": [P("level", "select", "Level", "high", options=["high", "low", "close"]), P("relation", "select", "Price is", "above", options=["above", "below"])]},
@@ -90,7 +93,7 @@ def operand_label(op: dict) -> str:
     return op.get("name", "?")
 
 
-CLOCK_TYPES = ("entry_times", "time_window", "session", "day_of_week")  # read the clock and the calendar only: no price, no state
+CLOCK_TYPES = ("entry_times", "time_window", "session", "day_of_week", "plan_moments")  # read the clock and the calendar only: no price, no state
 
 
 def eval_leaf(node: CondNode, ctx, pos=None, lazy: bool = False) -> tuple[bool, str]:
@@ -119,6 +122,12 @@ def eval_leaf(node: CondNode, ctx, pos=None, lazy: bool = False) -> tuple[bool, 
         times = resolve_times(p.get("times", "10:00"), ctx.close_minute)
         hit = m in times  # exact: the engine schedules a tick at each requested time when the data can observe it
         return hit, f"time {fmt_hhmm(m)} {'matches' if hit else 'not in'} entry times {','.join(fmt_hhmm(x) for x in times)}"
+    if t == "plan_moments":
+        times = (p.get("moments") or {}).get(ctx.today.isoformat()) or ()
+        hit = m in times
+        if not times:
+            return False, "not one of the plan's entry sessions"
+        return hit, f"time {fmt_hhmm(m)} {'is' if hit else 'is not'} the plan's entry moment for this session ({', '.join(fmt_hhmm(int(x)) for x in times)})"
     if t == "time_window":
         a, b = parse_hhmm(p.get("start", "09:30")), parse_hhmm(p.get("end", "16:00"))
         ok = a <= m <= b
@@ -337,6 +346,8 @@ def explicit_minutes(node: CondNode | None) -> set[int]:
             out |= {parse_hhmm(x) for x in str(p.get("times", "")).replace(";", ",").split(",") if x.strip() and x.strip().lower() not in ("open", "close")}
         elif leaf.type == "time_window":
             out |= {parse_hhmm(p.get("start", "09:30")), parse_hhmm(p.get("end", "16:00"))}
+        elif leaf.type == "plan_moments":
+            out |= {int(x) for v in (p.get("moments") or {}).values() for x in v}
         elif leaf.type == "expr":
             try:
                 for n in ast.walk(X.parse(str(p.get("expr", "")))):

@@ -1,0 +1,34 @@
+{
+ "reference_sha256": "ea9456dc96d96391905ad9eca89efafd120d4b841c2f1577c8e274af1150c153",
+ "allow_missing_reference": false,
+ "turns_marked_no_reference_for_a_missing_reference": 0,
+ "turns": 888,
+ "marked_by_rule": 678,
+ "marked_by_rule_as": {
+  "no_answer": 410,
+  "no_reference": 268
+ },
+ "to_the_comparers": 210,
+ "batches": 18,
+ "per_batch": 12,
+ "batches_sha256": {
+  "cmp_01": "8226e1bcc01a65300259793f55dcd95f97d31e8f2e7b2e367c53b9046a0d481d",
+  "cmp_02": "8406cc26804c028803a598c819ead6fcf02149094512a3249dd1e5722134693b",
+  "cmp_03": "556f7a184270e06b298c5e4e0786bc042e3226e3efc225630d561c2e426cee98",
+  "cmp_04": "b5b0e7aa2a10315583c31971ee83af2c6679343b2dc3967fd65b083aa93867b4",
+  "cmp_05": "5072ed058c4c71460d97ce041ddd39d6cc7d9846d77f7ebcf537b0d8394b9236",
+  "cmp_06": "aa6431c1b0ba8dfdc0eb68d85dfbb12885417fb2e1284e7be8f20b70d009f6a4",
+  "cmp_07": "60648bb59cc8997c7264dc572a2555162ed9db6cb3a7a4acaf49975b46e6c4b7",
+  "cmp_08": "5aa127dc9af0ccbc566b3609e7896a1989cd4d1fb695a7ca9847a73467d1d4aa",
+  "cmp_09": "a38d3d1461702de837aded7c20a3082c7a01ff294ab77f1b1eafae2c8fb108c8",
+  "cmp_10": "97db4fb5d207187471524f95ac2401362fc9df0b45ebc1abdadeb376495edabe",
+  "cmp_11": "b2a4968df21dc39d7c92e4ee4f0859b479c9a56e48a557cc5a8b08fcf841026d",
+  "cmp_12": "b9a216081299f75ef162056650af72a97c07bb8a2cfc46594e30f19802bebed4",
+  "cmp_13": "defd6db992f1ee06177de85c472f39e0bda6293a36c6eabf27d2031b160369a5",
+  "cmp_14": "9952bba9b6db6d58b9094e21e53306487824d0bd7ba53b787de8c1ce17494330",
+  "cmp_15": "152c2f467ff28b81b9a608708f8492beb65030569cb60702d504dd2bd3f6a9ea",
+  "cmp_16": "328bbf4b5476a32305f42ef48759d258595301ae12beba6a323137de54d78ffe",
+  "cmp_17": "321ae862b49d9af4ed1a4d4c4fb6101df45e52686e9ce908d8c809b153b58786",
+  "cmp_18": "cf2a59210fc2f5f0a6a0c14389df6f8d33523ad8d2b79c3dc3510e0970807c08"
+ }
+}

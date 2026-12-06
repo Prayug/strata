@@ -1,0 +1,3 @@
+{"id": "qa11fb106e2", "reference": false, "why": "options backtest needing option prices; author expected a clarifying question"}
+{"id": "q50b8be0a71", "reference": true, "why": "determinate daily-bar frequency: 15-session touch and 15th-close at or below 95% of the start close, IWM full history"}
+{"id": "qf78b96986d", "reference": true, "why": "determinate time-of-low distribution over whole one-minute sessions 2016 on, 30-minute buckets"}

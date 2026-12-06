@@ -1,0 +1,1093 @@
+{
+ "what": "Every explanation problem a judge flagged (172 turn entries), put into kinds by one agent after the tally. The judges' flags are the registered measure; these kinds are a description of them.",
+ "by_configuration": {
+  "rules": {
+   "entries": 47,
+   "serious": 46,
+   "by_kind": {
+    "describes_the_calculation_wrongly": 32,
+    "wrong_label_unit_or_time_zone": 7,
+    "claims_more_than_the_figures_show": 4,
+    "unclear_or_confusing_wording": 1,
+    "states_a_figure_not_in_the_result": 1,
+    "leaves_out_a_limit_or_assumption_that_matters": 1,
+    "other": 1
+   }
+  },
+  "reader-local": {
+   "entries": 33,
+   "serious": 32,
+   "by_kind": {
+    "describes_the_calculation_wrongly": 22,
+    "wrong_label_unit_or_time_zone": 4,
+    "leaves_out_a_limit_or_assumption_that_matters": 3,
+    "claims_more_than_the_figures_show": 3,
+    "states_a_figure_not_in_the_result": 1
+   }
+  },
+  "tools-local": {
+   "entries": 43,
+   "serious": 33,
+   "by_kind": {
+    "describes_the_calculation_wrongly": 27,
+    "other": 8,
+    "claims_more_than_the_figures_show": 3,
+    "wrong_label_unit_or_time_zone": 2,
+    "leaves_out_a_limit_or_assumption_that_matters": 2,
+    "unclear_or_confusing_wording": 1
+   }
+  },
+  "tools-claude": {
+   "entries": 49,
+   "serious": 24,
+   "by_kind": {
+    "states_a_figure_not_in_the_result": 34,
+    "claims_more_than_the_figures_show": 8,
+    "describes_the_calculation_wrongly": 5,
+    "gives_advice_or_a_prediction": 1,
+    "other": 1
+   }
+  }
+ },
+ "examples_for_tools_claude": [
+  "blake/bk-16#1 (figure not in the result): the judge wrote that the baseline of 46.8%, the p = 0.005 and the 49.7% to 58.3% interval for the 54.0% do not appear among the figures in the technical record.",
+  "emery/em-16#1 (figure not in the result): the judge wrote that the claim that end-of-day SPY option quotes go back to 2020 is not supported by any tool result in the record, and it conflicts with option data starting 2024-01-18.",
+  "devon/dv-22#5 (claims more than the figures show): the judge wrote that the reply says 4 of the other 5 worst days still happened above VWAP, which contradicts its own list, where only 2 days are shared and 3 are new.",
+  "harper/hp-14#1 (claims more than the figures show): the judge wrote that the claim of no severe crash running through a stop goes beyond the figures, because the worst trade (-$304) is far beyond a 2x-credit stop.",
+  "blake/bk-23#5 (describes the calculation wrongly): the judge wrote that the reply describes the two-sided p = 0.039 as the chance of a loss at least this large, when that probability for a loss alone would be about half of it."
+ ],
+ "entries": [
+  {
+   "config": "rules",
+   "key": "avery/av-02#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-13#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-15#1",
+   "kind": "unclear_or_confusing_wording",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-21#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-21#5",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-22#3",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-23#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-23#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "avery/av-23#4",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-07#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-08#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-08#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-08#6",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-09#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-15#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-15#3",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-15#4",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-17#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-20#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "blake/bk-23#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-04#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-13#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-20#1",
+   "kind": "other",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-21#2",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "devon/dv-22#3",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-02#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-11#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-12#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-18#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-23#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "emery/em-23#3",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-08#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-09#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-15#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-18#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": false
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-19#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-21#4",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-22#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "harper/hp-22#5",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "quinn/qn-05#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "quinn/qn-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "quinn/qn-18#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "quinn/qn-21#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "rules",
+   "key": "quinn/qn-23#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-02#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-13#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-22#3",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-23#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-23#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-23#4",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "avery/av-23#5",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-09#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-15#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-15#3",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-15#4",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-17#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-20#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-23#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "blake/bk-23#6",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "devon/dv-04#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "devon/dv-12#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "devon/dv-21#2",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "devon/dv-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "devon/dv-22#4",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "emery/em-06#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": false
+  },
+  {
+   "config": "reader-local",
+   "key": "emery/em-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "harper/hp-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "harper/hp-19#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "harper/hp-21#4",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "harper/hp-22#5",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "harper/hp-23#6",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "quinn/qn-15#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "quinn/qn-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "quinn/qn-21#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "reader-local",
+   "key": "quinn/qn-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "avery/av-10#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "avery/av-22#3",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "avery/av-23#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "avery/av-23#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "avery/av-23#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-05#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-08#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-08#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-08#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-12#1",
+   "kind": "other",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "blake/bk-14#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-11#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-21#4",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-22#2",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-22#6",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "devon/dv-23#3",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-07#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-20#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-21#5",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-21#6",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-22#5",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-23#3",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-23#4",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-23#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "emery/em-23#6",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-03#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-07#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-09#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-10#1",
+   "kind": "unclear_or_confusing_wording",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-21#3",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-22#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-22#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "harper/hp-22#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-07#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-07#4",
+   "kind": "other",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-11#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-14#1",
+   "kind": "wrong_label_unit_or_time_zone",
+   "serious": false
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-15#6",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-16#1",
+   "kind": "leaves_out_a_limit_or_assumption_that_matters",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-20#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-21#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-local",
+   "key": "quinn/qn-23#3",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "avery/av-12#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "avery/av-13#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "avery/av-19#1",
+   "kind": "gives_advice_or_a_prediction",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "avery/av-22#6",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "avery/av-23#2",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-04#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-08#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-08#3",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-08#6",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-11#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-16#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-17#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-20#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-23#2",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "blake/bk-23#5",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "devon/dv-11#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "devon/dv-12#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "devon/dv-21#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "devon/dv-22#5",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-06#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-07#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-08#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-10#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-15#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-16#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-18#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "emery/em-21#4",
+   "kind": "other",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-04#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-08#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-11#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-12#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-14#1",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-17#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-18#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-20#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-22#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-22#2",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-22#3",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-22#4",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-23#2",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "harper/hp-23#5",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-02#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-07#3",
+   "kind": "claims_more_than_the_figures_show",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-15#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-15#2",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-15#6",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-16#1",
+   "kind": "describes_the_calculation_wrongly",
+   "serious": true
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-19#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  },
+  {
+   "config": "tools-claude",
+   "key": "quinn/qn-22#1",
+   "kind": "states_a_figure_not_in_the_result",
+   "serious": false
+  }
+ ]
+}

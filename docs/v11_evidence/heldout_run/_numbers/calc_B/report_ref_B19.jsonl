@@ -1,0 +1,6 @@
+{"id": "q78a453d8f8", "reference": false, "why": "Options backtest (selling puts priced from stored option data), and the author expected the expiration to be asked; not a price-history question."}
+{"id": "q99e2ff1ae1", "reference": true, "why": "Price-history question with a determinate figure from one-minute and daily bars; program written."}
+{"id": "q3bed48615c", "reference": false, "why": "Options backtest (0DTE iron condor on stored option prices); not a price-history question."}
+{"id": "q4e3f636451", "reference": false, "why": "Options backtest (iron condor with a profit-taking exit on stored option prices); not a price-history question."}
+{"id": "q2cffa72f37", "reference": false, "why": "Options backtest; also the author expected the VIX threshold to be asked."}
+{"id": "q80a7c406f5", "reference": false, "why": "Options backtest (iron condor filtered by VIX); not a price-history question."}

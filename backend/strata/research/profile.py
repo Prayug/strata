@@ -35,13 +35,33 @@ def _whole_sessions(m: pl.DataFrame) -> pl.Series:
     return g.filter((pl.col("first") <= 585) & (pl.col("last") + 1 >= pl.col("cm") - 15))["d"]
 
 
+def _round4(df: pl.DataFrame) -> pl.DataFrame:
+    """Prices rounded to 4 decimals as they are loaded (V11), as numpy.round does in every calculation. The daily record is
+    stored in single precision (280.68 is held as 280.679993) and the minute bars are decimal: unrounded, a float32 artefact
+    decided whether a minute low was "below" a daily low it equals."""
+    return df.with_columns([pl.Series(c, np.round(df[c].to_numpy().astype(float), 4)) for c in ("open", "high", "low", "close") if c in df.columns])
+
+
+OPS = ("<", "<=", ">", ">=", "=", "abs>=")
+
+
+def _cmp(x: pl.Expr, op, v) -> pl.Expr:
+    """`x op v` for the comparison named. An operator this does not know is refused: until V11 any other operator was read
+    as ">" (or "<="), silently answering a different question."""
+    if op == "abs>=":
+        return x.abs() >= v
+    if op not in OPS:
+        raise ValueError(f"unknown comparison {op!r} (known: {', '.join(OPS)})")
+    return (x < v) if op == "<" else (x <= v) if op == "<=" else (x > v) if op == ">" else (x >= v) if op == ">=" else (x == v)
+
+
 def _minutes(store: MarketStore, sym: str) -> pl.DataFrame:
     m = store.read_minutes(sym, provider="alpaca")
     if m.is_empty():
         m = store.read_minutes(sym)
     if m.is_empty():
         return m
-    m = m.with_columns(et=pl.col("ts").dt.convert_time_zone("America/New_York"))
+    m = _round4(m).with_columns(et=pl.col("ts").dt.convert_time_zone("America/New_York"))
     return m.with_columns(d=pl.col("et").dt.date(), mod=pl.col("et").dt.hour().cast(pl.Int32) * 60 + pl.col("et").dt.minute().cast(pl.Int32)).filter((pl.col("mod") >= 570) & (pl.col("mod") < 960))
 
 
@@ -49,25 +69,45 @@ def _daily(store: MarketStore, sym: str) -> pl.DataFrame:
     d = store.read_daily(sym).sort("date")
     if d.is_empty():
         raise LookupError(f"No daily history is stored for {sym}.")
+    d = _round4(d)
     # The session's open is the engine's: the first one-minute bar's open where whole sessions of minute bars are stored, the
     # daily record's open before that. (Until V9 these profiles used the daily open throughout while studies used the
     # minute open, so "how often does SPY gap up 1%" gave 352 here and 353 in a study; the reference check found it.)
     m = _minutes(store, sym)
     if not m.is_empty():
         whole = _whole_sessions(m)
-        fo = m.filter(pl.col("d").is_in(whole.implode())).sort(["d", "mod"]).group_by("d", maintain_order=True).agg(pl.col("open").first().alias("_mo")).rename({"d": "date"})
-        d = d.join(fo, on="date", how="left").with_columns(open=pl.coalesce(pl.col("_mo"), pl.col("open"))).drop("_mo")
-    d = d.with_columns(prev_close=pl.col("close").shift(1), prev2_close=pl.col("close").shift(2), prev_high=pl.col("high").shift(1), prev_low=pl.col("low").shift(1))
+        # V11: so are its high and low, the highest bar high (lowest bar low) together with the official close; the previous
+        # session's are its own by the same rule. Until V11 the high and low were the daily record's throughout, while the
+        # study engine took both sides from the minute bars: "below the previous session's low" was 3,824 here, 3,881 there.
+        fo = m.filter(pl.col("d").is_in(whole.implode())).sort(["d", "mod"]).group_by("d", maintain_order=True).agg(
+            pl.col("open").first().alias("_mo"), pl.col("high").max().alias("_mh"), pl.col("low").min().alias("_ml")).rename({"d": "date"})
+        d = d.join(fo, on="date", how="left").with_columns(
+            open=pl.coalesce(pl.col("_mo"), pl.col("open")),
+            high=pl.when(pl.col("_mh").is_not_null()).then(pl.max_horizontal(pl.col("_mh"), pl.col("close"))).otherwise(pl.col("high")),
+            low=pl.when(pl.col("_ml").is_not_null()).then(pl.min_horizontal(pl.col("_ml"), pl.col("close"))).otherwise(pl.col("low"))).drop("_mo", "_mh", "_ml")
+    d = d.with_columns(prev_close=pl.col("close").shift(1), prev2_close=pl.col("close").shift(2), prev_high=pl.col("high").shift(1), prev_low=pl.col("low").shift(1),
+                       prev_date=pl.col("date").shift(1))
     d = d.with_columns(gap=(pl.col("open") / pl.col("prev_close") - 1) * 100, prev_return=(pl.col("prev_close") / pl.col("prev2_close") - 1) * 100,
                        oc=(pl.col("close") / pl.col("open") - 1) * 100, cc=(pl.col("close") / pl.col("prev_close") - 1) * 100, wd=pl.col("date").dt.weekday() - 1, mo=pl.col("date").dt.month())
-    return d
+    # streaks ending the previous session, counted here over every stored session: until V11 they were counted on the rows
+    # left by earlier filters and the period cut ([weekday Mon, up_streak >= 2] gave 277 sessions, the reverse order 232)
+    up, dn, ups, dns = 0, 0, [], []
+    for r in d["cc"].to_list():
+        ups.append(up)
+        dns.append(dn)
+        up, dn = (up + 1, 0) if r is not None and r > 0 else (0, dn + 1) if r is not None and r < 0 else (0, 0)
+    return d.with_columns(up_streak=pl.Series(ups, dtype=pl.Int64), down_streak=pl.Series(dns, dtype=pl.Int64))
 
 
-def _vix(store: MarketStore) -> pl.DataFrame | None:
+def _vix(store: MarketStore, sessions: pl.DataFrame) -> pl.DataFrame | None:
+    """(date, vix_prev). Given the instrument's sessions (with `prev_date`, from _daily): the VIX close dated the instrument's
+    previous session, null when the VIX has no row that day (V11, as the reference does; the VIX file's previous row was a
+    holiday row on 38 to 41 SPY sessions). The sessions are required: the VIX file's own previous row is another day."""
     v = store.read_daily("VIX")
     if v.is_empty():
         return None
-    return v.sort("date").select("date", pl.col("close").shift(1).alias("vix_prev"))
+    v = _round4(v.sort("date"))
+    return sessions.select("date", "prev_date").join(v.select(pl.col("date").alias("prev_date"), pl.col("close").alias("vix_prev")), on="prev_date", how="left").select("date", "vix_prev")
 
 
 def _filter_days(store: MarketStore, d: pl.DataFrame, conditions: list[dict]) -> tuple[pl.DataFrame, list[str]]:
@@ -77,24 +117,19 @@ def _filter_days(store: MarketStore, d: pl.DataFrame, conditions: list[dict]) ->
     for c in conditions or []:
         k, op, v = c.get("key"), c.get("op"), c.get("value")
         if k in ("prev_return", "gap"):
-            col = pl.col(k)
-            out = out.filter(col <= v if op in ("<=",) else col < v if op == "<" else col >= v if op == ">=" else col > v)
+            out = out.filter(_cmp(pl.col(k), op, v))
         elif k == "weekday":
             out = out.filter(pl.col("wd") == ["Mon", "Tue", "Wed", "Thu", "Fri"].index(v))
         elif k == "vix":
-            vx = _vix(store)
+            vx = _vix(store, out)
             if vx is None:
                 cannot.append("the VIX (no VIX history is stored)")
                 continue
-            out = out.join(vx, on="date", how="left").filter(pl.col("vix_prev") > v if op in (">", ">=") else pl.col("vix_prev") < v).drop("vix_prev")
+            # the operator as given (until V11 ">=" was applied as ">" and anything else as "<")
+            out = out.join(vx, on="date", how="left").filter(_cmp(pl.col("vix_prev"), op, v)).drop("vix_prev")
         elif k in ("up_streak", "down_streak"):
-            up = (pl.col("cc") > 0) if k == "up_streak" else (pl.col("cc") < 0)
-            s = out.with_columns(flag=up.shift(1).fill_null(False))
-            run, runs = 0, []
-            for f in s["flag"].to_list():
-                run = run + 1 if f else 0
-                runs.append(run)
-            out = s.with_columns(streak=pl.Series(runs)).filter(pl.col("streak") >= int(v)).drop("flag", "streak")
+            # counted in _daily over every session; the operator as given (until V11 always ">=": "= 3" counted 3 or more)
+            out = out.filter(_cmp(pl.col(k), op, int(v)))
         else:
             cannot.append(c.get("text") or k)
     return out, cannot
@@ -108,8 +143,13 @@ def _period(d: pl.DataFrame, period) -> pl.DataFrame:
     return d
 
 
+TIMING_MEASURES = ("abs_move", "range", "high_time", "low_time")
+
+
 def timing(store: MarketStore, symbol: str, measure: str = "abs_move", bucket: int = 30, period=None, conditions: list[dict] | None = None) -> dict:
     """When during the session: the bucket of the day's high or low, or the average absolute move per bucket."""
+    if measure not in TIMING_MEASURES:  # until V11 any other measure was answered as abs_move, silently
+        raise ValueError(f"unknown measure {measure!r} for when something happens during the session (known: {', '.join(TIMING_MEASURES)})")
     m = _minutes(store, symbol)
     source = "alpaca 1-minute bars (consolidated tape)"
     if m.is_empty():
@@ -166,6 +206,9 @@ SHARE_MEASURES = {"close>open": ("oc", 1, "closing above the open"), "close<open
                   "close>prev_close": ("cc", 1, "closing above the previous close"), "close<prev_close": ("cc", -1, "closing below the previous close")}
 
 
+AVERAGE_MEASURES = {"open_to_close": "oc", "return": "oc", "close_to_close": "cc"}
+
+
 def _wilson(k: int, n: int) -> list[float] | None:
     if not n:
         return None
@@ -181,10 +224,16 @@ def breakdown(store: MarketStore, symbol: str, by: str = "weekday", measure: str
     `measure` is an average (open_to_close, close_to_close) or, V10, a share of days (SHARE_MEASURES: "close<prev_close" is
     the share of days that closed below the previous close). Every group also carries both averages and both up-shares, so
     that a word with two readings ("red") can be answered with both."""
+    # an unknown grouping or measure is refused: until V11 any other grouping was read as month and any other measure as the
+    # open-to-close move ("best overnight return" answered with the open-to-close average)
+    if by not in ("weekday", "month"):
+        raise ValueError(f"unknown grouping {by!r} (known: weekday, month)")
+    if measure not in SHARE_MEASURES and measure not in AVERAGE_MEASURES:
+        raise ValueError(f"unknown measure {measure!r} (known: {', '.join(list(AVERAGE_MEASURES) + list(SHARE_MEASURES))})")
     d = _period(_daily(store, symbol), period).drop_nulls(["prev_close"])
     d, cannot = _filter_days(store, d, conditions or [])
     share = SHARE_MEASURES.get(measure)
-    col = share[0] if share else {"open_to_close": "oc", "return": "oc", "close_to_close": "cc"}.get(measure, "oc")
+    col = share[0] if share else AVERAGE_MEASURES[measure]
     sign = share[1] if share else 0
     key = "wd" if by == "weekday" else "mo"
     names = WEEKDAYS if by == "weekday" else MONTHS
@@ -240,8 +289,7 @@ def event_frequency(store: MarketStore, symbol: str, event: dict, period=None, c
     col = {"gap": "gap", "day_return": "cc", "prev_return": "cc"}.get(k_)
     if col is None:
         raise ValueError(f"how often {k_} happens is not available")
-    e = pl.col(col)
-    cond = e <= v if op == "<=" else e < v if op == "<" else e >= v if op == ">=" else e > v
+    cond = _cmp(pl.col(col), op, v)
     hit = d.filter(cond)
     what = {"gap": f"opened {abs(v):g}% or more {'above' if v > 0 else 'below'} the previous close", "cc": f"closed {abs(v):g}% or more {'above' if v > 0 else 'below'} the previous close"}[col]
     if not v:
@@ -305,6 +353,8 @@ def _rel_expr(rel: dict) -> pl.Expr:
     a, b = pl.col(rel["a"]), pl.col(rel["b"])
     if rel.get("pct"):
         b = b * (1 + float(rel["pct"]) / 100)
+    if rel.get("op") not in (">", "<", ">=", "<="):  # until V11 any other operator was read as "<=" ("close = open": 4,052 of 8,515)
+        raise ValueError(f"unknown comparison {rel.get('op')!r} between {rel['a']} and {rel['b']} (known: >, <, >=, <=)")
     return (a > b) if rel["op"] == ">" else (a < b) if rel["op"] == "<" else (a >= b) if rel["op"] == ">=" else (a <= b)
 
 
@@ -318,6 +368,9 @@ def relation_frequency(store: MarketStore, symbol: str, outcome: dict, period=No
     rels = [c["rel"] for c in conditions if c.get("key") == "rel"] + [outcome] + ([then] if then else [])
     feats = {r[x] for r in rels for x in ("a", "b")}
     d = _period(_daily(store, symbol), period).drop_nulls(["prev_close", "prev_high", "prev_low"])
+    unknown = sorted(str(f) for f in feats if ":" not in str(f) and f not in d.columns)
+    if unknown:  # a clear refusal, not a polars ColumnNotFoundError the agent does not catch
+        raise ValueError(f"unknown price {', '.join(unknown)} (known: {', '.join(DAILY_FEATURES)}, at:/high_by:/low_by:/high_from:/low_from: HH:MM)")
     d, minute = _with_features(store, symbol, d, feats)
     d, cannot = _filter_days(store, d, [c for c in conditions if c.get("key") != "rel"])
     for c in conditions:
@@ -336,7 +389,7 @@ def relation_frequency(store: MarketStore, symbol: str, outcome: dict, period=No
            "dates": [x.isoformat() for x in hit["date"].to_list()], "miss_dates": [x.isoformat() for x in d.filter(~cond)["date"].to_list()], "by_year": years, "conditions_not_evaluated": cannot,
            "bars": "one-minute bars (whole sessions only)" if minute else "daily bars",
            "notes": [("Measured on one-minute bars, on sessions whose minute bars cover the whole session; a price at a time of day is the close of the last minute that ended by then." if minute
-                      else "Measured on daily bars: each session's open, high, low and close against the previous session's.")]
+                      else "Measured session by session: each session's open, high, low and close against the previous session's; a high and a low are the one-minute bars' with the official close where they cover the session, else the daily record's.")]
            + ([f"Not applied (cannot be evaluated here): {', '.join(cannot)}."] if cannot else [])}
     if then:
         h2 = hit.filter(_rel_expr(then))

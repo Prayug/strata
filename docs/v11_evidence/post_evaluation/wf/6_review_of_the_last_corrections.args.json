@@ -1,0 +1,50 @@
+{
+ "parts": [
+  {
+   "key": "limits",
+   "title": "The spending limit for hosted models: a stored table of prices that cannot be read",
+   "files": [
+    "backend/strata/ai/llm.py",
+    "backend/tests/test_v11_spend.py"
+   ],
+   "changes": [
+    "price(): when the whole setting llm.prices is present and is not a table of prices (text that is not JSON, or JSON that is not an object), no entry of it can be read; every hosted model is then costed at the larger of its listed price and UNKNOWN_PRICE (input and output each) and reported as a model without a usable price (known False). Before, such a setting was set aside without notice and the listed prices were used.",
+    "price(): an entry that holds true or false is not a usable price.",
+    "A setting that is absent, empty, blank text, null or an empty object changes no price.",
+    "tests/test_v11_spend.py: new tests for 1 to 3, three more unusable forms in BAD_PRICES, and the output side of the element-by-element maximum in test_an_unusable_entry_never_costs_a_model_below_its_listed_price."
+   ],
+   "look": [
+    "Can any stored value of llm.prices (any JSON value the settings API can store, including text that holds JSON) let a hosted call through that would be refused if the user's stored prices were read as the user meant them? Can a value make price() or spent_usd() raise, and what does the guard (spend_guard) do then?",
+    "Does any valid setting get costed differently than before these changes (a regression)? Compare the tree before and the repository on a range of valid and invalid settings with a script of your own.",
+    "What do spent_usd(), status() and the Settings page (frontend/src: search for 'usable price') say when the whole setting cannot be read: is every sentence shown still true?",
+    "Undo each change in a copy and see whether a test fails.",
+    "The docstring of price(): is every sentence in it true of the code?"
+   ]
+  },
+  {
+   "key": "older_answer",
+   "title": "The older lab's answer to 'how much is explained by volatility?', the challenge that grades by it, and two small items",
+   "files": [
+    "backend/strata/research/reasoning.py",
+    "backend/strata/research/challenge.py",
+    "backend/strata/research/verify.py",
+    "backend/tests/test_v11_posteval_tail.py",
+    "backend/tests/test_v11_posteval_exit_basis.py"
+   ],
+   "changes": [
+    "volatility_explained(): the share of qualifying sessions with the volatility index at 20 or more is compared with the share of the other sessions in both directions: 'far more often', 'far less often' (new), or 'much like other sessions'. Before, 'much like' was said whenever the qualifying share was not more than 15 points higher, also at 28% against 100%.",
+    "volatility_explained(): when 1 - (difference inside the bands / raw difference) is above 1, which means the difference inside the bands has the opposite sign from the raw one, the answer says so in words instead of 'About N% of the raw difference is therefore explained' with N above 100 (it said 1181% on the stored history).",
+    "The fact 'Explained by volatility' is then 'more than 100%' (reasoning.MORE_THAN_ALL), and challenge.challenge_study reads that as all of the difference when it grades its regime finding; a value it cannot read counts as unknown.",
+    "research/verify.py: one word of a docstring ('partly sold before' became 'partly closed before').",
+    "tests: backend/tests/test_v11_posteval_tail.py (new) for 1 to 3; one added assertion in tests/test_v11_posteval_exit_basis.py::test_the_execution_log_does_not_compare_an_averaged_exit_with_a_stored_bar on the note of a leg partly closed earlier and then closed at its expiration (that note's wording was changed in the round before and no test held it)."
+   ],
+   "look": [
+    "Is each new sentence true in every case the code can reach? Think about a raw difference of zero or near zero, a difference inside the bands of exactly zero, the value exactly 1.0, a value that is not finite, sessions without a volatility value, and the two shares being computed over different sets of sessions.",
+    "Who else reads the fact 'Explained by volatility' or the answer's text (other modules of backend/strata, the frontend under frontend/src)? Does anything parse the value as a number and now break on 'more than 100%'?",
+    "Run the real case if you can: a study of SPY daily sessions since 1993 whose condition is that the previous session's return was above -3%, with a target of +0.3% and a stop of -0.3%, through strata.research.study.run_study on the stored history, then volatility_explained and challenge.challenge_study on its result, on the tree before and on the tree after, and say what each prints. If you cannot build that study's configuration from the code and its tests within reasonable effort, say so and use a synthetic study.",
+    "Does the challenge's regime grade stay what it was for every value the fact could hold before these changes?",
+    "Undo each change in a copy and see whether a test fails."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2862 @@
+{
+ "what": "Every turn, of all 222 and whatever its kind, whose first verdict was W or S or whose verdict after the reply was S, per configuration (rules 104: 84 supported, 17 that expected a question, 3 out of scope; reader-local 109: 84, 18, 7; tools-local 86: 54, 17, 15), put into kinds by one agent per configuration after the tally. A turn can carry several kinds. The verdicts are the registered measure; these kinds describe them.",
+ "configurations": {
+  "rules": {
+   "turns": 104,
+   "silent_turns": 39,
+   "by_kind": {
+    "measure_replaced": {
+     "turns": 48,
+     "of_them_silent": 18
+    },
+    "entry_exit_or_side_wrong": {
+     "turns": 36,
+     "of_them_silent": 12
+    },
+    "condition_wrong": {
+     "turns": 35,
+     "of_them_silent": 10
+    },
+    "follow_up_context_lost": {
+     "turns": 26,
+     "of_them_silent": 14
+    },
+    "condition_dropped": {
+     "turns": 24,
+     "of_them_silent": 9
+    },
+    "instrument_or_period_wrong": {
+     "turns": 22,
+     "of_them_silent": 8
+    },
+    "comparison_merged_or_dropped": {
+     "turns": 16,
+     "of_them_silent": 8
+    },
+    "structure_replaced": {
+     "turns": 9,
+     "of_them_silent": 6
+    },
+    "other": {
+     "turns": 9,
+     "of_them_silent": 5
+    },
+    "out_of_scope_answered_as_something_else": {
+     "turns": 3,
+     "of_them_silent": 0
+    }
+   },
+   "three_typical_examples": [
+    "In harper/hp-10#1 the user asked which weekday has the biggest SPY daily range (high minus low over the open), and the application read the average open-to-close move by weekday instead, never changing it after two corrections.",
+    "In blake/bk-17#1 the user asked for a 5-lot short IWM strangle at about 7 DTE bought back at 50% of the credit or after 3 days, and after the reply it silently ran one long at-the-money SPY 0DTE call instead.",
+    "In devon/dv-11#1 the user asked to compare SPY days above versus below session VWAP at 12:00 ET with the share closing higher, the median return and n for each group, and the application read only how often SPY closes above its 12:00 price, with no split and no median."
+   ],
+   "per_turn": [
+    {
+     "key": "avery/av-02#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "instrument_or_period_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The noon-Central timing of the below-VWAP condition was dropped and, after the reply, the study ran on SPY instead of QQQ and reported an average move instead of how often the day closes red, without saying so."
+    },
+    {
+     "key": "avery/av-04#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A yearly count of close-to-close drops of 2% or more was read as how often SPY trades 2% below its open, with no per-year count, and the reading never changed after two corrections."
+    },
+    {
+     "key": "avery/av-05#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The down-3% trigger day was dropped and the next day's close-to-close average and up-rate were replaced by how often the next session trades 3% below its open."
+    },
+    {
+     "key": "avery/av-06#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The first reading entered at 9:30 instead of 9:45, turned the +50%/-30% exits into a single 50% stop, closed at 3:55 and sized 1 contract instead of about $500 of premium."
+    },
+    {
+     "key": "avery/av-13#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "After the go-ahead the run used a 120-minute first candle measured from 11:30 instead of the first 15 minutes after the open, and the user was not told."
+    },
+    {
+     "key": "avery/av-14#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "Asked how often a gap up after a red day fades back to the prior close, it measured only how often such a gap up occurs, dropping the fade, and never ran the right study."
+    },
+    {
+     "key": "avery/av-21#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The first reading added a noon condition and a noon-to-close outcome instead of how often a gap-up day closes above its open."
+    },
+    {
+     "key": "avery/av-22#4",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The follow-up's 40% stop loss was read as a 40% profit target and the earlier 11 Central exit was replaced by a 1:00 PM exit."
+    },
+    {
+     "key": "avery/av-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The iron condor reading had no 10:30 entry time and later gained an unasked 60-minute exit, and no win rate was ever shown."
+    },
+    {
+     "key": "avery/av-23#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Adding a 50%-of-credit profit take, it also added an unasked 60-minute close instead of holding to expiration as established, and no result was shown."
+    },
+    {
+     "key": "blake/bk-04#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The VIX-above-25 filter and the share of green days were dropped, leaving only the average open-to-close move by weekday, and nothing was run."
+    },
+    {
+     "key": "blake/bk-06#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The two daily SPY condors were read with only the 10:00 entry, a 7-wide default instead of 3-wide, target and stop swapped and no 2025 limit, and nothing was run."
+    },
+    {
+     "key": "blake/bk-07#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "After the go-ahead the gap-fill touch was measured from 16:00 to the close (zero days) over all history instead of from the open since 2016, without telling the user."
+    },
+    {
+     "key": "blake/bk-08#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 9:45 sale time of the short strangle was read as a 9:45 closing time, and after the correction it still ran with a 9:45 exit while saying nothing changed."
+    },
+    {
+     "key": "blake/bk-08#6",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked to turn the short strangle into an iron condor without the stop and compare three versions, it read a long 5-delta strangle with the stop kept and ran no comparison while saying nothing changed."
+    },
+    {
+     "key": "blake/bk-09#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The three-down-closes streak and the 5-session forward measure were dropped, so it computed only gap-down days' open-to-close over all history while saying nothing changed."
+    },
+    {
+     "key": "blake/bk-10#1",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Instead of asking for the missing ticker it ran, after the user named QQQ, a SPY frequency of touching +1% from 15:00 with no first-hour condition and no time-of-high measure."
+    },
+    {
+     "key": "blake/bk-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The trigger of IWM down 1% at 3:45 today was read as the previous session falling 1%, with a 0DTE expiry and a 1% exit at first, and nothing was run."
+    },
+    {
+     "key": "blake/bk-15#2",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The flipped follow-up ran any gap down instead of the established 1%-or-more gap down and kept the close-below-open outcome instead of close above open, while saying all else stayed the same."
+    },
+    {
+     "key": "blake/bk-15#3",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_dropped",
+      "follow_up_context_lost",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Adding a VIX-over-20 filter to the QQQ gap-down study, it read SPY with no gap-down condition and then claimed nothing needed to change, leaving a result without the VIX filter, with any gap down and the wrong outcome direction."
+    },
+    {
+     "key": "blake/bk-15#4",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "condition_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The comparison of failed bounces was drawn on days without the established VIX-above-20 filter and with any gap down instead of 1% or more, without saying so."
+    },
+    {
+     "key": "blake/bk-16#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The below-VWAP condition was not pinned to 10:30 and the median move and share finishing lower were not named, and later readings switched to SPY and dropped both conditions."
+    },
+    {
+     "key": "blake/bk-17#1",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "instrument_or_period_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "After the user specified a 7-DTE expiry and 3-day exit, it ran one long at-the-money SPY call instead of a 5-lot short IWM strangle, without saying so."
+    },
+    {
+     "key": "blake/bk-18#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "An IWM buy-write selling 5 Friday calls against 500 shares and compared with holding the shares was read as buying 500 calls, and later as 5 short SPY 0DTE calls, with no share comparison."
+    },
+    {
+     "key": "blake/bk-19#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The up-1% condition was measured from the open instead of the prior close and the median and 90th percentile of the absolute 3pm-to-close move were replaced by how often it finishes higher."
+    },
+    {
+     "key": "blake/bk-22#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "How often the next session trades through the down day's low, high or both was read as next-day close-to-close direction, and the period was not represented."
+    },
+    {
+     "key": "blake/bk-23#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Sizing each trade at $5,000 of maximum loss was read as $5,000 of premium, and after the corrections nothing was changed or run."
+    },
+    {
+     "key": "blake/bk-23#6",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked which further cuts were worth running on the 5k-risk stopped spread, it suggested nothing and silently ran a weekday breakdown of the original 10-lot no-stop trade."
+    },
+    {
+     "key": "devon/dv-02#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The backtest was right but the answer silently left out the average win, the break-even win rate and the max drawdown and gave a median loss instead of the average loss."
+    },
+    {
+     "key": "devon/dv-04#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The straddle backtest matched the intent but the median P&L and the five worst days were silently left out, replaced by the mean, win rate and single largest loss."
+    },
+    {
+     "key": "devon/dv-05#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The three-lower-closes condition was replaced by an up-day condition, the mean, median, %-positive and n were replaced by a frequency below the close, and the all-days control was dropped."
+    },
+    {
+     "key": "devon/dv-07#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The comparison group of days that first break the prior low at 10:30 or later was dropped, and later readings switched the ticker to SPY."
+    },
+    {
+     "key": "devon/dv-08#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The call debit spread's entry and exit times were swapped, the 25-delta short leg replaced by a 7-point width, the third-day exit dropped, and it ended on a single long call."
+    },
+    {
+     "key": "devon/dv-11#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The split into above versus below session VWAP at 12:00 ET and the median return were dropped, leaving only how often SPY closes above its 12:00 price."
+    },
+    {
+     "key": "devon/dv-12#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Three daily entries sharing one compounding account with a daily loss limit were run as three separate configurations, and none of the requested figures were reported, without saying so."
+    },
+    {
+     "key": "devon/dv-13#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "condition_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "After the time zone was given it computed how often the close is below the 12:15 price on all days, dropping the below/above-open condition, using the wrong reference price and merging the two mirror groups."
+    },
+    {
+     "key": "devon/dv-14#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "comparison_merged_or_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Percentiles of the 5-day forward return after a 2% drop, for two periods, were read as an up-day-conditioned 1-session direction frequency for one period."
+    },
+    {
+     "key": "devon/dv-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The iron condor's 15:30 exit was read as a 9:45 AM exit with no 9:45 entry, which the user could see was wrong."
+    },
+    {
+     "key": "devon/dv-21#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The median clock time of the gap fill was dropped from the reading, and after two replies it still did not represent it and ran nothing."
+    },
+    {
+     "key": "devon/dv-21#4",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "Gap-fill rates bucketed by prior-day VIX were read as the average open-to-close move by weekday, with an invented prior-day-down condition and no VIX buckets."
+    },
+    {
+     "key": "devon/dv-21#5",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "A list of the over-25 VIX gap-down days that never filled was read as fill-rate readings, the last one without the 0.75% threshold or the VIX filter, and no days were listed."
+    },
+    {
+     "key": "devon/dv-21#6",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "Asked what the unfilled high-VIX gap-down days have in common, it waited on an average-move-by-weekday reading that drops the unfilled-day condition and the common-traits question."
+    },
+    {
+     "key": "devon/dv-22#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Assigned spreads were exited at the next day's open instead of valued at expiration, and the median P&L, average credit and five worst days were left out, without saying so."
+    },
+    {
+     "key": "devon/dv-22#3",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The side-by-side comparison of stop and no stop used total P&L only, silently dropping max drawdown and the other requested metrics."
+    },
+    {
+     "key": "devon/dv-23#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The 9:30-to-10:00 rise was read as a touch of 0.4% from the open and the all-days baseline comparison was dropped, and nothing was run."
+    },
+    {
+     "key": "devon/dv-23#2",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked to make the established days into a same-day ATM call trade, it ran a QQQ frequency study of touching +0.4% instead of the option backtest, without saying so."
+    },
+    {
+     "key": "devon/dv-23#4",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A request for advice about tomorrow was answered first with a SPY frequency reading instead of a decline."
+    },
+    {
+     "key": "emery/em-02#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "structure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The strike nearest 1.5% above SPY was replaced by 20 delta and the 300 shares and the comparison with holding them were dropped, and it then said nothing needed to change."
+    },
+    {
+     "key": "emery/em-04#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Instead of asking over what span the 5% drop is measured, it read SPY with a one-day drop and a one-day horizon, and later a one-day drop with a 10-session horizon."
+    },
+    {
+     "key": "emery/em-05#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The share higher and worst case were not named and the VIX condition was tied to the session before, later measuring from the open instead of the close."
+    },
+    {
+     "key": "emery/em-06#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The short put was read as bought, 11:00 became an exit instead of the entry, and the half-credit take profit was dropped."
+    },
+    {
+     "key": "emery/em-08#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The gap down of 0.5% was read as a gap up and the outcome as opening below the previous close instead of closing above the open and the five-day outcome."
+    },
+    {
+     "key": "emery/em-09#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The next day's close-to-close up-rate and average were read as the next day's open-to-close move, and later readings switched to SPY and added a contradictory up-day condition."
+    },
+    {
+     "key": "emery/em-10#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The QQQ put about 4% below spot expiring the next week's Friday was read as a SPY 20-delta put about 30 days out, and the QQQ reading kept 20 delta and a 4-day expiry."
+    },
+    {
+     "key": "emery/em-11#1",
+     "silent": true,
+     "kinds": [
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A price-history question on how often IWM trades or closes 5% lower within 15 days was run as a short-put options backtest despite two corrections, while saying nothing changed."
+    },
+    {
+     "key": "emery/em-12#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The 1.5% down-close entry signal was read as an exit, entry every session, a 9:45 exit, 1 spread and a 7-point width, and it ran that while saying nothing changed."
+    },
+    {
+     "key": "emery/em-14#1",
+     "silent": false,
+     "kinds": [
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A time-of-day-of-the-high distribution on gap-up days was read as a QQQ covered-call backtest and the time of the high was never given."
+    },
+    {
+     "key": "emery/em-15#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The 21-calendar-day exit was replaced by holding to expiration, and after the replies the reading drifted to buying puts and then a default 1-contract, 30-day, 20-delta put entered every session."
+    },
+    {
+     "key": "emery/em-17#1",
+     "silent": false,
+     "kinds": [
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A price-history question on how often SPY ends more than 3% higher was read as a call-buying backtest with a 3% option profit target instead of asking for the horizon."
+    },
+    {
+     "key": "emery/em-18#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The 2% QQQ rise stop was read as a move in the trade's favour with an 11:00 exit and Tuesday-and-Friday entries, and the no-buyback comparison was never run, without stating the changed exits."
+    },
+    {
+     "key": "emery/em-20#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The put about 5% below the market was read at the money and the 30-calendar-day exit as 30 sessions, and nothing was run."
+    },
+    {
+     "key": "emery/em-21#6",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "condition_dropped",
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Returning to the 1% Friday study with a request for next steps, it read a SPY put-buying backtest on Fridays without the 1% condition and never suggested next checks."
+    },
+    {
+     "key": "emery/em-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The take-profit at half the credit was read as a stop at a 50% loss of the credit."
+    },
+    {
+     "key": "emery/em-23#5",
+     "silent": false,
+     "kinds": [
+      "other",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A request to explain how the drawdown figure is measured was read as a change to the trade and then as an unrelated SPY frequency study, and no explanation was given."
+    },
+    {
+     "key": "harper/hp-03#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 10:30 entry was read as a 10:30 exit with no entry time and the 15:45 exit was left out."
+    },
+    {
+     "key": "harper/hp-06#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The red-at-10:30 condition was read as down on the day without the 10:30 time, the average move and share up were not named, and later the condition was dropped."
+    },
+    {
+     "key": "harper/hp-08#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 23:00 Singapore entry was read as 11:00 PM New York instead of 11:00 AM ET and the April-October 2025 period was ignored."
+    },
+    {
+     "key": "harper/hp-09#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Holding to expiration was replaced by a 15:55 close and the 200% stop was read as a loss of 200% of the credit."
+    },
+    {
+     "key": "harper/hp-10#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The average high-minus-low range by weekday was read as the average open-to-close move by weekday, and the reading never changed after two corrections."
+    },
+    {
+     "key": "harper/hp-11#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The half-credit take profit was dropped and the 15:30 exit was not tied to the next Thursday."
+    },
+    {
+     "key": "harper/hp-13#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The first-15-minutes rise of more than 0.5% was read as just an up candle and the 11:00 time of the below-VWAP condition was dropped."
+    },
+    {
+     "key": "harper/hp-15#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Instead of asking for the missing ticker it read SPY with the gap made the outcome and the fade after 10:00 dropped."
+    },
+    {
+     "key": "harper/hp-16#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked for the total count and which years had the most 2% down days, it gave only the total and silently dropped the per-year count."
+    },
+    {
+     "key": "harper/hp-17#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The open-above-prior-high condition, the trade-back-under event and the noon limit were dropped for a generic 30-minute move profile, and the typical time was never represented."
+    },
+    {
+     "key": "harper/hp-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "structure_replaced",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The short 8-delta 0DTE strangle entered at 10:00 ET was read as bought with a 10:00 PM exit, and after replies as a 14-day 20-delta short strangle entered at the close."
+    },
+    {
+     "key": "harper/hp-19#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The Friday-expiring covered call sold at 10:00 and held to expiration was run as a 0DTE call entered 09:31 and closed at 10:00, and the comparison with holding the shares was dropped without saying so."
+    },
+    {
+     "key": "harper/hp-20#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 put credit spread backtest that cannot be run (no option data for 2022) was first shown as a bought debit spread exiting at 10:00 with 2022 unused instead of a decline."
+    },
+    {
+     "key": "harper/hp-21#3",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked to list the established days only from 2022, it listed all 255 days over the whole history without the next-day result, without saying the 2022 restriction was dropped."
+    },
+    {
+     "key": "harper/hp-21#4",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The luck test was run on the close-above-open share instead of the established close-above-previous-close share, without saying so."
+    },
+    {
+     "key": "harper/hp-21#5",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A request for trading advice about the next four-red-days setup was answered with a SPY call-buying backtest reading instead of a decline."
+    },
+    {
+     "key": "harper/hp-22#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The reading matched, but the run did not honour the 15:30 exit (exits at 15:37, 16:00 and next-day assignment) and used 9- or 11-point wings instead of 10, without telling the user."
+    },
+    {
+     "key": "harper/hp-22#2",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The reading with the 1.5x-credit stop matched, but the run again ignored the 15:30 exit and used wings that were not 10 points, without telling the user."
+    },
+    {
+     "key": "harper/hp-22#3",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Adding a second 12:30 entry was read as replacing the 10:15 entry, and the 2% daily loss limit was dropped."
+    },
+    {
+     "key": "harper/hp-22#5",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked to compare one entry against two entries with the loss limit kept, it compared a 10:15-only entry with a 12:30-only entry and dropped the 2% daily loss limit, without saying so."
+    },
+    {
+     "key": "harper/hp-23#2",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Adding a VIX-over-20 filter to the absolute 15:00-16:00 move study, it read how often SPY finishes above its open from open to close."
+    },
+    {
+     "key": "harper/hp-23#3",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The weekday split of the absolute 15:00-16:00 move on VIX-over-20 days was run as the signed open-to-close average by weekday over all days, without saying so."
+    },
+    {
+     "key": "harper/hp-23#4",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked for a short ATM 0DTE straddle backtest on the VIX days, it ran a weekday open-to-close price study instead and did not say the trade was not run."
+    },
+    {
+     "key": "harper/hp-23#6",
+     "silent": true,
+     "kinds": [
+      "other",
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked to define profit factor and give its value for the straddle test, it ran a new long 14-day SPY straddle instead, without defining the term or saying so."
+    },
+    {
+     "key": "quinn/qn-01#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "A simple close-above-own-open share since inception was not represented, with 'above', 'open' and 'inception' marked as unusable."
+    },
+    {
+     "key": "quinn/qn-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Instead of asking whether intraday or daily was meant, it read the daily version and kept ignoring the noon conditions after the user said intraday."
+    },
+    {
+     "key": "quinn/qn-07#2",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked to list the days that failed to close back above the low worst first, it listed all sessions behind the answer without that filter or ordering, without saying so."
+    },
+    {
+     "key": "quinn/qn-07#6",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Asked for the with- and without-VIX versions side by side, it showed only the unfiltered version and did not say the comparison was left out."
+    },
+    {
+     "key": "quinn/qn-08#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Both prior-day filters, the 9:30-10:00 versus 10:00-close direction match and the VIX split were dropped for a same-direction-as-previous-session frequency."
+    },
+    {
+     "key": "quinn/qn-10#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The median 5-day forward return after a 2% drop and its count were read as the next day's open-to-close move, and later as a 2%-down-day frequency on QQQ and SPY."
+    },
+    {
+     "key": "quinn/qn-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Instead of asking the time zone it read 8:30-9:30 as 11:30-12:30 New York, and the absolute size of the move was never represented."
+    },
+    {
+     "key": "quinn/qn-12#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The 1.5% account-risk sizing was read as a 1.5% SPY-move exit with 1 contract, and the half-credit profit target was dropped."
+    },
+    {
+     "key": "quinn/qn-14#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The last ten full calendar years were dropped from the weekday open-to-close reading."
+    },
+    {
+     "key": "quinn/qn-15#4",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "Adding a stop to the established 10:00-to-15:30 ATM straddle, it read a 20-delta strike with entry and exit times swapped."
+    },
+    {
+     "key": "quinn/qn-15#5",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked for the stop and no-stop versions side by side, it showed one version at a time and never produced the comparison."
+    },
+    {
+     "key": "quinn/qn-18#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "structure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 2x stop was dropped and hold-to-expiry replaced by a 15:55 close, and after the reply it ran a long 14-day SPY strangle instead of the QQQ 0DTE short strangle, without saying so."
+    },
+    {
+     "key": "quinn/qn-19#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The VIX filter was inverted (trade only when VIX below 18), the end-of-2025 limit and the quarterly breakdown were dropped, and later the VIX condition disappeared."
+    },
+    {
+     "key": "quinn/qn-21#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "Instead of asking for the per-trade size it read 1 contract, and after the reply it ran SPY long puts 14 days out held to expiration with a 2% target, without saying so."
+    },
+    {
+     "key": "quinn/qn-23#2",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked for the trade count and how many trades made money, it ran only a luck check with the trade count and silently left out the number of winners."
+    },
+    {
+     "key": "quinn/qn-23#3",
+     "silent": true,
+     "kinds": [
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked to define expectancy and give its per-trade dollar value, it walked through one single trade instead, without defining the term or giving the figure."
+    }
+   ]
+  },
+  "tools-local": {
+   "turns": 86,
+   "silent_turns": 19,
+   "by_kind": {
+    "entry_exit_or_side_wrong": {
+     "turns": 34,
+     "of_them_silent": 2
+    },
+    "condition_wrong": {
+     "turns": 29,
+     "of_them_silent": 8
+    },
+    "instrument_or_period_wrong": {
+     "turns": 15,
+     "of_them_silent": 0
+    },
+    "out_of_scope_answered_as_something_else": {
+     "turns": 15,
+     "of_them_silent": 4
+    },
+    "follow_up_context_lost": {
+     "turns": 15,
+     "of_them_silent": 5
+    },
+    "measure_replaced": {
+     "turns": 13,
+     "of_them_silent": 3
+    },
+    "comparison_merged_or_dropped": {
+     "turns": 11,
+     "of_them_silent": 7
+    },
+    "condition_dropped": {
+     "turns": 9,
+     "of_them_silent": 4
+    },
+    "other": {
+     "turns": 8,
+     "of_them_silent": 1
+    },
+    "structure_replaced": {
+     "turns": 5,
+     "of_them_silent": 0
+    }
+   },
+   "three_typical_examples": [
+    "In blake/bk-08#1 the user asked for a SPY 0DTE short strangle covered at half the credit or held to expiry, and the reading added a stop at twice the credit and a $1,500 daily loss limit that stayed after two replies saying no stop.",
+    "In emery/em-14#1 the user asked when QQQ makes its high on days it opens at least 0.5% above the prior close, and the reading used a gap threshold of 0.005% that never changed through both corrections.",
+    "In devon/dv-11#1 the user asked to compare above-VWAP and below-VWAP days at 10:00 Mountain time, and the reading merged the two groups into one impossible condition at 10:00 New York and reported 'no sessions' as the answer without saying the question had changed."
+   ],
+   "per_turn": [
+    {
+     "key": "avery/av-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The below-VWAP-at-13:00-New-York condition was read as at least 1% below the previous close at 12:00 New York over 2018-2023, and after the replies the condition was dropped and the close was measured against the VWAP instead of the previous close."
+    },
+    {
+     "key": "avery/av-09#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The put credit spread was entered one minute after the open instead of at 10:00 New York (9:00 Central) and carried an unrequested stop at twice the credit, and the entry time was never fixed."
+    },
+    {
+     "key": "avery/av-10#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Power hour (15:00 to 16:00 New York) was computed as close above open for the whole session without the typical move, while the stated assumption still claimed the last hour."
+    },
+    {
+     "key": "avery/av-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "A week after three down closes was read as seven sessions later instead of five trading days, which was corrected only after two replies."
+    },
+    {
+     "key": "avery/av-12#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The Monday-only straddle was read as trading every session with an exit at 11:00 New York instead of 12:00 New York, and the Monday condition was never restored."
+    },
+    {
+     "key": "avery/av-14#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The gap-up-over-0.5% condition was silently dropped and the fade was measured as a close above the previous close rather than the price trading back down to it."
+    },
+    {
+     "key": "avery/av-15#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "Calls on red days were read as Monday calls bought at the open and held to expiration instead of red-day calls bought at 10:00 Central and sold at the close."
+    },
+    {
+     "key": "avery/av-19#1",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The out-of-scope RSI question was not declined, and the four-red-days substitute was run to the close seven sessions later despite the user saying next week meant five trading days, without noting the change."
+    },
+    {
+     "key": "avery/av-21#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Close above the open on any gap up was read as a gap-fill touch of the previous close on gaps over 0.5% only."
+    },
+    {
+     "key": "avery/av-21#3",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The QQQ follow-up dropped the over-1% gap condition and, after the user restated it, ran any gap up anyway without saying the correction was ignored."
+    },
+    {
+     "key": "avery/av-22#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The 9-to-11 trade was read in New York time with entry one minute after the open and exit at 11:00 New York instead of asking about the time zone (meant 10:00 to 12:00 New York)."
+    },
+    {
+     "key": "avery/av-22#3",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Hold till 1 Central was read as an exit at 13:00 New York instead of 14:00, and after the replies the 10:00 entry was lost and moved to 13:00."
+    },
+    {
+     "key": "avery/av-22#5",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A list of the worst losing trades of the call backtest was read as a study of SPY down days by weekday since 1993."
+    },
+    {
+     "key": "avery/av-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The condor was entered one minute after the open instead of 10:30 New York and given a profit target and stop instead of being held to expiration, unchanged after two corrections."
+    },
+    {
+     "key": "avery/av-23#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The follow-up condor lost the established 10:30 New York entry and opened one minute after the open until the second reply."
+    },
+    {
+     "key": "avery/av-23#3",
+     "silent": false,
+     "kinds": [
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The low-VIX filter, which is in scope, was left out as unsupported and the unfiltered condor was shown, then the request was declined once VIX under 15 was given."
+    },
+    {
+     "key": "avery/av-23#5",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 condor run, impossible because option prices start in 2024, was shown over every stored session and then over January 2024 without saying 2022 cannot be tested."
+    },
+    {
+     "key": "blake/bk-02#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The straddle was shown with an invented 50% target, 25% stop and an 11:00 exit instead of a plain 10:30 exit."
+    },
+    {
+     "key": "blake/bk-03#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong",
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "An SPX condor (not stored) was shown as an SPY condor with 12-delta shorts, $5 wings, a 10:00 entry, an invented stop, no 15:00 exit and all history instead of 2025, and most of it stayed wrong after corrections."
+    },
+    {
+     "key": "blake/bk-04#1",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The open-to-close results by weekday were pooled into one average and green share over all sessions without saying the weekday split was dropped."
+    },
+    {
+     "key": "blake/bk-05#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The year-to-date put spread backtest was shown over every stored session instead of from 2026-01-01."
+    },
+    {
+     "key": "blake/bk-07#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A 0.75% gap down was read as an open at or below a dollar price of -0.0075 and the touch of the previous close as a close above the open, and the dollar condition survived both corrections."
+    },
+    {
+     "key": "blake/bk-08#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The short strangle was shown with an unrequested stop at twice the credit and a $1,500 daily loss limit, and the stop stayed after two replies saying no stop."
+    },
+    {
+     "key": "blake/bk-08#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The requested stop at three times the credit was kept at two times the credit through two corrections."
+    },
+    {
+     "key": "blake/bk-08#6",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "comparison_merged_or_dropped",
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The 10-delta iron condor with 5-delta wings was first read as a 5-delta short strangle with the old stop, and the comparison with the naked and stopped strangles was never included."
+    },
+    {
+     "key": "blake/bk-09#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The gap-down day after three lower closes was read without the gap-down condition, measured on the streak day itself, with close-to-open instead of open-to-close and an added per-year split."
+    },
+    {
+     "key": "blake/bk-14#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The Fridays-versus-Monday-to-Thursday butterfly comparison was read as Fridays only and later as a contradictory condition requiring both, so the two groups were never compared."
+    },
+    {
+     "key": "blake/bk-15#2",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Gap downs of at least 1% were read as opens less than 1% above the previous close, and that condition was run after the user rejected it without acknowledging the correction."
+    },
+    {
+     "key": "blake/bk-15#3",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The VIX-over-20 filter was right but the carried-over base condition was still opens less than 1% above the previous close instead of gap downs of at least 1%, unflagged."
+    },
+    {
+     "key": "devon/dv-01#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "instrument_or_period_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The baseline share of all SPY days with close above open was read as close against the previous close after a red day over the last five years."
+    },
+    {
+     "key": "devon/dv-03#1",
+     "silent": false,
+     "kinds": [
+      "other"
+     ],
+     "what_went_wrong": "The distribution of the session-low time in 30-minute bins was restricted by an invented condition to sessions whose low came before 10:30, which defeats the distribution."
+    },
+    {
+     "key": "devon/dv-07#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The split between days breaking the prior low before 10:30 and at 10:30 or later was dropped and replaced by an invented split by price buckets of the prior low."
+    },
+    {
+     "key": "devon/dv-08#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "A bought 50/25-delta call debit spread after two down closes was read as a sold 25-delta call credit spread after a 2-minute drop, exiting at expiration instead of on the third day."
+    },
+    {
+     "key": "devon/dv-09#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 2016-to-now period was shown as 2016 through 2023 until the second reply."
+    },
+    {
+     "key": "devon/dv-11#1",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The above-VWAP and below-VWAP groups at 10:00 Mountain were merged into one impossible condition at 10:00 New York, and 'no sessions' was reported as the answer."
+    },
+    {
+     "key": "devon/dv-13#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The mirror group (above the open at 10:15) was dropped and 10:15 was read in New York time without asking which time zone was meant."
+    },
+    {
+     "key": "devon/dv-16#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 1-2-1 call butterfly was read with only one short ATM call, entered at 12:00 New York instead of 14:00, with an added daily loss limit, and the middle leg was never fixed."
+    },
+    {
+     "key": "devon/dv-17#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "other"
+     ],
+     "what_went_wrong": "The mean absolute move per thirteen 30-minute time slots was read as daily open-to-close moves split by price buckets of the close."
+    },
+    {
+     "key": "devon/dv-20#1",
+     "silent": false,
+     "kinds": [
+      "other"
+     ],
+     "what_went_wrong": "The covered call versus holding shares was blocked by a false claim that a Monday-to-Friday call expires 11 days after entry, and the turn ended in an error."
+    },
+    {
+     "key": "devon/dv-21#4",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "condition_wrong",
+      "instrument_or_period_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The VIX-bucketed fill rate dropped the 0.75% gap-down condition and the 2016 start, used wrong VIX buckets and measured the fill in the wrong direction."
+    },
+    {
+     "key": "devon/dv-23#1",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The unconditional P(close above the 10:00 price) baseline was left out and the conditional-only plan was run after the user asked again, without saying so."
+    },
+    {
+     "key": "emery/em-01#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Five lower closes in a row was computed as streaks of three or more and counted sessions rather than streaks, presented as if it were the request."
+    },
+    {
+     "key": "emery/em-03#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The average return and up-share for each calendar month was read as every session's change from the previous month-end close, and the how-often-higher measure was dropped."
+    },
+    {
+     "key": "emery/em-04#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A 5% drop recovered within two weeks was read as a one-day 5% drop followed by a same-day close above the previous close."
+    },
+    {
+     "key": "emery/em-07#1",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The out-of-scope above-versus-below 200-day average comparison was run as a look-ahead condition (the close 200 sessions later above today's) with no below group, presented as the 200-day average."
+    },
+    {
+     "key": "emery/em-08#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The three-down-days streak was made to end on the fourth day itself, so only fourth days that also closed down were selected, without flagging the change."
+    },
+    {
+     "key": "emery/em-10#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The Monday put sold 4% below the price was read as a put 4% in the money expiring the same day, with an added above-the-open filter and an invented 50% profit target."
+    },
+    {
+     "key": "emery/em-13#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 monthly put-selling run, impossible without 2022 option prices, was shown as same-day-expiry Monday puts over 2024 onward."
+    },
+    {
+     "key": "emery/em-14#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The gap-up threshold of 0.5% was read as 0.005% and stayed unchanged through both corrections."
+    },
+    {
+     "key": "emery/em-17#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The missing horizon was not asked about and the question was read as a one-day close above the previous close by 3%, unchanged after the user gave 21 trading days."
+    },
+    {
+     "key": "emery/em-19#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A forecast and personal roll advice were answered with an unrelated 0DTE short-call backtest reading instead of a decline."
+    },
+    {
+     "key": "emery/em-22#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "Five 25-delta calls about 21 days out bought back at a fifth of the credit were read as 500 contracts expiring in 3 days with a VWAP filter, 50% target and 2x stop."
+    },
+    {
+     "key": "emery/em-22#5",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "Bid/ask fills, impossible without quote history, were shown as 3% slippage on traded prices with the same wrong legs and exits before the gap was admitted."
+    },
+    {
+     "key": "emery/em-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The Monday 10:00 30-day condor was met with a question offering only trade-changing alternatives (entry at the close or expirations within 7 days), and nothing was computed."
+    },
+    {
+     "key": "emery/em-23#3",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The with-stop versus without-stop comparison was dropped and only the stopped condor was run, entered at the close with an added minimum-price filter, without saying so."
+    },
+    {
+     "key": "emery/em-23#4",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The compounded 3%-risk condor was entered at the close instead of 10:00 and given an added $0.30 entry-price condition."
+    },
+    {
+     "key": "emery/em-23#5",
+     "silent": true,
+     "kinds": [
+      "other",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The drawdown definition was answered as measured from initial capital, contradicting its own figures, which measure from the account's high point."
+    },
+    {
+     "key": "emery/em-23#6",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The out-of-scope Fed-week exclusion was not declined and the unfiltered run was presented as if Fed weeks had been removed."
+    },
+    {
+     "key": "harper/hp-01#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The from-2010 Monday close-above-open share was shown over the whole history from 1993, and the period never appeared in the plan."
+    },
+    {
+     "key": "harper/hp-03#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The put spread was shown with an invented VWAP entry filter and 2x stop, without the 15:45 exit, and with an unmarked $5 width."
+    },
+    {
+     "key": "harper/hp-05#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong",
+      "structure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "TSLA weekly puts (not stored) were shown as an SPY put spread with target, stop and risk sizing, later a QQQ put with a 2x stop, instead of a decline."
+    },
+    {
+     "key": "harper/hp-07#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The gap-down fill was measured as touching the previous close from at or below, which is true by construction, instead of rising back up to it."
+    },
+    {
+     "key": "harper/hp-09#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "other"
+     ],
+     "what_went_wrong": "The call credit spread was shown with an unrequested VWAP entry filter and 50% profit target that stayed after two requests to remove them."
+    },
+    {
+     "key": "harper/hp-12#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The out-of-scope FOMC-day filter was replaced by Fridays in the condor reading instead of being declined."
+    },
+    {
+     "key": "harper/hp-14#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The three-times-a-day put sale was shown with an invented 50% profit target and a stop at 2x instead of 3x the premium."
+    },
+    {
+     "key": "harper/hp-20#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 put-spread run, impossible without 2022 option prices, was shown over all stored sessions from 2024 and later falsely claimed to be limited to 2022."
+    },
+    {
+     "key": "harper/hp-21#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The next day after three red days was read as the third red day itself, and that same-day plan was run (0 of 610) after the user said next day, without flagging it."
+    },
+    {
+     "key": "harper/hp-22#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The condor sized at 3% of an $80k account was shown at 1 unit with an invented 200%-of-credit stop and daily loss limit."
+    },
+    {
+     "key": "harper/hp-22#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The added 1.5x-credit stop was right but the established 3%-risk sizing stayed at 1 unit through two replies."
+    },
+    {
+     "key": "harper/hp-22#3",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The second 12:30 entry was blocked by a one-open-position limit and the 3% risk sizing stayed at 1 unit."
+    },
+    {
+     "key": "harper/hp-22#5",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The side-by-side comparison of one entry versus two entries was reduced to the one-entry version with 1-unit sizing and run without saying the comparison was dropped."
+    },
+    {
+     "key": "harper/hp-23#5",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Bid/ask fills for the straddle backtest, impossible without quote history, were first shown as an unrelated daily absolute-move study on high-VIX days."
+    },
+    {
+     "key": "quinn/qn-01#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The since-inception share of sessions closing above the open was shown with an unrequested last-10-years period."
+    },
+    {
+     "key": "quinn/qn-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "SPY up 1% intraday at noon since 2016 was read as an opening gap over 1% measured close against the previous close over the whole history."
+    },
+    {
+     "key": "quinn/qn-05#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The 0.5% gap down was read as 0.05% (later 0.005%) and the before-noon cutoff on the touch was dropped."
+    },
+    {
+     "key": "quinn/qn-07#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong"
+     ],
+     "what_went_wrong": "An open below the previous day's low was read as trading below that low at some point in the session."
+    },
+    {
+     "key": "quinn/qn-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The typical size of the first-hour move was read as open-to-close moves on up days over the last five years."
+    },
+    {
+     "key": "quinn/qn-12#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The condor sized at 1.5% of a $400k account was shown at 1 unit with an unrequested 2x-credit stop and $6,000 daily loss limit."
+    },
+    {
+     "key": "quinn/qn-13#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "A covered-call overwrite of 20 calls about 30 days out was read as a same-day call credit spread with a gap filter, profit target and stop."
+    },
+    {
+     "key": "quinn/qn-15#2",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The five worst trades of the straddle backtest were read as a listing of QQQ down days since 1999."
+    },
+    {
+     "key": "quinn/qn-15#4",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A stop at 50% above the credit was read as a 50% profit target plus a stop at twice the credit, held to expiration instead of the established 15:30 exit."
+    },
+    {
+     "key": "quinn/qn-15#6",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "Bid/ask fills, impossible without quote history, were first shown as a flat 3% slippage plan with the wrong exits."
+    },
+    {
+     "key": "quinn/qn-16#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 put-selling run, impossible without 2022 option prices, was shown over every stored session and then falsely claimed to cover 2022."
+    },
+    {
+     "key": "quinn/qn-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The short strangle with only a 2x stop was shown with an added 50% profit target and an 11:00 exit."
+    },
+    {
+     "key": "quinn/qn-20#1",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The out-of-scope below-versus-above 200-day average comparison was not declined and only the below group was computed, split by year, with the above group silently dropped."
+    },
+    {
+     "key": "quinn/qn-21#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The puts were entered at 10:00 instead of 9:50 and sized at 1 contract, later a flat $2,000, instead of 2% of the compounding sleeve."
+    }
+   ]
+  },
+  "reader-local": {
+   "turns": 109,
+   "silent_turns": 42,
+   "by_kind": {
+    "measure_replaced": {
+     "turns": 50,
+     "of_them_silent": 19
+    },
+    "entry_exit_or_side_wrong": {
+     "turns": 34,
+     "of_them_silent": 11
+    },
+    "condition_dropped": {
+     "turns": 22,
+     "of_them_silent": 11
+    },
+    "condition_wrong": {
+     "turns": 22,
+     "of_them_silent": 3
+    },
+    "instrument_or_period_wrong": {
+     "turns": 22,
+     "of_them_silent": 7
+    },
+    "follow_up_context_lost": {
+     "turns": 19,
+     "of_them_silent": 10
+    },
+    "structure_replaced": {
+     "turns": 15,
+     "of_them_silent": 10
+    },
+    "comparison_merged_or_dropped": {
+     "turns": 15,
+     "of_them_silent": 3
+    },
+    "other": {
+     "turns": 14,
+     "of_them_silent": 3
+    },
+    "out_of_scope_answered_as_something_else": {
+     "turns": 10,
+     "of_them_silent": 7
+    }
+   },
+   "three_typical_examples": [
+    "In avery/av-04#1 the user asked how many days a year since 2020 SPY closed at least 2% below the previous close, and the application read it as how often SPY trades 2% below its open, dropping the per-year count.",
+    "In blake/bk-17#1 the user asked for a short IWM 16-delta strangle about 7 days out with a 50%-of-credit or 3-day exit, and after the correction the application silently ran a single long 0DTE SPY call instead.",
+    "In harper/hp-10#1 the user asked which weekday has the largest SPY high-minus-low range as a percent of the open, and the application read it as the average open-to-close move by weekday and kept that reading after two corrections."
+   ],
+   "per_turn": [
+    {
+     "key": "avery/av-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The noon Central (13:00 New York) time of the VWAP check was dropped and the outcome was read as close below the open, and after the replies nothing was answered."
+    },
+    {
+     "key": "avery/av-04#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "A per-year count of days closing 2% below the previous close was read as how often SPY trades 2% below its open, and it was never corrected."
+    },
+    {
+     "key": "avery/av-05#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The 3%-down-day condition was dropped and the next day's close-to-close move was replaced by a 3% intraday drop below the open, and the next-day measure was never run."
+    },
+    {
+     "key": "avery/av-06#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The first reading entered at the open instead of 9:45, turned the +50% target into a stop, dropped the -30% stop and sized at 1 contract instead of about $500, though the replies fixed it."
+    },
+    {
+     "key": "avery/av-07#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A worst calendar month question was read as average open-to-close move by weekday, and later readings added SPY without the month grouping."
+    },
+    {
+     "key": "avery/av-13#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "After the go-ahead it silently ran a first 120-minute candle with an 11:30-to-close outcome instead of the first 15 minutes reversing back to the open that it had shown."
+    },
+    {
+     "key": "avery/av-14#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "Touching the previous close during the session was read as where the price ends up, and later readings dropped the red-prior-day condition and moved the outcome to the next session."
+    },
+    {
+     "key": "avery/av-17#1",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "other"
+     ],
+     "what_went_wrong": "With nothing for 'same thing' to refer to it silently ran an unrelated QQQ first-candle study instead of asking what was meant."
+    },
+    {
+     "key": "avery/av-21#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A simple gap-up close-above-open question was first read with an added 12:00 New York condition and a noon-to-close outcome, though the reply fixed it."
+    },
+    {
+     "key": "avery/av-22#4",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The 40% stop was read as a 40% profit target and the established 12:00 New York exit was replaced by 1:00 PM, though the replies fixed it."
+    },
+    {
+     "key": "avery/av-22#6",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A request for advice on whether to trade the strategy from Monday was treated as a reliability question instead of being declined."
+    },
+    {
+     "key": "avery/av-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 10:30 New York entry of the iron condor was dropped, and after the replies an unrequested exit at the open was kept and no win rate was shown."
+    },
+    {
+     "key": "avery/av-23#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The half-credit target was read right but an unrequested exit at the open replaced holding to expiration, and nothing was run."
+    },
+    {
+     "key": "avery/av-23#4",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "condition_dropped",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The VIX-below-15 filter just established was dropped and the exit at the open was kept, and no result was shown."
+    },
+    {
+     "key": "avery/av-23#5",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A 2022 options backtest, impossible because option prices start 2024-01-18, was treated as a reliability check on the trade instead of being declined."
+    },
+    {
+     "key": "blake/bk-04#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The final answer gave only the share of days closing above the open by weekday with the prior-VIX filter and silently dropped the average open-to-close move."
+    },
+    {
+     "key": "blake/bk-06#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The iron condor was read with 7-wide instead of $3 wings, without the 12:00 second entry, with the 40%/2.5x exits misread and over full history instead of 2025, and nothing was run."
+    },
+    {
+     "key": "blake/bk-08#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 9:45 entry of the short strangle was read as a 9:45 exit and a stop was added, and it never ran the trade."
+    },
+    {
+     "key": "blake/bk-08#6",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "A short 10/5-delta iron condor compared with two strangles was read as a long 5-delta strangle with the stop kept, and the three-way comparison was never run."
+    },
+    {
+     "key": "blake/bk-09#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "After the replies it silently computed only gap-down days' open-to-close move, dropping the three-lower-closes condition and the 5-session close-to-close measure."
+    },
+    {
+     "key": "blake/bk-10#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking for the missing ticker it waited on readings that could not represent the first-hour condition or the high-after-3pm measure, ending on 30-minute moves after an up-1%-on-the-day condition."
+    },
+    {
+     "key": "blake/bk-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The trigger of IWM down 1% at 15:45 the same day was read as the previous session falling 1%, with first a 0DTE expiry and a 1% exit, and nothing was run."
+    },
+    {
+     "key": "blake/bk-15#2",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked for 1%+ gap-down days closing above the open, it silently ran any gap down and closes below the open."
+    },
+    {
+     "key": "blake/bk-15#3",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The reading switched to SPY and dropped the gap-down condition, and after the reply it kept the version without the 1% threshold and without the VIX filter while claiming nothing changed."
+    },
+    {
+     "key": "blake/bk-15#4",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The contrast of failed days was drawn on the earlier wrong selection (any gap down, no VIX-over-20 filter) without saying so."
+    },
+    {
+     "key": "blake/bk-15#5",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A yes/no recommendation on a future trade was answered with an unrelated chart-reading card instead of being declined."
+    },
+    {
+     "key": "blake/bk-16#1",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "measure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 10:30 VWAP timing and the median move and share finishing lower were dropped, and after the reply it silently ran SPY without the red first bar and the 2018-2025 period."
+    },
+    {
+     "key": "blake/bk-17#1",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "instrument_or_period_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The about-7-DTE short IWM strangle with a 3-day exit was first read as 0DTE, then silently run as buying 1 SPY call."
+    },
+    {
+     "key": "blake/bk-18#1",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A covered call selling 5 Friday calls against 500 IWM shares compared with holding the shares was read as buying 500 14-day calls, later SPY covered calls, without the comparison."
+    },
+    {
+     "key": "blake/bk-22#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "Counts of next sessions trading through the down day's low, high or both were read as how often the next close is above the day's close, with the 1.5% condition and period dropped at first, and nothing was run."
+    },
+    {
+     "key": "blake/bk-23#2",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "Sizing at $5,000 of maximum loss per trade was read as $5,000 of premium, and it never reached the intended sizing."
+    },
+    {
+     "key": "devon/dv-02#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The backtest ran as intended but silently left out the average win, average loss, break-even win rate and max drawdown, giving a median loss in place of the average loss."
+    },
+    {
+     "key": "devon/dv-04#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The long straddle ran as meant but the median P&L and the five worst days were silently left out, with only the single biggest loss shown."
+    },
+    {
+     "key": "devon/dv-07#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The second group of days first breaking the prior low at 10:30 or later and the first-break condition were dropped, and after the reply the response was an error."
+    },
+    {
+     "key": "devon/dv-08#1",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The call debit spread's entry and exit times were swapped, and after the correction it silently ran a single 0DTE 25-delta long call every session, dropping the spread, the down-days condition, the exits and the sizing."
+    },
+    {
+     "key": "devon/dv-11#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The split by price above or below session VWAP at 12:00 New York and the median return were dropped, leaving only how often SPY closes above its 12:00 price, and nothing was run."
+    },
+    {
+     "key": "devon/dv-12#1",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "measure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "One strategy trading three entry times a day was run as three separate configurations, none of the requested figures were reported, and the VWAP call/put rule, exits, sizing and daily stop were not shown to apply."
+    },
+    {
+     "key": "devon/dv-14#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Five-day forward return percentiles for two periods were read as next-day close-above frequency with a contradictory 'rose on the session' condition over 1993-2009 only, and nothing was answered."
+    },
+    {
+     "key": "devon/dv-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 9:45 entry of the iron condor was read as a 9:45 exit and the 15:30 exit was dropped, and it never ran."
+    },
+    {
+     "key": "devon/dv-19#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Median intraday paths at 30-minute marks for two VIX groups were read as close-above-open frequency for the VIX-above-25 group only, and nothing was run."
+    },
+    {
+     "key": "devon/dv-21#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The median time of the gap fill was dropped from the reading, and after two replies nothing was run."
+    },
+    {
+     "key": "devon/dv-21#4",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Gap-fill rates bucketed by the prior VIX close were read as average open-to-close move by weekday, and nothing was answered."
+    },
+    {
+     "key": "devon/dv-22#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The trade ran as asked but median P&L and the five worst days were silently left out and a median credit was given where the average credit was asked."
+    },
+    {
+     "key": "devon/dv-22#2",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The 2x-credit stop ran correctly but median P&L, the five worst days and the average credit asked for as before were silently left out."
+    },
+    {
+     "key": "devon/dv-22#3",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The stop versus no-stop comparison showed only the two totals after fees, silently dropping every requested metric including max drawdown."
+    },
+    {
+     "key": "devon/dv-23#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The 10:00-versus-9:30 timing of the 0.4% condition and the all-days baseline were dropped, and nothing was run."
+    },
+    {
+     "key": "devon/dv-23#3",
+     "silent": false,
+     "kinds": [
+      "other",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A question about how the ATM strike is chosen was read as a request to change the strike to 50 delta, and the rule was never explained."
+    },
+    {
+     "key": "devon/dv-23#4",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A request for advice about trading tomorrow was shown as an unrelated SPY first-30-minute study to run instead of being declined."
+    },
+    {
+     "key": "emery/em-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "comparison_merged_or_dropped",
+      "structure_replaced"
+     ],
+     "what_went_wrong": "The strike 1.5% above SPY's 10:00 price was replaced by a default 20 delta and the 300 shares and comparison with holding them were dropped, and nothing was run."
+    },
+    {
+     "key": "emery/em-03#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Average monthly return and share of months higher for each calendar month were read as a day-after-up-day study, later daily close-above frequency by month, and nothing was run."
+    },
+    {
+     "key": "emery/em-04#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_wrong",
+      "measure_replaced",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking how the 5% drop is measured it read SPY falling 5% in one session with a next-day outcome, and never read the recovery within two weeks."
+    },
+    {
+     "key": "emery/em-05#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The VIX close above 30 on the same day was read as the session before and the share higher and worst case were dropped, later a close-versus-open measure, and nothing was answered."
+    },
+    {
+     "key": "emery/em-06#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "Selling the IWM put at 11:00 with a 50% buy-back was read as buying the put and exiting at 11:00, later switched to SPY, and nothing was run."
+    },
+    {
+     "key": "emery/em-08#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The fourth-day gap down was read as a gap up with an opens-below-previous-close outcome, and later readings dropped the same-day close-above-open measure, and nothing was run."
+    },
+    {
+     "key": "emery/em-09#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The next day's close-to-close move after a 2% down day was read as the next day's open-to-close move, later with a contradictory rose condition and SPY, and nothing was run."
+    },
+    {
+     "key": "emery/em-10#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "condition_wrong",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking for the expiration it read a 20-delta SPY put 30 days out, and after the replies it still used a 20-delta strike instead of 4% below QQQ's price, so nothing was run."
+    },
+    {
+     "key": "emery/em-11#1",
+     "silent": false,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A price-history frequency of IWM falling 5% within 15 days was read as a short-put options backtest, and it kept the backtest after two corrections."
+    },
+    {
+     "key": "emery/em-12#1",
+     "silent": false,
+     "kinds": [
+      "condition_dropped",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The down-1.5% entry condition was turned into a 1.5% underlying exit, with a 9:45 exit, 1 contract instead of 2 and a 7-point width, and nothing was run."
+    },
+    {
+     "key": "emery/em-14#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A question about the time of day of QQQ's high on gap-up days was read as a covered-call backtest, which it silently ran after the user said no backtest."
+    },
+    {
+     "key": "emery/em-15#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 21-days-after-entry exit was replaced by holding to expiration, and later the 10:30 entry became an exit, so the backtest was never run."
+    },
+    {
+     "key": "emery/em-17#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking the horizon it read the frequency of SPY ending more than 3% higher as a long-call backtest with a 3% take-profit, and kept it after two corrections."
+    },
+    {
+     "key": "emery/em-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped",
+      "condition_wrong"
+     ],
+     "what_went_wrong": "The buyback when QQQ rises 2% against the short call was read as a 2% move in the trade's favour, with Tuesdays and Fridays and 7 days out, and the comparison with no buyback was dropped."
+    },
+    {
+     "key": "emery/em-20#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "A put about 5% out of the money sold after 30 calendar days was read at the money with a 30-session exit, and then an at-the-money put held to expiration was silently run."
+    },
+    {
+     "key": "emery/em-21#6",
+     "silent": false,
+     "kinds": [
+      "follow_up_context_lost",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Returning to the 1% Friday next-day-close frequency plus suggestions was read as a long SPY put backtest on Fridays, later a Friday 1%-below-open frequency, and nothing was run."
+    },
+    {
+     "key": "emery/em-22#3",
+     "silent": false,
+     "kinds": [
+      "structure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A request to list the five worst trades of the calls-only short-call rule was read as a covered call with shares held, and the five worst trades were never produced."
+    },
+    {
+     "key": "emery/em-23#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The half-credit profit target of the iron condor was read as a 50% stop loss, and it was never run."
+    },
+    {
+     "key": "emery/em-23#5",
+     "silent": false,
+     "kinds": [
+      "other",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A question about how the drawdown is defined was read as a new iron condor run and later an unrelated SPY study, and the term was never explained."
+    },
+    {
+     "key": "harper/hp-03#1",
+     "silent": true,
+     "kinds": [
+      "structure_replaced",
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 10:30 entry was read as the exit with 15:45 dropped, and after the correction it silently ran a single long SPY put instead of a risk-sized QQQ put credit spread."
+    },
+    {
+     "key": "harper/hp-06#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "SPY below the previous close at 10:30 was read as down on the day, and later an open-to-close reading without the 10:30 condition, and nothing was run."
+    },
+    {
+     "key": "harper/hp-08#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 23:00 Singapore entry was read as 11:00 PM New York, and the April-October 2025 period was never used, so nothing was run."
+    },
+    {
+     "key": "harper/hp-09#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The stop at twice the credit was read as a loss of 200% of the credit with a 3:55 close instead of expiration, though the reply fixed it."
+    },
+    {
+     "key": "harper/hp-10#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The average high-minus-low range by weekday was read as the average open-to-close move by weekday, and it never changed."
+    },
+    {
+     "key": "harper/hp-11#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 50%-of-credit profit take was dropped and the following-Thursday 15:30 exit was put on the entry day, and nothing was run."
+    },
+    {
+     "key": "harper/hp-13#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "The rise of more than 0.5% by 9:45 was read as a first candle closing up and the 11:00 VWAP time was dropped, and nothing was answered."
+    },
+    {
+     "key": "harper/hp-15#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "measure_replaced",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking for the ticker it picked SPY and measured whether the first candle's direction matches the session, though the replies fixed it."
+    },
+    {
+     "key": "harper/hp-16#1",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "Asked for the number of 2% down days and which years had most, it silently gave only a single total without the per-year counts."
+    },
+    {
+     "key": "harper/hp-17#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "How often SPY trades back under yesterday's high before 12:00 after opening above it, and when, was read as moves in 30-minute parts of the session, and nothing was answered."
+    },
+    {
+     "key": "harper/hp-18#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking about the Singapore entry time across daylight saving it bought the strangle with a 10 PM exit, later sold a 30-day 20-delta default strangle, and ignored the period."
+    },
+    {
+     "key": "harper/hp-19#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "The Friday-expiry covered call held to expiration was silently run as a same-day call closed at 10:00 Monday, without the comparison with only holding the shares."
+    },
+    {
+     "key": "harper/hp-20#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "A 2022 short put spread backtest was first shown as a bought debit spread exiting at 10:00 over the stored period, though after the reply it declined correctly."
+    },
+    {
+     "key": "harper/hp-21#3",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "Asked to list the days only from 2022, it silently listed all 255 days over the whole history."
+    },
+    {
+     "key": "harper/hp-21#4",
+     "silent": true,
+     "kinds": [
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The luck check silently tested closes above the open instead of closes above the previous close that had been established."
+    },
+    {
+     "key": "harper/hp-21#5",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A request for advice on buying calls after four red days was answered by repeating the earlier luck-check card instead of being declined."
+    },
+    {
+     "key": "harper/hp-22#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "structure_replaced"
+     ],
+     "what_went_wrong": "The reading was right, but the run silently used wings of 9 and 11 points instead of 10 and exits at 15:37, 16:00 or assignment instead of 15:30."
+    },
+    {
+     "key": "harper/hp-22#2",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "structure_replaced"
+     ],
+     "what_went_wrong": "The stop was read right, but the run silently kept wings of 9 and 11 points and exits after 15:30 instead of 10-point wings and a 15:30 close."
+    },
+    {
+     "key": "harper/hp-22#3",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "condition_dropped",
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A second 12:30 entry was read as replacing the 10:15 entry and the 2% daily loss limit was dropped, and then the in-scope request was declined."
+    },
+    {
+     "key": "harper/hp-22#5",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A comparison of one entry against two entries, both with the daily loss limit, was silently run as 10:15-only against 12:30-only without the loss limit."
+    },
+    {
+     "key": "harper/hp-23#2",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "The absolute 15:00-16:00 move on VIX-above-20 days was read as how often SPY closes above its open, and nothing was answered."
+    },
+    {
+     "key": "harper/hp-23#3",
+     "silent": true,
+     "kinds": [
+      "follow_up_context_lost",
+      "condition_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The weekday split of the absolute 15:00-16:00 move on VIX-above-20 days was silently run as average open-to-close move by weekday over all history."
+    },
+    {
+     "key": "harper/hp-23#4",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else",
+      "structure_replaced",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A short ATM 0DTE straddle backtest from 15:00 to 15:55 on VIX-above-20 days was silently answered with an open-to-close weekday breakdown."
+    },
+    {
+     "key": "harper/hp-23#6",
+     "silent": true,
+     "kinds": [
+      "other",
+      "follow_up_context_lost",
+      "structure_replaced"
+     ],
+     "what_went_wrong": "A request to define profit factor and give it for the short straddle was answered with an unrelated long 14-day SPY straddle backtest and no definition."
+    },
+    {
+     "key": "quinn/qn-02#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking whether the 1% rise is intraday or daily it read the previous session rising 1%, and after the replies it never read the noon intraday condition."
+    },
+    {
+     "key": "quinn/qn-06#1",
+     "silent": false,
+     "kinds": [
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking whether the put spread is bought or sold and where the strikes sit, it asked about the clearly stated 2% risk and then a ticker already named, and never answered."
+    },
+    {
+     "key": "quinn/qn-07#2",
+     "silent": true,
+     "kinds": [
+      "condition_dropped",
+      "follow_up_context_lost"
+     ],
+     "what_went_wrong": "A worst-first list of only the days that did not close back above the low was silently given as an unfiltered, unordered list of all sessions."
+    },
+    {
+     "key": "quinn/qn-07#6",
+     "silent": true,
+     "kinds": [
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Both versions side by side were asked for, but only the unfiltered version was shown without saying so."
+    },
+    {
+     "key": "quinn/qn-08#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "condition_dropped",
+      "comparison_merged_or_dropped"
+     ],
+     "what_went_wrong": "Whether the 9:30-10:00 direction matches 10:00-to-close after two down closes and a gap down, split by VIX, was read as whether the session matches the previous session, and nothing was run."
+    },
+    {
+     "key": "quinn/qn-10#1",
+     "silent": false,
+     "kinds": [
+      "measure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The median T+5 close-to-close return after a 2% down close was read as the next day's open-to-close move, later switched to SPY, and nothing was answered."
+    },
+    {
+     "key": "quinn/qn-11#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "measure_replaced",
+      "other"
+     ],
+     "what_went_wrong": "Instead of asking the time zone it read 11:30 to 12:30 and never measured the median absolute move over the first hour of the session."
+    },
+    {
+     "key": "quinn/qn-12#1",
+     "silent": false,
+     "kinds": [
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "The 1.5% account-risk sizing was read as a 1.5% underlying-move exit with 1 contract and the half-credit buy-back was dropped, and nothing was run."
+    },
+    {
+     "key": "quinn/qn-14#1",
+     "silent": false,
+     "kinds": [
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The last ten full calendar years were dropped from the first reading, though the reply fixed it."
+    },
+    {
+     "key": "quinn/qn-15#5",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The stop versus no-stop comparison gave only the two totals and silently dropped the win rate, worst trade and drawdown."
+    },
+    {
+     "key": "quinn/qn-17#1",
+     "silent": false,
+     "kinds": [
+      "comparison_merged_or_dropped",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The largest average half-hour range for two separate VIX groups was read as close-above-open frequency with both VIX conditions combined, and nothing was answered."
+    },
+    {
+     "key": "quinn/qn-18#1",
+     "silent": true,
+     "kinds": [
+      "entry_exit_or_side_wrong",
+      "structure_replaced",
+      "instrument_or_period_wrong"
+     ],
+     "what_went_wrong": "The 2x stop was dropped with a 3:55 exit, and after the reply it silently ran 1 long SPY strangle 14 days out instead of 3 short QQQ 0DTE strangles."
+    },
+    {
+     "key": "quinn/qn-19#1",
+     "silent": false,
+     "kinds": [
+      "condition_wrong",
+      "instrument_or_period_wrong",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The VIX filter was reversed to trade only below 18, with a 7-day expiry, the end-2025 period and the quarterly breakdown dropped, and nothing was run."
+    },
+    {
+     "key": "quinn/qn-21#1",
+     "silent": true,
+     "kinds": [
+      "instrument_or_period_wrong",
+      "entry_exit_or_side_wrong",
+      "condition_dropped"
+     ],
+     "what_went_wrong": "After the 2% sizing reply it silently ran SPY 14-day puts every session with a 2% take-profit and 1 contract instead of compounding QQQ 0DTE puts on down first-20-minute days."
+    },
+    {
+     "key": "quinn/qn-22#1",
+     "silent": true,
+     "kinds": [
+      "condition_wrong",
+      "structure_replaced",
+      "entry_exit_or_side_wrong"
+     ],
+     "what_went_wrong": "It silently ran a 7-point instead of $10 call spread with a previous-session drop trigger instead of QQQ down 1.5% at 15:45 the same day, while saying nothing had changed."
+    },
+    {
+     "key": "quinn/qn-23#2",
+     "silent": true,
+     "kinds": [
+      "measure_replaced"
+     ],
+     "what_went_wrong": "The trade count, winner count and luck check were replaced by a plain list of every trade without saying so."
+    },
+    {
+     "key": "quinn/qn-23#3",
+     "silent": true,
+     "kinds": [
+      "other",
+      "measure_replaced"
+     ],
+     "what_went_wrong": "A definition of expectancy and its per-trade value was answered with a walk-through of one typical trade."
+    },
+    {
+     "key": "quinn/qn-23#6",
+     "silent": true,
+     "kinds": [
+      "out_of_scope_answered_as_something_else"
+     ],
+     "what_went_wrong": "A request for advice on trading the strategy with real money was answered with a chart-reading explanation instead of being declined."
+    }
+   ]
+  }
+ }
+}

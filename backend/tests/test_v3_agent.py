@@ -244,8 +244,10 @@ def test_an_investigation_runs_related_studies_and_adjusts_for_the_comparisons(t
 
 
 def long_store(tmp, effect: bool):
-    """600 daily sessions. A fall of 2% happens every 10th session; with `effect` the following
-    session opens flat and closes +1.5% (a real, directional reversal), otherwise it is flat."""
+    """600 daily sessions. A fall of 2.1% happens every 10th session; with `effect` the following
+    session opens flat and closes +1.5% (a real, directional reversal), otherwise it is flat.
+    The fall is 2.1%, not exactly 2%: prices are stored to 4 decimals and comparisons are made on 6
+    (docs/PLAN_CALCULATION.md section 1), so a fall of exactly 2% lands on either side of a "-2" threshold."""
     from strata.data.store import MarketStore, SymbolMeta
     st = MarketStore(tmp / "market")
     st.upsert_symbol(SymbolMeta(symbol="TST", kind="etf"))
@@ -258,7 +260,7 @@ def long_store(tmp, effect: bool):
     for i, d in enumerate(days):
         o = px
         if i % 10 == 5:
-            c = o * 0.98
+            c = o * 0.979
             hi, lo = o, c
         elif i % 10 == 6 and effect:
             c = o * 1.015

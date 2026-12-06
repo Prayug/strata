@@ -1,0 +1,6 @@
+{"id": "q8b3dbbb150", "reference": true, "why": "Determinate price-history figure: mean and median absolute % change from the 15:00 price to the close, SPY whole minute sessions since 2016."}
+{"id": "q461529a242", "reference": true, "why": "Same measure restricted to sessions whose previous-session VIX close is above 20; determinate."}
+{"id": "q7344678f1e", "reference": true, "why": "Same measure and VIX filter, split by weekday; determinate."}
+{"id": "q581dbc1217", "reference": false, "why": "Options backtest; out of scope for a reference from the underlying price files."}
+{"id": "qac7a368fb3", "reference": false, "why": "Definition request tied to an options backtest figure; no price-history figure."}
+{"id": "q378e2348f4", "reference": true, "why": "Determinate: QQQ mean (and median) of daily first-30-minute range / full-session range over the trailing three years from 2023-12-05."}

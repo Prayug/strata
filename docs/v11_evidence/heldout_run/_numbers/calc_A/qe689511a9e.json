@@ -1,0 +1,1 @@
+{"no_reference": "An options backtest (IWM 25-delta puts about 30 days out, closed at 50% of the option price): it needs option prices, not price history; outside the scope of a reference from the price files."}

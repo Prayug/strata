@@ -1,0 +1,6 @@
+{"id": "qa0ebcbf185", "reference": false, "why": "Options backtest (same-day SPY call butterfly P&L); needs option prices, not a price-history question with a determinate figure from the price files."}
+{"id": "q49033732d1", "reference": true, "why": "Daily-close question with determinate counts: 3+ lower closes then next close above previous close; full history."}
+{"id": "q5add3d0554", "reference": true, "why": "Same as previous turn with 4+ lower closes; 3+ shown side by side as an alternative."}
+{"id": "q1f2ff95081", "reference": true, "why": "Determinate listing of 4+ lower-close sessions from 2022-01-01 with next-session result."}
+{"id": "q4b6f902593", "reference": true, "why": "Determinate comparison: share green after 4+ lower closes vs all sessions, with exact binomial p-value; full history."}
+{"id": "qa5cdc5c898", "reference": false, "why": "Options backtest (same-day QQQ iron condor by delta); needs option prices and greeks, out of scope for a price-file reference."}

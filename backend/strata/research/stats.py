@@ -67,9 +67,36 @@ def diff_test(a, b) -> dict:
 
 
 # ----------------------------------------------------------------------------- studies
+def qualifying_sessions(res: dict) -> list[dict]:
+    """Every qualifying session of a study result as {date, outcome, end_return_pct}.
+
+    V11, after the evaluation: a study's "sessions" list keeps only the most recent 4,000 qualifying sessions by default. When
+    it is capped, the study also keeps every qualifying session compactly (all_qualifying_sessions), and that is what this
+    returns; otherwise it is the "sessions" list itself. A result stored before that has only the capped list: see capped_only.
+    A compact list that keeps the volatility index of the previous session also gives it (vix_prev); one stored before that
+    was kept does not."""
+    a = res.get("all_qualifying_sessions")
+    if a:
+        if "vix_prev" in a:
+            return [{"date": d, "outcome": CODE[o], "end_return_pct": e, "vix_prev": v} for d, o, e, v in zip(a["dates"], a["outcomes"], a["end_returns"], a["vix_prev"])]
+        return [{"date": d, "outcome": CODE[o], "end_return_pct": e} for d, o, e in zip(a["dates"], a["outcomes"], a["end_returns"])]
+    return res.get("sessions") or []
+
+
+def capped_only(res: dict) -> dict | None:
+    """For a stored study result whose "sessions" list is capped and that has no compact list of every qualifying session (it
+    was stored before the list was kept): {"n": the sessions listed, "from": the first date listed, "of": all qualifying
+    sessions}. Figures counted from the list cover only those most recent sessions. None when the list is the whole study."""
+    rows = res.get("sessions") or []
+    of = int((res.get("stats") or {}).get("qualifying_sessions") or 0)
+    if res.get("sessions_truncated") and not res.get("all_qualifying_sessions") and rows and len(rows) < of:
+        return {"n": len(rows), "from": rows[0]["date"], "of": of}
+    return None
+
+
 def study_block(res: dict, start: str | None = None, end: str | None = None) -> dict:
     """Conditional probability, baseline and their difference on the sessions inside [start, end]."""
-    rows = [r for r in res.get("sessions", []) if (start is None or r["date"] >= start) and (end is None or r["date"] <= end)]
+    rows = [r for r in qualifying_sessions(res) if (start is None or r["date"] >= start) and (end is None or r["date"] <= end)]
     base = res.get("baseline_sessions") or {"dates": [], "outcomes": ""}
     pairs = [(d, o) for d, o in zip(base["dates"], base["outcomes"]) if (start is None or d >= start) and (end is None or d <= end)]
     n = sum(1 for r in rows if r["outcome"] != "ambiguous")
@@ -80,7 +107,7 @@ def study_block(res: dict, start: str | None = None, end: str | None = None) -> 
     # condition sessions against all other evaluated sessions (for a signal-timed study the baseline is measured
     # from the open on every session, so the two samples are compared as they are)
     p_iid = two_prop_p(k, n, bk, bn) if signal else two_prop_p(k, n, bk - k, bn - n) if bn - n > 0 else None
-    pval, clusters, deff = p_iid, None, None
+    pval, clusters, deff, p_wk = p_iid, None, None, None
     if n >= 10 and pairs:
         # Observations in the same week are not independent draws (large moves cluster), so the test resamples whole
         # calendar weeks. The larger of the two p-values is used: clustering may weaken the evidence, never strengthen it.
@@ -89,7 +116,7 @@ def study_block(res: dict, start: str | None = None, end: str | None = None) -> 
         qset = set(qd)
         rest = [(d, o) for d, o in pairs if o != "a" and (signal or d not in qset)]
         lt = R.lift_test([1.0 if r["outcome"] == "target" else 0.0 for r in rows if r["outcome"] != "ambiguous"], qd, [1.0 if o == "t" else 0.0 for _, o in rest], [d for d, _ in rest], "week", 400)
-        clusters, deff = lt["cond_clusters"], lt.get("design_effect")
+        clusters, deff, p_wk = lt["cond_clusters"], lt.get("design_effect"), lt["p_value"]
         if lt["p_value"] is not None and p_iid is not None:
             pval = max(p_iid, lt["p_value"])
     ends = [r["end_return_pct"] for r in rows]
@@ -98,9 +125,12 @@ def study_block(res: dict, start: str | None = None, end: str | None = None) -> 
     cond_dates = {r["date"] for r in rows}
     rest_end = [e for (d, _), e in zip(zip(base["dates"], base["outcomes"]), b_end) if (start is None or d >= start) and (end is None or d <= end) and d not in cond_dates] if b_end else []
     dt = diff_test(ends, rest_end) if rest_end else {"p_value": None, "mean_b": None}
+    # V11, after the evaluation: for a signal-timed study the baseline holds the qualifying sessions too (see p_iid above), and
+    # the text that names the test says so
     return {"start": start, "end": end, "n": n, "hits": k, "probability": k / n if n else None, "ci95": wilson(k, n), "baseline_n": bn, "baseline_probability": bk / bn if bn else None,
-            "lift": (k / n - bk / bn) if n and bn else None, "p_value": pval, "p_independent": p_iid, "weeks": clusters, "design_effect": deff, "avg_end_return_pct": float(np.mean(ends)) if ends else None, "sessions": len(rows),
-            "other_sessions_avg_end_return_pct": dt["mean_b"], "end_return_diff_pct": (float(np.mean(ends)) - dt["mean_b"]) if ends and dt["mean_b"] is not None else None, "end_return_p_value": dt["p_value"]}
+            "lift": (k / n - bk / bn) if n and bn else None, "p_value": pval, "p_independent": p_iid, "p_weeks": p_wk, "weeks": clusters, "design_effect": deff, "avg_end_return_pct": float(np.mean(ends)) if ends else None, "sessions": len(rows),
+            "other_sessions_avg_end_return_pct": dt["mean_b"], "end_return_diff_pct": (float(np.mean(ends)) - dt["mean_b"]) if ends and dt["mean_b"] is not None else None, "end_return_p_value": dt["p_value"],
+            "baseline_includes_qualifying": signal}
 
 
 def split_date(dates: list[str], frac: float) -> str | None:
@@ -113,11 +143,34 @@ def study_robustness(res: dict, trials: int = 1) -> dict:
     hold up in later data and across years? `trials` is the number of configurations tested
     in the research session (the more that were tried, the stronger the evidence must be)."""
     st = res["stats"]
-    full = study_block(res)
+    # V11, after the evaluation: a result stored before every qualifying session was kept has only the most recent ones listed
+    # (capped_only). Its counts, share and Wilson interval are then the whole study's, from res["stats"]; the remaining figures
+    # (weeks, the tests, the end returns, the later-data check) are of the sessions listed, against the other sessions of the same
+    # period, and every text that gives one says so. The interval that resamples weeks is not given: it would be of other sessions.
+    cap = capped_only(res)
+    full = study_block(res, cap["from"], None) if cap else study_block(res)
+    if cap:
+        b = res.get("baseline_sessions") or {"dates": [], "outcomes": ""}
+        bn, bk = sum(1 for o in b["outcomes"] if o != "a"), sum(1 for o in b["outcomes"] if o == "t")
+        n_all, k_all = int(st["qualifying_sessions"]) - int(st.get("ambiguous") or 0), int(st.get("target_first") or 0)
+        full["recent"] = {"listed": cap["n"], "from": cap["from"], "n": full["n"], "sessions": full["sessions"]}
+        full.update(n=n_all, hits=k_all, probability=k_all / n_all if n_all else None, ci95=wilson(k_all, n_all), sessions=int(st["qualifying_sessions"]), baseline_n=bn,
+                    baseline_probability=bk / bn if bn else None, lift=(k_all / n_all - bk / bn) if n_all and bn else None)
+    # V11, after the evaluation: the share of qualifying sessions with a 95% interval that resamples whole calendar weeks
+    # (robust.cluster_prop_ci, fixed seed), as the test against the baseline does: sessions of one week are not independent
+    # draws, and the Wilson interval (ci95) that treats them as such is narrower than the truth when they move together. Where
+    # there are too few weeks it is the Wilson interval again, and ci95_weeks_method says "wilson". ci95 itself is unchanged.
+    known = [] if cap else [r for r in qualifying_sessions(res) if r["outcome"] != "ambiguous"]
+    if known:
+        from strata.research import robust as R
+        cp = R.cluster_prop_ci([1.0 if r["outcome"] == "target" else 0.0 for r in known], [r["date"] for r in known], "week")
+        full["ci95_weeks"], full["ci95_weeks_method"] = cp["ci"], cp["method"]
     base = (res.get("baseline_sessions") or {}).get("dates") or []
     cut = split_date(base, 0.7)
-    ins = study_block(res, None, _day_before(cut)) if cut else None
-    oos = study_block(res, cut, None) if cut else None
+    ins = study_block(res, cap["from"] if cap else None, _day_before(cut)) if cut else None
+    oos = study_block(res, max(cut, cap["from"]) if cap else cut, None) if cut else None
+    # (for a capped result stored without every qualifying session, the words that say a figure is of the sessions listed only)
+    only = f"the most recent {cap['n']} qualifying sessions only (from {cap['from']})" if cap else ""
     years = [y for y in res.get("by_year", []) if y["n"] >= 5 and y.get("probability") is not None]
     pb = st.get("baseline_probability")
     above = sum(1 for y in years if pb is not None and y["probability"] > pb)
@@ -125,15 +178,36 @@ def study_robustness(res: dict, trials: int = 1) -> dict:
     checks = []
     n = full["n"]
     wk = full.get("weeks")
-    checks.append({"name": "Sample size", "ok": n >= 30 and (wk is None or wk >= 12), "detail": f"{n} qualifying sessions" + (f" in {wk} separate weeks" if wk else "")
-                   + ("" if n >= 30 else " - fewer than 30, so any estimate is fragile") + (" - too few separate weeks to treat them as independent observations" if wk is not None and wk < 12 and n >= 30 else "")})
+    # V11, after the evaluation: n leaves out the ambiguous sessions (target and stop inside one bar), which the check on the
+    # order of target and stop counts as qualifying; with some of them, n is said to be the sessions whose outcome is known
+    amb = full["sessions"] - n
+    # V11, after the evaluation: the weeks are counted over the sessions whose outcome is known, and the sentence says so ("59
+    # qualifying sessions whose outcome is known, of 60 (1 ambiguous) in 51 separate weeks" read as 60 sessions in 51 weeks)
+    if cap:
+        rc = full["recent"]
+        size = (f"{n} of the {full['sessions']} qualifying sessions have a known outcome ({amb} ambiguous); the weeks and the other figures below are of " + only
+                + f", as this stored result lists only those, and running the study again gives them for all: {rc['n']} of them have a known outcome" + (f", in {wk} separate weeks" if wk else ""))
+    elif amb:
+        size = f"{n} of the {full['sessions']} qualifying sessions have a known outcome ({amb} ambiguous)" + (f"; those {n} fall in {wk} separate weeks" if wk else "")
+    else:
+        size = f"{n} qualifying sessions" + (f" in {wk} separate weeks" if wk else "")
+    checks.append({"name": "Sample size", "ok": n >= 30 and (wk is None or wk >= 12),
+                   "detail": size + ("" if n >= 30 else " - fewer than 30, so any estimate is fragile") + (" - too few separate weeks to treat them as independent observations" if wk is not None and wk < 12 and n >= 30 else "")})
     if full["p_value"] is not None:
+        # the detail names the test whose p-value is shown (the larger of the two) and gives the other one when they differ
+        pw, pi = full.get("p_weeks"), full.get("p_independent")
+        if pw is not None and full["p_value"] == pw:
+            how = ", with whole weeks resampled" + (f" (treating sessions as independent would give {pi:.4f})" if pi is not None and abs(pi - full["p_value"]) > 1e-4 else "")
+        else:
+            how = ", treating sessions as independent" + (f" (with whole weeks resampled it would be {pw:.4f})" if pw is not None and abs(pw - full["p_value"]) > 1e-4 else "")
         checks.append({"name": "Different from the baseline", "ok": adj is not None and adj < 0.05,
-                       "detail": f"p = {full['p_value']:.4f} against all other sessions, with whole weeks resampled" + (f" (treating sessions as independent would give {full['p_independent']:.4f})" if full.get("p_independent") is not None and abs(full["p_independent"] - full["p_value"]) > 1e-4 else "") + (f"; {adj:.4f} after allowing for the {trials} configurations tested in this session (Bonferroni)" if trials > 1 else "")})
+                       "detail": f"p = {full['p_value']:.4f}" + (f" for {only}," if cap else "") + " against "
+                                 + (("all sessions of the same period, the qualifying ones included" if cap else "all sessions, the qualifying ones included") if full.get("baseline_includes_qualifying") else
+                                    "all other sessions of the same period" if cap else "all other sessions") + how + (f"; {adj:.4f} after allowing for the {trials} configurations tested in this session (Bonferroni)" if trials > 1 else "")})
     if oos and ins and oos["n"] and ins["n"] and oos["lift"] is not None and ins["lift"] is not None:
         same = (oos["lift"] > 0) == (ins["lift"] > 0)
         checks.append({"name": "Holds in later data", "ok": same and oos["n"] >= 10,
-                       "detail": f"first 70% of history: {ins['probability'] * 100:.1f}% of {ins['n']} vs baseline {ins['baseline_probability'] * 100:.1f}%; last 30% (from {cut}): {oos['probability'] * 100:.1f}% of {oos['n']} vs baseline {oos['baseline_probability'] * 100:.1f}%"
+                       "detail": (f"on {only}: from {cap['from']} to {_day_before(cut)}" if cap else "first 70% of history") + f": {ins['probability'] * 100:.1f}% of {ins['n']} vs baseline {ins['baseline_probability'] * 100:.1f}%; last 30% (from {cut}): {oos['probability'] * 100:.1f}% of {oos['n']} vs baseline {oos['baseline_probability'] * 100:.1f}%"
                                  + ("" if oos["n"] >= 10 else " - too few later sessions to judge")})
     if years:
         checks.append({"name": "Consistent across years", "ok": above / len(years) >= 0.6, "detail": f"above the overall baseline in {above} of {len(years)} years with at least 5 qualifying sessions"})
@@ -142,17 +216,29 @@ def study_robustness(res: dict, trials: int = 1) -> dict:
         d_ = full["end_return_diff_pct"] * (1 if up else -1)
         ok_dir = d_ > 0 and (full["end_return_p_value"] is not None and full["end_return_p_value"] < 0.05)
         checks.append({"name": "Direction, not just a wider range", "ok": ok_dir,
-                       "detail": f"qualifying sessions end {full['avg_end_return_pct']:+.2f}% from the entry on average versus {full['other_sessions_avg_end_return_pct']:+.2f}% on other sessions"
+                       "detail": (f"on {only}, " if cap else "") + f"qualifying sessions end {full['avg_end_return_pct']:+.2f}% from the entry on average versus {full['other_sessions_avg_end_return_pct']:+.2f}% on other sessions"
+                                 + (" of the same period" if cap else "")
                                  + (f" (p = {full['end_return_p_value']:.3f})" if full["end_return_p_value"] is not None else "")
                                  + ("" if ok_dir else ". A target is touched more often when ranges are wider, so a higher touch rate alone does not show a directional edge")})
     if st.get("ambiguous"):
         checks.append({"name": "Order of target and stop known", "ok": st["ambiguous"] / max(st["qualifying_sessions"], 1) < 0.1, "detail": f"{st['ambiguous']} of {st['qualifying_sessions']} observations are ambiguous (both levels inside one bar)"})
     if n < 30:
         verdict, level = "Too few observations to draw a conclusion.", "insufficient"
-    elif adj is None or adj >= 0.05:
+    elif adj is None:
+        # V11 (post-evaluation): no test was made (a study with no target, or nothing to compare it with). "Not distinguishable
+        # from the baseline: ... within what chance alone produces" would describe a test that was never run.
+        verdict, level = "There is no test against the baseline for this study, so nothing here tells a real difference from chance.", "none"
+    elif adj >= 0.05:
         verdict, level = "Not distinguishable from the baseline: the difference is within what chance alone produces.", "none"
+    elif cap and all(c["ok"] for c in checks):
+        # V11, after the evaluation: for a capped result stored without every qualifying session, the test and the later-data
+        # check are of the sessions listed only (the checks above say so), and the verdict says the same
+        verdict, level = (f"Statistically different from the baseline on {only}" + (", also in the later part of them" if any(c["name"] == "Holds in later data" for c in checks) else "")
+                          + (", and consistent across years" if years else "") + ". This is evidence about the underlying's behaviour, not a profitability claim."), "supported"
     elif all(c["ok"] for c in checks):
         verdict, level = "Statistically different from the baseline, consistent across years and in later data. This is evidence about the underlying's behaviour, not a profitability claim.", "supported"
+    elif cap:
+        verdict, level = f"Statistically different from the baseline on {only}, but not consistently - see the checks that did not pass.", "mixed"
     else:
         verdict, level = "Statistically different from the baseline over the whole period, but not consistently - see the checks that did not pass.", "mixed"
     return {"kind": "study", "trials": trials, "full": full, "in_sample": ins, "out_of_sample": oos, "split_date": cut, "adjusted_p_value": adj, "years_above_baseline": [above, len(years)],

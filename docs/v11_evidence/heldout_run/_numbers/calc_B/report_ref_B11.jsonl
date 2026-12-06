@@ -1,0 +1,6 @@
+{"id": "qb190145fbe", "reference": false, "why": "An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference from the price files."}
+{"id": "q49dd44c4fe", "reference": false, "why": "Follow-up on an options backtest (trade and winner counts of option trades): needs option prices, not a price-history question."}
+{"id": "q5cf90d4e20", "reference": false, "why": "Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."}
+{"id": "qb40fd8c9aa", "reference": false, "why": "Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference."}
+{"id": "q6db8efae15", "reference": false, "why": "Reverts to the original options backtest: needs option prices, not a price-history question."}
+{"id": "q1333602d5d", "reference": true, "why": "Price-history frequency question made determinate by if_asked (10:15 Mountain = 12:15 New York); program q1333602d5d.py computes both groups from QQQ minute bars and daily closes, 2018 on."}

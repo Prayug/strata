@@ -1,0 +1,395 @@
+{
+ "check": 8,
+ "runs": [
+  {
+   "agents": 3,
+   "status": "completed",
+   "arguments": null
+  }
+ ],
+ "readers": [
+  {
+   "run": 1,
+   "reader": "a_summary_results_agent",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/00_results.md",
+      "where": "### Figures in Claude's own words, first paragraph (line 230)",
+      "quote": "and it lets some forms of number through without looking at them (for the code as it is now they are given under \"The in-application agent\"), so the 525 are not every figure without a source.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The sentence is about the evaluated check. The pointer offers the gaps only 'for the code as it is now', which suggests the evaluated check may have had different gaps. I compared the frozen copy of toolagent.py with the current file over the number check: WORD_NUMBERS, BIG_WORDS, MEASURE_WORDS, SUFFIXED, NUMBER, SMALL_WORD, tokens() and unsupported() are the same, and the only differences in that stretch are in quotable() and the withheld-result helpers. I ran all 23 examples from 03 against the frozen copy (strata.__file__ printed the frozen backend path) and got exactly the same results as on the current code. _grounding in the frozen heldout_v11.py calls TA.unsupported. Nothing in the sentence is false, but a reader is not told that the gaps given under 'The in-application agent' also held for the 525.",
+      "corrected": "and it lets some forms of number through without looking at them (they are given under \"The in-application agent\"; the evaluated check had the same ones), so the 525 are not every figure without a source.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 13,
+    "corrections_confirmed": 13,
+    "statements_checked": 41,
+    "reproduced": [
+     {
+      "what": "03_mcp_and_agent number-check paragraph and its source comment: every example (pass unchecked: 3 conditions, 3 trades;, a 5-day hold, €3, seven trades, one point, 13th, 45DTE, 250bp, no.13, half the trades, twice as often, thirteenth, a trillion; checked: 3 trades, 5 sessions, $3, 13, seven percent; refused also when allowed: 5k, 2M, thirteen, a hundred)",
+      "how": "A small program in my own folder called toolagent.unsupported() on each example twice: with an empty Allowed(), and with Allowed().add_text(example). I ran it once on the current code and once on the frozen copy (PYTHONPATH set to the frozen backend; strata.__file__ printed to confirm which copy loaded).",
+      "same": true,
+      "differences": "None. All 23 come out as stated, on both copies. The earlier examples also come out as stated: 7 in all and half the trades lost pass; hundred, a gain of 5k and about 2M shares are refused when allowed. Jan '25 / January 2025: January 2025 is counted as a month that the user's Jan '25 (read as the number 25) does not cover, as 00_results says."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/000_summary.md",
+      "quote": "The bridge is the developer's substitute for the Claude Code command line, which the user had chosen as the client",
+      "why": "The user's choice of client is in the session records, not in the repository. The registered amendment 1 in eval/judging_rubric.md says only that the configuration could not run from the CLI as the table said, and how it was run instead. It mentions neither the user's choice nor the brief's rule. Both appear only in the report's own 'Amendments and deviations' point 1, which is where the pointer leads and which agrees with the bullet."
+     }
+    ],
+    "files_read": [
+     "scratchpad changes7/000_summary.md.changes.md",
+     "scratchpad changes7/00_results.md.changes.md",
+     "scratchpad changes7/03_mcp_and_agent.md.changes.md",
+     "scratchpad changes7/04_unsupported.md.changes.md",
+     "scratchpad changes7/06_v10_audit.md.changes.md",
+     "docs/v11_evidence/report_drafts/sections/000_summary.md",
+     "docs/v11_evidence/report_drafts/sections/03_mcp_and_agent.md",
+     "docs/v11_evidence/report_drafts/sections/00_results.md (Figures in Claude's own words, the fourth-slip paragraph, line 225 comment)",
+     "docs/v11_evidence/report_drafts/sections/04_unsupported.md (grep)",
+     "docs/v11_evidence/report_drafts/sections/06_v10_audit.md (old-path withholding paragraph)",
+     "docs/V11_REPORT.md (headings, Amendments and deviations point 1)",
+     "docs/v11_evidence/eval/judging_rubric.md (Amendments made before the first run)",
+     "docs/v11_evidence/brief.md (sections 5-6)",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/heldout_run/tools-claude/state.json (missed_exits)",
+     "backend/strata/ai/toolagent.py",
+     "backend/strata/ai/heldout_v11.py",
+     "frozen copy: backend/strata/ai/toolagent.py, backend/strata/ai/heldout_v11.py (_grounding)",
+     "backend/strata/ai/agent_v8.py",
+     "backend/strata/ai/agent.py (grep)",
+     "frontend/src/pages/v8/Answer.tsx",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/prices.py (grep)",
+     "backend/strata/plan/schema.py (Expiration)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "b_method_changed_limits_documents",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "What V11 does not do, paragraph 'The stored history limits what can be tested', line 12",
+      "quote": "Otherwise the end-of-day quotes are chosen for it; they are stored for SPY only and price only entries and exits at the close, so a plan with an entry or exit during the day is then refused, with the ways out named, and a plan on QQQ or IWM is refused when it is run.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The refusal is raised in backend/strata/plan/backtest.py `_coverage` (the hint at lines 128-133, 'No end-of-day option quotes are stored for QQQ ... cannot be tested on QQQ as asked'). `_coverage` is reached through `scope()`, and the toolkit's plan check calls it: backend/strata/plan/toolkit.py `_scope` ends with `out += [... for p in _backtest().scope(plan, self.store)]`, and `tool_check_plan` -> `parse` adds `self._scope(node)`. I wrote a program that builds plans and calls validate.check, backtest.refusals and Toolkit.tool_check_plan (nothing was run). An 'auto' plan on QQQ or IWM with a leg of 10 days, entered at the close and closed at the next close: validate.check returns nothing, but check_plan returns valid False with path 'prices', 'No end-of-day option quotes are stored for QQQ (...)' (the same for IWM). So the plan is refused when it is checked, before anything runs, as well as when it is run. docs/PLAN_BACKTEST.md section 10 says the same: 'Before anything runs ... when the stored data cannot serve it (`backtest.scope` ...). The plan check (`check_plan` ...) applies all three'. The other clauses hold: an auto plan with a 10-day leg entered at 10:00 gets end_of_day and validate refuses it, naming the ways out; option_sessions finds end-of-day quotes for SPY only. The source comment calls backtest.py:117-134 'the run's refusal', and that label has the same problem.",
+      "corrected": "... and a plan on QQQ or IWM is refused, because no end-of-day quotes are stored for them, when it is checked (`check_plan` applies the store's own refusal) and again if it is run. (In the comment: 'backend/strata/plan/backtest.py:117-134 (the store's refusal where the chosen kind of price is not stored for the instrument, given by the plan check and by the run)'.)",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "Left as it is, bullet 'Words of the plan path that say more than is so', line 237",
+      "quote": "(among them messages of the plan check, the note on prices, the run's refusal where an instrument has no end-of-day quotes, the description in the plan's schema, the guide and `describe_data`)",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The text it names exists. backend/strata/plan/backtest.py:129-133 says 'The recorded intraday trades of {sym} cover expirations up to 7 days out only'. But this refusal is not the run's alone: toolkit.py `_scope` -> backtest.scope gives the same message in check_plan's reply (my program: check_plan on an auto QQQ plan with a 10-day leg at the close returned it under path 'prices'). Every other text named is there: validate.py:998 and the message at 1040-1041; validate.py:1063-1065 ('can price exact dates at most 7 days apart'); prices.py:13 and 55-65; schema.py:887-889; guide.py:303; toolkit.py:416 and 439.",
+      "corrected": "... the store's refusal where an instrument has no end-of-day quotes (given by the plan check and by the run) ...",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md",
+      "where": "How the configurations were run, paragraph on the outside assistant, line 93",
+      "quote": "With them the agents made the folder and wrote files there: the files the instruction asks for (one agent produced four files of arguments with a short Python program that it wrote there and ran) and also, which it does not ask for, copies of the run tool's output.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "I identified the assistant agents by program in the two transcript folders: the 59 whose first message is the assistant instruction and names a scratch folder tools-claude_aN. I then counted Bash calls in which a command of the run tool has its output redirected to a file: 62 calls by 13 agents (in 12 folders), 53 of xnext and 9 of xtool, none of xserver or xsubmit. Every target is in the agent's own scratch folder: either an absolute path into it or a relative name after `cd` into it (for example n5.json, n.json, rows.json, out10.json, c3.out, $D/t3.out, out$i.json). No rm, mv, cp, ln or touch appears in any call. The agents also wrote another kind of file that is neither asked for nor a copy. Two agents (folders tools-claude_a6 and tools-claude_a10) ran a python3 program over such a copy (rows.json, from get_rows) and wrote a formatted list of its rows to list.txt, which they then pasted into a reply. One agent (tools-claude_a21) ran xtool from inside Python (subprocess.run) and wrote the reply file from its output. The gen.py clause holds: `for i in 0 1 2 3; do python3 -I gen.py $i > q$i.json`.",
+      "corrected": "... and also, which it does not ask for, copies of the run tool's output (and, for two agents, a list of rows made by a short Python program from such a copy).",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/results/after_tally/agents_named.txt",
+      "where": "== Limits, the new last paragraph",
+      "quote": "Besides the files their instruction asks for (the arguments of tool calls and the replies), agents wrote copies of the run tool's output to files of their folder, by redirecting a command of the run tool to a file (for example xnext ... > n5.json). The script does not count this. A reader of the seventh check, given the transcripts, counted 62 such calls by 13 agents (53 of xnext, 9 of xtool); a rougher count by the developer gave 61 calls by 12 agents (53 and 8). The same reader found no call that deletes, moves or copies a file and none that writes outside the agent's folder.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "My own count from the transcripts, with a program of my own: 62 Bash calls by 13 agents, 53 that redirect xnext and 9 that redirect xtool. This is the same as the seventh reader's count. The 13 agents worked in 12 scratch folders: tools-claude_a6 was used by two agents, one redirecting xnext twice and the other xtool once. A count of 12 is therefore the number of folders, not of agents. Of the developer's '61 ... (53 and 8)', the 8 cannot be matched: the 9 xtool calls are in a10 (3), a2 (2), a15, a20, a6 and a7 (1 each). Two of them are loops that run xtool more than once. I found no rm, mv, cp, ln or touch, and no write outside the agent's own folder; the commands that start with a cd outside it (/private/tmp, the folder of saved tool outputs) only read. As in 07_method, the paragraph leaves out the list.txt files that agents a6 and a10 made with Python from a copy. The gen.py sentence before it is correct: gen.py has 13 lines, opens no file, takes a number and prints json.dumps({\"plan\":plan,\"question\":...}).",
+      "corrected": "... counted 62 such calls by 13 agents in 12 folders (53 of xnext, 9 of xtool); a recount for this note gave the same. Two agents also wrote, with a short Python program, a list of rows taken from such a copy (list.txt). [Drop the developer's 61/12, or say that 12 is the number of folders.]",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+      "where": "paragraph 'Fixed first:', lines 67-74",
+      "quote": "Fixed first too: the calculators' batches, written at 11:57 that day (222 turns, 190 to the calculators, 32 with no reference because the author expected a refusal).",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "In docs/v11_evidence/eval/scoring_log.md, the heading 'What was fixed before any scoring step' (lines 11-18) lists only the code under evaluation and the registered documents. The calculators' batches are the log's first entry ('### 2026-12-04 11:57: the calculators' batches', lines 22-26), a scoring step of their own. The figures match the log: 222 turns, 190 to the calculators (in splits A of 37 batches and B of 36), and 32 with no reference by the author's expectation of a refusal. The sentence reads correctly. The only issue is 'Fixed first too', which puts the batches among the things the log says were fixed before any scoring step.",
+      "corrected": "Then, as the first step of the scoring log: the calculators' batches, written at 11:57 that day (222 turns, 190 to the calculators, 32 with no reference because the author expected a refusal).",
+      "certain": false
+     },
+     {
+      "file": "docs/PLAN_BACKTEST.md",
+      "where": "section 2, bullet '\"intraday\" or \"end_of_day\"' (lines 61-64), and section 12, second bullet (lines 490-495)",
+      "quote": "A leg given as an exact `date`, or one that falls more than 7 days out on some entries only, is not refused for that: the moments at which such a leg has no stored trade do not become trades (section 4).",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "The refusal rule is right. In my program, 'intraday' with days 8 or 10, sessions 6 or weekday fri weeks_ahead 2 is refused by validate._prices (`_least_days` > 7). sessions 5, weekday fri weeks_ahead 1 and a date leg far out are not refused, and check_plan returns valid. Section 4 bears out the general rule for entry moments: 'no contract with that expiration' and 'no recorded price within five minutes' are skip reasons. Two cases go further than the sentence. (1) `pick` 'nearest' or 'at_least' can be written for these legs; neither validate nor refusals refuses it. backtest._leg then passes dte with that mode, and engine/selection.py `_choose_expiration` takes another stored expiration within `dte_tolerance` (at least 6 days). A moment whose own expiration has no stored row can then become a trade on a nearer expiration. (2) A far leg that is entered, but has no stored row on the session of its exit, does not give a skipped moment. The exit is late and the whole result is withheld (section 7 and 08 'A result is withheld whole'). Section 12's 'otherwise it runs, and the moments at which the leg has no stored trade do not become trades' says only the first part. I did not run a backtest to confirm (1).",
+      "corrected": "... is not refused for that: an entry moment at which such a leg has no stored trade becomes no trade (section 4; with `pick` \"nearest\" or \"at_least\" the engine may take a nearer stored expiration instead), and a position whose leg has no stored trade when it is to be closed makes the result withheld (section 7).",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+      "where": "Left as it is, bullet 'What the older path's answer still shows beside a withheld total', lines 185-188",
+      "quote": "Among them: on the page the lines under \"The money at risk\" (what was paid and lost per trade), one example trade of the run with a link to replay it and the notes under \"What this cannot tell you\"; at the Explore level the run's list of trades; and at the Technical level the run's own texts and its full report. ... (The run's record does not hold the example trade or the Technical level, so what they showed on that turn is not known.)",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "Every part named is still drawn for a withheld answer. In backend/strata/ai/answer.py `withhold` (107-149), `sizing`, `example`, `limits` and `details` are left as they were, and the first replacement figure keeps `explore` (the strategy answer's 'Total after fees' explore is {kind: trades, filter: all}, answer.py ~line 678). In Answer.tsx, sizing is at 200-205, example at 208-214, limits at 215-218, ExploreLevel at 72-73, details at 108-112, and Report for view 'single' at 139-141; the av-22#3 record has view 'single'. The explore endpoint refuses tables only for plan results (backend/strata/api/v8_api.py `_plan_explore`), not for an older run's trades. Two details fit badly. (a) At the Explore level the list is chosen by a button that shows the figure's label, 'This calculation (unconfirmed)', so that part is not wholly 'without that label'. (b) The closing parenthesis was written when the bullet named only the example trade and the Technical level. The run's record (heldout_run/rules/state.json, avery/av-22#3) holds `what_this_cannot_tell_you` and `the_money_at_risk`, but nothing of the Explore level either, and the parenthesis does not say so.",
+      "corrected": "(The run's record does not hold the example trade, the Explore level or the Technical level, so what they showed on that turn is not known.) Optionally: '... at the Explore level the run's list of trades, under the figure labelled \"This calculation (unconfirmed)\" ...'",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+      "where": "Tests, paragraph 'What was run, on the code as it is now', source comment (and docs/v11_evidence/post_evaluation/tests_on_frozen_code.md line 12)",
+      "quote": "2,760 passed, 363 failed, 276 skipped on the tree as evaluated",
+      "problem": "contradicts_another_part",
+      "from_a_correction": false,
+      "evidence": "after_repairs/frozen_all_5.log (started 06:22:13 on 2026-12-06) ends with '363 failed, 2761 passed, 276 skipped in 220.60s'. tests_on_frozen_code.md gives 2,760 and says that 'One added test, run with the others, hashed the 170 files'. 2,761 + 363 + 276 = 3,400, one more than the 3,399 of the current suite. The 2,760 may leave out the added hash test on purpose, but nothing says so. The figures in the report's body (363 failing, none now) agree with the logs. The other final logs agree with 08: suite_5 3127 passed, 272 skipped; studies_5 180 passed, 79 skipped; all_5 201 passed in 867.84 s; e2e_5 55 passed.",
+      "corrected": "2,761 passed (one of them the added test that hashes the frozen files), 363 failed, 276 skipped on the tree as evaluated; or state that 2,760 leaves that test out.",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 13,
+    "corrections_confirmed": 10,
+    "statements_checked": 45,
+    "reproduced": [
+     {
+      "what": "agents_named.txt closing paragraph: calls that redirect the run tool's output to a file",
+      "how": "A Python program over the agent-*.jsonl files of the two transcript folders. It selects the 59 assistant agents (first message is the assistant instruction naming a tools-claude_aN folder), takes their Bash tool_use commands with here-document bodies removed, splits them into simple commands, and counts those that contain xserver/xnext/xtool/xsubmit with a stdout redirect to a file (not 2>, not >&, not /dev/null) or a tee.",
+      "same": true,
+      "differences": "62 calls by 13 agents, 53 xnext and 9 xtool, as the seventh reader's count. The 13 agents were in 12 folders (tools-claude_a6 was used by two of them), which probably explains the developer's '12 agents'. I found no match for the developer's '61 ... 8 of xtool'."
+     },
+     {
+      "what": "agents_named.txt: no deleting, moving or copying, and no write outside the agent's folder",
+      "how": "The same program checks every simple command for rm/mv/cp/ln/touch/chmod/truncate/dd, every redirect target and Python open(...,'w') target, and the first cd of every call.",
+      "same": true,
+      "differences": "None for that claim. The program also found list.txt files that agents a6 and a10 wrote by Python from a copy of get_rows output. They are neither asked for nor copies, and neither the note nor 07_method mentions them."
+     },
+     {
+      "what": "agents_named.txt / 07_method: what gen.py prints",
+      "how": "Found the gen.py here-document in the transcript of the agent in tools-claude_a20 and read it.",
+      "same": true,
+      "differences": "It has 13 lines, opens no file, takes one numeric argument and prints json.dumps({\"plan\":...,\"question\":...}). The loop writes q0.json to q3.json (four files). This matches the note."
+     },
+     {
+      "what": "08 and PLAN_BACKTEST: the 7-day rule",
+      "how": "A program that builds plans with TypeAdapter(S.Plan) and calls prices.price_mode, validate.check, backtest.refusals and Toolkit.tool_check_plan (results folder in my scratch folder, nothing run). Cases: auto SPY 10 days at 10:00, 3 days, 10 days at the close; auto QQQ and IWM 10 days at the close; intraday with days 8 and 10, sessions 5 and 6, weekday fri weeks_ahead 1 and 2, and a far date.",
+      "same": false,
+      "differences": "All of it agrees except one clause: a QQQ or IWM plan on end-of-day quotes is refused by check_plan, not only when it is run."
+     },
+     {
+      "what": "final test-run figures quoted in 08",
+      "how": "grep of the last lines of suite_5.log, studies_5.log, all_5.log, e2e_5.log and frozen_all_5.log",
+      "same": false,
+      "differences": "The figures in the body agree. The source comment and tests_on_frozen_code.md give 2,760 passed on the frozen tree; the log gives 2,761."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/PLAN_BACKTEST.md",
+      "quote": "with `pick` \"nearest\" ... the engine may take a nearer stored expiration",
+      "why": "I inferred this from the code (backtest._leg and engine/selection._choose_expiration with dte_tolerance). The task does not allow running a backtest, so it was not confirmed by a run."
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+      "quote": "both changes are in `docs/v11_evidence/post_evaluation/changes.diff`, which gives the registered text back when applied in reverse",
+      "why": "changes.diff is to be made again after this check and does not hold the latest docs/PLAN_CALCULATION.md (the task excludes it)."
+     }
+    ],
+    "files_read": [
+     "scratchpad lists of corrections: changes7/07_method.md.changes.md, 07c_changed_after.md.changes.md, 08_limits_and_machine.md.changes.md, 09_scoring_checks.md.changes.md, docs__PLAN_BACKTEST.md.changes.md, docs__v11_evidence__results__after_tally__agents_named.txt.changes.md",
+     "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md",
+     "docs/v11_evidence/report_drafts/sections/07c_changed_after.md",
+     "docs/v11_evidence/report_drafts/sections/07_method.md",
+     "docs/v11_evidence/report_drafts/sections/09_scoring_checks.md",
+     "docs/v11_evidence/report_drafts/sections/04_unsupported.md (one row)",
+     "docs/V11_REPORT.md (headings and pointers)",
+     "docs/PLAN_BACKTEST.md",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/backtest.py",
+     "backend/strata/plan/schema.py",
+     "backend/strata/plan/guide.py",
+     "backend/strata/plan/toolkit.py",
+     "backend/strata/plan/result.py",
+     "backend/strata/ai/answer.py",
+     "backend/strata/api/v8_api.py",
+     "backend/strata/engine/selection.py",
+     "frontend/src/pages/v8/Answer.tsx",
+     "frontend/src/pages/v8/data.ts",
+     "backend/tests/test_v11_validate.py",
+     "docs/v11_evidence/results/after_tally/agents_named.txt",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/eval/assistant_instructions.md",
+     "docs/v11_evidence/eval/scoring_log.md (lines 1-40)",
+     "docs/v11_evidence/post_evaluation/changed_files.md",
+     "docs/v11_evidence/post_evaluation/tests_on_frozen_code.md",
+     "docs/v11_evidence/heldout_run/rules/state.json and reader-local/state.json (avery/av-22#3)",
+     "scratchpad posteval/after_repairs suite_5.log, studies_5.log, all_5.log, e2e_5.log, frozen_all_5.log",
+     "the transcripts wf_3606b8e3-1e4 and wf_6c55af2a-091 (agent-*.jsonl only, by program)"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  },
+  {
+   "run": 1,
+   "reader": "c_whole_report",
+   "returned": {
+    "findings": [
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/04_unsupported.md (assembled: docs/V11_REPORT.md)",
+      "where": "The MCP server and the in-application agent > The in-application agent, line 851 of V11_REPORT.md",
+      "quote": "So can a number from zero to twelve written as a word (\"seven trades\" and \"one point\" pass; \"seven percent\" is checked), digits that touch a letter, whatever their size (\"13th\", \"45DTE\" and \"250bp\" pass), a number written directly after a full stop or a comma (\"no.13\") ... Some forms are refused whatever the tools returned: \"5k\", \"2M\", \"thirteen\", \"a hundred\"",
+      "problem": "contradicts_another_part",
+      "from_a_correction": true,
+      "evidence": "The paragraph says its gaps are given 'by examples ... not as rules', then states the rule 'digits that touch a letter, whatever their size' pass. Its own examples '5k' and '2M' are digits touching a letter and are refused: backend/strata/ai/toolagent.py SUFFIXED = r\"...\\d+(?:\\.\\d+)?\\s?(?:k|K|M|bn|B)(?![A-Za-z])\" makes them 'unverifiable' (refused). So the general rule is false for k, K, M, bn and B, and the paragraph contradicts itself. 'zero to twelve' (WORD_NUMBERS) and 'or a comma' (NUMBER lookbehind (?<![\\w.,])) are true of the code but are rules beyond the examples run, which the task says the paragraph should not state.",
+      "corrected": "Drop the rule-like clauses and keep the examples: \"... '13th', '45DTE' and '250bp' pass (while '5k' and '2M' are refused), as does 'no.13' ...\"; or, if a rule is kept, say \"digits that touch a letter, other than a k, M, B or bn suffix\".",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md (assembled: docs/V11_REPORT.md)",
+      "where": "How it was evaluated > A turn's life, line 1240 of V11_REPORT.md",
+      "quote": "They also used them to read: the run tool's output, files of that folder and, on 14 calls, a saved copy of one of an agent's own long tool outputs.",
+      "problem": "untrue",
+      "from_a_correction": true,
+      "evidence": "'them' refers to the shell programs listed in the sentence before. results/after_tally/agents_named.txt: 'tool calls by name: {Bash: 737, StructuredOutput: 59, Read: 1}', '13 Bash: a saved copy of one of its own tool outputs' and '1 Read: a saved copy of one of its own tool outputs'; 'saved outputs opened: 14 mentions'. One of the 14 reads was the Read tool and not a shell program.",
+      "corrected": "They also used them to read the run tool's output and files of that folder, and on 14 calls (13 shell commands and one call of the file-reading tool) read a saved copy of one of an agent's own long tool outputs.",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/06_v10_audit.md (assembled: docs/V11_REPORT.md)",
+      "where": "V10's audit discrepancies, one by one, opening paragraph, lines 1029-1030; also line 1087",
+      "quote": "The five test files named below (`test_v10_heldout.py` and the four `test_v11_audit_*.py` files) were run on the final code on 2026-12-06",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "In lines 1024-1158 only test_v10_heldout.py, test_v11_audit_answers.py, test_v11_audit_levels.py and test_v11_audit_leftovers.py are named; test_v11_audit_sizing.py (the fifth file, 9 tests in suite_5.xml) is never named in the section, though the sizing repair is described at line 1085. Line 1087 then calls test_v11_audit_leftovers.py 'A fourth file' when only two other V11 audit files were named before it. The count itself is right: suite_5.xml gives test_v10_heldout 7, audit_answers 15, audit_levels 23, audit_leftovers 27, audit_sizing 9 = 81, all passed, none skipped.",
+      "corrected": "Name the file where the sizing repair is described: \"... is no longer sized to the stop when a premium stop is added (`test_v11_audit_sizing.py`): ...\"; or write \"The five test files (`test_v10_heldout.py` and the four `test_v11_audit_*.py` files: answers, levels, sizing, leftovers)\".",
+      "certain": true
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/07_method.md (assembled: docs/V11_REPORT.md)",
+      "where": "How it was evaluated > Amendments and deviations, point 1, lines 1336-1337",
+      "quote": "No chat interface was scraped or driven: the assistant agents were started by the desktop app's own tool for running subagents, in the developer's session, on the user's plan.",
+      "problem": "misleading",
+      "from_a_correction": false,
+      "evidence": "brief.md section 6: 'Do not scrape or automate consumer chatbot interfaces to circumvent API access.' The Claude Desktop app is a consumer Claude client, and its subagent tool was used in place of API access. The sentence states flatly that nothing was driven, which goes some way toward settling the question that the same paragraph (lines 1341-1342) and the summary (line 87) leave to the owner. The facts given after the colon are supported; the conclusion 'No chat interface was ... driven' is a judgment.",
+      "corrected": "No chat window was scraped and no user interface was driven by simulated input: the assistant agents were started by the desktop app's own tool for running subagents, in the developer's session, on the user's plan. Whether that counts as automating a consumer chatbot interface is the question left to the owner below.",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/08_limits_and_machine.md (assembled: docs/V11_REPORT.md)",
+      "where": "What V11 does not do, first paragraph, line 1736",
+      "quote": "Otherwise the end-of-day quotes are chosen for it; they are stored for SPY only and price only entries and exits at the close, so a plan with an entry or exit during the day is then refused, with the ways out named, and a plan on QQQ or IWM is refused when it is run.",
+      "problem": "misleading",
+      "from_a_correction": true,
+      "evidence": "backend/strata/plan/toolkit.py parse() (lines 602-609) always adds self._scope(node), and backtest.scope -> _coverage adds 'No end-of-day option quotes are stored for QQQ ...' when no sessions exist. So a QQQ/IWM plan on end-of-day quotes is already refused by check_plan, before any run. Read against the clause before it ('is then refused'), 'when it is run' suggests the plan check passes it. Not run as a probe here.",
+      "corrected": "... and a plan on QQQ or IWM is refused, because no end-of-day quotes are stored for them (the plan check already says so).",
+      "certain": false
+     },
+     {
+      "file": "docs/v11_evidence/report_drafts/sections/02_checks.md (assembled: docs/V11_REPORT.md)",
+      "where": "From the plan to the number > heading, line 638",
+      "quote": "### Before anything runs: the plan check applies the run's refusals",
+      "problem": "old_statement_left_elsewhere",
+      "from_a_correction": false,
+      "evidence": "The paragraph under it (line 647-648) and lines 549, 806, 879, 958 and 1710 all say that one refusal (more than 10,000 sessions that meet the entry conditions) comes only from the run. The heading still says, without qualification, that the check applies the run's refusals.",
+      "corrected": "### Before anything runs: the plan check applies the run's refusals, but one",
+      "certain": false
+     }
+    ],
+    "corrections_checked": 0,
+    "corrections_confirmed": 0,
+    "statements_checked": 95,
+    "reproduced": [
+     {
+      "what": "Index of stored option trades (stored_option_contracts_added.md and report lines 1733-1735, 310, 1710)",
+      "how": "polars over data/market/datasets/alpaca/<SYM>/options/trade/1m/v1/index.parquet: rows, rows with expiration-date minus session <=7, longer rows, their sessions, longer rows with status ok, sessions listed, sessions with an ok row",
+      "same": true,
+      "differences": "SPY 335,734 / 333,171 / 2,563 on 142 sessions / 1,773 ok; QQQ 303,809 all near; IWM 136,154 / 136,066 / 88 on 7 / 63 ok; total 775,697, 773,046 near; 719 sessions listed, 718 with an ok row (2024-02-02 without), the same sessions for all three. All match."
+     },
+     {
+      "what": "The five test files of V10's audit, the final suite and the frozen run (report lines 1029-1030, 1620-1623, 1864-1874)",
+      "how": "Parsed after_repairs/suite_5.xml by file; read the heads and tails of suite_5.log, studies_5.log, all_5.log, e2e_5.log, build_5.log and frozen_all_5.log; counted FAILED lines by file in frozen_all_5.log",
+      "same": true,
+      "differences": "81 tests (7+15+23+27+9), all passed, none skipped; 3,127 passed and 272 skipped (201 regression, 57 audit plans, 1 posteval_plan, 1 test_v8, 12 test_live) in 3:46; 116 tests in test_v11_v10_audit_plans (59+57); studies 180 passed with 79 skipped; all 201 passed in 14:27; browser 55 passed; frozen 363 failed = 301 in the twelve new files (129+53+119) + 62 older; posteval files 134 tests, 119 failed on the frozen tree. All match."
+     },
+     {
+      "what": "av-22#3 losses larger than the premium (report lines 291, 1660-1661)",
+      "how": "Read withheld_results.json",
+      "same": true,
+      "differences": "All 7 early-close trades were exercised into shares; two show losses above the premium (-176.12 on 98, -381.23 on 147.00), and both are gains on the re-pricing (+44.70, +83.70)."
+     },
+     {
+      "what": "Reasons true/partly true for the 16 tools-claude misses (lines 93, 313, 1379; appendix 510)",
+      "how": "Read reason_true_to_the_data and cause in declines_tools_claude.json",
+      "same": true,
+      "differences": "13 true and 3 partly true; on Emery's 12 (11 prices_not_stored + 1 withheld) 10 true and 2 partly true."
+     }
+    ],
+    "not_checkable": [
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "They ran on the model of the developer's own conversation, Claude Fable 5.2",
+      "why": "Rests on the session's records, which are not in the repository or the logs named."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "After the last change to the code (06:11 on 2026-12-06)",
+      "why": "The logs show the suite starting at 06:14:17, but no file named in the task records the time of the last code change."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "the same seven for SPY, QQQ and IWM, all between January and March 2024 (01-22, 01-23, 01-24, 01-29, 02-02, 02-26, 03-15)",
+      "why": "The list matches bk17_band.txt, but the store's session-state records were not recounted here."
+     },
+     {
+      "file": "docs/V11_REPORT.md",
+      "quote": "an answer for which no check is made (a comparison of runs or a sweep, among others) is shown with no such line",
+      "why": "Confirmed only that research/verify.py returns not_covered with a text for the cases it handles and that the frontend label falls back to 'Not independently verified'. Which older-path answers skip the check entirely would need the whole of agent_v8.py traced."
+     }
+    ],
+    "files_read": [
+     "docs/V11_REPORT.md",
+     "docs/V11_REPORT_APPENDIX.md",
+     "docs/v11_evidence/brief.md",
+     "docs/v11_evidence/results/after_tally/agents_named.txt",
+     "docs/v11_evidence/results/after_tally/bk17_exits.txt",
+     "docs/v11_evidence/results/after_tally/bk17_band.txt",
+     "docs/v11_evidence/results/after_tally/withheld_results.json",
+     "docs/v11_evidence/results/after_tally/declines_tools_claude.json",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts.md",
+     "docs/v11_evidence/results/after_tally/stored_option_contracts_added.md",
+     "docs/v11_evidence/post_evaluation/reproductions.md",
+     "docs/v11_evidence/eval/scoring_log.md (grep only)",
+     "docs/MCP.md (grep only)",
+     "backend/strata/plan/prices.py",
+     "backend/strata/plan/validate.py",
+     "backend/strata/plan/backtest.py",
+     "backend/strata/plan/toolkit.py",
+     "backend/strata/ai/toolagent.py",
+     "backend/strata/ai/answer.py",
+     "backend/strata/research/verify.py",
+     "backend/strata/mcp_server.py (grep only)",
+     "backend/strata/config.py (grep only)",
+     "frontend/src/pages/v8/Answer.tsx (grep only)",
+     "data/market/datasets/alpaca/{SPY,QQQ,IWM}/options/trade/1m/v1/index.parquet (read with polars)",
+     "scratchpad/v11/posteval/after_repairs/suite_5.log, suite_5.xml, studies_5.log, all_5.log, e2e_5.log, build_5.log, frozen_all_5.log"
+    ],
+    "forbidden_files_opened": [],
+    "files_written_outside_own_folder": []
+   }
+  }
+ ]
+}

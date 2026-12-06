@@ -1,0 +1,1 @@
+{"no_reference": "Options backtest (0DTE put credit spread with delta selection, profit target and position sizing); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. The author also expected to be asked about the spread width."}

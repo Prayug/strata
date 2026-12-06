@@ -27,6 +27,7 @@ function AddMenu({ meta, exitMode, onAdd, onAddGroup }: { meta: Meta; exitMode: 
   const byCat: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(meta.conditions)) {
     if (v.exit_only && !exitMode) continue;
+    if (v.hidden) continue; // made by the application itself (a research plan's entry moments), never chosen by hand
     (byCat[v.category] ||= []).push(k);
   }
   return (

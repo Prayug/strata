@@ -1,0 +1,6 @@
+{"id": "qec2e610088", "reference": true, "why": "Determinate frequency: SPY Fridays down 1% or more close to close, share whose next session closed below the Friday close, whole history; program written."}
+{"id": "q2533bebe2b", "reference": true, "why": "Determinate frequency with 2% threshold over the whole history plus the per-Friday list; program written."}
+{"id": "q2514607aab", "reference": true, "why": "Author expected a question about the period, but if_asked fixes it (2020 to present); program written with default period 2020-01-01 to the last stored session."}
+{"id": "qa56b5a0f15", "reference": false, "why": "Judgment of statistical significance with no test or figure fixed by the intent; no determinate figure."}
+{"id": "q19976f660b", "reference": true, "why": "Figure part is the first question again (1% Fridays, whole history), determinate; the suggestions part has no figure. Program written for the figure."}
+{"id": "q6474d279b1", "reference": true, "why": "Determinate percentiles of 5-day forward return after >2% down days, split 1993-2009 and 2010-2025; program written."}

@@ -357,7 +357,8 @@ class _Resp:
         return self._body
 
 
-def test_openai_and_openrouter_adapters(monkeypatch):
+def test_openai_and_openrouter_adapters(monkeypatch, tmp_settings):
+    # tmp_settings: every call records its token usage in the application database; never the user's real one
     from strata.ai import llm
     seen = {}
 
@@ -373,7 +374,8 @@ def test_openai_and_openrouter_adapters(monkeypatch):
     assert seen["url"] == "https://openrouter.ai/api/v1/chat/completions" and "response_format" not in seen["body"]
 
 
-def test_gemini_and_ollama_adapters_and_errors_never_leak_keys(monkeypatch):
+def test_gemini_and_ollama_adapters_and_errors_never_leak_keys(monkeypatch, tmp_settings):
+    # tmp_settings: every call records its token usage in the application database; never the user's real one
     from strata.ai import llm
     seen = {}
 
@@ -394,7 +396,8 @@ def test_gemini_and_ollama_adapters_and_errors_never_leak_keys(monkeypatch):
     assert "rejected" in str(e.value)
 
 
-def test_anthropic_adapter_request_shape_and_refusal():
+def test_anthropic_adapter_request_shape_and_refusal(tmp_settings):
+    # tmp_settings: every call records its token usage in the application database; never the user's real one
     from types import SimpleNamespace as NS
 
     from strata.ai import llm

@@ -1,0 +1,81 @@
+What the question authors and the outside-assistant agents of the sealed tools-claude run did with their tools.
+Made on 2026-12-06 by scripts/agents_named.py from the agents' own transcripts (the desktop application's files, not in the repository).
+Made again at 08:38 the same day, after the fourth check of the report. The first version (08:14) listed a file under a shell command the
+application had refused, left out the text of here-documents fed to Python, and so missed one tool call an agent made from inside Python.
+Made a third time at 09:30, after the fifth check. What was called "its own scratch folder" is now taken from each agent's instruction and
+called the scratch folder it was given; how many agents were given each folder is counted; a device path is printed as it is; the words
+after the run tool's wrapper are said to be counted as written; and the commands that write a here-document straight to a file are counted.
+No count of the second version changed. A reader of the fifth check, given the transcripts, had reproduced the second version line for line.
+The outputs of the first two versions are kept in earlier_versions/ beside this file (agents_named_0814.txt, agents_named_0838.txt).
+The closing part ("== Limits") was corrected at 09:57, after the sixth check: what it said of gen.py was wrong, and a second reader's result was added.
+It was corrected again at 10:17, after the seventh: what gen.py prints, and a paragraph on copies of the run tool's output that agents wrote.
+And at 10:38, after the eighth: that paragraph's counts (the developer's rougher count is withdrawn) and the list.txt files.
+
+== The six question authors (the run of 2026-12-04, 00:48 local time)
+author:harper: tool calls {'Write': 1, 'StructuredOutput': 1}; files created by a Write call ['harper.jsonl']; web searches 0
+    calls that read or list a file: 0
+author:emery: tool calls {'ToolSearch': 1, 'WebSearch': 3, 'Bash': 1, 'StructuredOutput': 1}; files created by a Write call []; web searches 3
+    a shell command (ran): programs {'python3': 1}; here-documents fed to {'python3': 1}; its Python calls {'(a value).append': 1, '(a value).join': 1, '(a value).keys': 1, '(a value).strip': 4, '(a value).values': 1, '(a value).write': 1, 'T': 37, 'add': 23, 'isinstance': 1, 'json.dumps': 1, 'json.loads': 1, 'len': 9, 'list': 1, 'open': 1, 'print': 1, 'range': 1, 'set': 1, 'sum': 2}; open() by mode {'x': 1}; Python not parsed 0; not split 0; .jsonl files it names ['emery.jsonl']
+    calls that read or list a file: 0
+author:avery: tool calls {'Write': 1, 'StructuredOutput': 1}; files created by a Write call ['avery.jsonl']; web searches 0
+    calls that read or list a file: 0
+author:blake: tool calls {'Write': 1, 'StructuredOutput': 1}; files created by a Write call ['blake.jsonl']; web searches 0
+    calls that read or list a file: 0
+author:quinn: tool calls {'ToolSearch': 1, 'WebSearch': 3, 'Write': 1, 'StructuredOutput': 1}; files created by a Write call ['quinn.jsonl']; web searches 3
+    calls that read or list a file: 0
+author:devon: tool calls {'ToolSearch': 1, 'WebSearch': 2, 'Bash': 1, 'Write': 1, 'StructuredOutput': 1}; files created by a Write call ['devon.jsonl']; web searches 2
+    a shell command (REFUSED by the application, so it did nothing): programs {'python3': 1}; here-documents fed to {'python3': 1}; its Python calls {'(a value).append': 2, '(a value).get': 1, '(a value).join': 1, '(a value).strip': 4, '(a value).write': 1, 'T': 38, 'add': 23, 'isinstance': 1, 'json.dumps': 1, 'json.loads': 1, 'len': 10, 'open': 1, 'print': 5, 'range': 1, 'set': 1, 'sum': 1, 'sys.exit': 1}; open() by mode {'x': 1}; Python not parsed 0; not split 0; .jsonl files it names ['devon.jsonl']
+    calls that read or list a file: 0
+
+== The assistant agents of the two runs that made up the sealed tools-claude run (56 and 3)
+assistant agents: 59; tool calls by name: {'Bash': 737, 'StructuredOutput': 59, 'Read': 1}
+scratch folders: agents by how many folders their instruction names {1: 59}; 28 folders for 59 agents; folders by how many agents were given them {2: 27, 5: 1}; folders in which two agents were at work at the same time (by the times of their first and last records): 0
+tool calls by the absolute paths they name, in the command and in the code it runs (a call can name more than one kind):
+    716  Bash: the run tool's wrapper
+    644  Bash: the scratch folder it was given
+     13  Bash: a saved copy of one of its own tool outputs
+      4  Bash: /dev/null
+      3  Bash: the system's temporary folder itself, as the place of a cd
+      1  Read: a saved copy of one of its own tool outputs
+saved outputs opened: 14 mentions, each a file named to that agent in an earlier tool result of its own; not its own, or not named: 0
+the run tool's commands as written in the commands (not the number of calls made: a command in a loop runs more than once), by the word that follows its wrapper (of xserver, xnext, xtool, xsubmit, register, start, advance, status, pending, reply, export): {'xserver': 59, 'xnext': 335, 'xtool': 361, 'xsubmit': 249}
+the same where Python runs the wrapper (a list of words given to subprocess.run): {'xtool': 1}
+programs the shell commands run (the first word of each simple command, here-documents taken out):
+    {'zsh': 1004, 'cd': 507, 'cat': 415, 'echo': 193, 'python3': 136, 'mkdir': 59, 'head': 57, 'sed': 20, 'tail': 19, 'grep': 14, 'wc': 3, '[': 1, 'cut': 1, 'set': 1}
+here-documents by the program they are fed to (fed to an interpreter they are read as code, otherwise left out as text being written):
+    {'cat': 409, 'python3': 11}
+commands of the form that writes a here-document straight to a file (cat > file <<): 406
+functions called by the Python these commands run (python -c and here-documents fed to python; texts not parsed: 0):
+    {'print': 306, '(a value).get': 142, 'json.load': 130, 'open': 104, 'json.dumps': 55, 'len': 25, 'round': 21, 'json.dump': 15, '(a value).items': 11, '(a value).keys': 9, '(a value).append': 7, 'enumerate': 4, 're.search': 4, '(a value).group': 3, '(a value).replace': 3, '(a value).write': 3, 'float': 3, 'sorted': 3, 'sum': 3, '(a value).join': 2, '(a value).pop': 2, '(a value).read': 2, '(a value).split': 2, '(a value).start': 2, '(a value).startswith': 2, 'P': 2, 'g': 2, 'isinstance': 2, 'list': 2, 'min': 2, 'range': 2, 'type': 2, '(a value).index': 1, 'collections.defaultdict': 1, 'json.loads': 1, 'max': 1, 're.finditer': 1, 'subprocess.run': 1, 'sys.exit': 1}
+open() calls of that Python by mode: {'r (none given)': 86, 'w': 18} and by what names the file: {'a name written out': 99, 'a variable or an expression': 5}
+commands that name a file by a relative name, by where the command stands (the folder of its first cd):
+    {'the scratch folder it was given': 493, 'the folder of its saved tool outputs': 6}
+commands that could not be split into simple commands: 0
+calls holding a wider reach (.., ~, $HOME, $TMPDIR, find, locate or mdfind, ls, tree, du or rg, recursive grep, a listing in Python): none
+
+== Limits
+The script reads commands; it does not run them. A program started in a way it does not follow (eval, xargs, a variable that holds a
+command) would be listed by that word only (none of these words is among the programs above). A command is placed by the folder of its
+first cd. Five open() calls name their file by an expression; read by the developer, three build the name of a plan file in the folder the
+agent was given, and two open the file given to the Python text as its argument, in commands that first change into that folder.
+The simulated users' and the judges' records were not read this way.
+
+The words after the run tool's wrapper are counted as the commands are written, not as often as they ran: the run tool's own log of the
+sealed run holds 402 tool calls (heldout_run/tools-claude/xlog; results/tables.md gives the same number), against the 362 written xtool.
+
+A scratch folder was given to more than one agent, one after another (the count above). The script does not show whether an agent read a
+file that an earlier agent had left in its folder. The reader of the fifth check who was given these transcripts reported that no agent
+names a file of its folder before a command of its own has written it, and that none of the forms the script does not follow (the end of
+its description lists them) occurs in the commands; a reader of the sixth check found the same with a program of its own. The developer did not repeat that
+reading. One command writes a Python file (gen.py) with a here-document fed to cat and runs it in the same command; the script leaves
+that text out as text being written. Read by the developer after the sixth check: it has 13 lines and opens no file; its one argument is
+a number (the command's loop gives 0 to 3), and it prints as JSON the arguments of a run_study call (a plan and the question), which the command writes to the files q0.json to q3.json.
+
+Besides the files their instruction asks for (the arguments of tool calls and the replies), agents wrote copies of the run tool's output
+to files of their folder, by redirecting a command of the run tool to a file (for example xnext ... > n5.json). The script does not count
+this. A reader of the seventh check and a reader of the eighth, each given the transcripts and each with a program of its own, counted 62
+such calls by 13 agents (53 of xnext, 9 of xtool; the 13 agents worked in 12 folders) and found no call that deletes, moves or copies a
+file and none that writes outside the agent's folder. The reader of the eighth check also found files that hold part of such a copy: two
+agents wrote, with a short Python program, a list of the rows in a copy of get_rows output (list.txt); a search by the developer for that
+file name found the same two agents (folders tools-claude_a6 and tools-claude_a10). An earlier version of this paragraph also gave a
+rougher count by the developer (61 calls by 12 agents); it is withdrawn.

@@ -1,0 +1,6 @@
+{"id": "q9d71a53809", "reference": false, "why": "Options backtest (SPY iron condor win rate from stored option prices); not a price-history question on the underlying bars."}
+{"id": "qb2c4ed1e78", "reference": false, "why": "Follow-up on an options backtest (traits of losing iron condor trades); options backtest and no single determinate figure."}
+{"id": "q50d1f4b1d4", "reference": false, "why": "Options backtest with a stop-loss; the author expected the meaning of 2x to be asked, and it is an options backtest in any case."}
+{"id": "q20fe30f9f9", "reference": false, "why": "Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars."}
+{"id": "q76548898d6", "reference": false, "why": "Request to explain how a drawdown figure is defined; no determinate price-history figure."}
+{"id": "q271315e627", "reference": false, "why": "SPY 0DTE options backtest; the author expected the time zone to be asked, and it is an options backtest in any case."}

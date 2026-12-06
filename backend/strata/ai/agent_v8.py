@@ -711,6 +711,7 @@ class ResearchV8:
             ans["check"] = VF.profile(f, res)
         except Exception as ex:  # noqa: BLE001
             ans["check"] = {"status": "not_covered", "level": "Not verified", "text": f"The independent check could not run ({type(ex).__name__})."}
+        ans = ANS.withhold(ans, ans["check"])  # V11: a disagreement states neither figure as the answer
         return [db.add_message(sid, "assistant", "result", {"view": "profile", "frame": {k: v for k, v in f.items() if k != "text"}, "result": compact, "answer": ans, "text": ans["headline"],
                                                             "explanation_source": "deterministic", "interpreter": interp})]
 
@@ -821,6 +822,9 @@ class ResearchV8:
         if not c:
             return [self._say(sid, "There is no result in this conversation yet. Ask a question first, and I will suggest where to look next.")]
         a = c.get("answer") or {}
+        if a.get("withheld"):  # V11: nothing is suggested that builds on a figure two calculations disagree about
+            return [self._say(sid, "Two independent calculations disagree about the latest result, so I would not build on it yet. The sessions where they differ, "
+                                   "listed with the result, are where to look first.")]
         f = c.get("frame") or {}
         view = c.get("view")
         sugg: list[dict] = []
@@ -876,10 +880,17 @@ class ResearchV8:
         """The observations behind the latest answer: the days of a study, the trades of a backtest, the classified days of an
         agreement question, or the sessions of a profile. The message is the "trades" message the workspace already knows
         (run, mode, filter), with an `explore` spec that says exactly which observations and why."""
+        # V11 (audit: sam, alex): the one choke point for every reader's "show/list those days". A reading waiting for its
+        # go-ahead has no days yet; listing the latest finished result there showed ANOTHER question's days, and the turn
+        # then cleared the waiting reading. It is said, and the reading keeps waiting.
+        st = (db.get_session(sid) or {}).get("state") or {}
+        if (st.get("pending") or {}).get("kind") == "confirm_frame" or (version is not None and not version.get("runs") and self._version_waits(sid, version)):
+            return [self._say(sid, "The reading above has not been run yet, so there are no days or results to show. Run it first (\"yes\"), or change the part that is wrong.")]
         f = r.get("explore_filter") or {"loss": "miss", "win": "hit"}.get(r.get("filter") or "all", r.get("filter") or "all")
         m = self._latest_result(sid)
         c = (m or {}).get("content") or {}
         spec, text, run_id, mode = None, None, None, None
+        question = None  # V11: what was asked, said with the days so they cannot be taken for another question's
         if c.get("view") == "investigation":
             rows = ((c.get("report") or {}).get("agreement") or [])
             rest = [x for x in rows if x["scope"] == "rest"] or rows
@@ -894,6 +905,9 @@ class ResearchV8:
         elif c.get("view") == "profile":
             spec = {"kind": "profile", "filter": f, "frame": c.get("frame")}
             text, mode = "The sessions behind this answer.", "study"
+        fr = c.get("frame") or (c.get("plan") or {}).get("frame") or {}
+        if fr.get("kind") in CV.QUESTION_KINDS:
+            question = SM.describe(fr)
         if spec is None:
             rid = c.get("run_id") if c.get("view") == "single" else None
             run = db.get_run(rid) if rid else None
@@ -902,22 +916,52 @@ class ResearchV8:
                 if not done:
                     return [self._say(sid, "No finished run for the current question yet - run it first.")]
                 run = db.get_run(done[-1]["run_id"]) or {"id": done[-1]["run_id"], "kind": done[-1]["run"]["kind"]}
+                vf = ((st.get("frames") or {}).get(str(version["id"])) or {}) if version else {}
+                question = SM.describe(vf) if vf.get("kind") in CV.QUESTION_KINDS else ((version.get("draft") or {}).get("title") if isinstance((version or {}).get("draft"), dict) else None)
             run_id = run["id"]
             sm = run.get("summary") or {}
             if run.get("kind") == "study":
                 ff = {"worst": "worst", "best": "best", "miss": "miss", "hit": "hit", "losers": "miss", "winners": "hit", "wrong": "miss", "right": "hit"}.get(f, "all")
                 spec, mode = {"kind": "sessions", "run_id": run_id, "filter": ff}, "study"
-                q, h = sm.get("qualifying_sessions"), sm.get("target_first")
-                cnt = {"miss": (q - h) if q is not None and h is not None else None, "hit": h}.get(ff, q)
+                q, h, s_, amb = sm.get("qualifying_sessions"), sm.get("target_first"), sm.get("stop_first") or 0, sm.get("ambiguous") or 0
+                # V11: the "miss" list is the stop first plus neither level (explore._session_row); the days whose order cannot be
+                # known are in neither list, so they are not counted here (it said "The 5,771 days it did not happen" with 780 of them)
+                cnt = {"miss": (q - h - amb) if q is not None and h is not None else None, "hit": h}.get(ff, q)
                 lead = f"The {cnt:,} " if isinstance(cnt, int) else "The "
-                text = {"miss": f"{lead}days it did not happen.", "hit": f"{lead}days it happened.", "worst": "The days that ended lowest.", "best": "The days that ended highest."}.get(ff, f"{lead}days that matched your rules.")
+                miss = f"{lead}days the stop came first or neither level was reached." if s_ else f"{lead}days it did not happen."
+                if amb and ff in ("miss", "hit"):
+                    miss, hit_ = miss + f" The {amb:,} days whose order cannot be known are in neither list.", f"{lead}days it happened. The {amb:,} days whose order cannot be known are not in it."
+                else:
+                    hit_ = f"{lead}days it happened."
+                text = {"miss": miss, "hit": hit_, "worst": "The days that ended lowest.", "best": "The days that ended highest."}.get(ff, f"{lead}days that matched your rules.")
             else:
                 ff = {"miss": "losers", "hit": "winners", "worst": "losers", "wrong": "losers", "right": "winners", "best": "winners"}.get(f, f)
                 spec, mode = {"kind": "trades", "run_id": run_id, "filter": ff}, (run.get("payload") or {}).get("mode") or sm.get("mode")
                 text = {"losers": "The trades that lost money.", "winners": "The trades that made money."}.get(ff, "Every trade.")
             text += " Click one to replay that day."
+        if question:
+            text = f"For \"{question.rstrip('.')}\": " + text[0].lower() + text[1:]
+        else:
+            text = "From the latest result in this conversation: " + text[0].lower() + text[1:]
+        if (c.get("answer") or {}).get("withheld"):
+            text += " An independent recalculation disagrees with this result, so these days are unconfirmed."
+        want = r.get("limit") or _asked_rows(r.get("text") or "")
+        if want:
+            # the list is not cut to the number asked for (the observations view has no such setting): said, with where they are
+            order = {"all": "most recent first", "up": "most recent first", "down": "most recent first", "worst": "lowest first", "best": "highest first"}.get((spec or {}).get("filter") or "all")
+            ext = (spec or {}).get("filter") in ("worst", "best") and spec.get("kind") == "sessions"  # explore.sessions keeps the 25 most extreme
+            text += (f" You asked for {want}: the list is not cut to {want}. It shows {'the 25 most extreme' if ext else 'all of them'}"
+                     + (f", {order}, so the first {want} rows are the ones you asked for." if order and spec.get("kind") == "sessions" and not (ext and want > 25) else "."))
         return [db.add_message(sid, "assistant", "trades", {"text": text, "explore": spec, "run_id": run_id or (spec.get("runs") or [None])[0], "mode": mode,
                                                              "filter": OLD_FILTER.get(spec.get("filter"), "all"), "source_message": (m or {}).get("id")})]
+
+    def _version_waits(self, sid: str, version: dict) -> bool:
+        """A version shown for a go-ahead (or an answer) that has never run."""
+        try:
+            plan = self._plan_message(sid, version["id"])
+            return ((plan or {}).get("content") or {}).get("state") in ("awaiting_confirmation", "awaiting_answer")
+        except Exception:  # noqa: BLE001
+            return False
 
     def _teach(self, sid: str, topic: str, interp: str) -> list[dict]:
         msgs = db.list_messages(sid)
@@ -1038,7 +1082,9 @@ class ResearchV8:
                     db.update_message(first["id"], c)
                 db.update_session(sid, state={**st, **upd})
                 return
-            if act in ("undo", "explore", "show_trades", "compare_versions", "explain_trade", "robustness", "teach") or st.get("undoing"):
+            if act in ("explore", "show_trades"):
+                return  # V11: a list request never clears a waiting reading (_explore says it has not run, and it keeps waiting)
+            if act in ("undo", "compare_versions", "explain_trade", "robustness", "teach") or st.get("undoing"):
                 if st.get("pending"):
                     db.update_session(sid, state={**st, "pending": None})
                 return
@@ -1117,7 +1163,8 @@ class ResearchV8:
                     content["answer"] = frequency_set(rep, frame or (c.get("plan") or {}).get("frame") or {})
         except Exception as ex:  # noqa: BLE001
             content["answer_error"] = f"{type(ex).__name__}: {ex}"[:300]
-        # V9: every answer carries an independent check of its numbers (strata.research.verify). It never changes the answer.
+        # V9: every answer carries an independent check of its numbers (strata.research.verify). V11: when the check disagrees
+        # the answer is withheld (answer.withhold): neither figure is stated as the answer, and the result's text says so too.
         try:
             a = content.get("answer")
             if a is None:
@@ -1139,6 +1186,9 @@ class ResearchV8:
             elif view == "investigation" and a.get("kind") == "frequency_set":
                 # V10: an answer made of several variants says how far it was verified too (until V10 it said nothing)
                 a["check"] = VF.day_part(frame or (c.get("plan") or {}).get("frame"), (content.get("report") or {}).get("rows") or [])
+            if (a.get("check") or {}).get("status") == "differs":
+                content["answer"] = ANS.withhold(a, a["check"])
+                content["text"] = content["answer"]["headline"]
         except Exception as ex:  # noqa: BLE001
             content.setdefault("answer", {})["check"] = {"status": "not_covered", "text": f"The independent check could not run ({type(ex).__name__})."}
 
@@ -1173,7 +1223,8 @@ class ResearchV8:
         out = {}
         for v in db.list_versions(sid):
             fr = frames.get(str(v["id"]))
-            d = SM.describe(fr) if fr and fr.get("kind") in CV.QUESTION_KINDS else ((v.get("draft") or {}).get("title") if isinstance(v.get("draft"), dict) else None) or v.get("label")
+            # (V11: never the version's own label, "Changed review, start": answer._names then names the run by its reading)
+            d = SM.describe(fr) if fr and fr.get("kind") in CV.QUESTION_KINDS else ((v.get("draft") or {}).get("title") if isinstance(v.get("draft"), dict) else None)
             for rr in v.get("runs") or []:
                 rid = rr.get("run_id") if isinstance(rr, dict) else rr
                 if rid:
@@ -1186,6 +1237,19 @@ class ResearchV8:
             return self._trials(sid) if sid else 1
         except Exception:  # noqa: BLE001
             return 1
+
+
+_WORDNUM = {"three": 3, "five": 5, "ten": 10, "twenty": 20, "fifteen": 15, "fifty": 50}
+
+
+def _asked_rows(text: str) -> int | None:
+    """How many rows a list request asked for: "the 10 most recent", "the five worst", "last 20 days". None when it names none."""
+    m = re.search(r"\b(\d{1,4}|three|five|ten|fifteen|twenty|fifty)\s+(?:most recent|latest|last|newest|worst|best|biggest|largest|ugliest|smallest|oldest|first|days|sessions|trades|dates)\b|"
+                  r"\b(?:last|latest|first|top)\s+(\d{1,4}|three|five|ten|fifteen|twenty|fifty)\b", text.lower())
+    if not m:
+        return None
+    w = m.group(1) or m.group(2)
+    return int(w) if w.isdigit() else _WORDNUM.get(w)
 
 
 def _serial(r: dict) -> str:

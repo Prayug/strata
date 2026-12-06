@@ -1,0 +1,6 @@
+{"id": "qc9e0143e2d", "reference": false, "why": "Options backtest (short same-day QQQ straddle); option prices are not in the price files, so no reference from price history."}
+{"id": "qb1f9f618e3", "reference": false, "why": "Follow-up of an options backtest: the days are chosen by option P&L, which the price files cannot give; no reference."}
+{"id": "q030209e7c9", "reference": false, "why": "Follow-up of an options backtest asking for straddle entry and exit prices and the losing leg; needs option prices, no reference."}
+{"id": "qe91ed93a62", "reference": false, "why": "Options backtest with a stop on the straddle price; needs option prices, no reference."}
+{"id": "qccf59c6355", "reference": false, "why": "Comparison of two options backtests (P&L, win rate, drawdown); needs option prices, no reference."}
+{"id": "qb2c0ae1fe4", "reference": false, "why": "Options backtest (SPY 0DTE put credit spread with delta selection and sizing); needs option prices, no reference."}

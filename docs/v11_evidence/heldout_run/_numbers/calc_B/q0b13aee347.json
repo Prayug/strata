@@ -1,0 +1,1 @@
+{"no_reference": "Options backtest (buying a 0DTE at-the-money SPY call and selling at the close); the author also expected the tool to ask, as the message leaves out ticker, contract, red-day definition and timing. Needs option prices, not determinable from the underlying price files."}

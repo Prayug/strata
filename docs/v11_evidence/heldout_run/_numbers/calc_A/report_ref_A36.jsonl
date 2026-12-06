@@ -1,0 +1,6 @@
+{"id": "q2aa8283192", "reference": true, "why": "Daily-price conditional study with determinate figures (mean, median, share positive of two moves); program q2aa8283192.py, exactly-three reading as alternative."}
+{"id": "q0ff4a1b77c", "reference": true, "why": "One-minute and daily price study with a determinate percentage and a VIX split; program q0ff4a1b77c.py, same-day VIX reading as alternative."}
+{"id": "qfda846f1a8", "reference": true, "why": "Determinate count of down-close runs of five or more from daily closes; program qfda846f1a8.py, the two other counting rules as alternatives."}
+{"id": "q99e2ff1ae1", "reference": true, "why": "One-minute price study with determinate median and 90th percentile of the absolute 15:00-to-close move; program q99e2ff1ae1.py."}
+{"id": "qcb3338e2fe", "reference": true, "why": "Determinate frequency of Monday close above open since 2010; program qcb3338e2fe.py."}
+{"id": "q1131879618", "reference": false, "why": "Options backtest; not computable from the underlying price files."}

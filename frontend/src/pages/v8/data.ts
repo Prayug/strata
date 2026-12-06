@@ -25,6 +25,12 @@ export function useNotebook(sid: string) {
     onError: (e: any) => toast.error(e.message),
   });
   const send = (text: string) => act.mutate(() => api.post(`/api/ai/sessions/${sid}/messages`, { text }));
+  // V11, the tool agent: one part of a plan said again in the user's words; the go-ahead and the discard of a waiting plan
+  // (the confirm route runs exactly the stored plan: no model decides anything there)
+  const editPlan = (messageId: number, path: string, oldText: string, text: string) =>
+    act.mutate(() => api.post(`/api/ai/sessions/${sid}/messages`, { text, plan_edit: { path, old_text: oldText, message_id: messageId } }));
+  const confirmPlan = (messageId: number) => act.mutate(() => api.post(`/api/ai/sessions/${sid}/plan/confirm`, { message_id: messageId }));
+  const discardPlan = (messageId: number) => act.mutate(() => api.post(`/api/ai/sessions/${sid}/plan/discard`, { message_id: messageId }));
   // finished runs become result messages on the server: ask while anything is in flight
   const busy = useRef(false);
   useEffect(() => {
@@ -42,7 +48,7 @@ export function useNotebook(sid: string) {
     tick();
     return () => { stop = true; clearInterval(h); };
   }, [pending, sid]); // eslint-disable-line
-  return { q, data: q.data, messages, pending, send, act, refresh };
+  return { q, data: q.data, messages, pending, send, editPlan, confirmPlan, discardPlan, act, refresh };
 }
 
 export async function startNotebook(text: string): Promise<string> {

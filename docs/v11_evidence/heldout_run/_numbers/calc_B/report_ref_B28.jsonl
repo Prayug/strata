@@ -1,0 +1,6 @@
+{"id": "qc9e0143e2d", "reference": false, "why": "Options backtest (short same-day QQQ straddle); needs option prices, not a price-history question."}
+{"id": "qb1f9f618e3", "reference": false, "why": "Follow-up on an options backtest (worst straddle trades); the trades need option prices, not a price-history question."}
+{"id": "q030209e7c9", "reference": false, "why": "Follow-up explaining an options backtest trade (straddle entry and exit prices); needs option prices."}
+{"id": "qe91ed93a62", "reference": false, "why": "Options backtest (short QQQ straddle with a stop on the straddle price); needs option prices."}
+{"id": "qccf59c6355", "reference": false, "why": "Comparison of two options backtests (straddle with and without stop); needs option prices."}
+{"id": "q1671752d42", "reference": false, "why": "Options backtest (SPY 0DTE iron condors with profit target and stop); needs option prices."}

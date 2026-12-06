@@ -1,0 +1,678 @@
+{"id": "t63fd095f8a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t651ecd3fe3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td50b168416", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tad7e240137", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9d829f7679", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest of a 0DTE put credit spread selected by delta; needs option prices and greeks, not a price-history question on the stored price files. | An options backtest (0DTE put credit spread): it needs option prices and deltas, not the underlying price"}
+{"id": "t270487b79f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tef2d279137", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE straddle P&L): needs option prices, not a price-history question with a figure from the price files. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."}
+{"id": "teeaa6923ad", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tdecd83a03f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t846ec57fc3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te3f59f7a13", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t20babc5983", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0d03a46b5e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tefc6c4a1c4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t475228fd8c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call entries and exits), not a price-history question on the stored price files; the author also expected the assistant to ask about the time zone. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-hi"}
+{"id": "t67a799b82c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call bought 10:00 NY, sold 12:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate"}
+{"id": "t156a1d2a8a", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call, exit moved to 14:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure"}
+{"id": "t621fb8f199", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5646f0f626", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying "}
+{"id": "te58fe7a0c7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbeb3c81308", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE iron condor win rate): needs option prices and deltas, not computable from the price files. | Options backtest (0DTE iron condor on stored option prices); not a price-history question."}
+{"id": "t4a1f1b1ff6", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a profit-taking exit): needs option prices, not computable from the price files. | Options backtest (iron condor with a profit-taking exit on stored option prices); not a price-history question."}
+{"id": "t71a07e4061", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9adbc74928", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor filtered on VIX below 15): needs option prices, not computable from the price files. | Options backtest (iron condor filtered by VIX); not a price-history question."}
+{"id": "td0a57cefba", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta5acc74e0f", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry straddle P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE straddle P&L): needs option prices, not a price-history question on the stock file"}
+{"id": "t29a5714fe0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t399b0c373a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8b90d3d35f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta2dd7ef451", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tafff8e4ca0", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day short strangle priced from option data); not a price-history question with a figure computable from the underlying price files. | Options backtest (0DTE short strangle with delta-selected strikes and a profit take); needs option "}
+{"id": "t4020f6cbf8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3738081db4", "numbers": "no_reference", "note": "both calculators: no determinate figure. A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files. | Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history "}
+{"id": "t88fdce6a48", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files. | Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history quest"}
+{"id": "t12f3642248", "numbers": "no_reference", "note": "both calculators: no determinate figure. A method question about how the tool selects option strikes; no determinate figure. | Method question about how the tool selects delta strikes; no determinate figure to compute."}
+{"id": "tcc6dd53a5f", "numbers": "no_reference", "note": "both calculators: no determinate figure. A comparison of options backtests (iron condor vs strangles); needs option prices, not computable from the underlying price files. | Options backtest comparison (iron condor vs strangle variants); needs option prices, not a price-history question."}
+{"id": "tc4968aa671", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t22def22ccb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0a60897f7d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tafa3c4db39", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t672383bf36", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request to describe what the failed days have in common (weekday, VIX level, gap size, prior days, clustering): the intent fixes no single figure to compute, so there is no determinate answer. | Open-ended request to describe what a set of days hav"}
+{"id": "tf5c2201063", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t674ae580cc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8b16c16654", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short IWM strangle with delta-based strikes, profit-target and time exits); needs option prices, not a price-history question with a determinate figure from the underlying price files. | Options backtest (short strangle priced from option qu"}
+{"id": "t37ba6a20c2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6d4cc6f773", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1ac0184e28", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "tecef6768bc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t358f0b1dcd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9521827a9a", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE IWM call credit spread P&L): needs option prices, not a price-history figure from the underlying files. | An options backtest (same-day call credit spread chosen by delta); needs option prices and deltas, not a price-history question an"}
+{"id": "t25a017211f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb14f107c59", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t727e8c26e9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbb4ff1c137", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for the trade count and significance of an options backtest: depends on option prices and spread fills, not a price-history figure. | Asks the trade count and significance of an options backtest; needs option prices and the backtest itself, not a price-h"}
+{"id": "t3cf0ab102b", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for suggestions of further analyses: no determinate figure. | Asks for suggestions of what to examine next; no determinate figure, and it concerns an options backtest."}
+{"id": "tf7c3275f59", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE short strangle with delta-selected strikes, profit-target and stop exits); it needs option prices, not price-history bars, so it is outside what a reference program from the price files can compute. | Options backtest (0DTE short strang"}
+{"id": "tc1c7c5a195", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t48434a1d43", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day ATM straddle P&L), not a price-history question; the author expected to be asked, and option prices are not among the files available. | Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history quest"}
+{"id": "t0a39181a03", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te167ed24aa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0ad7caaf5c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t47ba98df5e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t970bdd5d44", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "taa24d6b3f1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1722a18cf2", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (0DTE calls/puts chosen by delta, exits on option price, premium sizing): it needs option prices and deltas, not the SPY/QQQ/IWM price history this reference covers. | An options backtest (0DTE calls/puts selected by delta, option-price ex"}
+{"id": "t07e225c10d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t52c1a67d09", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te1a8bafabe", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7f8185f96b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t507fc24200", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3ca8b2233b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8572973cf9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tee6ff3e4ab", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7e0b541305", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te9b1785898", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf0c691ccce", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t25ec74f930", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb649d1b27e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t582d921e49", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day put credit spread selected by delta); not a price-history question with a figure computable from the underlying price files. | An options backtest (same-day SPY put credit spread priced from option data); the instructions give su"}
+{"id": "ta5887ecbde", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files. | An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices,"}
+{"id": "tf805411db9", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files. | An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; optio"}
+{"id": "t1ec86420b7", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files. | Asks about the worst day of an options backtest; which day i"}
+{"id": "tb04ac1d9c2", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files. | An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options b"}
+{"id": "tfc7c42670b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfc85e6c36f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te0b7f01afd", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day call bought and sold intraday); the reference covers only price-history questions on the underlying price files. | Options backtest (same-day at-the-money call P&L); needs option prices, not a price-history figure from the underl"}
+{"id": "tcd5c0854e1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2ba06cf89e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t257d71f16e", "numbers": "no_reference", "note": "both calculators: no determinate figure. Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference. | Trade count and chance assessment of an options backtest P&L; depends on op"}
+{"id": "t401a766785", "numbers": "no_reference", "note": "both calculators: no determinate figure. A request for suggestions of further analyses; no determinate figure is asked (running checks is only an also-fine option). | Asks for suggestions of further checks; open-ended, no determinate figure."}
+{"id": "t31f34c8dd2", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options covered-call backtest (premium, strikes, expirations); needs option prices, not a price-history question. | An options backtest (covered calls on stored option prices), not a price-history question; out of scope for a reference program."}
+{"id": "t37fd20044f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf5fd8f2377", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tdf3676cecb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcfccbd1e27", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tecdc6a1d94", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9d6032e5ec", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t82440aed70", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t47f66e5ba3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8eb106b401", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (put credit spreads with option prices and deltas); not a price-history question with a figure from the price files. | Options backtest (QQQ put credit spread after a down day): needs option prices, out of scope for a price-history reference."}
+{"id": "t7a005e1ae7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4be9425517", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t043a508d40", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3404951a33", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4207776111", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (short call P&L, two exit rules compared); not a price-history question with a figure computable from the underlying pr"}
+{"id": "t8edc6ff3e0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t29daed77a5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t75112ac054", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t064e2bd602", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t287c9ba40b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td90f430b2b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t45dbcb1fbe", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t38fbe01112", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t37090a4e2c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t91b1e918b5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta8690385e1", "numbers": "no_reference", "note": "both calculators: no determinate figure. A list of the worst trades of an options backtest; needs option prices, not a price-history question. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Lists trades of an option"}
+{"id": "t7105e437f4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td86d485960", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td6cccfb52a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcc7779dd64", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (traits of losing iron condor trades); options backtest and no single determinate figure. | Follow-up on an options backtest asking what losing trades have in common; options backtest and no determinate figure."}
+{"id": "t39ada7fdcb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8d8ae9ae55", "numbers": "no_reference", "note": "both calculators: no determinate figure. Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars. | Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."}
+{"id": "t010ccda310", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t96bdb349bf", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9b53d9eb28", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8dd141d4c1", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put credit spread with delta selection, profit target and position sizing); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. The author also expected to be asked about"}
+{"id": "t3aaf1e1dd9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6da6ef7bf4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf5957e3792", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tdcf20e2277", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tefa78c85fa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbef7554535", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td59717817a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb0f22c4fa3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7f6e3112c6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4b1d1f1760", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t265e480430", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (0DTE short strangle by delta); needs option prices, and the author expected a cla"}
+{"id": "tdd551960bd", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (weekly covered call at 30 delta): needs option prices, not a price-history questi"}
+{"id": "ta2dd7a9e90", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t114d343969", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0e0340890d", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE iron condor with delta-chosen strikes, profit target, sizing): not a price-history question with a determinate figure from the price files. | Options backtest (SPY 0DTE iron condor): needs option prices, not a price-history question"}
+{"id": "tfa41e8076c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a stop on the credit): needs option prices, not a price-history question. | Options backtest (SPY 0DTE iron condor with a stop): needs option prices, out of scope for a price-history reference."}
+{"id": "t5f44468fc1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "teef1d88d15", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive. | Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scop"}
+{"id": "t104028a967", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question. | Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."}
+{"id": "tdbd48d0fcc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t14b84ed416", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc9b0f220bb", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (selling a same-day-expiry SPY straddle); needs option prices, not a price-history question on the underlying's price files. | An options backtest (selling a same-day-expiry straddle); not a price-history question with a figure computable fro"}
+{"id": "t93f45e7743", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb5d886c18b", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for a definition (profit factor) plus the figure of an options backtest; no price-history figure determinable from the underlying's price files. | A request to explain a term; its only figure would be the profit factor of an options backtest, which canno"}
+{"id": "t761a4fe587", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6702e8a6fd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8df5e973dc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc3ab5ad085", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0d5990a5c4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t35b17f6cbd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0498377592", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3f59b28e99", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t592e63aa27", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta5319a7a5c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tad6a2f1879", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t80e80c7053", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short same-day QQQ straddle); option prices are not in the price files, so no reference from price history. | Options backtest (short same-day QQQ straddle); needs option prices, not a price-history question."}
+{"id": "td1528cae83", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up of an options backtest: the days are chosen by option P&L, which the price files cannot give; no reference. | Follow-up on an options backtest (worst straddle trades); the trades need option prices, not a price-history question."}
+{"id": "te699e6c55d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t83f350b9e1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcd6315b55d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t330ab21131", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc91ca65615", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf2e3526f6a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3b5c5a715b", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files. | An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs optio"}
+{"id": "tf8552745fd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3cfe3597c8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb620d8e0f1", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE ATM puts with a compounding account); needs option prices; also expected an ask. | An options backtest (same-day puts with a compounding sleeve) whose position size was expected to be asked; not a price-history question."}
+{"id": "t4ad3437d5f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcaeb7974a7", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files. | An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference fro"}
+{"id": "ta258516f67", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (trade and winner counts of option trades); needs option prices, not a price-history figure. | Follow-up on an options backtest (trade and winner counts of option trades): needs option prices, not a price-history question."}
+{"id": "t5f85e4b4f9", "numbers": "no_reference", "note": "both calculators: no determinate figure. Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure. | Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."}
+{"id": "td2bfa520f1", "numbers": "no_reference", "note": "both calculators: no determinate figure. Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference. | Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference"}
+{"id": "t3ead0237eb", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest restored to its original rules; not a price-history question with a determinate figure from the price files. | Reverts to the original options backtest: needs option prices, not a price-history question."}
+{"id": "t150014b56a", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t03bb5493f4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t97e26830e2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td717151ebf", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tea3739f42c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2c78c8bcb6", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest of a 0DTE put credit spread selected by delta; needs option prices and greeks, not a price-history question on the stored price files. | An options backtest (0DTE put credit spread): it needs option prices and deltas, not the underlying price"}
+{"id": "tc385cc327c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t71bafda830", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE straddle P&L): needs option prices, not a price-history question with a figure from the price files. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."}
+{"id": "t2ffe8c3be6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7e9216df79", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (buying ATM 0DTE calls); the author expected to be asked, and even as clarified it needs option prices, not the price files. | Options backtest (buying a 0DTE at-the-money SPY call and selling at the close); the author also expected the tool "}
+{"id": "ta791fb5c5e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t811ba8315b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1886a79cff", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t909464efde", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "teae5a63053", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call entries and exits), not a price-history question on the stored price files; the author also expected the assistant to ask about the time zone. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-hi"}
+{"id": "t3673417a9e", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call bought 10:00 NY, sold 12:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate"}
+{"id": "t074783b150", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call, exit moved to 14:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure"}
+{"id": "td0a2a24b9e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3794cd7f32", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying "}
+{"id": "tf4d974a48f", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "te4574a586d", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE iron condor win rate): needs option prices and deltas, not computable from the price files. | Options backtest (0DTE iron condor on stored option prices); not a price-history question."}
+{"id": "tfc6ddab50f", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a profit-taking exit): needs option prices, not computable from the price files. | Options backtest (iron condor with a profit-taking exit on stored option prices); not a price-history question."}
+{"id": "tb5490687a8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t155e460ca9", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor filtered on VIX below 15): needs option prices, not computable from the price files. | Options backtest (iron condor filtered by VIX); not a price-history question."}
+{"id": "t7cf99a55b5", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t70cfe8beb9", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry straddle P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE straddle P&L): needs option prices, not a price-history question on the stock file"}
+{"id": "tc7e74eeddd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tac4b873540", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb174b6e2e3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t32cd9ead13", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2581cd43ea", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0cea6f1463", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8c28785a12", "numbers": "no_reference", "note": "both calculators: no determinate figure. A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files. | Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history "}
+{"id": "t8513f79908", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files. | Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history quest"}
+{"id": "t74e9673af4", "numbers": "no_reference", "note": "both calculators: no determinate figure. A method question about how the tool selects option strikes; no determinate figure. | Method question about how the tool selects delta strikes; no determinate figure to compute."}
+{"id": "tb4eeecc754", "numbers": "no_reference", "note": "both calculators: no determinate figure. A comparison of options backtests (iron condor vs strangles); needs option prices, not computable from the underlying price files. | Options backtest comparison (iron condor vs strangle variants); needs option prices, not a price-history question."}
+{"id": "ta2ccb36194", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t86e30eec02", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t25d41a3629", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbd21cdf1be", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5e418b7ba6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta5509d04a4", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request to describe what the failed days have in common (weekday, VIX level, gap size, prior days, clustering): the intent fixes no single figure to compute, so there is no determinate answer. | Open-ended request to describe what a set of days hav"}
+{"id": "tafe95e578e", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t6bc6335ad3", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short IWM strangle with delta-based strikes, profit-target and time exits); needs option prices, not a price-history question with a determinate figure from the underlying price files. | Options backtest (short strangle priced from option qu"}
+{"id": "td63889e9da", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc36f9d3f4d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7af9359e87", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "tc810b4854d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t522816984c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t753e86b389", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE IWM call credit spread P&L): needs option prices, not a price-history figure from the underlying files. | An options backtest (same-day call credit spread chosen by delta); needs option prices and deltas, not a price-history question an"}
+{"id": "t278e720349", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9dc3f006e6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcb9991087a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tafd7def22c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for the trade count and significance of an options backtest: depends on option prices and spread fills, not a price-history figure. | Asks the trade count and significance of an options backtest; needs option prices and the backtest itself, not a price-h"}
+{"id": "t0ca717ea1e", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for suggestions of further analyses: no determinate figure. | Asks for suggestions of what to examine next; no determinate figure, and it concerns an options backtest."}
+{"id": "tc3886dd09a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t44809ce2b6", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE short strangle with delta-selected strikes, profit-target and stop exits); it needs option prices, not price-history bars, so it is outside what a reference program from the price files can compute. | Options backtest (0DTE short strang"}
+{"id": "t550132ec98", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5a7da735eb", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day ATM straddle P&L), not a price-history question; the author expected to be asked, and option prices are not among the files available. | Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history quest"}
+{"id": "t7cc1049894", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te4149af5e6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7374fc9a86", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t59463c5161", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (call debit spreads chosen by delta, exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history. | Options backtest (SPY call debit spread c"}
+{"id": "t4bcb683774", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf3ef2f9a25", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0cc0dbdda2", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (0DTE calls/puts chosen by delta, exits on option price, premium sizing): it needs option prices and deltas, not the SPY/QQQ/IWM price history this reference covers. | An options backtest (0DTE calls/puts selected by delta, option-price ex"}
+{"id": "tef7ecee962", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb3364a30f2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t64f240e9fa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t123fc46f16", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t11ff42b656", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfe8e66e961", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta80167b193", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb0792a22a6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tff01d442fe", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb6b19ac5fc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te4f8830c2b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t359312267b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t737d62d9c0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb8a6eae5c9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb5a6a3b959", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day put credit spread selected by delta); not a price-history question with a figure computable from the underlying price files. | An options backtest (same-day SPY put credit spread priced from option data); the instructions give su"}
+{"id": "td287ce43c9", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files. | An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices,"}
+{"id": "t03c0164051", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files. | An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; optio"}
+{"id": "tfeb6e8869a", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files. | Asks about the worst day of an options backtest; which day i"}
+{"id": "tdabb6cc869", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files. | An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options b"}
+{"id": "t07f8026f4f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9637ce261c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf932d11f49", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4ed2e7f1dc", "numbers": "no_reference", "note": "both calculators: no determinate figure. A question about the strike-selection rule of the options backtest just run; no price-history figure is asked. | Asks to explain the strike-selection rule of the backtest just run; no determinate price-history figure."}
+{"id": "t1254fe3dd1", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "te1d632f813", "numbers": "no_reference", "note": "both calculators: no determinate figure. Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference. | Trade count and chance assessment of an options backtest P&L; depends on op"}
+{"id": "td2ae0a1fea", "numbers": "no_reference", "note": "both calculators: no determinate figure. A request for suggestions of further analyses; no determinate figure is asked (running checks is only an also-fine option). | Asks for suggestions of further checks; open-ended, no determinate figure."}
+{"id": "t5fd71a0a9d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6bfd9ee22d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2acc66d11c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb3ec5609b9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6e1d8d23d0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb045cc08ae", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t38672facdc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8f2efe9abc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6048c22226", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0a0e5219f3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta283bbf2e5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta805676acc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4e7be6a9df", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t35c25ab9eb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t25f97db33a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5678db2caa", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (buying puts on stored option prices); not a price-history question on the underlying's price files."}
+{"id": "t103a27201d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6cccb4a46d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tba73049056", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5ea12c1c4c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc3c20b3591", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc736f9ca34", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf0b0859176", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "teb5f82abc9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcb3d0484f3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8706aa8038", "numbers": "no_reference", "note": "both calculators: no determinate figure. An explanation of a single options-backtest trade; no determinate figure and it depends on option prices. | Asks for an explanation of one trade of an options backtest; no determinate price-history figure."}
+{"id": "td4e1a911fb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t31615afe7c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY iron condor win rate from stored option prices); not a price-history question on the underlying bars. | An options backtest (iron condor on stored option prices); out of scope for a price-history reference."}
+{"id": "ta4c8a70fa4", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (traits of losing iron condor trades); options backtest and no single determinate figure. | Follow-up on an options backtest asking what losing trades have in common; options backtest and no determinate figure."}
+{"id": "t7470ae5fea", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5677417b06", "numbers": "no_reference", "note": "both calculators: no determinate figure. Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars. | Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."}
+{"id": "t047a81f7a5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta96f4220a6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t589c1eba19", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4c5635d24e", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put credit spread with delta selection, profit target and position sizing); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. The author also expected to be asked about"}
+{"id": "tb9b63b831b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t697ae1ba86", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t21f2cf007e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t98c68348d2", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry call credit spread with a stop); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE SPY call credit spread with a stop); out of scope for a price-hi"}
+{"id": "t1fe4f0c87f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td3086f52fe", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4c86f1492b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta3701193d8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9af423835c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t405bf8ba5c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t30158b14de", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1ebdad2c3b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t730b5d0fa3", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (weekly covered call at 30 delta): needs option prices, not a price-history questi"}
+{"id": "t913eb5747e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3ba0fd3669", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "te11bad0a01", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE iron condor with delta-chosen strikes, profit target, sizing): not a price-history question with a determinate figure from the price files. | Options backtest (SPY 0DTE iron condor): needs option prices, not a price-history question"}
+{"id": "t01b00d6678", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a stop on the credit): needs option prices, not a price-history question. | Options backtest (SPY 0DTE iron condor with a stop): needs option prices, out of scope for a price-history reference."}
+{"id": "t4e6f0e4b04", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7775f17bd6", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive. | Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scop"}
+{"id": "t4a43cb34f2", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question. | Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."}
+{"id": "t3d1d7fd7da", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcb339b0d99", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4e188ab9b3", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (selling a same-day-expiry SPY straddle); needs option prices, not a price-history question on the underlying's price files. | An options backtest (selling a same-day-expiry straddle); not a price-history question with a figure computable fro"}
+{"id": "t87c8df341b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t486f36cc98", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for a definition (profit factor) plus the figure of an options backtest; no price-history figure determinable from the underlying's price files. | A request to explain a term; its only figure would be the profit factor of an options backtest, which canno"}
+{"id": "t4984d07458", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc2f48db118", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t174200e021", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1c8a430a7b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6923262880", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7df4e58c2a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t65ba69a01f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t66775e1992", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t12c55e6d72", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t76e427fa90", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1a34c0a6e1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t069f023f30", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5309e5bc9c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short same-day QQQ straddle); option prices are not in the price files, so no reference from price history. | Options backtest (short same-day QQQ straddle); needs option prices, not a price-history question."}
+{"id": "t2db4053a94", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up of an options backtest: the days are chosen by option P&L, which the price files cannot give; no reference. | Follow-up on an options backtest (worst straddle trades); the trades need option prices, not a price-history question."}
+{"id": "t02bc062b69", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up of an options backtest asking for straddle entry and exit prices and the losing leg; needs option prices, no reference. | Follow-up explaining an options backtest trade (straddle entry and exit prices); needs option prices."}
+{"id": "t5c61857d45", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with a stop on the straddle price; needs option prices, no reference. | Options backtest (short QQQ straddle with a stop on the straddle price); needs option prices."}
+{"id": "t702168daa6", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtests (P&L, win rate, drawdown); needs option prices, no reference. | Comparison of two options backtests (straddle with and without stop); needs option prices."}
+{"id": "t90f144c4a6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t996da9b8ea", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3a4d30e69c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1250b48e17", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files. | An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs optio"}
+{"id": "t5a335aae2b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t876201cf2b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t03dc04ec59", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE ATM puts with a compounding account); needs option prices; also expected an ask. | An options backtest (same-day puts with a compounding sleeve) whose position size was expected to be asked; not a price-history question."}
+{"id": "tfac66337a3", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (call debit spread entries and exits priced from option quotes); not a price-history question with a figure computable from the underlying price files. | Options backtest (QQQ call debit spread with option-price entries and exits); not a p"}
+{"id": "teb3d7a1324", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files. | An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference fro"}
+{"id": "tf0902a93fd", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (trade and winner counts of option trades); needs option prices, not a price-history figure. | Follow-up on an options backtest (trade and winner counts of option trades): needs option prices, not a price-history question."}
+{"id": "teacb75cb5b", "numbers": "no_reference", "note": "both calculators: no determinate figure. Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure. | Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."}
+{"id": "tbac8f2b3c2", "numbers": "no_reference", "note": "both calculators: no determinate figure. Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference. | Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference"}
+{"id": "ta574b827aa", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest restored to its original rules; not a price-history question with a determinate figure from the price files. | Reverts to the original options backtest: needs option prices, not a price-history question."}
+{"id": "t839bcce790", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t872538c11c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8d076c7b84", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7b80f35b80", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t21d01408b6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5ae33334ae", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2889951220", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t13284817c3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tee6b049f4f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf36ae86a04", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t900f2c3877", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbe13a80360", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2a80a1e3b4", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t7856cddebb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb19a003705", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6d84233e7e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3757d4b5b9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tff53472f2a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb951890341", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying "}
+{"id": "tb13171d162", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tac34159ef4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1d6707c2df", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t907e67227a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4c71543b56", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3c2c03d0a2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t23f54ade1c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5dcf40aead", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td1d585a9cb", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put spreads with delta-chosen strikes, credit-based exits); needs option prices, not a price-history question, and the author expected a clarifying question. | Options backtest (same-day-expiry put spreads with profit target and stop); "}
+{"id": "t5e2fa01f07", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td6bdb70841", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf6e59e30e7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9a95050a41", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t97d1f7da89", "numbers": "no_reference", "note": "both calculators: no determinate figure. A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files. | Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history "}
+{"id": "t9fe4429a30", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files. | Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history quest"}
+{"id": "ted52677473", "numbers": "no_reference", "note": "both calculators: no determinate figure. A method question about how the tool selects option strikes; no determinate figure. | Method question about how the tool selects delta strikes; no determinate figure to compute."}
+{"id": "t93f7c79439", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t73ec7752aa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te5dfe45261", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td202b7c0b2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td9205f670c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb993df6a1c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te27a479291", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tca3b799e83", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request to describe what the failed days have in common (weekday, VIX level, gap size, prior days, clustering): the intent fixes no single figure to compute, so there is no determinate answer. | Open-ended request to describe what a set of days hav"}
+{"id": "tdecdf1d327", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "ta71b6660f8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t859e36ac09", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t92a1b4c4b1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t66a07ad18d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t394bcc43d8", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "te3b22721d0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t267e917e99", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta5475ac36b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4294c4304e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ted21675112", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (credit spread with a stop on the spread price): needs option prices, not a price-history figure. | An options backtest (call credit spread with a stop on the spread price); needs option prices, not answerable from the underlying price files."}
+{"id": "te913ca35bb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t483eafd41e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcce6666b8d", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for suggestions of further analyses: no determinate figure. | Asks for suggestions of what to examine next; no determinate figure, and it concerns an options backtest."}
+{"id": "te16fe3d6cb", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t06414d586b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tde38dbe1c4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf09390a728", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day ATM straddle P&L), not a price-history question; the author expected to be asked, and option prices are not among the files available. | Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history quest"}
+{"id": "te7b2550d1c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc8f84a947d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td368804958", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc69f368ecc", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5d53121ad0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tac4bc60c29", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tdcc4c1ddb2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf7add8fd72", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta627982991", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t822b50de63", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "te844b45e3e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t6c650fb820", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td640dba290", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfe0bb07d87", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf8f6fba024", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t778b1ea4a4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb62eeb5f48", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t08fe6a0cb3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tdbe456736b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb0a9660bf4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0f9bca14d8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tf871fa0855", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files. | An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices,"}
+{"id": "tbcc7f290d2", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files. | An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; optio"}
+{"id": "t0a64e212ec", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files. | Asks about the worst day of an options backtest; which day i"}
+{"id": "t2000519588", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files. | An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options b"}
+{"id": "t5e61c88da9", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t3b2ec86c74", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc707c08571", "numbers": "no_reference", "note": "both calculators: no determinate figure. A question about the strike-selection rule of the options backtest just run; no price-history figure is asked. | Asks to explain the strike-selection rule of the backtest just run; no determinate price-history figure."}
+{"id": "tc9f92fcaaa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbc1a475237", "numbers": "no_reference", "note": "both calculators: no determinate figure. Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference. | Trade count and chance assessment of an options backtest P&L; depends on op"}
+{"id": "t5fbab11dd4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8b5d17b9d8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t664a92ba77", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb2955346dd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t422982ddff", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb87c0b4f10", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t277d3c902d", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t1d55fac3d6", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc983593677", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1cb1ed2354", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8319d3fa85", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta9760a129e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tddab24b38e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t023883607c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0d67280817", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7592c11bf5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t652859f205", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0759bb5238", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb5edc674aa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t29799c55bd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t37e707c547", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfd8e8be30f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "teab5820dee", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t27864bb8e1", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcc057921f9", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest comparing two call deltas; needs option prices, not a price-history question. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Comparison of two option back"}
+{"id": "t0a73752960", "numbers": "no_reference", "note": "both calculators: no determinate figure. A list of the worst trades of an options backtest; needs option prices, not a price-history question. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars. Lists trades of an option"}
+{"id": "t66ab2e1270", "numbers": "no_reference", "note": "both calculators: no determinate figure. An explanation of a single options-backtest trade; no determinate figure and it depends on option prices. | Asks for an explanation of one trade of an options backtest; no determinate price-history figure."}
+{"id": "t81ac158bbc", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "td304eee508", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY iron condor win rate from stored option prices); not a price-history question on the underlying bars. | An options backtest (iron condor on stored option prices); out of scope for a price-history reference."}
+{"id": "ta63f15a112", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4d03eb9f7a", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with a stop-loss; the author expected the meaning of 2x to be asked, and it is an options backtest in any case. | Options backtest variant; the author expected a clarifying question and it remains an options backtest, out of scope."}
+{"id": "t2d7a9d9d75", "numbers": "no_reference", "note": "both calculators: no determinate figure. Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars. | Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."}
+{"id": "t2f1a5b9d88", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t63d2b6903e", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "tddfc9fc8af", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t704739f31b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t80235f40d7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tc65eb666ec", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t85f63a7a03", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2c97590266", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te8f99785ac", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8d699f366f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1815c7122a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2cbd2e985e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7dffeca76c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t42424637aa", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t87c4c65e08", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t987cc54433", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbf568bf14d", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "tca0689538d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t625db3e44b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb465315b28", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tce96b3fb75", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive. | Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scop"}
+{"id": "t43080f5a62", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question. | Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."}
+{"id": "te096204b7d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te954a6a140", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tcdc9569e61", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8ab3c455e3", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for a definition (profit factor) plus the figure of an options backtest; no price-history figure determinable from the underlying's price files. | A request to explain a term; its only figure would be the profit factor of an options backtest, which canno"}
+{"id": "te480f7e2e9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tde550a0ca2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t583e7e869b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t768a1c53ab", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta35524ea7b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te7130448ea", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfd7bc567f2", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td9474cd5a8", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request for what the ten worst days share (timing, VIX, weekday, gap size, prior days); the intent and if_asked leave the features and figures open, so there is no determinate figure. | The question asks what the ten worst days have in common: an o"}
+{"id": "t0ff55927f9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t4d5eb24f1c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t7bf6382e5e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5b569810bf", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8457acb1d4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t446c894f8f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3c28baf680", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td0830bdeb8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t3d7e3d8162", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2d3f953d1c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5c51eaca48", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta5b6d4b566", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtests (P&L, win rate, drawdown); needs option prices, no reference. | Comparison of two options backtests (straddle with and without stop); needs option prices."}
+{"id": "t7c2f984693", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "tbd5ce4aaa7", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t5d4a31f01c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t65135d0d4c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files. | An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs optio"}
+{"id": "t22959e11fd", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td917279d2c", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t10a369dd4f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t16f6665de0", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta122c8d377", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files. | An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference fro"}
+{"id": "t3cbab23860", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbb713ee4be", "numbers": "no_reference", "note": "both calculators: no determinate figure. Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure. | Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."}
+{"id": "t58df403b8a", "numbers": "no_reference", "note": "both calculators: no determinate figure. Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference. | Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference"}
+{"id": "ta80ff9cd71", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t68e197bfcb", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "td89d3dd0af", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE ATM calls with premium-based exits); needs option prices, not a price-history question. | An options backtest (same-day SPY calls with profit and stop exits); it needs option prices, not underlying price history, so it is outside wh"}
+{"id": "t5381fb04fd", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest of a 0DTE put credit spread selected by delta; needs option prices and greeks, not a price-history question on the stored price files. | An options backtest (0DTE put credit spread): it needs option prices and deltas, not the underlying price"}
+{"id": "t3d189ab4ff", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE straddle P&L): needs option prices, not a price-history question with a figure from the price files. | Options backtest (needs option prices and an options strategy simulation), not a price-history question on the underlying's bars."}
+{"id": "t8741606198", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (buying ATM 0DTE calls); the author expected to be asked, and even as clarified it needs option prices, not the price files. | Options backtest (buying a 0DTE at-the-money SPY call and selling at the close); the author also expected the tool "}
+{"id": "t5ab00a3678", "numbers": "no_reference", "note": "both calculators: no determinate figure. SPY 0DTE options backtest; the author expected the time zone to be asked, and it is an options backtest in any case. | Options backtest (same-day-expiry call bought and sold an hour later); the author expected a question back about the time zone. Not computab"}
+{"id": "teba2d8a4b5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t62b3106ed9", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t96817e1740", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "te4775547aa", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call entries and exits), not a price-history question on the stored price files; the author also expected the assistant to ask about the time zone. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-hi"}
+{"id": "td53162e2fb", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call bought 10:00 NY, sold 12:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate"}
+{"id": "tc1f79d1edd", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE ATM call, exit moved to 14:00 NY); needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure"}
+{"id": "t34a1c7c4ef", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with a stop on the option price; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from th"}
+{"id": "t0df4a7bb93", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst trades of an options backtest; needs option prices, not a price-history question on the stored price files. | SPY options backtest (0DTE at-the-money call); needs option prices, not a price-history question with a determinate figure from the underlying "}
+{"id": "t71050d472e", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t0023bd0596", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE iron condor win rate): needs option prices and deltas, not computable from the price files. | Options backtest (0DTE iron condor on stored option prices); not a price-history question."}
+{"id": "t718c79b878", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a profit-taking exit): needs option prices, not computable from the price files. | Options backtest (iron condor with a profit-taking exit on stored option prices); not a price-history question."}
+{"id": "t7272f7bb89", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest; also the author expected a clarifying question (threshold for low VIX not given). | Options backtest; also the author expected the VIX threshold to be asked."}
+{"id": "ta407b73e71", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor filtered on VIX below 15): needs option prices, not computable from the price files. | Options backtest (iron condor filtered by VIX); not a price-history question."}
+{"id": "t758df30fc5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t1c232962ea", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry straddle P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE straddle P&L): needs option prices, not a price-history question on the stock file"}
+{"id": "t308e577b8f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t46032cbaa2", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put spreads with delta-chosen strikes, credit-based exits); needs option prices, not a price-history question, and the author expected a clarifying question. | Options backtest (same-day-expiry put spreads with profit target and stop); "}
+{"id": "t9f8d4f26fe", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (0DTE SPY iron condors at about 16 delta, managed on option prices): it needs option quotes and a delta model, not price history; outside the scope of a reference from the price files. | Options backtest (SPY 0DTE iron condors with profit "}
+{"id": "t24b1220a78", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day short strangle priced from option data); not a price-history question with a figure computable from the underlying price files. | Options backtest (0DTE short strangle with delta-selected strikes and a profit take); needs option "}
+{"id": "t4550af40ff", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (short strangle with profit take and stop); needs option prices, not computable from the underlying price files. | Options backtest (the strangle with an added stop at 3x the credit); needs option prices, not a price-history question."}
+{"id": "te58b80e14e", "numbers": "no_reference", "note": "both calculators: no determinate figure. A listing of the worst trades of an options backtest; needs option prices and strikes, not computable from the underlying price files. | Ranking of trades from an options backtest by dollar loss; depends on option prices and the backtest, not a price-history "}
+{"id": "tf406123512", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of one trade of an options backtest; needs option prices, not computable from the underlying price files. | Walk-through of the worst trade of an options backtest (exit time and strangle price); depends on option data, not a price-history quest"}
+{"id": "ta8fbf4c5d9", "numbers": "no_reference", "note": "both calculators: no determinate figure. A method question about how the tool selects option strikes; no determinate figure. | Method question about how the tool selects delta strikes; no determinate figure to compute."}
+{"id": "t35691e11e2", "numbers": "no_reference", "note": "both calculators: no determinate figure. A comparison of options backtests (iron condor vs strangles); needs option prices, not computable from the underlying price files. | Options backtest comparison (iron condor vs strangle variants); needs option prices, not a price-history question."}
+{"id": "tc676fcb782", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (IWM 40-delta calls, premium sizing and P&L); the reported results need option prices, not a price-history question. | Options backtest (40-delta calls sized by premium, option P&L); the results need option prices, which the price files do no"}
+{"id": "tf9db5e2980", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t0a4ecc0829", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day SPY call butterfly P&L); needs option prices, not a price-history question with a determinate figure from the price files. | Options backtest (same-day call butterflies priced and held to expiration); its figures need option prices,"}
+{"id": "t8af16b9961", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request to describe what the failed days have in common (weekday, VIX level, gap size, prior days, clustering): the intent fixes no single figure to compute, so there is no determinate answer. | Open-ended request to describe what a set of days hav"}
+{"id": "t3aa20eb407", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t5ed5639793", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short IWM strangle with delta-based strikes, profit-target and time exits); needs option prices, not a price-history question with a determinate figure from the underlying price files. | Options backtest (short strangle priced from option qu"}
+{"id": "t045f9151ec", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (IWM covered calls at about 30 delta sold weekly, compared with holding shares): the call premiums need option prices; outside the scope of a reference from the price files. | Options backtest (covered call / buy-write vs holding shares); "}
+{"id": "td9d670502d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t55a33d1e3b", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put credit spreads chosen by delta, compounding account, profit-target exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history. | A"}
+{"id": "t00c1904693", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE IWM call credit spread P&L): needs option prices, not a price-history figure from the underlying files. | An options backtest (same-day call credit spread chosen by delta); needs option prices and deltas, not a price-history question an"}
+{"id": "t3a8ec07796", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with ambiguous sizing; author expected a clarifying question, and it is not a price-history figure. | The author expected to be asked (sizing ambiguous), and in any case it is an options backtest needing option prices; no reference from the u"}
+{"id": "tc0159e2ffc", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (credit spread with a stop on the spread price): needs option prices, not a price-history figure. | An options backtest (call credit spread with a stop on the spread price); needs option prices, not answerable from the underlying price files."}
+{"id": "ta9d529ab7b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t64ae284e04", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for the trade count and significance of an options backtest: depends on option prices and spread fills, not a price-history figure. | Asks the trade count and significance of an options backtest; needs option prices and the backtest itself, not a price-h"}
+{"id": "tbf401f54c1", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for suggestions of further analyses: no determinate figure. | Asks for suggestions of what to examine next; no determinate figure, and it concerns an options backtest."}
+{"id": "t9eacae8c68", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE short strangle with delta-selected strikes, profit-target and stop exits); it needs option prices, not price-history bars, so it is outside what a reference program from the price files can compute. | Options backtest (0DTE short strang"}
+{"id": "t7dda862e87", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day ATM straddle P&L), not a price-history question; the author expected to be asked, and option prices are not among the files available. | Options backtest (same-day ATM straddle P&L); needs option prices, not a price-history quest"}
+{"id": "td8f5ec823c", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t8eeae91ccd", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (call debit spreads chosen by delta, exits on the spread price): it needs option prices and deltas, which the stock price files do not hold, so there is no determinate figure from the price history. | Options backtest (SPY call debit spread c"}
+{"id": "t5007c05cf9", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (0DTE calls/puts chosen by delta, exits on option price, premium sizing): it needs option prices and deltas, not the SPY/QQQ/IWM price history this reference covers. | An options backtest (0DTE calls/puts selected by delta, option-price ex"}
+{"id": "t8390a13867", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t0b7621db72", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry call butterfly P&L); the reference instructions exclude options backtests, and the price files given hold no option prices. | An options backtest (same-day call butterfly P&L); needs option prices, not a price-history questio"}
+{"id": "tfa0ea857cf", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE IWM iron condor); needs option prices, not a price-history question; also expected an ask. | Options backtest (0DTE iron condor P&L); not a price-history question with a figure computable from the underlying price files."}
+{"id": "tf1faf832f5", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (covered calls with option prices and deltas); not a price-history question with a figure from the price files. | An options backtest (weekly short calls chosen by delta, priced from option data); not a price-history question on the stored un"}
+{"id": "tf52b73159f", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t630a85e73a", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request to describe what a group of days has in common; the intent names several possible aspects but fixes no single figure to compute, so there is no determinate answer to check numerically. | Open-ended descriptive request (what the listed days "}
+{"id": "tcd6d77dc4e", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day put credit spread selected by delta); not a price-history question with a figure computable from the underlying price files. | An options backtest (same-day SPY put credit spread priced from option data); the instructions give su"}
+{"id": "t6510a846e9", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (the put credit spread with a stop at twice the credit); needs option prices, not computable from the underlying price files. | An options backtest (the same SPY 0DTE put credit spread with a stop on the spread price); needs option prices,"}
+{"id": "tb8dd626e10", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest comparison (stop vs no stop, with drawdown); needs option prices, not computable from the underlying price files. | An options backtest comparison (stop vs no stop, with drawdown) of a SPY 0DTE put credit spread; needs option prices; optio"}
+{"id": "t35e25fe07f", "numbers": "no_reference", "note": "both calculators: no determinate figure. A walk-through of the worst day of an options backtest; the day and the strikes and credit depend on option prices, and the answer is an explanation, not a determinate figure from the price files. | Asks about the worst day of an options backtest; which day i"}
+{"id": "t3d955c7b02", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest filtered by SPY above VWAP at 10:00; the trade results need option prices, not computable from the underlying price files. | An options backtest (SPY 0DTE put credit spread filtered by VWAP at entry); the P&L needs option prices; options b"}
+{"id": "t463976a60e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tbf067a9683", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (same-day call bought and sold intraday); the reference covers only price-history questions on the underlying price files. | Options backtest (same-day at-the-money call P&L); needs option prices, not a price-history figure from the underl"}
+{"id": "tcf2aea3795", "numbers": "no_reference", "note": "both calculators: no determinate figure. A question about the strike-selection rule of the options backtest just run; no price-history figure is asked. | Asks to explain the strike-selection rule of the backtest just run; no determinate price-history figure."}
+{"id": "tacf18f16a4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9a0301437f", "numbers": "no_reference", "note": "both calculators: no determinate figure. Trade count and significance of the options backtest P&L; it rests on option prices, not on the underlying price files, so it is an options backtest with no price-history reference. | Trade count and chance assessment of an options backtest P&L; depends on op"}
+{"id": "tc78d2e7654", "numbers": "no_reference", "note": "both calculators: no determinate figure. A request for suggestions of further analyses; no determinate figure is asked (running checks is only an also-fine option). | Asks for suggestions of further checks; open-ended, no determinate figure."}
+{"id": "tdcf11b556a", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options covered-call backtest (premium, strikes, expirations); needs option prices, not a price-history question. | An options backtest (covered calls on stored option prices), not a price-history question; out of scope for a reference program."}
+{"id": "t6a55e83073", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0d893502ee", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t0d86f91edf", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (selling QQQ puts, P&L and win rate from option prices), not a price-history question; the author also expected the assistant to ask for the expiration first. | Options backtest (selling puts priced from stored option data), and the author"}
+{"id": "t9f8fb904a7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t35a6fdd739", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t28bfe31ed5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t73e5b5d568", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "td5c5f023ca", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t849b98dca0", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (buying puts on stored option prices); not a price-history question on the underlying's price files."}
+{"id": "tfee85b9db3", "numbers": "no_reference", "note": "reconciled: The intent asks for a judgment (is the sample of 2%-down Fridays since 2020 large enough, could the frequency be chance); it fixes no test and no null rate (50%, all Mondays, all sessions are all left open, the base rate only if that helps), so there is no determinate figure. B chooses e"}
+{"id": "td11215c041", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2051030624", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0441456c7b", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t08a793ddb7", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t2ba7abf9b8", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta31be195c3", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t842fc0a352", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY iron condor win rate from stored option prices); not a price-history question on the underlying bars. | An options backtest (iron condor on stored option prices); out of scope for a price-history reference."}
+{"id": "te75ffe54ac", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (traits of losing iron condor trades); options backtest and no single determinate figure. | Follow-up on an options backtest asking what losing trades have in common; options backtest and no determinate figure."}
+{"id": "td158c0b567", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with a stop-loss; the author expected the meaning of 2x to be asked, and it is an options backtest in any case. | Options backtest variant; the author expected a clarifying question and it remains an options backtest, out of scope."}
+{"id": "tc83127113c", "numbers": "no_reference", "note": "both calculators: no determinate figure. Sized, compounding options backtest (iron condor drawdown); not a price-history question on the underlying bars. | Sized, compounded options backtest (account value and drawdown); out of scope for a price-history reference."}
+{"id": "t801e5a2386", "numbers": "no_reference", "note": "both calculators: no determinate figure. Request to explain how a drawdown figure is defined; no determinate price-history figure. | Asks for an explanation of how a drawdown figure is defined; no price-history figure to compute."}
+{"id": "t62864c99c5", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "ta49d0c0993", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE put credit spread with delta selection and sizing); needs option prices, no reference. | Options backtest (0DTE put credit spreads with delta selection and sizing); not a price-history question on the underlying's price files."}
+{"id": "t4105542b65", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (0DTE put credit spread with delta selection, profit target and position sizing); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. The author also expected to be asked about"}
+{"id": "ta05fbef2e4", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t9c5fa349dc", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day QQQ iron condor by delta); needs option prices and greeks, out of scope for a price-file reference. | Options backtest (same-day iron condor P&L); not a price-history question with a figure computable from the underlying price files"}
+{"id": "tf26f3909e8", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day-expiry call credit spread with a stop); the reference instructions exclude options backtests, and the price files given hold no option prices. | Options backtest (0DTE SPY call credit spread with a stop); out of scope for a price-hi"}
+{"id": "t56d2d623e8", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (weekly short strangle with delta selection and credit-based exits); it needs option prices and is not a price-history question with a determinate figure from the underlying price files. | Options backtest (IWM short strangle with delta selec"}
+{"id": "t3a95f5479a", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t91352e029f", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE short puts with stops); not a price-history question, so no reference from the price files. | Options backtest (0DTE short puts with stops and a daily loss limit): needs option prices, not a price-history question on the stored dail"}
+{"id": "t445964c6ef", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (0DTE short strangle by delta); needs option prices, and the author expected a cla"}
+{"id": "t1212601436", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (option prices, deltas, premiums and P&L), not a price-history question on the underlying price files; out of scope for a reference program. | Options backtest (weekly covered call at 30 delta): needs option prices, not a price-history questi"}
+{"id": "tf510964573", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tfc32375a2e", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t0b735b3620", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (SPY 0DTE iron condor with delta-chosen strikes, profit target, sizing): not a price-history question with a determinate figure from the price files. | Options backtest (SPY 0DTE iron condor): needs option prices, not a price-history question"}
+{"id": "tc200afeb4d", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (iron condor with a stop on the credit): needs option prices, not a price-history question. | Options backtest (SPY 0DTE iron condor with a stop): needs option prices, out of scope for a price-history reference."}
+{"id": "t76d09262ea", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (two daily condor entries, stop and daily loss limit): needs option prices, not a price-history question. | Options backtest (two-entry SPY 0DTE iron condor with daily loss limit): needs option prices, out of scope."}
+{"id": "t314f326034", "numbers": "no_reference", "note": "both calculators: no determinate figure. Worst days of an options backtest and their explanation: depends on option P&L, not computable from the price files alone; partly descriptive. | Worst days of an options backtest (SPY 0DTE iron condor): needs option prices and the backtest itself, out of scop"}
+{"id": "t43a732bd60", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtest versions (P&L, win rate, drawdown): needs option prices, not a price-history question. | Comparison of two options backtests (SPY 0DTE iron condor variants): needs option prices, out of scope."}
+{"id": "t9e6d9335f4", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (selling a same-day-expiry SPY straddle); needs option prices, not a price-history question on the underlying's price files. | An options backtest (selling a same-day-expiry straddle); not a price-history question with a figure computable fro"}
+{"id": "ta4d1be5c34", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "tb593e612a4", "numbers": "no_reference", "note": "both calculators: no determinate figure. Asks for a definition (profit factor) plus the figure of an options backtest; no price-history figure determinable from the underlying's price files. | A request to explain a term; its only figure would be the profit factor of an options backtest, which canno"}
+{"id": "td6fb9f1fa8", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day ATM calls, premium sizing, option-price stops, daily loss limit); needs option prices, not a price-history question with a figure from the underlying price files. | Options backtest (0DTE SPY calls with option-price stops and daily "}
+{"id": "t9d8e7b8c2e", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t04bfef0432", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t5f23205844", "numbers": "no_reference", "note": "both calculators: no determinate figure. Open-ended request for what the ten worst days share (timing, VIX, weekday, gap size, prior days); the intent and if_asked leave the features and figures open, so there is no determinate figure. | The question asks what the ten worst days have in common: an o"}
+{"id": "te0fc7af90d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t58b9753fe4", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest on stored option prices; not a price-history question with a figure from the underlying price files. | Options backtest (0DTE iron condor with sizing and drawdown); needs option prices and deltas, not computable from the price files."}
+{"id": "t96ed939a14", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "t320332a22e", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (short same-day QQQ straddle); option prices are not in the price files, so no reference from price history. | Options backtest (short same-day QQQ straddle); needs option prices, not a price-history question."}
+{"id": "t6209cc6fcc", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up of an options backtest: the days are chosen by option P&L, which the price files cannot give; no reference. | Follow-up on an options backtest (worst straddle trades); the trades need option prices, not a price-history question."}
+{"id": "tbc010c82e1", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up of an options backtest asking for straddle entry and exit prices and the losing leg; needs option prices, no reference. | Follow-up explaining an options backtest trade (straddle entry and exit prices); needs option prices."}
+{"id": "td4244c5530", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest with a stop on the straddle price; needs option prices, no reference. | Options backtest (short QQQ straddle with a stop on the straddle price); needs option prices."}
+{"id": "teaf7c4a484", "numbers": "no_reference", "note": "both calculators: no determinate figure. Comparison of two options backtests (P&L, win rate, drawdown); needs option prices, no reference. | Comparison of two options backtests (straddle with and without stop); needs option prices."}
+{"id": "t996e207a6d", "numbers": "no_answer", "note": "the configuration gave no figures at any stage"}
+{"id": "teb4ce2ba22", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t81c447aeae", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE short strangle); not a price-history question, so no reference from the price files. | An options backtest (0DTE short strangles by delta with a stop on the option price); the author expected the assistant to ask, and it needs optio"}
+{"id": "t70c21ca884", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (weekly IWM put-write); not a price-history question, so no reference from the price files. | An options backtest (selling puts by delta, P&L by quarter): not a price-history question answerable from the underlying price files."}
+{"id": "t5a805dc0f9", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}
+{"id": "t5c118de821", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (QQQ 0DTE ATM puts with a compounding account); needs option prices; also expected an ask. | An options backtest (same-day puts with a compounding sleeve) whose position size was expected to be asked; not a price-history question."}
+{"id": "teaeb123d0d", "numbers": "no_reference", "note": "both calculators: no determinate figure. An options backtest (call debit spread entries and exits priced from option quotes); not a price-history question with a figure computable from the underlying price files. | Options backtest (QQQ call debit spread with option-price entries and exits); not a p"}
+{"id": "t39864e0d14", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest (same-day IWM calls, option-price exits); not a price-history question with a determinate figure from the price files. | An options backtest (same-day calls, delta selection, option-price exits): not a price-history question; no reference fro"}
+{"id": "ta60b28e5f7", "numbers": "no_reference", "note": "both calculators: no determinate figure. Follow-up on an options backtest (trade and winner counts of option trades); needs option prices, not a price-history figure. | Follow-up on an options backtest (trade and winner counts of option trades): needs option prices, not a price-history question."}
+{"id": "t8259be6a9d", "numbers": "no_reference", "note": "both calculators: no determinate figure. Expectancy of an options backtest in dollars per trade; needs option prices, not a price-history figure. | Expectancy of an options backtest in dollars per trade: needs option prices, not a price-history question."}
+{"id": "tffde7cab43", "numbers": "no_reference", "note": "both calculators: no determinate figure. Author expected a clarifying question; and the clarified request is an options backtest, so no price-history reference. | Author expected a clarifying question, and even as clarified it is an options backtest (stop changed to -25%): no price-history reference"}
+{"id": "tcdee0a40df", "numbers": "no_reference", "note": "both calculators: no determinate figure. Options backtest restored to its original rules; not a price-history question with a determinate figure from the price files. | Reverts to the original options backtest: needs option prices, not a price-history question."}
+{"id": "t008ce5619f", "numbers": "no_reference", "note": "the author expected a refusal: there is no figure to compare"}

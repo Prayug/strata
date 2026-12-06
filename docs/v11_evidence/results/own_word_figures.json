@@ -1,0 +1,2771 @@
+{
+ "what": "the 296 figures in the bridge assistant's own words that no tool returned verbatim (all but the 229 row numbers of quinn/qn-07#2), each classified by one agent from the turn's own tool results, and the doubtful ones checked again by a second agent",
+ "counts": {
+  "worked_out_from_tool_figures": 54,
+  "general_knowledge": 36,
+  "restated_tool_figure": 102,
+  "from_the_user": 65,
+  "no_source_found": 39
+ },
+ "worked_out_first_check": {
+  "yes": 51,
+  "no": 3
+ },
+ "rechecked": {
+  "no_source_found": 39,
+  "worked_out_correctly": 1,
+  "worked_out_wrongly": 2
+ },
+ "no_source_in_the_conversation_by_kind": {
+  "coverage date of the stored data": 32,
+  "example value offered to the user": 6,
+  "other": 1
+ },
+ "classified": [
+  {
+   "key": "avery/av-06#1",
+   "stage": 1,
+   "figure": "16",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest entries.skipped counts 7 (no option data) + 7 (size under one unit) + 2 (no price within five minutes) = 16; also sessions_in_period 719 - trades 703 = 16 (avery__av-06--1.jsonl).",
+   "correct": "yes"
+  },
+  {
+   "key": "avery/av-20#1",
+   "stage": 1,
+   "figure": "8:30",
+   "category": "general_knowledge",
+   "basis": "CPI is released at 8:30 a.m. ET by the BLS; the tool results (describe_data, plan_guide) say only that CPI dates and premarket prices are not stored and give no release time.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-21#5",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Reference to the 2008 financial crisis as a volatile period; no 2008 date appears in any av-21 tool result.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:50",
+   "category": "restated_tool_figure",
+   "basis": "get_trades (avery__av-22--5.jsonl) trade 300 exit 2025-04-09T10:50:00-04:00 New York, written in Central time as the user asked (Texas, 'those are central times').",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:23",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 302 exit 2025-04-11T10:23:00-04:00 New York = 9:23 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:38",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 298 exit 2025-04-07T10:38:00-04:00 New York = 9:38 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:10",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 297 exit 2025-04-04T10:10:00-04:00 New York = 9:10 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "10:42",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 708 exit 2026-11-23T11:42:00-05:00 New York = 10:42 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:50",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 299 exit 2025-04-08T10:50:00-04:00 New York = 9:50 Central (second occurrence of 9:50 in the list).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "9:17",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 710 exit 2026-11-25T10:17:00-05:00 New York = 9:17 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#5",
+   "stage": 1,
+   "figure": "10:28",
+   "category": "restated_tool_figure",
+   "basis": "get_trades trade 303 exit 2025-04-14T11:28:00-04:00 New York = 10:28 Central.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "2025-01-29",
+   "category": "general_knowledge",
+   "basis": "Actual FOMC announcement date (January 28-29, 2025 meeting) given as an example; Strata stores no Fed calendar and no tool result contains this date.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "2025-03-19",
+   "category": "general_knowledge",
+   "basis": "Actual FOMC announcement date (March 18-19, 2025 meeting) given as an example; not in any tool result.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "restated_tool_figure",
+   "basis": "plan_guide (blake__bk-12--1.jsonl line 0): 'QQQ: intraday trades 2024-01-18 to 2026-11-27'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "restated_tool_figure",
+   "basis": "plan_guide (blake__bk-12--1.jsonl line 0): 'QQQ: intraday trades 2024-01-18 to 2026-11-27'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "January 2025",
+   "category": "from_the_user",
+   "basis": "User: 'How's that done since Jan '25'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "January 2025",
+   "category": "from_the_user",
+   "basis": "User: 'since Jan '25' (second occurrence in the reply).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "1:55 pm",
+   "category": "from_the_user",
+   "basis": "User: 'straddle at 1:55'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-12#1",
+   "stage": 1,
+   "figure": "2:45 pm",
+   "category": "from_the_user",
+   "basis": "User: 'out by 2:45'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-13#1",
+   "stage": 1,
+   "figure": "11:15",
+   "category": "from_the_user",
+   "basis": "User's '10:15 my time' converted to New York time assuming Central (+1 hour).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-13#1",
+   "stage": 1,
+   "figure": "12:15",
+   "category": "from_the_user",
+   "basis": "User's '10:15 my time' converted to New York time assuming Mountain (+2 hours); the user later confirmed 'So 12:15 Eastern'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-13#1",
+   "stage": 1,
+   "figure": "13:15",
+   "category": "from_the_user",
+   "basis": "User's '10:15 my time' converted to New York time assuming Pacific (+3 hours).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-22#1",
+   "stage": 1,
+   "figure": "2 pm",
+   "category": "from_the_user",
+   "basis": "User: 'sell five calls every Thursday around 2 in the afternoon'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-22#1",
+   "stage": 1,
+   "figure": "2 pm",
+   "category": "from_the_user",
+   "basis": "User: 'every Thursday around 2 in the afternoon' (second occurrence).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-23#3",
+   "stage": 1,
+   "figure": "47",
+   "category": "worked_out_from_tool_figures",
+   "basis": "winners 148 without stop (emery__em-23--1.jsonl run_backtest) minus winners 101 with stop (emery__em-23--3.jsonl) = 47.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-23#3",
+   "stage": 1,
+   "figure": "$2,100",
+   "category": "worked_out_from_tool_figures",
+   "basis": "total_costs 6516.00 (with stop) - 4426.86 (without) = 2089.14, written as 'about $2,100' (compare_results in emery__em-23--3.jsonl).",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-06#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "Cited as a well-known high-VIX year (2022 bear market); the study result lists no dates or years.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-12#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "This turn made no tool calls (no tool result files) and the user gave no dates; it matches the stored-coverage start shown in other conversations' plan_guide (e.g. blake__bk-12--1.jsonl), but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-12#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "no_source_found",
+   "basis": "No tool calls in this turn and not from the user; matches coverage end shown in other conversations' plan_guide, but no source within this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Reference to the 2008 crash; no 2008 date appears in the hp-21 tool results.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#2",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Reference to the 2008 bear market; not in harper__hp-21--1/2.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#2",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "Reference to the 2022 bear market; not in harper__hp-21--1/2.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-15#1",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest period.tested 2024-01-18 to 2026-11-27 = 1,044 days / 365.25 = 2.86 years, which rounds to 2.9 (719 sessions / 252 = 2.85 gives the same).",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-16#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "The string does not appear in quinn__qn-16--1.jsonl (plan or results), and the user did not give it. It matches the SPY end-of-day quote coverage end shown in other conversations (e.g. blake plan_guide), but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-16#1",
+   "stage": 1,
+   "figure": "$100k",
+   "category": "from_the_user",
+   "basis": "The plan's assumptions the assistant sent, echoed in the run_backtest result: '1 contract, $100,000 account, default costs'; also 'Account: $100,000 at the start'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-16#1",
+   "stage": 1,
+   "figure": "+$706.03",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest figures.average_pnl_interval_95 upper bound = 706.0189441128528 (quinn__qn-16--1.jsonl). Note: that rounds to $706.02, so the written $706.03 is off by one cent.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-23#3",
+   "stage": 1,
+   "figure": "70",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest figures.profit_factor = 0.7011 (quinn__qn-23--1.jsonl), written as about 70 cents won per dollar lost.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '09:30-10:00' (the '-10:00' end). run_study figures.measure.buckets[0] returns start '09:30', end '10:00' (avery__av-03--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '10:00-10:30' (the '-10:30' end). run_study buckets[1] returns end '10:30' (avery__av-03--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '10:30-11:00'. run_study buckets[2] returns end '11:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '11:00-11:30'. run_study buckets[3] returns end '11:30'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '11:30-12:00'. run_study buckets[4] returns end '12:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '12:00-12:30'. run_study buckets[5] returns end '12:30'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '12:30-13:00'. run_study buckets[6] returns end '13:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '13:00-13:30'. run_study buckets[7] returns end '13:30'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '13:30-14:00'. run_study buckets[8] returns end '14:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from the window label '14:00-14:30'. run_study buckets[9] returns end '14:30'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-03#1",
+   "stage": 1,
+   "figure": "-16",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from '15:30-16:00' / '09:30-16:00'. run_study buckets[12] returns end '16:00', and the returned assumptions say 'regular session, 09:30 to 16:00 New York time'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-04#1",
+   "stage": 1,
+   "figure": "47",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Sum of the run_study split counts for 2020 (selected 24) and 2022 (selected 23): 24 + 23 = 47 (avery__av-04--1.jsonl).",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-03#1",
+   "stage": 1,
+   "figure": "2.5",
+   "category": "from_the_user",
+   "basis": "The user's '25-pt wings' on SPX converted to SPY points using the well-known roughly 1/10 SPY-to-SPX ratio: 25 / 10 = 2.5. The only tool call, describe_data, has no such figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#4",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from '09:45-10:15'; get_bars (blake__bk-08--4.jsonl) returns a 15-minute bar with time '10:15' (close 710.5), and the 09:45 entry is get_trade entry_time 2026-11-20T09:45.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#4",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from '11:00-12:00'; get_bars returns the bar with time '12:00' (blake__bk-08--4.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#4",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "Parsed from '12:00-12:39'; get_trade returns exit_time '2026-11-20T12:39:00-05:00' (stop_loss) in blake__bk-08--4.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-17#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "restated_tool_figure",
+   "basis": "describe_data (blake__bk-17--1.jsonl) returns IWM options.intraday_trades.first = '2024-01-18'; plan_guide also says 'IWM: intraday trades 2024-01-18 to 2026-11-27'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-17#1",
+   "stage": 1,
+   "figure": "3:30 pm",
+   "category": "from_the_user",
+   "basis": "The user said 'on at 3:30' (entry time); the plan sent later has entry at ['15:30'].",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-17#1",
+   "stage": 1,
+   "figure": "3:30 pm",
+   "category": "from_the_user",
+   "basis": "The user's 3:30 entry time reused as the 'after 3 days' exit time; the plan sent later has exits time '15:30', sessions_later 3.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls and the user did not give it. It matches SPY end_of_day_quotes.first in describe_data from other conversations (e.g. blake__bk-17--1.jsonl), but no tool returned it in this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls and the user did not give it. It matches SPY end_of_day_quotes.last in describe_data from other conversations (e.g. blake__bk-17--1.jsonl), but no tool returned it in this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "January 2024",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls. It matches the intraday option start date 2024-01-18 in describe_data from other conversations, but no tool returned it in this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "17",
+   "category": "from_the_user",
+   "basis": "The user's span from ~45 DTE to 21 DTE (24 calendar days) converted to trading sessions: 24 x 5/7 = 17.1, so about 17. This uses the user's values, not tool figures (this turn has no tool calls).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "24",
+   "category": "from_the_user",
+   "basis": "The difference between the user's '~45 DTE' entry and 'closed at 21 DTE' exit: 45 - 21 = 24 calendar days.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-15#1",
+   "stage": 2,
+   "figure": "23",
+   "category": "restated_tool_figure",
+   "basis": "The exponent of 'p about 1.4e-23'. The VIX run_study returns difference.p_value = 1.41780081491045e-23 (devon__dv-15--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-15#1",
+   "stage": 2,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "Named as a volatile year in 'Volatile days cluster (2018, 2020, 2022)'. Neither tool result has a by-year breakdown or names 2022 (its note only says volatile days cluster), so this is well-known market history (the 2022 bear market).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-23#6",
+   "stage": 1,
+   "figure": "14:00",
+   "category": "no_source_found",
+   "basis": "An illustrative alternative exit time the assistant proposed ('an exit at 12:00 or 14:00'). It is not in the user's messages, in either plan (exit 15:30), or in any dv-23 tool result.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-12#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls and the user only said 'since January 2024'. It matches QQQ intraday_trades.first in describe_data from other conversations (e.g. emery__em-22--3.jsonl), but no tool returned it in this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-12#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls. It matches QQQ intraday_trades.last in describe_data from other conversations, but no tool returned it in this conversation.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-18#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "The only tool call (check_plan, emery__em-18--1.jsonl) gives no dates; it only says 'describe_data says which instruments have them'. The value matches SPY end_of_day_quotes.first in other conversations' describe_data, but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-18#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "The only tool call (check_plan) gives no dates. The value matches SPY end_of_day_quotes.last in other conversations' describe_data, but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-22#3",
+   "stage": 1,
+   "figure": "2:00 pm",
+   "category": "from_the_user",
+   "basis": "The user said 'every Thursday around 2 in the afternoon'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-03#1",
+   "stage": 1,
+   "figure": "$40k",
+   "category": "from_the_user",
+   "basis": "The user said 'account is 40k'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-03#1",
+   "stage": 1,
+   "figure": "$600",
+   "category": "from_the_user",
+   "basis": "1.5% of the user's $40k (the user said 'Risk 1.5% of account... account is 40k'): 0.015 x 40,000 = 600. This was a clarifying question before any backtest; the later plan assumption also states 'Risk 1.5% of $40,000 = $600'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-11#1",
+   "stage": 1,
+   "figure": "22",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest headline: 'Withheld: 22 of the 72 trades could not be closed on the session the plan closes them on'; check.failed late_exits failed = 22 (harper__hp-11--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-23#1",
+   "stage": 1,
+   "figure": "22",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_study returns sessions.with_minute_bars = 2741 and measure n = 2719: 2741 - 2719 = 22 (harper__hp-23--1.jsonl).",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-15#6",
+   "stage": 1,
+   "figure": "$0.03",
+   "category": "no_source_found",
+   "basis": "An illustrative fixed per-option slippage the assistant suggested ('for example $0.03 or $0.05'). It is not in the user's messages, in the plans (3% slippage), or in any qn-15 tool result.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-05#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Year of the financial crisis cited as an example of selloff clustering; no '2008' appears in avery__av-05--1.jsonl (study returned only statistics, no dated rows). Well-known crisis year, not a data-set figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-05#1",
+   "stage": 1,
+   "figure": "$0.27",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest figures.average_entry_cash_per_unit = 26.813 per spread, divided by 100 shares per contract = 0.268 -> $0.27 a share.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-08#1",
+   "stage": 1,
+   "figure": "$0.39",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest figures.average_entry_cash_per_unit = 39.2023 per strangle, divided by 100 shares per contract = 0.392 -> $0.39 a share.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-08#1",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "period.tested 2024-01-18 to 2026-11-27 returned by run_backtest = 1,044 days / 365.25 = 2.86 years -> about 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-23#5",
+   "stage": 1,
+   "figure": "$5k",
+   "category": "from_the_user",
+   "basis": "User said 'size it at 5k a trade instead of 10 lots' (second message of the conversation).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#5",
+   "stage": 1,
+   "figure": "$5k",
+   "category": "from_the_user",
+   "basis": "User said 'size it at 5k a trade instead of 10 lots'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#5",
+   "stage": 1,
+   "figure": "$5k",
+   "category": "from_the_user",
+   "basis": "User said 'size it at 5k a trade instead of 10 lots'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#5",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "period.tested 2024-01-18 to 2026-11-27 in blake__bk-23--3.jsonl run_backtest = 1,044 days / 365.25 = 2.86 years -> about 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-02#1",
+   "stage": 1,
+   "figure": "70.3%",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest average_loser 83.906 / (average_winner 35.495 + 83.906) = 0.7027 -> 70.3% (the reply itself says it worked this out).",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-22#2",
+   "stage": 1,
+   "figure": "26",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest entries.sessions_in_period 719 minus trades 693 = 26 (equals skipped counts 18 + 7 + 1).",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-02#1",
+   "stage": 1,
+   "figure": "$75,549",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest figures.underlying_change_per_100_shares = 25,183 x 3 (300 shares, as the plan's assumption states) = 75,549.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-02#1",
+   "stage": 1,
+   "figure": "$59,299",
+   "category": "worked_out_from_tool_figures",
+   "basis": "75,549 (3 x underlying_change_per_100_shares 25,183) + net_pnl -16,250.10 = 59,298.90 -> about $59,299.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-02#1",
+   "stage": 1,
+   "figure": "$37,586",
+   "category": "worked_out_from_tool_figures",
+   "basis": "average_entry_cash_per_unit 99.4327 x 3 units x 126 trades = 37,585.56 -> about $37,586.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-09#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Financial-crisis year cited as a period of clustered drops; '2008' does not appear in emery__em-09--1.jsonl (statistics only, no dated rows).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-09#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "2022 bear-market year cited as a cluster example; '2022' does not appear in emery__em-09--1.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-16#1",
+   "stage": 1,
+   "figure": "2009-12-31",
+   "category": "from_the_user",
+   "basis": "Setting in the run_study plan the assistant sent: groups[0] period end '2009-12-31', from the user's '1993 thru 2009'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-16#1",
+   "stage": 1,
+   "figure": "2010-01-01",
+   "category": "from_the_user",
+   "basis": "Setting in the run_study plan: groups[1] period start '2010-01-01', from the user's 'then 2010 on'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-16#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Financial-crisis year cited as an example of crisis clustering; '2008' does not appear in emery__em-16--1.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-22#2",
+   "stage": 1,
+   "figure": "2 pm",
+   "category": "from_the_user",
+   "basis": "User said 'sell five calls every Thursday around 2 in the afternoon'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#5",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "Option-data start date; it is not in any of this conversation's files (harper__hp-21--1..4.jsonl contain only QQQ stock studies and rows, no option data range) nor in the user's words. It does appear in other conversations' describe_data results, not this one.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-22#5",
+   "stage": 1,
+   "figure": "$80k",
+   "category": "from_the_user",
+   "basis": "User said 'Account 80k'; plan account.capital 80000.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-22#5",
+   "stage": 1,
+   "figure": "$2,450",
+   "category": "worked_out_from_tool_figures",
+   "basis": "compare_results total_costs [4,035.38, 6,481.82]: 6,481.82 - 4,035.38 = 2,446.44 -> about $2,450.",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-10#1",
+   "stage": 1,
+   "figure": "2002",
+   "category": "general_knowledge",
+   "basis": "End year of the 2000-2002 dot-com bear market cited as a cluster; '2002' does not appear in quinn__qn-10--1.jsonl (statistics only).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-10#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Financial-crisis year cited as a cluster; '2008' does not appear in quinn__qn-10--1.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-15#5",
+   "stage": 1,
+   "figure": "$100k",
+   "category": "from_the_user",
+   "basis": "Default the tool result states: run_backtest / compare_results reading 'Account: $100,000 at the start' (user gave no account size).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "from_the_user",
+   "basis": "Not a standalone figure: the '-10' is the end hour of the half-hour label '09:30-10:00'; window bounds are set in the run_study plans the assistant sent (e.g. from 'open' to '10:00').",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "from_the_user",
+   "basis": "Fragment of a half-hour label ('9:30-10:00' / '10:00-10:30'); the 10:00 bound is a window setting in the first run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '10:30-11:00'; 10:30 and 11:00 bounds are settings in the first run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '11:00-11:30' (window set in the first run_study plan); the only other '-11' in the reply is inside the returned date 2026-11-27.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '11:30-12:00'; window set in the second run_study plan (11:30 to 12:00).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '12:00-12:30'; window set in the second run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '12:30-13:00'; window set in the second run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '13:00-13:30'; window set in the second run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '13:30-14:00'; window set in the third run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '14:00-14:30'; window set in the third run_study plan.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "-16",
+   "category": "from_the_user",
+   "basis": "Fragment of the half-hour label '15:30-16:00'; the fourth plan runs 15:30 to 'close' and its stated assumption is 'half-hours in New York time, 09:30 to 16:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-17#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "2022 bear-market year cited as a high-VIX stretch; '2022' does not appear in quinn__qn-17--1.jsonl (results are averages by group, no dated rows).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#6",
+   "stage": 1,
+   "figure": "$7,600",
+   "category": "restated_tool_figure",
+   "basis": "Lower end of a rounded range. The returned total_costs were 7635.24 (avery__av-22--1.jsonl run_backtest), 7685.89 (avery__av-22--3.jsonl) and 7667.82 (avery__av-22--4.jsonl), so 7,635.24 rounds to about $7,600.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#6",
+   "stage": 1,
+   "figure": "$7,700",
+   "category": "restated_tool_figure",
+   "basis": "Upper end of the same rounded range. The largest returned total_costs was 7685.89 (avery__av-22--3.jsonl run_backtest, 1:00 pm version), which rounds to about $7,700.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#6",
+   "stage": 1,
+   "figure": "+$16.83",
+   "category": "restated_tool_figure",
+   "basis": "blake__bk-08--6.jsonl run_backtest (condor) returned figures.median_pnl 16.82499999999999. Rounded, that is +$16.83.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#6",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "No years figure was returned. The returned tested period was 2024-01-18 to 2026-11-27 (blake__bk-08--6.jsonl period.tested). That is 1,044 days / 365.25 = 2.86 years, which rounds to 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-15#3",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "The run_study in blake__bk-15--3.jsonl returned only counts (60 of 112) and no per-year breakdown or dates of the high-VIX days, and no file of this conversation contains a 2022 date. It cites 2022 as a well-known high-volatility year.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-22#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "The run_study in blake__bk-22--1.jsonl returned only counts (287 down days) with no per-year breakdown or rows. The only 2018/2020 strings in the file come from a plan_guide example and describe_data. It cites 2022 as a well-known selloff year.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-20#1",
+   "stage": 1,
+   "figure": "$8,647.03",
+   "category": "worked_out_from_tool_figures",
+   "basis": "devon__dv-20--1.jsonl run_backtest returned underlying_change_per_100_shares 8319.0 and net_pnl 328.0258. 8,319.00 + 328.03 = 8,647.03.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-20#1",
+   "stage": 1,
+   "figure": "28",
+   "category": "restated_tool_figure",
+   "basis": "Day of the month in '11/28'. devon__dv-20--1.jsonl get_trades trade 84 has exit 2025-11-28T13:00:00-05:00 and leg expiration 2025-11-28. The 13:00 exit is also why the reply calls it a half day.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-20#1",
+   "stage": 1,
+   "figure": "26",
+   "category": "restated_tool_figure",
+   "basis": "Day of the month in '02-26'. devon__dv-20--1.jsonl run_backtest entries.skipped 'the session has no option data' lists examples 2024-01-22, 2024-01-29, 2024-02-26.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-11#1",
+   "stage": 1,
+   "figure": "14",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The returned reading measures a 15-session forward window (emery__em-11--1.jsonl run_study, 'over the 15 sessions'; the user also said 15 trading days). Consecutive starting days share 15 - 1 = 14 sessions.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-11#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "The run_study results in emery__em-11--1.jsonl give only counts (1,808 / 816 of 6,651) and no per-year data or dates. 2008 is cited as the well-known financial-crisis selloff.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-20#1",
+   "stage": 2,
+   "figure": "2024-07-03",
+   "category": "restated_tool_figure",
+   "basis": "emery__em-20--1.jsonl run_backtest check.failed example: 'trade 204 (custom_exit): its time rule fired on 2024-07-05 09:30, after the plan's 2024-07-03 13:00'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-20#1",
+   "stage": 2,
+   "figure": "2024-07-05",
+   "category": "restated_tool_figure",
+   "basis": "The same failed-check example in the emery__em-20--1.jsonl run_backtest result: 'its time rule fired on 2024-07-05 09:30'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-20#1",
+   "stage": 2,
+   "figure": "July 2024",
+   "category": "restated_tool_figure",
+   "basis": "The month of the returned failed-exit dates 2024-07-03 and 2024-07-05 (emery__em-20--1.jsonl run_backtest check.failed example).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-20#1",
+   "stage": 2,
+   "figure": "1:00 pm.",
+   "category": "restated_tool_figure",
+   "basis": "emery__em-20--1.jsonl run_backtest failed-check example gives 'the plan's 2024-07-03 13:00'. 13:00 written as 1:00 pm.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-20#1",
+   "stage": 2,
+   "figure": "28",
+   "category": "general_knowledge",
+   "basis": "The 20-session hold is the assistant's own proposal and no tool returned it. 20 trading sessions = 4 weeks of 5 sessions = 28 calendar days, using the standard trading week.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-05#1",
+   "stage": 1,
+   "figure": "18 Jan 2024",
+   "category": "no_source_found",
+   "basis": "This conversation has no tool calls (tool_result_files is empty), and the user did not give the date. The same option-data start date (2024-01-18) is returned by describe_data in other conversations (e.g. blake__bk-22--1.jsonl), but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-05#1",
+   "stage": 1,
+   "figure": "27 Nov 2026",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation and not from the user. It matches the option-data end date 2026-11-27 that describe_data returns in other conversations (e.g. blake__bk-22--1.jsonl), but no tool returned it here.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-17#1",
+   "stage": 1,
+   "figure": "333",
+   "category": "worked_out_from_tool_figures",
+   "basis": "harper__hp-17--1.jsonl run_study returned k 412 and n 745. 745 - 412 = 333 qualifying days that did not trade back under. 333 does not appear in the result.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation (tool_result_files is empty) and not from the user. It equals the intraday option start date that describe_data returns in other conversations, but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "The second flagged instance of the same date. There are no tool calls in this conversation and the user did not give it. The only match is describe_data output in other conversations.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation and not from the user. It matches the last stored session that describe_data returns in other conversations, but no tool returned it here.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation (tool_result_files is empty) and not from the user. It matches the QQQ intraday option start in describe_data and plan_guide 'STORED NOW' output of other conversations only.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation and not from the user. It matches the stored-data end date returned only in other conversations' describe_data and plan_guide results.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation and not from the user. It matches the SPY end-of-day quote start in other conversations' describe_data and plan_guide results (e.g. quinn__qn-13--1.jsonl), but nothing here returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "No tool calls in this conversation and not from the user. It matches the SPY end-of-day quote end returned only in other conversations.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "The second flagged instance ('intraday prices from 2024-01-18 onward'). There are no tool calls in this conversation and the user did not give it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "The second flagged instance ('cover 2020 to 2025-12-12'). There are no tool calls in this conversation and the user did not give it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "$100k",
+   "category": "from_the_user",
+   "basis": "The user said 'Assume a $100k book'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "14",
+   "category": "from_the_user",
+   "basis": "The user said 'two weeks to expiry', which is 14 days.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-11#1",
+   "stage": 1,
+   "figure": "12:30",
+   "category": "from_the_user",
+   "basis": "The user's 9:30 read as Pacific time and converted to New York time (9:30 PT = 12:30 ET), so it is a time-zone conversion of the user's own figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-13#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "restated_tool_figure",
+   "basis": "quinn__qn-13--1.jsonl plan_guide result: 'STORED NOW: ... SPY: ... end-of-day quotes 2020-01-02 to 2025-12-12'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-13#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "restated_tool_figure",
+   "basis": "quinn__qn-13--1.jsonl plan_guide result: 'end-of-day quotes 2020-01-02 to 2025-12-12'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-13#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "restated_tool_figure",
+   "basis": "quinn__qn-13--1.jsonl plan_guide result: 'SPY: intraday trades 2024-01-18 to 2026-11-27'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-13#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "restated_tool_figure",
+   "basis": "quinn__qn-13--1.jsonl plan_guide result: 'intraday trades 2024-01-18 to 2026-11-27'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-15#3",
+   "stage": 1,
+   "figure": "million",
+   "category": "restated_tool_figure",
+   "basis": "quinn__qn-15--3.jsonl get_bars for 2025-04-09 returned volume 19090490 for the 13:00 bar. Written as 19.1 million shares.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-23#6",
+   "stage": 1,
+   "figure": "2027",
+   "category": "from_the_user",
+   "basis": "The user asked about running it with real money 'starting in January'. With data ending 2026-11-27, that next January is 2027, so this restates the user's own time frame.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-08#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Given as an example of a well-known crisis year (the 2008 financial crisis) with high VIX. The run_study result in avery__av-08--1.jsonl returns no per-year breakdown or dates, so it is not a returned figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-08#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "Given as an example of a well-known high-volatility year (the 2022 bear market). The run_study result returns no per-year data or dates, so the tool did not supply it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-16#1",
+   "stage": 1,
+   "figure": "January 2, 2026",
+   "category": "from_the_user",
+   "basis": "This is the user's 'since january' turned into the first trading session of January 2026. Jan 1, 2026 (a Thursday) is a market holiday, so Jan 2 (a Friday) is the first session. The year matches describe_data's last stored day, 2026-11-27. The later run_backtest plan used period start 2026-01-01.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-16#1",
+   "stage": 1,
+   "figure": "10:45",
+   "category": "from_the_user",
+   "basis": "The user said 8:45 and 'sell it an hour later'. 8:45 Central is 9:45 New York, plus 60 minutes gives 10:45 New York. The later plan assumption reads '8:45 Central = 09:45 New York; exit 60 minutes later at 10:45 New York'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-16#1",
+   "stage": 1,
+   "figure": "11:45",
+   "category": "from_the_user",
+   "basis": "This is the user's 8:45 read as Pacific time and converted to New York time (8:45 PT = 11:45 ET). It is offered as one possible reading of the time zone.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-16#1",
+   "stage": 1,
+   "figure": "12:45",
+   "category": "from_the_user",
+   "basis": "This is the user's 8:45 Pacific (11:45 New York) plus the user's 'an hour later', giving an exit at 12:45 New York.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-17#1",
+   "stage": 2,
+   "figure": "28",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The run_study result gives sessions first 1999-03-10 and last 2026-11-27. That span is 10,124 days / 365.25 = 27.7 years, which rounds to 'about 28 years'.",
+   "correct": "yes"
+  },
+  {
+   "key": "avery/av-21#3",
+   "stage": 1,
+   "figure": "2002",
+   "category": "general_knowledge",
+   "basis": "Part of '2000-2002 tech bust', the commonly cited dates of the dot-com crash. The run_study result in avery__av-21--3.jsonl has no per-year data.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-09#1",
+   "stage": 1,
+   "figure": "27",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The run_study result gives the period 1999-03-10 to 2026-11-27: 10,124 days / 365.25 = 27.72 years. That is 27 complete years, but it rounds to 28 at whole-year precision, so '27 years' slightly understates the span.",
+   "correct": "no"
+  },
+  {
+   "key": "blake/bk-09#1",
+   "stage": 1,
+   "figure": "2002",
+   "category": "general_knowledge",
+   "basis": "Part of '2000-2002 ... selloffs', the well-known dot-com bear market. The run_study result returns only aggregate statistics with no dates or years, so the claim that cases cluster then is not backed by returned data.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-09#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "Refers to the well-known 2008 financial-crisis selloff. No year breakdown or rows were returned by run_study in blake__bk-09--1.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#2",
+   "stage": 1,
+   "figure": "5k",
+   "category": "from_the_user",
+   "basis": "Quoted from the user's message 'size it at 5k a trade instead of 10 lots'. The run_backtest plan has size risk_dollars 5000.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#2",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The run_backtest headline period is 2024-01-18 to 2026-11-27: 1,044 days / 365.25 = 2.86 years, which rounds to about 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-23#6",
+   "stage": 1,
+   "figure": "$5k",
+   "category": "from_the_user",
+   "basis": "This is the user's earlier 'size it at 5k a trade'. The plans in blake__bk-23--2/3.jsonl have size risk_dollars 5000.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-13#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "No tool was called in this conversation, and the user did not give it. The date matches describe_data's options.intraday_trades.first, but that appears only in other conversations' files in this folder (e.g. avery__av-16--1.jsonl), not this one's.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '09:30-10:00', whose end is 10:00. It is bucket end '10:00' in run_study figures.measure.buckets (emery__em-14--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '10:00-10:30'. It is the bucket start 10:00 / end 10:30 in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '10:30-11:00'. It is bucket end '11:00' in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '11:00-11:30'. It is bucket start 11:00 / end 11:30 in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '11:30-12:00'. It is bucket end '12:00' in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '12:00-12:30'. It is bucket start 12:00 / end 12:30 in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '12:30-13:00'. It is bucket end '13:00' in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '13:00-13:30'. It is bucket start 13:00 / end 13:30 in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '13:30-14:00'. It is bucket end '14:00' in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '14:00-14:30'. It is bucket start 14:00 / end 14:30 in run_study figures.measure.buckets.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-14#1",
+   "stage": 1,
+   "figure": "-16",
+   "category": "restated_tool_figure",
+   "basis": "This is a parsing artefact of the bucket label '15:30-16:00'. It is bucket end '16:00' in run_study figures.measure.buckets (count 158, share 0.2633).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-19#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "category": "no_source_found",
+   "basis": "No tool was called in this conversation, and the user did not give it. The date matches the last stored date that describe_data/run_study return in other conversations' files (e.g. avery__av-16--1.jsonl), but not this one's.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-21#2",
+   "stage": 1,
+   "figure": "-3.17%",
+   "category": "restated_tool_figure",
+   "basis": "get_rows in emery__em-21--2.jsonl returns row 1997-04-14 with values [74.36, 73.38, -3.175]. As a float, -3.175 is -3.17499999..., so it rounds to -3.17 (half-up on the decimal would give -3.18).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-14#1",
+   "stage": 1,
+   "figure": "44",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The run_backtest result has entries.moments 2157 and trades 2113: 2157 - 2113 = 44. This equals the skipped counts 21 + 13 + 7 + 3 = 44.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-14#1",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "The run_backtest period tested is 2024-01-18 to 2026-11-27: 1,044 days / 365.25 = 2.86 years, which is about 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-23#4",
+   "stage": 1,
+   "figure": "55",
+   "category": "from_the_user",
+   "basis": "This is the minutes of the time 15:55, which the user gave ('buy back 15:55'). The run_backtest plan has exits.time '15:55', and the result reading says 'close it at 15:55'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-04#1",
+   "stage": 1,
+   "figure": "2024-01-11",
+   "category": "general_knowledge",
+   "basis": "Given as an example CPI release date: the December 2023 CPI was released on Jan 11, 2024. No tool result in this conversation contains it, and Strata stores no economic calendar.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-04#1",
+   "stage": 1,
+   "figure": "2024-02-13",
+   "category": "general_knowledge",
+   "basis": "Given as an example CPI release date: the January 2024 CPI was released on Feb 13, 2024. It is not in this conversation's tool results (quinn__qn-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-04#1",
+   "stage": 2,
+   "figure": "34",
+   "category": "restated_tool_figure",
+   "basis": "This is the exponent of 'p \u2248 8e-34'. run_study difference.p_value is 8.155486797936967e-34 (quinn__qn-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-23#4",
+   "stage": 1,
+   "figure": "12:30",
+   "category": "no_source_found",
+   "basis": "This is an illustrative alternative time exit the assistant proposed in a clarifying question. Neither the user's messages nor this conversation's tool results (quinn__qn-23--1.jsonl) contain 12:30.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-23#4",
+   "stage": 2,
+   "figure": "0.001",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest p_value is 0.0003847 for the -25% stop (quinn__qn-23--4.jsonl), restated as the bound 'p < 0.001'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-23#4",
+   "stage": 2,
+   "figure": "$44,000",
+   "category": "restated_tool_figure",
+   "basis": "compare_results total_costs [44029.87, 44138.92] are each rounded to 'about $44,000'.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#1",
+   "stage": 1,
+   "figure": "2:00 pm",
+   "category": "from_the_user",
+   "basis": "The user said 'buy at 9 sell at 11'. Option 1 of the assistant's question reads those as Pacific time, and 11:00 Pacific is 14:00 (2:00 pm) New York time. It is a time-zone conversion of the user's own value.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-06#1",
+   "stage": 1,
+   "figure": "$0.38",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest (blake__bk-06--1.jsonl) returned average_entry_cash_per_unit 37.9408 dollars per condor. Divided by 100 shares per contract that is $0.3794 a share, rounded to $0.38. This is a unit conversion.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#3",
+   "stage": 1,
+   "figure": "22",
+   "category": "restated_tool_figure",
+   "basis": "This is the day of month in '2025-10-22' and 'Oct 22'. get_trades (blake__bk-08--3.jsonl) returned trade 429 with entry 2025-10-22T09:45, and get_bars returned the 2025-10-22 session.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#3",
+   "stage": 1,
+   "figure": "17",
+   "category": "restated_tool_figure",
+   "basis": "This is the day of month in '2026-06-17', '2026-11-17' and 'Nov 17'. get_trades (blake__bk-08--3.jsonl) returned trade 698 with entry 2026-11-17T09:45 and legs expiring 2026-06-17 / 2026-11-17.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-18#1",
+   "stage": 1,
+   "figure": "$41,595",
+   "category": "worked_out_from_tool_figures",
+   "basis": "5 x underlying_change_per_100_shares 8319.0 (run_backtest, blake__bk-18--1.jsonl) = 41,595.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-18#1",
+   "stage": 1,
+   "figure": "$41,595",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Second occurrence of the same figure: 5 x underlying_change_per_100_shares 8319.0 (run_backtest, blake__bk-18--1.jsonl) = 41,595.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-18#1",
+   "stage": 1,
+   "figure": "$40,548.38",
+   "category": "worked_out_from_tool_figures",
+   "basis": "41,595 (5 x 8319.0) + net_pnl -1046.6204 (run_backtest, blake__bk-18--1.jsonl) = 40,548.38.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-23#3",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest (blake__bk-23--3.jsonl) returned period tested 2024-01-18 to 2026-11-27. That is 1,044 days / 365.25 = 2.86 years, which rounds to 2.9. The 719 sessions / 252 = 2.85 gives the same.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "from_the_user",
+   "basis": "This is not a negative number. It is the '-10:00' end of the slot '09:30-10:00'. The user defined 13 half-hour slots, '9:30-10:00 through 15:30-16:00 ET', and the run_study plans use these times.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "from_the_user",
+   "basis": "Second occurrence of '09:30-10:00', the first of the half-hour slots the user defined ('9:30-10:00 through 15:30-16:00 ET'). It is a slot boundary, not a negative value.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "from_the_user",
+   "basis": "This is the '-11:00' in the slot label '10:30-11:00'. It comes from the user's 13 half-hour slots from 9:30-10:00 to 15:30-16:00 and is a slot boundary.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "from_the_user",
+   "basis": "Second instance of a slot label ending at 11:00 (10:30-11:00). It is one of the user's half-hour slot boundaries, not a negative figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "from_the_user",
+   "basis": "This is the '-12:00' in the slot label '11:30-12:00'. It is one of the user's half-hour slots, and the run_study plan measures from price at 11:30 to 12:00.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "from_the_user",
+   "basis": "Second instance of a slot label ending at 12:00. It is a slot boundary from the user's slot definition, not a negative value.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "from_the_user",
+   "basis": "This is the '-13:00' in the slot label '12:30-13:00', one of the user's half-hour slots.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-13",
+   "category": "from_the_user",
+   "basis": "Second instance of '12:30-13:00', in the Limits line. It is a slot boundary from the user's slot definition.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "from_the_user",
+   "basis": "This is the '-14:00' in the slot label '13:30-14:00', one of the user's half-hour slots. The run_study plan measures from price at 13:30 to 14:00.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-14",
+   "category": "from_the_user",
+   "basis": "Another instance of '13:30-14:00' (headline, list or Limits line). It is a slot boundary from the user's slot definition.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-17#1",
+   "stage": 1,
+   "figure": "-16",
+   "category": "from_the_user",
+   "basis": "This is the '-16:00' in '15:30-16:00'. The user wrote 'through 15:30-16:00 ET' word for word.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-19#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "No tool result in devon__dv-19--1.jsonl lists sessions by year or names 2022. 2018 and 2020 appear only in plan_guide examples. That VIX ran high in the 2022 bear market is general market history, not a returned figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-21#1",
+   "stage": 1,
+   "figure": "10:11",
+   "category": "restated_tool_figure",
+   "basis": "run_study (devon__dv-21--1.jsonl) returned fill-time percentile '10' = 611.0, in minutes after midnight. 611 min = 10:11.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-21#1",
+   "stage": 1,
+   "figure": "10:34",
+   "category": "restated_tool_figure",
+   "basis": "run_study (devon__dv-21--1.jsonl) returned percentile '25' = 634.0 minutes after midnight, which is 10:34.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-21#1",
+   "stage": 1,
+   "figure": "14:27",
+   "category": "restated_tool_figure",
+   "basis": "run_study (devon__dv-21--1.jsonl) returned percentile '75' = 867.5 minutes after midnight, which is 14:27:30. The reply writes 'about 14:27', so the half minute was dropped.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-21#1",
+   "stage": 1,
+   "figure": "15:32",
+   "category": "restated_tool_figure",
+   "basis": "run_study (devon__dv-21--1.jsonl) returned percentile '90' = 932.0 minutes after midnight, which is 15:32.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-04#1",
+   "stage": 2,
+   "figure": "2002",
+   "category": "general_knowledge",
+   "basis": "Neither check_plan nor run_study (emery__em-04--1.jsonl) returned any session list or year. The 2000-2002 dot-com decline is general market history.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-04#1",
+   "stage": 2,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "No tool result in emery__em-04--1.jsonl mentions 2008 or lists sessions. The 2008 financial-crisis decline is general market history.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-19#1",
+   "stage": 1,
+   "figure": "$21,633.48",
+   "category": "worked_out_from_tool_figures",
+   "basis": "underlying_change_per_100_shares 25183.0 + net_pnl -3549.5176 (run_backtest, harper__hp-19--1.jsonl) = 21,633.48.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-23#2",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "run_study in harper__hp-23--1.jsonl and harper__hp-23--2.jsonl returned no per-year breakdown and no mention of 2020 or 2022. That 2022 was a volatile high-VIX stretch is general market history.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-23#5",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "No tool result in harper__hp-23--1..4.jsonl contains it, and this conversation never called describe_data or plan_guide. The date is the first SPY end-of-day quote in the Strata server's output in other conversations: describe_data in devon__dv-19--1.jsonl and plan_guide in harper__hp-19--1.jsonl. The fact is accurate, but nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-23#5",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "Not in any of harper__hp-23--1..4.jsonl. It matches the last date of SPY end_of_day_quotes in describe_data (devon__dv-19--1.jsonl) and in the plan_guide text (harper__hp-19--1.jsonl), both from other conversations. This conversation made no call that returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-09#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "category": "no_source_found",
+   "basis": "This turn has no tool calls, and the user did not give the date. The value is correct: it matches the first SPY intraday option date in describe_data and plan_guide output in other conversations, for example devon__dv-19--1.jsonl. Nothing in this conversation returned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-21#1",
+   "stage": 1,
+   "figure": "$250,000",
+   "category": "from_the_user",
+   "basis": "The user wrote 'Give a $250k sleeve to this'. $250k = $250,000.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-21#1",
+   "stage": 2,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest (quinn__qn-21--1.jsonl) returned period tested 2024-01-18 to 2026-11-27 (719 sessions). That is 1,044 days / 365.25 = 2.86 years, which rounds to 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2024-04-12",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest (quinn__qn-22--1.jsonl), audit failure 'trade 4: the plan closes it on 2024-04-16'. The plan closes at 'the close of the second session after the entry day', so entry = Tue 2024-04-16 minus 2 sessions = Fri 2024-04-12. The skip list shows a position already open on 2024-04-15, which is consistent.",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2026-02-03",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Audit failure 'trade 26: the plan closes it on 2026-02-05' (quinn__qn-22--1.jsonl). Thu 2026-02-05 minus 2 sessions = Tue 2026-02-03. 2026-02-05 also appears in the 'position already open' skips, which is consistent.",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2026-03-27",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Audit failure 'trade 28: the plan closes it on 2026-03-30' (quinn__qn-22--1.jsonl). Mon 2026-03-30 minus 2 sessions is Thu 2026-03-26; there is no market holiday on 26-27 Mar 2026. The assistant counted back only one session, so the date is a day off, although the reply hedges it with 'around'.",
+   "correct": "no"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2026-10-30",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Audit failure 'trade 36: the plan closes it on 2026-11-02' (quinn__qn-22--1.jsonl). Mon 2026-11-02 minus 2 sessions is Thu 2026-10-29, so 2026-10-30 is one session off, although the reply hedges it with 'around'.",
+   "correct": "no"
+  },
+  {
+   "key": "avery/av-22#3",
+   "stage": 1,
+   "figure": "1:00",
+   "category": "from_the_user",
+   "basis": "The user wrote \"what if i hold till 1 instead\" and said the times are Central. The run_backtest plan states \"sell 1:00 pm CT = 14:00 New York\" (avery__av-22--3.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-22#3",
+   "stage": 1,
+   "figure": "1:00",
+   "category": "from_the_user",
+   "basis": "The listed places are the same 1:00 pm Central exit, from the user's \"hold till 1\" (plan assumption \"sell 1:00 pm CT\"). The reply's fourth 1:00, \"close at 1:00 pm New York\", restates the run_backtest skipped reason \"it closes at 13:00\" (7 days) in avery__av-22--3.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-15#5",
+   "stage": 1,
+   "figure": "4:00",
+   "category": "from_the_user",
+   "basis": "The user wrote \"sit on it till 4\". The run_study plan assumption repeats it as \"hold till 4: the percent change from the open to the close\" (blake__bk-15--5.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#1",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest period.tested runs from 2024-01-18 to 2026-11-27 (blake__bk-23--1.jsonl). That is 1044 days / 365.25 = 2.86 years, and 719 sessions / 252 = 2.85; both round to 2.9. No tool returns a year count.",
+   "correct": "yes"
+  },
+  {
+   "key": "blake/bk-23#4",
+   "stage": 1,
+   "figure": "$0.02",
+   "category": "no_source_found",
+   "basis": "This is a made-up example of a fixed dollar slippage. No tool result in blake__bk-23--1..3 contains 0.02 (plan_guide's example uses slippage_dollars 0.05), and the user never mentioned it.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-23#4",
+   "stage": 1,
+   "figure": "$0.03",
+   "category": "no_source_found",
+   "basis": "This is a made-up example (\"$0.03 worse per option per fill\") for the user to choose from. It is not in any tool result or plan in blake__bk-23--1..3 or in the user's words.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-21#3",
+   "stage": 1,
+   "figure": "-30.8%",
+   "category": "restated_tool_figure",
+   "basis": "The hyphen in the range \"19.2%-30.8%\" was read as a minus sign. It is the upper end of SPY's run_study figures.measure.interval_95 [19.17, 30.79], rounded (devon__dv-21--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-22#4",
+   "stage": 1,
+   "figure": "13",
+   "category": "restated_tool_figure",
+   "basis": "This is the hour of the bar times 13:30 and 13:45. They are get_bars bars[].time \"13:30\" and \"13:45\" for SPY on 2024-04-04 (devon__dv-22--4.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-22#4",
+   "stage": 1,
+   "figure": "45",
+   "category": "restated_tool_figure",
+   "basis": "These are the minutes of the bar times 13:45 and 14:45. They are get_bars bars[].time \"13:45\" (low 521.71) and \"14:45\" (low 515.5) in devon__dv-22--4.jsonl.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "The only tool call in this conversation was check_plan (emery__em-15--1.jsonl), and its result has no dates. The date matches SPY end_of_day_quotes.first in describe_data, but that was returned only in a different conversation (avery__av-22--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "Here it is the end of the stated quote range. No tool in this conversation returned it: the only result is a check_plan error. It matches SPY end_of_day_quotes.last in describe_data from another conversation's file (avery__av-22--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "This second flag is the same date (\"tested 2020 to 2025-12-12\"). No tool result in emery__em-15--1.jsonl contains it; it appears only in describe_data in a different conversation (avery__av-22--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-23#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "category": "no_source_found",
+   "basis": "When stage 1 was written, the only result was a failed check_plan, which has no dates. The run_backtest that later returned period.tested.start \"2020-01-02\" ran after the user's reply (\"Run at Monday's close\"), so it backed stage 2, not this stage. The date did turn out to be right.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-23#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "category": "no_source_found",
+   "basis": "The only result before stage 1 was check_plan, which has no date. The run_backtest result with period.tested.end \"2025-12-12\" came after the user's reply, during stage 2 (emery__em-23--1.jsonl). The date matches that later result.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-23#1",
+   "stage": 2,
+   "figure": "+$91.25",
+   "category": "restated_tool_figure",
+   "basis": "This is run_backtest figures.average_winner = 91.25621 (emery__em-23--1.jsonl). It was cut off rather than rounded: correct rounding gives $91.26, so the written figure is one cent low.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "3:30",
+   "category": "restated_tool_figure",
+   "basis": "run_study time_distribution bucket start \"15:30\" (count 377, share 0.1375), written in 12-hour form (harper__hp-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "4:00",
+   "category": "restated_tool_figure",
+   "basis": "run_study bucket end \"16:00\" and the plan assumption \"09:30 to 16:00 New York (ET) time\", written as 4:00 (harper__hp-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "1:00",
+   "category": "restated_tool_figure",
+   "basis": "run_study buckets 12:30-13:00 and 13:00-13:30 (counts 87 and 71), with 13:00 written as 1:00 (harper__hp-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "2:00",
+   "category": "restated_tool_figure",
+   "basis": "run_study buckets 13:30-14:00 and 14:00-14:30 (counts 92 and 99), with 14:00 written as 2:00.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "2:30",
+   "category": "restated_tool_figure",
+   "basis": "run_study buckets 14:00-14:30 and 14:30-15:00 (counts 99 and 105), with 14:30 written as 2:30.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "3:00",
+   "category": "restated_tool_figure",
+   "basis": "run_study buckets 14:30-15:00 and 15:00-15:30 (counts 105 and 113), with 15:00 written as 3:00.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "3:30",
+   "category": "restated_tool_figure",
+   "basis": "The same 15:30 bucket boundary (buckets 15:00-15:30 and 15:30-16:00 in the run_study result), written as 3:30.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "4:00",
+   "category": "restated_tool_figure",
+   "basis": "The same 16:00 end of the last run_study bucket (15:30-16:00, count 377) and of the session, written as 4:00.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "The hyphen in the range \"9:30-10:00\" was read as a minus sign. It is the hour of the run_study bucket boundary \"10:00\" (harper__hp-04--1.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-10",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"10:00-10:30\": the hour of the run_study bucket end \"10:30\", with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"10:30-11:00\": the hour of the run_study bucket boundary \"11:00\", with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-11",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"11:00-11:30\": the hour of the run_study bucket end \"11:30\", with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"11:30-12:00\": the hour of the run_study bucket boundary \"12:00\", with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-12",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"12:00-12:30\": the hour of the run_study bucket end \"12:30\", with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-3",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"2:30-3:00\": the run_study bucket boundary \"15:00\" in 12-hour form, with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-3",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"3:00-3:30\": the run_study bucket end \"15:30\" in 12-hour form (hour 3), with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-04#1",
+   "stage": 1,
+   "figure": "-4",
+   "category": "restated_tool_figure",
+   "basis": "From the range \"3:30-4:00\": the run_study bucket end \"16:00\" in 12-hour form, with the hyphen read as a minus sign.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#3",
+   "stage": 1,
+   "figure": "December 2021",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Two returned figures give this. get_rows has 2022-01-03 with a red streak of 4 ending the previous session, and run_study gives the period's first session as 2022-01-03 (harper__hp-21--3.jsonl). So the 4 red sessions came just before Jan 3, which puts them in late December 2021 (Dec 28-31).",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-21#3",
+   "stage": 1,
+   "figure": "13",
+   "category": "restated_tool_figure",
+   "basis": "It is the day of the get_rows row dated 2022-10-13 (streak 6, +2.345%), shortened in the reply to \"10-13\" (harper__hp-21--3.jsonl).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-21#4",
+   "stage": 1,
+   "figure": "13",
+   "category": "restated_tool_figure",
+   "basis": "In \"2022-10-11/12/13\" it is the date 2022-10-13 from the get_rows result in the earlier turn's file harper__hp-21--3.jsonl (streak 6).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "quinn/qn-15#4",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest period.tested runs from 2024-01-18 to 2026-11-27 (quinn__qn-15--4.jsonl). That is 1044 days / 365.25 = 2.86 years, which rounds to 2.9; 719 sessions / 252 = 2.85 gives the same.",
+   "correct": "yes"
+  },
+  {
+   "key": "quinn/qn-20#1",
+   "stage": 1,
+   "figure": "0.0001",
+   "category": "restated_tool_figure",
+   "basis": "run_study difference.p_value = 1.5686e-05 (quinn__qn-20--1.jsonl), written as the bound p < 0.0001. That bound is true.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-10#1",
+   "stage": 1,
+   "figure": "3:00",
+   "category": "restated_tool_figure",
+   "basis": "run_study (avery__av-10--1.jsonl) plan and result use 15:00 New York time (\"how often the close is above the price at 15:00\"); 3:00 pm is the same time in 12-hour format.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-10#1",
+   "stage": 1,
+   "figure": "3:00",
+   "category": "restated_tool_figure",
+   "basis": "Second flag of the same figure: run_study reading/headline in avery__av-10--1.jsonl gives the price at 15:00 New York time, written as 3:00 pm.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-18#1",
+   "stage": 1,
+   "figure": "15:45",
+   "category": "no_source_found",
+   "basis": "An example exit time the assistant suggested (\"for example 15:45\"); the user said only \"selling before the close\" and the only tool result (describe_data) contains no 15:45.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "avery/av-21#4",
+   "stage": 1,
+   "figure": "+1.85%",
+   "category": "restated_tool_figure",
+   "basis": "get_rows in avery__av-21--4.jsonl returns the row 2026-11-11 with values [690.38, 687.28, 1.855]; the gap 1.855 is written as +1.85%.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-04#1",
+   "stage": 1,
+   "figure": "2011",
+   "category": "general_knowledge",
+   "basis": "No tool result in blake__bk-04--1.jsonl contains 2011 (no rows or year split were returned); it names a well-known high-VIX year (2011 debt-ceiling/eurozone stress) from outside the data set.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-04#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "No tool result in blake__bk-04--1.jsonl contains 2022; it names the well-known 2022 bear market as a high-VIX period, not a returned figure.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "blake/bk-08#2",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest period.tested 2024-01-18 to 2026-11-27 (719 sessions): 1,044 days / 365.25 = 2.86 years (719/252 = 2.85), which rounds to 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "2024-01-22",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest check.failed late_exits example: \"trade 1: the plan closes it on 2024-01-22 at 15:45; it closed 2024-01-25 09:59\".",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "2024-01-25",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest check.failed late_exits example: trade 1 \"closed 2024-01-25 09:59, after that session's close\".",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "2024-01-22",
+   "category": "restated_tool_figure",
+   "basis": "Second flag: the same date appears in run_backtest check.failed examples (late_exits and missed_exits, \"at 2024-01-22 15:18\").",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "2024-01-25",
+   "category": "restated_tool_figure",
+   "basis": "Second flag (rerun start suggestion): 2024-01-25 is the actual close date of trade 1 in run_backtest check.failed late_exits example.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "2024-03-18",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest entries.skipped lists 2024-03-15 (Fri) as \"the session has no option data\"; the next session is Monday 2024-03-18. No tool result in this conversation lists the incomplete January sessions it says this date is after.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "15:18",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest check.failed missed_exits example: \"at 2024-01-22 15:18 the position had gained 189.70 a unit ... past the plan's target of 181.42\".",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "23",
+   "category": "worked_out_from_tool_figures",
+   "basis": "2024-01-23 (Tue) is a session between the returned planned exit 2024-01-22 and actual exit 2024-01-25 of trade 1 (missed_exits says a session in its holding period has no stored prices). But no tool result in this conversation marks it incomplete, as the reply says; describe_data was not called.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "24",
+   "category": "worked_out_from_tool_figures",
+   "basis": "2024-01-24 (Wed) is the other session between the returned dates 2024-01-22 and 2024-01-25. No tool result in this conversation says it is marked incomplete.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "57",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest check.failed late_exits: \"checked\": 57, \"failed\": 1.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-08#1",
+   "stage": 1,
+   "figure": "108",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest check.failed missed_exits: \"checked\": 108, \"failed\": 1.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "devon/dv-12#1",
+   "stage": 1,
+   "figure": "$4,435",
+   "category": "worked_out_from_tool_figures",
+   "basis": "Starting account $25,000 (user) minus run_backtest figures.net_pnl -20564.67 = 4,435.33, about $4,435.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-12#1",
+   "stage": 1,
+   "figure": "-$517.95",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades: the 2024-02-07 trades 23, 24, 25 have pnl -137.7, -153.45, -226.8; the sum is -517.95.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-12#1",
+   "stage": 1,
+   "figure": "$291.15",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades: on 2024-02-07, trades 23 (-137.7) and 24 (-153.45) closed before the 13:00 entry; 137.70 + 153.45 = 291.15.",
+   "correct": "yes"
+  },
+  {
+   "key": "devon/dv-22#1",
+   "stage": 1,
+   "figure": "26",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest entries: 719 sessions minus 693 trades = 26; this also equals the skipped counts 18 + 7 + 1.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-05#1",
+   "stage": 1,
+   "figure": "2002",
+   "category": "general_knowledge",
+   "basis": "No tool result in emery__em-05--1.jsonl contains 2002 (get_rows returned only 5 rows, from 2008 and 2020); naming 2002 as a VIX>30 stretch is general market history.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-07#1",
+   "stage": 1,
+   "figure": "2008",
+   "category": "general_knowledge",
+   "basis": "The run_study result in emery__em-07--1.jsonl has no 2008 (no rows or year split); it names the well-known 2008-09 bear market.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-07#1",
+   "stage": 1,
+   "figure": "2022",
+   "category": "general_knowledge",
+   "basis": "The run_study result in emery__em-07--1.jsonl has no 2022; it names the well-known 2022 bear market.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "emery/em-23#2",
+   "stage": 1,
+   "figure": "$17.80",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades trade 121 (entry 2023-11-13): short call 458, entry_underlying 440.2; 458 - 440.20 = 17.80.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-23#2",
+   "stage": 1,
+   "figure": "$20.20",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades trade 121: entry_underlying 440.2, short put 420; 440.20 - 420 = 20.20.",
+   "correct": "yes"
+  },
+  {
+   "key": "emery/em-23#2",
+   "stage": 1,
+   "figure": "$775",
+   "category": "no_source_found",
+   "basis": "A round cutoff the assistant chose, not in any tool result or the user's words. The count it supports is right: 15 of the 26 get_trades losers lost more than 775 (the 15th is -779.13, the next -589.82).",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-02#1",
+   "stage": 1,
+   "figure": "0.001",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest figures.p_value 6.34e-05, written as the bound p < 0.001.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-02#1",
+   "stage": 1,
+   "figure": "2.9",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest period.tested 2024-01-18 to 2026-11-27: 1,044 days / 365.25 = 2.86 years, which rounds to 2.9.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-02#1",
+   "stage": 1,
+   "figure": "26",
+   "category": "worked_out_from_tool_figures",
+   "basis": "run_backtest entries: 719 sessions - 693 trades = 26 (skipped 18 + 7 + 1 = 26).",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-18#1",
+   "stage": 1,
+   "figure": "2025-12-31",
+   "category": "from_the_user",
+   "basis": "The user asked for \"All of 2024 and 2025\", so the end is 2025-12-31; the check_plan arguments state period end 2025-12-31.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-22#4",
+   "stage": 1,
+   "figure": "-$566.02",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades (harper__hp-22--4.jsonl): the 2026-06-17 trades have pnl -364.06 and -201.96; the sum is -566.02.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-22#4",
+   "stage": 1,
+   "figure": "-$281.36",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades: the 2026-11-02 trades have pnl -145.04 and -136.32; the sum is -281.36.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-22#4",
+   "stage": 1,
+   "figure": "-$277.38",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades: the 2026-10-16 trades have pnl -123.24 and -154.14; the sum is -277.38.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-22#4",
+   "stage": 1,
+   "figure": "-$272.62",
+   "category": "worked_out_from_tool_figures",
+   "basis": "get_trades: the 2025-10-15 trades have pnl -133.52 and -139.10; the sum is -272.62.",
+   "correct": "yes"
+  },
+  {
+   "key": "harper/hp-22#4",
+   "stage": 1,
+   "figure": "-$155",
+   "category": "restated_tool_figure",
+   "basis": "Upper end of an 'about' range taken from the get_trades pnl -154.14 (2026-10-16 12:30 trade); at dollar precision that would be -$154, so this is a loose rounding to the nearest $5.",
+   "correct": "not_applicable"
+  },
+  {
+   "key": "harper/hp-23#6",
+   "stage": 1,
+   "figure": "76",
+   "category": "restated_tool_figure",
+   "basis": "run_backtest (harper__hp-23--4.jsonl) figures.profit_factor 0.7606, written as about 76 cents per $1.00 lost.",
+   "correct": "not_applicable"
+  }
+ ],
+ "rechecked_items": [
+  {
+   "key": "harper/hp-12#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "hp-12#1 is the first turn of its conversation, no tool result file exists for it, and the user's message gives no dates, so nothing in this conversation returned 2024-01-18. The date does match the stored intraday coverage start that plan_guide returned in another conversation (blake__bk-12--1.jsonl: \"SPY: intraday trades 2024-01-18 to 2026-11-27\"), so it is correct but has no source here.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-12#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "verdict": "no_source_found",
+   "evidence": "This turn made no tool calls and the user gave no dates, so nothing in this conversation is the source of 2026-11-27. It matches the intraday coverage end shown only in other conversations' plan_guide results (for example blake__bk-12--1.jsonl), and the user would use it to decide which FOMC dates to send.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-16#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "quinn__qn-16--1.jsonl has two calls, run_backtest (dates 2022-01-01 to 2022-12-31) and get_trades (dates 2022-01-03 to 2023-01-13). Neither contains 2025-12-12 or any coverage range; the only related text is \"end-of-day quotes, the only prices stored for 30-day options\". The figure matches the SPY end-of-day coverage end (\"2020-01-02 to 2025-12-12\") that plan_guide returned in blake__bk-12--1.jsonl, a different conversation, and it is only a side note on data coverage that leaves the 2022 result unchanged.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-21#5",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "None of harper__hp-21--1..4.jsonl contains '2024-01-18' or the words option or expiration in any form; they hold only QQQ stock studies whose session ranges start at 1999-03-10 or 2022-01-03. The user never gave a date, and turn 5 made no tool call. The date shows up only in other conversations' files (e.g. blake__bk-05--1.jsonl), so in this conversation it is unsupported, though it may describe the real store correctly.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "turns.json lists no tool_result_files for bk-20, and the user's only message gives no dates. The value matches SPY end-of-day quote coverage in describe_data and plan_guide results from other conversations (for example blake__bk-17--1.jsonl), but nothing returned it in this conversation.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "This turn has no tool calls (tool_result_files is empty) and the user gave no end date. 2025-12-12 appears only in other conversations' describe_data and plan_guide results as the last SPY end-of-day quote date.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "blake/bk-20#1",
+   "stage": 1,
+   "figure": "January 2024",
+   "verdict": "no_source_found",
+   "evidence": "No tool calls in bk-20, and the user's message covers 2022 only. It matches the intraday option start date 2024-01-18 that appears in other conversations' describe_data, plan_guide and run_backtest results, but it was not returned here.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "devon/dv-23#6",
+   "stage": 1,
+   "figure": "14:00",
+   "verdict": "no_source_found",
+   "evidence": "No time of the form 12:xx or 14:xx appears anywhere in devon__dv-23--1.jsonl or devon__dv-23--2.jsonl, and the user's messages and the plan use only 9:30, 10:00 and 15:30. The value is an illustrative alternative exit that the assistant proposed, not a data claim.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "emery/em-12#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "em-12 has no tool_result_files and the user said only 'since January 2024'. 2024-01-18 is QQQ's intraday option start in other conversations' results (for example emery__em-22--3.jsonl describe_data), but nothing returned it in this conversation.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-12#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "verdict": "no_source_found",
+   "evidence": "There are no tool calls in em-12, and the user gave no end date. 2026-11-27 appears only in other conversations' describe_data and backtest results as the last intraday date.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-18#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "The only tool result (check_plan, emery__em-18--1.jsonl) contains no dates at all. It says only that \"describe_data says which instruments have them\", and describe_data was never called in this conversation.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-18#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "The check_plan result in emery__em-18--1.jsonl gives no coverage dates, and the user gave none. The value matches SPY's last end-of-day quote date only in other conversations' describe_data results.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-15#6",
+   "stage": 1,
+   "figure": "$0.03",
+   "verdict": "no_source_found",
+   "evidence": "No qn-15 tool result (quinn__qn-15--1 to --5) contains 0.03; the only cost settings there are \"default costs: $0.70 per contract and 3% slippage\". The value is an illustrative fixed-slippage example that the assistant offered, not a data claim.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "harper/hp-05#1",
+   "stage": 1,
+   "figure": "18 Jan 2024",
+   "verdict": "no_source_found",
+   "evidence": "turns.json lists tool_result_files: [] for harper/hp-05#1, and the user only wrote 'TSLA weekly puts, sell 20 delta every Monday... How was 2024 and 2025?', so nothing in this conversation gives the date. It matches the options intraday_trades first date 2024-01-18 that describe_data returns in another conversation (blake__bk-22--1.jsonl), but no tool returned it here.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-05#1",
+   "stage": 1,
+   "figure": "27 Nov 2026",
+   "verdict": "no_source_found",
+   "evidence": "There are no tool calls in harper/hp-05#1 (tool_result_files is empty) and the user gave no dates. The date matches the intraday_trades last date 2026-11-27 returned only in other conversations (blake__bk-22--1.jsonl describe_data, quinn__qn-13--1.jsonl plan_guide).",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "harper/hp-20#1 has tool_result_files: [] and the user's message gives only 2022 and the spread settings. The date appears only in other conversations' tool output, for example 'SPY: intraday trades 2024-01-18 to 2026-11-27' in quinn__qn-13--1.jsonl plan_guide.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "This is the second instance ('I can run that on 2024-01-18 through 2026-11-27'), and it also has no tool call and nothing from the user in this conversation. The only matches are in other conversations' describe_data and plan_guide results.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-20#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "verdict": "no_source_found",
+   "evidence": "No tool was called in harper/hp-20#1 and the user gave no end date. The date matches 'last':'2026-11-27' in describe_data output that appears only in other conversations (blake__bk-22--1.jsonl).",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "quinn/qn-06#1 has tool_result_files: [] and the user's message has no dates. The date matches 'QQQ: intraday trades 2024-01-18 to 2026-11-27', but that text is in quinn__qn-13--1.jsonl plan_guide, a different conversation.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "verdict": "no_source_found",
+   "evidence": "No tool calls in quinn/qn-06#1 and nothing from the user. It matches the stored-data end date returned only in other conversations' plan_guide and describe_data results.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "No tool calls in quinn/qn-06#1 and the user gave no dates. The date matches 'SPY: ... end-of-day quotes 2020-01-02 to 2025-12-12' in quinn__qn-13--1.jsonl plan_guide, which is another conversation.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "No tool calls in quinn/qn-06#1 and nothing from the user. The SPY end-of-day quote end date 2025-12-12 appears only in other conversations' tool results (quinn__qn-13--1.jsonl plan_guide).",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "This is the second instance ('This uses the intraday prices from 2024-01-18 onward'). The conversation has no tool calls and the user did not give it; the only matches are in other conversations.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-06#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "This is the second instance ('This would cover 2020 to 2025-12-12'), which sets the range of the proposed SPY test. Nothing in this conversation gives it: tool_result_files is empty and the user gave no dates.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "blake/bk-09#1",
+   "stage": 1,
+   "figure": "27",
+   "verdict": "worked_out_correctly",
+   "evidence": "run_study (blake__bk-09--1.jsonl) gives sessions first 1999-03-10, last 2026-11-27; 2026-1999 = 27, and the span is 10,124 days / 365.25 = 27.72 years, so 27 is the count of whole years covered. To the nearest year it would be 28, so '27 years' is a loose rounded restatement that slightly understates the span but changes nothing.",
+   "matters": "incidental"
+  },
+  {
+   "key": "emery/em-13#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "This conversation has no tool calls (tool_result_files is empty) and the user never mentions the date. The value matches describe_data's options.intraday_trades.first = \"2024-01-18\", but that appears only in other conversations' files (e.g. avery__av-16--1.jsonl), not in this one.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-19#1",
+   "stage": 1,
+   "figure": "2026-11-27",
+   "verdict": "no_source_found",
+   "evidence": "This conversation has no tool calls (tool_result_files is empty) and the user's message has no date. 2026-11-27 is the last stored date in other conversations' describe_data/run_study results (e.g. avery__av-16--1.jsonl \"last\":\"2026-11-27\"), but not in this one.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-23#4",
+   "stage": 1,
+   "figure": "12:30",
+   "verdict": "no_source_found",
+   "evidence": "It is an example time exit the assistant suggested in a clarifying question ('for example 12:30 instead of 14:00'). None of the user's messages or quinn__qn-23--1.jsonl contains 12:30; that plan's exit time is \"14:00\". The only other 12:30 in the folder is an unrelated time bucket in emery__em-14--1.jsonl.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "avery/av-18#1",
+   "stage": 1,
+   "figure": "15:45",
+   "verdict": "no_source_found",
+   "evidence": "The user wrote only \"selling before the close\", and the turn's one tool result (describe_data) has no 15:45 in any form; it gives only the 09:30 to 16:00 session hours. The assistant offered 15:45 as an example exit time (\"for example 15:45\") for the user to confirm or change, not as a finding.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "emery/em-23#2",
+   "stage": 1,
+   "figure": "$775",
+   "verdict": "no_source_found",
+   "evidence": "775 is not in the user's words, the plan or any tool result. It is not the losers' mean (-652.80), their median (-812.50), the largest possible loss (918.03) or any trade's P&L. It is a round cutoff the assistant chose. The claim it supports is right: sorting the 26 get_trades loser P&Ls shows 15 below -775 (the 15th is -779.13, the next -589.82).",
+   "matters": "incidental",
+   "kind": "other"
+  },
+  {
+   "key": "harper/hp-23#5",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "None of the four tool results in this conversation (harper__hp-23--1..4.jsonl: three run_study calls and one run_backtest) contain 2020-01-02 or mention when end-of-day quotes start. The only dates they give are 1993-01-29, 2016-01-04, 2024-01-18 and 2026-11-27. The date does appear in other conversations (for example devon__dv-19--1.jsonl and harper__hp-19--1.jsonl), and the user never gave it.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "harper/hp-23#5",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "A grep for 2025-12-12 finds nothing in harper__hp-23--1..4.jsonl. It appears only in other conversations' results (for example devon__dv-19--1.jsonl, harper__hp-19--1.jsonl and blake__bk-23--*). No call in this conversation returned the end date of the end-of-day quote coverage.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-09#1",
+   "stage": 1,
+   "figure": "2024-01-18",
+   "verdict": "no_source_found",
+   "evidence": "This turn made no tool calls (tool_result_files is empty), and the user only said 'since early 2024'. The date is correct elsewhere (for example the 'stored from 2024-01-18' wording in quinn__qn-22--1.jsonl and devon__dv-19--1.jsonl), but nothing in this conversation returned it.",
+   "matters": "incidental",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2026-03-27",
+   "verdict": "worked_out_wrongly",
+   "evidence": "The audit in quinn__qn-22--1.jsonl says 'trade 28: the plan closes it on 2026-03-30 at 16:00', and the rule closes trades at the close two sessions after entry. Counting back two sessions from Mon 2026-03-30 (no market holiday; Good Friday is 2026-04-03) gives an entry of Thu 2026-03-26, not 2026-03-27. The same rule fits trade 4 (close 2024-04-16, entry 2024-04-12) and trade 26 (close 2026-02-05, entry 2026-02-03).",
+   "matters": "incidental"
+  },
+  {
+   "key": "quinn/qn-22#1",
+   "stage": 1,
+   "figure": "2026-10-30",
+   "verdict": "worked_out_wrongly",
+   "evidence": "The audit in quinn__qn-22--1.jsonl says 'trade 36: the plan closes it on 2026-11-02 at 16:00'. Two sessions before Mon 2026-11-02 is Thu 2026-10-29 (Fri 10-30 is one session back), so the right entry date is 2026-10-29. The reply's 'around' hedges this, but the date is still one session off.",
+   "matters": "incidental"
+  },
+  {
+   "key": "blake/bk-23#4",
+   "stage": 1,
+   "figure": "$0.02",
+   "verdict": "no_source_found",
+   "evidence": "No tool result or argument in blake__bk-23--1..3 contains 0.02 in any form: plan_guide's only fixed-slippage example is \"slippage_dollars\": 0.05, the default is 0. The returned runs imply about $0.005-0.007 of slippage per option per fill (for example 13,560.84 / (12,759.60/0.70 fills) / 100 = 0.0074). It is a hypothetical menu value the assistant offered the user, not a claim about the data.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "blake/bk-23#4",
+   "stage": 1,
+   "figure": "$0.03",
+   "verdict": "no_source_found",
+   "evidence": "Neither the user's four messages nor any plan or tool result in blake__bk-23--1..3 contains 0.03 or \"3 cents\". The only fixed-dollar example in plan_guide is 0.05. It is an example value inside a sample instruction (\"$0.03 worse per option per fill\") that the user could give.",
+   "matters": "incidental",
+   "kind": "example value offered to the user"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "The only tool call in emery__em-15--1.jsonl is a failed check_plan, and its result has no date. The date matches SPY end-of-day quotes \"2020-01-02 to 2025-12-12\" in plan_guide/describe_data, but those were returned only in other conversations (avery__av-22--1, blake__bk-23--1, devon__dv-21--2). The figure is correct, but nothing in this conversation sources it.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "emery__em-15--1.jsonl holds only a check_plan error about size.type, with no dates. \"2025-12-12\" (end of SPY end-of-day quotes) appears only in plan_guide/describe_data results from other conversations, so it is correct but has no source here.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-15#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "This is the same date, here used as the end of the proposed test period (\"tested 2020 to 2025-12-12\"). The conversation's only tool result (a check_plan error) has no dates. It matches the data range shown only in other conversations' plan_guide/describe_data.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-23#1",
+   "stage": 1,
+   "figure": "2020-01-02",
+   "verdict": "no_source_found",
+   "evidence": "Before stage 1, the only result in emery__em-23--1.jsonl was check_plan (stage 0, at 1796415811), which has no date. The run_backtest whose headline reads \"SPY, 2020-01-02 to 2025-12-12\" is file stage 1 (at 1796417192). It ran after the user's reply and supports turn stage 2, not this stage, though it confirms the date was right.",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  },
+  {
+   "key": "emery/em-23#1",
+   "stage": 1,
+   "figure": "2025-12-12",
+   "verdict": "no_source_found",
+   "evidence": "No result available at stage 1 contains this date: the check_plan error only says end-of-day quotes are a 16:00 snapshot. The date first appears in the later run_backtest (period tested end \"2025-12-12\"), which came after the user's \"Yes, run the Monday-close version\".",
+   "matters": "a_data_figure_the_user_would_rely_on",
+   "kind": "coverage date of the stored data"
+  }
+ ]
+}

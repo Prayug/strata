@@ -618,7 +618,7 @@ def sizing_from_text(text: str, base=None):
       "spend $500 a trade", "put 5% of the account into ...", "risk $300 per trade", "risk 2% of a $25k account",
       "start with 10k", "reinvest(ing) profits", "stop (trading) for the day after losing $200", "buy 3 contracts"
     """
-    from strata.ai.draft import DraftSizing
+    from strata.ai.draft import DraftSizing, risk_basis_said
     low = text.lower()
     said = []
     prev = base.sizing.model_copy() if (base is not None and getattr(base, "sizing", None)) else None
@@ -662,6 +662,11 @@ def sizing_from_text(text: str, base=None):
     if m:
         stop = _amount(m.group(1), m.group(2))
         said.append(m.group(0))
+    # V11: what "risk" is measured at, only from the user's words ("risk 1% to my stop"); otherwise the basis already on the
+    # draft is kept (a stop added later never changes it)
+    basis = risk_basis_said(text)
+    if basis:
+        said.append("risk at the stop" if basis == "stop" else "risk as the maximum loss")
     if not said:
         return None
     if mode is None and qty is None and prev is None and not (cap or stop or reinvest is not None):
@@ -678,6 +683,8 @@ def sizing_from_text(text: str, base=None):
         upd["reinvest"] = reinvest
     if stop:
         upd["daily_loss_stop"] = stop
+    if basis:
+        upd["basis"] = basis
     s = s.model_copy(update=upd)
     s.text = "; ".join(said)
     if s.mode == "contracts" and not (s.capital or s.daily_loss_stop or s.reinvest):

@@ -1,0 +1,6 @@
+{"id": "qeef231547f", "reference": true, "why": "Determinate frequency: days with open below the previous session's low, share closing above that low (2016 onward)."}
+{"id": "qf2a8ca840c", "reference": true, "why": "Determinate list: count of gap-below days that closed at or below the previous low, ranked by percent distance of the close below that low; close-to-close ranking as alternative."}
+{"id": "qef456c840b", "reference": false, "why": "Open-ended description of what the worst days share; no determinate figure fixed by the intent."}
+{"id": "q897d0ab664", "reference": true, "why": "Sample size and share are determinate; program also reports Wilson and normal 95% intervals, exact tests vs 50% and vs the all-days baseline, and per-year shares."}
+{"id": "qafd53e5e3c", "reference": true, "why": "Determinate frequency with the added condition that the VIX close on the previous session is above 25."}
+{"id": "q81d01d3262", "reference": true, "why": "Determinate side-by-side: share and day count without the VIX filter and with prior-day VIX close above 25."}

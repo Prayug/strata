@@ -1,0 +1,6 @@
+{"id": "q2aa8283192", "reference": true, "why": "Daily price-history study with determinate figures; program written."}
+{"id": "qcbe6f62ca3", "reference": true, "why": "Minute-bar price-history frequency with baseline; program written."}
+{"id": "q00ff45dbab", "reference": false, "why": "Options backtest (same-day at-the-money call P&L); needs option prices, not a price-history figure from the underlying files."}
+{"id": "q10221fa9d4", "reference": false, "why": "Asks to explain the strike-selection rule of the backtest just run; no determinate price-history figure."}
+{"id": "q8f890dbe9e", "reference": false, "why": "Trade count and chance assessment of an options backtest P&L; depends on option prices, not a price-history figure."}
+{"id": "q9488e8a2b2", "reference": false, "why": "Asks for suggestions of further checks; open-ended, no determinate figure."}

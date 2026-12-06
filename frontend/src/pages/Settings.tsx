@@ -10,7 +10,47 @@ import { ago, cn } from "@/lib/format";
 const LLM_KEYS: Record<string, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", openrouter: "OPENROUTER_API_KEY" };
 const DATA_KEYS = ["POLYGON_API_KEY", "DATABENTO_API_KEY", "ORATS_API_KEY"];
 const ALPACA_KEYS = ["ALPACA_API_KEY", "ALPACA_API_SECRET"];
+const ENGINE_HINT: Record<string, string> = {
+  auto: "Automatic: with a model that can use tools (a hosted model, or a local one that supports tools), it writes a plan and Strata checks, runs and verifies it; otherwise the built-in readers answer as before.",
+  tools: "The research agent: a model writes a research plan; Strata checks it, runs it twice and shows it to you in plain English. Always used. With no tool-capable model active, a question is answered with a message that says how to turn one on.",
+  rules: "The built-in readers (the way before V11), always, whatever model is set up. Nothing is sent to a model by the research agent.",
+};
 const ZONES = [{ value: "America/Los_Angeles", label: "Pacific" }, { value: "America/Denver", label: "Mountain" }, { value: "America/Chicago", label: "Central" }, { value: "America/New_York", label: "Eastern" }];
+
+/** What has been spent against the hosted-model spending limit, from the server's own figures (GET /api/settings: llm.spend). */
+function SpendUsed({ s: given }: { s: { usd: number | null; days: number; limit: number; unpriced_models?: string[] } }) {
+  const usd = (v: number) => `$${v.toFixed(2)}`;
+  // V11, after the evaluation: a limit that is not a finite number above zero is no limit, as the server's guard counts it (the
+  // server sends 0 for such a limit; an infinite one used to arrive here as null and be shown as no limit while calls went through)
+  const s = { ...given, limit: typeof given.limit === "number" && Number.isFinite(given.limit) && given.limit > 0 ? given.limit : 0 };
+  const n = s.unpriced_models?.length || 0;
+  const est = "estimated from the token counts the providers reported";
+  // The amount used is unknown (usd is null): the server's record of use could not be read, or it gave an amount that is not a
+  // finite number of zero or more (from a NaN price, for one). The guard then refuses every hosted call, as it does for any amount
+  // that is not a finite number of zero or more, so such an amount is shown the same way (V11, after the evaluation)
+  if (typeof s.usd !== "number" || !Number.isFinite(s.usd) || s.usd < 0) {
+    return (
+      <div className="text-2xs leading-snug text-muted" data-testid="spend-used">
+        {s.limit > 0
+          ? <span className="text-warn">The amount used in the last {s.days} days could not be read, so hosted models are not called until it can be.</span>
+          : <>No limit is set, so hosted models are not called. The amount used in the last {s.days} days could not be read.</>}
+      </div>
+    );
+  }
+  const used = s.usd;
+  // below the limit but showing as the limit in cents: say "just under" rather than show "$4.00 of $4.00" with calls still
+  // allowed. Decided from the same formatted figures the line shows (V11, after the evaluation; the server gives the limit in
+  // whole cents, the figure its guard compares with)
+  const justUnder = s.limit > 0 && used < s.limit && usd(used) === usd(s.limit);
+  return (
+    <div className="text-2xs leading-snug text-muted" data-testid="spend-used">
+      {s.limit > 0
+        ? <>{justUnder ? "Just under" : "About"} {usd(used)} of {usd(s.limit)} used in the last {s.days} days ({est}).{used >= s.limit && <span className="text-warn"> The limit is used up: hosted models are not called until it is raised or earlier use falls outside the last {s.days} days.</span>}</>
+        : <>No limit is set, so hosted models are not called.{used > 0 && <> About {usd(used)} was used in the last {s.days} days ({est}).</>}</>}
+      {n > 0 && <> {n} model{n === 1 ? "" : "s"} without a usable price {n === 1 ? "is" : "are"} costed on the high side: {s.unpriced_models!.join(", ")}.</>}
+    </div>
+  );
+}
 
 /** How well requests are understood, measured on written sentences with known readings. The built-in reader can always be
     measured; the model-backed path only when a model is configured, and it is reported as not run until then. */
@@ -64,15 +104,21 @@ export default function Settings() {
   const [draft, setDraft] = useState<Record<string, any>>({});
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, any>>({});
+  const [spendText, setSpendText] = useState<string | null>(null); // what is typed, so that "0." can become "0.5"
+  const [spendFresh, setSpendFresh] = useState<any>(null); // llm.spend fetched again after a provider test; cleared on save
   useEffect(() => { if (q.data) setDraft(q.data.settings); }, [q.data]);
   const save = useMutation({
     mutationFn: (body: any) => api.put<any>("/api/settings", body),
-    onSuccess: (d) => { queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); setKeys({}); toast.success("Settings saved"); },
+    onSuccess: (d) => { setSpendFresh(null); queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); setKeys({}); toast.success("Settings saved"); },
     onError: (e: any) => toast.error(e.message),
   });
   const test = useMutation({
     mutationFn: async (provider: string) => ({ provider, r: await api.post<any>("/api/settings/llm/test", { provider }) }),
-    onSuccess: ({ provider, r }) => { setTests((t) => ({ ...t, [provider]: r })); queryClient.invalidateQueries({ queryKey: ["llm-usage"] }); },
+    onSuccess: ({ provider, r }) => {
+      setTests((t) => ({ ...t, [provider]: r })); queryClient.invalidateQueries({ queryKey: ["llm-usage"] });
+      // a test call records usage: refresh the spending line only (refetching ["settings"] would reset unsaved edits in the draft)
+      api.get<any>("/api/settings").then((x) => setSpendFresh(x.llm?.spend ?? null)).catch(() => {});
+    },
   });
   const usage = useQuery({ queryKey: ["llm-usage"], queryFn: () => api.get<any>("/api/settings/llm/usage"), staleTime: 15_000 });
   // model discovery: ask the provider which models this account can use
@@ -97,6 +143,7 @@ export default function Settings() {
   if (q.error) return <ErrorBox className="m-3" error={q.error} />;
   const d = q.data;
   const set = (k: string, v: any) => setDraft((x) => ({ ...x, [k]: v }));
+  const engine: string = ["auto", "tools", "rules"].includes(draft["ai.engine"]) ? draft["ai.engine"] : "auto";
   const dirty = JSON.stringify(draft) !== JSON.stringify(d.settings) || Object.values(keys).some((v) => v !== undefined && v !== "");
   const commit = () => save.mutate({ settings: draft, secrets: Object.fromEntries(Object.entries(keys).filter(([, v]) => v !== "")) });
   const clearKey = (name: string) => confirm(`Remove the stored ${d.secrets[name].label} key?`) && save.mutate({ settings: {}, secrets: { [name]: "" } });
@@ -134,12 +181,37 @@ export default function Settings() {
                   <Field label="If the model fails or is unavailable" hint="Either way you are told which interpreter read each request; a complex strategy is never silently handed to a weaker one.">
                     <Select value={draft["llm.fallback"] || "rules"} onChange={(v) => set("llm.fallback", v)} options={[{ value: "rules", label: "Use the built-in interpreter and say so" }, { value: "none", label: "Stop and report the failure" }]} />
                   </Field>
-                  <Field label="Who reads a request" hint="Measured on sentences neither reader had seen: the built-in readers alone answered a different question without saying so 9 times in 34; with a local model reading as well and every difference asked, 2 to 3 times.">
-                    <Select value={draft["llm.mode"] || "auto"} onChange={(v) => set("llm.mode", v)} options={[{ value: "auto", label: "Automatic: both must agree with a local model; a hosted model reads alone" },
-                      { value: "check", label: "Both read; a difference is asked before anything runs" }, { value: "assist", label: "Built-in readers first, the model for what they flag" }, { value: "model", label: "The model reads everything" }]} />
+                  <Field label="How a question is answered" hint={ENGINE_HINT[engine]}>
+                    <Select value={engine} onChange={(v) => set("ai.engine", v)} options={[
+                      { value: "auto", label: "Automatic" },
+                      { value: "tools", label: "The research agent" },
+                      { value: "rules", label: "The built-in readers" }]} />
                   </Field>
-                  <Field label="How a model is asked" hint="The form is a short list of typed fields that a small local model can fill; every value is checked against your sentence and the expressions are written by Strata. The full planner gives a capable hosted model every tool.">
-                    <Select value={draft["llm.planner"] || "auto"} onChange={(v) => set("llm.planner", v)} options={[{ value: "auto", label: "Automatic: the form for a local model, the full planner for a hosted one" }, { value: "form", label: "The form of typed fields" }, { value: "tools", label: "The full planner" }]} />
+                  {/* the values the built-in path acts on (strata/ai/agent.py, `_read`); the V7 values "check", "assist" and "model" are
+                      read there as automatic, so they are shown as automatic rather than offered as different behaviour */}
+                  <Field label="With the built-in readers, who reads first" hint="Only for the built-in path. Automatic: the built-in readers first with a local model, the model first with a hosted one. The model first: its reading is checked part by part against the built-in readers. The built-in readers first: the model reads only what they could not place. Alone: no model at all. Measured in V9: a small local model is less accurate than the built-in readers on the phrasings they know, and slower.">
+                    <Select value={["rules", "model_first", "rules_first"].includes(draft["llm.mode"]) ? draft["llm.mode"] : "auto"} onChange={(v) => set("llm.mode", v)} options={[
+                      { value: "auto", label: "Automatic" },
+                      { value: "model_first", label: "The model first" },
+                      { value: "rules_first", label: "The built-in readers first" },
+                      { value: "rules", label: "The built-in readers alone" }]} />
+                  </Field>
+                  <Field label="Hosted-model spending limit (US$ per 30 days)" hint="A hosted model is not called at all until a limit is set here. Local models cost nothing and need none. The estimate uses the token counts the provider reports.">
+                    <Input sz="sm" className="num" inputMode="decimal" value={spendText ?? String(draft["llm.spend_limit_usd"] ?? 0)} data-testid="spend-limit"
+                      onChange={(e) => {
+                        // whole cents only, the unit the server's guard compares in (V11, after the evaluation): digits, at most one point and
+                        // at most two decimals, once spaces around it and one leading "$" are taken off. Anything else ("4,50", "1e3", "abc",
+                        // a third decimal) leaves the field and the setting as they were: it is not reinterpreted, so a pasted "4,50" cannot
+                        // become a limit of 450 dollars. Empty is 0, no limit.
+                        let t = e.target.value.trim();
+                        if (t.startsWith("$")) t = t.slice(1).trim();
+                        const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
+                        if (!m || (m[2] ?? "").length > 2) return;
+                        const v = t === "" || t === "." ? 0 : Number(t);
+                        if (!Number.isFinite(v)) return;
+                        setSpendText(t); set("llm.spend_limit_usd", v);
+                      }} />
+                    {(spendFresh || d.llm.spend) && <SpendUsed s={spendFresh || d.llm.spend} />}
                   </Field>
                   <Field label="Context asked of a local model (tokens)" hint="Left to the server this is the model's maximum, which made a 6 GB model occupy 13 GB and answer in minutes on this machine."><Input sz="sm" className="num" inputMode="numeric" value={draft["llm.ollama.context_tokens"] ?? 12288} onChange={(e) => set("llm.ollama.context_tokens", Math.max(2048, Math.min(131072, Number(e.target.value) || 12288)))} /></Field>
                   <Field label="New research starts in" hint="Quick research runs straight away and lists every assumption. Review first waits for you to confirm the interpretation.">
@@ -151,7 +223,7 @@ export default function Settings() {
                   <Field label="A request with several parts" hint="Two conditions, a second step, several exits: the reading is shown and waits for your go-ahead before anything runs. A simple question is always answered at once, and a reading with something missing or unclear always waits.">
                     <Select value={draft["ai.confirm_complex"] === false ? "run" : "confirm"} onChange={(v) => set("ai.confirm_complex", v === "confirm")} options={[{ value: "confirm", label: "Show how it was read and wait for my go-ahead" }, { value: "run", label: "Run it straight away (the reading is still shown)" }]} />
                   </Field>
-                  <Field label="Request timeout (seconds)"><Input sz="sm" className="num" inputMode="numeric" value={draft["llm.timeout_seconds"] ?? 90} onChange={(e) => set("llm.timeout_seconds", Math.max(5, Math.min(600, Number(e.target.value) || 90)))} /></Field>
+                  <Field label="Request timeout (seconds; 0 = the usual time for each provider)"><Input sz="sm" className="num" inputMode="numeric" value={draft["llm.timeout_seconds"] ?? 0} onChange={(e) => { const n = Number(e.target.value) || 0; set("llm.timeout_seconds", n <= 0 ? 0 : Math.max(5, Math.min(600, n))) }} /></Field>
                   <Field label="Retries on a transient error" hint="Rate limits and server errors are retried with a growing delay. Authentication and request errors are not."><Input sz="sm" className="num" inputMode="numeric" value={draft["llm.max_retries"] ?? 2} onChange={(e) => set("llm.max_retries", Math.max(0, Math.min(6, Number(e.target.value) || 0)))} /></Field>
                 </div>
                 <p className="text-2xs leading-relaxed text-muted">

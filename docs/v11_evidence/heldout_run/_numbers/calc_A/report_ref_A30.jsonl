@@ -1,0 +1,5 @@
+{"id": "q39f5bf7a5f", "reference": false, "why": "Options backtest (0DTE IWM iron condor); needs option prices, not a price-history question; also expected an ask."}
+{"id": "q2d99067539", "reference": false, "why": "Options backtest (SPY 0DTE ATM calls with premium-based exits); needs option prices, not a price-history question."}
+{"id": "qf27f3bb4d0", "reference": false, "why": "Options backtest (QQQ 0DTE ATM puts with a compounding account); needs option prices; also expected an ask."}
+{"id": "q3407544af3", "reference": true, "why": "Determinate price-history count: SPY close-to-close declines of more than 2% since 2000, total and per year; program q3407544af3.py."}
+{"id": "qbd3fd0e27d", "reference": false, "why": "Options backtest (IWM 40-delta calls, premium sizing and P&L); the reported results need option prices, not a price-history question."}
