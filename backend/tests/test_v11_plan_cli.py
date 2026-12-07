@@ -2,6 +2,7 @@
 with the same refusals, the same verification and the same limits as every other way in."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -86,5 +87,8 @@ def test_the_strata_command_reaches_both_without_taking_the_instance_lease(tmp_p
     r = run(None, "plan", "--data-dir", str(tmp_path), "check", "-", stdin=json.dumps(F.NOON), module="strata.cli")
     assert r.returncode == 0 and r.stdout.startswith("VALID.")
     m = run(None, "mcp", "--data-dir", str(tmp_path), "--self-test", module="strata.cli")
-    assert m.returncode == 0 and json.loads(m.stdout.strip().splitlines()[-1])["ok"] is True
+    if importlib.util.find_spec("mcp") is None:  # the optional package is not installed: the command says so and stops
+        assert m.returncode == 3 and "strata[mcp]" in m.stderr
+    else:
+        assert m.returncode == 0 and json.loads(m.stdout.strip().splitlines()[-1])["ok"] is True
     assert not [p.name for p in tmp_path.iterdir() if "lease" in p.name or "lock" in p.name]

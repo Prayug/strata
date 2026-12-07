@@ -49,6 +49,7 @@ def scrub_environment(environ=None) -> list[str]:
 
 
 _FOOTPRINT: list = []  # (the system call, its buffer), looked up once
+_PROC_STATUS = "/proc/self/status"  # Linux: what this process holds, line by line, in kB
 
 
 def _footprint_bytes() -> int:
@@ -66,7 +67,7 @@ def _footprint_bytes() -> int:
             # struct rusage_info_v0: 16 bytes of uuid, then 64-bit counters; the eighth of them is ri_phys_footprint
             return int(buf[9]) if call(os.getpid(), 0, ref(buf)) == 0 else 0
         total = 0
-        with open("/proc/self/status") as f:  # Linux: resident plus swapped out, in kB
+        with open(_PROC_STATUS) as f:  # Linux: resident plus swapped out, in kB
             for line in f:
                 if line.startswith(("VmRSS:", "VmSwap:")):
                     total += int(line.split()[1]) * 1024
@@ -75,10 +76,29 @@ def _footprint_bytes() -> int:
         return 0
 
 
+def _own_peak_bytes() -> int | None:
+    """The most this process itself has held, where /proc says so (Linux); None elsewhere."""
+    try:
+        with open(_PROC_STATUS) as f:
+            for line in f:
+                if line.startswith("VmHWM:"):
+                    return int(line.split()[1]) * 1024
+    except Exception:  # noqa: BLE001  (no such file, or not in this form: the figure of getrusage is used)
+        pass
+    return None
+
+
 def memory_used_bytes() -> int:
     """The most memory this process is known to have used: the larger of its peak resident size and what it is charged for now."""
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # the most the process has ever held: bytes on macOS, kilobytes on Linux
-    peak = int(r) if sys.platform == "darwin" else int(r) * 1024
+    peak = None
+    if sys.platform != "darwin":
+        # Linux keeps resource usage across exec (getrusage(2)), and a worker is started by fork or vfork followed by exec,
+        # so getrusage would charge a worker that has only just started with memory of the process that started it: under
+        # a large parent it would end itself at once
+        peak = _own_peak_bytes()
+    if peak is None:
+        r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # the most the process has ever held: bytes on macOS, kilobytes elsewhere
+        peak = int(r) if sys.platform == "darwin" else int(r) * 1024
     return max(peak, _footprint_bytes())
 
 

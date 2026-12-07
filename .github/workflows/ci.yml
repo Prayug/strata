@@ -32,7 +32,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - name: Install
-        run: pip install -e "backend[dev,ml]"
+        run: pip install -e "backend[dev,ml,mcp]"
       - name: Tests (offline; nothing is downloaded and no credential store is touched)
         working-directory: backend
         run: python -m pytest -p no:warnings -q

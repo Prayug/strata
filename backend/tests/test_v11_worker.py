@@ -2,8 +2,10 @@
 environment without credentials. The jobs used here exist only for these tests (STRATA_PLAN_TEST_JOBS=1)."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -44,6 +46,34 @@ def test_a_calculation_that_needs_too_much_memory_is_stopped_with_that_reason(po
     with pytest.raises(JobError) as e:
         p.run("allocate", {"mb": 3000}, seconds=60)
     assert e.value.kind == "memory" and "400 MB" in e.value.message
+    assert p.run("sleep", {"seconds": 0.01}, seconds=20) == {"slept": 0.01}
+
+
+def test_on_linux_a_process_is_measured_by_its_own_peak_not_by_the_one_it_was_started_with(tmp_path, monkeypatch):
+    """Linux keeps resource usage across exec (getrusage(2)), and a worker is started with multiprocessing's spawn method,
+    which in CPython 3.12 asks _posixsubprocess for vfork followed by exec (multiprocessing/util.py, spawnv_passfds), so
+    getrusage would give a worker that has only just started the peak of the process that started it: under a pytest that
+    has held more than 400 MB, every worker with a 400 MB limit would end itself at once. This was reasoned out, not seen:
+    there was no Linux machine to try it on. On Linux the peak is therefore read from /proc/self/status (VmHWM), which, by
+    the same reasoning, starts anew at exec."""
+    from strata.plan import worker as W
+    status = tmp_path / "status"
+    monkeypatch.setattr(W, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(W, "_PROC_STATUS", str(status))
+    kb = 1024
+    status.write_text("Name:\tpython\nVmPeak:\t 9999999 kB\nVmHWM:\t  123456 kB\nVmRSS:\t  100000 kB\nVmSwap:\t       0 kB\nThreads:\t3\n")
+    assert W._own_peak_bytes() == 123456 * kb and W.memory_used_bytes() == 123456 * kb  # its own peak, whatever getrusage says
+    status.write_text("VmHWM:\t  100000 kB\nVmRSS:\t   80000 kB\nVmSwap:\t   50000 kB\n")
+    assert W.memory_used_bytes() == 130000 * kb  # what it is charged for now, swapped-out pages included, when that is more
+    status.unlink()  # no /proc: the figure of getrusage is all there is, as before
+    assert W._own_peak_bytes() is None and W.memory_used_bytes() > 0
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux only: getrusage there would count its parent's memory against a newly started worker; this checks that the worker is not charged for it")
+def test_a_worker_is_not_charged_for_the_memory_of_the_process_that_started_it(pool):
+    held = b"\x01" * (600 * 1024 * 1024)  # this process has now held far more than the limit below
+    del held
+    p = pool(workers=1, memory_mb=400)
     assert p.run("sleep", {"seconds": 0.01}, seconds=20) == {"slept": 0.01}
 
 
