@@ -95,7 +95,7 @@ def test_yahoo_option_trade_bars_for_a_recent_contract(live):
 
 def test_the_validation_command_passes_end_to_end(tmp_path, monkeypatch):
     from strata import config
-    from strata.validate import run_validation
+    from strata.validate import TOTAL, run_validation
     before = config.get_settings()
     monkeypatch.setenv("STRATA_SECRET_STORE", "file")
     try:
@@ -104,7 +104,7 @@ def test_the_validation_command_passes_end_to_end(tmp_path, monkeypatch):
         config._settings = before
         os.environ["STRATA_OFFLINE"] = "1"
     assert rep["ok"], [(s["n"], s["name"], s["error"]) for s in rep["steps"] if not s["ok"]]
-    assert [s["n"] for s in rep["steps"]] == list(range(1, 14))
+    assert [s["n"] for s in rep["steps"]] == list(range(1, TOTAL + 1))  # every step ran, in order
 
 
 # ----------------------------------------------------------------------------- Alpaca (free account)

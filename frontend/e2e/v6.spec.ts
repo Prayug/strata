@@ -144,13 +144,20 @@ test("a frozen experiment is dated by the clock, counts from the next session, a
   const run = runs.find((x: any) => x.status === "done" && x.summary?.outcome !== "needs_decision"); // a run the data could not cover has nothing to freeze, and the page does not offer it
   expect(run).toBeTruthy();
   await page.getByTestId("forward").locator("select").selectOption(run.id);
+  // (an experiment an earlier test froze is already open on this page: wait for the new one's detail before reading anything,
+  //  or the lines below can be satisfied by the other experiment while the request that freezes this one is still on its way)
+  const frozen = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/forward");
   await page.getByTestId("forward-freeze").click();
+  const made = await (await frozen).json();
+  expect(made.id).toBeTruthy();
   const d = page.getByTestId("forward-detail");
+  await expect(d).toHaveAttribute("data-id", made.id);
   await expect(d.getByTestId("forward-activated")).toContainText(/activated \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
   await expect(d.getByTestId("forward-first")).toContainText(/first session that counts \d{4}-\d{2}-\d{2}/);
   await expect(d.getByTestId("forward-ledger")).toHaveAttribute("data-ok", "yes");
   await expect(d.getByTestId("forward-ledger")).toContainText("chain verified");
-  const ex = (await (await request.get("/api/forward")).json()).experiments.find((e: any) => e.source_run_id === run.id);
+  const ex = (await (await request.get("/api/forward")).json()).experiments.find((e: any) => e.id === made.id);
+  expect(ex.source_run_id).toBe(run.id);
   // the activation instant is the clock's; the first session that counts is strictly after it, whatever is stored
   expect(new Date(ex.activated_at).getTime()).toBeGreaterThan(Date.now() - 5 * 60_000);
   // (sessions are New York dates: compare with the activation's New York date, not its UTC date, which is the next day every evening)

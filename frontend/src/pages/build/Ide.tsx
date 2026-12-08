@@ -190,7 +190,7 @@ function Inspect({ doc, sel, symbol, onSet, onSelect, leafTypes }: { doc: any; s
 }
 
 /* ----------------------------------------------------------------------------- debugger */
-function Debugger({ doc, valid, symbol, breakWhen, setBreakWhen }: { doc: any; valid: boolean; symbol: string; breakWhen: string; setBreakWhen: (s: string) => void }) {
+function Debugger({ doc, valid, checking, symbol, breakWhen, setBreakWhen }: { doc: any; valid: boolean; checking: boolean; symbol: string; breakWhen: string; setBreakWhen: (s: string) => void }) {
   const cov = useQuery({ queryKey: ["coverage"], queryFn: () => api.get<any[]>("/api/data/coverage"), staleTime: 60_000 });
   const row = (cov.data || []).find((r) => r.symbol === symbol);
   const lastDay = row?.intraday?.["1m"]?.last || row?.intraday?.["5m"]?.last || row?.intraday?.["60m"]?.last || row?.daily?.last || "";
@@ -238,7 +238,7 @@ function Debugger({ doc, valid, symbol, breakWhen, setBreakWhen }: { doc: any; v
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1"><span className="label">Session</span><input type="date" className="field field-sm w-[136px]" value={day} max={row?.daily?.last} onChange={(e) => setDay(e.target.value)} aria-label="Session to replay" /></label>
         <Button variant="primary" size="sm" onClick={run} disabled={busy || !valid || !day} data-testid="debug-run">{busy ? <Loader2 className="animate-spin" /> : <Bug />}Replay the entry rule</Button>
-        {!valid && <span className="text-warn">Fix the errors first</span>}
+        {!valid && (checking ? <span className="text-muted">Checking the text…</span> : <span className="text-warn">Fix the errors first</span>)}
       </div>
       <label className="flex flex-col gap-1"><span className="label">Breakpoint: stop at the first tick where this holds</span><ExprInput value={breakWhen} onChange={setBreakWhen} placeholder="e.g. from_open_pct < -0.3   (or click the gutter beside a rule)" /></label>
       <div>
@@ -287,7 +287,7 @@ function Debugger({ doc, valid, symbol, breakWhen, setBreakWhen }: { doc: any; v
 }
 
 /* ----------------------------------------------------------------------------- backtest */
-function Backtest({ valid, strategyId }: { valid: boolean; strategyId: string | null }) {
+function Backtest({ valid, checking, strategyId }: { valid: boolean; checking: boolean; strategyId: string | null }) {
   const nav = useNavigate();
   const b = useBuilder();
   const [jobId, setJobId] = useState<string | null>(null);
@@ -314,7 +314,7 @@ function Backtest({ valid, strategyId }: { valid: boolean; strategyId: string | 
         <Segmented value={mode} onChange={(m) => b.patch({ pricing: { ...(b.pricing as any), mode: m } as any })} options={[{ value: "historical", label: "Observed quotes", title: "Stored historical bid/ask quotes" }, { value: "trades", label: "Observed trades", title: "Stored option trade bars; a contract with no recent trade is not filled" }, { value: "modeled", label: "Modeled", title: "Theoretical premiums. Clearly labelled, never mixed into an observed-price backtest" }]} />
       </div>
       <Button variant="primary" onClick={start} disabled={!valid || busy || !!jobId} data-testid="ide-run">{busy || jobId ? <Loader2 className="animate-spin" /> : <Play />}Run the backtest</Button>
-      {!valid && <span className="text-warn">Fix the errors first.</span>}
+      {!valid && (checking ? <span className="text-muted">Checking the text…</span> : <span className="text-warn">Fix the errors first.</span>)}
       <JobBar job={job} onCancel={() => jobId && cancelJob(jobId)} />
       {run.data?.status === "error" && <div className="rounded-sm border border-down/40 bg-down/[0.06] px-2 py-1.5">{run.data.error}</div>}
       {s && run.data?.status === "done" && (
@@ -360,20 +360,24 @@ export default function Ide() {
   const [refQ, setRefQ] = useState("");
   const [caretDoc, setCaretDoc] = useState<string>("");
   const good = useRef<any>(null);
+  const shown = useRef(text);
 
   const parsed = useMemo(() => parseRanges(text), [text]);
   if (parsed.ok) good.current = parsed.value;
+  shown.current = text;
   const doc = good.current || {};
   const ranges = parsed.ok ? parsed.ranges : null;
   const symbol = String(doc.symbol || "SPY").toUpperCase();
 
-  // ----- open: the store's strategy, shown without its defaults
+  // ----- open: the store's strategy, shown without its defaults (the text put in the editor is returned)
   const open = useCallback(async (full: any, note?: string) => {
+    let put: string;
     try {
       const r = await api.post<{ strategy: any }>("/api/ide/compact", { strategy: full });
-      setText(format(r.strategy)); setSel(""); setChanged([]); setUndo(null); setNotes(note ? [{ tone: "info", text: note }] : []);
-    } catch (e: any) { setText(format(full)); setNotes([{ tone: "warn", text: `This strategy does not validate, so it is shown in full: ${e.message}` }]); }
+      setText(put = format(r.strategy)); setSel(""); setChanged([]); setUndo(null); setNotes(note ? [{ tone: "info", text: note }] : []);
+    } catch (e: any) { setText(put = format(full)); setNotes([{ tone: "warn", text: `This strategy does not validate, so it is shown in full: ${e.message}` }]); }
     setLoaded(true);
+    return put;
   }, []);
   useEffect(() => { if (!loaded) open(useBuilder.getState().strategy); }, [loaded, open]);
   // arriving from the ML page with a saved signal: add it as an entry rule and say so
@@ -386,18 +390,23 @@ export default function Ide() {
     setNotes([{ tone: "info", text: `Added the saved model signal "${sig}" as an entry rule. It is true only on the dates the walk-forward model flagged; backtest it on observed option prices before reading anything into it.` }]);
   }, [qs, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ----- validate (debounced) and keep the shared store in step
+  // ----- validate (debounced) and keep the shared store in step. A verdict is kept with the text it is a verdict on (`of`),
+  //       and one that arrives after the text has changed again is dropped: neither it nor its strategy is used
   useEffect(() => {
     if (!loaded || !parsed.ok) return;
     const h = setTimeout(async () => {
       try {
         const r = await api.post<any>("/api/ide/validate", { strategy: parsed.value });
-        setV(r);
+        if (shown.current !== text) return;
+        setV({ ...r, of: text });
         if (r.ok && r.full) useBuilder.setState({ strategy: normalizeStrategy(r.full), dirty: true });
-      } catch (e: any) { setV({ ok: false, errors: [{ path: "", message: e.message }], expressions: [] }); }
+      } catch (e: any) { if (shown.current === text) setV({ ok: false, errors: [{ path: "", message: e.message }], expressions: [], of: text }); }
     }, 350);
     return () => clearTimeout(h);
   }, [text, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the verdict on the text that is on screen: none from the moment the text changes until its own verdict arrives. The
+  // label, Save, Run and the replay go by this one; the problems of the last verdict stay marked while the next is awaited
+  const cur = v && v.of === text ? v : null;
 
   const diags: Diag[] = useMemo(() => {
     if (!parsed.ok) return [{ offset: parsed.offset, message: parsed.error }];
@@ -407,7 +416,7 @@ export default function Ide() {
       return { offset: parsed.ranges.get(p)?.start ?? 0, message: `${e.path ? `${e.path}: ` : ""}${e.message}` };
     });
   }, [parsed, v]);
-  const valid = parsed.ok && !!v?.ok && diags.length === 0;
+  const valid = parsed.ok && !!cur?.ok && diags.length === 0;
   const marks: Mark[] = useMemo(() => {
     if (!ranges) return [];
     const out: Mark[] = [];
@@ -521,12 +530,12 @@ export default function Ide() {
     } catch (e: any) { toast.error(e.message); } finally { setDrafting(false); }
   };
   const save = async () => {
-    if (!valid || !v?.full) return;
+    if (!valid || !cur?.full) return;
     try {
-      const r = b.strategyId ? await api.put<any>(`/api/strategies/${b.strategyId}`, { config: v.full }) : await api.post<any>("/api/strategies", { config: v.full });
+      const r = b.strategyId ? await api.put<any>(`/api/strategies/${b.strategyId}`, { config: cur.full }) : await api.post<any>("/api/strategies", { config: cur.full });
       useBuilder.setState({ strategyId: r.id, dirty: false });
       queryClient.invalidateQueries({ queryKey: ["strategies"] });
-      toast.success(`Saved "${v.full.name}"`);
+      toast.success(`Saved "${cur.full.name}"`);
     } catch (e: any) { toast.error(e.message); }
   };
   const sectionWord = sel ? sel : "the whole strategy";
@@ -535,14 +544,16 @@ export default function Ide() {
     <div className="flex h-full min-h-0 flex-col" data-testid="ide">
       <PageHeader title={<span className="flex items-center gap-2"><Code2 className="size-3.5 text-info" />Strategy IDE</span>}
         sub={<span className="flex min-w-0 items-center gap-2 text-xs"><span className="truncate text-fg-2">{doc.name || "Untitled strategy"}</span>
-          {!parsed.ok ? <span className="shrink-0 text-down">✕ does not parse</span> : !v ? <span className="shrink-0 text-muted">checking…</span> : valid ? <span className="shrink-0 text-up">✓ valid</span> : <span className="shrink-0 text-down">✕ {diags.length} problem{diags.length !== 1 ? "s" : ""}</span>}
+          {!parsed.ok ? <span className="shrink-0 text-down">✕ does not parse</span> : !cur ? <span className="shrink-0 text-muted">checking…</span> : valid ? <span className="shrink-0 text-up">✓ valid</span> : <span className="shrink-0 text-down">✕ {diags.length} problem{diags.length !== 1 ? "s" : ""}</span>}
           {b.dirty && valid && <span className="shrink-0 text-muted">· unsaved</span>}</span>}>
         <Button size="sm" variant="outline" onClick={() => setDescribe(true)} data-testid="ide-describe"><Sparkles />Describe a strategy</Button>
         <Menu>
           <MenuTrigger asChild><Button size="sm" variant="ghost"><FolderOpen />Open</Button></MenuTrigger>
           <MenuContent align="end" className="max-h-[50vh] w-72 overflow-auto">
             {(saved.data || []).length === 0 && <div className="px-2 py-2 text-xs text-muted">No saved strategies yet.</div>}
-            {(saved.data || []).map((s) => <MenuItem key={s.id} onSelect={() => { useBuilder.getState().load(s.config, s.id); open(s.config); }}><span className="truncate">{s.name}</span><span className="ml-auto pl-2 text-2xs text-muted">{s.symbol}</span></MenuItem>)}
+            {/* a saved strategy goes into the shared store when its text is put on screen, not before: until then Save and Run still act on
+                the text that is there. The verdict on the text it replaces goes with that text (it is kept only if the text is the same) */}
+            {(saved.data || []).map((s) => <MenuItem key={s.id} onSelect={() => { open(s.config).then((put) => { useBuilder.getState().load(s.config, s.id); setV((was: any) => (was?.of === put ? was : null)); }); }}><span className="truncate">{s.name}</span><span className="ml-auto pl-2 text-2xs text-muted">{s.symbol}</span></MenuItem>)}
           </MenuContent>
         </Menu>
         <Button size="sm" variant="ghost" onClick={() => nav("/builder")} title="The same strategy in the visual builder"><Blocks />Visual builder</Button>
@@ -599,8 +610,8 @@ export default function Ide() {
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {tab === "inspect" && <Inspect doc={doc} sel={sel} symbol={symbol} onSet={setPath} onSelect={(p) => select(p)} leafTypes={ref.data?.leaf_types} />}
-            {tab === "debug" && <Debugger doc={doc} valid={valid} symbol={symbol} breakWhen={breakWhen} setBreakWhen={(s) => { setBreakWhen(s); if (!s) setBreakLine(null); }} />}
-            {tab === "backtest" && <Backtest valid={valid} strategyId={b.strategyId} />}
+            {tab === "debug" && <Debugger doc={doc} valid={valid} checking={parsed.ok && !cur} symbol={symbol} breakWhen={breakWhen} setBreakWhen={(s) => { setBreakWhen(s); if (!s) setBreakLine(null); }} />}
+            {tab === "backtest" && <Backtest valid={valid} checking={parsed.ok && !cur} strategyId={b.strategyId} />}
             {tab === "reference" && (
               <div className="flex flex-col">
                 <div className="sticky top-0 border-b border-line bg-bg-1 p-1.5"><Input sz="sm" placeholder="Search the rule language: gap, vwap, atr, portfolio…" value={refQ} onChange={(e) => setRefQ(e.target.value)} /></div>

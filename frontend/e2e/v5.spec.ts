@@ -10,6 +10,15 @@ const ask = async (page: Page, text: string) => {
   await box.press("Enter");
   await expect(page.getByTestId("msg-user").last()).toHaveText(text);
 };
+/* The strategy IDE asks the server for a verdict a moment after the text changes, so a label read straight after a change
+   is not yet about the new text (the page says "checking…" until that text's own verdict arrives; it used to keep showing
+   the verdict on the text BEFORE it). This is the server's verdict on the text that contains `has`: set it up before the
+   action that puts that text in the editor, and read it before the label. */
+const verdictOn = (page: Page, has: RegExp) => {
+  const verdict = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/ide/validate" && has.test(r.request().postData() || "")).then((r) => r.json());
+  verdict.catch(() => {}); // when an earlier line fails, nobody reads this: the test's end is then not reported as a second error
+  return verdict;
+};
 
 test.describe.configure({ mode: "serial" });
 let notebook = "";
@@ -89,11 +98,13 @@ test("the strategy IDE: describe, edit one section by instruction, and replay a 
   await expect(page.getByTestId("code-editor")).toBeVisible();
   await page.getByTestId("ide-describe").click();
   await page.getByLabel("Strategy description").fill("Buy a 0DTE at-the-money TST call when TST is down more than 0.2% from the open and the moon is full, between 10:00 and 15:00 ET. Take profit at 50%, stop at 30%.");
+  const drafted = verdictOn(page, /from_open_pct <= -0\.2/);
   await page.getByTestId("ide-draft").click();
   const editor = page.getByTestId("code-editor").locator("textarea");
   await expect(editor).toHaveValue(/from_open_pct <= -0\.2/);       // the condition it understood
   await expect(editor).toHaveValue(/time >= hhmm\(10, 0\)/);          // the window is a rule, not an entry time
   await expect(page.getByTestId("problems")).toContainText("the moon is full"); // the part it could not represent is reported, not dropped
+  expect(await drafted).toMatchObject({ ok: true, errors: [] });      // the draft itself was validated, not the starter strategy that was in the editor before it
   await expect(page.getByTestId("ide")).toContainText("✓ valid");
   // edit ONLY the stop: the changed lines are marked and the reasons are stated
   await page.getByTestId("outline").getByText("stop loss", { exact: false }).first().click();
@@ -112,7 +123,9 @@ test("the strategy IDE: describe, edit one section by instruction, and replay a 
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type("x");
   await expect(page.getByTestId("ide")).toContainText("does not parse");
+  const edited = verdictOn(page, /"stop_atr":\s*1\.5/);
   await page.keyboard.press("Backspace");
+  expect(await edited).toMatchObject({ ok: true, errors: [] });       // the text as the instruction left it was validated, not the draft before the edit
   await expect(page.getByTestId("ide")).toContainText("✓ valid");
   // the debugger replays the entry rule on a stored session, tick by tick
   await page.getByTestId("ide-tab-debug").click();

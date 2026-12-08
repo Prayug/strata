@@ -120,10 +120,16 @@ test("the canvas shows the notebook as a graph, opens real results, branches, an
   const detail = page.getByTestId("node-detail");
   await expect(detail).toContainText("Configuration");
   await expect(detail).toContainText("Branch from here");
-  await detail.getByRole("button", { name: "Are most profits", exact: false }).or(detail.getByRole("button", { name: "Test whether the results hold up out of sample" })).first().click();
+  await detail.getByRole("button", { name: "Compare that with 2% and 4% down days" }).click(); // a branch that runs something: two variants
   // the branch appears on the canvas as new nodes connected to the study; the canvas stays in view
   await expect.poll(async () => page.getByTestId("canvas").locator(nodes).count(), { timeout: 60_000 }).toBeGreaterThan(before);
   await expect(page.getByTestId("canvas").locator(".react-flow__edge").first()).toBeAttached();
+  // The variants' result is waited for here, on the canvas. A result that arrives after the canvas was left takes the workbench
+  // for itself, so it would replace the report opened below before that report is read. The follow-up suggestions are shown
+  // again only when nothing is in flight any more: after them, no result of this branch is still to come.
+  await expect(page.getByTestId("result-sweep")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTitle("Send this follow-up").first()).toBeVisible();
+  await expect(page.getByTestId("canvas")).toBeVisible(); // the result arrived and did not take the canvas away
   // the selected study node opens its real report
   await page.getByTestId("node-detail").getByTestId("node-open").click();
   await expect(page.getByTestId("canvas")).toHaveCount(0);

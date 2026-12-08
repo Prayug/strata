@@ -120,7 +120,7 @@ function Detail({ id }: { id: string }) {
   };
   const s = st(ex);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2" data-testid="forward-detail">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2" data-testid="forward-detail" data-id={ex.id}>
       <div className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2"><Snowflake className="size-4 shrink-0 text-info" /><h2 className="truncate text-sm font-semibold">{ex.name}</h2><span className="rounded-[2px] border border-line-2 px-1.5 text-2xs text-muted">v{ex.version}</span>
