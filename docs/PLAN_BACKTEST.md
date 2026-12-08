@@ -23,6 +23,7 @@ moments (section 2), values and conditions (sections 3 to 5) for its entry condi
 | `account` | `capital`, `reinvest`, `daily_loss_limit` | $100,000, reinvesting, no limit |
 | `costs` | `commission_per_contract`, `slippage_percent`, `slippage_dollars` | $0.70, 3%, $0 |
 | `prices` | `"auto"`, `"intraday"`, `"end_of_day"` or `"modeled"` | `"auto"` |
+| `early_close` | `"keep_times"`, `"skip_day"` or `"exit_at_close"`: what the plan does on a session that closes early (section 7) | `"keep_times"` (the field is then not written, so the plan's id is that of the same plan before V12) |
 | `assumptions` | what the request left open and how it was filled in, shown with the result | none |
 
 A **unit** is one copy of the position: every leg's `quantity` of contracts, and `shares` shares. A butterfly unit is
@@ -31,8 +32,12 @@ one bought call, two sold calls and one bought call. Every leg is written out; t
 ## 2. The prices a backtest runs on
 
 - **Intraday trades**: one-minute bars of option TRADES, that is prices at which contracts actually traded. There is no
-  bid, no ask and no open interest. `describe_data` describes them as covering expirations 0 to 7 calendar days from the
-  session, and strikes within about 3% of the previous close, and lists the sessions stored as incomplete.
+  bid, no ask and no open interest. Which (session, contract) pairs are stored is listed by the store's option-bar index
+  (`MarketStore.option_bar_index`): one row for each pair downloaded to completion, `"ok"` (bars stored) or `"empty"`
+  (the contract did not trade that session). A pair that is not in the index was never downloaded: nothing is known
+  about it, and it is never read as "did not trade" (section 10, the check `coverage`). Which expirations the index
+  holds differs from instrument to instrument and from session to session. `describe_data` lists the sessions stored
+  as incomplete.
 - **End-of-day quotes**: the bid and ask of the whole option chain once a session, at the 16:00 close, for any
   expiration.
 - What a given store holds (which instruments, which kind, from which date to which) is stated by `describe_data` and by
@@ -40,30 +45,65 @@ one bought call, two sold calls and one bought call. Every leg is written out; t
   (the guide printed by `python -m strata.plan guide` has no such line and points to `describe_data`). This document
   names no dates.
 
-`prices` chooses the source:
+`prices` chooses the source (`strata.plan.prices.price_mode`):
 
-- `"auto"`: the intraday trades when every leg of every position can only expire within 7 calendar days of the entry;
-  otherwise the end-of-day quotes. The most days a leg can be from its entry is counted from its rule alone, whatever its
-  `pick`: `days` n: n. `sessions` n: 0 for 0,
-  else `n + 2 * ((n + 4) // 5) + 1` (1 session can be 4 days: a Friday to the Tuesday after a Monday holiday).
-  `weekday`: `7 * weeks_ahead + 4`. `date`: the days from the first day of the plan's period to that date (no entry is
-  earlier); with no first day in the period it is unbounded, and the end-of-day quotes are used. So "the 10 January
-  expiration" entered at 10:00 is tested on intraday trades when the period starts between 3 and 10 January (not later:
-  a period may not start after a leg's own date), and is refused
-  with that way out when it starts earlier. With several dates, the start offered is the LATEST date less 7 days, and only
-  when following it alone is accepted: when the dates are more than 7 days apart no start works (the period may not start
-  after a leg's date), and the refusal says so instead; with a leg counted from the entry (`days` 30) beside a date, the
-  refusal says that leg must change too. The other ways out it offers are also ones that are accepted when followed as
-  written: entering and exiting at the close means an exit at the close of a LATER session (`sessions_later` 1 or more)
-  or `hold_to_expiration` (an exit at the close of the entry day is not after the entry), and it needs end-of-day quotes
-  of the instrument, which the plan check cannot see (it says so, and the store's own refusal follows when there are
-  none); "expirations within 7 days" names every leg that must change, a dated one included. The reason for the choice
-  is kept in the result (`prices.why`).
-- `"intraday"` or `"end_of_day"`: that source. A plan with `"intraday"` and a leg whose expiration is given as `days`,
-  `sessions` or `weekday` and always falls more than 7 days after the entry is refused (again counted from its rule alone:
-  `days` 10 with `pick` `at_most` is refused). A leg given as an exact `date`, or
-  one that falls more than 7 days out on some entries only, is not refused for that, although nearly every
-  stored one-minute trade is of a contract within 7 days of expiring (section 12).
+- `"auto"`: the intraday trades whenever they can price the plan; there is no fixed number of days (until V12 the rule
+  was "every leg within 7 calendar days of the entry"). A plan that enters or exits during the session (an entry not at
+  the close, a trigger, `after_minutes`, an exit time not at the close, or an exit on the underlying's move,
+  `underlying_up` / `underlying_down`, which is looked at every minute) can only be priced by the intraday trades, so
+  it uses them. A plan whose every entry and exit is at the close (or that holds to expiration) is decided by three
+  counts over the sessions that could have its expirations (`prices.auto_sessions`): the trading sessions from the later
+  of the period's start and the first session either source holds to the earlier of the period's end and the last
+  session either source holds, whether or not the index has a row for them. A session could have the expirations
+  unless a leg wants an expiration exactly so many days away and that day is not a trading day (a Wednesday has no
+  contract exactly 3 days out). The counts are those sessions, the ones among them on which the index holds the plan's
+  expirations (every position of the plan, when it has several), and the ones among them for which end-of-day quotes
+  are stored. It uses the intraday trades when they are held on at least half of the sessions that could have them, or
+  on at least as many sessions as the quotes are stored for (quotes stored for a sliver of the period do not displace
+  trades that cover far more of it); when no quotes are stored for those sessions, it uses the trades wherever the
+  index holds the expirations at all; and it uses the end-of-day quotes otherwise, including when the index holds none
+  of the plan's expirations in the period. Trades of an expiration stored on a few sessions only would price those few
+  and skip the rest, while the quotes hold the whole chain on every session they are stored for. The reason for the
+  choice, with the counts it was made from, is kept in the result (`prices.why`) and said in the reading. The counts
+  are over every session of the period, whatever the plan's entry conditions: a plan that enters on a few sessions
+  only (one weekday, a rare condition) may find its expirations on most sessions of the period but not on the ones it
+  enters on, or the reverse. Such a plan can name its prices itself (`"intraday"` or `"end_of_day"`).
+- `"intraday"` or `"end_of_day"`: that source. No expiration is refused for its number of days. A plan that asks for
+  `"end_of_day"` with a time not at the close is refused, with two ways out: enter and exit at the close (an exit at the
+  close of a LATER session, `sessions_later` 1 or more, or `hold_to_expiration`), or write `"prices": "auto"`.
+
+**What the index holds** (`strata.plan.prices.taken`). A leg's expiration is held on a session when the index has a
+row, of any status, for the expiration the leg asks for from that session. `exact` (and `nearest` with 0 days) needs
+exactly that many days. For `nearest`, `at_least` and `at_most` the engine takes the nearest stored expiration its rule
+allows, within a tolerance of `max(6, 25% of the days)`; the plan layer is stricter, because the nearest STORED
+expiration is not always the one the plan asks for. A 10-day leg picked by `nearest` would be filled with 7-day
+contracts on a store that holds nothing longer, and that is a different trade. So the stored expiration the engine
+would take counts as the one asked for only when no trading day lies nearer to the days asked than it does (for
+`nearest`, an equally near but longer one counts as nearer, as in the engine; for `at_least` and `at_most`, no trading
+day lies between the days asked and it), and the engine's tolerance remains an upper bound. The days run to the session
+the contract really ends on (the session before a date on which the market is closed). A session with no row at all is
+left to the run ("the session has no option data"). A position is held on a session when every one of its legs is.
+
+This rule is exact for an instrument with an expiration on every trading day (SPY, QQQ and IWM, the only instruments
+with stored intraday option trades as this is written). For an instrument that has no expiration on some trading days
+it is too strict on those days for a pick other than `exact`: the store does not record which expirations were listed,
+only which were downloaded, so a nearer trading day cannot be told from a day with no contract, and the moment is
+skipped rather than filled with a contract that might not be the one asked for (section 12).
+
+On the intraday trades (asked for, or chosen by `"auto"`) a plan is **refused before it runs** when no session of its
+period holds any of its positions. The refusal names the leg, says what the index holds for that symbol (for example "the
+recorded one-minute option trades of SPY are of expirations 0 to 7 days out, stored from ...; other expirations (8 to
+12, 23 to 25, 28 to 31, 87 to 88 and 91 to 94 days out) only on 141 sessions": the usual expirations and the others
+are both listed as the runs of days that are stored, never as one span from the least to the most; a number of days
+counts as usual when it is stored on at least a quarter of the sessions that have any), says that longer expirations can be collected (`strata
+download <source> option_trades <symbol> --max-dte <days>`, or the Data page) and the plan run again; where they apply,
+it also says what the end-of-day quotes of that symbol would allow, and that a nearer expiration is a different trade.
+When some sessions hold the expiration and others do not, the plan runs, and each session that does not is a moment not
+taken (section 4): for a leg picked by anything but `exact` the plan layer skips the moment itself, before the engine
+could fill it with the nearest stored expiration, and a check after the run (section 10) confirms that every leg of
+every trade has the expiration the plan asks for. Where the index holds that expiration but none of its contracts had
+traded by the entry minute, the engine takes another one; such a moment is then skipped too, with its own reason
+(section 4), and the engine is run again.
 - `"modeled"`: theoretical prices (American options priced from a volatility taken from the VIX), used only when an
   estimate is asked for. The headline then says "on THEORETICAL option prices from a volatility estimate, not recorded
   ones", a note says every figure is an estimate, and the audit compares no fill with a stored price.
@@ -117,20 +157,27 @@ that would exceed it is skipped, counted as "a position was already open (the pl
 
 ## 4. Moments that do not become trades
 
-Every moment is either a trade or skipped with a reason; the result lists each reason with its count and up to five
-example dates, and a check fails when `moments != trades + skipped`.
+Every moment is either a trade, a position with no exit price (section 7), or skipped with a reason; the result lists
+each reason with its count and up to five example dates, and a check fails when the three do not add up to the moments.
 
 | reason | when |
 |---|---|
 | the expiration's weekday had already passed in the entry's week | a `weekday` expiration with `weeks_ahead` 0, entered later in the week |
 | the expiration date had already passed | a `date` expiration before the entry |
 | closing N minutes after the entry would be after the session's close | `after_minutes` past a 13:00 close |
-| the exit time does not exist on the exit session (it closes at 13:00) | a clock exit after 13:00 on an early close |
+| the exit time does not exist on the exit session, which closes early, at 13:00 (the plan's early-close policy is "keep_times", the default) | a clock exit at or after 13:00 on an early close, under `keep_times` or `skip_day` (section 7) |
+| the session closes early, at 13:00, and the plan's early-close policy "skip_day" opens no position on such a session | `skip_day`: an entry on an early close |
+| the planned exit session closes early, at 13:00, and the plan's early-close policy "skip_day" opens no position that is planned to close on such a session | `skip_day` with an exit `time`: the exit's session closes early |
+| the entry time does not exist on this session, which closes early, at 13:00 (the plan's early-close policy is "...") | an `at` time at or after 13:00 on an early close that meets the conditions: counted among the moments (`entries.entry_times_not_on_early_closes` says how many) and skipped, not left out |
+| no option trades are stored for an expiration N days out on this session | intraday trades: the index does not hold the expiration the leg asks for on that session, even when it holds a nearer or a longer one (section 2); a day on which the market is closed is not said so (see "no contract with that expiration") |
+| the option with the expiration the plan asks for had not traded by the entry time, so no entry is taken | intraday trades, a leg picked by anything but `exact`: the index holds the expiration the plan's rule gives, but none of its contracts had traded by the entry minute, and the engine took another expiration. The moment is skipped and the engine run again, at most three times (section 10) |
+| the option trade history of this session is stored only in part, so no entry is taken on it | the store marks the session as stored in part |
+| the chosen contract had not traded in the five minutes before the entry | intraday trades: the contract the strike rule chose has no trade in the five minutes before the entry |
 | the exit time is outside the regular session on the exit session (said in another zone, it is a different New York time in part of the year) | an exit time said in a zone whose clocks do not move with New York's (Arizona, Hawaii, or a zone that changes its clocks on other dates, such as London), on the sessions where it falls outside 09:30 to 16:00 New York time |
 | the exit time is not after the entry time on that session | |
 | the position would still be open when the stored option prices end (date) | |
 | two of the plan's entry times fall on the same minute of that session | |
-| no contract with that expiration | an `exact` pick with nothing listed (a holiday Friday) |
+| no contract with that expiration | an `exact` pick whose day is not a trading day (a weekend, a holiday Friday), on either source: the calendar decided it, not what was downloaded, so the note about sessions the store does not hold leaves it out; also any other moment for which the engine finds no contract of the expiration and the index does not say why |
 | no strike near enough | a dollar offset to a strike that is not listed (section 5) |
 | no recorded price within five minutes | a leg had no usable price at the moment |
 | no usable recorded price for the contract (no bid, or a crossed quote) | |
@@ -164,11 +211,11 @@ A contract dated on a day with no session expires at the close of the session be
 counted to the session a contract really ends on. The one case in the stored history is 2025-01-09, a national day of
 mourning: the series dated the 9th kept its symbol and stopped trading at the close of the 8th, so from the 8th it is 0
 days away, as far as the series dated the 8th (the one taken when both are stored). A count of days, sessions or a
-weekday that lands on the closed day itself finds nothing expiring "exactly then". A `date` that names the closed day
-finds no contract either (a known limit: the runner turns a date into a count of days from each entry, and no contract
-really ends that many days away), so such a plan has no trades and says why; nothing is substituted. The audit measures
-the stored expirations the same way; until V11 it compared the printed dates, which withheld every backtest whose pick
-fell next to that day.
+weekday that lands on the closed day itself finds nothing expiring "exactly then". A `date` that names a closed day is
+refused before the plan runs, and the refusal names the session before it as the date to write (the runner turns a
+date into a count of days from each entry, and no contract really ends that many days away; until V12 such a plan ran
+and found no contract). Nothing is substituted. The audit measures the stored expirations the same way; until V11 it
+compared the printed dates, which withheld every backtest whose pick fell next to that day.
 
 **Strikes.** A listed strike is a strike of that expiration and right in the stored chain at the moment. The contract
 chosen must have a usable recorded price at the moment (section 6), and a sold leg a price above zero.
@@ -192,6 +239,10 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   traded.
 - A percentage out of the money whose nearest listed strike has no usable price: no trade, counted (as "no recorded
   price within five minutes"), not the next strike that did trade.
+- `atm` and `strikes` offsets (engine 7.1.0) are counted over the strikes listed in the store's index for the session,
+  whatever their status. When the contract so chosen has not traded in the five minutes before the entry, no trade is
+  taken and the moment is counted as "the chosen contract had not traded in the five minutes before the entry", in the
+  same words whether or not other contracts of that expiration had traded then.
 
 ## 6. The price of a fill
 
@@ -220,7 +271,9 @@ must be given, so that the plan says how the position ends when no target or sto
 received to open one unit, at the entry fills (after slippage, before commissions). The position's gain or loss is what
 closing it would give at the closing fills (the recorded prices made worse by the slippage), before commissions.
 
-- `percent` p: a target is met when the gain reaches p% of the premium; a stop when the loss does.
+- `percent` p: a target is met when the gain reaches p% of the premium; a stop when the loss does. Reaching includes
+  equality: a gain of exactly p% meets the target (compared to within a billionth, since prices like 1.9982 are not exact in
+  binary arithmetic).
 - `multiple` m: the position's price at m times its entry price; the same as `percent` `|m - 1| * 100`.
 - `dollars` x: the gain (or loss) reaches x dollars per unit.
 - On intraday prices they are looked at once a minute, and only at a minute when every open leg has a usable recorded
@@ -286,30 +339,69 @@ or the shares filled rather than settled must be the plan's time exit at that sa
 session's close"): the options are settled at their expiration, the trade's exit reason is "expiration", and a note
 counts such trades.
 
-**An exit that finds no recent price.** When a leg has had no trade in the five minutes before the exit's moment, the
-exit waits for that leg's next trade in the same session, and no longer.
+**An exit that finds no recent price** (engine 7.1.0). Let T be the minute a rule decides the exit (the plan's clock
+time, or the first minute a target, a stop or an underlying rule is met). The position is closed as a whole; its legs are
+never closed at different minutes.
 
-- If every such leg traded earlier in the session, the exit is made at the session's close at each leg's last trade of
-  the session, however old. Such exits are flagged (`exit_at_last_session_price`), counted in a note, and checked by the
-  audit against that bar.
-- If a leg has no stored price at all that session (it did not trade, or its strike is outside the strikes stored for that
-  day), the exit cannot be priced there and is filled on a later session. This fails the audit's late-exit check,
-  whichever rule the exit came from (the time exit, a target, a stop or an exit on the underlying), and the whole result
-  is withheld: no figure is given rather than figures with positions held longer than the plan says.
-- A position expiring that day may instead be settled at its expiration. When the exit was decided on that session and a
-  leg had no recent price, the exit waits; at the close the legs expiring that day are settled and the others (and the
-  shares) are filled at the close at their recorded prices. The engine records such a trade as "expiration"; the audit
-  judges it by the rule that decided it. That rule is the one the legs filled at the exit are recorded with (legs naming
-  different rules fail). With no leg left to fill it is the time exit when the decision is at the plan's time on that
-  session, an exit on the underlying when the underlying had moved that far at the decision, and otherwise unknown: such a
-  trade is "not checkable" (never passed) when the plan has a target or a stop, and is judged as a settlement (refused
-  unless the plan holds to expiration) when it has neither. A time exit decided at its moment and finished this way is a
-  time exit filled late within its session, accepted as above; one decided after the plan's time fails; a target or a stop
-  is judged as any deferred one (its level at the decision is not in the record). Every settlement and every fill of such a
-  trade is still checked under `prices`, and its money under `profit_and_loss`.
-- A position whose exit was decided on one session and never filled, and one of whose options then expired on a later
-  session, is recorded by the engine as an expiration. The audit treats it as what it is, the same late exit as above
-  (the plan's exit fired and the position was held past that session), not as a settlement the plan does not allow.
+- If at T every open leg has a recent recorded price (its last trade in the five minutes before T), the position is
+  closed at T at those prices.
+- Otherwise the exit waits: it is closed at the first later minute of the session at which every leg has a recent price.
+- At the session's last minute, if it is still waiting and every leg has traded at least once that session, it is closed
+  there, each leg at its last recorded trade of the session, however old. This never closes a leg on its own last session
+  (its expiration day): see two points down.
+- Otherwise (a leg has not traded at all that session) the exit is carried to the next session, where the same two rules
+  apply from the first minute on; and so on, session after session, while every pair needed is in the index (section 10).
+- A leg still open at the close of its last session is settled (below). That includes an exit that was decided on that
+  session and found no recent trade from then to the close, even when the contract had traded earlier that day: a print
+  that may be hours old is an acceptable price for a position that could otherwise only be carried to tomorrow, not a
+  substitute for a contract's value at its own expiration. (A same-day option that is nearly worthless and has stopped
+  trading before the exit time expires; it is not sold at its last print.) When the legs of a position have different
+  last sessions, the leg on its last session is settled and the others follow the rules above on their own.
+  A limit of the checks: a position whose legs have different last sessions, with an exit waiting at the close of the
+  earlier leg's last session while a later-expiring leg did not trade at all that session. The engine settles the
+  expiring leg and carries the other leg's exit to the next session (the trade is a `settlement`). The independent
+  check does not follow that case yet and expects the whole position to end at that close, so such a result is
+  withheld; it is never shown with a wrong figure.
+- When the stored data ends while an exit is still waiting, the position has no exit price. It is not among the trades:
+  it is written to a separate list (`_unresolved`, the same shape with every exit value null), counted in no figure, and
+  a note says how many there are and that they are left out of every figure. No position is closed at an old price to
+  make a number.
+
+Each trade records how it was closed (`exit_kind`), with the minute T (`exit_requested_ts`), the sessions between T and
+the fill (`exit_sessions_late`), and each leg's print and its age (`exit_print_ts`, `exit_print_age_seconds`):
+
+| `exit_kind` | the position was closed |
+|---|---|
+| `on_time` | at T, every leg from a trade recorded in the minute before T |
+| `older_trade` | at T with some leg's price 60 to 300 seconds old, or at the close of the session it was decided on, from the legs' last trades of that session |
+| `delayed` | later than T at newly recorded trades, or on a later session than it was decided on |
+| `settlement` | by expiration settlement, including after an exit that was decided and found no recent trade before the leg's last session closed |
+| `unavailable` | not at all: no exit price exists (the `_unresolved` list) |
+
+When the legs end in different ways, the kind is the first that applies in this order: unavailable, settlement, delayed,
+older_trade, on_time. A late exit is not a failure in itself: one that is labelled as what it is and is the earliest the
+rules allow passes the audit's `exits` check. A delayed, older-trade or settled-after-waiting exit is never counted,
+described or labelled as on time; a note counts each kind (section 11). Records made before 7.1.0 carry none of these
+fields, and no reader guesses them.
+
+**Early closes** (`early_close`). On a session that closes early (13:00), a clock time at or after 13:00 does not exist.
+"close" always means that session's own close.
+
+| policy | entries | a position whose planned exit time does not exist on its exit session |
+|---|---|---|
+| `keep_times` (the default, also when the field is left out) | clock times mean themselves: an entry at a time that does not exist gives no trade | is not opened |
+| `skip_day` | no position is opened on an early-close session, nor one whose planned exit session (with an exit `time`) is one | is not opened |
+| `exit_at_close` | as `keep_times` | is opened, and its exit is decided at that session's close (T = the close) |
+
+Each moment not taken for this reason is counted under the skipped reasons (section 4), with the policy named. A result
+records `"early_closes": {"policy", "sessions_in_period", "entries_not_taken", "exits_moved_to_close"}`. Under
+`exit_at_close` the compiled clock exit reads "at the time, or at the session's close when that comes first", and the
+read-back compares it in that structure. An exit moved to the close of the day an option expires is that expiration:
+the option is settled, not sold. Studies are not changed by the policy.
+
+**Sessions stored only in part.** No entry is taken on a session whose option record the store marks as stored only in
+part. A position that is open on one is priced from the trades that are stored, as on any other session, by the rules
+above; the trade carries the flag `held_through_partial_session`, and a note counts such trades.
 
 A trade still open when the stored prices end fails a check (section 10); such moments are skipped beforehand (section 4).
 
@@ -362,7 +454,8 @@ Units are rounded down.
 
 Before anything runs, a plan is refused, with the reason and what to write instead, when it breaks a static rule
 (`strata.plan.validate`), when the compiler cannot execute it faithfully (`backtest.refusals`), or when the stored data
-cannot serve it (`backtest.scope`: no prices of that kind for the instrument, or no overlap with the period). The plan
+cannot serve it (`backtest.scope`: no prices of that kind for the instrument, no overlap with the period, or, on the
+intraday trades, no session of the tested period that holds every leg of one of its positions). The plan
 check (`check_plan`, `python -m strata.plan check`) applies all three, so a reading is not shown for a plan the run would
 refuse for one of these reasons.
 
@@ -380,6 +473,25 @@ Then, in order:
    of the moments; with no `max_open`, no moment was skipped because a position was still open; with a `multiple`, each
    trade was a credit or a debit as the multiple implies; no size reached the cap; every trade ended by a rule of the
    plan (none at the end of the stored prices).
+   On intraday trades, the check **`coverage`**: every (session, contract) pair the trades were held through is in the
+   store's option-bar index. A trade needs, for each option leg, every session from its entry session through the
+   session it was closed on (for a settlement, through the last session on or before the expiration; for a position with
+   no exit price, through the last stored session). A pair that is not in the index was never downloaded, so it is not
+   known whether that contract traded then, and an exit that waited over it cannot be judged. The result records
+   `"coverage": {"pairs_needed", "pairs_missing", "trades_affected", "missing": [["YYYY-MM-DD", "<occ>"], ...],
+   "truncated"}` (at most 5,000 pairs listed; with nothing missing the block is still written, with zeros and an empty
+   list). When a pair is missing, the check fails with the detail "143 contract-days that these trades were held through
+   are not stored, so their exits cannot be judged: fetch them and run again", and the result is withheld. There is no
+   such block or check on end-of-day quotes or on modeled prices.
+   On intraday trades, for a plan with a leg picked by anything but `exact`, the check **"every leg's expiration is the
+   one the plan asks for"**: the expiration of each option leg of each trade (and of each position with no exit price)
+   is the one `prices.taken` gives for that leg on its entry session (section 2). This can differ although the moments
+   were chosen from the index: the index says a contract of the right expiration was downloaded for that session, not
+   that it had traded by the entry minute, and the engine then takes the nearest expiration that had. When a leg holds
+   another expiration while the index holds the one the rule gives, the moment of that trade is skipped ("the option
+   with the expiration the plan asks for had not traded by the entry time, so no entry is taken", section 4) and the
+   engine is run again without it, at most three times. A leg that still holds another expiration after that fails the
+   check, and the result is withheld.
 4. **The independent audit**, written from the plan, the trade records and the stored data only, never from the code
    that compiled the plan:
 
@@ -397,6 +509,8 @@ Then, in order:
 | `maximum_loss` | the maximum loss at expiration, recomputed from the strikes and entry cash, equals the record's; no trade held to expiration lost more |
 | `prices` | on the sampled trades, each fill is the stored price made worse by the plan's slippage; settlements are at the official close; shares at the underlying's price |
 | `costs_conformance` | each trade's slippage as the engine records it (from the middle of the recorded prices) and the total commissions and slippage equal the record's; the cost figure of the result (section 11) is recomputed apart |
+| `coverage` | the record's `coverage` block, recomputed apart from the trade records and the index, matches, and no needed pair is missing |
+| `unresolved` | each position with no exit price (`_unresolved`) really reached the end of the stored data with no minute that qualified, is in no figure, and every position the plan opened is in the trades or in that list |
 | `summary` | trades, winners, losers and the net result, recomputed from the trade records alone |
 
 5. **The audit's figures equal the record's**: trades, winners, losers, net result (to the cent), commissions and
@@ -435,7 +549,10 @@ is listed in its detail as "not checkable", never counted as passed.
   The headline holds none of the values that were compared. Those are kept apart, as unconfirmed values and not an
   answer: in the stored record (`check.checks`, `unconfirmed_figures`, `unconfirmed_notes`), in a tool result under
   the one key `unconfirmed`, on the command line under the line TECHNICAL DETAILS, and in the application under
-  Technical details. A note of the run that states a number is kept with them. When only `late_exits` failed, the
+  Technical details. A note of the run that states a number is kept with them. When only `coverage` failed, the
+  headline says how many contract-days the trades were held through are not stored (never downloaded), that it is not
+  known whether those contracts traded then, that no figure is given, and to fetch them and run the plan again; the
+  first note says the data has a gap. When only `late_exits` failed, the
   headline says how many trades could not be closed on the session the plan closes them on, with their share of those
   checked, and the first note says this is a limit of the recorded prices: an option with no stored price on that
   session (it did not trade, or its strike is outside the strikes stored for that day) has no price to close it at,
@@ -469,6 +586,7 @@ Money is in dollars, after commissions and slippage unless said otherwise. A "un
 | `average_units` | mean units a trade |
 | `average_entry_cash_per_unit` | mean cash to open one unit, all legs together, at the fills, before commissions: positive received (a credit), negative paid (a debit) |
 | `average_exit_cash_per_unit` | the same for closing or settling one unit |
+| `exit_kinds` | count of trades by how the exit was filled (section 7): `on_time`, `older_trade`, `delayed`, `settlement`, `unavailable` (the last are in no other figure) |
 | `exit_reasons` | count of trades by how they ended: "profit target", "stop loss", "the plan's time of day", "the plan's minutes after the entry", "expiration", "the underlying rose", "the underlying fell" |
 | `days_to_expiration_used` | per leg (per `label.leg` with alternatives): the calendar days from the entry date to the leg's expiration, and how many trades used each |
 | `underlying_first_close`, `underlying_last_close` | the underlying's close on the first and the last session of the tested period |
@@ -481,19 +599,35 @@ leg's own last recorded trade, which were not made at the same moment, made wors
 Such trades are counted (`trades_beyond_max_loss`) and said in a note; a trade held to expiration that lost more fails
 the audit.
 
+Beside the figures a result records, on intraday trades, `coverage` (section 10), and on every backtest
+`early_closes` (section 7).
+
 Notes give, when they apply: fewer than 30 trades; the largest share of the account tied up by one position; the
-largest size taken; exits made later than their moment or at a session's last trade; trades that expired before the
-time exit; how settlement works; the costs used; and that targets and stops are looked at only at the close on
-end-of-day quotes.
+largest size taken; how many exits were not on time (older trades, split into an aged print and the session's last
+trades; delayed ones, and how many of them on a later session; settlements after a decided exit), with "None of them is
+counted as on time"; positions with no exit price, left out of every figure; trades held through a session stored only
+in part; moments skipped because the store holds no option trades of the expiration the plan asks for; trades that
+expired before the time exit; how settlement works; the costs used; and that targets and stops are looked at only at
+the close on end-of-day quotes. A record made before engine 7.1.0 keeps its older notes on late exits and old prices.
 
 ## 12. What cannot be tested
 
 - Fills at the bid, the ask or the midpoint during the day: only traded prices are stored intraday.
-- An entry or exit during the day for an option whose expiration, counted as section 2 says (from its rule alone,
-  whatever its `pick`), can be more than 7 days after the entry. In a plan left to choose its
-  prices (`"auto"`) the end-of-day quotes are chosen for it, and they price only entries and exits at the close, so the
-  plan is refused, with ways out offered (section 2). A plan that asks for `"intraday"` is refused for such a leg only in
-  the cases section 2 gives, although nearly every stored one-minute trade is of a contract within 7 days of expiring.
+- An entry during the day for an option whose expiration the store's index does not hold on that session: the
+  session gives no trade, and a plan none of whose sessions has it is refused (section 2). A position held through, or
+  closed on, a session whose (session, contract) pair is not in the index is not skipped: the check `coverage` fails
+  and the whole result is withheld until the pair is fetched (section 10). For the stored option trades most sessions
+  hold only near expirations and a few hold longer ones. A plan that enters or exits during the day is tested on the
+  intraday trades of those few sessions, with the rest skipped (a moment not taken, counted with its reason); an
+  `"auto"` plan at the close is tested on the end-of-day quotes instead when the trades hold its expirations on under
+  half of the period's sessions that could have them and the quotes are stored on more of those sessions (section 2).
+- An expiration picked by `nearest`, `at_least` or `at_most` on a trading day for which the instrument lists no
+  expiration at that distance, for an instrument without an expiration on every trading day: the store records which
+  expirations were downloaded, not which were listed, so the plan layer cannot tell that day from one whose contract
+  was never downloaded, and skips the moment (section 2). To test such an instrument, write the expiration as a
+  `weekday`, a `date` or a count of `sessions` (picked `exact` unless the plan says otherwise).
+- An expiration `date` on a day the market is closed: a contract is picked by the session it ends on, so the plan is
+  refused, with the session before that date named as the date to write.
 - An exit on the underlying's move with end-of-day quotes.
 - A test before the first stored date of the chosen prices, or an instrument without that kind of price.
 - An exit "when N days are left" to expiration.
@@ -502,9 +636,3 @@ end-of-day quotes.
 - Displayed size and partial fills, early assignment, delivery of shares at expiration, margin calls.
 - A risk-based size for a position with uncovered sold calls, or with legs of different expirations.
 - An entry at 09:30 itself on intraday prices.
-- A position that is open across a session the data provider holds only in part. The engine leaves such a session out
-  whole: it takes no entry there, and it also reads no option prices there for a position that is already open, so a target or a stop
-  reached on that session is not acted on and an exit by the clock that falls there is carried out only on a later session. The audit reads the
-  stored bars itself and sees it, and the result is withheld. For the stored option trades of SPY, QQQ and IWM alike these are
-  seven sessions of early 2024 (01-22, 01-23, 01-24, 01-29, 02-02, 02-26 and 03-15). A plan with no position open across one of them is
-  not affected.

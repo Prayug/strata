@@ -1,5 +1,6 @@
 import "./index.css";
 import "./pages/v8/v8.css";
+import "./pages/v12/v12.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,7 +12,12 @@ import { TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib/api";
 
 const Lab = lazy(() => import("@/pages/lab/Lab"));
-const Home = lazy(() => import("@/pages/v8/Home"));
+const Home = lazy(() => import("@/pages/v12/Home"));
+const Library = lazy(() => import("@/pages/v12/Library"));
+const Result = lazy(() => import("@/pages/v12/Result"));
+const Conversation = lazy(() => import("@/pages/v12/Conversation"));
+const Investigation = lazy(() => import("@/pages/v12/Investigation"));
+const Compare = lazy(() => import("@/pages/v12/Compare"));
 const Notebook = lazy(() => import("@/pages/v8/NotebookPage"));
 const Explorer = lazy(() => import("@/pages/Explorer"));
 const Settings = lazy(() => import("@/pages/Settings"));
@@ -39,6 +45,11 @@ const router = createBrowserRouter([
     element: <Shell />,
     children: [
       { index: true, element: S(<Home />) },
+      { path: "library", element: S(<Library />) },
+      { path: "r/:id", element: S(<Result />) },
+      { path: "c/:sid", element: S(<Conversation />) },
+      { path: "i/:gid", element: S(<Investigation />) },
+      { path: "compare", element: S(<Compare />) },
       { path: "ask/:sid", element: S(<Notebook />) },
       { path: "lab", element: S(<Lab />) },
       { path: "lab/:sid", element: S(<Lab />) },

@@ -1,0 +1,1515 @@
+"""The research library: every piece of saved research, and what a page needs to draw one result (V12, CONTRACT C).
+
+Everything here only reads. A result is read from its two stored files in `<data>/plan_results/` (`<id>.head.json` for
+listings, `<id>.json` for one result), the application database is opened read-only (the way `Toolkit._db` does it), and
+prices come from the market store's own readers. The figures and their words are those of `strata.plan.insight` and
+`strata.plan.compare`; nothing here calculates a figure of its own beyond picking stored values out of a record.
+
+  entries(q, kind, limit, offset)   the list over results, Claude Code conversations, older notebooks and older runs, grouped
+  group(gid)                        one group in order
+  result_view(rid)                  ResultView: the answer, the checks, the charts' data, the neighbours
+  trade_rows(rid) / trade_view(rid, n)   the trades of a backtest, and one trade with the prices around it
+  session_rows(rid, measure, outcome, offset, limit)   the sessions behind a study's measure, from its stored lists
+  bars(symbol, day)                 one session of one-minute bars
+  compare_view(ids, costs)          several backtests side by side
+  stream_events(...)                the library's live feed: a head whenever one appears or changes
+
+A result that is withheld shows no figure outside `unconfirmed`, exactly as `toolkit._withheld_brief` hands it over; its
+trades, sessions and comparisons are refused (LibraryError kind "withheld"). Every id is checked against the toolkit's own
+pattern before a path is made from it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+from collections import OrderedDict
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, AsyncIterator, Awaitable, Callable
+
+from strata.plan import compare as CP
+from strata.plan import insight as I
+from strata.plan.toolkit import RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
+
+NY = I.NY
+GROUP_GAP_SECONDS = 30 * 60
+MAX_SESSIONS_SHOWN = 10
+RECORDS_KEPT = 8
+GROUP_ID = re.compile(r"^[cst][0-9A-Za-z_-]{1,64}$")
+SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,7}$")
+USES_LABEL = re.compile(r"of result ([0-9a-f]{12})\b")
+KINDS = ("study", "backtest", "conversation", "notebook", "run")
+SOURCE_LABELS = {
+    "claude_code": "Claude Code, through the MCP server",
+    "website": "the website's own research assistant",
+    "command_line": "the strata.plan command line",
+    "not_recorded": "not recorded: results stored before Strata kept where they came from do not say",
+    "older_notebook": "a notebook in the website",
+    "older_run": "a run made in the application before research plans",
+}
+ASKED_FROM_WEBSITE = "Claude Code, asked from the website"
+EXIT_RULES = {"time_exit": ("the plan's clock rule", "exits.time"), "profit_target": ("the plan's profit target", "exits.profit_target"),
+              "stop_loss": ("the plan's stop", "exits.stop_loss"), "underlying_up": ("the plan's exit on a rise of the underlying", "exits.underlying_up"),
+              "underlying_down": ("the plan's exit on a fall of the underlying", "exits.underlying_down"),
+              "expiration": ("expiration", "exits"), "expired_worthless": ("expiration", "exits"), "cash_settled": ("expiration", "exits"),
+              "end_of_data": ("the end of the tested period", None), "daily_loss_limit": ("the plan's daily loss limit", "account.daily_loss_limit")}
+RIGHT_WORD = {"C": "call", "P": "put"}
+OPS = {">": "above", ">=": "at or above", "<": "below", "<=": "at or below", "!=": "different from"}
+
+
+class LibraryError(Exception):
+    """A request the library cannot answer: kind "not_found" (404), "withheld" (409) or "invalid" (422)."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind, self.message = kind, message
+
+
+# ----------------------------------------------------------------------------- where things are
+def results_dir() -> Path:
+    from strata.config import get_settings
+    return get_settings().data_dir / "plan_results"
+
+
+def db_path() -> Path:
+    from strata.config import get_settings
+    return get_settings().db_path
+
+
+def _store():
+    from strata.data.store import MarketStore
+    return MarketStore()
+
+
+def check_id(rid: Any) -> str:
+    """A result id as the toolkit writes it (12 lower-case hex characters), or LibraryError("not_found")."""
+    if not isinstance(rid, str) or not RESULT_ID.match(rid):
+        raise LibraryError("not_found", f"{str(rid)[:40]!r} is not a result id: a result id is 12 characters, 0-9 and a-f.")
+    return rid
+
+
+def _num(x) -> float | None:
+    return I._num(x)
+
+
+# ----------------------------------------------------------------------------- stored records, kept parsed
+_lock = threading.Lock()
+_records: OrderedDict = OrderedDict()   # path -> (size, mtime_ns, record, derived)
+_heads: dict = {}                       # path -> (size, mtime_ns, head)
+_plan_uses: dict = {}                   # path -> (size, mtime_ns, [ids])
+
+
+def _stat(p: Path):
+    try:
+        s = p.stat()
+    except OSError:
+        return None
+    return s.st_size, s.st_mtime_ns
+
+
+def _cached(rid: str) -> tuple[dict, dict]:
+    """(record, derived) of one stored result; the parsed record (and what was worked out from it) is kept for the last
+    RECORDS_KEPT results read, keyed by path, size and modification time, so a page asking again does not parse 2 MB again."""
+    p = results_dir() / f"{check_id(rid)}.json"
+    sig = _stat(p)
+    if sig is None:
+        raise LibraryError("not_found", f"There is no stored result {rid}.")
+    key = str(p)
+    with _lock:
+        hit = _records.get(key)
+        if hit is not None and hit[:2] == sig:
+            _records.move_to_end(key)
+            return hit[2], hit[3]
+    try:
+        rec = json.loads(p.read_text())
+    except (OSError, ValueError):
+        raise LibraryError("not_found", f"The stored result {rid} cannot be read.") from None
+    if not isinstance(rec, dict):
+        raise LibraryError("not_found", f"The stored result {rid} cannot be read.")
+    derived: dict = {}
+    with _lock:
+        _records[key] = (*sig, rec, derived)
+        _records.move_to_end(key)
+        while len(_records) > RECORDS_KEPT:
+            _records.popitem(last=False)
+    return rec, derived
+
+
+def record(rid: str) -> dict:
+    """The stored record of a result (parsed once and kept; see `_cached`). Do not change it."""
+    return _cached(rid)[0]
+
+
+def clear_cache() -> None:
+    with _lock:
+        _records.clear()
+        _heads.clear()
+        _plan_uses.clear()
+        _cards.clear()
+
+
+def _head(p: Path) -> dict | None:
+    sig = _stat(p)
+    if sig is None:
+        return None
+    key = str(p)
+    hit = _heads.get(key)
+    if hit is not None and hit[:2] == sig:
+        return hit[2]
+    try:
+        h = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(h, dict) or not RESULT_ID.match(str(h.get("result_id") or "")):
+        return None
+    _heads[key] = (*sig, h)
+    return h
+
+
+def _dates_uses(node: Any, out: list) -> None:
+    """The result ids named by the labels of `dates` conditions ("... of result <12 hex>"), anywhere in a plan."""
+    if isinstance(node, dict):
+        if node.get("type") == "dates" and isinstance(node.get("label"), str):
+            out += USES_LABEL.findall(node["label"])
+        for v in node.values():
+            _dates_uses(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _dates_uses(v, out)
+
+
+def _uses_from_plan(rid: str) -> list[str]:
+    """For a result without origin: the results its plan's dates conditions came from. Only the plan is decoded (it sits near
+    the start of the file); the answer is kept per file by size and modification time."""
+    p = results_dir() / f"{rid}.json"
+    sig = _stat(p)
+    if sig is None:
+        return []
+    key = str(p)
+    hit = _plan_uses.get(key)
+    if hit is not None and hit[:2] == sig:
+        return hit[2]
+    plan = None
+    try:
+        text = p.read_text()
+        m = re.search(r'"plan"\s*:\s*', text)
+        if m:
+            plan, _ = json.JSONDecoder().raw_decode(text, m.end())
+    except (OSError, ValueError):
+        plan = None
+    if plan is None:
+        try:
+            plan = json.loads(p.read_text()).get("plan")
+        except (OSError, ValueError, AttributeError):
+            plan = None
+    out: list[str] = []
+    _dates_uses(plan, out)
+    uses = [u for u in dict.fromkeys(out) if u != rid]
+    _plan_uses[key] = (*sig, uses)
+    return uses
+
+
+def heads() -> list[dict]:
+    """Every stored head, read from the head files only (kept parsed per file)."""
+    root = results_dir()
+    if not root.is_dir():
+        return []
+    out = []
+    with _lock:
+        for p in sorted(root.glob("*.head.json")):
+            h = _head(p)
+            if h is not None:
+                out.append(h)
+    return out
+
+
+def public_head(h: dict) -> dict:
+    """A head as it may be shown: a withheld result's stored headline may hold values (one stored by older code did), so it is
+    replaced by the toolkit's own words for a withheld result."""
+    out = dict(h)
+    if out.get("status") != "confirmed":
+        out["headline"] = WITHHELD_SUMMARY
+    return out
+
+
+# ----------------------------------------------------------------------------- the list
+def _source_of(origin: Any) -> tuple[str, str]:
+    if not isinstance(origin, dict) or not origin.get("via"):
+        return "not_recorded", SOURCE_LABELS["not_recorded"]
+    via = origin.get("via")
+    if via == "mcp":
+        return "claude_code", ASKED_FROM_WEBSITE if origin.get("conversation") else SOURCE_LABELS["claude_code"]
+    if via in ("website", "command_line"):
+        return via, SOURCE_LABELS[via]
+    return "not_recorded", SOURCE_LABELS["not_recorded"]
+
+
+def _ids(x: Any) -> list[str]:
+    return [str(i) for i in x if isinstance(i, str) and RESULT_ID.match(i)] if isinstance(x, list) else []
+
+
+def _result_entry(h: dict) -> dict:
+    rid = str(h["result_id"])
+    origin = h.get("origin") if isinstance(h.get("origin"), dict) else None
+    source, label = _source_of(origin)
+    if origin is not None:
+        uses, consulted, seq = _ids(origin.get("uses")), _ids(origin.get("consulted")), origin.get("seq")
+    else:
+        uses, consulted, seq = _uses_from_plan(rid), [], None
+    again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
+    status = h.get("status") if h.get("status") in ("confirmed", "withheld") else "withheld"
+    return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest",
+            "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
+            "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
+            "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
+            "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None}
+
+
+def _db():
+    p = db_path()
+    if not Path(p).is_file():
+        return None
+    con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2.0)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _run_headline(kind: str, summary: str | None) -> str:
+    """A run's stored summary in plain words (only its own stored figures)."""
+    try:
+        s = json.loads(summary or "{}")
+    except ValueError:
+        return ""
+    if not isinstance(s, dict):
+        return ""
+    if kind == "backtest" and _num(s.get("net_pnl")) is not None:
+        n = int(_num(s.get("trades")) or 0)
+        text = f"{n:,} trade{'s' if n != 1 else ''}, {I.money(s['net_pnl'])} after costs"
+        if _num(s.get("win_rate")) is not None:
+            text += f", {I.pct(100 * float(s['win_rate']))} of trades profitable"
+        return text + "."
+    if kind == "study" and _num(s.get("probability")) is not None:
+        n = _num(s.get("qualifying_sessions"))
+        return (f"{int(n):,} qualifying sessions; " if n is not None else "") + f"it happened on {I.pct(100 * float(s['probability']))} of them."
+    return ""
+
+
+def _db_entries() -> list[dict]:
+    """Conversations answered by Claude Code, older notebooks and finished older runs, from the application database."""
+    con = _db()
+    if con is None:
+        return []
+    out: list[dict] = []
+    try:
+        rows = con.execute("SELECT s.id, s.title, s.state, s.created_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n "
+                           "FROM sessions s ORDER BY s.created_at DESC LIMIT 2000").fetchall()
+        for r in rows:
+            try:
+                st = json.loads(r["state"] or "{}")
+            except ValueError:
+                st = {}
+            claude = isinstance(st, dict) and st.get("engine") == "claude_code"
+            if not claude and not r["n"]:
+                continue
+            sid = str(r["id"])
+            out.append({"ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
+                        "title": str(r["title"] or ""), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
+                        "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
+                        "href": f"/c/{sid}" if claude else f"/ask/{sid}", "group": "", "seq": None, "uses": [], "consulted": [],
+                        "_reading": "", "_id": sid, "_origin": None})
+        for r in con.execute("SELECT id, kind, name, summary, created_at FROM runs WHERE kind IN ('backtest', 'study') AND status = 'done' "
+                             "ORDER BY created_at DESC LIMIT 2000"):
+            try:
+                syms = (json.loads(r["summary"] or "{}") or {}).get("symbols")
+            except (ValueError, AttributeError):
+                syms = None
+            out.append({"ref": f"run:{r['id']}", "kind": "run", "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
+                        "symbol": syms[0] if isinstance(syms, list) and syms and isinstance(syms[0], str) else None, "status": None,
+                        "created": r["created_at"] or "", "source": "older_run", "source_label": SOURCE_LABELS["older_run"], "href": f"/results/{r['id']}",
+                        "group": "", "seq": None, "uses": [], "consulted": [], "_reading": "", "_id": str(r["id"]), "_origin": None})
+    except sqlite3.Error:
+        return out
+    finally:
+        con.close()
+    return out
+
+
+def _seconds(iso: str) -> float | None:
+    try:
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        from datetime import timezone
+        d = d.replace(tzinfo=timezone.utc)
+    return d.timestamp()
+
+
+def _day_span(a: str, b: str) -> str:
+    da, db_ = I.day_words(a[:10]), I.day_words(b[:10])
+    return f"on {da}" if da == db_ else f"from {da} to {db_}"
+
+
+def _local(iso: str) -> datetime | None:
+    """A stored time (ISO, UTC) in the local time of the computer the server runs on (the owner's own clock)."""
+    t = _seconds(iso)
+    return datetime.fromtimestamp(t) if t is not None else None
+
+
+def time_title(started: str, ended: str) -> str:
+    """The short title of a group made by time: "7 Dec 2026, 12:37 to 13:05" in local time (one time when both are the
+    same minute; both dates when it runs past midnight)."""
+    a, b = _local(started), _local(ended)
+    if a is None:
+        return "Results without a recorded time"
+    day_a = I.day_words(a.date().isoformat())
+    if b is None or (a.date(), a.hour, a.minute) == (b.date(), b.hour, b.minute):
+        return f"{day_a}, {a:%H:%M}"
+    if a.date() == b.date():
+        return f"{day_a}, {a:%H:%M} to {b:%H:%M}"
+    return f"{day_a}, {a:%H:%M} to {I.day_words(b.date().isoformat())}, {b:%H:%M}"
+
+
+def short_question(text: str, limit: int = 90) -> str:
+    """A question cut at about `limit` characters, at a word, with an ellipsis when it was cut."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    if " " in cut[limit // 2:]:
+        cut = cut[:cut.rfind(" ")]
+    return cut.rstrip(" ,;:.-") + "…"
+
+
+def _group_words(how: str, es: list[dict], source: str, started: str, ended: str) -> tuple[str, str]:
+    """(title, note) of a group: a short title, and one quiet line saying how it was grouped and where it came from."""
+    n = len(es)
+    if how == "time":
+        runs = es[0]["kind"] == "run"
+        if runs:
+            note = ("Older runs made in the application, saved within half an hour of each other." if n > 1 else
+                    "An older run made in the application.")
+        else:
+            note = ("Saved within half an hour of each other. The conversation that made them was not recorded." if n > 1 else
+                    "Where this result came from was not recorded.")
+        return time_title(started, ended), note
+    head = next((e for e in es if e["kind"] in ("conversation", "notebook")), None)
+    asked = [e for e in es if e["kind"] in ("study", "backtest")]
+    first_q = (head["title"] if head and head["title"].strip() else "") or next((e["title"] for e in asked if e["title"].strip()), "")
+    if head is not None and head["kind"] == "notebook":
+        note = "A notebook of this website."
+    elif head is not None or how == "conversation":
+        note = "A conversation with Claude Code, asked from this website."
+    elif source == "claude_code":
+        note = "Made in one Claude Code session, through the MCP server."
+    elif source == "command_line":
+        note = "Made in one run of the strata.plan command line."
+    else:
+        note = "Made in one session of the website's research assistant."
+    return short_question(first_q) or time_title(started, ended), note
+
+
+def _group_all(items: list[dict]) -> list[dict]:
+    """Give every entry its group and return the groups (CONTRACT C). Results that share origin.conversation (or else
+    origin.session) form one group, with the conversation's own entry; a notebook is a group with the results made in it;
+    results without origin, and older runs, are grouped by time (a gap of more than 30 minutes starts a new group)."""
+    members: dict[str, list[dict]] = {}
+    how: dict[str, str] = {}
+
+    def put(gid: str, e: dict, h: str):
+        e["group"] = gid
+        members.setdefault(gid, []).append(e)
+        how.setdefault(gid, h)
+
+    timed: dict[str, list[dict]] = {"result": [], "run": []}
+    for e in items:
+        o = e.get("_origin")
+        if e["kind"] in ("conversation", "notebook"):
+            put("c" + e["_id"], e, "conversation")
+        elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
+            put("c" + str(o["conversation"]), e, "conversation")
+        elif o and o.get("session") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["session"])):
+            put("s" + str(o["session"]), e, "session")
+        else:
+            timed["run" if e["kind"] == "run" else "result"].append(e)
+    for es in timed.values():
+        es.sort(key=lambda e: (str(e["created"]), e["_id"]))
+        gid, last = None, None
+        for e in es:
+            t = _seconds(e["created"])
+            if gid is None or t is None or last is None or t - last > GROUP_GAP_SECONDS:
+                gid = "t" + e["_id"]
+            put(gid, e, "time")
+            last = t if t is not None else last
+    groups = []
+    for gid, es in members.items():
+        es.sort(key=lambda e: ((e["seq"] if e["seq"] is not None else 10 ** 9) if how[gid] != "time" else 0, str(e["created"]), e["_id"]))
+        created = sorted(str(e["created"]) for e in es if e["created"])
+        started, ended = (created[0], created[-1]) if created else ("", "")
+        sources = {e["source"] for e in es}
+        source = sources.pop() if len(sources) == 1 else "mixed"
+        n = len(es)
+        if how[gid] == "time":
+            what = "older runs" if es[0]["kind"] == "run" else "results"
+            label = (f"Grouped by time: {n} {what if n != 1 else what[:-1]} made {_day_span(started, ended)}, each within 30 minutes of the one before"
+                     + ("; where they came from was not recorded." if what == "results" else "."))
+        else:
+            head = next((e for e in es if e["kind"] in ("conversation", "notebook")), None)
+            first = head or es[0]
+            kind_words = {"conversation": "A conversation with Claude Code", "notebook": "A notebook"}.get(first["kind"], None)
+            if kind_words is None:
+                kind_words = "One Claude Code session" if source == "claude_code" else ("One run of the command line" if source == "command_line"
+                                                                                        else "One session of the website's research assistant")
+            title = first["title"][:90] + ("..." if len(first["title"]) > 90 else "")
+            label = f"{kind_words}: {title}" if title else kind_words
+        title, note = _group_words(how[gid], es, source, started, ended)
+        groups.append({"id": gid, "label": label, "title": title, "note": note, "started": started, "ended": ended, "count": n,
+                       "source": source, "how": how[gid]})
+    groups.sort(key=lambda g: (g["ended"], g["id"]), reverse=True)
+    return groups
+
+
+def _public(e: dict) -> dict:
+    return {k: v for k, v in e.items() if not k.startswith("_")}
+
+
+def _all() -> tuple[list[dict], list[dict]]:
+    items = [_result_entry(h) for h in heads()] + _db_entries()
+    groups = _group_all(items)
+    items.sort(key=lambda e: (str(e["created"]), e["_id"]), reverse=True)
+    return items, groups
+
+
+def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0) -> dict:
+    """GET /api/lib/entries: {"entries", "total", "groups"} newest first. `kind` is one of KINDS (or "result" for both kinds of
+    result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. The groups are those of the
+    entries found, each with its full count."""
+    kind = (kind or "").strip().lower()
+    if kind and kind not in KINDS + ("result", "all"):
+        raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
+    if not 1 <= int(limit) <= 1000 or int(offset) < 0:
+        raise LibraryError("invalid", "`limit` is 1 to 1,000 and `offset` is 0 or more.")
+    items, groups = _all()
+    if kind == "result":
+        items = [e for e in items if e["kind"] in ("study", "backtest")]
+    elif kind and kind != "all":
+        items = [e for e in items if e["kind"] == kind]
+    needle = (q or "").strip().lower()[:200]
+    if needle:
+        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+    keep = {e["group"] for e in items}
+    return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "groups": [g for g in groups if g["id"] in keep]}
+
+
+def group(gid: str) -> dict:
+    """GET /api/lib/groups/{gid}: the group and its entries in order (seq, then created)."""
+    if not isinstance(gid, str) or not GROUP_ID.match(gid):
+        raise LibraryError("not_found", "That is not a group of the library.")
+    items, groups = _all()
+    g = next((x for x in groups if x["id"] == gid), None)
+    if g is None:
+        raise LibraryError("not_found", "There is no such group in the library.")
+    return {"group": g, "entries": _ordered(items, gid)}
+
+
+def _ordered(items: list[dict], gid: str) -> list[dict]:
+    es = [e for e in items if e["group"] == gid]
+    timed = gid.startswith("t")
+    es.sort(key=lambda e: ((e["seq"] if e["seq"] is not None else 10 ** 9) if not timed else 0, str(e["created"]), e["_id"]))
+    return [_public(e) for e in es]
+
+
+def _neighbours(rid: str) -> dict:
+    items, groups = _all()
+    me = next((e for e in items if e["_id"] == rid and e["kind"] in ("study", "backtest")), None)
+    if me is None:
+        return {"group": None, "previous": None, "next": None, "uses": [], "used_by": [], "run_again_from": None, "run_again_as": []}
+    g = next((x for x in groups if x["id"] == me["group"]), None)
+    order = _ordered(items, me["group"])
+    i = next((k for k, e in enumerate(order) if e["ref"] == me["ref"]), None)
+    by_id = {e["_id"]: e for e in items if e["kind"] in ("study", "backtest")}
+    return {"group": g, "previous": order[i - 1] if i else None, "next": order[i + 1] if i is not None and i + 1 < len(order) else None,
+            "uses": [_public(by_id[u]) for u in me["uses"] if u in by_id],
+            "used_by": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"])) if rid in e["uses"]],
+            # a result run again after the prices it was missing were fetched, and the result it was run again from
+            "run_again_from": _public(by_id[me["_again"]]) if me.get("_again") in by_id else None,
+            "run_again_as": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"]), reverse=True) if e.get("_again") == rid]}
+
+
+# ----------------------------------------------------------------------------- one result
+def _check(rec: dict) -> dict:
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+    agree = bool(chk.get("agree"))
+    failed = [{"name": str(c.get("name") or ""), "detail": str(c.get("detail") or "")} for c in chk.get("checks") or []
+              if isinstance(c, dict) and not c.get("ok")]
+    if rec.get("kind") == "backtest":
+        cov = _coverage_of(rec)
+        n = cov["trades"]
+        if failed:
+            line = f"Not all checks passed: {', '.join(f['name'] for f in failed[:3])}."
+        elif not n:
+            line = "Checked: the entry moments were worked out twice by two independently written programs and agree; there was no trade to audit."
+        else:
+            read = ("the prices are theoretical, so no stored price was read" if cov["prices"] == "theoretical" else
+                    f"the stored option prices were read for {cov['prices_read_for']:,} of them")
+            line = (f"Checked: the entry moments were worked out twice by two independently written programs and agree, and an independent audit "
+                    f"checked all {n:,} trade{'s' if n != 1 else ''} against the plan ({read}).")
+    else:
+        line = ("Checked: two independently written programs calculated this from one definition and agree session by session." if agree else
+                "Not checked: the two calculations of this plan do not agree.")
+    return {"agree": agree, "method": _method_of(rec), "line": line, "failed": failed}
+
+
+def _withheld_check(rec: dict, brief: dict) -> dict:
+    c = brief.get("check") or {}
+    if rec.get("kind") == "backtest":
+        failed = [{"name": str(x.get("name") or ""), "detail": str(x.get("in_words") or "")} for x in c.get("failed") or [] if isinstance(x, dict)]
+    else:
+        failed = [{"name": "the two calculations differ", "detail": str(x)} for x in c.get("differ_in") or []]
+    return {"agree": False, "method": c.get("method"), "line": I.withheld_reason(rec), "failed": failed}
+
+
+def _base_view(rec: dict) -> dict:
+    """Everything of a ResultView that depends on the record alone (kept with the parsed record)."""
+    rid = rec.get("result_id")
+    origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else None
+    source, label = _source_of(origin)
+    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "", "symbol": rec.get("symbol"),
+            "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {}}
+    if not I.confirmed(rec):
+        brief = _withheld_brief(rec)
+        notes = brief.get("notes") or []
+        if I.missing_prices_only(rec):
+            # the answer's lead says this already, in the page's words (the stored note points at "the record's coverage block")
+            notes = [n for n in notes if not str(n).startswith("Some contract-days these trades were held through")]
+        return {**base, "status": "withheld", "headline": brief.get("headline") or "", "reading": brief.get("reading") or "",
+                "parts": brief.get("parts") or [], "assumptions": brief.get("assumptions") or [], "conventions": brief.get("conventions") or [],
+                "notes": notes, "check": _withheld_check(rec, brief), "answer": I.answer(rec),
+                "study": None, "backtest": None, "unconfirmed": brief.get("unconfirmed"),
+                "coverage": _contract_days_of(rec) if rec.get("kind") == "backtest" else None}
+    out = {**base, "status": "confirmed", "headline": rec.get("headline") or "", "reading": rec.get("reading") or "", "parts": rec.get("parts") or [],
+           "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [], "notes": rec.get("notes") or [],
+           "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
+    if rec.get("kind") == "study":
+        out["study"] = {"sessions": rec.get("sessions") or {}, "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
+                        "not_evaluable": rec.get("not_evaluable"), "measures": I.study_measures(rec), "insight": I.study(rec)}
+    else:
+        s = I.series(rec) or {}
+        trades = I._trades(rec)
+        ok, why = CP.recostable(rec)
+        out["backtest"] = {"figures": rec.get("figures") or {}, "period": rec.get("period") or {}, "prices": rec.get("prices") or {},
+                           "entries": rec.get("entries") or {}, "account": s.get("account"), "costs": s.get("costs"), "equity": s.get("equity") or [],
+                           "drawdown": s.get("drawdown") or [], "histogram": s.get("histogram") or {"edges": [], "counts": []},
+                           "monthly": s.get("monthly") or [], "yearly": s.get("yearly") or [],
+                           "positions": (rec.get("figures") or {}).get("by_position") or [], "exit_kinds": _exit_kinds(rec, trades),
+                           "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
+                           "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
+                           "insight": I.backtest(rec), "recost": {"ok": ok, "why": why}}
+    return out
+
+
+def _exit_kinds(rec: dict, trades: list[dict]) -> list[dict]:
+    """How the trades were closed, and after them the positions that have no exit price (kept apart from the trades)."""
+    out = I.exit_kinds(trades)
+    n = len([t for t in rec.get("_unresolved") or [] if isinstance(t, dict)])
+    if n and not any(k["kind"] == "unavailable" for k in out):
+        out.append({"kind": "unavailable", "label": I.EXIT_LABELS["unavailable"], "count": n})
+    return out
+
+
+def result_view(rid: str) -> dict:
+    """GET /api/lib/results/{id}: ResultView (CONTRACT C)."""
+    rec, derived = _cached(rid)
+    if "view" not in derived:
+        derived["view"] = _base_view(rec)
+    return {**derived["view"], "neighbours": _neighbours(rid)}
+
+
+# ----------------------------------------------------------------------------- cards: one result in a few lines
+CARD_POINTS = 120          # points of the small account curve of a backtest card
+CARD_MIN_GROUP = 30        # a group of fewer sessions is not drawn as a bar on a card (one session's 0% or 100% says nothing)
+CARD_MIN_YEARS = 3         # a share is drawn year by year on a card only over this many calendar years of that size
+_cards: dict = {}          # path -> (size, mtime_ns, card, facts)
+
+
+def _thin(points: list, most: int = CARD_POINTS) -> list:
+    """At most `most` points of a curve, evenly spaced, keeping the first, the last, the lowest and the highest."""
+    pts = [p for p in points if isinstance(p, (list, tuple)) and len(p) >= 2 and _num(p[1]) is not None]
+    if len(pts) <= most:
+        return [list(p[:2]) for p in pts]
+    keep = {0, len(pts) - 1, min(range(len(pts)), key=lambda i: pts[i][1]), max(range(len(pts)), key=lambda i: pts[i][1])}
+    step = (len(pts) - 1) / (most - 1)
+    keep |= {round(i * step) for i in range(most)}
+    return [list(pts[i][:2]) for i in sorted(keep)]
+
+
+def _groups_of(rec: dict) -> list[dict]:
+    """The stored groups of a study (or its bands, for a study split by value): [{label, k, n, percent}] of frequency ones."""
+    f = rec.get("figures") or {}
+    raw = [g for g in f.get("groups") or [] if isinstance(g, dict)] or \
+          [{**g, "label": g.get("group")} for g in f.get("split") or [] if isinstance(g, dict)]
+    out = []
+    for g in raw:
+        m = g.get("measure") or {}
+        if m.get("type") == "frequency" and _num(m.get("percent")) is not None and m.get("n"):
+            out.append({"label": str(g.get("label") or ""), "k": int(m.get("k") or 0), "n": int(m["n"]), "percent": float(m["percent"])})
+    return out
+
+
+def _of(k: int, n: int) -> str:
+    return f"{k:,} of {n:,} session{'s' if n != 1 else ''}"
+
+
+def _bar_label(text: str, i: int, word: str) -> str:
+    """A bar's label: the stored label when it is short (about 40 characters), else "<word> <n>" (the full text goes in the note)."""
+    s = " ".join(str(text or "").split())
+    return s if s and len(s) <= 40 else f"{word} {i + 1}"
+
+
+ORDINAL = ["This measure", "Second measure", "Third measure", "Fourth measure", "Fifth measure", "Sixth measure"]
+
+
+def _study_card(rec: dict, ans: dict) -> tuple[dict, dict | None]:
+    """(answer, picture) of a study's card. The answer's figure, short sentences and wording are the view model's
+    (insight.answer: figure / short / counted) when it has them; otherwise a figure is made from the stored measure
+    ("50.9%", "1,385 of 2,720 sessions") and the short sentences from the stored figures. The condition tree is never put
+    on a card. The picture is one bar per group or measure when there are three or more (two are said in words), or the
+    stored spread of a value measure, or, when neither applies, the first share year by year; otherwise none."""
+    ms = I.study_measures(rec)
+    fig0 = (ms[0].get("figure") if ms else None) or {}
+    groups = _groups_of(rec)
+    grouped = bool((rec.get("figures") or {}).get("groups")) or (rec.get("figures") or {}).get("split") is not None
+    figure = ans.get("figure") if isinstance(ans.get("figure"), dict) and ans["figure"].get("value") else None
+    short = [str(s) for s in ans.get("short") or [] if str(s).strip()] if isinstance(ans.get("short"), list) else []
+    lead = ""
+    freq = [m for m in ms if (m.get("figure") or {}).get("type") == "frequency" and _num(m["figure"].get("percent")) is not None
+            and (m["figure"].get("n") or 0)]
+    if figure is None and not grouped:
+        if fig0.get("type") == "frequency" and _num(fig0.get("percent")) is not None and fig0.get("n"):
+            figure = {"value": I.pct(fig0["percent"]), "caption": _of(int(fig0.get("k") or 0), int(fig0["n"]))}
+        elif fig0.get("type") == "statistics" and fig0.get("n") and _num(fig0.get("mean")) is not None:
+            figure = {"value": I._value_text(rec, 0, fig0["mean"]), "caption": f"on average, over {int(fig0['n']):,} sessions"}
+    if not short:
+        if grouped and groups:
+            if len(groups) <= 2:
+                short = [f"{g['label']}: {I.pct(g['percent'])} ({g['k']:,} of {g['n']:,})." for g in groups]
+                if len(groups) == 2:
+                    d = round(groups[0]["percent"] - groups[1]["percent"], 1)
+                    short.append(f"The difference is {abs(d):.1f} points." if d else "The two are the same.")
+            else:
+                found = [f["text"] for f in I.study(rec)["findings"] if f["id"] == "groups"]
+                short = found[:1]
+        elif figure is not None and len(freq) > 1 and fig0.get("type") == "frequency":
+            for i, m in enumerate(freq[1:3], start=1):
+                d = round(float(fig0["percent"]) - float(m["figure"]["percent"]), 1)
+                rel = f"{abs(d):.1f} points {'lower' if d > 0 else 'higher'}" if d else "the same"
+                word = ORDINAL[min(i, len(ORDINAL) - 1)].lower()
+                short.append(f"A {word} on the same sessions came to {I.pct(m['figure']['percent'])} "
+                             f"({_of(int(m['figure'].get('k') or 0), int(m['figure']['n']))}): {rel}.")
+        elif figure is None:
+            lead = _strip_symbol(str(ans.get("lead") or rec.get("headline") or ""))
+    picture = None
+    bars: list[dict] = []
+    left_out = 0
+    if grouped and groups:
+        for i, g in enumerate(groups):
+            if g["n"] < CARD_MIN_GROUP:
+                left_out += 1
+                continue
+            bars.append({"label": _bar_label(g["label"], i, "Group"), "value": g["percent"],
+                         "note": f"{g['label']}: {_of(g['k'], g['n'])}."})
+    elif len(freq) > 1:
+        for i, m in enumerate(freq):
+            f = m["figure"]
+            bars.append({"label": ORDINAL[min(i, len(ORDINAL) - 1)], "value": float(f["percent"]),
+                         "note": f"{_sentence(str(m.get('label') or ''))} {_of(int(f.get('k') or 0), int(f['n']))}.".strip()})
+    said = " ".join(short)
+    if len(bars) >= 3 and not all(I.pct(b["value"]) in said for b in bars):   # bars that only repeat the sentences are left out
+        cap = ("Share of sessions in each group of 30 sessions or more." if left_out else "Share of sessions, group by group.") if grouped \
+            else "Share of sessions, measure by measure."
+        picture = {"type": "bars", "caption": cap, "items": bars}
+    elif ms and (ms[0].get("values") or {}).get("histogram", {}).get("counts"):
+        h = ms[0]["values"]["histogram"]
+        picture = {"type": "histogram", "caption": "How the value was spread over the sessions.", "edges": h["edges"],
+                   "counts": h["counts"]}
+    if picture is None and not grouped and ms and (ms[0].get("figure") or {}).get("type") == "frequency" \
+            and _num(ms[0]["figure"].get("percent")) is not None:
+        # a share with nothing drawn beside it: whether it held year by year is the support a reader looks for first
+        every = [y for y in ms[0].get("by_year") or [] if isinstance(y, dict) and _num(y.get("percent")) is not None]
+        years = [y for y in every if int(y.get("n") or 0) >= CARD_MIN_GROUP]
+        if len(years) >= CARD_MIN_YEARS:
+            whole = float(ms[0]["figure"]["percent"])
+            named = figure is not None and figure.get("value") == I.pct(whole)   # the card's own figure is this share
+            # a year of fewer sessions has no bar, and the caption says so: the line is over every year, drawn or not
+            only = f" (years of {CARD_MIN_GROUP} sessions or more)" if len(years) < len(every) else ""
+            picture = {"type": "bars", "orientation": "vertical",
+                       "caption": f"{'The ' + I.pct(whole) if named else 'The first share'} year by year{only}. The line marks all years together.",
+                       "reference": {"value": whole, "label": f"all years {I.pct(whole)}"},
+                       "items": [{"label": str(y["year"]), "value": float(y["percent"]),
+                                  "note": f"{_of(int(y.get('k') or 0), int(y['n']))}."} for y in years]}
+    return {"lead": lead, "short": short, "figure": figure}, picture
+
+
+def _strip_symbol(text: str) -> str:
+    return re.sub(r"^[A-Z][A-Z0-9.]{0,7}\.\s+", "", text)
+
+
+def _backtest_card(rec: dict, ans: dict) -> tuple[dict, dict | None, str | None]:
+    s = I.series(rec) or {}
+    eq = _thin(s.get("equity") or [])
+    picture = {"type": "equity", "caption": "The account over the tested period, after costs.", "points": eq} if len(eq) >= 2 else None
+    points = [str(p) for p in ans.get("points") or []]
+    return {"lead": str(ans.get("lead") or ""), "short": [], "figure": None}, picture, (points[0] if points else None)
+
+
+def _costs_of(plan: dict) -> tuple[float, float, float]:
+    c = plan.get("costs") if isinstance(plan.get("costs"), dict) else {}
+    keys = ("commission_per_contract", "slippage_percent", "slippage_dollars")
+    return tuple(round(float(_num(c.get(k)) or 0.0), 6) for k in keys)  # type: ignore[return-value]
+
+
+def _facts(rec: dict) -> dict:
+    """What the comparison offer needs of one result: symbol, tested period, cost setting, the rule (the plan without its
+    costs and its assumptions) and whether the plan takes its sessions from another result."""
+    plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
+    tested = ((rec.get("period") or {}).get("tested") or {}) if isinstance(rec.get("period"), dict) else {}
+    asked = plan.get("period") if isinstance(plan.get("period"), dict) else {}
+    uses: list[str] = []
+    _dates_uses(plan, uses)
+    # the plan without its costs and without its free-text assumptions, as compare._strategy_key holds a strategy: two
+    # plans that differ only in how their assumptions are worded are the same rule
+    rule = json.dumps({k: v for k, v in plan.items() if k not in ("costs", "assumptions")}, sort_keys=True, default=str)
+    return {"id": rec.get("result_id"), "kind": rec.get("kind"), "confirmed": I.confirmed(rec),
+            "symbol": rec.get("symbol") or plan.get("symbol"),
+            "start": tested.get("start") or asked.get("start"), "end": tested.get("end") or asked.get("end"), "costs": _costs_of(plan),
+            "rule": rule, "uses": bool(uses), "created": rec.get("created") or ""}
+
+
+def _backtest_row(rec: dict) -> dict | None:
+    """A checked backtest in one row of a table (many results of one answer): the figures its answer sentence is made of,
+    from the same trades by the same sums, already rounded as the sentence rounds them (dollars to the cent, the share of
+    trades that made money to a tenth of a point), so that a browser formatting them cannot round a tie the other way and
+    show another cent or another tenth than the sentence. None when it made no trade."""
+    trades = I._trades(rec)
+    if not trades:
+        return None
+    c = I.costs(trades)
+    wins = sum(1 for t in trades if float(t.get("pnl") or 0) > 0)
+    cents = lambda x: round(float(x), 2) + 0.0  # as insight.money rounds; + 0.0 turns -0.0 into 0.0
+    return {"trades": len(trades), "before_costs": cents(c["before_costs"]), "costs": cents(c["slippage"] + c["commissions"]),
+            "after_costs": cents(c["net"]), "made_money_percent": round(100 * wins / len(trades), 1) + 0.0,
+            "costs_words": _cost_words(_costs_of(rec.get("plan") if isinstance(rec.get("plan"), dict) else {}))}
+
+
+def _batch_of(rec: dict) -> dict | None:
+    """Which run of several backtests at once a result belongs to, with the name it was given there ({"id", "index", "of",
+    "label"}), or None. Results of one batch share their question, so the label is what tells them apart."""
+    origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else {}
+    b = origin.get("batch") if isinstance(origin.get("batch"), dict) else None
+    if not b or not isinstance(b.get("id"), str):
+        return None
+    label = b.get("label") if isinstance(b.get("label"), str) and b["label"].strip() else None
+    index, of = b.get("index"), b.get("of")
+    return {"id": b["id"], "index": index if isinstance(index, int) else None, "of": of if isinstance(of, int) else None,
+            "label": label.strip()[:80] if label else None}
+
+
+def card_of(rec: dict) -> dict:
+    """A result's card (what an investigation shows of it): the question, the answer in a few words, at most one small
+    picture, and for a withheld result only why it is withheld."""
+    rid = rec.get("result_id")
+    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "",
+            "symbol": rec.get("symbol"), "status": "confirmed" if I.confirmed(rec) else "withheld",
+            "answer": {"lead": "", "short": [], "figure": None}, "line": None, "picture": None, "why": None,
+            "batch": _batch_of(rec), "row": None}
+    if not I.confirmed(rec):
+        return {**base, "why": I.withheld_reason(rec)}
+    ans = I.answer(rec)
+    if rec.get("kind") == "study":
+        a, pic = _study_card(rec, ans)
+        return {**base, "answer": a, "picture": pic}
+    a, pic, line = _backtest_card(rec, ans)
+    return {**base, "answer": a, "picture": pic, "line": line, "row": _backtest_row(rec)}
+
+
+def _card_and_facts(rid: str) -> tuple[dict, dict]:
+    """(card, facts) of one result, kept per file by size and modification time. A record already parsed for a page is used
+    as it is; otherwise it is read here without pushing the pages' records out of their cache."""
+    p = results_dir() / f"{check_id(rid)}.json"
+    sig = _stat(p)
+    if sig is None:
+        raise LibraryError("not_found", f"There is no stored result {rid}.")
+    key = str(p)
+    with _lock:
+        hit = _cards.get(key)
+        if hit is not None and hit[:2] == sig:
+            return hit[2], hit[3]
+        kept = _records.get(key)
+    if kept is not None and kept[:2] == sig:
+        rec = kept[2]
+    else:
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):
+            raise LibraryError("not_found", f"The stored result {rid} cannot be read.") from None
+        if not isinstance(rec, dict):
+            raise LibraryError("not_found", f"The stored result {rid} cannot be read.")
+    out = (card_of(rec), _facts(rec))
+    with _lock:
+        _cards[key] = (*sig, *out)
+    return out
+
+
+def result_card(rid: str) -> dict:
+    """GET /api/lib/results/{id}/card: one result's card."""
+    return _card_and_facts(rid)[0]
+
+
+def _cost_words(c: tuple[float, float, float]) -> str:
+    com, pct_, dol = c
+    if not any(c):
+        return "with no costs"
+    bits = []
+    if com:
+        bits.append(f"${com:,.2f} a contract")
+    if pct_:
+        bits.append(f"{pct_:g}% slippage")
+    if dol:
+        bits.append(f"${dol:,.2f} a share of slippage")
+    return "at " + " and ".join(bits) + ("" if pct_ or dol else " and no slippage")
+
+
+def comparison_offer(facts: list[dict], most: int = 12) -> dict | None:
+    """Which backtests of a group to offer to compare: those that share symbol and tested period and differ in their rule,
+    at one cost setting. A set with no costs at all is chosen when there is one (the comparison page recalculates other
+    costs itself), else any set; among the sets in question the largest, then (of sets of the same size) the one with the
+    lowest costs (the nearest to the recorded prices), then the latest made. A backtest whose plan takes its sessions from
+    another result is left out (it is a subset of a rule already there), and of results with the very same rule and costs
+    only the first is kept. A rule is the plan without its costs and its free-text assumptions. The note says the same
+    strategies were also run at N other cost settings only for settings at which every chosen rule was run, says some of
+    them were when only some were, and says nothing of other settings otherwise. None when no set has two different
+    rules."""
+    sets: dict = {}
+    for f in facts:
+        if f.get("kind") != "backtest" or not f.get("confirmed") or f.get("uses") or not f.get("id"):
+            continue
+        k = (f.get("symbol"), f.get("start"), f.get("end"), tuple(f.get("costs") or (0.0, 0.0, 0.0)))
+        s = sets.setdefault(k, {})
+        s.setdefault(f["rule"], f)
+    good = {k: list(v.values()) for k, v in sets.items() if len(v) >= 2}
+    if not good:
+        return None
+    free = [k for k in good if not any(k[3])]
+    key = max(free or good, key=lambda k: (len(good[k]), -k[3][1], -k[3][2], -k[3][0], max(str(f["created"]) for f in good[k])))
+    chosen = sorted(good[key], key=lambda f: (str(f["created"]), str(f["id"])))
+    sym, start, end, costs = key
+    rules = {f["rule"] for f in chosen}
+    others = [set(v) & rules for k, v in sets.items() if k[:3] == key[:3] and k[3] != costs]
+    every = sum(1 for o in others if o == rules)
+    some = any(o and o != rules for o in others)
+    n = len(chosen)
+    shown = chosen[:most]
+    period = f" from {I.day_words(start)} to {I.day_words(end)}" if start and end else ""
+    what = f"the {n} strategies tested on {sym or 'the same symbol'}{period}, {_cost_words(costs)}"
+    note = ""
+    if every:
+        note = (f"The same strategies were also run at {every} other cost setting{'s' if every != 1 else ''}; "
+                "the comparison page recalculates costs itself.")
+    elif some:
+        note = "Some of these strategies were also run at other cost settings; the comparison page recalculates costs itself."
+    if n > most:
+        note = (note + " " if note else "") + f"At most {most} can be compared at once: the first {most} made are offered."
+    return {"ids": [f["id"] for f in shown], "count": len(shown), "of": n, "symbol": sym, "start": start, "end": end,
+            "costs": {"commission_per_contract": costs[0], "slippage_percent": costs[1], "slippage_dollars": costs[2]},
+            "no_costs": not any(costs), "what": what, "note": note}
+
+
+def offer_for(ids: list[str], most: int = 60) -> dict:
+    """GET /api/lib/offer?ids=a,b,...: which of these results to offer to compare ({"offer": comparison_offer over them, or
+    null}). For a page that shows the results of one answer: fifteen backtests that are five rules at three cost settings
+    are offered as the five rules at one setting, never as "the first twelve". At most `most` ids are read; a result that
+    is not stored is left out."""
+    facts = []
+    for rid in list(dict.fromkeys(ids))[:most]:
+        check_id(rid)
+        try:
+            facts.append(_card_and_facts(rid)[1])
+        except LibraryError:
+            continue
+    return {"offer": comparison_offer(facts)}
+
+
+def group_cards(gid: str) -> dict:
+    """GET /api/lib/groups/{gid}/cards: the group, its entries in order, the card of every result in it ({id: card}) and the
+    comparison to offer (or null). One request for a whole investigation; each card is kept per stored file."""
+    g = group(gid)
+    cards, facts = {}, []
+    for e in g["entries"]:
+        if e["kind"] in ("study", "backtest") and e["ref"].startswith("result:"):
+            rid = e["ref"].split(":", 1)[1]
+            try:
+                c, f = _card_and_facts(rid)
+            except Exception:  # noqa: BLE001  (one unreadable result leaves its card out; the page says so and links to it)
+                continue
+            cards[rid] = c
+            facts.append(f)
+    return {**g, "cards": cards, "offer": comparison_offer(facts)}
+
+
+# ----------------------------------------------------------------------------- the trades of a backtest
+def _backtest_record(rid: str) -> tuple[dict, dict]:
+    rec, derived = _cached(rid)
+    if not I.confirmed(rec):
+        raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its trades and sessions are not shown as results.")
+    if rec.get("kind") != "backtest":
+        raise LibraryError("invalid", "This is a study: it has sessions, not trades.")
+    return rec, derived
+
+
+def _leg_name(l: dict, with_exp: bool = False) -> str:
+    if l.get("kind") == "stock" or l.get("right") not in RIGHT_WORD:
+        return "shares"
+    s = f"{float(l.get('strike') or 0):g} {RIGHT_WORD[l['right']]}"
+    return s + (f" exp {l.get('expiration')}" if with_exp and l.get("expiration") else "")
+
+
+def _what(t: dict) -> str:
+    bits = []
+    for l in t.get("legs") or []:
+        q = int(abs(_num(l.get("contracts")) or 1))
+        name = _leg_name(l)
+        if name == "shares":
+            bits.append(f"{q:,} shares" if q else "shares")
+            continue
+        bits.append(("sold " if l.get("side") == "sell" else "") + (f"{q} x " if q > 1 else "") + name)
+    return " + ".join(bits)
+
+
+def _unit_price(t: dict, key: str) -> float | None:
+    """The price per share of one unit of the position (a debit positive), after slippage: a single leg's own price."""
+    legs = [l for l in t.get("legs") or [] if isinstance(l, dict)]
+    if len(legs) == 1:
+        return _num(legs[0].get(key))
+    total = 0.0
+    for l in legs:
+        v = _num(l.get(key))
+        if v is None:
+            return None
+        total += (1 if l.get("side") == "buy" else -1) * v * float(l.get("ratio") or 1)
+    return total
+
+
+def _hhmm(ts, on: str | None) -> str | None:
+    return I._clock(ts, on)
+
+
+def _row_legs(t: dict) -> list[dict]:
+    """Each leg of a position as the table names it: side, contracts for one unit, strike, right, kind."""
+    return [{"side": l.get("side"), "contracts": int(abs(_num(l.get("contracts")) or 0)), "strike": _num(l.get("strike")),
+             "right": l.get("right"), "kind": l.get("kind") or "option", "expiration": l.get("expiration")}
+            for l in t.get("legs") or [] if isinstance(l, dict)]
+
+
+def trade_row(t: dict) -> dict:
+    d = I.exit_detail(t)
+    pnl = float(t.get("pnl") or 0)
+    on = t.get("entry_date")
+    return {"n": t.get("id"), "date": on, "position": t.get("strategy"), "what": _what(t),
+            "entry_time": _hhmm(t.get("entry_ts"), on), "exit_time": _hhmm(t.get("exit_ts"), on),
+            "entry_price": _unit_price(t, "entry_price"), "exit_price": _unit_price(t, "exit_price"),
+            "contracts": int(sum(abs(_num(l.get("contracts")) or 0) for l in t.get("legs") or [] if l.get("kind", "option") == "option")),
+            "units": int(_num(t.get("units")) or 1), "legs": _row_legs(t),
+            "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + float(t.get("slippage") or 0),
+            "exit_kind": d["kind"], "exit_label": d["label"], "exit_delay_seconds": d["delay_seconds"] or None,
+            "exit_sessions_late": d["sessions_late"], "exit_price_age_seconds": d["price_age_seconds"],
+            "exit_age_recorded": d["age_recorded"], "flags": list(t.get("flags") or []), "win": pnl > 0}
+
+
+def unresolved_row(t: dict) -> dict:
+    """A position that has no exit price (engine 7.1.0 keeps these apart from the trades, in no figure)."""
+    d = I.exit_detail(t)
+    on = t.get("entry_date")
+    return {"n": t.get("id"), "date": on, "position": t.get("strategy"), "what": _what(t), "entry_time": _hhmm(t.get("entry_ts"), on),
+            "entry_price": _unit_price(t, "entry_price"), "units": int(_num(t.get("units")) or 1), "legs": _row_legs(t),
+            "exit_requested_time": d["requested_time"], "exit_kind": "unavailable", "exit_label": I.EXIT_LABELS["unavailable"], "note": d["note"]}
+
+
+def _contract_days_of(rec: dict) -> dict | None:
+    """The record's count of contract-days its trades needed and how many were never downloaded (without the long list)."""
+    c = rec.get("coverage")
+    if not isinstance(c, dict):
+        return None
+    return {"pairs_needed": int(_num(c.get("pairs_needed")) or 0), "pairs_missing": int(_num(c.get("pairs_missing")) or 0),
+            "trades_affected": int(_num(c.get("trades_affected")) or 0), "truncated": bool(c.get("truncated"))}
+
+
+def trade_rows(rid: str) -> dict:
+    """GET /api/lib/results/{id}/trades: every trade, compact."""
+    rec, derived = _backtest_record(rid)
+    if "rows" not in derived:
+        derived["rows"] = [trade_row(t) for t in I._trades(rec)]
+    return {"rows": derived["rows"], "total": len(derived["rows"])}
+
+
+def _parts(rec: dict) -> dict[str, str]:
+    return {str(p.get("path")): str(p.get("text") or "") for p in rec.get("parts") or [] if isinstance(p, dict)}
+
+
+def _position_index(rec: dict, t: dict) -> int | None:
+    pos = (rec.get("plan") or {}).get("positions") or []
+    for i, p in enumerate(pos):
+        if isinstance(p, dict) and p.get("label") == t.get("strategy"):
+            return i
+    return None
+
+
+def _clock_of(at: Any) -> tuple[int, int, str] | None:
+    """The hour, minute and time zone of a plan moment {"clock", "zone"} (None when it is not a fixed clock time)."""
+    if not isinstance(at, dict) or not isinstance(at.get("clock"), str):
+        return None
+    try:
+        hh, mm = (int(x) for x in at["clock"].split(":")[:2])
+    except ValueError:
+        return None
+    return hh, mm, str(at.get("zone") or "America/New_York")
+
+
+def _moment_matches(at: Any, ts: float | None) -> bool:
+    """Whether a plan moment is the minute `ts` (unix seconds) of its session, in the moment's own time zone."""
+    c = _clock_of(at)
+    if c is None or ts is None or (_num((at or {}).get("minutes")) or 0):
+        return False
+    from zoneinfo import ZoneInfo
+    try:
+        d = datetime.fromtimestamp(int(ts), ZoneInfo(c[2]))
+    except (KeyError, ValueError):
+        return False
+    return (d.hour, d.minute) == (c[0], c[1])
+
+
+def _condition_sentence(cond: Any, text: str, t: dict, sym: str) -> str | None:
+    """The plan's condition for this position with this session's own values, when the condition is the price at the signal's
+    minute against the session's open (or its change from the open in percent) and the trade holds both values."""
+    meta = t.get("meta") or {}
+    price, opened, sig = _num(meta.get("signal_price")), _num(meta.get("entry_session_open")), _num(meta.get("signal_ts") or t.get("signal_ts"))
+    if not isinstance(cond, dict) or cond.get("type") != "compare" or price is None or opened is None or sig is None or not opened:
+        return None
+    left, op, right = cond.get("left"), cond.get("op"), cond.get("right")
+    at = _clock(sig)
+    if isinstance(left, dict) and left.get("type") == "price" and isinstance(right, dict) and right.get("type") == "open" and op in OPS \
+            and not (left.get("day") or 0) and not (right.get("day") or 0) and _moment_matches(left.get("at"), sig):
+        rel = "above" if price > opened else "below" if price < opened else "equal to"
+        held = {">": price > opened, ">=": price >= opened, "<": price < opened, "<=": price <= opened, "!=": price != opened}[op]
+        if not held:
+            return None
+        return (f"At {at} {sym} was at {price:,.2f}, {rel} the session's open of {opened:,.2f}, so the plan's condition for this position "
+                f"({text}) held.")
+    if isinstance(left, dict) and left.get("type") == "change" and left.get("unit") == "percent" and isinstance(right, dict) \
+            and right.get("type") == "number" and op in OPS and (left.get("from") or {}).get("type") == "open" \
+            and (left.get("to") or {}).get("type") == "price" and not ((left.get("from") or {}).get("day") or 0) \
+            and not ((left.get("to") or {}).get("day") or 0) and _moment_matches((left.get("to") or {}).get("at"), sig):
+        ch = 100 * (price - opened) / opened
+        lim = _num(right.get("value"))
+        if lim is None:
+            return None
+        held = {">": ch > lim, ">=": ch >= lim, "<": ch < lim, "<=": ch <= lim, "!=": ch != lim}[op]
+        if not held:
+            return None
+        way = "above" if ch > 0 else "below" if ch < 0 else "level with"
+        return (f"At {at} {sym} was at {price:,.2f}, {abs(ch):.2f}% {way} the session's open of {opened:,.2f}, so the plan's condition for this "
+                f"position ({text}) held.")
+    return None
+
+
+def _clock(ts) -> str:
+    d = datetime.fromtimestamp(int(ts), NY)
+    return f"{d.hour:02d}:{d.minute:02d}"
+
+
+def _sentence(text: str) -> str:
+    s = str(text).strip()
+    if not s:
+        return s
+    s = s[0].upper() + s[1:]
+    return s if s.endswith((".", "!", "?")) else s + "."
+
+
+def _without_label(text: str) -> str:
+    return re.sub(r"^\[[^\]]*\]\s*", "", text)
+
+
+def _why_entered(rec: dict, t: dict) -> list[str]:
+    parts = _parts(rec)
+    plan = rec.get("plan") or {}
+    sym = str(t.get("symbol") or rec.get("symbol") or "the underlying")
+    on = I.day_words(t.get("entry_date"))
+    out: list[str] = []
+    entry_at = [v for k, v in parts.items() if k.startswith("entry.at")]
+    sig, filled = _num(t.get("signal_ts")), _num(t.get("entry_ts"))
+    if filled is not None:
+        s = f"It was opened on {on} at {_clock(filled)} New York time"
+        s += f"; the plan enters {entry_at[0]}." if entry_at else "."
+        if sig is not None and filled is not None and filled > sig:
+            s += f" The plan's moment was {_clock(sig)}; it was filled {int(filled - sig):,} seconds later."
+        out.append(s)
+    i = _position_index(rec, t)
+    conds = []
+    if i is not None:
+        whens = ((plan.get("positions") or [])[i] or {}).get("when") or []
+        for j, c in enumerate(whens if isinstance(whens, list) else []):
+            text = parts.get(f"positions[{i}].when[{j}]") or ""
+            said = _condition_sentence(c, text, t, sym)
+            if said:
+                out.append(said)
+            elif text:
+                conds.append(text)
+    where = [v for k, v in parts.items() if k.startswith("entry.where") or k.startswith("where")]
+    if conds:
+        out.append(f"The plan's condition for this position held on this session: {'; '.join(conds)}.")
+    if where:
+        out.append(f"The session met the plan's condition{'s' if len(where) > 1 else ''} for every entry: {'; '.join(where)}.")
+    choice = parts.get(f"positions[{i}]") if i is not None else parts.get("legs[0]")
+    if choice:
+        out.append(f"The plan's choice of contract: {_without_label(choice)}.")
+    meta = t.get("meta") or {}
+    legs = [l for l in t.get("legs") or [] if isinstance(l, dict)]
+    for l in legs:
+        if _leg_name(l) == "shares":
+            continue
+        q = int(abs(_num(l.get("contracts")) or 1))
+        verb = "bought" if l.get("side") == "buy" else "sold"
+        exp = l.get("expiration")
+        same = " (the same day)" if exp and str(exp) == str(t.get("entry_date")) else ""
+        s = f"It {verb} {q} {sym} {_leg_name(l)} expiring {I.day_words(exp)}{same}"
+        p, f = _num(l.get("entry_print")), _num(l.get("entry_price"))
+        src = l.get("price_source")
+        if p is not None and src == "trade_print":
+            age = _num(meta.get("entry_print_age_seconds")) if len(legs) == 1 else None
+            when = None if age is None else ("in the minute of the entry" if age == 0 else f"{int(age):,} seconds before the entry")
+            s += f", at the recorded trade price of ${p:,.2f}" + (f" (a trade recorded {when})" if when else "")
+        elif p is not None:
+            s += f", at a {'quoted' if src == 'quote' else 'theoretical' if src == 'model' else 'stored'} price of ${p:,.2f}"
+        if f is not None and p is not None and round(f, 4) != round(p, 4):
+            s += f"; with slippage the fill was ${f:,.4f} a share"
+        s += "."
+        d = _num(l.get("entry_delta"))
+        if d is not None:
+            s += f" Its delta at entry was {d:+.2f}."
+        out.append(s)
+    known = ("plan_moments",)
+    for e in t.get("entry_explain") or []:
+        if not isinstance(e, dict) or not e.get("text") or e.get("type") in known or e.get("selection"):
+            continue
+        out.append(_sentence(f"The engine also recorded: {e['text']}"))
+    return out
+
+
+def _exit_rule(rec: dict, t: dict) -> str:
+    """Which rule of the plan closed the trade, as one sentence."""
+    reason = str(t.get("exit_reason") or "")
+    rule, path = EXIT_RULES.get(reason, (reason.replace("_", " ") or "a rule of the plan", None))
+    text = _parts(rec).get(path) if path else None
+    return f"It was closed by {rule}" + (f" ({text})" if text else "") + "."
+
+
+def _why_exited(rec: dict, t: dict) -> list[str]:
+    sym = str(t.get("symbol") or rec.get("symbol") or "the underlying")
+    detail = I.exit_detail(t)
+    out: list[str] = []
+    out.append(_exit_rule(rec, t))
+    for l in t.get("legs") or []:
+        if not isinstance(l, dict) or _leg_name(l) == "shares":
+            continue
+        name = f"{sym} {_leg_name(l)}"
+        verb = "sold" if l.get("side") == "buy" else "bought back"
+        p, f = _num(l.get("exit_print")), _num(l.get("exit_price"))
+        if l.get("exit_basis") or (l.get("exit_reason") or "") in I.SETTLED:
+            if f is not None:
+                out.append(f"The {name} was settled at expiration at ${f:,.2f} a share, its value against the official close.")
+            continue
+        if p is not None:
+            s = f"The {name} was {verb} at the recorded trade price of ${p:,.2f}"
+            if f is not None and round(f, 4) != round(p, 4):
+                s += f"; with slippage the fill was ${f:,.4f} a share"
+            out.append(s + ".")
+        elif f is not None:
+            out.append(f"The {name} was {verb} at ${f:,.4f} a share.")
+    if _num(t.get("exit_spot")) is not None:
+        out.append(f"{sym} was at {float(t['exit_spot']):,.2f} at the exit.")
+    out.append(detail.get("note") or f"This exit was {detail['label']}.")   # when it was asked for, when it was filled, at what kind of price
+    return out
+
+
+def _sessions_of(t: dict) -> list[date]:
+    """The sessions from the entry to the exit (at most MAX_SESSIONS_SHOWN)."""
+    from strata.core import calendar as cal
+    try:
+        d0 = date.fromisoformat(str(t.get("entry_date"))[:10])
+    except ValueError:
+        return []
+    ex = _num(t.get("exit_ts"))
+    d1 = datetime.fromtimestamp(int(ex), NY).date() if ex is not None else d0
+    days = cal.trading_days(d0, max(d0, d1)) or [d0]
+    return days[:MAX_SESSIONS_SHOWN]
+
+
+def _bars_list(df, days: list[date]) -> list[list]:
+    """[[unix seconds, o, h, l, c, volume]] of a frame of bars (ts = bar start, UTC), kept to the regular sessions of `days`."""
+    if df is None or df.is_empty():
+        return []
+    import polars as pl
+    from strata.core import calendar as cal
+    bounds = [(int(a.timestamp()), int(b.timestamp())) for a, b in (cal.session_bounds(d) for d in days)]
+    df = df.with_columns(pl.col("ts").dt.epoch("s").alias("_t")).sort("_t")
+    out = []
+    for r in df.select("_t", "open", "high", "low", "close", "volume").iter_rows():
+        t = int(r[0])
+        if any(a <= t < b for a, b in bounds):
+            out.append([t, *(round(float(x), 4) if x is not None else None for x in r[1:5]), float(r[5] or 0)])
+    return out
+
+
+def _underlying(t: dict, sym: str, days: list[date], store) -> list[list]:
+    if not days:
+        return []
+    try:
+        df = store.read_minutes(sym, days[0], days[-1])
+    except Exception:  # noqa: BLE001  (a store without this instrument: no bars to show)
+        return []
+    return _bars_list(df, days)
+
+
+def _contract(l: dict, t: dict, sym: str, days: list[date], store) -> dict:
+    import polars as pl
+    label = _leg_name(l, with_exp=True)
+    try:
+        exp = date.fromisoformat(str(l.get("expiration"))[:10])
+    except ValueError:
+        exp = None
+    on = [d for d in days if exp is None or d <= exp]
+    frames, note, got = [], "", []
+    if exp is None:
+        note = "The contract's expiration is not recorded, so its trades cannot be looked up."
+    else:
+        where = (pl.col("strike") == float(l.get("strike") or 0)) & (pl.col("right") == str(l.get("right"))) & (pl.col("expiration") == exp)
+        missing = False
+        for d in on:
+            try:
+                df = store.read_option_bars(sym, d, where=where, columns=["ts", "open", "high", "low", "close", "volume"])
+            except Exception:  # noqa: BLE001
+                df = None
+            if df is None:
+                missing = True
+                continue
+            frames.append(df)
+        got = _bars_list(pl.concat(frames) if frames else None, on)
+        if not got:
+            note = ("No recorded option trades are stored for this session." if missing and not frames else
+                    "No recorded trades for this contract on this session." if len(on) <= 1 else "No recorded trades for this contract on these sessions.")
+    entry = {"t": _num(t.get("entry_ts")), "recorded": _num(l.get("entry_print")), "filled": _num(l.get("entry_price"))}
+    ex_t = _num(l.get("exit_ts")) or _num(t.get("exit_ts"))
+    settled = bool(l.get("exit_basis")) or (l.get("exit_reason") or "") in I.SETTLED
+    ex = None
+    if ex_t is not None and (_num(l.get("exit_price")) is not None):
+        ex = {"t": ex_t, "recorded": _num(l.get("exit_price")) if settled else _num(l.get("exit_print")), "filled": _num(l.get("exit_price"))}
+    if settled and not note:
+        note = "Settled at expiration at its value against the official close, not at a recorded trade."
+    return {"label": label, "bars": got, "entry": entry, "exit": ex, "note": note}
+
+
+def _marks(rec: dict, t: dict) -> list[dict]:
+    marks = []
+    if _num(t.get("entry_ts")) is not None:
+        marks.append({"t": _num(t["entry_ts"]), "label": "entry", "price": _num(t.get("entry_spot"))})
+    i = _position_index(rec, t)
+    meta = t.get("meta") or {}
+    sig, price = _num(meta.get("signal_ts") or t.get("signal_ts")), _num(meta.get("signal_price"))
+    if i is not None and sig is not None and price is not None:
+        whens = (((rec.get("plan") or {}).get("positions") or [])[i] or {}).get("when") or []
+        for c in whens if isinstance(whens, list) else []:
+            if not isinstance(c, dict) or c.get("type") != "compare":
+                continue
+            left, right = c.get("left") or {}, c.get("right") or {}
+            at = (left.get("at") if left.get("type") == "price" and right.get("type") == "open" else
+                  (left.get("to") or {}).get("at") if left.get("type") == "change" and (left.get("from") or {}).get("type") == "open" else None)
+            if at is not None and _moment_matches(at, sig):
+                marks.append({"t": sig, "label": "first candle ends", "price": price})
+                break
+    if _num(t.get("exit_ts")) is not None:
+        marks.append({"t": _num(t["exit_ts"]), "label": "exit", "price": _num(t.get("exit_spot"))})
+    return marks
+
+
+def trade_view(rid: str, n: Any, store=None) -> dict:
+    """GET /api/lib/results/{id}/trades/{n}: TradeView (CONTRACT C), with the stored one-minute bars of the underlying and of
+    each contract on the sessions the trade was open (at most ten)."""
+    rec, _ = _backtest_record(rid)
+    try:
+        k = int(n)
+    except (TypeError, ValueError):
+        raise LibraryError("invalid", f"A trade is named by its number, not {str(n)[:20]!r}.") from None
+    trades = I._trades(rec)
+    t = next((x for x in trades if x.get("id") == k), None)
+    if t is None:
+        raise LibraryError("not_found", f"This backtest has no trade number {k}; " + (f"its trades are numbered 1 to {len(trades)}." if trades else "it has no trades."))
+    store = store or _store()
+    sym = str(t.get("symbol") or rec.get("symbol") or "")
+    days = _sessions_of(t)
+    legs = [{**l, "label": ("bought " if l.get("side") == "buy" else "sold ") + f"{int(abs(_num(l.get('contracts')) or 1))} {sym} {_leg_name(l, with_exp=True)}"}
+            for l in t.get("legs") or [] if isinstance(l, dict)]
+    c = I.costs([t])
+    return {"row": trade_row(t), "legs": legs, "why": {"entered": _why_entered(rec, t), "exited": _why_exited(rec, t)},
+            "exit": {**I.exit_detail(t), "rule": _exit_rule(rec, t)},
+            "costs": {k2: c[k2] for k2 in ("before_costs", "slippage", "commissions", "net")},
+            "underlying": {"symbol": sym, "date": t.get("entry_date"), "bars": _underlying(t, sym, days, store) if SYMBOL.match(sym) else [],
+                           "marks": _marks(rec, t)},
+            "contracts": [_contract(l, t, sym, days, store) for l in t.get("legs") or [] if isinstance(l, dict) and _leg_name(l) != "shares"]}
+
+
+# ----------------------------------------------------------------------------- the sessions of a study
+def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int = 0, limit: int = 500) -> dict:
+    """GET /api/lib/results/{id}/sessions: the sessions behind one measure, from the record's stored lists (no calculation).
+    A frequency measure: each session with its outcome (hit, miss, unknown). A statistics measure: each session's value
+    (its outcome is null)."""
+    rec, _ = _cached(rid)
+    if not I.confirmed(rec):
+        raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its sessions are not shown as results.")
+    if rec.get("kind") != "study":
+        raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
+    outcome = (outcome or "all").strip().lower()
+    if outcome not in ("all", "hit", "miss", "unknown"):
+        raise LibraryError("invalid", f"`outcome` is all, hit, miss or unknown; {outcome[:20]!r} was given.")
+    if not 0 <= int(offset) or not 1 <= int(limit) <= 20000:
+        raise LibraryError("invalid", "`offset` is 0 or more and `limit` is 1 to 20,000.")
+    parts = I._measure_parts(rec)
+    if not 0 <= int(measure) < len(parts):
+        raise LibraryError("invalid", f"This study has {len(parts)} measure{'s' if len(parts) != 1 else ''}: `measure` is 0 to {len(parts) - 1}.")
+    raw = parts[int(measure)]["raw"] or {}
+    rows: list[dict] = []
+    if "hits" in raw or "misses" in raw:
+        for key, word in (("hits", "hit"), ("misses", "miss"), ("unknown", "unknown")):
+            if outcome in ("all", word):
+                rows += [{"date": str(d), "outcome": word, "value": None} for d in raw.get(key) or []]
+    elif isinstance(raw.get("values"), list):
+        if outcome not in ("all",):
+            raise LibraryError("invalid", "This measure is a value on each session, not an outcome: ask for outcome=all.")
+        rows = [{"date": str(x[0]), "outcome": None, "value": _num(x[1])} for x in raw["values"] if isinstance(x, (list, tuple)) and len(x) >= 2]
+    rows.sort(key=lambda r: r["date"])
+    return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
+
+
+# ----------------------------------------------------------------------------- one session's bars
+def bars(symbol: Any, day: Any, store=None) -> dict:
+    """GET /api/lib/bars: the stored one-minute bars of one regular session, and the previous session's close."""
+    sym = str(symbol or "").strip().upper()
+    if not SYMBOL.match(sym):
+        raise LibraryError("invalid", "`symbol` is a ticker such as SPY.")
+    try:
+        d = date.fromisoformat(str(day or "").strip()[:10])
+    except ValueError:
+        raise LibraryError("invalid", "`date` is written YYYY-MM-DD.") from None
+    store = store or _store()
+    if sym not in store.stored_symbols():
+        raise LibraryError("not_found", f"{sym} is not stored.")
+    from strata.core import calendar as cal
+    if not cal.is_trading_day(d):
+        raise LibraryError("not_found", f"{d} is not a trading session.")
+    out = _bars_list(store.read_minutes(sym, d, d), [d])
+    prev = None
+    try:
+        import polars as pl
+        daily = store.read_daily(sym)
+        if not daily.is_empty():
+            before = daily.filter(pl.col("date") < d).drop_nulls(["close"]).sort("date")
+            prev = round(float(before["close"][-1]), 4) if before.height else None
+    except Exception:  # noqa: BLE001  (no daily record: no previous close)
+        prev = None
+    if not out and prev is None:
+        raise LibraryError("not_found", f"No one-minute bars of {sym} are stored for {d}.")
+    return {"symbol": sym, "date": d.isoformat(), "bars": out, "previous_close": prev}
+
+
+# ----------------------------------------------------------------------------- several backtests
+def compare_view(ids: list[str], costs: dict | None = None) -> dict:
+    """GET /api/lib/compare: CompareView of 2 to 12 confirmed backtests (strata.plan.compare.view)."""
+    ids = [str(i).strip() for i in ids if str(i).strip()]
+    if not 2 <= len(ids) <= 12:
+        raise LibraryError("invalid", "A comparison takes 2 to 12 backtests.")
+    if len(set(ids)) != len(ids):
+        raise LibraryError("invalid", "A result is named twice.")
+    recs = [record(check_id(i)) for i in ids]
+    if any(not I.confirmed(r) for r in recs):
+        raise LibraryError("withheld", "One of these results is withheld as unconfirmed: a check of it failed, so it is not compared.")
+    if any(r.get("kind") != "backtest" for r in recs):
+        raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
+    try:
+        return CP.view(recs, costs)
+    except ValueError as e:
+        raise LibraryError("invalid", str(e)) from None
+
+
+# ----------------------------------------------------------------------------- the live feed
+def snapshot(root: Path) -> dict[str, tuple[int, int]]:
+    """{head file name: (size, modification time)} of the folder of results (empty when it does not exist)."""
+    out = {}
+    try:
+        with os.scandir(root) as it:
+            for e in it:
+                if e.name.endswith(".head.json") and RESULT_ID.match(e.name[:-len(".head.json")]):
+                    try:
+                        s = e.stat()
+                    except OSError:
+                        continue
+                    out[e.name] = (s.st_size, s.st_mtime_ns)
+    except OSError:
+        return {}
+    return out
+
+
+def _event(obj: dict) -> str:
+    return f"data: {json.dumps(obj, default=str)}\n\n"
+
+
+async def stream_events(disconnected: Callable[[], Awaitable[bool]], root: Path | None = None, every: float = 1.0,
+                        keep_alive: float = 15.0, stopping: Callable[[], bool] | None = None,
+                        max_seconds: float | None = 45.0) -> AsyncIterator[str]:
+    """Server-sent events of the library: {"type":"hello","count":n} first, then {"type":"result","head":{...}} each time a
+    head file appears or changes (the folder is looked at every `every` seconds), and a comment line every `keep_alive`
+    seconds. Ends as soon as `disconnected()` says the client has gone, as soon as `stopping()` says the server is being
+    stopped (an open stream must never keep the server from stopping or reloading), and in any case after `max_seconds`:
+    the page's EventSource connects again by itself (the first line tells it to wait one second), and it reads the list
+    afresh when it does, so nothing is missed. Holds no worker and no database."""
+    root = Path(root) if root is not None else results_dir()
+    seen = snapshot(root)
+    yield "retry: 1000\n\n"
+    yield _event({"type": "hello", "count": len(seen)})
+    started = quiet = time.monotonic()
+    while True:
+        if (stopping is not None and stopping()) or await disconnected():
+            return
+        if max_seconds is not None and time.monotonic() - started >= max_seconds:
+            return
+        await asyncio.sleep(every)
+        if (stopping is not None and stopping()) or await disconnected():
+            return
+        now = snapshot(root)
+        for name in sorted(now):
+            if seen.get(name) == now[name]:
+                continue
+            try:
+                h = json.loads((root / name).read_text())
+            except (OSError, ValueError):
+                now.pop(name, None)  # written as we looked: try again next time
+                continue
+            if isinstance(h, dict):
+                yield _event({"type": "result", "head": public_head(h)})
+                quiet = time.monotonic()
+        seen = {**{k: v for k, v in seen.items() if k in now}, **now}
+        if time.monotonic() - quiet >= keep_alive:
+            yield ": keep-alive\n\n"
+            quiet = time.monotonic()

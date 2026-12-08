@@ -274,14 +274,24 @@ def real_store():
         override_settings(data_dir=old)
 
 
+COUNTED_TO = "2026-11-27"  # the last stored session when the counts below were taken; the store has grown since
+
+
 @pytest.mark.parametrize("sym,lvl,end,k,n", [
     ("SPY", "prev_low", "close", 3831, 8515), ("SPY", "prev_high", "close", 4592, 8515),
     ("SPY", "prev_low", "10:30", 796, 2741), ("SPY", "prev_high", "10:30", 1152, 2741),
 ])
 def test_real_spy_counts_agree(real_store, sym, lvl, end, k, n):
     """The audit's row C (one source for both sides, strict): 3,831 of 8,515 below the previous low, 4,592 above the previous
-    high, in all four calculations, session for session (V10: 3,881 / 3,870 / 3,824 and 4,664 / 4,650 / 4,579)."""
-    got = _all_four(real_store, lvl, end, sym, (None, None))
+    high, in all four calculations, session for session (V10: 3,881 / 3,870 / 3,824 and 4,664 / 4,650 / 4,579).
+
+    V12: the counts are of the history up to COUNTED_TO. They were written for "everything stored", and failed as soon as
+    the collector added a session (8,521 sessions on 2026-12-07 give 3,834). Over everything stored today the four
+    calculations must still agree with one another, session for session, whatever the counts have become."""
+    got = _all_four(real_store, lvl, end, sym, (None, COUNTED_TO))
     sets = {name: (sorted(d), m) for name, (d, m) in got.items()}
     assert {(len(d), m) for d, m in sets.values()} == {(k, n)}, {name: (len(d), m) for name, (d, m) in sets.items()}
     assert len({tuple(d) for d, _ in sets.values()}) == 1
+    today = {name: (sorted(d), m) for name, (d, m) in _all_four(real_store, lvl, end, sym, (None, None)).items()}
+    assert len({(tuple(d), m) for d, m in today.values()}) == 1, {name: (len(d), m) for name, (d, m) in today.items()}
+    assert next(iter(today.values()))[1] >= n

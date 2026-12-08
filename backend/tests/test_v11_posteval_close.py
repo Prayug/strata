@@ -193,6 +193,7 @@ def test_the_engine_and_the_re_pricing_both_say_an_exit_with_no_print_left_was_a
     re-pricing settles it in cash), which is why the check is a disagreement; the count of the exits is what is tested."""
     st = make_store(tmp_path / "market", {E.REGULAR: (600, 720, 779, 780, 840)})
     cfg = E.config(E.REGULAR, {"time_exit": {"enabled": True, "time": "14:30", "dte_lte": None}}, end=E.NEXT)
+    cfg["execution"]["physical_settlement"] = "close_next_open"  # engine 7.1.0: the default is now "intrinsic"; the exercise is asked for
     res = run_backtest(cfg, store=st)
     regular = E.trade_on(res, E.REGULAR)
     assert regular["legs"][0]["exit_basis"] == "expiration_value"

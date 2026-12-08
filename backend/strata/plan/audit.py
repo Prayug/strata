@@ -4,7 +4,7 @@ Written from the plan schema, the engine's trade records and the stored data onl
 plan (`strata.plan.backtest`) and never calls the engine's own margin, payoff or sizing functions: a check written from the
 code it checks repeats that code's mistakes. Every figure is recomputed here from first principles.
 
-`audit(plan, trades, moments, store=None, prices="intraday") -> dict`:
+`audit(plan, trades, moments, store=None, prices="intraday", unresolved=None, coverage=None) -> dict`:
   {"ok": bool, "checks": [{"name", "ok", "checked", "failed", "detail", "examples"}], "trades": {id: {...}}, "summary": {...}}
 `ok` is False when any check that can prove a mismatch failed. A check that could not look at an item counts it as "not
 checkable" in its `detail` and never as passed: `checked` is the number of items actually looked at.
@@ -19,6 +19,20 @@ Rules learnt from the engine's trade records (stated here because the plan does 
   - the engine's slippage of a trade is the distance between each fill and the middle of the recorded prices (the trade
     itself on trade prices), in dollars, summed over contracts; the cost figure of a result counts the distance from the price
     the fill was taken from instead (the trade; on quotes the ask when buying and the bid when selling).
+
+From engine 7.1.0 (a record that carries `exit_kind`) the written execution convention (V12) is checked as well:
+  - coverage: the (session, contract) pairs the trades and the unresolved positions were held through, recomputed from the
+    records and the store's option-bar index; a pair not in the index fails, and so does a coverage block that differs;
+  - entries are filled at the moment, each leg's entry print is the stored bar that ends at `entry_print_ts` (its close, the
+    contract's last bar by the entry, at most 300 seconds old: on every trade, ruling R11), and strikes are counted over the
+    strikes the index LISTS for the session, expiration and right;
+  - `exit_sessions_late` is null when no exit was decided (`exit_requested_ts` null; rulings R4 and R12);
+  - each exit kind (on_time, older_trade, delayed, settlement) against the earliest minute the rules allow: the record's own timing
+    and the stored bars on every trade (which bar each leg's exit price comes from: its end and its close); a late exit labelled
+    as one and the earliest the rules allow passes;
+  - `unresolved` positions (no exit price): the stored data must end before any minute qualifies, and they are in no figure;
+  - the plan's `early_close` policy, and the flag `held_through_partial_session`.
+A record without `exit_kind` is judged by the older rules above, exactly as before.
 """
 from __future__ import annotations
 
@@ -39,6 +53,10 @@ CENT = 0.01
 EPS = 1e-6
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
 FRAMES_KEPT = 8  # sessions of stored option prices held in memory at a time (see `_Data.frame`)
+EXIT_KINDS = ("on_time", "older_trade", "delayed", "settlement", "unavailable")
+PARTIAL_FLAG = "held_through_partial_session"
+MISSING_LISTED = 5000  # pairs a coverage block lists at most
+SCAN_SESSIONS = 400  # sessions an exit that waits is followed at most
 
 
 # ----------------------------------------------------------------------------- small helpers
@@ -144,6 +162,75 @@ class _Data:
         self._index: dict[date, list[date]] | None = None
         self._opt: dict[date, Any] = {}
         self._series: dict[tuple, dict[int, float]] = {}
+        self._ix: Any = False            # the whole option-bar index (False: not read yet; None: none stored)
+        self._ix_day: dict[date, dict[tuple, str]] = {}
+        self._ix_parts: dict[date, Any] | None = None
+        self._partial: set[date] | None = None
+        self.coverage: dict | None = None  # the coverage check's own count, for the summary
+
+    # the option-bar index: which (session, contract) pairs were downloaded to completion --------------------------------
+    def index_frame(self):
+        """The store's option-bar index as read (every status), or None when there is none."""
+        if self._ix is False:
+            self._ix = None
+            if self.store is not None:
+                try:
+                    ix = self.store.option_bar_index(self.sym)
+                except Exception:  # noqa: BLE001  (no index: the checks that need it say "not checkable")
+                    ix = None
+                if ix is not None and not ix.is_empty():
+                    self._ix = ix
+        return self._ix
+
+    def index_full(self) -> bool:
+        """Whether the index names its contracts (strike and right), so that pairs and listed strikes can be read from it."""
+        ix = self.index_frame()
+        return ix is not None and all(c in ix.columns for c in ("date", "expiration", "strike", "right"))
+
+    def index_last(self) -> date | None:
+        ix = self.index_frame()
+        return None if ix is None else ix["date"].max()
+
+    def _index_day(self, d: date) -> dict[tuple, str]:
+        if d not in self._ix_day:
+            if self._ix_parts is None:
+                ix = self.index_frame()
+                self._ix_parts = {} if ix is None or not self.index_full() else {
+                    k[0]: v for k, v in ix.partition_by("date", as_dict=True).items()}
+            part = self._ix_parts.get(d)
+            out: dict[tuple, str] = {}
+            if part is not None:
+                st = part["status"].to_list() if "status" in part.columns else ["ok"] * part.height
+                for e, k, r, s in zip(part["expiration"].to_list(), part["strike"].to_list(), part["right"].to_list(), st):
+                    out[(e, round(float(k), 3), r)] = s
+            self._ix_day[d] = out
+        return self._ix_day[d]
+
+    def pair_status(self, d: date, exp: date, strike: float, right: str) -> str | None:
+        """'ok' / 'empty' for a pair in the index, None when it is not in it, 'unknown' when the index does not name contracts."""
+        if not self.index_full():
+            return "unknown"
+        return self._index_day(d).get((exp, round(float(strike), 3), right))
+
+    def listed(self, d: date, exp: date, right: str) -> list[float] | None:
+        """The strikes LISTED in the index for (session, expiration, right), whatever their status (None: not readable)."""
+        if not self.index_full():
+            return None
+        ks = sorted(k for (e, k, r) in self._index_day(d) if e == exp and r == right)
+        return ks or None
+
+    def partial_sessions(self) -> set[date]:
+        """Sessions whose option record the store marks as stored only in part."""
+        if self._partial is None:
+            self._partial = set()
+            try:
+                key = self.store.option_dataset(self.sym, "trade") if self.store is not None else None
+                states = self.store.session_states(key) if key is not None else {}
+                self._partial = {date.fromisoformat(str(k)[:10]) for k, v in (states or {}).items()
+                                 if isinstance(v, dict) and v.get("status") == "partial"}
+            except Exception:  # noqa: BLE001  (a store without session states marks none)
+                self._partial = set()
+        return self._partial
 
     # underlying -------------------------------------------------------------
     def load_bars(self, start: date, end: date):
@@ -193,10 +280,7 @@ class _Data:
             if self._index is None:
                 self._index = {}
                 if self.store is not None:
-                    try:
-                        ix = self.store.option_bar_index(self.sym)
-                    except Exception:  # noqa: BLE001  (no index stored: every expiration check is then "not checkable")
-                        ix = None
+                    ix = self.index_frame()  # read once, shared with the coverage and the listed strikes
                     if ix is not None and not ix.is_empty():
                         if "status" in ix.columns:
                             ix = ix.filter(ix["status"] == "ok")
@@ -303,8 +387,34 @@ def _plan(plan) -> S.Backtest:
     if isinstance(plan, S.Backtest):
         return plan
     if isinstance(plan, dict):
-        return S.Backtest.model_validate(plan)
+        raw = dict(plan)
+        if "early_close" in raw and "early_close" not in S.Backtest.model_fields:
+            raw.pop("early_close")  # read apart by `_early_policy` when the schema does not carry it (yet)
+        return S.Backtest.model_validate(raw)
     raise TypeError("the audit needs a backtest plan (strata.plan.schema.Backtest or its JSON form)")
+
+
+EARLY_POLICIES = ("keep_times", "skip_day", "exit_at_close")
+
+
+def _early_policy(raw, plan: S.Backtest) -> str:
+    """The plan's early-close policy (section 5 of the convention): null means keep_times."""
+    v = getattr(plan, "early_close", None)
+    if v is None and isinstance(raw, dict):
+        v = raw.get("early_close")
+    v = v or "keep_times"
+    if v not in EARLY_POLICIES:
+        raise ValueError(f"early_close is one of {', '.join(EARLY_POLICIES)} or null, not {v!r}")
+    return v
+
+
+def _early(d: date) -> bool:
+    return _close_minute(d) < 960
+
+
+def _is_new(t: dict) -> bool:
+    """A record of engine 7.1.0 or later: it carries `exit_kind`. Older records are judged by the older rules, unguessed."""
+    return "exit_kind" in t
 
 
 def _position_of(t: dict, positions: list[S.Position]) -> S.Position | None:
@@ -375,14 +485,22 @@ def max_loss_per_unit(legs: list[tuple[bool, float, float, float]], shares: floa
 
 
 # ----------------------------------------------------------------------------- the audit
-def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str = "intraday") -> dict:
-    """Check the trades of a backtest against the plan and the stored data; see the module's docstring for the result."""
+def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str = "intraday", unresolved: list[dict] | None = None,
+          coverage: dict | None = None) -> dict:
+    """Check the trades of a backtest against the plan and the stored data; see the module's docstring for the result.
+
+    `unresolved`: the record's `_unresolved` list (positions with no exit price, in no figure), or None for a record that has
+    none (an older engine). `coverage`: the record's own coverage block, compared with the audit's own count, or None (then the
+    pairs are only counted)."""
     if prices not in ("intraday", "end_of_day", "modeled"):
         raise ValueError(f"prices is one of intraday, end_of_day or modeled, not {prices!r}")
+    raw = plan
     plan = _plan(plan)
+    policy = _early_policy(raw, plan)
     trades = list(trades or [])
+    unres = list(unresolved or [])
     positions = plan.alternatives()
-    if store is None and trades:
+    if store is None and (trades or unres):
         from strata.data.store import MarketStore
         store = MarketStore()
     data = _Data(store, plan.symbol, prices)
@@ -392,28 +510,46 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
 
     for t in trades:
         per[_tid(t)] = {"problems": []}
-    if trades:
-        first = min(_d(t.get("entry_date") or _ny(t["entry_ts"]).date()) for t in trades)
-        last = max(_ny(int(t.get("exit_ts") or t["entry_ts"])).date() for t in trades)
+    if trades or unres:
+        both = trades + unres
+        first = min(_d(t.get("entry_date") or _ny(t["entry_ts"]).date()) for t in both)
+        last = max(_ny(int(t.get("exit_ts") or t["entry_ts"])).date() for t in both)
+        if unres:
+            last = max(last, data.index_last() or last)
         data.load_bars(first - timedelta(days=7), last + timedelta(days=1))
     sample = _sample(trades)
     sampled = {_tid(t) for t in sample}
 
     checks = [
-        _entries(plan, trades, moments, positions, per, info),
+        _coverage(plan, trades, unres, data, coverage, unresolved is not None),
+        _entries(plan, trades, moments, positions, per, info, data, policy),
         _structure(plan, trades, positions, per, info),
         _expirations(trades, per, info, data, sampled),
         _strikes(trades, per, info, data, sampled),
     ]
-    ex, late = _exits(plan, trades, per, info, data)
+    # the stored prices are read before the exits are judged: the exits' search for the earliest minute the rules allow then
+    # finds the sampled trades' contracts already read (the order of the checks in the result is unchanged)
+    pr = _prices(plan, trades, per, info, data, sample, prices)
+    ex, late = _exits(plan, trades, per, info, data, policy, sampled)
     checks += [ex, late,
                _missed(plan, trades, per, info, data, sample),
                _size(plan, trades, per, info),
                _pnl(plan, trades, per, info),
                _max_loss(trades, per, info, costs),
-               _prices(plan, trades, per, info, data, sample, prices),
+               pr,
                _costs(trades, per, info)]
+    if unresolved is not None:
+        checks.append(_unresolved(plan, trades, unres, moments, positions, data, policy))
     summary = _summary(trades)
+    if unresolved is not None or any(_is_new(t) for t in trades):
+        kinds = {k: 0 for k in EXIT_KINDS}
+        for k in [t.get("exit_kind") for t in trades] + ["unavailable"] * len(unres):
+            if k in kinds:
+                kinds[k] += 1
+        summary["exit_kinds"] = kinds  # the unresolved trades are counted here and in no other figure
+        summary["unresolved"] = len(unres)
+    if data.coverage is not None and (coverage is not None or unresolved is not None or any(_is_new(t) for t in trades)):
+        summary["coverage"] = data.coverage
     past = [a["beyond_max_loss"] for a in per.values() if a.get("beyond_max_loss") is not None]
     summary["trades_beyond_max_loss"], summary["largest_loss_beyond_max"] = len(past), (max(past) if past else None)
     # the cash to open and to close one unit, from the legs' own fills (not from the record's totals); only when every trade's
@@ -455,8 +591,11 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
 
 
 # ----------------------------------------------------------------------------- 1. entries
-def _entries(plan, trades, moments, positions, per, info) -> dict:
+def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" = None, policy: str = "keep_times") -> dict:
     c = _Check("entries")
+    partial = data.partial_sessions() if data is not None else set()
+    at_close = any(a.anchor == "close" and a.minutes == 0 for a in plan.entry.at)  # "close" means each session's own close
+    n_new = n_bars = 0
     want: dict[tuple, int] = {}
     labels = {p.label.strip().lower(): p.label for p in positions}
     for m in moments or []:
@@ -482,6 +621,24 @@ def _entries(plan, trades, moments, positions, per, info) -> dict:
             why = f"a second trade at the moment {d} {_hhmm(m)}"
         elif fill - sig > MAX_FILL_DELAY or fill < sig:
             why = f"filled {fill - sig} seconds after its moment {d} {_hhmm(m)} (at most {MAX_FILL_DELAY} allowed)"
+        elif m > _close_minute(d) or (m == _close_minute(d) and _early(d) and not at_close):
+            why = f"opened on {d} at {_hhmm(m)}, at or after that session's close ({_hhmm(_close_minute(d))}): the moment does not exist that day"
+        elif d in partial:
+            why = f"opened on {d}, a session whose option record is stored only in part, where no entry is taken"
+        elif policy == "skip_day" and _early(d):
+            why = f"opened on {d}, an early-close session, which the plan's early_close skip_day leaves out"
+        elif _is_new(t):
+            n_new += 1
+            why = _entry_prints(t, sig, fill)
+            if not why and data is not None and data.prices == "intraday":
+                # ruling R11: the entry prints against the stored bars on EVERY trade, not only the price sample
+                why, unread = _entry_bars(t, data, fill)
+                if unread and not why:
+                    c.skip(unread)
+                    if key in want:
+                        want[key] += 1
+                    continue
+                n_bars += not why
         if key in want:
             want[key] += 1
         if why:
@@ -491,10 +648,171 @@ def _entries(plan, trades, moments, positions, per, info) -> dict:
             c.ok_item()
             delayed += fill > sig
     unused = sum(1 for v in want.values() if not v)
+    if n_new:
+        c.notes.append(f"{n_new} record{'s' if n_new != 1 else ''} of engine 7.1.0: filled at the moment itself (an entry is never "
+                       "delayed), each option leg's entry_print_age_seconds equal to entry_ts minus entry_print_ts and at most "
+                       f"{MAX_AGE} seconds. No entry on a session stored only in part or at a moment the session does not have.")
+        if data is not None and data.prices == "intraday":
+            c.notes.append(f"Ruling R11, on every trade (not only the price sample): {n_bars} trade{'s' if n_bars != 1 else ''} whose every "
+                           "option leg's entry print is the stored bar that ends at entry_print_ts, the contract's last bar ending by the "
+                           f"entry minute and at most {MAX_AGE} seconds before it, with that bar's close.")
     return c.out(f"every trade must start at one of the {len(want)} moments of its position (the order may fill up to "
                  f"{MAX_FILL_DELAY} seconds later, when the first recorded price of every leg exists), and no moment may hold two trades; "
                  f"{delayed} trade{'s' if delayed != 1 else ''} filled after the moment's minute; {unused} moment{'s' if unused != 1 else ''} "
                  f"without a trade (the run's own count of skipped entries explains them).")
+
+
+def _entry_prints(t: dict, sig: int, fill: int) -> str:
+    """'' or the problem with a 7.1.0 record's entry timing, from the record alone."""
+    if fill != sig:
+        return f"filled {fill - sig} seconds after its moment: an entry of engine 7.1.0 is filled at the moment or not at all"
+    for l in _opt_legs(t):
+        ts, age = l.get("entry_print_ts"), l.get("entry_print_age_seconds")
+        if ts is None or age is None:
+            return f"leg {l.get('id')} carries no entry_print_ts / entry_print_age_seconds"
+        if int(age) != fill - int(ts):
+            return f"leg {l.get('id')}: entry_print_age_seconds {age} is not entry_ts minus entry_print_ts ({fill - int(ts)})"
+        if not 0 <= int(age) <= MAX_AGE or int(age) % 60:
+            return f"leg {l.get('id')}: its entry price is {age} seconds old; a recent price is 0 to {MAX_AGE} seconds old, in whole minutes"
+    return ""
+
+
+def _entry_bars(t: dict, data: "_Data", fill: int) -> tuple[str, str]:
+    """('' or the problem, '' or why not checkable) of a 7.1.0 record's entry prints against the stored bars (ruling R11), for
+    every option leg: the stored bar that ENDS at entry_print_ts exists, it is the contract's last bar ending at or before the
+    entry minute and ends at most 300 seconds before it, its close is the record's entry_print, and entry_print_age_seconds is
+    the entry time minus entry_print_ts."""
+    d0, m0 = _ny(fill).date(), _minute(fill)
+    for l in _opt_legs(t):
+        if not l.get("expiration") or _num(l.get("strike")) is None or not l.get("right"):
+            return f"leg {l.get('id')} does not name its contract (expiration, strike, right)", ""
+        exp, k, right = _d(l["expiration"]), float(l["strike"]), str(l["right"])
+        s = data.series(d0, exp, k, right)
+        if s is None:
+            if data.pair_status(d0, exp, k, right) != "empty":
+                return "", "the stored prices of an entry session could not be read"
+            s = {}
+        pts, age = int(l["entry_print_ts"]), int(l["entry_print_age_seconds"])
+        if age != fill - pts:
+            return f"leg {l.get('id')}: entry_print_age_seconds {age} is not entry_ts minus entry_print_ts ({fill - pts})", ""
+        if _ny(pts).date() != d0 or pts % 60:
+            return f"leg {l.get('id')}: entry_print_ts {_ny(pts):%Y-%m-%d %H:%M:%S} is not the end of a bar of the entry session {d0}", ""
+        b = _minute(pts) - 1
+        last = max((x for x in s if x + 1 <= m0), default=None)
+        if b not in s:
+            had = f"its last bar by the entry ends {_hhmm(last + 1)}" if last is not None else "it has no bar by the entry that session"
+            return f"leg {l.get('id')}: no stored bar ends at entry_print_ts {_ny(pts):%H:%M} ({had}) (ruling R11)", ""
+        if last != b:
+            return (f"leg {l.get('id')}: the bar ending at entry_print_ts {_ny(pts):%H:%M} is not its last by the entry {_hhmm(m0)} "
+                    f"(one ends {_hhmm(last + 1)}) (ruling R11)"), ""
+        if (m0 - (b + 1)) * 60 > MAX_AGE:
+            return (f"leg {l.get('id')}: its entry print, the bar ending {_ny(pts):%H:%M}, is {(m0 - b - 1) * 60} seconds old at the "
+                    f"entry {_hhmm(m0)}, more than {MAX_AGE} (ruling R11)"), ""
+        ep = _num(l.get("entry_print"))
+        if ep is None:
+            return f"leg {l.get('id')} carries no entry_print (ruling R11)", ""
+        if abs(ep - s[b]) > CENT / 2:
+            return (f"leg {l.get('id')}: entry_print {ep:.2f}, but the stored bar ending at entry_print_ts {_ny(pts):%H:%M} closed at "
+                    f"{s[b]:.2f} (ruling R11)"), ""
+    return "", ""
+
+
+# ----------------------------------------------------------------------------- 1b. coverage
+def _occ(sym: str, exp: date, strike: float, right: str) -> str:
+    return f"{sym}{exp:%y%m%d}{right}{int(round(strike * 1000)):08d}"
+
+
+def _needed(t: dict, end_cap: date | None, unresolved: bool) -> list[tuple]:
+    """(session, expiration, strike, right) pairs a trade was held through: each option leg from the entry session through the
+    session the position was closed on (a settled leg: the last session on or before its expiration). An unresolved trade:
+    through its leg's last session or the last session the index holds, whichever comes first."""
+    d0 = _d(t.get("entry_date") or _ny(int(t["entry_ts"])).date())
+    out = []
+    for l in t.get("legs") or []:
+        if l.get("kind", "option") != "option" or not l.get("expiration"):
+            continue
+        exp = _d(l["expiration"])
+        last = _session_on_or_before(exp)
+        if unresolved:
+            end = last if end_cap is None else min(last, end_cap)
+        elif l.get("exit_reason") in SETTLED:
+            end = last
+        else:
+            x = l.get("exit_ts") or t.get("exit_ts")
+            end = min(last, _ny(int(x)).date()) if x else last
+        for d in cal.trading_days(d0, end):
+            out.append((d, exp, round(float(l["strike"]), 3), str(l.get("right"))))
+    return out
+
+
+def _coverage(plan: S.Backtest, trades, unres, data: _Data, block: dict | None, new_engine: bool) -> dict:
+    c = _Check("coverage")
+    if not (trades or unres):
+        return c.out("no trade: no contract-day is needed.", ok=True)
+    if data.prices != "intraday":
+        c.skipped["the plan's prices are not the recorded one-minute option trades"] = 1
+        return c.out("the option-bar index is about the one-minute option trades only.", ok=True)
+    if not data.index_full():
+        c.skipped["the store's option-bar index does not name the contracts (strike, right)"] = len(trades) + len(unres)
+        return c.out("the needed (session, contract) pairs could not be compared with the index.", ok=True)
+    import polars as pl
+    cap = data.index_last()
+    rows = []
+    for i, t in enumerate(trades + unres):
+        rows += [(d, e, k, r, i) for d, e, k, r in _needed(t, cap, i >= len(trades))]
+    need = pl.DataFrame(rows, schema={"date": pl.Date, "expiration": pl.Date, "strike": pl.Float64, "right": pl.String, "i": pl.Int64},
+                        orient="row")
+    ix = data.index_frame().select("date", "expiration", pl.col("strike").cast(pl.Float64).round(3), "right").unique()
+    keys = ["date", "expiration", "strike", "right"]
+    miss = need.join(ix, on=keys, how="anti")
+    distinct = need.select(keys).unique().height
+    with_repeats = need.height
+    gone = miss.select(keys).unique().sort(keys)
+    sym = plan.symbol
+    missing = sorted([d.isoformat(), _occ(sym, e, k, r)] for d, e, k, r in gone.iter_rows())
+    hit = set(miss["i"].to_list())
+    allt = trades + unres
+    for i, t in enumerate(allt):
+        if i in hit:
+            n = miss.filter(pl.col("i") == i).height
+            first = miss.filter(pl.col("i") == i).sort("date").row(0)
+            c.fail(f"trade {_tid(t)}{' (unresolved)' if i >= len(trades) else ''}: {n} contract-day{'s' if n != 1 else ''} it was held "
+                   f"through {'are' if n != 1 else 'is'} not stored, the first {first[0]} {_occ(sym, first[1], first[2], first[3])}")
+        else:
+            c.ok_item()
+    mine = {"pairs_needed": distinct, "pairs_missing": len(missing), "trades_affected": len(hit),
+            "missing": missing[:MISSING_LISTED], "truncated": len(missing) > MISSING_LISTED}
+    said = ""
+    if block is not None:
+        probs = []
+        if not isinstance(block, dict):
+            probs.append("the record's coverage block is not an object")
+        else:
+            if block.get("pairs_needed") not in (distinct, with_repeats):
+                probs.append(f"pairs_needed {block.get('pairs_needed')} recorded, {distinct} recomputed")
+            for k in ("pairs_missing", "trades_affected", "truncated"):
+                if block.get(k) != mine[k]:
+                    probs.append(f"{k} {block.get(k)!r} recorded, {mine[k]!r} recomputed")
+            got = {tuple(x) for x in (block.get("missing") or [])}
+            want = {tuple(x) for x in mine["missing"]}
+            if (got != want) if not mine["truncated"] else not got <= {tuple(x) for x in missing}:
+                extra, lack = sorted(got - want)[:3], sorted(want - got)[:3]
+                probs.append(f"the listed missing pairs differ (recorded only: {extra}; recomputed only: {lack})")
+        if probs:
+            c.fail("the record's coverage block: " + "; ".join(probs))
+        else:
+            c.ok_item()
+        said = " The record's own block was compared and " + ("differs." if probs else "agrees.")
+    elif new_engine:
+        said = " The record carries no coverage block to compare."
+    c.notes.append(said.strip())
+    data.coverage = {k: v for k, v in mine.items() if k != "missing"}
+    return c.out(f"{distinct} contract-days (session, contract) were needed by the {len(trades)} trades"
+                 + (f" and {len(unres)} unresolved positions" if unres else "") +
+                 f": each option leg from the entry session through the session the position was closed on (a settled leg: through "
+                 f"its last session; an unresolved one: through the last session the index holds, {cap}); {len(missing)} "
+                 f"{'are' if len(missing) != 1 else 'is'} not in the store's option-bar index, which means never downloaded (not "
+                 "\"did not trade\"), affecting " f"{len(hit)} trade{'s' if len(hit) != 1 else ''}.")
 
 
 # ----------------------------------------------------------------------------- 2. structure
@@ -634,12 +952,23 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             if _tid(t) not in sampled or data.prices == "modeled":
                 unchecked.append(f"leg {pl_.id}: option data not read for this trade")
                 continue
-            ch = data.chain(d, exp, right, m)
-            if ch is None:
-                unchecked.append(f"leg {pl_.id}: no stored chain for {exp} on {d}")
-                continue
-            before, whole, px = ch
-            sets = [s for s in (before, whole) if s]
+            if _is_new(t) and data.prices == "intraday" and data.index_full():
+                # engine 7.1.0: the strikes LISTED in the index for that session, expiration and right, whatever their status. A
+                # contract chosen among them that had not traded gives no trade; a neighbour that had is never taken instead
+                listed = data.listed(d, exp, right)
+                if not listed:
+                    probs.append(f"leg {pl_.id}: no strike of {exp} {right} is listed in the index for {d}")
+                    continue
+                sets = [listed]
+                px = ({x: p for x in listed if (p := data.price(d, exp, x, right, m)) is not None}
+                      if isinstance(sk, S.PremiumStrike) else {})
+            else:
+                ch = data.chain(d, exp, right, m)
+                if ch is None:
+                    unchecked.append(f"leg {pl_.id}: no stored chain for {exp} on {d}")
+                    continue
+                before, whole, px = ch
+                sets = [s for s in (before, whole) if s]
             why = _strike_rule(pl_, sk, k, spot, sets, px, legs, i["position"], data.prices)
             if why is None:
                 unchecked.append(f"leg {pl_.id}: {sk.type} strikes cannot be checked on {data.prices} prices (no delta is stored)")
@@ -654,7 +983,10 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             c.ok_item()
     c.notes.append(f"Strikes that need the listed chain (at the money, fixed, percent out of the money, a number of listed strikes, "
                    f"premium, delta) are checked on the {min(SAMPLE, len(trades))} sampled trades; a strike set in dollars from another "
-                   f"leg on every trade. A listed strike is one that traded in the session by the entry minute (or at all that session).")
+                   f"leg on every trade. A listed strike is one that traded in the session by the entry minute (or at all that session)"
+                   + ("; for a record of engine 7.1.0 it is every strike the option-bar index lists for that session, expiration and "
+                      "right, whatever its status, so a neighbouring strike taken because the listed one had not traded fails."
+                      if any(_is_new(t) for t in trades) else "."))
     return c.out("each strike must follow its rule: dollars or listed strikes from another leg; the listed strike nearest the "
                  "underlying's price at the entry, moved as written; the listed strike nearest a fixed number or a percentage out of the "
                  "money; the contract with the recorded price (or delta) nearest the plan's.")
@@ -811,15 +1143,41 @@ def _same_session_rule(plan: S.Backtest, t: dict, tr: tuple[date, int] | None, d
     return "", "", ""
 
 
-def _exits(plan: S.Backtest, trades, per, info, data: _Data) -> tuple[dict, dict]:
+def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep_times", sampled=frozenset()) -> tuple[dict, dict]:
     c, late = _Check("exits"), _Check("late_exits")
     x = plan.exits
     has_move = x.underlying_up is not None or x.underlying_down is not None
     n_late = 0
+    kinds = {k: 0 for k in EXIT_KINDS}
+    n_new = 0
+    new_timed = [0, 0]  # 7.1.0 records closed by the time rule: how many, and how many filled after its minute
     for t in trades:
         i = info[_tid(t)]
         if i.get("position") is None:
             c.skip("the trade is not one of the plan's positions")
+            continue
+        if _is_new(t):
+            # engine 7.1.0: the record says how the exit was made (`exit_kind`); a late exit labelled as one and the earliest the
+            # rules allow passes, a kind the stored bars contradict fails
+            n_new += 1
+            kinds[t.get("exit_kind")] = kinds.get(t.get("exit_kind"), 0) + 1
+            tr_ = _time_rule(plan, t)
+            T_ = t.get("exit_requested_ts")
+            if T_ is not None and tr_ is not None and int(T_) == _ts(tr_[0], _eff_minute(tr_, policy)):
+                new_timed[0] += 1
+                new_timed[1] += int(t.get("exit_ts") or 0) > int(T_)
+            probs, unchecked, late_prob = _exit_new(plan, t, data, policy, _tid(t) in sampled)
+            if probs:
+                c.fail(f"trade {_tid(t)} ({t.get('exit_reason')}, {t.get('exit_kind')}): " + "; ".join(dict.fromkeys(probs)))
+                per[_tid(t)]["problems"] += probs
+            elif unchecked:
+                c.skip(unchecked)
+            else:
+                c.ok_item()
+            if late_prob:
+                late.fail(f"trade {_tid(t)}: {late_prob}")
+            else:
+                late.ok_item()
             continue
         reason = str(t.get("exit_reason") or "")
         units = int(t.get("units") or 0)
@@ -931,9 +1289,11 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data) -> tuple[dict, dict
             td, tm = tr
             close_m = _close_minute(td)
             t_eff = min(tm, close_m)
-            if tm > close_m:
+            if tm > close_m and policy != "exit_at_close":
                 probs.append(f"the plan's exit time {_hhmm(tm)} does not exist on {td} (the session closes at {_hhmm(close_m)}), "
                              "so no trade may be taken that day")
+            if policy == "skip_day" and _early(td):
+                probs.append(f"its planned exit session {td} is an early close, which the plan's early_close skip_day leaves out")
             if timed:
                 if exit_ts < _ts(td, t_eff):
                     probs.append(f"closed by its time rule on {_ny(exit_ts):%Y-%m-%d %H:%M}, before the plan's {td} {_hhmm(t_eff)}")
@@ -967,10 +1327,21 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data) -> tuple[dict, dict
             c.skip(unchecked)
         else:
             c.ok_item()
-    lout = late.out(f"{n_late} of {late.checked} time exits filled after the plan's time (a leg had no recorded price at that minute) "
+    lout = late.out(f"{n_late} of {late.checked - n_new} time exits filled after the plan's time (a leg had no recorded price at that minute) "
                     f"but within the session; a time exit later than the session's close fails, and so does a target, a stop or an "
                     f"exit on the underlying filled on a later session than the one it was decided on, or never filled before an "
-                    f"option of the position expired on a later session.")
+                    f"option of the position expired on a later session." if n_new < len(trades) or not trades else "")
+    if n_new:
+        c.notes.append(f"{n_new} record{'s' if n_new != 1 else ''} of engine 7.1.0 carry their exit kind ("
+                       + ", ".join(f"{k} {v}" for k, v in kinds.items() if v) + "): its timing is checked on every trade from the record "
+                       "(the fill minute against the decision, the age of each leg's price, the sessions late); against the stored bars "
+                       "(the earliest minute at or after the decision at which every leg has a price at most 300 seconds old; failing "
+                       "that, at the close of a session that is no leg's last, the legs' last trades of that session when each traded "
+                       "that session, else the next session; on a leg's last session its last trades are never an exit, so that leg is "
+                       "settled at its expiration while a leg that expires later is closed at that close from its own last trade of the "
+                       "session if it traded) on every trade, with each leg's exit_print_ts and exit_print against the stored bar the "
+                       "rules use.")
+        lout = _late_new_detail(lout, n_new, kinds, new_timed)
     return c.out("each exit must be one the plan contains and happen when the plan says: a time exit decided at the plan's time on the "
                  "right session, neither before nor after it (whatever the engine calls the rule); a target or stop only when the position's gain or loss had reached the "
                  "plan's level at the exit (recomputed from the entry cash: percent of the premium, multiple of the entry price, "
@@ -980,6 +1351,493 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data) -> tuple[dict, dict
                  "after the options have expired (a trade recorded as an expiration after an exit decided earlier on that session, its other "
                  "legs filled at the close, is judged by the rule that decided it); and nothing after "
                  "the plan's time rule."), lout
+
+
+# ----------------------------------------------------------------------------- 5b. the exit kinds of engine 7.1.0
+def _opt_legs(t: dict) -> list[dict]:
+    return [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option" and l.get("id") != "_hedge"]
+
+
+def _recent(s: dict[int, float], m: int) -> tuple[float, int] | None:
+    """(close, end minute) of the last bar that ended by minute m, when it is at most 300 seconds old."""
+    for b in range(m - 1, m - 2 - MAX_AGE // 60, -1):
+        if b in s:
+            return s[b], b + 1
+    return None
+
+
+def _last_bar(s: dict[int, float], close_m: int) -> tuple[float, int] | None:
+    """(close, end minute) of the last bar of the session that ended by its close, however old."""
+    ms = [b for b in s if b + 1 <= close_m]
+    if not ms:
+        return None
+    b = max(ms)
+    return s[b], b + 1
+
+
+def _scan_exit(data: _Data, legs: list[dict], d0: date, m0: int) -> dict:
+    """Where the convention's rules 3a to 3f close a position whose exit is decided at (d0, m0), from the stored bars alone:
+    {"how": "b" (every leg had a price at most 300 seconds old at minute m; at m0 itself this is case a) | "c" (at the close of a
+    session that is no leg's last, every leg had traded that session) | "settle" (still waiting at the close of a leg's last
+    session, amendment A1; "prints" holds the last trades of that session of the legs that expire later) | "ends" (the
+    stored data ends first; "missing" says whether because a pair is not in the index) | "unread", "d", "m", "prints"}."""
+    spec = [(_d(l["expiration"]), float(l["strike"]), str(l.get("right")), _session_on_or_before(_d(l["expiration"]))) for l in legs]
+    last_ix = data.index_last() if data.index_full() else None
+    d, m_start, n = d0, m0, 0
+    while n < SCAN_SESSIONS:
+        if not cal.is_trading_day(d):
+            d += timedelta(days=1)
+            m_start = 570
+            continue
+        n += 1
+        live = [i for i, x in enumerate(spec) if x[3] >= d]
+        if not live:
+            return {"how": "settle", "d": d}
+        if last_ix is not None and d > last_ix:
+            return {"how": "ends", "d": d, "missing": False}
+        ser = {}
+        for i in live:
+            exp, k, r, _ = spec[i]
+            st = data.pair_status(d, exp, k, r)
+            if st is None:
+                return {"how": "ends", "d": d, "missing": True, "pair": _occ(data.sym, exp, k, r)}
+            s = data.series(d, exp, k, r)
+            if s is None:
+                if st == "empty":
+                    s = {}
+                else:
+                    return {"how": "unread", "d": d}
+            ser[i] = s
+        close_m = _close_minute(d)
+        for m in range(max(m_start, 570), close_m + 1):
+            got = []
+            for i in live:
+                p = _recent(ser[i], m)
+                if p is None:
+                    break
+                got.append(p)
+            else:
+                return {"how": "b", "d": d, "m": m, "prints": dict(zip(live, got))}
+        lasts = {i: _last_bar(ser[i], close_m) for i in live}
+        if any(spec[i][3] == d for i in live):
+            # amendment A1: on a leg's LAST session its last trades of the session are not an exit (rule c never closes it
+            # there): a waiting exit that reaches that close settles the leg. A leg of a later expiration is treated by c and d
+            # on its own: closed at this close from its last trade of the session when it traded this session ("prints"),
+            # otherwise carried on
+            return {"how": "settle", "d": d, "m": close_m,
+                    "prints": {i: p for i, p in lasts.items() if spec[i][3] > d and p is not None}}
+        if all(p is not None for p in lasts.values()):
+            return {"how": "c", "d": d, "m": close_m, "prints": lasts}
+        d += timedelta(days=1)
+        m_start = 570
+    return {"how": "unread", "d": d}
+
+
+def _scan_words(res: dict, d0: date, m0: int) -> str:
+    how, d = res["how"], res["d"]
+    if how == "b":
+        if (d, res["m"]) == (d0, m0):
+            return f"every leg had a recorded price at most {MAX_AGE} seconds old at the decision {d} {_hhmm(m0)}"
+        return f"the first minute from the decision on at which every leg had a recorded price at most {MAX_AGE} seconds old is {d} {_hhmm(res['m'])}"
+    if how == "c":
+        return (f"no minute from the decision on had a recent price for every leg before the close of {d}, where every leg had traded "
+                "that session (its last trades of the session)")
+    if how == "settle":
+        return (f"no minute from the decision {d0} {_hhmm(m0)} to the close of {d}, a leg's last session, had a recent price for every "
+                "leg, and on a leg's last session its last trades of the session are not an exit: the leg is settled (amendment A1)")
+    if how == "ends":
+        return (f"the pair {res.get('pair')} of {d} is not in the index" if res.get("missing")
+                else f"the stored data ends before {d} with no minute qualifying")
+    return f"the stored prices of {d} could not be read"
+
+
+def _expected_kind(res: dict, d0: date, m0: int) -> tuple[str, int | None]:
+    how, d = res["how"], res["d"]
+    if how == "b":
+        if (d, res["m"]) == (d0, m0):
+            return ("on_time" if all(e == m0 for _, e in res["prints"].values()) else "older_trade"), _ts(d, m0)
+        return "delayed", _ts(d, res["m"])
+    if how == "c":
+        return ("older_trade" if d == d0 else "delayed"), _ts(d, res["m"])
+    if how == "settle":
+        return "settlement", _ts(d, _close_minute(d))
+    return "unavailable", None
+
+
+def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int) -> list[str]:
+    """What the record itself says about its exit kind, without the stored bars (checked on every trade)."""
+    probs = []
+    opts = _opt_legs(t)
+    settled = [l for l in opts if l.get("exit_reason") in SETTLED]
+    filled = [l for l in opts if l.get("exit_reason") not in SETTLED]
+    ages = []
+    for l in filled:
+        pts, age = l.get("exit_print_ts"), l.get("exit_print_age_seconds")
+        lx = int(l.get("exit_ts") or exit_ts)
+        if lx != exit_ts:
+            probs.append(f"leg {l.get('id')} closed at {_ny(lx):%Y-%m-%d %H:%M}, the position at {_ny(exit_ts):%Y-%m-%d %H:%M}: legs are closed together")
+        if pts is None or age is None:
+            probs.append(f"leg {l.get('id')} carries no exit_print_ts / exit_print_age_seconds")
+            continue
+        if int(age) != lx - int(pts):
+            probs.append(f"leg {l.get('id')}: exit_print_age_seconds {age} is not exit_ts minus exit_print_ts ({lx - int(pts)})")
+        ages.append(int(age))
+    for l in settled:
+        if l.get("exit_print_ts") is not None or l.get("exit_print_age_seconds") is not None:
+            probs.append(f"leg {l.get('id')} was settled but carries an exit print time or age")
+    dX = _ny(exit_ts).date()
+    close_x = _ts(dX, _close_minute(dX))
+    if T is not None:
+        dT = _ny(T).date()
+        if exit_ts < T:
+            probs.append(f"closed at {_ny(exit_ts):%Y-%m-%d %H:%M}, before its decision {_ny(T):%Y-%m-%d %H:%M}")
+        late_s = max(0, len(cal.trading_days(dT, dX)) - 1)
+        if t.get("exit_sessions_late") != late_s:
+            probs.append(f"exit_sessions_late {t.get('exit_sessions_late')!r} recorded; {late_s} sessions lie between the decision "
+                         f"({dT}) and the exit ({dX})")
+    elif t.get("exit_sessions_late") is not None:
+        # rulings R4 and R12: no exit was decided (the position simply reached expiration), so no session can be late
+        probs.append(f"exit_sessions_late {t.get('exit_sessions_late')!r} recorded with no exit decided (exit_requested_ts is null): "
+                     "it must be null (ruling R12, enforcing R4)")
+    if kind in ("on_time", "older_trade", "delayed") and settled:
+        probs.append(f"recorded as {kind}, but leg {settled[0].get('id')} was settled (the kind is then settlement)")
+    if kind == "on_time":
+        if T is None or exit_ts != T:
+            probs.append("recorded as on time, but it was not closed at the minute its exit was decided")
+        if any(a != 0 for a in ages):
+            probs.append(f"recorded as on time, but a leg's price was {max(ages)} seconds old")
+    elif kind == "older_trade":
+        at_t = T is not None and exit_ts == T
+        at_close = T is not None and exit_ts == close_x and dX == _ny(T).date()
+        if not (at_t or at_close):
+            probs.append("recorded as an older trade, but it was neither closed at its decision nor at the close of that session")
+        elif at_t and not at_close and not any(60 <= a <= MAX_AGE for a in ages):
+            probs.append("recorded as an older trade at its decision, but no leg's price was 60 to 300 seconds old")
+        if at_t and any(a > MAX_AGE for a in ages) and not at_close:
+            probs.append(f"closed at its decision with a leg's price {max(ages)} seconds old, more than {MAX_AGE}")
+    elif kind == "delayed":
+        if T is None or exit_ts <= T:
+            probs.append("recorded as delayed, but it was not closed later than its decision")
+        elif dX == _ny(T).date() and any(a > MAX_AGE for a in ages):
+            probs.append("recorded as delayed on the session of its decision with a leg's price more than 300 seconds old: that is the "
+                         "session's close at the last trades, an older trade")
+    elif kind == "settlement":
+        if not settled:
+            probs.append("recorded as a settlement, but no leg was settled")
+        else:
+            last = min(_session_on_or_before(_d(l["expiration"])) for l in settled)
+            if dX < last:
+                probs.append(f"recorded as a settlement on {dX}, before the last session of its settled leg ({last})")
+    return probs
+
+
+def _close_of_expiration(t: dict, T: int | None, kind: str, exit_ts: int, opts: list[dict]) -> list[str]:
+    """Ruling R1: an exit decided AT the close of a leg's last session is that leg's expiration. The position is settled
+    (kind "settlement", exit_reason "expiration"), at that close (exit_ts = T), and every leg whose last session it is is settled
+    against the official close (a settled exit_reason, exit_basis set): it is never priced from the last intraday bar and never
+    on time. The other legs close by their own rules, as checked elsewhere."""
+    if T is None:
+        return []
+    dT = _ny(T).date()
+    if _minute(T) != _close_minute(dT) or not cal.is_trading_day(dT):
+        return []
+    expiring = [l for l in opts if l.get("expiration") and _session_on_or_before(_d(l["expiration"])) == dT]
+    if not expiring:
+        return []
+    at = f"{dT} {_hhmm(_close_minute(dT))}"
+    probs = []
+    if kind != "settlement":
+        probs.append(f"its exit was decided at the close of {at}, the last session of leg {expiring[0].get('id')}: that is the leg's "
+                     f"expiration (ruling R1), so the kind is settlement, not {kind}")
+    if exit_ts != T:
+        probs.append(f"its exit was decided at the close of {at}, a leg's expiration, but it closed {_ny(exit_ts):%Y-%m-%d %H:%M}, "
+                     "not at that close with the settlement")
+    if str(t.get("exit_reason") or "") != "expiration":
+        probs.append(f"its exit was decided at the close of {at}, a leg's expiration, but its exit_reason is "
+                     f"{t.get('exit_reason')!r}, not 'expiration'")
+    for l in expiring:
+        if l.get("exit_reason") not in SETTLED or not l.get("exit_basis"):
+            probs.append(f"leg {l.get('id')} expires that session and was decided out at its close, but it was not settled against the "
+                         f"official close (exit_reason {l.get('exit_reason')!r}, exit_basis {l.get('exit_basis')!r}): it was priced "
+                         "from an intraday bar")
+    return probs
+
+
+def _exit_new(plan: S.Backtest, t: dict, data: _Data, policy: str, in_sample: bool) -> tuple[list[str], str, str]:
+    """(problems, why not checkable, late-exit problem) of one 7.1.0 record's exit."""
+    x = plan.exits
+    has_move = x.underlying_up is not None or x.underlying_down is not None
+    probs: list[str] = []
+    unchecked = ""
+    kind = t.get("exit_kind")
+    reason = str(t.get("exit_reason") or "")
+    units = int(t.get("units") or 0)
+    credit = bool(t.get("credit")) if t.get("credit") is not None else (_num(t.get("entry_cash")) or 0) > 0
+    basis_u = abs(_num(t.get("entry_cash")) or 0.0) / max(units, 1)
+    T = int(t["exit_requested_ts"]) if t.get("exit_requested_ts") is not None else None
+    exit_ts = int(t.get("exit_ts") or 0)
+    e_ts = int(t["entry_ts"])
+    opts = _opt_legs(t)
+    if kind not in EXIT_KINDS:
+        return [f"exit_kind {kind!r} is none of {', '.join(EXIT_KINDS)}"], "", ""
+    if kind == "unavailable":
+        return ["an exit with no price (unavailable) is in the trades: it belongs in `_unresolved`, in no figure"], "", ""
+    if not exit_ts:
+        return ["the trade has no exit_ts"], "", ""
+    for k_, rule in (("target", x.profit_target), ("stop", x.stop_loss)):
+        if rule is not None:
+            wrong = _rule_level(rule, basis_u, k_, credit)[1]
+            if wrong:
+                probs.append(wrong)
+    tr = _time_rule(plan, t)
+    front = min((_session_on_or_before(_d(l["expiration"])) for l in opts), default=None)
+    timed = False
+    # 1. the rule that decided the exit, and whether T is its moment
+    if T is None:
+        if kind != "settlement":
+            probs.append(f"recorded as {kind} with no exit decided (exit_requested_ts is null)")
+        at_close = tr is not None and x.time is not None and front == tr[0] and tr[1] >= _close_minute(front)
+        gone = tr is not None and front is not None and front < tr[0]
+        if not (x.hold_to_expiration or at_close or gone):
+            probs.append("settled at expiration with no exit decided, which only `hold_to_expiration` (or a time exit at the close of the "
+                         "expiration day, or one that comes after the options have expired) allows")
+    else:
+        dd, dm = _ny(T).date(), _minute(T)
+        if T < e_ts:
+            probs.append(f"its exit was decided at {dd} {_hhmm(dm)}, before the entry")
+        rule: str | None = reason
+        if reason in ("expiration", "") or reason in SETTLED:
+            named = {str(l.get("exit_reason") or "") for l in (t.get("legs") or [])
+                     if l.get("exit_reason") not in SETTLED and l.get("exit_reason") not in ("expiration", None, "")}
+            rule = None
+            if len(named) > 1:
+                probs.append(f"the legs filled at the exit name different rules ({', '.join(sorted(named))})")
+            elif named:
+                rule = named.pop()
+            elif tr is not None and dd == tr[0] and T == _ts(tr[0], _eff_minute(tr, policy)):
+                rule = "time_exit"
+            else:
+                mv = _move(data, t, dd, dm) if has_move else None
+                if mv is not None and ((x.underlying_up is not None and mv >= x.underlying_up - 1e-9)
+                                       or (x.underlying_down is not None and -mv >= x.underlying_down - 1e-9)):
+                    rule = "underlying_target" if mv > 0 else "underlying_stop"
+                elif x.profit_target is not None or x.stop_loss is not None:
+                    unchecked = (f"an exit decided on {dd} at {_hhmm(dm)} and ended by a settlement: the record does not say whether the "
+                                 "target or the stop decided it")
+                else:
+                    probs.append(f"an exit decided on {dd} at {_hhmm(dm)} that no rule of the plan makes")
+        if rule in ("profit_target", "stop_loss"):
+            r_ = x.profit_target if rule == "profit_target" else x.stop_loss
+            if r_ is None:
+                probs.append(f"closed by a {'profit target' if rule == 'profit_target' else 'stop'}, which the plan does not have")
+            elif exit_ts != T or kind not in ("on_time", "older_trade") or any(l.get("exit_reason") in SETTLED for l in opts):
+                unchecked = unchecked or "a target or stop whose fill came after its decision: the prices at the decision are not in the record"
+            else:
+                lvl = _rule_level(r_, basis_u, "target" if rule == "profit_target" else "stop", credit)[0]
+                tol = CENT + costs_per_unit(plan, t)
+                g = _unit_gain(t, at_prints=rule == "profit_target")
+                if g is None:
+                    unchecked = "a leg has no exit price"
+                elif rule == "stop_loss" and -g < lvl - tol:
+                    probs.append(f"stopped out with a loss of {-g:.2f} a unit at the exit fills, short of the plan's stop of {lvl:.2f} a unit")
+                elif rule == "profit_target" and g < lvl - tol:
+                    probs.append(f"closed at the target with a gain of {g:.2f} a unit at the recorded prices, short of the plan's target of {lvl:.2f} a unit")
+        elif rule in ("underlying_target", "underlying_stop", "custom_exit", "time_exit", "max_hold", "dte_exit"):
+            mv = _move(data, t, dd, dm) if has_move else None
+            hit = mv is not None and ((x.underlying_up is not None and mv >= x.underlying_up - 1e-9)
+                                      or (x.underlying_down is not None and -mv >= x.underlying_down - 1e-9))
+            if hit:
+                pass
+            elif tr is not None and rule not in ("underlying_target", "underlying_stop"):
+                timed = True
+            elif has_move and mv is None:
+                unchecked = "no underlying price at the entry or the decision"
+            elif has_move:
+                probs.append(f"closed by {rule} when the underlying had moved {mv:+.3f}% from the entry, short of the plan's "
+                             f"{' / '.join(f'{w} {v:g}%' for w, v in (('rise', x.underlying_up), ('fall', x.underlying_down)) if v is not None)}")
+            else:
+                probs.append(f"closed by {rule}, but the plan has no time rule and no exit on the underlying")
+        elif rule is not None:
+            probs.append(f"closed by {rule or 'an unnamed reason'}, which is not one of the plan's exits")
+        if tr is not None:
+            td, tm = tr
+            close_m = _close_minute(td)
+            t_eff = _eff_minute(tr, policy)
+            if tm > close_m and policy != "exit_at_close":
+                probs.append(f"the plan's exit time {_hhmm(tm)} does not exist on {td} (the session closes at {_hhmm(close_m)}), "
+                             "so no trade may be taken that day")
+            if policy == "skip_day" and _early(td):
+                probs.append(f"its planned exit session {td} is an early close, which the plan's early_close skip_day leaves out")
+            if timed and T != _ts(td, t_eff):
+                probs.append(f"its time rule decided the exit at {dd} {_hhmm(dm)}; the plan's moment is {td} {_hhmm(t_eff)}"
+                             + (" (the session's close, under early_close exit_at_close)" if tm > close_m else ""))
+            elif not timed and (dd, dm) > (td, t_eff):
+                probs.append(f"decided by {rule or 'a rule'} on {dd} {_hhmm(dm)}, after the plan's time exit {td} {_hhmm(t_eff)} should have decided it")
+    # 2. the kind against the record's own timing (every trade)
+    probs += _kind_record(t, T, kind, exit_ts)
+    probs += _close_of_expiration(t, T, kind, exit_ts, opts)
+    # 3. sessions stored only in part that the position was open on
+    d0, dX = _ny(e_ts).date(), _ny(exit_ts).date()
+    held = sorted(p for p in data.partial_sessions() if d0 <= p <= dX)
+    flagged = PARTIAL_FLAG in (t.get("flags") or [])
+    if held and not flagged:
+        probs.append(f"open on {held[0]}, a session stored only in part, without the flag {PARTIAL_FLAG}")
+    elif flagged and not held:
+        probs.append(f"flagged {PARTIAL_FLAG}, but no session it was open on is stored only in part")
+    # 4. the late-exit view: a late exit is no failure in itself, a late exit labelled as made at its decision is
+    late_prob = ""
+    if T is not None and exit_ts > T and kind == "on_time":
+        late_prob = f"closed {_ny(exit_ts):%Y-%m-%d %H:%M}, after its decision {_ny(T):%Y-%m-%d %H:%M}, but labelled on time"
+    elif T is not None and kind == "older_trade" and _ny(exit_ts).date() != _ny(T).date():
+        late_prob = f"closed on {_ny(exit_ts).date()}, a later session than its decision ({_ny(T).date()}), but labelled an older trade"
+    # 5. the stored bars, on EVERY trade (convention section 3: "on every trade for the timing"). Whether an exit made at its
+    # decision is on_time or older_trade can only be told from the bars (the record's own exit_print_ts and age are what is
+    # being checked), so the bars from the decision to the exit are read for every trade, not only the sample; once read, the
+    # close of the bar each leg's price comes from is compared with its exit_print on every trade too (the sample's prices
+    # check adds the fills after slippage). `in_sample` no longer narrows this.
+    if T is not None and data.prices == "intraday" and opts:
+        p, u = _kind_bars(t, T, kind, exit_ts, opts, data)
+        probs += p
+        unchecked = unchecked or u
+    return probs, unchecked, late_prob
+
+
+def _eff_minute(tr: tuple[date, int], policy: str) -> int:
+    """The minute a time rule decides on its session: the plan's minute, or the close when that minute is later (under
+    exit_at_close the close is the moment; under the other policies such a trade fails apart)."""
+    return min(tr[1], _close_minute(tr[0]))
+
+
+def _move(data: _Data, t: dict, d: date, m: int) -> float | None:
+    e = data.spot(_ny(int(t["entry_ts"])).date(), _minute(int(t["entry_ts"])))
+    s = data.spot(d, m)
+    return None if (e is None or s is None) else (s / e - 1) * 100
+
+
+def _kind_bars(t: dict, T: int, kind: str, exit_ts: int, opts: list[dict], data: _Data) -> tuple[list[str], str]:
+    """The exit kind against the stored bars: the earliest minute the rules allow, from the decision on."""
+    d0, m0 = _ny(T).date(), _minute(T)
+    res = _scan_exit(data, opts, d0, m0)
+    if res["how"] == "unread":
+        return [], "the stored option prices of a session from the decision to the exit could not be read"
+    if res["how"] == "ends" and res.get("missing"):
+        return [], f"a contract-day from the decision on is not in the index ({_scan_words(res, d0, m0)}): judged under coverage"
+    want, fill = _expected_kind(res, d0, m0)
+    words = _scan_words(res, d0, m0)
+    if kind == "settlement" and any(m0 == _close_minute(d0) and _session_on_or_before(_d(l["expiration"])) == d0 for l in opts):
+        # an exit decided at the close of the session a leg expires on IS that expiration: the leg is settled, not sold
+        return [], ""
+    if want != kind:
+        return [f"recorded as {kind}, but the stored bars make it {want}: {words}"], ""
+    if fill is not None and fill != exit_ts:
+        return [f"closed {_ny(exit_ts):%Y-%m-%d %H:%M}; the earliest minute the rules allow is {_ny(fill):%Y-%m-%d %H:%M} ({words})"], ""
+    probs = []
+    if res["how"] in ("b", "c", "settle"):
+        for i, l in enumerate(opts):
+            got = (res.get("prints") or {}).get(i)
+            if got is None or (res["how"] == "settle" and l.get("exit_reason") in SETTLED):
+                continue
+            px, end_m = got
+            want_ts = _ts(res["d"], end_m)
+            if l.get("exit_print_ts") is not None and int(l["exit_print_ts"]) != want_ts:
+                probs.append(f"leg {l.get('id')}: exit_print_ts {_ny(int(l['exit_print_ts'])):%Y-%m-%d %H:%M}, but the bar the rules use "
+                             f"ends {_ny(want_ts):%Y-%m-%d %H:%M}")
+            ep = _num(l.get("exit_print"))
+            if ep is not None and abs(ep - px) > CENT / 2:
+                probs.append(f"leg {l.get('id')}: exit_print {ep:.2f}, the stored bar's close is {px:.2f}")
+    return probs, ""
+
+
+def _late_new_detail(lout: dict, n_new: int, kinds: dict, timed: list[int]) -> dict:
+    head = (f"{timed[1]} of {timed[0]} time exits filled after the plan's time (a leg had no recorded price at that minute)." if not lout["detail"]
+            else "")
+    extra = head + " " + (f"{n_new} record{'s' if n_new != 1 else ''} of engine 7.1.0: a late exit is not a failure in itself ({kinds.get('delayed', 0)} "
+             f"delayed, {kinds.get('older_trade', 0)} at an older trade or the session's close, {kinds.get('settlement', 0)} settled); one "
+             "fails here only when it is labelled as made at its decision (on time, or an older trade on a later session). Whether "
+             "each is the earliest the rules allow is judged under exits.")
+    lout["detail"] = (lout["detail"] + " " + extra.strip()).strip()
+    return lout
+
+
+def _unresolved(plan: S.Backtest, trades, unres, moments, positions, data: _Data, policy: str) -> dict:
+    """Positions with no exit price (case f): really unresolvable on the stored data, in no figure, and each from a planned moment."""
+    c = _Check("unresolved")
+    ids = {_tid(t) for t in trades}
+    labels = {p.label.strip().lower(): p.label for p in positions}
+    want = set()
+    for m in moments or []:
+        lab = str(m.get("position") or positions[0].label).strip().lower()
+        want.add((labels.get(lab, lab), _d(m["date"]).isoformat(), int(m["minute"])))
+
+    def key(t):
+        pos = _position_of(t, positions)
+        sig = int(t.get("signal_ts") or t.get("entry_ts"))
+        return (pos.label if pos else None), _ny(sig).date().isoformat(), _minute(sig)
+
+    used = {key(t) for t in trades}
+    seen: set = set()
+    for u in unres:
+        probs, unchecked = [], ""
+        k = key(u)
+        if _tid(u) in ids:
+            probs.append("its id is also in the trades")
+        if u.get("exit_kind") != "unavailable":
+            probs.append(f"exit_kind {u.get('exit_kind')!r}, not unavailable")
+        for f in ("pnl", "gross_pnl", "exit_cash", "exit_ts", "exit_time"):
+            if u.get(f) is not None:
+                probs.append(f"{f} is {u.get(f)!r}; it must be null (no exit price exists)")
+        for l in u.get("legs") or []:
+            for f in ("exit_price", "exit_print"):
+                if l.get(f) is not None:
+                    probs.append(f"leg {l.get('id')}: {f} is {l.get(f)!r}; it must be null")
+        if k[0] is None:
+            probs.append(f"its strategy {u.get('strategy')!r} is none of the plan's positions")
+        elif k not in want:
+            probs.append(f"opened on {k[1]} at {_hhmm(k[2])}, not one of the plan's moments for {k[0]!r}")
+        elif k in used:
+            probs.append(f"the moment {k[1]} {_hhmm(k[2])} also holds a trade in the trades")
+        elif k in seen:
+            probs.append(f"a second unresolved position at the moment {k[1]} {_hhmm(k[2])}")
+        seen.add(k)
+        opts = _opt_legs(u)
+        T = u.get("exit_requested_ts")
+        if data.prices != "intraday" or not opts:
+            unchecked = "only recorded one-minute option trades can show where the stored data ends"
+        elif T is not None:
+            res = _scan_exit(data, opts, _ny(int(T)).date(), _minute(int(T)))
+            if res["how"] == "unread":
+                unchecked = "the stored option prices of a session after the decision could not be read"
+            elif res["how"] != "ends":
+                want_k, fill = _expected_kind(res, _ny(int(T)).date(), _minute(int(T)))
+                probs.append(f"the stored data allows an exit ({want_k}"
+                             + (f" at {_ny(fill):%Y-%m-%d %H:%M}" if fill else "") + f"): {_scan_words(res, _ny(int(T)).date(), _minute(int(T)))}")
+        else:
+            # no exit decided: the stored data must end before the plan's time exit or the settlement of a leg
+            tr = _time_rule(plan, u)
+            front = min(_session_on_or_before(_d(l["expiration"])) for l in opts)
+            end = min(tr[0], front) if tr is not None else front
+            d0 = _ny(int(u["entry_ts"])).date()
+            last_ix = data.index_last() if data.index_full() else None
+            if last_ix is None:
+                unchecked = "the store's option-bar index does not name its contracts"
+            else:
+                gap = next((d for d in cal.trading_days(d0, end) if d > last_ix or any(
+                    data.pair_status(d, _d(l["expiration"]), float(l["strike"]), str(l.get("right"))) is None for l in opts)), None)
+                if gap is None:
+                    probs.append(f"no exit was decided, yet the stored data reaches {end}, where the plan's time exit or a settlement closes it")
+        if probs:
+            c.fail(f"unresolved trade {_tid(u)}: " + "; ".join(probs))
+        elif unchecked:
+            c.skip(unchecked)
+        else:
+            c.ok_item()
+    return c.out(f"{len(unres)} position{'s' if len(unres) != 1 else ''} with no exit price (unavailable): each must be absent from the "
+                 "trades, have null exit prices and P&L, come from one of the plan's moments that no trade holds, and the stored data "
+                 "must really end (the store's last session, or a contract-day not in the index) before any minute from its decision "
+                 "on has a recent price for every leg, before the close of a session that is no leg's last at which every leg had "
+                 "traded that session, and before the close of a leg's last session (where that leg is settled). They are in no "
+                 "figure: the audit's "
+                 "summary leaves them out and counts them only under exit_kinds.unavailable.")
 
 
 def costs_per_unit(plan: S.Backtest, t: dict) -> float:
@@ -1020,7 +1878,7 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
             continue
         units = int(t.get("units") or 0)
         e_ts = int(t["entry_ts"])
-        dec_ts = int(t.get("exit_signal_ts") or t.get("exit_ts") or e_ts)
+        dec_ts = int(t.get("exit_requested_ts") or t.get("exit_signal_ts") or t.get("exit_ts") or e_ts)
         dec_d, dec_m = _ny(dec_ts).date(), _minute(dec_ts)
         d0, m0 = _ny(e_ts).date(), _minute(e_ts)
         e_spot = data.spot(d0, m0)
@@ -1391,6 +2249,8 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
                     probs.append(f"leg {l.get('id')}: no recorded price at the entry {d0} {_hhmm(m0)}")
             else:
                 probs += _fill_ok(l, "entry", ref_in, side, pc, pd_)
+            if _is_new(t) and prices == "intraday" and l.get("entry_print_ts") is not None:
+                probs += _entry_bar(data, l, d0, m0, exp, k, right)
             if l.get("exit_reason") in SETTLED:
                 s = data.official_close(_session_on_or_before(exp))
                 if s is None:
@@ -1426,6 +2286,27 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
                  f"was read from {src}; each fill must be that price made {pc:g}% and ${pd_:g} a share worse (either order of the two, as "
                  f"the plan does not fix it), a buy never cheaper and a sale never dearer; legs settled at expiration at their value "
                  f"against the underlying's official close.")
+
+
+def _entry_bar(data: _Data, l: dict, d0: date, m0: int, exp: date, k: float, right: str) -> list[str]:
+    """A 7.1.0 record's entry print: the stored bar that ENDS at entry_print_ts, with that close, and the leg's last bar ending
+    by the entry."""
+    s = data.series(d0, exp, k, right)
+    if s is None:
+        return []
+    pts = int(l["entry_print_ts"])
+    if _ny(pts).date() != d0:
+        return [f"leg {l.get('id')}: entry_print_ts {_ny(pts):%Y-%m-%d %H:%M} is not on the entry session {d0}"]
+    b = _minute(pts) - 1
+    if b not in s:
+        return [f"leg {l.get('id')}: no stored bar ends at entry_print_ts {_ny(pts):%H:%M}"]
+    out = []
+    if _num(l.get("entry_print")) is not None and abs(float(l["entry_print"]) - s[b]) > CENT / 2:
+        out.append(f"leg {l.get('id')}: entry_print {float(l['entry_print']):.2f}, the stored bar ending {_ny(pts):%H:%M} closed at {s[b]:.2f}")
+    later = [x for x in s if b < x <= m0 - 1]
+    if later:
+        out.append(f"leg {l.get('id')}: the bar ending {_ny(pts):%H:%M} is not its last by the entry (one ends {_hhmm(max(later) + 1)})")
+    return out
 
 
 def _ref_price(data: _Data, prices: str, d: date, m: int, exp: date, k: float, right: str, side: int) -> float | None:

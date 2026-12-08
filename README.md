@@ -14,6 +14,7 @@ limits stated next to every number.
 
 ## Contents
 - [Quick start](#quick-start)
+- [What V12 changes](#what-v12-changes)
 - [What V11 changes](#what-v11-changes)
 - [What V10 changes](#what-v10-changes)
 - [What V9 adds](#what-v9-adds)
@@ -63,14 +64,17 @@ seconds after the other stops. Rebuild the image after pulling a new version
 (`docker compose up --build -d`): an old container keeps serving the old application.
 
 ### First five minutes
-The sidebar is three workflows: **Explore** (ask, patterns, knowledge base), **Build** (strategy IDE,
+The app opens on one question box with the newest research under it; **Library** lists every stored result and
+**Tools** opens the specialist pages. Their sidebar is three workflows: **Explore** (ask, patterns, knowledge base), **Build** (strategy IDE,
 visual builder) and **Validate** (backtests, forward validation, experiment registry). *Simple* shows the
 main path through each; *Advanced* adds the specialist tools. The calculations are the same in both.
 
-1. The app opens on **Ask**. A first run is offered the free download and four questions the stored data can already answer. Ask *"How often does SPY rise 1% after a 3% down day?"* The
+1. Ask on the first page. A first run is offered the free download and four questions the stored data can already answer. Ask *"How often does SPY rise 1% after a 3% down day?"* The
    lab shows how it read the question, checks coverage, runs it, and opens a report: the
    frequency with its confidence interval, the baseline on all sessions, a calendar of every
-   qualifying session, and the robustness checks.
+   qualifying session, and the robustness checks. With Claude Code chosen to answer
+   ([What V12 changes](#what-v12-changes)), the question opens a conversation instead, and the follow-ups below are
+   asked there.
 2. Follow up in the same notebook: *"Compare that with 2% and 4% down days"*, *"What time of
    day does it usually hit the target?"*, *"Show every qualifying historical session"*.
 3. *"Test ATM 0DTE calls on those days using historical option trade prices."* The lab finds
@@ -82,6 +86,136 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
    option contract's own prints underneath; press `?` for the keyboard shortcuts.
 5. **Market Explorer**, **Strategy Builder**, **Backtests** and **Data** remain for working
    by hand. Everything the lab runs appears there too.
+
+## What V12 changes
+V12 adds no new kind of calculation. It makes the research V11's tools already do usable from the website: a question
+typed in the browser is answered by Claude Code through Strata's own tools, every stored result opens as a page that can
+be explored, and backtests are compared side by side. It also corrects how a backtest closes positions, and every trade
+now says how its exit was really made. There is no evaluation campaign behind V12 and no report: what was checked, and
+what was not, is listed at the end of this section.
+
+- **Ask on the website, answered by Claude Code** (`strata/ai/claude_code.py`, `/api/ask`, the first page and `/c/<id>`).
+  With the Claude Code program installed and signed in on this computer, press "Answer with Claude Code" on the first
+  page once. A question is then handed to `claude -p`, the program's documented non-interactive mode, with Strata's local
+  MCP server as its only tools, in an empty folder of its own. Strata never reads, stores or forwards a sign-in: the
+  program uses its own, exactly as it does in a terminal, and each answer counts against your Claude plan like any other
+  use of Claude Code (the page shows the plan's own usage figure when the program reports one). Nothing is billed by
+  Strata and no API key is involved. The page shows the answer first, then the steps taken, how many of a batch of
+  backtests have finished, the results stored so far, and a Stop button that ends the program and its tool server (an
+  answer that was already complete when Stop was pressed stays an answer). Under an answer the page says how many of its
+  figures were found in calculated results and names any that were not. An answer that made more than four results
+  lists them as one table, each backtest under the name it was given, and offers the comparison they form: fifteen
+  backtests that are five rules at three cost settings open as the five rules at one setting, because the comparison
+  page recalculates other costs itself. A follow-up continues the same conversation. If the website's own process
+  disappears while an answer is being written, the tool server notices within a few seconds and ends the Claude Code
+  program, so an answer nobody can read any more stops using the plan. Without Claude Code the first page works as
+  before. A request that changes something is refused when a page of another website sent it.
+- **A research library** (`/library`, `/i/<id>`, `strata/plan/library.py`). Every stored result appears on its own, within
+  about a second of being stored: those the website made, those Claude Code made over MCP from a terminal and plans run
+  from the command line are read from the results folder, the older notebooks and runs from the application's database.
+  Nothing is run again and no second format exists: the pages read the records the tools already write. The results of
+  one conversation, or of one session of the tool server, form an investigation; results without that record are
+  grouped by time. A result links to what it was built on and to what used it; search finds a result by its words or
+  id.
+- **Result pages** (`/r/<id>`). The answer first, then what supports it. A study: the figure with its sample size, the
+  comparison with the baseline, year by year and by weekday, the spread of a value, and the list of sessions behind the
+  figure, each opening that session's price chart. A backtest: net and gross profit, the account at the start and the
+  end, commissions and slippage, win rate, the largest losses, the account curve, drawdown, the spread of trade
+  results, months and years, and every trade. A trade opens with the underlying's chart, the option's chart, the
+  entry and exit marked on both, the position, why it was opened, and how it was closed.
+- **Comparisons** (`/compare?ids=...`, `strata/plan/compare.py`). Account curves over one another, the figures side by
+  side, months, the spread of trades, and the effect of other commission and slippage settings without running anything
+  again. Strategies are switched on and off. The sessions every strategy traded are kept apart from each strategy's own
+  full history, and whether one strategy did better than another is answered by a paired test over the sessions both
+  traded, never by one strategy's own test. The sessions that made the difference are listed, and each opens that
+  session's one-minute chart with both strategies' entries and exits marked. Where two strategies had the same result
+  on every session they share, the page says that their lines lie on one another.
+- **What to be careful about, in plain English** (`strata/plan/insight.py`). For a backtest, each where it applies:
+  whether the profit survives its costs, what is left without the best trade and without the best three, how much of
+  the profit the best 1%, 5% and 10% of trades made, each year, the size of the sample, what the market itself did over
+  the period, how often chance alone would give such an average, how the exits were made when some were not on time,
+  and that the result is for one setting of the rule. A study gets the same for its sample, its baseline and its years.
+  No finding calls a profitable backtest an edge.
+- **Several backtests at once** (`run_backtests`, `compare_results`). Before, each backtest of a comparison was its own
+  tool call, and every slippage setting ran the strategy again. Now distinct plans run side by side (three at a time
+  on a computer with 16 GB), and other commission and slippage settings are recalculated from the stored trades when
+  costs cannot change which trades are taken or when they are closed.
+- **How a position is closed** (engine 7.1.0, [docs/PLAN_BACKTEST.md](docs/PLAN_BACKTEST.md)). Every trade records one of
+  five things: closed at the planned time at a trade of that minute; closed at the price of an older trade (at the
+  planned time from a trade up to five minutes old, or at the session's close from the last trades of that session);
+  closed later than planned, at newly recorded trades; settled at expiration; or no exit price (such a position is left
+  out of every figure and counted). A delayed exit is never shown as on time. A contract is never sold at an old print
+  on its own expiration day: an exit that was still waiting there ends in the settlement. An at-the-money strike is the
+  nearest *listed* strike. Settlement uses the underlying's official close. Sessions that closed early follow a policy
+  the plan names (`early_close`). Expirations are no longer limited to seven days: which expirations the recorded
+  trades hold is read from the store, and a plan is priced from them wherever they are stored. A session on which the
+  expiration the plan asks for is not stored, or had not traded by the entry time, gives no trade: the nearest other
+  expiration is never traded in its place (a 10-day plan is not run on 7-day contracts), and a check after the run
+  confirms every leg's expiration. A plan that trades only at the close is priced from the end-of-day quotes instead
+  when the trades of its expirations are stored on fewer than half of its period's sessions and the quotes cover more
+  of them. The tools an assistant is given list every trade with its kind of exit.
+- **Missing prices are named, never filled in.** A backtest whose trades were held through a contract and session that
+  was never downloaded is withheld, with the count. Its page offers to fetch exactly those from the data provider and
+  run the plan again (`strata fill-result <id>` does the same); nothing is downloaded until asked, and no theoretical
+  price or other contract is put in its place. The new result is a new record that names the one it was run again
+  from, and each page leads to the other. When the prices are stored but the plan was not run again (the run failed, or
+  they arrived another way), the page offers to run it again. One fetch runs for a result at a time, and a fetch that
+  is stopped keeps, and says, what it had stored by then.
+
+**What was checked, and how.** No evaluation campaign: the owner's own three questions, asked once each through the
+website on a copy of the data folder, answered by the Claude Code program installed on this computer (it reported the
+model claude-opus-5-5), with the pages driven in Chrome by `frontend/e2e-real/` (an opt-in test that never runs in CI and
+refuses the application's own data folder).
+
+- *The first-candle question*: answered on the page in 22 seconds (26 in the owner's terminal). 1,386 of 2,721 sessions
+  (50.9%); always guessing "up" was right on 53.9%.
+- *The options backtest*, asked as a follow-up in the same conversation: 37 seconds (42 in the terminal). 707 trades,
+  a loss of $2,190.80 after $8,360.80 of costs.
+- *The five strategies at three slippage settings*: 2 minutes 15 seconds (7 minutes 13 in the terminal, where each
+  backtest was a call of its own). One tool call ran the 15 backtests; the page counted them as they finished and
+  listed each result as it was stored; the answer's 61 figures were all found in calculated results.
+- *Against the owner's saved calculations.* The 16 backtests of those two answers were compared trade by trade with the
+  ones the owner's terminal session had stored before the execution corrections: on every session the saved runs covered
+  (706, 709 or 36 of them, by strategy) each trade is the same contract with the same result to the cent. The only
+  difference is the session of 7 December 2026, stored since. What the corrections changed in these results is what each
+  trade says about its exit: of strategy A's 707 exits, 680 were made at a trade of the planned minute and 27 at a trade
+  one to five minutes old; the every-day strategies have one to three exits each that were made later than planned and
+  are now labelled so.
+- *Stop* ended a running answer and left no tool server behind.
+- *A follow-up that needed no new calculation*, asked in the same conversation after an interrupted answer, was
+  answered in 5 seconds from the earlier results; its 7 figures were all found in them.
+- *Missing prices*: two backtests withheld for 7 and 13 missing contract-days had exactly those fetched from Alpaca (6
+  and 9 requests) into the copy and were run again from their pages. The first gave a result (247 trades) that names the
+  result it was run again from. (For these two fetches the test's server read the provider's key from the operating
+  system's credential store, where the application keeps it: an opt-in switch of the test.) The second stayed withheld: the independent check disagreed with the engine about one
+  trade, an exit that waited on the contract's expiration day. The two had read the rule differently; it is now written
+  down (the contract is settled, not sold at an old print), the check follows it, and the plan run again is confirmed
+  (63 trades).
+- *The pages*, on those real results: the backtest page's charts, its filters by outcome, by kind of exit and by month,
+  a trade opened with both price charts and the next one; the comparison with a strategy switched off and on, both
+  scopes, other costs recalculated, the sessions behind a difference and one of them opened; the conversation at 1,280
+  and 800 pixels with nothing running off the side.
+- *The ordinary suites*: 3,464 backend tests pass (273 opt-in ones are skipped), the type check and the build are clean,
+  and the 62 browser tests pass in Chrome.
+
+**Not checked, and known limits.**
+- Answers through the website use the Claude plan's allowance like any other use of Claude Code; a comparison of
+  fifteen backtests uses far more than one question.
+- The older tool pages (Settings, Data and the specialist tools) keep their earlier layout.
+- Not looked at in a browser on real results: a study that measures a value instead of how often, a position of
+  several legs, and a position with no exit price.
+- A position whose legs expire on different days, with an exit still waiting at the close of the earlier leg's last
+  session while the later leg did not trade at all that session: the engine settles the one and carries the other to
+  the next session, the independent check does not follow that case yet, and such a result is withheld.
+- "auto" chooses between recorded trades and end-of-day quotes from the sessions of the plan's period, whatever its
+  entry conditions; a plan that enters on few sessions can name its prices itself.
+- A plan run again on unchanged data is the same result under the same id, so the record keeps only the latest
+  conversation and batch name it was run in.
+- A fetch of missing prices that is ended by force in the middle of a download was not exercised.
+- Whether a result depends on its parameter choices is said as a caution; testing nearby settings means asking for
+  those backtests.
+- The opt-in comparison of studies with figures recorded for an earlier state of the market store
+  (`STRATA_REGRESSION=studies`) fails where the store has grown since; it was not re-recorded.
 
 ## What V11 changes
 V11 stops trying to read English with Strata's own code. A language model reads the request and writes a **research
@@ -990,8 +1124,10 @@ counted as "condition false".
 - **Missing data is never filled with model prices** in historical mode. Stale quotes are
   rejected for entries; missing quotes defer exits; contracts at expiration settle at intrinsic.
 - **Settlement.** Cash-settled index options settle at the close (or the open for AM-settled
-  monthlies). Physically settled options such as SPY deliver stock, sold at the next open with
-  stock slippage. Short American options can be assigned early.
+  monthlies). Physically settled options such as SPY are, since engine 7.1.0, closed at their
+  intrinsic value against the official close (the position is flagged `settled_at_intrinsic`).
+  Delivering the stock and selling it at the next open with stock slippage is the explicit
+  setting `physical_settlement: close_next_open`. Short American options can be assigned early.
 - **Splits.** Vendor split-adjusted price history is re-expressed in as-traded terms so it lines
   up with as-traded option strikes; open contracts are adjusted on the split date.
 - **Margin.** Strategy-based Reg-T or cash. Margin deficits liquidate positions.
@@ -1090,6 +1226,8 @@ cd backend && .venv/bin/strata validate           # fourteen steps on real obser
 cd backend && .venv/bin/strata bench --check      # performance against the recorded baseline
 cd backend && STRATA_LIVE=1 .venv/bin/python -m pytest tests/test_live.py -rs   # opt-in, per provider
 cd frontend && pnpm build && pnpm e2e             # browser tests (PW_CHANNEL=chrome uses your Chrome)
+cd frontend && STRATA_REAL_DATA=/a/copy/of/data PW_CHANNEL=chrome pnpm exec playwright test -c e2e-real/real.config.ts
+                                                  # opt-in, by hand: the website asks your own Claude Code (uses your plan)
 ```
 The unit suite runs with downloads off and never touches the OS keychain. On top of the V2
 coverage it adds regression tests for truncated and paginated responses, partial sessions,

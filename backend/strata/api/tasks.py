@@ -228,4 +228,12 @@ def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict
         from strata.data.catalog import invalidate
         invalidate()
         return out
+    if kind == "result_fill":
+        # V12: fetch the recorded prices a stored backtest's trades were held through and never had, then run its plan again
+        from strata.data.fill import run_job
+        try:
+            return run_job(payload, progress, should_cancel)
+        finally:
+            from strata.ai.toolagent import close_toolkit
+            close_toolkit()
     raise ValueError(f"unknown job kind {kind}")

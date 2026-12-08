@@ -433,7 +433,9 @@ class Execution(Strict):
     expiry_day_minutes: int = Field(60, ge=1)
     early_assignment: bool = True
     assignment_extrinsic_threshold: float = 0.05
-    physical_settlement: Literal["close_next_open", "intrinsic"] = "close_next_open"
+    # engine 7.1.0: settled in cash at intrinsic value against the official close by default (as research plans and the independent
+    # re-pricing do); "close_next_open" (deliver the shares, sell them at the next open) stays an explicit choice
+    physical_settlement: Literal["close_next_open", "intrinsic"] = "intrinsic"
     # V11 research plans (strata.plan.backtest), both off by default. A plan says a fill is `extra_slippage_pct` worse than the
     # recorded price and THEN `slippage_per_contract` worse on top; the default order adds the dollars first and scales them too.
     slippage_percent_first: bool = False

@@ -174,10 +174,9 @@ REFUSED = {
     "stop-loss size without a stop": (bt(size={"type": "risk_dollars", "value": 1000, "basis": "stop_loss"}), "size.basis", "no stop"),
     "premium size on a sold position": (bt(legs=[leg("p", "sell", "put")], size={"type": "premium_dollars", "value": 1000}), "size.type", "costs nothing"),
     # prices
-    "end-of-day quotes with a 10:00 entry": (bt(legs=[leg("c", exp=30)]), "entry.at[0]", "leg 'c'"),
+    # V12: a 30-day leg entered at 10:00 under "auto", and a leg 10 days or two weeks out under "intraday", are no longer refused
+    # here: which expirations the recorded trades hold is read from the store's index when the plan runs (test_v12_plan_execution)
     "end-of-day asked with a 10:00 entry": (bt(prices="end_of_day"), "entry.at[0]", "asks for the end-of-day"),
-    "intraday with a leg 10 days out": (bt(legs=[leg("c", exp=10)], prices="intraday"), "legs[0].expiration", "up to 7 days out"),
-    "intraday with a leg two weeks ahead": (bt(legs=[leg("c", exp={"weekday": "fri", "weeks_ahead": 2})], prices="intraday"), "legs[0].expiration", "up to 7 days out"),
     # conditions that do not look at the data
     "entry condition on fixed numbers": (bt(where=[cmp(1, "<", 2)]), "entry.where[0]", "fixed numbers"),
     "entry dates all on a weekend": (bt(where=[{"type": "dates", "dates": ["2024-06-01", "2024-06-02"]}]), "entry.where[0]", "Saturday or a Sunday"),
@@ -315,105 +314,29 @@ def test_a_time_distribution_counts_whole_minutes_only():
         assert problems(td(v)), v  # arithmetic on times other than a difference is refused where it is written
 
 
-def test_a_fixed_expiration_date_is_counted_from_the_first_day_of_the_period():
-    """One exact date is within reach of the recorded intraday trades when no entry is more than 7 days before it. It was always
-    taken as beyond 7 days, so a 10:00 entry three days before the date was refused with a statement that was not true."""
+def test_no_expiration_is_refused_by_a_fixed_number_of_days():
+    """V12 (the execution convention, section 7): the plan check no longer refuses a leg for being more than 7 days out, nor offers
+    a later start of the period to bring a dated leg within 7 days. Which expirations the recorded intraday trades hold is read
+    from the store's index when the plan runs; under "auto" a plan that enters or exits during the session is priced from them.
+    (Until V12 these plans were refused here, with ways out counted in 7-day steps; those tests are replaced by this one.)"""
     from strata.plan.prices import price_mode
     dated = [leg("c", exp={"date": "2025-01-10"})]
-    near = bt(dated, period={"start": "2025-01-03", "end": "2025-01-10"})
-    assert problems(near) == [] and price_mode(PLAN.validate_python(near))[0] == "intraday"
-    out = problems(bt(dated, period={"start": "2025-01-02", "end": "2025-01-10"}))
-    assert len(out) == 1 and out[0].path == "entry.at[0]" and "8 days after the first day of the plan's period (2025-01-02)" in out[0].message
-    assert "start the period on a day from 2025-01-03 to 2025-01-10" in out[0].message and "days of the entry, for which" not in out[0].message
-    out = problems(bt(dated, period={"end": "2025-01-10"}))
-    assert len(out) == 1 and "the plan's period has no first day" in out[0].message and "start the period on a day from 2025-01-03 to 2025-01-10" in out[0].message
-    # the range is bounded as said: its last day is accepted, the day after it is not (the leg would have expired before the period)
-    assert problems(bt(dated, period={"start": "2025-01-10", "end": "2025-01-10"})) == []
-    assert problems(bt(dated, period={"start": "2025-01-13", "end": "2025-01-17"}))
-    # at the close, on the end-of-day quotes, it is tested as before
+    for d in (bt(dated, period={"start": "2025-01-02", "end": "2025-01-10"}), bt(dated, period={"end": "2025-01-10"}), bt([leg("c", exp=30)]),
+              bt([leg("c", exp=10)], prices="intraday"), bt([leg("c", exp={"weekday": "fri", "weeks_ahead": 2})], prices="intraday")):
+        assert problems(d) == [], d
+        assert price_mode(PLAN.validate_python(d))[0] == "intraday"
+    # at the close it is tested as before
     assert problems(bt(dated, at=("close",), exits={"hold_to_expiration": True}, max_open=30)) == []
 
 
-def test_a_same_day_leg_is_not_counted_among_the_far_ones_when_the_ways_out_are_listed():
-    """`max_days(...) or 99` took a leg expiring the same day (0 days) for one with no bound, and the way out by
-    `"prices": "intraday"` was then left out of the message."""
-    mixed = bt([leg("a"), leg("b", side="sell", strike={"type": "atm", "points": 5}, exp={"sessions": 5})])
-    out = problems(mixed)
-    assert len(out) == 1 and out[0].path == "entry.at[0]" and 'or write `"prices": "intraday"`' in out[0].message, out
-
-
-def _follow(d: dict, start: str, **legs) -> dict:
-    """The plan with its period started on `start` and some legs' expirations replaced, as a message's advice says."""
-    d = copy.deepcopy(d)
-    d["period"]["start"] = start
-    for lid, exp in legs.items():
-        next(l for l in d["legs"] if l["id"] == lid)["expiration"] = exp
-    return d
-
-
-def test_a_later_start_of_the_period_is_offered_only_when_following_it_makes_the_plan_acceptable():
-    """The way out "start the period on D or later" took the EARLIEST dated leg: with two far dates the later one was still beyond
-    7 days and the plan was refused again; with the dates more than 7 days apart no start works at all; and with a leg counted
-    from the entry (30 days) a later start alone never helps. Every piece of advice is followed here and must be accepted."""
-    put, hedge = leg("a", "sell", "put"), leg("b", "buy", "put", {"type": "from_leg", "leg": "a", "points": -3})
-    hold = {"hold_to_expiration": True}
-    # two far dates 7 days apart: the start is counted from the LATER one
-    two = bt([{**put, "expiration": {"date": "2025-03-21"}}, {**hedge, "expiration": {"date": "2025-03-28"}}], exits=hold, max_open=10,
-             period={"start": "2025-03-03", "end": "2025-03-28"})
-    out = problems(two)
-    assert len(out) == 1 and "start the period on 2025-03-21 (it can start no later: leg 'a' expires that day)" in out[0].message, out
-    assert "2025-03-14" not in out[0].message and "or later" not in out[0].message, out
-    assert problems(_follow(two, "2025-03-21")) == []
-    assert problems(_follow(two, "2025-03-24")), "a later start is refused (leg a has expired), which is why the advice names one day"
-    assert problems(_follow(two, "2025-03-20")), "a day earlier is still refused: the advice names the first start that works"
-    # two dates more than 7 days apart (reproduction 1): no start works, and none is offered
-    apart = bt([{**put, "expiration": {"date": "2025-03-14"}}, {**hedge, "expiration": {"date": "2025-03-28"}}], exits=hold, max_open=10,
-               period={"start": "2025-03-03", "end": "2025-03-28"})
-    out = problems(apart)
-    assert len(out) == 1 and "start the period on" not in out[0].message, out
-    assert "A later start of the period does not help: leg 'a' expires on 2025-03-14 and leg 'b' on 2025-03-28, more than 7 days apart" in out[0].message
-    for day in ("2025-03-07", "2025-03-14", "2025-03-21"):  # what the old message said, the latest start allowed, the later date minus 7
-        assert problems(_follow(apart, day)), day
-    assert problems({**apart, "entry": {"at": ["close"], "max_open": 10}}) == []  # the way out that is offered works
-    # the earlier date inside the window, the later one far: the later date decides, and the earlier must not be before the start
-    near_far = _follow(apart, "2025-03-10")
-    out = problems(near_far)
-    assert len(out) == 1 and "start the period on" not in out[0].message and "does not help" in out[0].message, out
-    # a dated leg with a leg counted from the entry (reproduction 2): the start alone is refused, so the counted leg is named too
-    d30 = bt([{**put, "expiration": {"date": "2025-03-21"}}, {**hedge, "expiration": {"days": 30}}], exits=hold, max_open=10,
-             period={"start": "2025-03-03", "end": "2025-03-21"})
-    out = problems(d30)
-    assert len(out) == 1 and "start the period on a day from 2025-03-14 to 2025-03-21 and also give leg 'b' an expiration within 7 days of the entry" in out[0].message, out
-    assert problems(_follow(d30, "2025-03-14")), "the start alone: still refused, as the message says"
-    assert problems(_follow(d30, "2025-03-14", b={"days": 7})) == []
-    # one far date (the case the way out was written for) is unchanged
-    one = bt([{**put, "expiration": {"date": "2025-03-21"}}, {**hedge, "expiration": {"date": "2025-03-21"}}], exits=hold, max_open=10,
-             period={"start": "2025-03-13", "end": "2025-03-21"})
-    out = problems(one)
-    assert len(out) == 1 and "start the period on a day from 2025-03-14 to 2025-03-21" in out[0].message and problems(_follow(one, "2025-03-14")) == []
-    assert problems(_follow(one, "2025-03-21")) == [], "the last day of the range it names is accepted too"
-    # the period's end bounds the range when it comes before the first leg's date
-    ends_early = _follow(one, "2025-03-13")
-    ends_early["period"]["end"] = "2025-03-18"
-    out = problems(ends_early)
-    assert len(out) == 1 and "start the period on a day from 2025-03-14 to 2025-03-18" in out[0].message, out
-    ends_early["period"]["end"] = "2025-03-14"
-    out = problems(ends_early)
-    assert len(out) == 1 and "start the period on 2025-03-14 (it can start no later: the period ends that day)" in out[0].message, out
-    # a period that ends more than 7 days before the date: no start inside it helps, and that is said
-    early = _follow(one, "2025-03-03")
-    early["period"]["end"] = "2025-03-07"
-    out = problems(early)
-    assert len(out) == 1 and "start the period on" not in out[0].message and "the period ends on 2025-03-07, more than 7 days before 2025-03-21" in out[0].message, out
-
-
 def test_every_way_out_of_end_of_day_prices_works_when_followed_as_written():
-    """The verifier's three cases: "enter and exit at the close" with `"time": "close"` taken literally is refused (an exit at the
-    close of the entry day is not after an entry at the close); the close way was offered on an instrument with no end-of-day quotes
-    as if it surely worked; and "choose expirations within 7 days" applied only to the counted leg left a dated leg 18 days out."""
+    """The verifier's cases: "enter and exit at the close" with `"time": "close"` taken literally is refused (an exit at the close
+    of the entry day is not after an entry at the close); the close way was offered on an instrument with no end-of-day quotes as
+    if it surely worked. V12: only a plan that asks for the end-of-day quotes is refused this way, and the other way out is
+    "auto" (the recorded intraday trades, for the expirations the store holds), not "expirations within 7 days"."""
     put, hedge = leg("a", "sell", "put"), leg("b", "buy", "put", {"type": "from_leg", "leg": "a", "points": -3})
     apart = bt([{**put, "expiration": {"date": "2025-03-14"}}, {**hedge, "expiration": {"date": "2025-03-28"}}], exits={"time": "15:00"},
-               max_open=10, period={"start": "2025-03-03", "end": "2025-03-28"})
+               max_open=10, period={"start": "2025-03-03", "end": "2025-03-28"}, prices="end_of_day")
     msg = problems(apart)[0].message
     assert '`"time": "close"` with `"sessions_later"` of 1 or more, or `hold_to_expiration`' in msg, msg
     at_close = {**apart, "entry": {"at": ["close"], "max_open": 10}}
@@ -423,17 +346,11 @@ def test_every_way_out_of_end_of_day_prices_works_when_followed_as_written():
     # the check cannot see the stored data: the close way says what it needs and what to do where it is missing
     assert "which needs end-of-day option quotes of SPY (describe_data says which instruments have them; where there are none, this cannot be tested as asked: tell the user)" in msg
     assert "end-of-day option quotes of IWM" in problems({**apart, "symbol": "IWM"})[0].message
-    # a dated far leg beside a counted one: "expirations within 7 days" names the dated leg too, and following it so is accepted
-    d30 = bt([{**put, "expiration": {"date": "2025-03-21"}}, {**hedge, "expiration": {"days": 30}}], exits={"hold_to_expiration": True},
-             max_open=10, period={"start": "2025-03-03", "end": "2025-03-21"})
-    msg = problems(d30)[0].message
-    assert "choose expirations within 7 days of the entry for every leg, including leg 'a' (now dated 2025-03-21)" in msg, msg
-    assert problems(_follow(d30, "2025-03-03", b={"days": 7})), "the counted leg alone: still refused"
-    both = copy.deepcopy(d30)
-    both["legs"][0]["expiration"] = both["legs"][1]["expiration"] = {"days": 7}
-    assert problems(both) == []
-    # with no counted leg the way is not offered (only exact dates: changing them is not "choosing" within the plan's own rule)
-    assert "choose expirations within" not in problems(apart)[0].message
+    # the other way out, followed as written, is accepted
+    assert 'or write `"prices": "auto"`' in msg and "within 7 days" not in msg
+    assert problems({**apart, "prices": "auto"}) == []
+    # left to "auto", a plan that enters during the session is never sent to the end-of-day quotes
+    assert problems({**apart, "prices": "auto"}) == [] and problems({k: v for k, v in apart.items() if k != "prices"}) == []
 
 
 def _zone_example(message: str) -> dict | None:

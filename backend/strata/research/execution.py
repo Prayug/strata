@@ -128,7 +128,8 @@ def build_scenarios(cfg: dict, quotes_available: bool = False, eod: bool = False
         add("assign_early", "Assignment", "Short legs assigned earlier", "A short in-the-money option is assigned once its remaining time value falls below $0.25 (the run used $" + f"{float(ex.get('assignment_extrinsic_threshold', 0.05)):.2f}).",
             _set_exec(cfg, early_assignment=True, assignment_extrinsic_threshold=0.25), 2)
         add("assign_never", "Assignment", "No early assignment", "Short options are never assigned before expiration.", _set_exec(cfg, early_assignment=False), 1)
-        other = "intrinsic" if ex.get("physical_settlement", "close_next_open") == "close_next_open" else "close_next_open"
+        # the engine's own default (strata.engine.models.Execution.physical_settlement) is "intrinsic" since engine 7.1.0
+        other = "intrinsic" if ex.get("physical_settlement", "intrinsic") == "close_next_open" else "close_next_open"
         add("settle", "Assignment", "Delivered stock settled " + ("at intrinsic value" if other == "intrinsic" else "at the next open"), "Stock delivered by exercise or assignment is " + ("valued at the expiration close with no overnight risk." if other == "intrinsic"
             else "sold at the next session's open, taking the overnight gap."), _set_exec(cfg, physical_settlement=other), 2)
     else:

@@ -50,6 +50,7 @@ def test_a_leg_half_sold_by_a_stage_then_sold_at_the_expiration_close_is_partly_
 
 def test_a_leg_half_sold_by_a_stage_then_exercised_is_partly_an_expiration_value(tmp_path):
     cfg = two_contracts(config(REGULAR, {}, end=EARLY), HALF_AT_NOON)
+    cfg["execution"]["physical_settlement"] = "close_next_open"  # engine 7.1.0: the default is now "intrinsic"; delivery is asked for
     t = trade_on(run_backtest(cfg, store=make_store(tmp_path / "market")), REGULAR)
     [l] = option_legs(t)
     assert l["exit_reason"] == "exercised" and l["exit_price"] == pytest.approx((call_price(REGULAR, 720, 500.0, REGULAR) + 5.0) / 2)

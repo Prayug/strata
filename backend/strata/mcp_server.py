@@ -1,7 +1,8 @@
 """Strata as a local Model Context Protocol (MCP) server.
 
-    python -m strata.mcp_server [--data-dir PATH] [--results-dir PATH] [--workers 2] [--memory-mb 4096]
-                                [--study-seconds 60] [--backtest-seconds 240] [--results-mb 2048]
+    python -m strata.mcp_server [--data-dir PATH] [--results-dir PATH] [--workers N] [--memory-mb 4096]
+                                [--study-seconds 60] [--backtest-seconds 240] [--results-mb 2048] [--conversation ID]
+                                [--owner-pid PID]
     python -m strata.mcp_server --self-test        start, list the tools through a real MCP client, run one study, stop
 
 An AI assistant (Claude Code, Claude Desktop, or any other MCP client) starts this program and talks to it over standard
@@ -17,7 +18,7 @@ What this process can and cannot do, by construction:
   results          written only to one folder (`<data>/plan_results`, or --results-dir), two small files per result (the
                    result, and a short entry for listings), named by a 12-character id the server makes itself. Nothing
                    deletes old results. The folder has a size limit (--results-mb, default 2048): once its .json files hold that
-                   much, run_study and run_backtest are refused before calculating anything, and stored results stay readable.
+                   much, run_study, run_backtest and run_backtests are refused before calculating anything, and stored results stay readable.
   credentials      every environment variable that looks like a key, token or secret is removed before any part of Strata is
                    loaded, the `.env` file is not read, and the lookup of stored keys is switched off: the process and its
                    workers hold no provider credential, so no tool result can contain one.
@@ -25,7 +26,16 @@ What this process can and cannot do, by construction:
   brokerage        none. There is no order, account or trading code behind any tool.
   time and memory  each calculation runs in one of a fixed number of worker processes with a time limit and a memory limit;
                    one that exceeds either is stopped and the tool returns the reason. A request beyond the number of workers
-                   waits, then is refused.
+                   waits, then is refused. By default 3 workers on a computer with 16 GB of memory or more, else 2.
+  provenance       every stored result says it came through this server ("via": "mcp"), with a session id made once per
+                   process, its order in the session, the results read before it, and --conversation when the website
+                   started this server for one of its conversations.
+  its owner        with --owner-pid (the website gives its own process when it starts an answer): once that process is
+                   gone (one that has ended but was not yet collected by its parent counts as gone), the program that
+                   started this server is ended if "claude" is in its command line (any letter case), so an answer nobody
+                   reads any more does not go on being written. Any other program that started it (a shell the command was
+                   typed into, a wrapper) is never signalled, nor is process 1: this server then only stops itself, its
+                   calculation workers closed. Without the flag (a terminal, a desktop client) nothing is watched.
 
 Connecting (Claude Code):   claude mcp add strata -- /path/to/backend/.venv/bin/python -m strata.mcp_server
 docs/MCP.md has the other clients and a walk-through.
@@ -38,6 +48,24 @@ import re
 import sys
 
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
+_CONVERSATION = re.compile(r"^[0-9a-f]{12}$")
+GB = 1024 ** 3
+
+
+def memory_bytes() -> int | None:
+    """The computer's physical memory, or None when the system does not say."""
+    try:
+        n = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return None
+    return n if n > 0 else None
+
+
+def default_workers(memory: int | None = None) -> int:
+    """Calculations at once when --workers is not given: 3 on a computer with 16 GB of memory or more, else 2. A machine sold
+    as 16 GB may report a little less, so 15.5 GB counts as 16."""
+    m = memory_bytes() if memory is None else memory
+    return 3 if m is not None and m >= 15.5 * GB else 2
 
 
 def seal_environment() -> list[str]:
@@ -58,22 +86,128 @@ def _parse(argv: list[str]):
     ap = argparse.ArgumentParser(prog="strata.mcp_server", description="Strata research tools as a local MCP server (stdio).")
     ap.add_argument("--data-dir", help="the Strata data folder (default: STRATA_DATA_DIR, else the repository's data/)")
     ap.add_argument("--results-dir", help="where results are kept (default: <data>/plan_results)")
-    ap.add_argument("--workers", type=int, default=2, help="calculations that may run at once (default 2)")
+    ap.add_argument("--workers", type=int, default=None, help="calculations that may run at once, 1 to 8 (default 3 with 16 GB of memory or more, else 2)")
     ap.add_argument("--memory-mb", type=int, default=4096, help="memory limit of one calculation worker (default 4096)")
     ap.add_argument("--study-seconds", type=float, default=60.0, help="time limit of one study (default 60)")
     ap.add_argument("--backtest-seconds", type=float, default=240.0, help="time limit of one backtest (default 240)")
     ap.add_argument("--results-mb", type=float, default=2048.0,
-                    help="size limit of the results folder; at it, run_study and run_backtest are refused and nothing is deleted (default 2048)")
+                    help="size limit of the results folder; at it, the three run tools are refused and nothing is deleted (default 2048)")
     ap.add_argument("--wait-seconds", type=float, default=30.0, help="how long a request waits for a free worker before it is refused (default 30)")
+    ap.add_argument("--conversation", default=None, help="the website conversation this server was started for (12 lowercase hexadecimal characters); kept with every result")
+    ap.add_argument("--owner-pid", type=int, default=None,
+                    help="the process this server's answer is written for (the Strata website gives its own). When it is gone (a process that "
+                         "has ended but was not yet collected counts as gone), the program that started this server is ended if \"claude\" is "
+                         "in its command line (any letter case); any other program, a shell for one, is never signalled, nor is process 1, "
+                         "and this server only stops itself, its calculation workers closed")
     ap.add_argument("--self-test", action="store_true", help="connect to a copy of this server with a real MCP client, call a few tools, print what happened, and exit")
     a = ap.parse_args(argv)
+    if a.owner_pid is not None and a.owner_pid <= 1:
+        ap.error("--owner-pid must be the id of a process (more than 1)")
+    if a.workers is None:
+        a.workers = default_workers()
     if not 1 <= a.workers <= 8:
         ap.error("--workers must be between 1 and 8")
     if a.memory_mb < 256:
         ap.error("--memory-mb must be at least 256")
     if not (math.isfinite(a.results_mb) and a.results_mb > 0):
         ap.error("--results-mb must be a number more than 0 (not inf or nan)")
+    if a.conversation is not None and not _CONVERSATION.match(a.conversation):
+        ap.error("--conversation must be 12 lowercase hexadecimal characters")
     return a
+
+
+def _exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # it exists and is not ours to signal
+        return True
+    return True
+
+
+def _ps(field: str, pid: int) -> str | None:
+    """One field of `ps` for `pid`, or None when it cannot be told."""
+    import subprocess
+    try:
+        r = subprocess.run(["ps", "-o", f"{field}=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _zombie(pid: int) -> bool:
+    """Has `pid` ended without being collected by its parent yet (a zombie, as a server's worker is under a reloader that
+    does not collect it)? False when it cannot be told, so that a process is never taken for gone by mistake."""
+    if os.path.isdir("/proc/self"):
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                data = f.read()
+        except OSError:
+            return False
+        # the state follows the program's name, which is in brackets and may itself hold spaces or brackets
+        return data[data.rfind(b")") + 2:][:1] == b"Z"
+    state = _ps("stat", pid)
+    return bool(state) and state.startswith("Z")
+
+
+def _command_line(pid: int) -> str | None:
+    """The command line of `pid`, or None when it cannot be read."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except OSError:
+        return _ps("command", pid)
+
+
+def watch_owner(owner: int, every: float = 1.0, grace: float = 5.0, stop_self=None, zombie_every: float = 2.0):
+    """The website starts the Claude Code program for one answer and reads it as it is written. When the website's process
+    is gone without having ended the program (it was killed, or it crashed), nobody reads the answer any more, yet the
+    program would go on working, and using the owner's Claude plan, until it had finished. This thread looks once a second
+    whether the owner is there, and about every two seconds whether it has ended without being collected by its parent (a
+    zombie counts as gone; when that cannot be told, the owner counts as there). When the owner is gone it reads the command
+    line of the program that started this server (its parent). Only when "claude" is in it (in any letter case) is that
+    program ended: politely, and by force if that is ignored for `grace` seconds; the server itself then ends as it does
+    whenever its client goes away. Any other parent (a shell the command was typed into, a wrapper) is never signalled, nor
+    is process 1: `stop_self` is called instead, which ends this server alone."""
+    import signal
+    import threading
+    import time
+
+    def run() -> None:
+        parent = os.getppid()
+        looked = time.monotonic()
+        while _exists(owner):
+            if time.monotonic() - looked >= zombie_every:
+                looked = time.monotonic()
+                if _zombie(owner):
+                    break
+            time.sleep(every)
+            if os.getppid() != parent:  # the program has ended by itself: nothing is left to end
+                return
+        if os.getppid() != parent:
+            return
+        if parent <= 1 or "claude" not in (_command_line(parent) or "").lower():
+            if stop_self is not None:
+                stop_self()
+            return
+        try:
+            os.kill(parent, signal.SIGTERM)
+        except OSError:
+            return
+        end = time.monotonic() + grace
+        while time.monotonic() < end:
+            if os.getppid() != parent:
+                return
+            time.sleep(0.1)
+        try:
+            os.kill(parent, signal.SIGKILL)
+        except OSError:
+            pass
+    t = threading.Thread(target=run, name="strata-owner-watch", daemon=True)
+    t.start()
+    return t
 
 
 def build_toolkit(a):
@@ -95,11 +229,13 @@ def build_toolkit(a):
     pool = Pool(market, workers=a.workers, memory_mb=a.memory_mb, wait_seconds=a.wait_seconds)
     # `strata.plan` (the command line) builds its own arguments without --results-mb: it keeps the default limit
     limits = Limits(study_seconds=a.study_seconds, backtest_seconds=a.backtest_seconds, results_mb=getattr(a, "results_mb", Limits.results_mb))
-    return Toolkit(store=MarketStore(market), results=results, runner=pool, limits=limits), pool
+    # who stores the results (CONTRACT B): this server, unless `strata.plan` (the command line) says it is the caller
+    origin = {"via": getattr(a, "via", None) or "mcp", "conversation": getattr(a, "conversation", None)}
+    return Toolkit(store=MarketStore(market), results=results, runner=pool, limits=limits, origin=origin), pool
 
 
-# Tools that only read; the two `run_` tools also store their result (in the results folder, by id) and nothing else.
-_STORES_A_RESULT = ("run_study", "run_backtest")
+# Tools that only read; the `run_` tools also store their results (in the results folder, by id) and nothing else.
+_STORES_A_RESULT = ("run_study", "run_backtest", "run_backtests")
 _TEXT_TOOLS = {"plan_guide": "guide"}  # long prose is returned as plain text, not as a JSON string full of \n
 
 
@@ -154,10 +290,26 @@ async def serve(toolkit) -> None:
 
 async def self_test(argv: list[str]) -> int:
     """Start a copy of this server as a child process and use it the way an assistant would, through the SDK's client."""
-    import json
-
     from mcp import Client, StdioServerParameters
-    args = ["-m", "strata.mcp_server"] + [x for x in argv if x != "--self-test"]
+    rest = [x for x in argv if x != "--self-test"]
+    # The study this runs is a test and not research: unless a results folder is named, it goes to a folder of its own that is
+    # removed afterwards, so it never shows up in the library beside the owner's results.
+    own = None
+    if not any(x == "--results-dir" or x.startswith("--results-dir=") for x in rest):
+        import tempfile
+        own = tempfile.mkdtemp(prefix="strata-self-test-")
+        rest += ["--results-dir", own]
+    try:
+        return await _self_test(rest, Client, StdioServerParameters)
+    finally:
+        if own:
+            import shutil
+            shutil.rmtree(own, ignore_errors=True)
+
+
+async def _self_test(rest: list[str], Client, StdioServerParameters) -> int:
+    import json
+    args = ["-m", "strata.mcp_server"] + rest
     env = {**os.environ, "FAKE_PROVIDER_API_KEY": "sk-self-test-must-never-appear"}
     seen = []
     async with Client(StdioServerParameters(command=sys.executable, args=args, env=env)) as client:
@@ -193,6 +345,24 @@ async def self_test(argv: list[str]) -> int:
         return 0 if ok and not leaked else 1
 
 
+def _stop_self(held: dict) -> None:
+    """End this server from the owner watcher's thread: its calculation workers first, then the process. The main thread may
+    be waiting to read standard input, which a parent other than Claude Code can hold open for ever, so it cannot be asked
+    to return."""
+    pool = held.get("pool")
+    if pool is not None:
+        try:
+            pool.close()
+        except Exception:  # noqa: BLE001
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+    os._exit(0)
+
+
 def main(argv: list[str] | None = None) -> int:
     seal_environment()
     a = _parse(list(sys.argv[1:] if argv is None else argv))
@@ -204,7 +374,11 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if a.self_test:
         return anyio.run(self_test, list(sys.argv[1:] if argv is None else argv))
+    held: dict = {"pool": None}
+    if a.owner_pid is not None:
+        watch_owner(a.owner_pid, stop_self=lambda: _stop_self(held))
     toolkit, pool = build_toolkit(a)
+    held["pool"] = pool
     try:
         anyio.run(serve, toolkit)
     except KeyboardInterrupt:

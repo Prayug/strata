@@ -5,11 +5,16 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.1.0: how a backtest executes and what its records say (V12): every trade records its exit kind (on_time, older_trade,
+#        delayed, settlement, unavailable), the instant its exit was decided and the age of each leg's recorded prices; a research
+#        plan's position left without an exit price when the stored data ends is reported apart and in no figure; "at the money"
+#        is counted over the listed strikes; a leg is valued at the official close at or after its last close; a position open
+#        on a session stored in part is priced from what is stored; the older path settles at intrinsic value by default.
 # 7.0.3: a clock exit set for the session's closing minute is carried out at the close; before, the position was not sold
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.0.3"
+ENGINE_VERSION = "7.1.0"
 
 
 def _load_dotenv() -> None:

@@ -860,59 +860,72 @@ class OptionBarSource(Source):
         batches = self.batches(todo)
         ensure_symbol(self.store, sym, has_options=True)
         throttle = Throttle(self.rate)
-        with _client() as client:
-            for bi, (contracts, sessions) in enumerate(batches):
-                if should_cancel and should_cancel():
-                    raise Cancelled()
-                if progress:
-                    progress(bi / max(len(batches), 1), f"{self.label}: {sym} option trades {sessions[0]}{' .. ' + str(sessions[-1]) if len(sessions) > 1 else ''} ({len(contracts)} contract{'s' if len(contracts) != 1 else ''})")
-                throttle.wait()
-                want = {(d, c.occ) for d in sessions for c in contracts if c in todo.get(d, ())}
-                try:
-                    bars, status, pages = self.fetch_batch(client, sym, contracts, sessions)
-                except SourceError as e:
-                    # nothing from this batch is written or indexed: it will be fetched again
-                    rep["pairs_failed"] += len(want)
-                    if len(rep["errors"]) < 8:
-                        rep["errors"].append(f"{sessions[0]}: {str(e)[:220]}")
-                    continue
-                rep["requests"] += 1
-                rep["pages"] += pages
-                bars, stats = validate_trade_bars(bars, self.require_volume)
-                for k, v in stats.items():
-                    if k != "input_rows" and v:
-                        rep["rejected"][k] = rep["rejected"].get(k, 0) + v
-                counts: dict[tuple, int] = {}
-                if not bars.is_empty():
-                    g = bars.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").dt.date().alias("_d")).group_by("_d", "occ").agg(pl.len().alias("n"))
-                    counts = {(r["_d"], r["occ"]): r["n"] for r in g.iter_rows(named=True)}
-                    keep = pl.DataFrame({"_d": [k[0] for k in status], "occ": [k[1] for k in status]}, schema={"_d": pl.Date, "occ": pl.String})
-                    bars = bars.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").dt.date().alias("_d")).join(keep, on=["_d", "occ"], how="semi").drop("_d")
-                by_occ = {c.occ: c for c in contracts}
-                now = datetime.now(timezone.utc)
-                rows = []
-                for (d, occ), st in status.items():
-                    if (d, occ) not in want and (d, occ) in have:
+        written: set[date] = set()  # sessions a batch of this call has written rows for
+        whole = False
+        try:
+            with _client() as client:
+                for bi, (contracts, sessions) in enumerate(batches):
+                    if should_cancel and should_cancel():
+                        raise Cancelled()
+                    if progress:
+                        progress(bi / max(len(batches), 1), f"{self.label}: {sym} option trades {sessions[0]}{' .. ' + str(sessions[-1]) if len(sessions) > 1 else ''} ({len(contracts)} contract{'s' if len(contracts) != 1 else ''})")
+                    throttle.wait()
+                    want = {(d, c.occ) for d in sessions for c in contracts if c in todo.get(d, ())}
+                    try:
+                        bars, status, pages = self.fetch_batch(client, sym, contracts, sessions)
+                    except SourceError as e:
+                        # nothing from this batch is written or indexed: it will be fetched again
+                        rep["pairs_failed"] += len(want)
+                        if len(rep["errors"]) < 8:
+                            rep["errors"].append(f"{sessions[0]}: {str(e)[:220]}")
                         continue
-                    c = by_occ[occ]
-                    n = counts.get((d, occ), 0)
-                    o, cl = cal.session_bounds(d)
-                    rows.append({"date": d, "occ": occ, "expiration": c.expiration, "strike": c.strike, "right": c.right, "bars": n, "status": "ok" if n else "empty",
-                                 "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET"})
-                    if (d, occ) in want:
-                        rep["pairs_ok" if n else "pairs_empty"] += 1
-                rep["pairs_unavailable"] += len([p for p in want if p not in status])
-                defs = pl.DataFrame([c.row(sym) for c in contracts], infer_schema_length=None)
-                self.store.write_option_bars(sym, self.name, bars, rows, defs, source=f"{self.label} 1-minute option bars", **self.desc(limitations=TRADE_LIMITS + self.extra_limits()))
-                rep["bars"] += bars.height
-        if batches:
-            # a provider can hold a session only in part: such sessions are recorded as partial and are not simulated
-            from strata.data.quality import assess_trade_sessions
-            key = self.store.option_dataset(sym, "trade", self.name)
-            if key is not None:
-                bad = assess_trade_sessions(self.store, key, sorted(todo))
-                rep["partial_sessions"] = {d: v["reason"] for d, v in bad.items()}
-            _finish(self.store, sym)
+                    rep["requests"] += 1
+                    rep["pages"] += pages
+                    bars, stats = validate_trade_bars(bars, self.require_volume)
+                    for k, v in stats.items():
+                        if k != "input_rows" and v:
+                            rep["rejected"][k] = rep["rejected"].get(k, 0) + v
+                    counts: dict[tuple, int] = {}
+                    if not bars.is_empty():
+                        g = bars.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").dt.date().alias("_d")).group_by("_d", "occ").agg(pl.len().alias("n"))
+                        counts = {(r["_d"], r["occ"]): r["n"] for r in g.iter_rows(named=True)}
+                        keep = pl.DataFrame({"_d": [k[0] for k in status], "occ": [k[1] for k in status]}, schema={"_d": pl.Date, "occ": pl.String})
+                        bars = bars.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").dt.date().alias("_d")).join(keep, on=["_d", "occ"], how="semi").drop("_d")
+                    by_occ = {c.occ: c for c in contracts}
+                    now = datetime.now(timezone.utc)
+                    rows = []
+                    for (d, occ), st in status.items():
+                        if (d, occ) not in want and (d, occ) in have:
+                            continue
+                        c = by_occ[occ]
+                        n = counts.get((d, occ), 0)
+                        o, cl = cal.session_bounds(d)
+                        rows.append({"date": d, "occ": occ, "expiration": c.expiration, "strike": c.strike, "right": c.right, "bars": n, "status": "ok" if n else "empty",
+                                     "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET"})
+                        if (d, occ) in want:
+                            rep["pairs_ok" if n else "pairs_empty"] += 1
+                    rep["pairs_unavailable"] += len([p for p in want if p not in status])
+                    defs = pl.DataFrame([c.row(sym) for c in contracts], infer_schema_length=None)
+                    self.store.write_option_bars(sym, self.name, bars, rows, defs, source=f"{self.label} 1-minute option bars", **self.desc(limitations=TRADE_LIMITS + self.extra_limits()))
+                    rep["bars"] += bars.height
+                    written.update(r["date"] for r in rows)
+            whole = True
+        finally:
+            # A provider can hold a session only in part: such sessions are recorded as partial and are not simulated. A
+            # download that was stopped, or that failed part-way, has written sessions too: they are judged, and the
+            # manifest is committed, exactly as for one that finished, so that what it stored is never left unjudged.
+            judged = sorted(todo) if whole else sorted(written)
+            if batches and judged:
+                try:
+                    from strata.data.quality import assess_trade_sessions
+                    key = self.store.option_dataset(sym, "trade", self.name)
+                    if key is not None:
+                        bad = assess_trade_sessions(self.store, key, judged)
+                        rep["partial_sessions"] = {d: v["reason"] for d, v in bad.items()}
+                    _finish(self.store, sym)
+                except Exception:  # noqa: BLE001
+                    if whole:
+                        raise  # a finished download reports this failure; an interrupted one reports its own cause
         if progress:
             progress(1.0, "done")
         return rep

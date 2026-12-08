@@ -33,7 +33,7 @@ from strata.engine.market import (DayChain, Events, IvHistory, UnderlyingSeries,
                                   expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
-from strata.engine.selection import Selected, select_contracts
+from strata.engine.selection import Selected, listed_not_traded, select_contracts
 
 
 def fill_price(bid: float, ask: float, side: int, ex) -> float:
@@ -45,7 +45,7 @@ def fill_price(bid: float, ask: float, side: int, ex) -> float:
     return max(0.0, base * (1 + side * ex.extra_slippage_pct / 100.0) + side * ex.slippage_per_contract)
 
 
-def _inexact_offset(ch, si: int, sel: list, spot: float) -> str:
+def _inexact_offset(ch, si: int, sel: list, spot: float, listed_done: bool = False) -> str:
     """Why a selection does not hold the exact strike its rule asks for ("" when it does): a dollar offset from the money or from
     another leg, or a percentage out of the money. The at-the-money strike is the stored strike of that expiration and right
     nearest the underlying, and the strike a percentage out of the money is the stored strike nearest that price (on a tie either
@@ -65,6 +65,8 @@ def _inexact_offset(ch, si: int, sel: list, spot: float) -> str:
             continue
         if s.leg.kind == "stock" or sm.unit != "points" or sm.method not in ("leg_offset", "atm_offset"):
             continue
+        if listed_done:
+            continue  # chosen over the listed strikes by select_contracts, exactly or not at all
         ks = np.unique(ch.strike[rows[(ch.exp[rows] == s.expiration) & (ch.is_call[rows] == (s.leg.right == "C"))]])
         if sm.method == "leg_offset":
             ref = by_id.get(sm.ref_leg)
@@ -357,9 +359,14 @@ class Context:
             return None, "no option chain for this session", {}
         if self.t - int(ch.snap_ts[si]) > self.bt.max_age:
             return None, ("no option trade has printed recently" if self.bt.trades else "latest chain snapshot is stale"), {}
-        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age)
-        if sel is not None and self.bt.cfg.execution.exact_strike_offsets:
-            why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol))
+        exact = self.bt.cfg.execution.exact_strike_offsets
+        # engine 7.1.0 (research plans: `exact_strike_offsets` on recorded trades): "at the money" and strike offsets are counted
+        # over the strikes LISTED in the store's index for this session, expiration and right, not over those that happen to
+        # have traded by now. None when the index holds nothing for the session (the older choice applies)
+        listed = self.bt._listed_strikes(sym or self.symbol, self.today) if exact and self.bt.trades else None
+        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed)
+        if sel is not None and exact:
+            why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
                 return None, why, details
         if sel is not None and len(self.bt.diag.picks) < 20000:
@@ -367,6 +374,17 @@ class Context:
                 if "pick" in d:
                     self.bt.diag.picks.append({"date": self.today.isoformat(), "t": int(self.t), "leg": lid, **d["pick"]})
         return sel, why, details
+
+    def listed_not_traded(self, legs: list[LegSpec], sym: str | None = None) -> str | None:
+        """When no option of the session has a recent trade at the entry minute: the listed-strike rule's reason naming the contract
+        a leg asks for, which had not traded in the five minutes before (see selection.listed_not_traded); None where that rule
+        does not apply."""
+        if not (self.bt.cfg.execution.exact_strike_offsets and self.bt.trades):
+            return None
+        sym = sym or self.symbol
+        listed = self.bt._listed_strikes(sym, self.today)
+        ch, si = self.chain(sym)
+        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed)
 
     def open(self, selected: list[Selected], units: int, explain: list | None = None, tag: str = "", meta: dict | None = None):
         return self.bt.open_position(self.strategy, selected, units, self, explain or [], tag, meta or {})
@@ -459,6 +477,12 @@ class Backtester:
         self.events = Events(self.store.read_events())
         self.splits: dict[str, dict[date, float]] = {}
         self.dividends: dict[str, dict[date, float]] = {}
+        self.partial_today: dict[str, str] = {}  # symbol -> why, for today's session when its option record is stored only in part
+        # research plans (`pending_exits_end_with_session`): a position still open when the stored data ends has no exit price and is
+        # reported apart (BacktestResult.unresolved), never closed at an old mark; the daily account is then shown without it
+        self.leave_unresolved = bool(cfg.execution.pending_exits_end_with_session) and not keep_open
+        self._contrib: list[dict] = []
+        self.unresolved: list[Position] = []
 
     # ------------------------------------------------------------------ setup
     def _load(self):
@@ -576,8 +600,10 @@ class Backtester:
             return
         if t >= l.exp_close:
             # at/after its expiration close a contract no longer trades: its value is its
-            # settlement (intrinsic) value; any quote printed now is ignored
-            s = self.series[pos.symbol].price_at(t, self.ctx.today)
+            # settlement (intrinsic) value; any quote printed now is ignored. Engine 7.1.0: against the underlying's OFFICIAL
+            # close of the leg's last session, the price settlement uses (before, the close of the last intraday bar, a second
+            # price that can differ from it by cents or, on a feed that ends before the closing auction, by dollars)
+            s = self._expiry_spot(pos, l, t)
             intr = max(s - l.strike, 0.0) if l.is_call else max(l.strike - s, 0.0)
             l.bid = l.ask = l.mid = intr
             l.stale = False
@@ -608,6 +634,15 @@ class Backtester:
             l._stale_seen = l.quote_ts
             self.diag.stale_marks += 1
             pos.flags.add("stale_quotes")
+
+    def _expiry_spot(self, pos: Position, l: LegState, t: int) -> float:
+        """The underlying's official close of the leg's last session (its expiration, or the session before it when that date is
+        not a session): the one price a leg is valued at, at or after that close. The last intraday price only when the session
+        has no close stored at all."""
+        from strata.engine.selection import effective_expiration
+        ser = self.series[pos.symbol]
+        s = ser.session_close(from_day_num(effective_expiration(l.exp)))
+        return s if math.isfinite(s) else ser.price_at(t, self.ctx.today)
 
     def _update_position_values(self, p: Position):
         mv = cv = 0.0
@@ -728,6 +763,7 @@ class Backtester:
                           entry_ask=float(ch.ask[i]), entry_mid=float(ch.mid[i]), entry_iv=float(ch.iv[i]), entry_greeks=g)
             ls.bid, ls.ask, ls.mid, ls.iv, ls.greeks, ls.quote_ts = ls.entry_bid, ls.entry_ask, ls.entry_mid, ls.entry_iv, g, int(ch.quote_ts[i])
             ls.trade_based = ls.entry_trade_based = tb
+            ls.entry_print_ts = int(ch.quote_ts[i]) if tb else None  # the end of the bar whose close was used
             ls.entry_volume, ls.entry_size = int(ch.volume[i]), int(ch.ask_size[i] if sign > 0 else ch.bid_size[i])
             ls.exp_close = int(cal.session_bounds(from_day_num(ls.exp))[1].timestamp())
             legs.append(ls)
@@ -823,6 +859,12 @@ class Backtester:
         # average over the contracts, and the record says that instead (see trade_record)
         part = "expiration_value" if l.kind == "option" and t >= l.exp_close else None
         l.exit_basis = part if prev_closed == 0 or getattr(l, "exit_basis", None) == part else "partly_expiration_value"
+        # engine 7.1.0: the recorded price this close was taken from, and its age at the fill (an expiration value has neither)
+        if l.kind == "option" and part is None:
+            l.exit_print_ts = int(l.quote_ts) if getattr(l, "trade_based", False) else None
+            l.exit_age = int(t - l.quote_ts) if l.quote_ts else None
+        elif l.kind == "option":
+            l.exit_print_ts = l.exit_age = None
         l.closed_qty += n
         l.exit_cash += flow
         l.qty -= q
@@ -842,6 +884,8 @@ class Backtester:
         t = ctx.t
         if units is not None:
             return self._scale_out(pos, reason, ctx, int(units), explain)
+        if leg_idx is None and pos.exit_requested_ts is None and reason != "end_of_backtest":
+            pos.exit_requested_ts = int(t)  # engine 7.1.0: T, the instant a rule decided to close the whole position
         # legs at/after their expiration close cannot be traded; they settle after the close. One exception: a clock exit whose
         # time is at or after the session's close (16:00, or 13:00 on an early close) fills at that instant, at the value
         # _mark_leg gives an expiring contract there (its intrinsic value against the underlying's price), as the trader asked
@@ -1151,6 +1195,37 @@ class Backtester:
             cache[sym] = {k: (v.get("reason") or "the stored option trade history for this session is incomplete") for k, v in self.store.session_states(ds).items() if v.get("status") == "partial"}
         return cache[sym]
 
+    def _listed_strikes(self, sym: str, d: date) -> dict | None:
+        """{(expiration day number, is call): sorted strikes} of every contract that has a row in the store's option-bar index for
+        this session, whatever its status (engine 7.1.0: the LISTED strikes, over which "at the money" and strike offsets are
+        counted). None when the dataset has no index or the index holds no row for the session."""
+        cache = self.__dict__.setdefault("_listed_cache", {})
+        if sym not in cache:
+            ds = self.opt_ds.get(sym)
+            idx = self.store.option_bar_index(sym, dataset=ds) if ds is not None and getattr(self, "_bars_fmt", {}).get(sym) else None
+            if idx is None or idx.is_empty():
+                cache[sym] = None
+            else:
+                x = idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
+                               pl.col("strike").cast(pl.Float64).alias("k")).unique().sort(["d", "e", "c", "k"])
+                dn = x["d"].to_numpy().astype(np.int64)
+                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), {})
+        got = cache[sym]
+        if got is None:
+            return None
+        dn, e, c, k, by_day = got
+        n = day_num(d)
+        if n not in by_day:
+            a, b = int(np.searchsorted(dn, n)), int(np.searchsorted(dn, n, side="right"))
+            out: dict = {}
+            if b > a:
+                ee, cc, kk = e[a:b], c[a:b], k[a:b]
+                cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
+                for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]):
+                    out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
+            by_day[n] = out or None
+        return by_day[n]
+
     def settle_expiring(self, d: date, am: bool):
         """Settle what expires on this session: at its open for contracts settled in the morning, at its close for the rest.
 
@@ -1187,6 +1262,7 @@ class Backtester:
                 q = l.qty
                 l.exit_bid = l.exit_ask = l.exit_mid = intr
                 l.exit_ts = close_t
+                l.exit_print_ts = l.exit_age = None  # a settlement value, no recorded trade
                 prev = l.closed_qty
                 # V11, after the evaluation: a settlement value, not a recorded trade. Contracts of the leg closed earlier at the
                 # prices the run used (a staged exit) are averaged into the exit price below, and the record says so (see trade_record)
@@ -1266,6 +1342,7 @@ class Backtester:
                 # every contract of the leg was counted at the assignment value
                 l.exit_price = intr if prev == 0 else (l.exit_price * prev + intr * abs(q)) / (prev + abs(q))
                 l.exit_reason, l.exit_ts = "early_assignment", close_t
+                l.exit_print_ts = l.exit_age = None
                 # V11, after the evaluation: the assigned contracts are valued at their intrinsic value against the session's close,
                 # not at a recorded trade; exit_mid (and exit_print on trade-print data) keeps the leg's last mark, which the
                 # assignment did not use. The record says whether part of the leg was closed before (see trade_record)
@@ -1439,6 +1516,7 @@ class Backtester:
             t_close = int(close_dt.timestamp())
             sig_ticks = self._signal_ticks(d, t_open, t_close)
             self.chains = _DayChains()
+            self.partial_today = {}
             for sym in self.opt_syms:
                 if self.signals_only:
                     self.chains[sym] = None
@@ -1452,14 +1530,16 @@ class Backtester:
                 if self.trades and self._bars_fmt.get(sym):
                     part = self._partial_trade_sessions(sym, ds).get(d.isoformat())
                     if part is not None:
-                        # the provider holds this session only in part: an entry would slide to whatever print it happens to have
-                        self.chains[sym] = None
+                        # the provider holds this session only in part: an entry would slide to whatever print it happens to have,
+                        # so none is taken (RuleStrategy._try_fill). Engine 7.1.0: a position already OPEN on the session is priced
+                        # from the trades that are stored, as on any other session (before, nothing was read and it was carried)
                         self.diag.exclude(d, f"{sym}: {part}")
-                        continue
+                        self.partial_today[sym] = part
                     if d not in self._trade_days(sym, ds) or self.series.get(sym) is None:
                         # no trade data stored for this session: recorded separately from "no signal"
                         self.chains[sym] = None
-                        self.diag.no_option_data.setdefault(sym, []).append(d.isoformat())
+                        if part is None:  # a session stored in part is reported as such above, as before
+                            self.diag.no_option_data.setdefault(sym, []).append(d.isoformat())
                         continue
                     # built on first use: only a session on which a rule fires or a position is open pays for its option data
                     self.chains.defer(sym, lambda sym=sym, d=d, ds=ds, ticks=sorted(sig_ticks): self._trade_chain(sym, d, ds, ticks))
@@ -1474,6 +1554,10 @@ class Backtester:
                         self.chains[sym].kind = "trades"
                     self.chains[sym].complete = self._complete_chain(ds)
             self.settle_expiring(d, am=True)
+            if self.partial_today:
+                for p in self.account.positions:
+                    if p.symbol in self.partial_today:
+                        p.flags.add("held_through_partial_session")
             clock = sorted({int(x) for ch in self.chains.values() if ch is not None for x in ch.snap_ts if t_open <= x <= t_close} | sig_ticks)
             diffs = np.diff(clock) if len(clock) > 1 else np.array([60])
             ctx.tick_minutes = max(1, int(np.median(diffs) // 60))
@@ -1516,8 +1600,15 @@ class Backtester:
             self._record_day(d)
             if self.progress and (di % 5 == 0 or di == len(days) - 1):
                 self.progress(di + 1, len(days), d)
+        if self.leave_unresolved and self.account.positions:
+            # engine 7.1.0, research plans: the stored data ends while these positions are open (an exit waiting for a price, or
+            # one not yet due). They have no exit price: none is made up from an old mark. They are reported apart and the daily
+            # account is shown as if they had not been opened (see _drop_unresolved)
+            self.unresolved = sorted(self.account.positions, key=lambda p: p.id)
+            for p in self.unresolved:
+                p.unresolved = True
         # close anything still open at the last snapshot, at the last observed quotes (a continuing record keeps it open)
-        for pos in ([] if self.keep_open else list(self.account.positions)):
+        for pos in ([] if self.keep_open or self.leave_unresolved else list(self.account.positions)):
             ctx.t = last_t or ctx.t
             if any(l.stale for l in pos.legs if l.is_open):
                 pos.flags.add("closed_at_last_known_quote")
@@ -1531,7 +1622,33 @@ class Backtester:
             self.daily[-1]["cash"] = self.account.cash
             self.daily[-1]["open_positions"] = len(self.account.positions)  # everything was just closed: the last row must not still count it as open
             self.daily[-1]["commissions"] = self.account.commissions
+        if self.unresolved:
+            self._drop_unresolved()
         return self._result(_time.time() - t0)
+
+    def _position_contrib(self) -> dict:
+        """{position id: (its cash flows so far net of commissions, its marked value)} of the open positions: what each adds to the
+        account's equity at this moment."""
+        return {p.id: (p.entry_cash + p.exit_cash - p.commissions, p.mark_value, p.strategy_idx) for p in self.account.positions}
+
+    def _drop_unresolved(self) -> None:
+        """The daily account without the positions left unresolved: from the day each was opened, its cash flows and its marked
+        value are taken out of equity and cash (and of its strategy's running result), and it is no longer counted as open.
+        So no figure made from the account curve includes a position that has no exit price."""
+        if self.daily:
+            self._contrib[-1] = self._position_contrib()  # the last row was rewritten above
+        ids = {p.id for p in self.unresolved}
+        for row, contrib in zip(self.daily, self._contrib):
+            for pid, (cash, mark, si) in contrib.items():
+                if pid not in ids:
+                    continue
+                row["equity"] -= cash + mark
+                row["cash"] -= cash
+                row["open_positions"] -= 1
+                if f"s{si}_pnl" in row:
+                    row[f"s{si}_pnl"] -= cash + mark
+                    row[f"s{si}_open"] -= 1
+        self.account.positions = [p for p in self.account.positions if p.id not in ids]
 
     # ------------------------------------------------------------------ state: saving and continuing
     def state(self) -> dict:
@@ -1647,6 +1764,8 @@ class Backtester:
             "vix": vser.session_close(d) if vser else math.nan,
             "commissions": acct.commissions, "interest": getattr(acct, "interest", 0.0),
         })
+        if self.leave_unresolved:
+            self._contrib.append(self._position_contrib() if acct.positions else {})
 
     def _contract_selection(self) -> dict:
         """How contracts were chosen, and whether the choice was limited by what is stored.
@@ -1770,7 +1889,8 @@ class Backtester:
                 "computed_greeks": any(ch is not None and ch.greeks_computed for ch in self.chains.values()),
             },
         }
-        return BacktestResult(self.cfg, meta, trades, daily, paths, leg_paths, intraday, self.diag.to_dict(), self.events_log)
+        return BacktestResult(self.cfg, meta, trades, daily, paths, leg_paths, intraday, self.diag.to_dict(), self.events_log,
+                              unresolved=[trade_record(p, self) for p in self.unresolved])
 
 
 def _close_gap_rows(series: dict, start: date, end: date) -> list[dict]:
@@ -1799,8 +1919,54 @@ def _num(x):
     return x if math.isfinite(x) else None
 
 
+SETTLED_LEG_REASONS = frozenset({"expired_worthless", "cash_settled", "exercised", "assigned", "early_assignment"})
+EXIT_KIND_ORDER = ("unavailable", "settlement", "delayed", "older_trade", "on_time")  # when legs ended in different ways, the first that applies
+
+
+def _et_day(ts: int) -> date:
+    return cal.to_et(int(ts) * 1_000_000_000).date()
+
+
+def exit_kind(p: Position) -> tuple[str, int | None]:
+    """(exit kind, sessions between the session of T and the session of the fill or settlement) of a position (engine 7.1.0).
+
+    T is the instant a rule decided to close the whole position (`exit_requested_ts`; a position closed with no rule deciding it,
+    such as one closed at the end of an older run, is judged against its own fill). Each option leg ended one way:
+      settlement   at its expiration (or by assignment) at a value against the underlying's close, not at a recorded trade
+      delayed      filled on a later session than T, or later than T on the same session at a newly recorded trade
+      older_trade  filled at the close of T's own session from the legs' last trades there (flag exit_at_last_session_price), or
+                   at T itself from a trade 60 to 300 seconds old
+      on_time      filled at T from a trade recorded in the minute before T
+    and a position with no exit price is "unavailable". The position's kind is the first of EXIT_KIND_ORDER among its legs'."""
+    T = p.exit_requested_ts
+    if p.unresolved or "closed_at_last_known_quote" in p.flags or "unfilled_at_end" in p.flags:
+        return "unavailable", None
+    kinds = set()
+    t_day = _et_day(T) if T is not None else None
+    for l in p.legs:
+        if l.kind != "option" or not l.closed_qty:
+            continue
+        if getattr(l, "exit_basis", None) is not None or l.exit_reason in SETTLED_LEG_REASONS:
+            kinds.add("settlement")
+            continue
+        fill = int(l.exit_ts or 0)
+        t0, d0 = (T, t_day) if T is not None else (fill, _et_day(fill))
+        if _et_day(fill) != d0:
+            kinds.add("delayed")
+        elif "exit_at_last_session_price" in p.flags:
+            kinds.add("older_trade")
+        elif fill > t0:
+            kinds.add("delayed")
+        else:
+            kinds.add("older_trade" if (l.exit_age or 0) > 0 else "on_time")
+    kind = next((k for k in EXIT_KIND_ORDER if k in kinds), "on_time")
+    late = cal.trading_days_between(t_day, _et_day(p.exit_ts)) if T is not None and p.exit_ts else None
+    return kind, late
+
+
 def trade_record(p: Position, bt: Backtester) -> dict:
     pnl = p.entry_cash + p.exit_cash - p.commissions
+    kind, late = exit_kind(p)
     legs = []
     for l in p.legs:
         legs.append({
@@ -1839,7 +2005,16 @@ def trade_record(p: Position, bt: Backtester) -> dict:
             "exit_basis": getattr(l, "exit_basis", None) if l.kind == "option" else None,
             # hedge shares are traded many times inside one position: their result is the net cash of all of those trades, not one entry and one exit price
             "pnl": _num((p.meta.get("hedge") or {}).get("cash")) if l.leg_id == "_hedge" else (_num(np.sign(l.ratio) * l.closed_qty * l.multiplier * (l.exit_price - l.entry_price)) if l.closed_qty else None),
+            # engine 7.1.0: the END of the one-minute trade bar whose close the entry (exit) was taken from, and its age at the fill;
+            # null where the price was not a recorded trade (a quote, a model price, a settlement or expiration value)
+            "entry_print_ts": l.entry_print_ts, "entry_print_age_seconds": (p.entry_ts - l.entry_print_ts) if l.entry_print_ts is not None else None,
+            "exit_print_ts": l.exit_print_ts if l.closed_qty and not p.unresolved else None,
+            "exit_print_age_seconds": (int(l.exit_ts) - l.exit_print_ts) if l.exit_print_ts is not None and l.closed_qty and l.exit_ts and not p.unresolved else None,
         })
+        if p.unresolved:
+            for k in ("exit_price", "exit_print", "exit_bid", "exit_ask", "exit_mid", "exit_delta", "exit_gamma", "exit_theta", "exit_vega", "exit_ts", "exit_reason", "pnl"):
+                legs[-1][k] = None
+            legs[-1]["contracts"] = abs(l.qty) + l.closed_qty  # still held: nothing of it was closed
     opt_legs = [l for l in p.legs if l.kind == "option"]
     entry_dte = min((l.exp for l in opt_legs), default=p.entry_day) - p.entry_day
     short_deltas = [abs(l.entry_greeks[0]) for l in opt_legs if l.ratio < 0 and math.isfinite(l.entry_greeks[0])]
@@ -1848,7 +2023,7 @@ def trade_record(p: Position, bt: Backtester) -> dict:
     single_exp = len({l.exp for l in opt_legs}) <= 1
     mp, ml = max_profit_loss(mleg, sum(l.ratio * p.units for l in p.legs if l.kind == "stock"), p.entry_cash) if single_exp and opt_legs else (None, None)
     ent_dt = cal.to_et(p.entry_ts * 1_000_000_000)
-    return {
+    rec = {
         "id": p.id, "strategy": p.strategy, "strategy_idx": p.strategy_idx, "symbol": p.symbol, "tag": p.tag,
         "signal_ts": getattr(p, "signal_ts", p.entry_ts), "fill_delay_seconds": p.entry_ts - getattr(p, "signal_ts", p.entry_ts),
         "exit_signal_ts": p.meta.get("exit_signal_ts"), "exit_delay_seconds": (p.exit_ts - p.meta["exit_signal_ts"]) if p.meta.get("exit_signal_ts") and p.exit_ts else 0,
@@ -1865,7 +2040,14 @@ def trade_record(p: Position, bt: Backtester) -> dict:
         "group": p.meta.get("group") or (p.id if p.meta.get("lot", 1) == 1 else None), "lot": p.meta.get("lot", 1),
         "system": p.meta.get("system"), "original_units": p.meta.get("original_units", p.units), "stage_exits": p.meta.get("stage_exits") or [], "hedge": p.meta.get("hedge"), "entry_atr": _num(p.meta.get("entry_atr")),
         "legs": legs, "entry_explain": p.entry_explain, "exit_explain": p.exit_explain, "meta": p.meta,
+        # engine 7.1.0 (see exit_kind): how the position was closed, T, and how many sessions after T's the fill or settlement came
+        "exit_kind": kind, "exit_requested_ts": p.exit_requested_ts, "exit_sessions_late": late,
     }
+    if p.unresolved:
+        # no exit price exists: every value that would need one is null (no old mark stands in for it)
+        rec.update(pnl=None, gross_pnl=None, exit_cash=None, exit_ts=None, exit_time=None, holding_minutes=None, return_on_risk=None,
+                   pnl_pct_premium=None, exit_reason=p.pending_exit or None, exit_spot=None)
+    return rec
 
 
 @dataclass
@@ -1879,6 +2061,9 @@ class BacktestResult:
     intraday: pl.DataFrame
     diagnostics: dict
     events: list[dict]
+    # engine 7.1.0: positions left without an exit price when the stored data ended (research plans only), in the shape of a
+    # trade with every exit value null and exit_kind "unavailable". They are in no figure and not in `trades`
+    unresolved: list[dict] = field(default_factory=list)
 
     def fingerprint(self) -> str:
         import hashlib

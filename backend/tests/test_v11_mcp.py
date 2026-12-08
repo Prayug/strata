@@ -41,7 +41,8 @@ def test_an_assistant_can_discover_the_tools_run_a_study_and_inspect_it(tmp_path
             assert [t.name for t in listed] == [t["name"] for t in T.TOOLS]
             by = {t.name: t for t in listed}
             assert all(t.annotations.destructive_hint is False and t.annotations.open_world_hint is False for t in listed)
-            assert {n for n, t in by.items() if not t.annotations.read_only_hint} == {"run_study", "run_backtest"}  # they store their own result
+            # they store their own results (V12: run_backtests too)
+            assert {n for n, t in by.items() if not t.annotations.read_only_hint} == {"run_study", "run_backtest", "run_backtests"}
             assert by["run_study"].input_schema["required"] == ["plan"] and len(by["run_study"].description) > 100
 
             async def call(name, args):

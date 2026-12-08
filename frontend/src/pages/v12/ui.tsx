@@ -1,0 +1,192 @@
+/* The building blocks every V12 page shares (DESIGN.md, "Look").
+   Page        the root: classes "v8 v12", the 1100px column; <Prose> inside it keeps text to 760px
+   Section     a heading written as the question it answers, one sentence, then the content (64px apart)
+   Hero        the one big figure of a page
+   Figures     a row of at most three plain figures (more are dropped, with a console warning)
+   Sheet       the side sheet (.v8-sheet / .v8-scrim); closes on Escape and on the scrim; full width below 760px
+   TableToggle a chart with its table twin and the quiet "Show as table" switch
+   Table       a plain table (tabular figures, scrolls sideways and down inside its own box)
+   Empty, Problem, Loading (keeps what it wraps on screen at 60% opacity while new data loads)
+   EntryRow    one line of research (home page and library) */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
+import { X } from "lucide-react";
+import type { Entry } from "./api";
+import { KIND_WORD, when } from "./format";
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+
+export function Page({ children, testid, className }: { children: ReactNode; testid?: string; className?: string }) {
+  return (
+    <div className={cx("v8 v12 v12-page", className)} data-testid={testid}>
+      <div className="v12-wrap">{children}</div>
+    </div>
+  );
+}
+
+/** Text that should stay within the 760px reading column (charts and tables may use the whole 1100px). */
+export function Prose({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("v12-prose", className)}>{children}</div>;
+}
+
+export function Section({ q, lede, children, id, testid, ruled }: { q: ReactNode; lede?: ReactNode; children?: ReactNode; id?: string; testid?: string; ruled?: boolean }) {
+  return (
+    <section className={cx("v12-section", ruled && "ruled")} id={id} data-testid={testid}>
+      <h2>{q}</h2>
+      {lede && <p className="v12-lede">{lede}</p>}
+      {children !== undefined && children !== null && <div className="v12-body">{children}</div>}
+    </section>
+  );
+}
+
+export type Tone = "gain" | "loss" | null | undefined;
+
+/** The one big figure: e.g. value "50.9%", label "of 2,720 sessions went the way the first candle pointed". */
+export function Hero({ value, label, tone, testid }: { value: ReactNode; label?: ReactNode; tone?: Tone; testid?: string }) {
+  return (
+    <div className="v12-hero" data-testid={testid}>
+      <span className={cx("v", tone || undefined)}>{value}</span>
+      {label && <span className="l">{label}</span>}
+    </div>
+  );
+}
+
+export interface FigureItem { value: ReactNode; label: ReactNode; tone?: Tone; key?: string }
+/** At most three figures in one row; a figure shown in the Hero must not be repeated here. */
+export function Figures({ items, testid }: { items: FigureItem[]; testid?: string }) {
+  if (items.length > 3 && import.meta.env.DEV) console.warn("Figures: at most three figures in a row; the rest are not shown.");
+  return (
+    <div className="v12-figures" data-testid={testid}>
+      {items.slice(0, 3).map((f, i) => (
+        <div className="v12-figure" key={f.key ?? i}>
+          <span className={cx("v", f.tone || undefined)}>{f.value}</span>
+          <span className="l">{f.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The side sheet. Rendered into document.body; Escape or a click on the scrim calls onClose. */
+export function Sheet({ title, onClose, children, testid, aside }: { title: ReactNode; onClose: () => void; children: ReactNode; testid?: string; aside?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        close.current();
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => {
+      window.removeEventListener("keydown", h);
+      before?.focus?.();
+    };
+  }, []);
+  return createPortal(
+    <>
+      <div className="v8-scrim" onClick={() => close.current()} />
+      <div ref={ref} className="v8-sheet v8 v12 v12-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid={testid} style={{ outline: "none" }}>
+        <header>
+          <h2 id={titleId}>{title}</h2>
+          {aside}
+          <button className="v12-quiet" onClick={() => close.current()} aria-label="Close"><X size={17} /></button>
+        </header>
+        <div className="v12-sheet-body">{children}</div>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+/** A chart and its table twin. The switch is under the chart: "Show as table" / "Show as chart". */
+export function TableToggle({ chart, table, testid, initial = "chart" }: { chart: ReactNode; table: ReactNode; testid?: string; initial?: "chart" | "table" }) {
+  const [show, setShow] = useState<"chart" | "table">(initial);
+  return (
+    <div data-testid={testid}>
+      {show === "chart" ? chart : table}
+      <div className="v12-twin-switch">
+        <button className="v12-quiet" onClick={() => setShow(show === "chart" ? "table" : "chart")} aria-pressed={show === "table"} data-testid="table-toggle">
+          {show === "chart" ? "Show as table" : "Show as chart"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export interface Column<R> { key: string; label: ReactNode; right?: boolean; render?: (row: R) => ReactNode }
+/** A plain table. `maxHeight` makes it scroll inside its own box (headers stay). */
+export function Table<R extends Record<string, any>>({ columns, rows, maxHeight = 360, rowKey, testid }: {
+  columns: Column<R>[]; rows: R[]; maxHeight?: number | null; rowKey?: (r: R, i: number) => string | number; testid?: string;
+}) {
+  return (
+    <div className="v12-tbox" style={maxHeight ? { maxHeight } : undefined} data-testid={testid}>
+      <table className="v12-table">
+        <thead>
+          <tr>{columns.map((c) => <th key={c.key} className={c.right ? "r" : undefined}>{c.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={rowKey ? rowKey(r, i) : i}>
+              {columns.map((c) => <td key={c.key} className={c.right ? "r" : undefined}>{c.render ? c.render(r) : r[c.key]}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Empty({ children, testid }: { children: ReactNode; testid?: string }) {
+  return <p className="v12-empty" data-testid={testid ?? "empty"}>{children}</p>;
+}
+
+/** What went wrong and what to do, in one plain sentence. Give `error` (its message is used) or children. */
+export function Problem({ error, children, what, testid }: { error?: unknown; children?: ReactNode; what?: ReactNode; testid?: string }) {
+  let msg: ReactNode = children ?? (error instanceof Error ? error.message : error ? String(error) : "Something went wrong.");
+  if (typeof msg === "string" && what && !/[.!?]$/.test(msg.trim())) msg = `${msg.trim()}.`;
+  if (typeof msg === "string") msg = msg.charAt(0).toUpperCase() + msg.slice(1);
+  return (
+    <p className="v12-problem" data-testid={testid ?? "problem"} role="status">
+      {msg}{what ? <> {what}</> : null}
+    </p>
+  );
+}
+
+/** While `loading`, what it wraps stays on screen at 60% opacity. With nothing to show yet, one quiet line. */
+export function Loading({ loading, children, text = "Loading…" }: { loading: boolean; children?: ReactNode; text?: ReactNode }) {
+  if (loading && (children === undefined || children === null || children === false)) return <p className="v12-empty" aria-busy="true">{text}</p>;
+  return <div className={loading ? "v12-loading" : "v12-ready"} aria-busy={loading || undefined}>{children}</div>;
+}
+
+const WITHHELD = "Not confirmed: the result is withheld, so no figures are shown.";
+
+/** One line of research: the question (serif), the headline (small, muted), then when and what kind.
+    A withheld result shows no headline figures, only that it is withheld. `check` adds a checkbox in front. */
+export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolean; check?: { checked: boolean; onChange: (v: boolean) => void; label: string } | null; testid?: string }) {
+  const headline = e.status === "withheld" ? WITHHELD : e.headline;
+  const body = (
+    <>
+      <span>
+        <span className="q">{e.title || "(no question recorded)"}{fresh && <span className="fresh">new</span>}</span>
+        {headline && <span className="h">{headline}</span>}
+      </span>
+      <span className="m">{when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span></span>
+    </>
+  );
+  if (check !== undefined) {
+    return (
+      <div className={cx("v12-row with-check", fresh && "is-new")} data-testid={testid ?? "entry"}>
+        {check ? <input type="checkbox" checked={check.checked} onChange={(ev) => check.onChange(ev.target.checked)} aria-label={check.label} data-testid="compare-check" /> : <span />}
+        <Link to={e.href} style={{ textDecoration: "none", color: "inherit", display: "contents" }}>{body}</Link>
+      </div>
+    );
+  }
+  return <Link to={e.href} className={cx("v12-row", fresh && "is-new")} data-testid={testid ?? "entry"}>{body}</Link>;
+}

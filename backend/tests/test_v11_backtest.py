@@ -52,9 +52,10 @@ def store(tmp_path):
     return make_store(tmp_path / "market")
 
 
-def make_store(root, drop=None, days=None):
+def make_store(root, drop=None, days=None, drop_exp=None):
     """`drop(d, k, right, end_minute)`: a print to leave out (a contract that did not trade in that minute). `days`: the sessions
-    stored, when not DAYS (a session outside DAYS is flat at 500)."""
+    stored, when not DAYS (a session outside DAYS is flat at 500). `drop_exp(d, expiration, end_minute)`: the same for every
+    contract of one expiration (its index rows stay "ok")."""
     days = days or DAYS
     st = MarketStore(root)
     st.upsert_symbol(SymbolMeta(symbol="SPY", kind="etf", multiplier=100.0))
@@ -66,7 +67,7 @@ def make_store(root, drop=None, days=None):
                 for r in ("C", "P"):
                     occ = SRC.occ_symbol("SPY", exp, r, float(k))
                     for m in PRINTS:
-                        if drop is not None and drop(d, k, r, m):
+                        if (drop is not None and drop(d, k, r, m)) or (drop_exp is not None and drop_exp(d, exp, m)):
                             continue
                         px = option_price(d, m, k, r, exp)
                         rows.append({"ts": datetime.fromtimestamp(et_epoch(d, f"{(m - 1) // 60:02d}:{(m - 1) % 60:02d}"), tz=timezone.utc), "occ": occ, "expiration": exp,
@@ -300,7 +301,10 @@ def test_an_exit_with_no_recent_price_waits_until_the_close_of_its_session_and_n
     assert t["exit_time"].startswith(f"{mon.isoformat()}T16:00") or t["exit_time"].startswith(f"{mon.isoformat()} 16:00"), t["exit_time"]
     assert {"deferred_exit", "exit_at_last_session_price"} <= set(t["flags"])
     assert t["legs"][0]["exit_price"] == pytest.approx(option_price(mon, 720, 500, "C", wed))
-    assert any(n.startswith("1 exit was made at the session's close at a leg's last recorded trade of that session") for n in rec["notes"]), rec["notes"]
+    # V12: said by its exit kind (engine 7.1.0): an exit at the close of the session it was decided on, from the leg's last trade there
+    assert t["exit_kind"] == "older_trade"
+    assert any(n.startswith("1 of the 1 exits were not made at the planned minute") and "1 at the close of the session the exit was decided on" in n
+               for n in rec["notes"]), rec["notes"]
     late = next(c for c in rec["check"]["checks"] if c["name"] == "late_exits")
     assert late["ok"] and late["detail"].startswith("1 of 1 time exits filled after the plan's time")
     # without the option the engine waits for the next trade, which is the next morning's
@@ -309,23 +313,18 @@ def test_an_exit_with_no_recent_price_waits_until_the_close_of_its_session_and_n
     cfg["execution"]["pending_exits_end_with_session"] = False
     res = run_backtest(BacktestConfig.model_validate(cfg), quiet)
     assert res.trades[0]["exit_time"][:10] == tue.isoformat()
-    # 2. it did not trade at all on the session of the exit: nothing to price it with, the exit slips to the next session, and
-    # the audit withholds the result
+    # 2. it did not trade at all on the session of the exit. Until V12 the result was withheld (a late exit). V12 convention,
+    # section 3 d: the exit is carried to the next session and made at the first minute every leg has a recent trade; the trade
+    # says so ("delayed", one session late), a note counts it, and nothing is counted as on time
     silent = make_store(tmp_path / "silent", drop=lambda d, k, r, m: d == tue and k == 500 and r == "C")
     p = plan([leg], entry={"at": ["10:00"], "max_open": 1}, exits={"time": "10:30", "sessions_later": 1}, period=one)
     rec = B.run(p, silent, auditor=A.audit)
-    assert rec["status"] == "withheld" and rec["_trades"][0]["exit_time"][:10] == wed.isoformat()
-    assert [c["name"] for c in rec["check"]["checks"] if not c["ok"]] == ["late_exits"]
-    # said as what it is: a limit of the recorded prices, not a defect, and no figure with it
-    # V11, after the evaluation: never "of the N trades" (the withheld record's own count): how many, and the share of those checked
-    # and when every exit checked failed, the number failed is the count checked: no number at all
-    assert rec["headline"].startswith("Withheld: trades could not be closed on the session the plan closes them on (all of those checked failed)")
-    assert "of the 1 trade" not in rec["headline"] and not any(ch.isdigit() for ch in rec["headline"])
-    assert "limit of the recorded prices" in rec["notes"][0] and rec["figures"] == {}
-    # an option with no stored price did not necessarily fail to trade: its strike may be outside the strikes stored for that day
-    assert "has no stored price at all on that session" in rec["headline"]
-    assert "(it did not trade, or its strike is outside the strikes stored for that day)" in rec["notes"][0]
-    assert "an option that did not trade has no price" not in rec["notes"][0]
+    t = rec["_trades"][0]
+    assert t["exit_time"][:10] == wed.isoformat() and t["exit_kind"] == "delayed" and t["exit_sessions_late"] == 1, t
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    assert rec["figures"]["exit_kinds"] == {"on_time": 0, "older_trade": 0, "delayed": 1, "settlement": 0, "unavailable": 0}
+    assert any("1 later than planned" in n and "(1 of them on a later session)" in n for n in rec["notes"]), rec["notes"]
+    assert rec["coverage"]["pairs_missing"] == 0 and rec["coverage"]["pairs_needed"] == 3  # Monday, Tuesday and Wednesday of the 500 call
 
 
 # ----------------------------------------------------------------------------- expirations
@@ -339,6 +338,7 @@ def test_days_and_sessions_across_the_holiday(store):
     # 3 days from Tuesday is Good Friday: nothing expires then, so with "exact" there is no trade that day
     t = by_day(rec)
     assert t["2024-03-25"]["legs"][0]["expiration"] == "2024-03-28" and "2024-03-26" not in t
+    # V12: no contract can end on a closed day, so the calendar decided it, not what the store holds: the engine's own words stand
     assert skipped(rec)["no contract with that expiration"]["examples"][0] == "2024-03-26"
 
 
@@ -362,7 +362,10 @@ def test_weekday_expirations_in_a_week_with_a_holiday(store):
     rec = run(store, plan([{**CALL, "expiration": {"weekday": "fri"}}]))
     s = skipped(rec)
     # Good Friday: no contract expires on 2024-03-29, so the four entries of that week are skipped; the next week's Friday exists
-    assert s["no contract with that expiration"]["count"] == 4 and {t["legs"][0]["expiration"] for t in rec["_trades"]} == {"2024-04-05"}
+    # V12: a closed day, so the calendar decided it, not what the store holds: never said as a gap in the store
+    assert s["no contract with that expiration"]["count"] == 4
+    assert not any(k.startswith("no option trades are stored for an expiration") for k in s)
+    assert {t["legs"][0]["expiration"] for t in rec["_trades"]} == {"2024-04-05"}
     rec = run(store, plan([{**CALL, "expiration": {"weekday": "wed"}}]))
     s = skipped(rec)
     assert s["the expiration's weekday had already passed in the entry's week"]["examples"] == ["2024-03-28", "2024-04-04", "2024-04-05"]
@@ -479,8 +482,9 @@ def test_skip_reasons_of_the_plan_itself():
     early = date(2024, 7, 3)  # closes at 13:00
     p = plan(exits={"time": "15:55"})
     pos = p.alternatives()[0]
+    # V12: the reason names the plan's early-close policy
     assert B.skip_reason(p, pos, {"position": "x", "date": early.isoformat(), "minute": 600}, None)[0] == \
-        "the exit time does not exist on the exit session (it closes at 13:00)"
+        'the exit time does not exist on the exit session, which closes early, at 13:00 (the plan\'s early-close policy is "keep_times", the default)'
     # 04:00 in Hawaii is 10:00 New York time in summer and 09:00, before the open, in winter: that is not an early close
     p = plan(exits={"time": {"clock": "04:00", "zone": "Pacific/Honolulu"}, "sessions_later": 1})
     assert B.skip_reason(p, pos, {"position": "x", "date": "2024-01-22", "minute": 600}, None)[0] == \
@@ -500,8 +504,13 @@ def test_every_moment_is_a_trade_or_a_counted_skip(store):
     e = rec["entries"]
     assert e["moments"] == 2 * len(DAYS) and e["moments"] == e["trades"] + sum(s["count"] for s in e["skipped"])
     s = skipped(rec)
-    assert s["no recorded price within five minutes"]["count"] == len(DAYS)  # nothing printed in the five minutes before 09:45
-    assert s["no contract with that expiration"]["count"] == 4
+    # V12 (engine 7.1.0): nothing had printed in the five minutes before 09:45. On the five sessions whose Friday expiration is
+    # listed, the reason names the chosen contract; on the four where it is not (Good Friday, a closed day), both moments are
+    # "no contract with that expiration": the calendar decided it, not what the store holds
+    assert s["the chosen contract had not traded in the five minutes before the entry"]["count"] == 5
+    assert "no recorded price within five minutes" not in s
+    assert s["no contract with that expiration"]["count"] == 8
+    assert not any(k.startswith("no option trades are stored for an expiration") for k in s)
     assert rec["check"]["checks"][2]["ok"] and rec["check"]["checks"][2]["name"] == "every entry moment is a trade or skipped with a reason"
 
 
@@ -527,7 +536,8 @@ def test_a_trigger_enters_at_the_end_of_the_minute_it_happened(store):
     assert {m["date"]: m["minute"] for m in mo["moments"]}[UP.isoformat()] == 691  # the 11:30 bar reached the previous high: in at 11:31
     rec = run(store, p)
     assert [t["entry_time"][:16] for t in rec["_trades"]] == [f"{UP.isoformat()}T11:31"]
-    assert skipped(rec)["no recorded price within five minutes"]["count"] == len(mo["moments"]) - 1  # the others happened at 09:30, before any print
+    # the others happened at 09:30, before any print (V12: the reason names the chosen, listed contract)
+    assert skipped(rec)["the chosen contract had not traded in the five minutes before the entry"]["count"] == len(mo["moments"]) - 1
 
 
 def test_a_condition_anchored_to_the_entry_is_read_at_each_entry_time(store):

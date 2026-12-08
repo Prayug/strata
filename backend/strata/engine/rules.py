@@ -53,6 +53,13 @@ def position_direction(pos: Position) -> tuple[float, bool]:
 
 LOSS_REASONS = {"stop_loss", "trailing_stop", "underlying_stop", "greek_stop", "strike_breach"}
 PROFIT_REASONS = {"profit_target", "underlying_target"}
+
+
+def reached(value: float, level: float) -> bool:
+    """Is `value` at or beyond `level` (a target or stop "is met" at equality)? Prices are decimals that binary floats hold only
+    approximately: a gain that is exactly 50.0% in decimal arithmetic (a print of 3.09 less 3% against a fill of 1.9982) comes to
+    49.99999999999998% in floats. A difference within a billionth is equality."""
+    return value >= level or math.isclose(value, level, rel_tol=1e-9, abs_tol=1e-9)
 PRIORITY = ["stop_loss", "trailing_stop", "strike_breach", "underlying_stop", "greek_stop", "custom_exit", "roll", "time_exit", "dte_exit", "max_hold", "underlying_target", "profit_target"]
 REASON_CLASS = {"profit_target": "target", "underlying_target": "target", "stop_loss": "stop", "trailing_stop": "stop", "underlying_stop": "stop",
                 "time_exit": "time", "dte_exit": "time", "max_hold": "time"}
@@ -154,18 +161,18 @@ class RuleStrategy(Strategy):
                 thr = ex.profit_target.value if ex.profit_target.mode == "pct" else ex.profit_target.value * u
                 val = pct if ex.profit_target.mode == "pct" else pnl
                 tgt_thr = thr / 100 * pos.basis if ex.profit_target.mode == "pct" else thr
-                if val >= thr:
+                if reached(val, thr):
                     hits.append(("profit_target", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) >= target {ex.profit_target.value:g}{'%' if ex.profit_target.mode == 'pct' else ' $/unit'}"))
             tight = pos.meta.get("stop_pct_after_stage")
             if tight is not None:  # an exit stage tightened the premium stop for what is left of the position
                 stop_thr = -tight / 100 * pos.basis
-                if pct <= -tight:
+                if reached(-pct, tight):
                     hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{tight:g}% (set by exit stage {pos.meta.get('stop_stage', '')})"))
             elif ex.stop_loss.enabled:
                 thr = ex.stop_loss.value if ex.stop_loss.mode == "pct" else ex.stop_loss.value * u
                 val = pct if ex.stop_loss.mode == "pct" else pnl
                 stop_thr = -thr / 100 * pos.basis if ex.stop_loss.mode == "pct" else -thr
-                if val <= -thr:
+                if reached(-val, thr):
                     hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{ex.stop_loss.value:g}{'%' if ex.stop_loss.mode == 'pct' else ' $/unit'}"))
             if pos.meta.get("breakeven_after_stage") and pnl <= 0 and not any(r == "stop_loss" for r, _ in hits):
                 stop_thr = 0.0 if stop_thr is None else max(stop_thr, 0.0)
@@ -511,6 +518,12 @@ class RuleStrategy(Strategy):
     def _try_fill(self, ctx: Context):
         pd = self.pending
         ex = ctx.bt.ex
+        part = ctx.bt.partial_today.get(self.symbol)
+        if part is not None:
+            # engine 7.1.0: the session's option record is stored only in part. Positions open on it are priced from what is stored;
+            # no entry is taken (it would slide to whatever trade the provider happens to have). Same kind as before, plainer reason
+            self._expire(ctx, f"the option trade history of this session is stored only in part ({part}): no entry is taken on it", "no_option_data")
+            return
         ready_t = pd["signal_t"] + ex.latency_seconds
         ch, si = ctx.chain()
         trades = ctx.bt.trades
@@ -536,7 +549,15 @@ class RuleStrategy(Strategy):
                 self._expire(ctx, f"no option {'trade data' if trades else 'chain'} is stored for {self.symbol} on this session", "no_option_data")
             elif waited_out:
                 if trades:
-                    self._expire(ctx, f"no option trade printed within {max_age // 60:g} min of the execution time during the {ex.max_fill_delay_minutes:g} min after the signal", "no_recent_trade")
+                    # engine 7.1.0: under the listed-strike rule the reason names the chosen contract, as when other contracts of
+                    # the chain had traded (convention section 2); the older words stay where that rule does not apply
+                    why = ctx.listed_not_traded(self.cfg.legs_for(pd.get("system")))
+                    if why and "in the stored chain" in why:  # the expiration asked for is not listed on this session: the index's reason
+                        self._expire(ctx, f"{why} - the required contract is not in the stored trade data for this session", "contract_not_stored")
+                    elif why:
+                        self._expire(ctx, f"{why} (no contract of the expirations in play had traded in the {max_age // 60:g} min before it either)", "no_recent_trade")
+                    else:
+                        self._expire(ctx, f"no option trade printed within {max_age // 60:g} min of the execution time during the {ex.max_fill_delay_minutes:g} min after the signal", "no_recent_trade")
                 else:
                     nxt = [int(x) for x in ch.snap_ts if x > ctx.t]
                     detail = f"next option quote is {(nxt[0] - pd['signal_t']) / 60:.0f} min after the signal" if nxt else "no later option quote this session"

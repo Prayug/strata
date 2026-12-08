@@ -71,8 +71,14 @@ DEFAULTS = {
     "llm.agent.max_model_calls": 12, "llm.agent.max_tool_calls": 24, "llm.agent.max_seconds": 300,
     # V11: who reads a message in the research notebook. auto = the tool-using research agent when the model chosen under
     # Settings can use tools, otherwise the built-in rules | rules = always the built-in rules (the path before V11) |
-    # tools = always the research agent (with no usable model it says how to set one up)
+    # tools = always the research agent (with no usable model it says how to set one up) |
+    # V12: claude_code = the conversation home hands questions to the user's own Claude Code (strata.ai.claude_code); the
+    # older notebook routes then read messages as with auto
     "ai.engine": "auto",
+    # V12: the user's own Claude Code program (strata.ai.claude_code). model and effort are passed to it as --model / --effort
+    # (left out when empty); path = the program to run (empty: found on PATH, else ~/.local/bin/claude); max_minutes = the
+    # longest one answer may take before it is stopped
+    "claude_code.model": "opus", "claude_code.effort": "", "claude_code.path": "", "claude_code.max_minutes": 30,
     "ai.exec_mode": "quick",  # quick | review (default for new research sessions)
     "ui.timezone": "America/Los_Angeles", "data.default_symbol": "SPY",
     # V10: has the user said which zone their times are in? Until they have, a time with no zone that could be in more than

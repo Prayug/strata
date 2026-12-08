@@ -20,6 +20,7 @@ entry moment that did not become a trade is counted under a plain-English reason
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import math
 import statistics
@@ -51,6 +52,10 @@ MAX_AGE = 300  # seconds: "no recorded price within five minutes"
 SMALL_SAMPLE = 30
 EXAMPLES = 5
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
+# V12: how many times the engine is run again after the moments at which the expiration the plan asks for had not traded by
+# the entry minute (the engine took another) are skipped; and the reason those moments are skipped with
+LATE_ROUNDS = 3
+NOT_TRADED_BY_ENTRY = "the option with the expiration the plan asks for had not traded by the entry time, so no entry is taken"
 
 
 class CompileDefect(RuntimeError):
@@ -89,11 +94,11 @@ def _iso(d) -> str | None:
 # ----------------------------------------------------------------------------- what the stored data covers
 def _coverage(plan: S.Backtest, store) -> dict:
     """The price source the plan is tested on, the sessions it is stored for, and the tested period (the plan's period cut to
-    them). `problems` holds what only the stored data can refuse."""
-    import polars as pl
-    mode, why = P.price_mode(plan)
+    them). `problems` holds what only the stored data can refuse. On the recorded intraday trades, `stored` is what the
+    store's option-bar index holds (strata.plan.prices.Stored): which expirations each session has."""
+    mode, why = P.price_mode(plan, store)
     sym = plan.symbol
-    out: dict = {"mode": mode, "why": why, "provider": None, "dataset": None, "problems": []}
+    out: dict = {"mode": mode, "why": why, "provider": None, "dataset": None, "problems": [], "stored": None}
     if sym not in store.stored_symbols() or not store.has_daily(sym):
         out["problems"].append({"path": "symbol", "message": f"No price history is stored for {sym}. Use one of the instruments describe_data lists."})
         return out
@@ -114,10 +119,12 @@ def _coverage(plan: S.Backtest, store) -> dict:
     out["dataset"] = ds.id if ds is not None else None
     out["provider"] = ds.provider if ds is not None else None
     out["what"] = what
+    if mode == "intraday" and ds is not None:
+        out["stored"] = P.stored(store, sym, ds)
     if not days:
         # Never send the plan's writer to the other kind of price as if it were a remedy: it prices a different trade (end-of-day
-        # quotes need entries and exits at the close; the intraday trades stop 7 days out), and the two refusals used to point
-        # at each other.
+        # quotes need entries and exits at the close; the intraday trades hold the expirations the store's index lists), and
+        # the two refusals used to point at each other.
         hint = ""
         if mode == "intraday":
             eod = option_sessions(store, sym, "end_of_day")[1]
@@ -126,11 +133,10 @@ def _coverage(plan: S.Backtest, store) -> dict:
                        "a plan whose entries and exit are at the close." if eod else "")
                     + " describe_data lists which instruments have which option prices.")
         elif mode == "end_of_day":
-            intra = option_sessions(store, sym, "intraday")[1]
-            hint = (f" They are the only recorded prices for an expiration more than {P.INTRADAY_MAX_DAYS} days out, so this cannot be tested on {sym} as "
-                    "asked: tell the user."
-                    + (f" The recorded intraday trades of {sym} cover expirations up to {P.INTRADAY_MAX_DAYS} days out only; a nearer expiration is a "
-                       "different trade, to be tested only if the user asks for it." if intra else "")
+            intra = option_sessions(store, sym, "intraday")
+            reach = P.reach_words(P.stored(store, sym, intra[0])) if intra[0] is not None and intra[1] else ""
+            hint = (f" So this cannot be tested on {sym} as asked: tell the user."
+                    + (f" For comparison, {reach}; a nearer expiration is a different trade, to be tested only if the user asks for it." if reach else "")
                     + " describe_data lists which instruments have which option prices.")
         out["problems"].append({"path": "prices", "message": f"No {what} are stored for {sym} ({why}).{hint}"})
         return out
@@ -143,6 +149,9 @@ def _coverage(plan: S.Backtest, store) -> dict:
                                                               f"({_iso(a) or 'the start of the history'} to {_iso(b) or 'the end of the history'}) does not overlap them. "
                                                               "Choose a period inside those dates."})
         return out
+    if out["stored"] is not None and not P.served_somewhere(plan, out["stored"], start, end):
+        out["problems"].append({"path": _unserved_path(plan, out["stored"], start, end), "message": _unserved_message(plan, out["stored"], store, start, end)})
+        return out
     out["shorter"] = bool((a is not None and a < first) or (b is not None and b > last))
     if out["shorter"]:
         out["note"] = (f"Tested from {start} to {end} only: the {what} for {sym} are stored from {first} to {last}, and the plan asked for "
@@ -152,6 +161,47 @@ def _coverage(plan: S.Backtest, store) -> dict:
     # the engine runs past the last entry session so that a position opened near the end still reaches its own exit
     out["engine_end"] = last
     return out
+
+
+def _unserved(plan: S.Backtest, st, start: date, end: date) -> list[tuple[str, S.Leg]]:
+    """(path, leg) of every leg whose expiration the index holds on no session of the period."""
+    out = []
+    days = [d for d in st.sessions() if start <= d <= end]
+    for j, pos in enumerate(plan.alternatives()):
+        for i, leg in enumerate(pos.legs):
+            ok = False
+            for d in days:
+                n, _ = leg_days(leg.expiration, d)
+                if n is not None and P.leg_served(st.by_session[d], n, engine_pick(leg.expiration, n), d):
+                    ok = True
+                    break
+            if not ok:
+                out.append((f"positions[{j}].legs[{i}].expiration" if plan.positions else f"legs[{i}].expiration", leg))
+    return out
+
+
+def _unserved_path(plan: S.Backtest, st, start: date, end: date) -> str:
+    far = _unserved(plan, st, start, end)
+    return far[0][0] if far else "prices"
+
+
+def _unserved_message(plan: S.Backtest, st, store, start: date, end: date) -> str:
+    """The refusal of a plan whose expirations the index holds on no session of its period: what IS stored, and how more is
+    collected (V12 convention, section 7)."""
+    sym = plan.symbol
+    far = _unserved(plan, st, start, end)
+    if far:
+        legs = "; ".join(f"leg {l.id!r} ({render.expiration(l.expiration)})" for _, l in far[:3])
+        head = (f"No recorded intraday option trades are stored for {sym} for the expiration{'s' if len(far) != 1 else ''} the plan asks for, on any session "
+                f"from {start} to {end}: {legs}.")
+    else:
+        head = (f"No session from {start} to {end} has recorded intraday option trades of {sym} for the expirations of every leg of a position "
+                "together, so no position can be opened.")
+    eod = option_sessions(store, sym, "end_of_day")[1]
+    other = (f" End-of-day option quotes are stored for {sym} ({eod[0]} to {eod[-1]}), one snapshot a session at the close: they price a plan "
+             'whose entries and exit are all at the close (`"prices": "end_of_day"`, or "auto" when no intraday trade of its expirations is stored).'
+             if eod else "")
+    return f"{head} What is stored: {P.reach_words(st)}. {P.collect_words(st)}{other} Tell the user; a nearer expiration is a different trade, to be tested only if the user asks for it."
 
 
 def option_sessions(store, sym: str, mode: str) -> tuple:
@@ -228,6 +278,7 @@ def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
     diffs: list[dict] = []
     per: dict = {}
     selected_all, unknown_all = set(), set()
+    absent: list[dict] = []  # entry times that do not exist on an early-close session that meets the conditions (V12)
     in_period = 0
     for pi, pos in enumerate(plan.alternatives()):
         label = pos.label
@@ -246,12 +297,20 @@ def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
             selected_all |= sel
             unknown_all |= unk
             n = 0
+            with_minute = set()
             for r in m.get("rows") or []:
                 v = (r.get("values") or [None])[0]
                 if v is None:
                     continue
                 out.append({"position": label, "date": r["date"], "minute": int(round(float(v))) + (1 if trigger else 0), "_order": (pi, path)})
+                with_minute.add(r["date"])
                 n += 1
+            if at is not None:
+                for ds in sorted(sel - with_minute):
+                    d = date.fromisoformat(ds)
+                    full = V.minute_on(at, d, V.CLOSE)
+                    if closes_early(d) and full is not None and V.minute_on(at, d, close_minute(d)) is None:
+                        absent.append({"position": label, "date": ds, "minute": full})
             info["entries"].append({"entry": path, "at": "on the trigger" if trigger else render.at(at), "sessions_meeting_conditions": len(sel),
                                     "not_evaluable": len(unk), "without_an_entry_minute": len(sel) - n, "moments": n})
             info["moments"] += n
@@ -260,7 +319,7 @@ def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
     return {"agree": not diffs, "differences": diffs,
             "moments": [{k: x[k] for k in ("position", "date", "minute")} for x in out],
             "sessions_in_period": in_period, "sessions_meeting_conditions": len(selected_all), "not_evaluable": len(unknown_all - selected_all),
-            "per_position": per, "period": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat()}}
+            "per_position": per, "period": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat()}, "absent": absent}
 
 
 # ----------------------------------------------------------------------------- expirations, exit times and skipped moments
@@ -317,8 +376,49 @@ def _session_on_or_before(d: date) -> date:
     return d if cal.is_trading_day(d) else cal.prev_trading_day(d)
 
 
-def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | None) -> tuple[str | None, list[tuple[int, str]]]:
-    """Why a moment cannot be entered on the plan's own terms (or None), and each leg's (days, engine pick) for it."""
+def early_policy(plan: S.Backtest) -> str:
+    """The plan's policy for sessions that close early (V12 convention, section 5): "keep_times" when it says none."""
+    return plan.early_close or "keep_times"
+
+
+def closes_early(d: date) -> bool:
+    return cal.is_trading_day(d) and close_minute(d) < V.CLOSE
+
+
+def _exit_minute(plan: S.Backtest, day: date) -> tuple[int | None, bool]:
+    """(the minute of the plan's exit time on `day`, whether it was moved to that session's close by "exit_at_close"). None when
+    the time does not exist that day and is not moved."""
+    x = plan.exits
+    xm = V.minute_on(x.time, day, close_minute(day))
+    if xm is None and early_policy(plan) == "exit_at_close" and closes_early(day) and V.minute_on(x.time, day, V.CLOSE) is not None:
+        return close_minute(day), True
+    return xm, False
+
+
+def exit_moved_to_close(plan: S.Backtest, pos: S.Position, m: dict) -> bool:
+    """Whether, under "exit_at_close", this moment's planned exit time does not exist on its exit session, so that its exit is
+    decided at that session's close."""
+    if early_policy(plan) != "exit_at_close" or plan.exits.time is None:
+        return False
+    d = date.fromisoformat(m["date"])
+    ls = []
+    for leg in pos.legs:
+        n, _ = leg_days(leg.expiration, d)
+        if n is None:
+            return False
+        ls.append((leg, n))
+    day, _ = _exit_day(plan, ls, d)
+    return day is not None and _exit_minute(plan, day)[1]
+
+
+def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | None, stored=None) -> tuple[str | None, list[tuple[int, str]]]:
+    """Why a moment cannot be entered on the plan's own terms (or None), and each leg's (days, engine pick) for it.
+
+    With `stored` (what the store's option-bar index holds; recorded intraday trades only), a moment is also skipped when a leg
+    that does not ask for an exact expiration would not get the one it asks for on that session (strata.plan.prices.taken):
+    the engine would fill it with the nearest stored expiration inside its tolerance, another contract than the plan's. (A leg
+    that asks for an exact expiration is left to the engine, which takes that expiration or nothing, and the moment is said
+    in `run` with the index's words: `index_reason`.)"""
     d = date.fromisoformat(m["date"])
     minute = int(m["minute"])
     close = close_minute(d)
@@ -330,14 +430,21 @@ def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | No
         legs.append((days, engine_pick(leg.expiration, days)))
         ls.append((leg, days))
     x = plan.exits
+    policy = early_policy(plan)
+    if policy == "skip_day" and close < V.CLOSE:
+        return 'the session closes early, at 13:00, and the plan\'s early-close policy "skip_day" opens no position on such a session', legs
     if x.after_minutes is not None and minute + x.after_minutes > close:
         return f"closing {x.after_minutes} minutes after the entry would be after the session's close", legs
     day, open_ended = _exit_day(plan, ls, d)
+    if policy == "skip_day" and x.time is not None and day is not None and day != d and closes_early(day):
+        return ('the planned exit session closes early, at 13:00, and the plan\'s early-close policy "skip_day" opens no position that is planned '
+                "to close on such a session"), legs
     if x.time is not None and day is not None:
-        xm = V.minute_on(x.time, day, close_minute(day))
+        xm, _ = _exit_minute(plan, day)
         if xm is None:
             if V.minute_on(x.time, day, V.CLOSE) is not None:  # it exists on a full session: this one closes early
-                return "the exit time does not exist on the exit session (it closes at 13:00)", legs
+                return (f'the exit time does not exist on the exit session, which closes early, at 13:00 (the plan\'s early-close policy is "{policy}"'
+                        + (", the default" if plan.early_close is None else "") + ")"), legs
             # a time said in a zone whose clocks do not move with New York's: outside the session for part of the year
             return "the exit time is outside the regular session on the exit session (said in another zone, it is a different New York time in part of the year)", legs
         if day == d and xm <= minute:
@@ -346,11 +453,50 @@ def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | No
         late = day if not open_ended else max(_session_on_or_before(d + timedelta(days=n + _slack(l.expiration, n))) for l, n in ls)
         if late > data_last:
             return f"the position would still be open when the stored option prices end ({data_last})", legs
+    if stored is not None and any(p != "exact" for _, p in legs):
+        i = P.missing_leg(stored, d, legs, only_inexact=True)
+        if i is not None:
+            return _not_stored(legs[i][0]), legs
     return None, legs
 
 
-def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None) -> tuple[dict, list[tuple[dict, str]]]:
-    """({(position index, legs' (days, pick)): {date: [minutes]}}, [(moment, why it is not entered)])."""
+def _not_stored(n: int) -> str:
+    """The skipped reason of a moment on a session whose index does not hold the expiration a leg asks for."""
+    return f"no option trades are stored for an expiration {n} day{'s' if n != 1 else ''} out on this session"
+
+
+def inexact(plan: S.Backtest) -> bool:
+    """Whether a leg of the plan asks for an expiration other than an exact one (the nearest to so many days, the first on or
+    after them, the last on or before them)."""
+    return any(l.expiration.picked() != "exact" for p in plan.alternatives() for l in p.legs)
+
+
+def index_reason(plan: S.Backtest, stored, label: str, d: date) -> str | None:
+    """The skipped reason of a moment on a session whose option-bar index holds no contract of the expiration a leg asks for
+    (V12 convention, section 7), or None when it holds every leg's (or has no row at all: "the session has no option data").
+    None too when a leg asks for an expiration exactly so many days away and that day is not a trading day (a weekend, a
+    holiday): no contract can end on it, so the calendar decided, not what was downloaded, and the engine's own words stand
+    ("no contract with that expiration")."""
+    pos = next((p for p in plan.alternatives() if p.label == label), None)
+    if stored is None or pos is None:
+        return None
+    legs = []
+    for leg in pos.legs:
+        n, _ = leg_days(leg.expiration, d)
+        if n is None:
+            return None
+        pick = engine_pick(leg.expiration, n)
+        if pick == "exact" and not cal.is_trading_day(d + timedelta(days=n)):
+            return None
+        legs.append((n, pick))
+    i = P.missing_leg(stored, d, legs)
+    if i is None:
+        return None
+    return _not_stored(legs[i][0])
+
+
+def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None, stored=None) -> tuple[dict, list[tuple[dict, str]]]:
+    """({(position index, legs' (days, pick)): {date: [minutes]}}, [(moment, why it is not entered)]). `stored`: see `skip_reason`."""
     by_label = {p.label: (i, p) for i, p in enumerate(plan.alternatives())}
     groups: dict = defaultdict(lambda: defaultdict(list))
     skipped: list[tuple[dict, str]] = []
@@ -362,7 +508,7 @@ def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None) -> tup
             skipped.append((m, "two of the plan's entry times fall on the same minute of that session"))
             continue
         seen.add(key)
-        why, legs = skip_reason(plan, pos, m, data_last)
+        why, legs = skip_reason(plan, pos, m, data_last, stored)
         if why:
             skipped.append((m, why))
             continue
@@ -391,16 +537,17 @@ def _max_loss_defined(pos: S.Position) -> bool:
     return pos.shares >= 0 and short * 100 <= long_ * 100 + pos.shares
 
 
-def refusals(plan: S.Backtest) -> list[Problem]:
-    """What this compiler cannot execute faithfully, whatever the data: each says what to write instead."""
+def refusals(plan: S.Backtest, store=None) -> list[Problem]:
+    """What this compiler cannot execute faithfully, whatever the data: each says what to write instead. (Only a plan left to
+    "auto" whose every entry and exit is at the close reads the store, to know its price source: strata.plan.prices.)"""
     out: list[Problem] = []
-    mode, _ = P.price_mode(plan)
+    mode, _ = P.price_mode(plan, store)
     x = plan.exits
     if mode == "end_of_day":
         if not P.all_at_close(plan):
             out.append(Problem("prices", "the end-of-day option quotes are one snapshot at the 16:00 close, so every entry and the exit must be at the close "
-                                         '("close"), or the position held to expiration. Move the times to the close, or use "prices": "intraday" for options '
-                                         "expiring within 7 days"))
+                                         '("close"), or the position held to expiration. Move the times to the close, or use "prices": "auto" for the '
+                                         "recorded intraday option trades, which hold the expirations describe_data lists"))
         if x.underlying_up is not None or x.underlying_down is not None:
             out.append(Problem("exits", "on end-of-day option quotes a position can only be closed at the close, so an exit on the underlying's move during the "
                                         'session cannot be filled when it happens. Remove `underlying_up` / `underlying_down`, or use "prices": "intraday"'))
@@ -425,6 +572,16 @@ def refusals(plan: S.Backtest) -> list[Problem]:
                                    f"the size is set by the maximum loss, and {'position ' + repr(pos.label) if plan.positions else 'the position'} has no maximum loss the "
                                    "engine can work out at entry (calls sold without cover, or legs with different expirations). Size it by `contracts` or by premium, "
                                    'or by the loss at the stop ("basis": "stop_loss")'))
+    for j, pos in enumerate(plan.alternatives()):
+        for i, leg in enumerate(pos.legs):
+            e = leg.expiration.date
+            if e is not None and not cal.is_trading_day(e):
+                # an expiration is found by the days from the entry to the session the contract ends on, so a date on a closed day
+                # matches no contract: said here, once, instead of "nothing is stored for it" (which was not true of the index)
+                out.append(Problem(f"positions[{j}].legs[{i}].expiration" if plan.positions else f"legs[{i}].expiration",
+                                   f"the expiration date {e} is not a trading day, and a contract is picked by the session it ends on, so a contract dated "
+                                   f"on a closed day cannot be picked by that date. Contracts that end on the session before it, {cal.prev_trading_day(e)}, are "
+                                   "picked with that date: tell the user, and test that date only if the user agrees"))
     return out
 
 
@@ -490,13 +647,16 @@ def _exits(plan: S.Backtest) -> dict:
     if x.time is not None:
         kind, v = _exit_clock(x.time)
         clock = f"time >= {v}" if kind == "minute" else f"minutes_to_close <= {v}"
+        moved = _moved_to_close(plan)
+        if moved:  # "exit_at_close": on a session where the time does not exist (an early close) the exit is decided at that close
+            clock = f"(time >= {v} or minutes_to_close <= 0)"
         if x.sessions_later:
             n = x.sessions_later
             if x.time.anchor == "close":  # that session's own close, 13:00 on an early close (never 16:00 fixed)
                 clock = f"minutes_to_close <= {-x.time.minutes}"
             # the engine's own `max_hold.days` closes at the ENTRY's clock time; the plan says the exit's time of day
             leaves.append(("time", f"position.sessions_held > {n} or (position.sessions_held >= {n} and {clock})"))
-        elif kind == "minute":
+        elif kind == "minute" and not moved:
             ex["time_exit"] = {"enabled": True, "time": hhmm(v), "dte_lte": 0 if x.on_expiration_day else None}
         else:
             leaves.append(("time", ("position.dte <= 0 and " if x.on_expiration_day else "") + clock))
@@ -507,6 +667,17 @@ def _exits(plan: S.Backtest) -> dict:
                         "children": [{"id": lab, "kind": "cond", "op": "and", "negate": False, "enabled": True, "children": [], "type": "expr", "params": {"expr": e, "label": lab}}
                                      for lab, e in leaves]}
     return ex
+
+
+def _moved_to_close(plan: S.Backtest) -> bool:
+    """Whether the compiled exit time carries "or at the session's close" (V12, `early_close` "exit_at_close"): a clock exit, not
+    written from the close, that does not exist on some early-close session."""
+    x = plan.exits
+    if early_policy(plan) != "exit_at_close" or x.time is None or x.time.anchor == "close":
+        return False
+    full, early = V._day_minutes(x.time.clock, x.time.zone, x.time.anchor, x.time.minutes)
+    n = max(len(full), len(early))
+    return any(full[i % len(full)] is not None and early[i % len(early)] is None for i in range(n))
 
 
 def _sizing(plan: S.Backtest) -> dict:
@@ -532,13 +703,13 @@ def _max_open(plan: S.Backtest) -> int:
 def compile(plan: S.Backtest, moments: list[dict], store=None) -> dict:  # noqa: A001  (the name the interface fixes)
     """The engine configuration (BacktestConfig as a dict, every field explicit) that executes the plan at these moments."""
     from strata.engine.models import BacktestConfig
-    problems = refusals(plan)
+    store = _store(store)
+    problems = refusals(plan, store)
     if problems:
         raise PlanError(problems)
-    store = _store(store)
     cov = _coverage(plan, store)
     _require_scope(cov)
-    groups, _ = schedule(plan, moments, cov["engine_end"])
+    groups, _ = schedule(plan, moments, cov["engine_end"], cov.get("stored"))
     if not groups:
         raise PlanError([Problem("entry", "no entry moment is left to run: every moment of the plan is skipped for a reason given in the result")])
     alts = plan.alternatives()
@@ -713,9 +884,11 @@ def _rule_back(t, r: S.PremiumRule | None, what: str) -> str | None:
     return None if t.mode == "pct" and abs(t.value - want) < 1e-9 else f"the engine's {what} is {t.mode} {_num(t.value)}; the plan says {_num(want)}% of the premium"
 
 
-def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None) -> list[dict]:
+def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None, store=None) -> list[dict]:
     """[{"path", "message"}]: every place where the configuration, read back into plan terms, says something other than the plan.
-    With `moments`, also that the configuration enters at exactly those moments (less the ones skipped for a stated reason)."""
+    With `moments`, also that the configuration enters at exactly those moments (less the ones skipped for a stated reason).
+    `store` is the store the plan runs on: it decides the price source of a plan left to "auto" with every entry and exit at
+    the close (strata.plan.prices; the application's own store when None)."""
     from strata.engine.models import BacktestConfig
     out: list[dict] = []
 
@@ -726,7 +899,7 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None)
         cfg = BacktestConfig.model_validate(config)
     except Exception as e:  # noqa: BLE001
         return [{"path": "(configuration)", "message": f"the configuration is not a valid engine configuration: {e}"}]
-    mode, _ = P.price_mode(plan)
+    mode, _ = P.price_mode(plan, store)
     if cfg.pricing.mode != PRICE_MODE[mode]:
         diff("prices", f"the engine prices options by {cfg.pricing.mode!r}; the plan's prices are {mode}")
     if mode != "modeled" and not cfg.data.options_provider:
@@ -857,11 +1030,14 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None)
             else:
                 ms = {m for m in V.year_minutes(x.time) if m is not None}
                 clock = _cmp("time", ">=", min(ms) if len(ms) == 1 else -1)
+            moved = _moved_to_close(plan)
+            if moved:  # "exit_at_close": the time, or that session's own close where the time does not exist
+                clock = ("or", (clock, _cmp("minutes_to_close", "<=", 0)))
             if x.sessions_later:
                 n = float(x.sessions_later)  # held beyond the N-th session, or in it from the plan's time of day on
                 want["time"] = ("or", (_cmp("position.sessions_held", ">", n), ("and", (_cmp("position.sessions_held", ">=", n), clock))))
                 diff("exits.time", None if not te.enabled else "the engine also has a time-of-day exit")
-            elif clock[1] == "time":
+            elif clock[0] == "cmp" and clock[1] == "time":
                 ok = te.enabled and cal.parse_hhmm(te.time) == int(clock[3]) and te.dte_lte == (0 if x.on_expiration_day else None)
                 diff("exits.time", None if ok else f"the engine's time exit is {te.time} ({'on' if te.enabled else 'off'}, front days to expiration <= {te.dte_lte}); the plan says "
                                                    f"{render.at(x.time)}{' on the expiration day' if x.on_expiration_day else ''}")
@@ -890,9 +1066,12 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None)
             diff("size", "the engine caps the size, allocates part of the account or hedges, which the plan does not say")
     if moments is not None:
         expected = set()
+        # the store's index is read only for a plan with a leg that asks for something other than an exact expiration: the
+        # moments at which such a leg would not get its expiration are not in the configuration (`skip_reason`)
+        held = P.stored(_store(store), plan.symbol) if mode == "intraday" and inexact(plan) else None
         for m in moments:
             pos = next(p for p in alts if p.label == m["position"])
-            why, _ = skip_reason(plan, pos, m, cfg.end)
+            why, _ = skip_reason(plan, pos, m, cfg.end, held)
             if not why:
                 expected.add((m["position"], m["date"], int(m["minute"])))
         missing, extra = sorted(expected - set(seen)), sorted(set(seen) - expected)
@@ -915,6 +1094,10 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return "the size is set by premium spent, and the position took in a credit"
     if "insufficient buying power" in w:
         return "the account did not have the buying power for it"
+    if "stored only in part" in w:  # engine 7.1.0
+        return "the option trade history of this session is stored only in part, so no entry is taken on it"
+    if "had not traded in the five minutes before the entry" in w:  # engine 7.1.0, the listed-strike rule
+        return "the chosen contract had not traded in the five minutes before the entry"
     if kind == "no_option_data" or "no option trade data is stored" in w or "no option chain is stored" in w:
         return "the session has no option data"
     if "where the exits are written for a" in w:
@@ -1106,10 +1289,12 @@ def money(x: float) -> str:
     return f"-${abs(x):,.2f}" if x < 0 else f"${x:,.2f}"
 
 
-def _reading(plan: S.Backtest) -> tuple[str, list, list]:
-    """The plain-English reading from strata.plan.render. A reading that cannot be written is said, never replaced by another text."""
+def _reading(plan: S.Backtest, cov: dict | None = None) -> tuple[str, list, list]:
+    """The plain-English reading from strata.plan.render. A reading that cannot be written is said, never replaced by another text.
+    `cov` gives the price source the run decided (strata.plan.prices reads the store for it), so that the reading says that one."""
+    said = {"price_mode": (cov["mode"], cov["why"])} if cov else None
     try:
-        return render.sentence(plan), render.parts(plan), render.conventions(plan)
+        return render.sentence(plan, said), render.parts(plan, said), render.conventions(plan, said)
     except Exception as e:  # noqa: BLE001
         return f"(The plain-English reading of this backtest plan could not be written: {type(e).__name__}: {e}.)", [], []
 
@@ -1145,6 +1330,119 @@ def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, sk
             f"after {money(f['total_costs'])} of costs (average {money(f['average_pnl'])} a trade).")
 
 
+def early_closes(plan: S.Backtest, cov: dict, pre: list[tuple[dict, str]], absent: list[dict], opened: list[dict]) -> dict:
+    """The record's "early_closes" block (V12 convention, section 5): the policy, the early-close sessions of the tested period,
+    the entries not taken because of an early close, and the positions whose exit was moved to that session's close."""
+    days = [d for d in cal.trading_days(cov["start"], cov["end"]) if closes_early(d)]
+    not_taken = sum(1 for _, why in pre if "closes early" in why) + len(absent)
+    moved = sum(1 for t in opened if (t.get("plan_check") or {}).get("exit_moved_to_close"))
+    return {"policy": early_policy(plan), "sessions_in_period": len(days), "entries_not_taken": not_taken, "exits_moved_to_close": moved}
+
+
+MISSING_LISTED = 5000  # the most missing (session, contract) pairs a record lists
+
+
+def _session_of(ts) -> date | None:
+    return None if ts is None else cal.to_et(int(ts) * 1_000_000_000).date()
+
+
+def needed_pairs(plan: S.Backtest, t: dict, last_stored: date | None, unresolved: bool = False) -> list[tuple[date, date, str, float]]:
+    """(session, expiration, right, strike) of every (session, contract) pair a trade was held through (V12 convention,
+    section 1): for each option leg, every session from the entry session through the session on which the position was
+    closed, or, for a leg settled at expiration, through the last session on or before its expiration. A position with no
+    exit price is followed to the last stored session."""
+    out = []
+    entry = date.fromisoformat(str(t["entry_date"])[:10])
+    for l in t.get("legs") or []:
+        if l.get("kind", "option") != "option" or not l.get("expiration"):
+            continue
+        exp = date.fromisoformat(str(l["expiration"])[:10])
+        last_session = _session_on_or_before(exp)
+        settled = bool(l.get("exit_basis")) or (l.get("exit_reason") or "") in SETTLED or (l.get("exit_reason") or "") in ("expired", "early_assigned")
+        if unresolved:
+            end = last_stored or entry
+        elif settled:
+            end = last_session
+        else:
+            end = _session_of(l.get("exit_ts") or t.get("exit_ts")) or entry
+        end = min(end, last_session)
+        for d in cal.trading_days(entry, end):
+            out.append((d, exp, str(l.get("right") or "")[:1].upper(), float(l["strike"])))
+    return out
+
+
+def contract_days(plan: S.Backtest, trades: list[dict], unresolved: list[dict], store, cov: dict) -> dict:
+    """The record's "coverage" block: how many (session, contract) pairs the trades (and the positions without an exit price)
+    were held through, and which of them are not in the store's option-bar index (never downloaded: nothing is known about
+    them). Pairs are looked up by session, expiration, right and strike; a missing one is named by its OCC symbol."""
+    import polars as pl
+    from strata.data.providers.sources import occ_symbol
+    rows, owner = [], []
+    for k, (t, unres) in enumerate([(t, False) for t in trades] + [(t, True) for t in unresolved]):
+        for p in needed_pairs(plan, t, cov.get("last"), unres):
+            rows.append(p)
+            owner.append(k)
+    if not rows:
+        return {"pairs_needed": 0, "pairs_missing": 0, "trades_affected": 0, "missing": [], "truncated": False}
+    need = pl.DataFrame({"date": [r[0] for r in rows], "expiration": [r[1] for r in rows], "right": [r[2] for r in rows],
+                         "strike": [round(r[3], 3) for r in rows], "owner": owner})
+    ds = store.option_dataset(plan.symbol, "trade", res="1m")
+    idx = store.option_bar_index(plan.symbol, dataset=ds) if ds is not None else pl.DataFrame()
+    if idx.is_empty():
+        have = pl.DataFrame({"date": [], "expiration": [], "right": [], "strike": []},
+                            schema={"date": pl.Date, "expiration": pl.Date, "right": pl.String, "strike": pl.Float64})
+    else:
+        have = idx.select("date", "expiration", pl.col("right").str.to_uppercase().str.slice(0, 1), pl.col("strike").round(3)).unique()
+    # a pair is counted once however many trades hold it; the trades affected are counted apart
+    miss = need.join(have, on=["date", "expiration", "right", "strike"], how="anti")
+    pairs = sorted({(d, e, r, k) for d, e, r, k in miss.select("date", "expiration", "right", "strike").iter_rows()})
+    needed = need.select("date", "expiration", "right", "strike").unique().height
+    listed = [[d.isoformat(), occ_symbol(plan.symbol, e, r, k)] for d, e, r, k in pairs[:MISSING_LISTED]]
+    return {"pairs_needed": needed, "pairs_missing": len(pairs), "trades_affected": int(miss["owner"].n_unique()) if miss.height else 0,
+            "missing": listed, "truncated": len(pairs) > MISSING_LISTED}
+
+
+def other_expirations(plan: S.Backtest, trades: list[dict], stored) -> tuple[int, list[str]]:
+    """(legs looked at, the ones filled with another expiration) over the legs that do not ask for an exact expiration: the
+    engine takes the nearest stored expiration that has traded by the entry time, and the plan's rule (strata.plan.prices.taken)
+    names one stored expiration for the session. Where they differ the leg holds a contract the plan did not ask for."""
+    n, bad = _other_expirations(plan, trades, stored)
+    return n, [msg for _, _, msg in bad]
+
+
+def _other_expirations(plan: S.Backtest, trades: list[dict], stored) -> tuple[int, list[tuple[dict, int | None, str]]]:
+    """`other_expirations`, with each leg filled with another expiration as (its trade, the days out the plan's rule gives or
+    None, the words)."""
+    by_label = {p.label: p for p in plan.alternatives()}
+    n, bad = 0, []
+    for t in trades:
+        pos = by_label.get(_label_of(plan, t)) or by_label.get(str(t.get("strategy")))
+        if pos is None:
+            continue
+        d = date.fromisoformat(str(t["entry_date"])[:10])
+        have = stored.by_session.get(d) or frozenset()
+        got = {str(l.get("id")): l for l in t.get("legs") or [] if l.get("kind", "option") == "option" and l.get("expiration")}
+        for leg in pos.legs:
+            days, _ = leg_days(leg.expiration, d)
+            pick = engine_pick(leg.expiration, days) if days is not None else "exact"
+            l = got.get(leg.id)
+            if pick == "exact" or l is None:
+                continue
+            n += 1
+            actual = (P._effective(date.fromisoformat(str(l["expiration"])[:10])) - d).days
+            want = P.taken(have, days, pick, d)
+            if want != actual:
+                bad.append((t, want, f"{t.get('id')}: leg {leg.id} entered {d} expires {actual} days out; the plan's rule gives "
+                                     + (f"{want} days out" if want is not None else "none of the stored expirations")))
+    return n, bad
+
+
+def _moment_of(plan: S.Backtest, t: dict) -> tuple[str, str, int]:
+    """(position, date, New York minute) of the entry moment a trade was opened at, as the plan's moments are keyed."""
+    sig = cal.to_et(int(t.get("signal_ts") or t["entry_ts"]) * 1_000_000_000)
+    return _label_of(plan, t), sig.date().isoformat(), sig.hour * 60 + sig.minute
+
+
 def _check(name: str, ok: bool, checked: int, failed: int, detail: str, examples=None) -> dict:
     return {"name": name, "ok": bool(ok), "checked": int(checked), "failed": int(failed), "detail": detail, "examples": list(examples or [])[:EXAMPLES]}
 
@@ -1160,13 +1458,13 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     from strata.engine.engine import run_backtest
     from strata.plan import result as RS
     V.require(plan)
-    problems = refusals(plan)
+    store = _store(store)
+    problems = refusals(plan, store)
     if problems:
         raise PlanError(problems)
-    store = _store(store)
     cov = _coverage(plan, store)
     _require_scope(cov)
-    reading, parts, conventions = _reading(plan)
+    reading, parts, conventions = _reading(plan, cov)
     t0 = time.time()
     mo = moments(plan, store, calculators)
     t1 = time.time()
@@ -1196,37 +1494,59 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                    _trades=[], _raw={"moments": mlist, "config": None, "equity": [], "differences": mo["differences"][:50]})
         rec["headline"] = RS.withheld_headline(rec)
         return _clean(rec)
-    groups, pre = schedule(plan, mlist, cov["engine_end"])
     checks = [_check("the two calculations of the entry moments agree", True, len(mlist), 0, "both programs select the same sessions and the same minutes")]
-    trades: list[dict] = []
-    equity: list = []
-    cfg = None
-    diag: dict = {}
-    if groups:
-        cfg = compile(plan, mlist, store)
-        diffs = read_back(plan, cfg, mlist)
-        if diffs:
-            raise CompileDefect(diffs)
+    # V12: a leg that does not ask for an exact expiration, on a session whose index holds the one the plan's rule gives, which
+    # had not traded by the entry minute: the engine takes another stored expiration. Such a moment is skipped before the run,
+    # with its reason, and the engine is run again (at most LATE_ROUNDS times); a leg still filled with another expiration
+    # after that fails the check below, and the result is withheld.
+    late: set = set()
+    engine_seconds = 0.0
+    for again in range(LATE_ROUNDS + 1):
+        kept = [m for m in mlist if (m["position"], m["date"], int(m["minute"])) not in late]
+        groups, pre = schedule(plan, kept, cov["engine_end"], cov.get("stored"))
+        trades: list[dict] = []
+        unresolved: list[dict] = []  # engine 7.1.0: positions with no exit price when the stored data ended; in no figure
+        equity: list = []
+        cfg = None
+        diag: dict = {}
+        if groups:
+            cfg = compile(plan, kept, store)
+            diffs = read_back(plan, cfg, kept, store)
+            if diffs:
+                raise CompileDefect(diffs)
+            t2 = time.time()
+            res = run_backtest(cfg, store, record_paths=False, sessions={date.fromisoformat(d) for g in groups.values() for d in g})
+            engine_seconds += time.time() - t2
+            trades = [_clean(t) for t in res.trades]
+            unresolved = [_clean(t) for t in getattr(res, "unresolved", None) or []]
+            diag = res.diagnostics
+            if not res.daily.is_empty():
+                equity = [[d.isoformat(), float(e)] for d, e in zip(res.daily["date"].to_list(), res.daily["equity"].to_list())]
+        if again == LATE_ROUNDS or cov.get("stored") is None or not inexact(plan):
+            break
+        more = {_moment_of(plan, t) for t, want, _ in _other_expirations(plan, trades + unresolved, cov["stored"])[1] if want is not None} - late
+        if not more:
+            break
+        late |= more
+    pre = pre + [(m, NOT_TRADED_BY_ENTRY) for m in mlist if (m["position"], m["date"], int(m["minute"])) in late]
+    rec["seconds"]["engine"] = round(engine_seconds, 3)
+    if cfg is not None:
         checks.append(_check("the engine configuration read back equals the plan", True, len(cfg["strategies"]), 0,
                              "every leg, expiration, exit, size, cost and entry moment of the configuration was read back into plan terms and matches"))
-        t2 = time.time()
-        res = run_backtest(cfg, store, record_paths=False, sessions={date.fromisoformat(d) for g in groups.values() for d in g})
-        rec["seconds"]["engine"] = round(time.time() - t2, 3)
-        trades = [_clean(t) for t in res.trades]
-        diag = res.diagnostics
-        if not res.daily.is_empty():
-            equity = [[d.isoformat(), float(e)] for d, e in zip(res.daily["date"].to_list(), res.daily["equity"].to_list())]
     # every moment: a trade, or skipped with a reason
     label_of = {f"p{pi}": p.label for pi, p in enumerate(plan.alternatives())}
     by_moment = {(m["position"], m["date"], int(m["minute"])): m for m in mlist}
     traded, outside = set(), []
-    for t in trades:
+    for t in trades + unresolved:
         lab = _label_of(plan, t)
         sig = cal.to_et(int(t.get("signal_ts") or t["entry_ts"]) * 1_000_000_000)
         k = (lab, sig.date().isoformat(), sig.hour * 60 + sig.minute)
         # the record names the plan's position, as the reader and the audit know it; the engine's own name is kept beside it
         t["engine_strategy"], t["strategy"] = t.get("strategy"), lab
         t["plan_check"] = {"position": lab, "moment": {"position": k[0], "date": k[1], "minute": k[2]}, "credit": bool(t.get("credit"))}
+        pos_of = next((p for p in plan.alternatives() if p.label == lab), None)
+        if pos_of is not None and exit_moved_to_close(plan, pos_of, {"date": k[1], "minute": k[2]}):
+            t["plan_check"]["exit_moved_to_close"] = True  # "exit_at_close": its exit time does not exist on its exit session
         x = plan.exits
         if t.get("exit_reason") == "expiration" and not x.hold_to_expiration and x.time is not None and not x.on_expiration_day:
             # its options expired on a session before the one of the plan's time exit (an entry on a Friday of "this week's Friday
@@ -1241,6 +1561,10 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     reasons: dict = defaultdict(list)
     for m, why in pre:
         reasons[why].append(m["date"])
+    absent = mo.get("absent") or []
+    for m in absent:  # an entry time that does not exist on an early-close session: no moment, said with the policy
+        reasons[f'the entry time does not exist on this session, which closes early, at 13:00 (the plan\'s early-close policy is "{early_policy(plan)}"'
+                + (", the default" if plan.early_close is None else "") + ")"].append(m["date"])
     accounted = set(traded) | {(m["position"], m["date"], int(m["minute"])) for m, _ in pre}
     for s in diag.get("skipped_signals") or []:
         sig = cal.to_et(int(s["signal_t"]) * 1_000_000_000)
@@ -1249,7 +1573,10 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         if k in accounted or k not in by_moment:
             continue
         accounted.add(k)
-        reasons[plain_reason(s.get("kind", ""), s.get("reason", ""), _max_open(plan))].append(k[1])
+        why = plain_reason(s.get("kind", ""), s.get("reason", ""), _max_open(plan))
+        if why == "no contract with that expiration":  # said with what the store's index holds (V12 convention, section 7)
+            why = index_reason(plan, cov.get("stored"), k[0], date.fromisoformat(k[1])) or why
+        reasons[why].append(k[1])
     for k in by_moment:
         if k not in accounted:
             reasons["the engine never reached this moment (no underlying price bar ends at that minute)"].append(k[1])
@@ -1257,10 +1584,17 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     entries["trades"] = len(trades)
     entries["skipped"] = skipped
     n_skip = sum(s["count"] for s in skipped)
-    checks.append(_check("every entry moment is a trade or skipped with a reason", len(mlist) == len(trades) + n_skip and not outside, len(mlist),
-                         abs(len(mlist) - len(trades) - n_skip) + len(outside),
-                         f"{len(mlist)} moments = {len(trades)} trades + {n_skip} skipped" + (f"; {len(outside)} trades were not entered at one of the plan's moments" if outside else ""),
-                         outside))
+    n_open = len(trades) + len(unresolved)
+    n_in = len(mlist) + len(absent)
+    if absent:  # the entry times that do not exist on an early close are moments of the plan, each skipped with its reason
+        entries["moments"] = n_in
+        entries["entry_times_not_on_early_closes"] = len(absent)
+    checks.append(_check("every entry moment is a trade or skipped with a reason", n_in == n_open + n_skip and not outside, n_in,
+                         abs(n_in - n_open - n_skip) + len(outside),
+                         f"{len(mlist)} moments" + (f" and {len(absent)} entry time{'s' if len(absent) != 1 else ''} that do not exist on an early-close session" if absent else "")
+                         + f" = {len(trades)} trades + " + (f"{len(unresolved)} without an exit price + " if unresolved else "") + f"{n_skip} skipped"
+                         + (f"; {len(outside)} trades were not entered at one of the plan's moments" if outside else ""), outside))
+    rec["early_closes"] = early_closes(plan, cov, pre, absent, trades + unresolved)
     blocked = sum(s["count"] for s in skipped if s["reason"].startswith("a position was already open"))
     if plan.entry.max_open is None:
         checks.append(_check("no moment was skipped because a position was still open (the plan gives no `max_open`, so positions must never overlap)", blocked == 0,
@@ -1287,17 +1621,44 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     ended = [t for t in trades if t.get("exit_reason") == "end_of_backtest"]
     checks.append(_check("every trade ended by a rule of the plan", not ended, len(trades), len(ended), "positions still open when the stored prices end are closed at the last "
                          "recorded prices, which the plan does not say" if ended else "no trade was closed by the end of the stored prices", [t["id"] for t in ended]))
+    # every (session, contract) pair the trades were held through is in the store's index (V12 convention, section 1)
+    if cov["mode"] == "intraday" and cfg is not None:
+        rec["coverage"] = contract_days(plan, trades, unresolved, store, cov)
+        c = rec["coverage"]
+        m = c["pairs_missing"]
+        checks.append(_check("coverage", m == 0, c["pairs_needed"], m,
+                             f"{m:,} contract-day{'s' if m != 1 else ''} that these trades were held through {'are' if m != 1 else 'is'} not stored, so their exits "
+                             "cannot be judged: fetch them and run again" if m else
+                             f"every one of the {c['pairs_needed']:,} contract-days these trades were held through is in the store's index",
+                             [f"{d} {o}" for d, o in c["missing"][:EXAMPLES]]))
+    # a leg that does not ask for an exact expiration got the stored expiration the plan's rule gives, and no other (V12)
+    if cov.get("stored") is not None and inexact(plan) and (trades or unresolved):
+        n_legs, other = other_expirations(plan, trades + unresolved, cov["stored"])
+        checks.append(_check("every leg's expiration is the one the plan asks for", not other, n_legs, len(other),
+                             "a leg that asks for the expiration nearest to so many days (or the first on or after them, or the last on or before them) "
+                             "was filled with the stored expiration that rule gives on the entry session" if not other else
+                             "a leg was filled with another stored expiration than the plan's rule gives on the entry session (the one it gives had no "
+                             "recorded trade at the entry time)", other))
     # the independent audit
     audit_out = None
     if trades:
         t3 = time.time()
         try:
             fn = auditor or _default_auditor()
-            audit_out = fn(plan, trades, mlist, store=store, prices=cov["mode"])
+            # the positions without an exit price, and the record's coverage block (for the audit to verify on its own), are handed
+            # to the audit beside the trades, when it takes them
+            try:
+                params = inspect.signature(fn).parameters
+                anykw = any(p.kind == p.VAR_KEYWORD for p in params.values())
+                extra = {k: v for k, v in (("unresolved", unresolved), ("coverage", rec.get("coverage"))) if (k in params or anykw) and v is not None}
+            except (TypeError, ValueError):
+                extra = {}
+            audit_out = fn(plan, trades, mlist, store=store, prices=cov["mode"], **extra)
         except ImportError as e:
             checks.append(_check("independent audit of the trades", False, len(trades), len(trades), f"the audit could not be run: {e}"))
         rec["seconds"]["audit"] = round(time.time() - t3, 3)
     f = figures(plan, trades, equity, _underlying_change(store, plan.symbol, cov["start"], cov["end"]))
+    f["exit_kinds"] = _exit_kinds(trades, unresolved)
     if audit_out is not None:
         checks += [_check(c.get("name", "audit"), bool(c.get("ok")), c.get("checked") or 0, c.get("failed") or 0, c.get("detail", ""), c.get("examples")) for c in audit_out.get("checks") or []]
         per = audit_out.get("trades") or {}
@@ -1330,12 +1691,21 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                              + ("" if not mism else ": " + "; ".join(mism)), mism))
     ok = all(c["ok"] for c in checks)
     status = "withheld" if not ok else ("confirmed" if trades else "empty")
-    notes = _notes(plan, cov, f, trades, diag, equity)
+    notes = _notes(plan, cov, f, trades, diag, equity) + _engine_notes(trades, unresolved)
+    unstored = sum(x["count"] for x in skipped if x["reason"].startswith("no option trades are stored for an expiration"))
+    if unstored:  # V12 convention, section 7: the sessions tested are the ones the store happens to hold the expiration for
+        notes.append(f"On {unstored} of the {len(mlist)} entry moments the store holds no option trades of the expiration the plan asks for, so "
+                     f"{'they give' if unstored != 1 else 'it gives'} no trade: the result covers only the sessions on which it does, and which "
+                     "sessions those are was decided by what was downloaded, not by the plan.")
     if cov.get("note"):
         notes = [cov["note"]] + notes
     if status == "withheld":
         bad = [c for c in checks if not c["ok"]]
-        if [c["name"] for c in bad] == ["late_exits"]:
+        if {c["name"] for c in bad} == {"coverage"}:
+            first = ("Some contract-days these trades were held through were never downloaded, so it is not known whether those contracts traded "
+                     "then, and the exits cannot be judged. This is a gap in the stored data, not a fault in the plan: fetch the missing contract-days "
+                     "(the record's coverage block lists them) and run again.")
+        elif [c["name"] for c in bad] == ["late_exits"]:
             # not a disagreement between calculations: the stored prices cannot close these positions when the plan says
             first = ("This is a limit of the recorded prices, not a fault in the plan's wording: an option with no stored price on that session (it did not "
                      "trade, or its strike is outside the strikes stored for that day) has no price to close it at, and none is guessed. A strike nearer "
@@ -1351,12 +1721,77 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         rec["headline"] = _headline(plan, cov, f, cov["mode"], status, skipped, len(mlist))
         rec["figures"] = f
     rec.update(status=status, notes=notes, check={"method": METHOD if cfg is not None else METHOD_EMPTY, "agree": ok, "checks": checks}, _trades=trades,
-               _raw={"moments": mlist, "config": cfg, "equity": equity})
+               _unresolved=unresolved, _raw={"moments": mlist, "config": cfg, "equity": equity})
     if status == "withheld":
         # each failed check by its name and its words (strata.plan.result.withheld_headline); never its detail or examples,
         # which carry the withheld figures, and never a count of the withheld record's trades
         rec["headline"] = RS.withheld_headline(rec)
     return _clean(rec)
+
+
+EXIT_KINDS = ("on_time", "older_trade", "delayed", "settlement", "unavailable")
+
+
+def _exit_kinds(trades: list[dict], unresolved: list[dict]) -> dict:
+    """How many trades closed each way (engine 7.1.0, each trade's `exit_kind`); the positions without an exit price are counted
+    under "unavailable" and nowhere else."""
+    out = {k: 0 for k in EXIT_KINDS}
+    for t in trades:
+        k = t.get("exit_kind")
+        if k in out:
+            out[k] += 1
+    out["unavailable"] += len(unresolved)
+    return out
+
+
+def _engine_notes(trades: list[dict], unresolved: list[dict]) -> list[str]:
+    """Notes on what engine 7.1.0 records: positions left without an exit price, and positions held through a session whose
+    option record is stored only in part."""
+    out = []
+    note = _exit_note(trades)
+    if note:
+        out.append(note)
+    if unresolved:
+        n = len(unresolved)
+        they, them = ("they are", "them") if n != 1 else ("it is", "it")
+        out.append(f"{n} position{'s' if n != 1 else ''} had no exit price when the stored data ended (for example the one entered "
+                   f"{unresolved[0].get('entry_date')}): {they} left out of every figure and of the account curve, and no old price is used "
+                   f"to close {them}.")
+    held = [t for t in trades if "held_through_partial_session" in (t.get("flags") or [])]
+    if held:
+        out.append(f"{len(held)} trade{'s were' if len(held) != 1 else ' was'} open on a session whose option record is stored only in part (for example the one "
+                   f"entered {held[0].get('entry_date')}): on that session {'they were' if len(held) != 1 else 'it was'} priced from the trades that are stored.")
+    return out
+
+
+def _exit_note(trades: list[dict]) -> str | None:
+    """How many exits were not made at the planned minute from a trade recorded in the minute before it (engine 7.1.0's
+    `exit_kind`), by kind. A settlement counts here only when an exit had been decided before it (`exit_requested_ts`)."""
+    older = [t for t in trades if t.get("exit_kind") == "older_trade"]
+    late = [t for t in trades if t.get("exit_kind") == "delayed"]
+    waited = [t for t in trades if t.get("exit_kind") == "settlement" and t.get("exit_requested_ts") is not None]
+    k = len(older) + len(late) + len(waited)
+    if not k:
+        return None
+    n = len(trades)
+    bits = []
+    if older:
+        closing = [t for t in older if "exit_at_last_session_price" in (t.get("flags") or [])]
+        aged = len(older) - len(closing)
+        if aged:
+            bits.append(f"{aged} at the planned minute from a trade 1 to 5 minutes old")
+        if closing:
+            bits.append(f"{len(closing)} at the close of the session the exit was decided on, from each leg's last trade of that session however old, a "
+                        f"price that can be far from what the option was worth then (for example the trade entered {closing[0].get('entry_date')})")
+    if late:
+        later = sum(1 for t in late if (t.get("exit_sessions_late") or 0) > 0)
+        bits.append(f"{len(late)} later than planned, at the first minute at which every leg had traded in the five minutes before"
+                    + (f" ({later} of them on a later session)" if later else "") + f" (for example the trade entered {late[0].get('entry_date')})")
+    if waited:
+        bits.append(f"{len(waited)} settled at expiration after the exit had been decided and no recent trade came (for example the trade entered "
+                    f"{waited[0].get('entry_date')})")
+    return (f"{k} of the {n} exits were not made at the planned minute from a trade recorded in the minute before it: " + "; ".join(bits)
+            + ". None of them is counted as on time.")
 
 
 def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict, equity: list) -> list[str]:
@@ -1395,15 +1830,16 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
         del eq
     if trades:
         out.append(f"The largest size taken was {max(int(t['units']) for t in trades)} unit{'s' if max(int(t['units']) for t in trades) != 1 else ''}; no size was capped.")
-    deferred = [t for t in trades if "deferred_exit" in (t.get("flags") or [])]
-    if deferred:
-        out.append(f"{len(deferred)} exit{'s were' if len(deferred) != 1 else ' was'} carried out later than the plan's moment because a leg had no recorded price "
-                   "in the five minutes before it; the exit was made at the next recorded price (or at settlement, for options that expired first).")
-    old_price = [t for t in trades if "exit_at_last_session_price" in (t.get("flags") or [])]
-    if old_price:
-        out.append(f"{len(old_price)} exit{'s were' if len(old_price) != 1 else ' was'} made at the session's close at a leg's last recorded trade of that session, "
-                   f"older than five minutes, because the option did not trade again before the close (for example the trade entered {old_price[0]['entry_date']}): "
-                   "that price can be far from what the option was worth at the close.")
+    if not any("exit_kind" in t for t in trades):  # a record of an engine before 7.1.0: its flags (`_exit_note` reads the exit kinds)
+        deferred = [t for t in trades if "deferred_exit" in (t.get("flags") or [])]
+        if deferred:
+            out.append(f"{len(deferred)} exit{'s were' if len(deferred) != 1 else ' was'} carried out later than the plan's moment because a leg had no recorded price "
+                       "in the five minutes before it; the exit was made at the next recorded price (or at settlement, for options that expired first).")
+        old_price = [t for t in trades if "exit_at_last_session_price" in (t.get("flags") or [])]
+        if old_price:
+            out.append(f"{len(old_price)} exit{'s were' if len(old_price) != 1 else ' was'} made at the session's close at a leg's last recorded trade of that session, "
+                       f"older than five minutes, because the option did not trade again before the close (for example the trade entered {old_price[0]['entry_date']}): "
+                       "that price can be far from what the option was worth at the close.")
     first = [t for t in trades if t.get("exit_reason") == "expiration" and not plan.exits.hold_to_expiration and (t.get("plan_check") or {}).get("expired_before_time_exit")]
     if first:
         out.append(f"{len(first)} trade{'s' if len(first) != 1 else ''} ended at expiration before the plan's time exit came: the option{'s' if len(first) != 1 else ''} "

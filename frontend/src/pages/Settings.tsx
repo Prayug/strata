@@ -14,7 +14,15 @@ const ENGINE_HINT: Record<string, string> = {
   auto: "Automatic: with a model that can use tools (a hosted model, or a local one that supports tools), it writes a plan and Strata checks, runs and verifies it; otherwise the built-in readers answer as before.",
   tools: "The research agent: a model writes a research plan; Strata checks it, runs it twice and shows it to you in plain English. Always used. With no tool-capable model active, a question is answered with a message that says how to turn one on.",
   rules: "The built-in readers (the way before V11), always, whatever model is set up. Nothing is sent to a model by the research agent.",
+  claude_code: "Claude Code on this computer: questions asked on the home page are answered by the Claude Code program installed here, through Strata's own research tools.",
 };
+/** V12: the one plain sentence under the choice "Claude Code on this computer". */
+const CLAUDE_CODE_NOTE = "It runs the Claude Code installed on this computer with your own login, counts toward your Claude plan, and Strata never sees your login.";
+/** V12: the models offered for the setting claude_code.model; the empty value leaves the choice to Claude Code itself. */
+const CLAUDE_CODE_MODELS = [
+  { value: "opus", label: "opus" }, { value: "sonnet", label: "sonnet" }, { value: "haiku", label: "haiku" }, { value: "fable", label: "fable" },
+  { value: "", label: "Claude Code's own default" },
+];
 const ZONES = [{ value: "America/Los_Angeles", label: "Pacific" }, { value: "America/Denver", label: "Mountain" }, { value: "America/Chicago", label: "Central" }, { value: "America/New_York", label: "Eastern" }];
 
 /** What has been spent against the hosted-model spending limit, from the server's own figures (GET /api/settings: llm.spend). */
@@ -143,7 +151,9 @@ export default function Settings() {
   if (q.error) return <ErrorBox className="m-3" error={q.error} />;
   const d = q.data;
   const set = (k: string, v: any) => setDraft((x) => ({ ...x, [k]: v }));
-  const engine: string = ["auto", "tools", "rules"].includes(draft["ai.engine"]) ? draft["ai.engine"] : "auto";
+  const engine: string = ["auto", "tools", "rules", "claude_code"].includes(draft["ai.engine"]) ? draft["ai.engine"] : "auto";
+  // V12: the stored model of Claude Code ("opus" when never set, as the server's default); a value not in the list is still shown
+  const ccModel: string = typeof draft["claude_code.model"] === "string" ? draft["claude_code.model"] : "opus";
   const dirty = JSON.stringify(draft) !== JSON.stringify(d.settings) || Object.values(keys).some((v) => v !== undefined && v !== "");
   const commit = () => save.mutate({ settings: draft, secrets: Object.fromEntries(Object.entries(keys).filter(([, v]) => v !== "")) });
   const clearKey = (name: string) => confirm(`Remove the stored ${d.secrets[name].label} key?`) && save.mutate({ settings: {}, secrets: { [name]: "" } });
@@ -185,7 +195,14 @@ export default function Settings() {
                     <Select value={engine} onChange={(v) => set("ai.engine", v)} options={[
                       { value: "auto", label: "Automatic" },
                       { value: "tools", label: "The research agent" },
-                      { value: "rules", label: "The built-in readers" }]} />
+                      { value: "rules", label: "The built-in readers" },
+                      { value: "claude_code", label: "Claude Code on this computer" }]} />
+                    {engine === "claude_code" && <span className="text-2xs leading-snug text-muted" data-testid="claude-code-note">{CLAUDE_CODE_NOTE}</span>}
+                  </Field>
+                  <Field label="Claude Code's model" hint="Passed to Claude Code as its model when it answers a question. With Claude Code's own default, Strata names no model and the program uses its own choice.">
+                    <Select value={ccModel} onChange={(v) => set("claude_code.model", v)} options={[
+                      ...CLAUDE_CODE_MODELS,
+                      ...(CLAUDE_CODE_MODELS.some((m) => m.value === ccModel) ? [] : [{ value: ccModel, label: ccModel }])]} />
                   </Field>
                   {/* the values the built-in path acts on (strata/ai/agent.py, `_read`); the V7 values "check", "assist" and "model" are
                       read there as automatic, so they are shown as automatic rather than offered as different behaviour */}

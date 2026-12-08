@@ -66,8 +66,10 @@ def test_what_the_compiler_refuses_is_said_when_the_plan_is_checked_not_first_wh
     cases = [
         (bt(exits={"time": {"clock": "11:30", "zone": "America/Phoenix"}}), "exits.time", "inside the session at more than one New York time"),
         (bt(legs=condor, exits={"profit_target": {"multiple": 2}, "stop_loss": {"multiple": 3}, "time": "15:55"}), "exits", "cannot both hold"),
-        (bt(legs=[dict(CALL, expiration={"days": 30})], entry={"at": ["close"], "max_open": 40}, exits={"hold_to_expiration": True, "underlying_down": 2.0}),
-         "exits", "can only be closed at the close"),
+        # V12: on end-of-day quotes, asked for by name ("auto" prices a plan with an exit on the underlying's move from the
+        # recorded intraday trades, which can fill it)
+        (bt(legs=[dict(CALL, expiration={"days": 30})], entry={"at": ["close"], "max_open": 40}, exits={"hold_to_expiration": True, "underlying_down": 2.0},
+            prices="end_of_day"), "exits", "can only be closed at the close"),
     ]
     for plan, path, words in cases:
         from strata.plan import backtest as B, schema as S, validate as V

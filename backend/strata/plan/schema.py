@@ -885,11 +885,17 @@ class Backtest(Node):
     """An options position opened by fixed rules, closed by fixed rules, and tested on recorded option prices. The legs
     are always written out one by one. One position: `legs` (and `shares`). Alternative positions: `positions`.
 
-    Which prices: recorded intraday option trades cover expirations up to 7 days out; end-of-day option quotes (one a
-    day, at the 16:00 close) cover longer-dated options. `prices` "auto" uses the intraday trades when every leg expires
-    within 7 days, and otherwise the end-of-day quotes, which need every entry and exit to be at the close. "modeled"
-    (theoretical prices from a volatility estimate) is used only when the user asks for an estimate. Which instrument
-    has which kind of price, and from when, is not fixed here: `describe_data` reads it from the store."""
+    Which prices: recorded intraday option trades exist for the expirations the store's index holds (`describe_data` says
+    which); end-of-day option quotes (one a day, at the 16:00 close) cover longer-dated options. `prices` "auto" uses the
+    intraday trades whenever the index holds the plan's expirations, and the end-of-day quotes only when it holds none of
+    them and every entry and exit is at the close. "modeled" (theoretical prices from a volatility estimate) is used only
+    when the user asks for an estimate. Which instrument has which kind of price, and from when, is not fixed here:
+    `describe_data` reads it from the store.
+
+    `early_close` says what happens on a session that closes early (13:00): left out or "keep_times", clock times mean
+    themselves (an entry or exit time after 13:00 does not exist that day, so there is no trade); "skip_day", no position is
+    opened on such a session, nor one whose planned exit session is one; "exit_at_close", a position whose exit time does
+    not exist on its exit session is still opened and closed at that session's 13:00 close."""
     kind: Literal["backtest"] = "backtest"
     symbol: str = Field(min_length=1, max_length=8, pattern=r"^[A-Z][A-Z0-9.]*$", description="The instrument's ticker, one of those `describe_data` lists (SPY, QQQ, IWM).")
     period: Period = Field(default_factory=Period)
@@ -902,6 +908,10 @@ class Backtest(Node):
     account: Account = Field(default_factory=Account)
     costs: Costs = Field(default_factory=Costs)
     prices: Literal["auto", "intraday", "end_of_day", "modeled"] = "auto"
+    early_close: Optional[Literal["keep_times", "skip_day", "exit_at_close"]] = Field(
+        None, description='Sessions that close early (13:00): "keep_times" (the default when left out: a time after 13:00 does not exist that day, '
+                          'so no trade), "skip_day" (no position opened on such a session or planned to close on one), "exit_at_close" (an '
+                          'exit time that does not exist that day becomes that session\'s close).')
     assumptions: list[str] = Field(default_factory=list, max_length=8, description="What the request left open and how it was filled in, in plain words, for the user to see.")
 
     @field_validator("symbol", mode="before")

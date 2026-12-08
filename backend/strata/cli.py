@@ -79,7 +79,8 @@ def cmd_serve(a):
     pkg = str(Path(__file__).resolve().parent)
     # where this copy can be opened: shown by another copy that finds the data directory in use
     os.environ.setdefault("STRATA_PUBLIC_URL", f"http://localhost:{a.port}")
-    uvicorn.run("strata.api.app:app", host=a.host, port=a.port, reload=a.reload, reload_dirs=[pkg] if a.reload else None, workers=1)
+    # a page keeps a live-update stream open for as long as it is shown; when stopping, wait at most a few seconds for such connections
+    uvicorn.run("strata.api.app:app", host=a.host, port=a.port, reload=a.reload, reload_dirs=[pkg] if a.reload else None, workers=1, timeout_graceful_shutdown=5)
 
 
 def cmd_backtest(a):
@@ -244,6 +245,8 @@ def cmd_download(a):
     if not ok:
         print(f"BLOCKED: {src.label}: {why}")
         sys.exit(2)
+    if a.max_dte < 0 or not a.band > 0:
+        sys.exit("--max-dte is a whole number of days from 0 and --band a percentage above 0")
     today = datetime.now(cal.ET).date()
     end = date.fromisoformat(a.end) if a.end else today
     t0 = time.time()
@@ -292,6 +295,53 @@ def cmd_download(a):
                 rep = src.ingest(a.dataset, [sym], start, end, prog(f"[{sym}] "), None, a.force)
             print(f"DONE {sym} {a.dataset}: " + json.dumps(rep, default=str)[:1200] + f" in {time.time() - t0:.0f}s", flush=True)
     sys.exit(1 if failed else 0)
+
+
+def cmd_fill_result(a):
+    """Fetch exactly the (session, contract) pairs a stored backtest is missing, then run its plan again (as the website's
+    "fetch and run again" does). Prints the estimate first and the report after. Additive: nothing stored is replaced."""
+    from strata.ai.toolagent import close_toolkit
+    from strata.data import fill as F
+    from strata.data.providers.sources import Cancelled
+    from strata.data.store import MarketStore
+    from strata.ai.toolagent import toolkit
+    store = MarketStore()
+    try:
+        rec = F.load_record(a.result_id)
+        s = F.standing(rec, store)
+    except LookupError as e:
+        sys.exit(str(e))
+    except F.FillRefused as e:
+        print(str(e))
+        sys.exit(0 if e.kind == "nothing_missing" else 1)
+    if s["stored_since"]:
+        # nothing is left to fetch: say which result it was run again as, or run it again now
+        print(F.what_stored(s))
+        if s["run_again_as"] or a.estimate_only:
+            return
+    else:
+        est = F.estimate(store, s["symbol"], [(F._day(d), o) for d, o in s["missing"]])
+        print(F.what(s, est))
+        print("estimate: " + json.dumps(est))
+        if a.estimate_only:
+            return
+        if not est["possible"]:
+            sys.exit(2)
+    toolkit(store).origin = {"via": "command_line", "conversation": None}  # the new result says where it was made (this process's own toolkit)
+    t0, last = time.time(), [0.0]
+
+    def prog(frac, msg=""):
+        if time.time() - last[0] >= a.every or frac >= 1:
+            last[0] = time.time()
+            print(f"{time.time() - t0:7.0f}s {frac:6.1%} {msg}", flush=True)
+    try:
+        out = F.run_job({"result_id": a.result_id}, prog, None, store)
+    except (F.FillRefused, Cancelled) as e:
+        sys.exit(f"NOT DONE: {e}")
+    finally:
+        close_toolkit()
+    print("report: " + json.dumps(out, default=str))
+    sys.exit(0 if out.get("status") not in ("error",) and not (out.get("fetched") or {}).get("pairs_failed") else 1)
 
 
 def cmd_access(a):
@@ -547,12 +597,19 @@ def main(argv=None):
     p.add_argument("symbols", nargs="+")
     p.add_argument("--start", help="YYYY-MM-DD (default: the first date the source has)")
     p.add_argument("--end", help="YYYY-MM-DD (default: today)")
-    p.add_argument("--band", type=float, default=2.0, help="option_trades: strikes within this percentage of the PREVIOUS close (default 2)")
-    p.add_argument("--max-dte", type=int, default=7, help="option_trades: expirations up to this many calendar days out (default 7)")
+    p.add_argument("--band", type=float, default=2.0, help="option_trades: strikes within this percentage of the PREVIOUS close (default 2; above 0)")
+    p.add_argument("--max-dte", type=int, default=7, help="option_trades: expirations up to this many calendar days out (default 7; any whole number from 0, "
+                                                          "no upper bound; measured on the stored SPY index: 7 days is 6 expirations, about 400 to 600 contract-sessions a session, "
+                                                          "45 days is about 32 expirations, about 1,500 to 3,000)")
     p.add_argument("--rights", choices=["both", "call", "put"], default="both")
     p.add_argument("--force", action="store_true", help="download again what is already stored")
     p.add_argument("--every", type=float, default=15.0, help="seconds between progress lines")
     p.set_defaults(fn=cmd_download)
+    p = sub.add_parser("fill-result", help="fetch exactly the contract-days a stored backtest is missing (adds to the store, never replaces), then run its plan again")
+    p.add_argument("result_id", help="the 12-character id of a stored backtest result")
+    p.add_argument("--estimate-only", action="store_true", help="print what is missing and what fetching it takes, and stop")
+    p.add_argument("--every", type=float, default=15.0, help="seconds between progress lines")
+    p.set_defaults(fn=cmd_fill_result)
     p = sub.add_parser("access", help="test what the stored provider key can really retrieve. alpaca: expired SPY option contracts across 2024-2026. databento: free metadata and the exact price of a small bid/ask sample; "
                                       "it downloads that sample only with --budget (exit 2 = blocked, no key)")
     p.add_argument("provider", nargs="?", default="alpaca", choices=["alpaca", "databento"])

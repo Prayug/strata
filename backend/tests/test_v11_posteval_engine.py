@@ -226,7 +226,9 @@ def test_a_clock_sale_at_the_close_of_the_expiration_session_is_an_expiration_va
 
 @pytest.mark.parametrize("offset,leg_reason", [(5.0, "expired_worthless"), (0.0, "exercised")])  # the 505 call ends at the money, the 500 call 5 in it
 def test_a_leg_left_to_expire_or_exercised_is_an_expiration_value(tmp_path, offset, leg_reason):
-    res = run_backtest(config(REGULAR, {}, end=EARLY, offset=offset), store=make_store(tmp_path / "market"))
+    cfg = config(REGULAR, {}, end=EARLY, offset=offset)
+    cfg["execution"]["physical_settlement"] = "close_next_open"  # engine 7.1.0: intrinsic is the default; delivery is asked for explicitly
+    res = run_backtest(cfg, store=make_store(tmp_path / "market"))
     t = trade_on(res, REGULAR)
     [l] = option_legs(t)
     assert (l["strike"], l["expiration"], l["exit_reason"]) == (500.0 + offset, REGULAR.isoformat(), leg_reason)

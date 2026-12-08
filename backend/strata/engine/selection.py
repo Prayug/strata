@@ -123,8 +123,93 @@ def _filters(ch: DayChain, idx: np.ndarray, leg: LegSpec, t: int, max_age: int) 
     return idx[keep], reasons
 
 
-def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int) -> tuple[list[Selected] | None, str, dict]:
-    """Returns (selection, failure_reason, details)."""
+NOT_TRADED = "had not traded in the five minutes before the entry"  # the words of a skipped entry under the listed-strike rule
+
+
+def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, chosen: dict) -> tuple[float | None, str]:
+    """Engine 7.1.0, the listed-strike rule: the strike an "at the money" or offset leg asks for, counted over `lk`, the strikes
+    LISTED in the store's index for the session, this expiration and right (whatever their status). (strike, "") or (None, why).
+    At the money is the listed strike nearest the underlying (on an exact tie the lower one); "strikes" count listed strikes
+    from it (or from the referenced leg's strike); "points" must land exactly on a listed strike."""
+    sm = leg.strike
+    if lk is None or lk.size == 0:
+        return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
+    if sm.method == "atm_offset":
+        half = (float(np.median(np.diff(lk))) if lk.size > 1 else 1.0) / 2 + 1e-9
+        if not (float(lk[0]) - half <= spot <= float(lk[-1]) + half):
+            return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+        base_i = int(np.argmin(np.abs(lk - spot)))
+        what = "the money"
+    else:
+        ref = chosen.get(sm.ref_leg)
+        if ref is None or ref.row < 0:
+            return None, f"leg {leg.id}: reference leg {sm.ref_leg} unresolved"
+        what = f"leg {sm.ref_leg}"
+        if sm.unit == "points":
+            want = ref.strike + sm.value
+            hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
+            if not hit.size:
+                return None, f"leg {leg.id}: the strike at exactly {sm.ref_leg} {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+            return float(lk[hit[0]]), ""
+        at = np.flatnonzero(np.abs(lk - ref.strike) <= 1e-6)
+        if not at.size:
+            return None, f"leg {leg.id}: the strike of leg {sm.ref_leg} ({ref.strike:g}) is not in the stored chain of this expiration"
+        base_i = int(at[0])
+    if sm.unit == "strikes":
+        ti = base_i + int(round(sm.value))
+        if not 0 <= ti < lk.size:
+            return None, f"leg {leg.id}: the strike {sm.value:+g} strikes from {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+        return float(lk[ti]), ""
+    want = float(lk[base_i]) + sm.value
+    hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
+    if not hit.size:
+        return None, f"leg {leg.id}: the strike at exactly ATM {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+    return float(lk[hit[0]]), ""
+
+
+def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None) -> str | None:
+    """Engine 7.1.0, the listed-strike rule when the session's chain has no recent trade at all at the entry minute (no contract of
+    the expirations in play has printed in the last five minutes, or none has printed yet): the contract each leg asks for is
+    still chosen over the LISTED strikes, and when a leg's chosen contract had not traded in the five minutes before `t`, the
+    reason is the same words `select_contracts` gives (convention section 2), whatever else of the chain traded. None when the
+    rule does not apply (no index for the session, a leg chosen another way, no listed contract to choose) or every chosen
+    contract has a recent price: the caller keeps its own reason then. A leg whose expiration has no listed contract on the session
+    gets the words `select_contracts` gives for it ("... expiration in the stored chain"), so that the moment is counted under the
+    index's reason (section 7) whether or not the chain had traded."""
+    if not listed:
+        return None
+    today_n = day_num(today)
+    exps = np.array(sorted({int(e) for e, _ in listed}), dtype=np.int64)
+    alive = exps[exp_close_epoch(exps) > t] if exps.size else exps
+    chosen: dict[str, Selected] = {}
+    rows = np.arange(ch.rows(si).start, ch.rows(si).stop) if ch is not None and si >= 0 else np.zeros(0, dtype=np.int64)
+    order = [l for l in legs if l.strike.method != "leg_offset"] + [l for l in legs if l.strike.method == "leg_offset"]
+    for leg in order:
+        if leg.kind == "stock":
+            continue
+        if leg.strike.method not in ("atm_offset", "leg_offset") or leg.strike.unit not in ("points", "strikes"):
+            return None
+        e = _choose_expiration(alive, today_n, leg) if alive.size else None
+        if e is None:
+            if leg.expiration is not None:
+                return f"leg {leg.id}: no {leg.expiration} expiration in the stored chain"
+            return f"leg {leg.id}: no {'exact ' if leg.dte_mode == 'exact' or leg.dte == 0 else ''}{leg.dte}DTE expiration in the stored chain"
+        target, _why = _listed_choice(leg, int(e), listed.get((int(e), leg.right == "C")), spot, chosen)
+        if target is None:
+            return None
+        mine = rows[(ch.exp[rows] == e) & (ch.is_call[rows] == (leg.right == "C")) & (np.abs(ch.strike[rows] - target) <= 1e-6)] if rows.size else rows
+        recent = mine[(ch.quote_ts[mine] <= t) & ((t - ch.quote_ts[mine]) <= max_quote_age)] if mine.size else mine
+        if recent.size == 0:
+            what = f"the {target:g} {'call' if leg.right == 'C' else 'put'} expiring {from_day_num(e)}"
+            return f"leg {leg.id}: the chosen contract, {what}, {NOT_TRADED}"
+        chosen[leg.id] = Selected(leg, int(recent[0]), float(target), int(e), int(effective_expiration(e) - today_n))
+    return None
+
+
+def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None = None) -> tuple[list[Selected] | None, str, dict]:
+    """Returns (selection, failure_reason, details). With `listed` ({(expiration day number, is call): sorted strikes listed in the
+    store's index for the session}), "at the money" and strike offsets in dollars or in strikes are counted over those listed
+    strikes, and the contract so chosen is taken only when it has a recent recorded price (never a neighbour that has one)."""
     t = int(ch.snap_ts[si])
     s = ch.rows(si)
     today_n = day_num(today)
@@ -160,6 +245,28 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         base = np.arange(s.start, s.stop)
         m = (ch.exp[base] == e) & (ch.is_call[base] == (leg.right == "C"))
         idx_all = base[m]
+        if listed is not None and leg.strike.method in ("atm_offset", "leg_offset") and leg.strike.unit in ("points", "strikes"):
+            lk = listed.get((int(e), leg.right == "C"))
+            target, why = _listed_choice(leg, int(e), lk, spot, chosen)
+            if target is None:
+                return None, why, details
+            rows = idx_all[np.abs(ch.strike[idx_all] - target) <= 1e-6]
+            recent = rows[(ch.quote_ts[rows] <= t) & ((t - ch.quote_ts[rows]) <= max_quote_age)]
+            what = f"the {target:g} {'call' if leg.right == 'C' else 'put'} expiring {from_day_num(e)}"
+            if recent.size == 0:
+                return None, f"leg {leg.id}: the chosen contract, {what}, {NOT_TRADED}", details
+            ok, rej = _filters(ch, recent, leg, t, max_quote_age)
+            if rej:
+                details[leg.id] = {"filtered": rej}
+            if ok.size == 0:
+                return None, f"leg {leg.id}: the chosen contract, {what}, is filtered out ({', '.join(f'{k}={v}' for k, v in rej.items())})", details
+            j = int(ok[0])
+            chosen[leg.id] = Selected(leg, j, float(ch.strike[j]), int(e), int(days_left))
+            if leg.strike.method != "leg_offset":
+                details.setdefault(leg.id, {})["pick"] = {"method": leg.strike.method, "strike": float(ch.strike[j]), "stored_low": float(lk[0]), "stored_high": float(lk[-1]),
+                                                          "stored_strikes": int(lk.size), "expiration": int(e), "listed": True,
+                                                          "edge": None if lk.size < 2 else "low" if ch.strike[j] <= lk[0] else "high" if ch.strike[j] >= lk[-1] else None}
+            continue
         if idx_all.size == 0:
             return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)}", details
         idx, rej = _filters(ch, idx_all, leg, t, max_quote_age)

@@ -6,6 +6,7 @@ the same way the research agent does it. A route never runs a plan that is not e
 """
 from __future__ import annotations
 
+import threading
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -123,3 +124,99 @@ def plan_tools():
 @router.get("/api/plan/results/{result_id}")
 def plan_result(result_id: str):
     return _tool(_kit().call("get_result", {"result_id": result_id}))
+
+
+# ----------------------------------------------------------------------------- V12: fetch what a stored backtest is missing
+FILL_STATUS = {"not_backtest": 422, "nothing_missing": 409, "offline": 409, "unavailable": 409}
+_FILLING: dict[str, str] = {}  # result id -> the job fetching its missing contract-days
+_FILL_LOCK = threading.Lock()  # "is one running?" and "start one" are one step: two requests at once start one job
+
+
+def _fill_state(result_id: str):
+    """(record, standing, estimate) of a stored backtest that has contract-days missing, or that had some when it was
+    calculated and has none now (the estimate is None then: nothing is left to fetch); an HTTP error with a plain sentence
+    otherwise. Nothing is downloaded here."""
+    from strata.data import fill as F
+    try:
+        rec = F.load_record(result_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    store = _store()
+    try:
+        s = F.standing(rec, store)
+    except F.FillRefused as e:
+        raise HTTPException(FILL_STATUS.get(e.kind, 409), str(e))
+    est = None if s["stored_since"] else F.estimate(store, s["symbol"], [(F._day(d), o) for d, o in s["missing"]])
+    return rec, s, est
+
+
+def _fill_body(result_id: str, s: dict, est: dict | None) -> dict:
+    from strata.data import fill as F
+    return {"result_id": result_id, "symbol": s["symbol"], "pairs_needed": s["pairs_needed"], "pairs_missing": s["pairs_missing"],
+            "trades_affected": s["trades_affected"], "sessions": s["sessions"], "contracts": s["contracts"], "first": s["first"], "last": s["last"],
+            "missing": s["missing"][:200], "missing_listed": min(200, len(s["missing"])), "estimate": est,
+            "what": F.what(s, est) if est is not None else F.what_stored(s),
+            # the prices were stored after this result was calculated: the result it was run again as, or that it can be run again
+            "stored_since": bool(s["stored_since"]), "run_again_as": s["run_again_as"],
+            "can_run_again": bool(s["stored_since"]) and not s["run_again_as"],
+            "job": _running_fill(result_id)}
+
+
+def _running_fill(result_id: str) -> str | None:
+    """The job fetching this result's missing prices, while it is queued or running."""
+    from strata.api import app as appmod
+    held = _FILLING.get(result_id)
+    jobs = appmod.jobs
+    if held and jobs is not None and (jobs.snapshot(held) or {}).get("status") in ("queued", "running"):
+        return held
+    return None
+
+
+def _start_fill_job(result_id: str, title: str) -> str:
+    """Start the fetch as an ordinary job of the application's job manager (kind `result_fill` in strata.api.tasks): it has
+    a run record, waits its turn when other jobs are running, reports progress on /api/jobs/{id}/stream and is cancelled
+    with /api/jobs/{id}/cancel like any other job."""
+    from strata.api import app as appmod
+    from strata.api import db
+    from strata.data import fill as F
+    jobs = appmod.jobs
+    if jobs is None:
+        raise HTTPException(503, "The job runner is not running (the server is on standby or still starting), so nothing was started.")
+    with _FILL_LOCK:
+        held = _running_fill(result_id)
+        if held:
+            raise HTTPException(409, f"The missing prices of result {result_id} are already being fetched (job {held}).")
+        payload = {"result_id": result_id}
+        rid = db.create_run(F.JOB_KIND, title, payload)
+        jobs.submit(rid, F.JOB_KIND, payload)
+        _FILLING[result_id] = rid
+    return rid
+
+
+@router.get("/api/plan/results/{result_id}/missing")
+def plan_result_missing(result_id: str):
+    """The (session, contract) pairs a stored backtest's trades were held through that are not stored, and what fetching them
+    would take. Nothing is downloaded."""
+    _rec, s, est = _fill_state(result_id)
+    return J(_fill_body(result_id, s, est))
+
+
+@router.post("/api/plan/results/{result_id}/fill")
+def plan_result_fill(result_id: str):
+    """Start a job that fetches exactly the missing pairs (adding to the store, never replacing), then runs the stored plan
+    again with the stored question through the toolkit. The job finishes with {"fetched", "result_id", "status"}."""
+    _rec, s, est = _fill_state(result_id)
+    if s["stored_since"]:
+        # nothing is left to fetch; the plan is run again only when it has not been since the prices were stored
+        if s["run_again_as"]:
+            raise HTTPException(409, _fill_body(result_id, s, est)["what"])
+        jid = _launch_fill(result_id, f"Run result {result_id} again now that the prices it was missing are stored")
+        return J({**_fill_body(result_id, s, est), "id": jid, "job": jid})
+    if not est["possible"]:
+        raise HTTPException(409, _fill_body(result_id, s, est)["what"])
+    jid = _launch_fill(result_id, f"Fetch the missing prices of result {result_id} ({s['pairs_missing']:,} contract-days), then run it again")
+    return J({**_fill_body(result_id, s, est), "id": jid, "job": jid})
+
+
+def _launch_fill(result_id: str, title: str) -> str:
+    return _start_fill_job(result_id, title)

@@ -52,8 +52,8 @@ tools, runs one study on your data and stops:
 backend/.venv/bin/python -m strata.mcp_server --self-test
 ```
 
-The study it runs is stored like any other result (two small files in the results folder). To keep it out of your data
-folder, give the self-test a folder of its own: `--self-test --results-dir /some/empty/folder`.
+The study it runs is a test, so it is written to a temporary folder that is removed when the self-test ends, and it never
+appears in your library. To keep what it wrote, name a folder: `--self-test --results-dir /some/empty/folder`.
 
 ### Options
 
@@ -61,12 +61,14 @@ folder, give the self-test a folder of its own: `--self-test --results-dir /some
 |---|---|---|
 | `--data-dir PATH` | `STRATA_DATA_DIR`, else the repository's `data/` | the Strata data folder to read |
 | `--results-dir PATH` | `<data>/plan_results` | the one folder the server writes to |
-| `--workers N` | 2 | calculations that can run at the same time (1 to 8) |
+| `--workers N` | 3 with 16 GB of memory or more, else 2 | calculations that can run at the same time (1 to 8) |
 | `--memory-mb N` | 4096 | memory limit of one calculation |
 | `--study-seconds N` | 60 | time limit of one study |
 | `--backtest-seconds N` | 240 | time limit of one backtest |
 | `--results-mb N` | 2048 | size limit of the results folder, in MB of 1,048,576 bytes (see Results below) |
 | `--wait-seconds N` | 30 | how long a request waits for a free worker before it is refused as busy |
+| `--conversation ID` | none | the website conversation (12 lowercase hexadecimal characters; capital letters are refused) the server was started for; kept with every result it stores |
+| `--owner-pid PID` | none | a process this server depends on. The website passes its own process id when it starts Claude Code for an answer. The server looks once a second whether that process is there, and about every two seconds whether it has ended without being collected by its parent (such a process counts as gone; when this cannot be told, it counts as there). When it is gone, the server reads the command line of the program that started it (its parent). If "claude" is in it (in any letter case), that program is ended, politely first and by force after 5 seconds, so an answer nobody can read any more stops using the Claude plan. Any other parent (a shell the command was typed into, a wrapper) is never signalled, nor is process 1: the server then only stops itself, with its calculation workers closed. Leave it out when you connect an assistant yourself |
 
 `strata mcp ...` is the same program as `python -m strata.mcp_server ...`.
 
@@ -111,7 +113,7 @@ docker run --rm -i --network none -v /full/path/to/strata/data:/app/data strata:
 
 Instructions on how to work (read the request, refuse what cannot be calculated, ask one question when a request can
 mean two different calculations, read back what was calculated before answering, never state a number a tool did not
-return), and fourteen tools:
+return), and fifteen tools:
 
 | tool | what it does |
 |---|---|
@@ -120,13 +122,35 @@ return), and fourteen tools:
 | `check_plan` | checks a plan without running it and returns the reading: what would be calculated, in plain words |
 | `run_study` | runs a study (which sessions meet the conditions, and what is measured on them), calculated twice by two independent calculators |
 | `run_backtest` | runs an options backtest on recorded option prices, after costs, with every trade audited against the plan |
-| `compare_results` | sets 2 to 6 results side by side, with the difference and a significance test where one applies |
+| `run_backtests` | runs 2 to 24 backtest plans in one call, each exactly as `run_backtest` does and stored as its own result, as many at once as there are workers; identical plans run once, a refused or failed plan does not stop the others; returns a few figures of each and their comparison |
+| `compare_results` | sets 2 to 12 results side by side, with the difference and a significance test where one applies; for confirmed backtests also each one over every session it traded and over only the sessions all of them traded, a paired test for each pair, and the net result at other commissions and slippage |
 | `get_rows` | the sessions behind a study result, one row each, with the values the figures rest on |
 | `get_bars` | the recorded prices of one session |
 | `chart_data` | the data of the one chart that shows a result best |
 | `get_result` | a stored result again |
 | `list_research`, `get_research` | what has already been researched in the application: saved strategies, finished backtests and studies, findings |
 | `get_trades`, `get_trade` | the trades of a backtest, and one trade in full with its independent recalculation |
+
+A confirmed result also carries `analysis`: what a reader needs before trusting it, in words (costs, single trades that
+decide the result, the years, the size of the sample, the market's own drift, chance, exits that were not at the planned
+time), ending with the reminder that a past result is not evidence about the future. A withheld result has none.
+
+`compare_results` recalculates a backtest at other costs from its recorded prices only when costs cannot change its
+trades: a fixed number of contracts, no profit target, stop, underlying-move exit or daily loss limit, every leg priced
+from a recorded trade or settled, and no trade near the account's limit. Any other backtest needs a new run at the
+other costs. Both scopes and the paired tests are the ones the website's comparison page shows; the tool leaves out the
+long lists (equity, months, histograms, single sessions).
+
+`get_trades` and `get_trade` say how every exit was made (`exit_kind`): `on_time`, at the planned time; `older_trade`, at
+the price of an earlier trade because the contract had not traded in that minute; `delayed`, later than planned, at the
+first recent trade; `settlement`, settled at expiration and not at a trade; `unavailable`, no exit price, so the position
+is in none of the figures. An `older_trade` exit carries `exit_later_than_planned: true` when it was closed at the
+session's close because no recent trade was recorded at the planned time or after it. The legend sent with the trades
+follows the record: a result made before engine 7.1.0 does not hold how old each price was, so its `on_time` exits are
+described as within five minutes of the planned time, not as trades of that minute.
+
+`run_backtests` waits for every plan of the batch, so one call can take several times the time limit of one backtest
+(the plans run as many at once as there are workers). Each result is stored as soon as it is finished.
 
 A plan is one typed JSON document (`python -m strata.plan schema` prints its JSON Schema). There is no tool per kind of
 question and no sentence to match: a request Strata has never seen is answered by composing the plan's parts.
@@ -153,6 +177,14 @@ Every result carries a **reading**, the plan written out in plain words by Strat
   withheld backtest with only the result's id, its status, a warning and what was asked at the top level; the trades,
   their total and everything else are under `unconfirmed`. `get_trade` answers in that same form for a trade number
   the backtest does not have (`"trade": null`), so the number of trades cannot be read outside `unconfirmed`.
+  A backtest withheld because recorded prices its trades were held through were never downloaded also carries
+  `missing_prices` (how many contract-days, over how many trades, and the first five of them), whenever the record counts any.
+  What to do next then depends on the case: when missing prices are the only failed check, the assistant is told that
+  the plan is not at fault and that the result's page in Strata, or `strata fill-result <id>`, fetches exactly those
+  prices and runs the plan again (the assistant cannot fetch them, and never puts a theoretical price or another
+  contract in their place); when another check failed as well, it is told that fetching would not by itself make the
+  result an answer; and a tool server started on another results or data folder than the application's is told that
+  the application's page and command would not find the result.
 - A plan that cannot be calculated is **refused** with the path of the part that is wrong and what to do about it.
   Nothing close to it is run instead.
 
@@ -162,12 +194,13 @@ Every result carries a **reading**, the plan written out in plain words by Strat
 |---|---|
 | Market data | Read only. The server refuses to start on a folder that is not an existing Strata store, so it never creates one. No tool takes a file name, a path, a URL or a command. |
 | Saved research | The application's database is opened read-only. |
-| Results | Written to one folder only, two small files per result (the result, and a short entry for the list of results), named by an id the server makes itself. A result id is never used as a path. Nothing deletes old results: the same plan on unchanged data replaces its own files, anything else adds two. The folder has a size limit, `--results-mb` (default 2048; 1 MB here is 1,048,576 bytes): when a run starts and the folder's `.json` files already hold that much, `run_study` and `run_backtest` are refused with the size held and the limit, before anything is calculated; results already stored stay readable. The size is looked at when a run starts, so runs already in progress or waiting for a worker still store their results, and the folder can end somewhat above the limit. The refusal names the folder as "the results folder (--results-dir; by default plan_results in the data folder)" and not by its path on the machine. To make room, delete results that are no longer needed from that folder, or start the server with a larger `--results-mb`. |
+| Results | Written to one folder only, two small files per result (the result, and a short entry for the list of results), named by an id the server makes itself. A result id is never used as a path. Nothing deletes old results: the same plan on unchanged data replaces its own files, anything else adds two. The folder has a size limit, `--results-mb` (default 2048; 1 MB here is 1,048,576 bytes): when a run starts and the folder's `.json` files already hold that much, `run_study` and `run_backtest` are refused (in `run_backtests`, each plan that starts then) with the size held and the limit, before anything is calculated; results already stored stay readable. The size is looked at when a run starts, so runs already in progress or waiting for a worker still store their results, and the folder can end somewhat above the limit. The refusal names the folder as "the results folder (--results-dir; by default plan_results in the data folder)" and not by its path on the machine. To make room, delete results that are no longer needed from that folder, or start the server with a larger `--results-mb`. |
 | Credentials | Every environment variable that looks like a key, token or secret is removed before any part of Strata is loaded; the `.env` file is not read; the lookup of keys stored in the application is switched off. The process holds no provider credential, so no tool result can contain one. |
 | Network | None. Nothing downloads, and no language model is called. |
 | Brokerage | None. There is no order, account or trading code behind any tool. |
 | Time and memory | Each calculation runs in one of a fixed number of worker processes, with a time limit and a memory limit. One that exceeds either is stopped and the tool returns the reason. The memory limit is a check the worker makes on itself five times a second, not a limit set in the operating system, so a very fast allocation can pass it briefly. A request beyond the number of workers waits, then is refused as busy. |
-| Size of an answer | Rows, bars and lists are returned a page at a time (at most 500 rows, 400 bars, 50 list entries per call). |
+| Size of an answer | Rows, bars and lists are returned a page at a time (at most 500 rows, 400 bars, 50 list entries per call). `run_backtests` and `compare_results` return no trades, equity curves or histograms. |
+| Provenance | Every result stored from V12 on says where it came from, in its record and its list entry: `origin` (`via` "mcp", "website" or "command_line"; a `session` id made once per server process; `seq`, its order in that session; `conversation`, from `--conversation`; `consulted`, the results the session read before it; `uses`, the results its plan's dates come from; `batch`, the `run_backtests` call it belongs to; and, only on a result that was run again after the prices its earlier run was missing were fetched, `run_again_from`, the id of that earlier result, which is itself never changed) and `engine_version`. A result's id does not depend on any of it. When the same plan is run again on the same data the id is the same and the newer record replaces the older one, its origin included, so the result is then listed under the latest run. Results stored earlier have none, and are read as "not recorded". |
 
 These properties are tested in `backend/tests/test_v11_mcp.py`, `test_v11_toolkit.py` and `test_v11_worker.py`: the
 tests plant credentials in the environment and in a `.env` file and look for them in every answer, ask for results by
@@ -176,7 +209,7 @@ tests exceed the time limit and run two calculations at once; the memory limit a
 worker pool the server uses. No test blocks the network: "offline" is a switch the download code obeys.
 
 There is no go-ahead step in the server. The application's notebook can show a plan and wait for the user before it
-runs; over MCP the assistant decides when to call `run_study` or `run_backtest`, and `check_plan` is there so that it
+runs; over MCP the assistant decides when to call `run_study`, `run_backtest` or `run_backtests`, and `check_plan` is there so that it
 can show the reading to its user first.
 
 ## 2. A plan by hand
@@ -201,6 +234,7 @@ backend/.venv/bin/python -m strata.plan run plan.json --question "the question y
 `check` prints the reading: read it before running, because it is exactly what will be calculated. `run` checks, runs,
 verifies and prints the result, and keeps it (`show RESULT_ID` prints it again; the application lists it too).
 `-` in place of the file reads the plan from standard input, and `--json` prints the full JSON instead of plain lines.
+A file holding a JSON list of backtest plans runs them together, as `run_backtests` does, and prints its JSON.
 
 Exit status: `0` done, `1` the plan was refused (the reasons are printed), `2` the result is withheld as unconfirmed,
 `3` the calculation could not be run (time, memory, or a defect).

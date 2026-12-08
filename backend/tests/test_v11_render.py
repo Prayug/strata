@@ -536,8 +536,10 @@ def test_intraday_conventions_say_how_fills_and_stops_work():
     conv = " ".join(R.conventions(plan(bt(exits={"stop_loss": {"percent": 50}, "time": "15:45"}))))
     assert "last recorded trade" in conv and "made worse by the slippage" in conv and "once a minute" in conv and "jump through a stop" in conv
     assert "Early assignment" not in conv  # nothing is sold
-    # a leg with no stored price on a session did not necessarily fail to trade: its strike may be outside the stored strikes
-    assert "If it has no stored price at all that session (it did not trade, or its strike is outside the strikes stored for that day)" in conv
+    # V12: how an exit with no recent trade waits, is carried to the next session or settled, and is said (the execution convention)
+    assert "when one did not, it is carried to the next session" in conv and "none but the first is counted as on time" in conv
+    # a session and contract never downloaded is not read as "did not trade"
+    assert "is not taken to mean that the contract did not trade" in conv
     # shares beside settled options: at the official close only when nothing else closes them; sold by an exit at the close otherwise
     sold = {"id": "c", "side": "sell", "right": "call", "quantity": 1, "strike": {"type": "atm"}, "expiration": {"days": 0}}
     conv = " ".join(R.conventions(plan(bt(legs=[sold], shares=100, exits={"time": "close"}))))

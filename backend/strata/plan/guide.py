@@ -300,12 +300,14 @@ SIZE
   account: "capital" the starting amount; "reinvest": false for "no compounding"; "daily_loss_limit": dollars lost in a
   session after which no new entry is made (only CLOSED trades count: say so in assumptions).
 
-PRICES. Option prices are stored in two kinds: one-minute TRADE prices for expirations up to 7 days out, and end-of-day
-quotes (one a session, at the 16:00 close) for any expiration. <<STORED NOW>>
-"auto" uses the intraday trades when every leg expires within 7 days of entry; otherwise the end-of-day quotes, and then every
-entry and the exit must be at "close" (or held to expiration). So a 30-day option bought at 10:00, a test before the first
-stored date, an instrument without that kind of price, or fills at the bid, the ask or the mid cannot be tested: say so.
-"modeled" (theoretical prices) only when the user asks for an estimate. Costs: the defaults unless the user gives others.
+PRICES. Option prices: one-minute TRADES of the expirations describe_data lists; end-of-day quotes (at
+the close) of any expiration. <<STORED NOW>>
+"auto": trades where the plan's expirations are stored (no trade on a session without; none: refused); all at
+"close": quotes if trades hold them on under half the period's sessions, quotes on more
+(entry conditions aside; rare entries can name "prices"). A test before
+the first stored date, an instrument without that kind of price, or fills at the bid, the ask or the mid cannot be tested: say so.
+"modeled" only when the user asks for an estimate. Costs: the defaults unless the user gives others. "early_close":
+"skip_day" or "exit_at_close" only when the user says what to do on 13:00 closes.
 
 WHAT A RESULT HOLDS. Trades, win rate, net and average profit after costs with a 95% interval and p-value, drawdown, the
 largest possible loss, the average cash to open and to close a unit ("average debit", "average payout"), exit reasons, what
@@ -419,10 +421,10 @@ BACKTEST_EXAMPLES: list[tuple[str, dict]] = [
       "legs": [{"id": "call", "side": "buy", "right": "call", "strike": {"type": "atm"}, "expiration": {"sessions": 1}}],
       "entry": {"at": ["15:50"], "max_open": 1}, "exits": {"time": "10:00", "sessions_later": 1},
       "assumptions": ["at the money"]}),
-    ("Covered call on SPY: own 100 shares, sell the roughly 30-delta call about 30 days out, let it expire, then sell the next one.  (why: longer than 7 days, so end-of-day prices: enter at the close)",
+    ("Covered call on SPY: own 100 shares, sell the roughly 30-delta call about 30 days out, let it expire, then sell the next one.  (why: a month out, so end-of-day quotes: enter at the close)",
      {"kind": "backtest", "symbol": "SPY", "shares": 100,
       "legs": [{"id": "call", "side": "sell", "right": "call", "strike": {"type": "delta", "delta": 0.3}, "expiration": {"days": 30}}],
-      "entry": {"at": ["close"], "max_open": 1}, "exits": {"hold_to_expiration": True},
+      "entry": {"at": ["close"], "max_open": 1}, "exits": {"hold_to_expiration": True}, "prices": "end_of_day",
       "assumptions": ["the shares are bought with each call and sold at its expiration", "a new call is sold at the close of the first session with none open"]}),
     ("SPY call calendar: each Monday at the close sell the ~30-day ATM call and buy the ~60-day one at the same strike; close it 10 sessions later at the close.",
      {"kind": "backtest", "symbol": "SPY",

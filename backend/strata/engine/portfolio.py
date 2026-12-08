@@ -48,6 +48,12 @@ class LegState:
     bid_size: int = -1
     ask_size: int = -1
     volume: int = -1
+    # engine 7.1.0: the END of the one-minute trade bar whose close a fill was taken from (unix seconds; None when the price was
+    # not a recorded trade, e.g. a quote, a model price or a settlement value), and, at the leg's final close, how old the price
+    # it was closed at was (seconds before the fill; None for a settlement or an expiration value)
+    entry_print_ts: int | None = None
+    exit_print_ts: int | None = None
+    exit_age: int | None = None
 
     @property
     def is_open(self) -> bool:
@@ -99,6 +105,10 @@ class Position:
     last_spot: float = math.nan
     pending_exit: str | None = None
     meta: dict = field(default_factory=dict)
+    # engine 7.1.0: the instant a rule first decided to close the whole position (None while none has), and whether the position
+    # is left without an exit price when the stored data ends (research plans: it is reported apart, never closed at an old mark)
+    exit_requested_ts: int | None = None
+    unresolved: bool = False
 
     @property
     def is_open(self) -> bool:

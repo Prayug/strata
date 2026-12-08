@@ -85,6 +85,13 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=wait_then_start, name="strata-standby", daemon=True).start()
     yield
     stop.set()
+    from strata.api import shutdown
+    shutdown.mark()  # every stream that never ends by itself ends now
+    try:
+        from strata.ai import claude_code
+        claude_code.stop_all()  # V12: a turn being answered by Claude Code is ended and stored as stopped
+    except Exception as e:  # noqa: BLE001  (stopping must go on)
+        print(f"[strata] stopping Claude Code turns failed: {type(e).__name__}", flush=True)
     if st["sched"] is not None:
         st["sched"].stop()
     from strata.ai.toolagent import close_toolkit
@@ -141,6 +148,36 @@ async def remote_access_guard(request: Request, call_next):
     return await call_next(request)
 
 
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+CROSS_SITE = "This request was sent by a page of another site, so it was refused."
+
+
+def _own_origin(origin: str, request: Request) -> bool:
+    """Whether a browser's Origin header names a page of this computer, this server's own address, or an allowed origin."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(origin)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.netloc:
+        return False  # "null" (a sandboxed frame, a file) and anything that is not a web page's address
+    return _local_host_header(u.netloc) or u.netloc.lower() == (request.headers.get("host") or "").lower() or origin in get_settings().cors_origins
+
+
+@app.middleware("http")
+async def cross_site_guard(request: Request, call_next):
+    """A page of another website can make the browser send a request here that changes something: a POST without a body is
+    sent without asking this server first, even though the page can never read the answer. The browser names the page in the
+    Origin header, so a changing request whose Origin is not this computer's own, this server's own address or an origin
+    allowed in STRATA_CORS_ORIGINS is refused. A request without the header (a command line, a script, this application's
+    own tests) is not a browser's cross-site request and passes."""
+    if request.method not in SAFE_METHODS and request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        if origin is not None and not _own_origin(origin, request):
+            return JSONResponse({"detail": CROSS_SITE}, status_code=403)
+    return await call_next(request)
+
+
 def _busy(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc), "standby": {"standby": True, "holder": getattr(exc, "holder", {}), "message": str(exc)}}, status_code=503, headers={"Retry-After": "3"})
 
@@ -176,6 +213,14 @@ app.include_router(v8_router)
 from strata.api.plan_api import router as plan_router  # noqa: E402
 
 app.include_router(plan_router)  # V11: research plans (the waiting plan of a notebook, and the plan tools as routes)
+
+from strata.api.lib_api import router as lib_router  # noqa: E402
+
+app.include_router(lib_router)  # V12: the research library (every saved result, drawn; several side by side)
+
+from strata.api.ask_api import router as ask_router  # noqa: E402
+
+app.include_router(ask_router)  # V12: a research conversation answered by the user's own Claude Code
 
 
 def J(o) -> JSONResponse:
@@ -1116,7 +1161,11 @@ def job_cancel(rid: str):
 
 @app.get("/api/jobs/{rid}/stream")
 async def job_stream(rid: str):
-    """Server-sent events: one JSON message per progress update until a terminal state."""
+    """Server-sent events: one JSON message per progress update until a terminal state (or until the server is asked to stop:
+    an open stream must not keep it from stopping or reloading)."""
+    from strata.api import shutdown
+    shutdown.hook()
+
     async def gen():
         q = jobs.subscribe(rid)
         try:
@@ -1124,12 +1173,19 @@ async def job_stream(rid: str):
             yield f"data: {json.dumps(_clean({k: st.get(k) for k in ('id', 'status', 'progress', 'message', 'error')}))}\n\n"
             if st.get("status") in ("done", "error", "cancelled", "unknown"):
                 return
+            quiet = 0
             while True:
                 try:
-                    msg = await asyncio.wait_for(q.get(), timeout=15)
+                    msg = await asyncio.wait_for(q.get(), timeout=1)
                 except asyncio.TimeoutError:
-                    yield ": keep-alive\n\n"
+                    if shutdown.stopping():
+                        return
+                    quiet += 1
+                    if quiet >= 15:
+                        quiet = 0
+                        yield ": keep-alive\n\n"
                     continue
+                quiet = 0
                 yield f"data: {json.dumps(_clean(msg))}\n\n"
                 if msg.get("status") in ("done", "error", "cancelled"):
                     if msg.get("status") == "error":

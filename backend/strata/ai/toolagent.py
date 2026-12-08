@@ -31,7 +31,9 @@ from strata.api import db
 from strata.api.settings import get_setting
 
 ENGINE = "tools"
-RUNS = ("run_study", "run_backtest")
+# the tools that calculate and store a result (V12: and the batch tool, so that it is never run past the confirmation rule
+# as if it only read stored results)
+RUNS = ("run_study", "run_backtest", "run_backtests")
 RESULT_CHARS = 12_000  # a tool result is cut to this before it goes to the model; the stored result stays complete
 GUIDE_CHARS = 60_000   # the plan guide is never cut short: a model that reads two thirds of it writes plans from the wrong third
 AGENT_CONTEXT_TOKENS = 20_480  # asked of a local model for the agent: the tools, one guide and a few plans do not fit in 12,288
@@ -65,7 +67,8 @@ def toolkit(store=None):
     with _KIT_LOCK:
         if _KIT["key"] != key or _KIT["kit"] is None:
             _close_locked()
-            _KIT["kit"], _KIT["key"] = Toolkit(store=st, runner=make_runner(st.root)), key
+            # V12: every result this toolkit stores says it was made by the website's own assistant (CONTRACT B)
+            _KIT["kit"], _KIT["key"] = Toolkit(store=st, runner=make_runner(st.root), origin={"via": "website", "conversation": None}), key
         return _KIT["kit"]
 
 
@@ -85,9 +88,33 @@ def _close_locked() -> None:
     _KIT.update(key=None, kit=None)
 
 
+# This agent keeps a plan waiting for the owner's go-ahead, one plan at a time. A batch of plans has no such step here, so
+# the batch tool is not offered to it (Claude Code, which asks through the tool server, uses it); were the model to
+# name it anyway, it is still treated as a run (RUNS) and never as a lookup.
+NOT_OFFERED = ("run_backtests",)
+_POINT = re.compile(r"(?m)^(\d+)\. ")
+
+
+def _without_points_about(text: str, names: tuple[str, ...]) -> str:
+    """The instructions without the numbered points that tell the model to use a tool it is not offered; the points after
+    them are numbered again."""
+    marks = list(_POINT.finditer(text))
+    if not marks:
+        return text
+    head, out, n = text[:marks[0].start()], [], int(marks[0].group(1))
+    for i, m in enumerate(marks):
+        body = text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
+        if any(f"`{name}`" in body for name in names):
+            continue
+        out.append(f"{n}. {body}")
+        n += 1
+    return head + "".join(out)
+
+
 def _tools_of(kit) -> tuple[list[dict], str]:
     from strata.plan import toolkit as TK
-    return list(getattr(kit, "TOOLS", None) or TK.TOOLS), str(getattr(kit, "INSTRUCTIONS", None) or TK.INSTRUCTIONS)
+    tools = [t for t in list(getattr(kit, "TOOLS", None) or TK.TOOLS) if t.get("name") not in NOT_OFFERED]
+    return tools, _without_points_about(str(getattr(kit, "INSTRUCTIONS", None) or TK.INSTRUCTIONS), NOT_OFFERED)
 
 
 # ----------------------------------------------------------------------------- which engine reads a message

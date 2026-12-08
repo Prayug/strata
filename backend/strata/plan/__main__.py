@@ -5,6 +5,7 @@
     python -m strata.plan tools                           the tool definitions and instructions, as JSON
     python -m strata.plan check PLAN.json                 is it valid, and what exactly would be calculated (the reading)
     python -m strata.plan run PLAN.json [--question "…"]  check it, run it, verify it, print the result
+                                                          (a JSON list of backtest plans runs them together: run_backtests)
     python -m strata.plan show RESULT_ID                  a stored result again
 
 PLAN.json may be `-` for standard input. Exit status: 0 done, 1 the plan was refused (the reasons are printed), 2 the result
@@ -120,7 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"instructions": toolkit.INSTRUCTIONS, "tools": toolkit.TOOLS}, indent=2))
         return 0
 
-    a.workers, a.memory_mb, a.wait_seconds, a.study_seconds, a.backtest_seconds = 1, 4096, 30.0, 120.0, 480.0
+    # one calculation at a time, except for a list of backtest plans, which runs as many at once as the MCP server would
+    a.workers, a.memory_mb, a.wait_seconds, a.study_seconds, a.backtest_seconds = M.default_workers(), 4096, 30.0, 120.0, 480.0
+    a.via, a.conversation = "command_line", None  # every result stored from here says so (CONTRACT B)
     tk, pool = M.build_toolkit(a)
     try:
         if a.cmd == "show":
@@ -134,12 +137,18 @@ def main(argv: list[str] | None = None) -> int:
             if a.cmd == "check":
                 out = tk.call("check_plan", {"plan": text})
             else:
-                kind = None
+                kind, j = None, None
                 try:
                     j = json.loads(text)
                     kind = (j.get("plan") if isinstance(j, dict) and set(j) == {"plan"} else j).get("kind") if isinstance(j, dict) else None
                 except (ValueError, AttributeError):
                     pass
+                if isinstance(j, list):  # a list of backtest plans: run_backtests, printed as its JSON
+                    out = tk.call("run_backtests", {"plans": j, **({"question": a.question} if a.question else {})})
+                    _emit(out, True)
+                    if "error" in out or any(x.get("error") for x in out.get("results") or []):
+                        return 1
+                    return 2 if any(x.get("status") == "withheld" for x in out.get("results") or []) else 0
                 out = tk.call("run_backtest" if kind == "backtest" else "run_study", {"plan": text, **({"question": a.question} if a.question else {})})
         _emit(out, a.json)
         if "error" in out:

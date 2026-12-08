@@ -137,7 +137,9 @@ export function Shell() {
   const active = jobs.data?.active || [];
   if (standby) return <Standby s={standby} />;
   // the primary experience (ask, answer, explore) has its own quiet chrome: no tool rail, no status bar
-  if (loc.pathname === "/" || loc.pathname.startsWith("/ask")) {
+  const quiet = loc.pathname === "/" || ["/ask", "/library", "/r/", "/c/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p));
+  if (quiet) {
+    const top = ({ isActive }: { isActive: boolean }) => ({ textDecoration: "none", color: isActive ? "var(--paper)" : undefined });
     return (
       <div className="v8 flex h-full flex-col">
         <header className="flex h-12 shrink-0 items-center gap-6 border-b px-5 md:px-8" style={{ borderColor: "var(--rule)" }}>
@@ -146,26 +148,27 @@ export function Shell() {
             <span className="text-[13px] font-semibold tracking-[0.14em]" style={{ color: "var(--paper)" }}>STRATA</span>
           </NavLink>
           <nav className="flex items-center gap-5 text-[13.5px]" aria-label="Main">
-            <NavLink to="/" end className="link" style={{ textDecoration: "none" }}>New question</NavLink>
-            <NavLink to="/strategies" className="link hidden sm:inline" style={{ textDecoration: "none" }}>Strategies</NavLink>
-            <NavLink to="/data" className="link hidden sm:inline" style={{ textDecoration: "none" }}>Data</NavLink>
+            <NavLink to="/" end className="link" style={({ isActive }) => top({ isActive: isActive || loc.pathname.startsWith("/c/") || loc.pathname.startsWith("/ask") })}>Ask</NavLink>
+            <NavLink to="/library" className="link" style={({ isActive }) => top({ isActive: isActive || ["/r/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p)) })} data-testid="nav-library">Library</NavLink>
+            <Popover>
+              <PopoverTrigger asChild><button className="link text-[13.5px]" style={{ textDecoration: "none" }} data-testid="all-tools">Tools</button></PopoverTrigger>
+              <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-24px)] !p-4">
+                <div className="grid grid-cols-3 gap-4 text-xs">
+                  {GROUPS.map((g) => (
+                    <div key={g.id}>
+                      <div className="label mb-1.5">{g.label || "Other"}</div>
+                      {g.items.map((n) => <NavLink key={n.to} to={n.to} className="flex h-6 items-center gap-2 text-fg-2 hover:text-fg"><n.icon className="size-3.5" />{n.label}</NavLink>)}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 border-t border-line pt-2 text-2xs text-muted">The specialist tools use the same engine and data. <Kbd>⌘K</Kbd> searches everything.</div>
+              </PopoverContent>
+            </Popover>
+            <NavLink to="/data" className="link hidden sm:inline" style={top}>Data</NavLink>
+            <NavLink to="/settings" className="link hidden sm:inline" style={top}>Settings</NavLink>
           </nav>
           <span className="flex-1" />
           {active.length > 0 && <span className="tiny mute hidden items-center gap-1.5 md:flex"><Activity className="size-3" style={{ color: "var(--amber)" }} />working on {active.length} run{active.length > 1 ? "s" : ""}</span>}
-          <Popover>
-            <PopoverTrigger asChild><button className="link text-[13.5px]" data-testid="all-tools">All tools</button></PopoverTrigger>
-            <PopoverContent align="end" className="w-[520px] !p-4">
-              <div className="grid grid-cols-3 gap-4 text-xs">
-                {GROUPS.map((g) => (
-                  <div key={g.id}>
-                    <div className="label mb-1.5">{g.label || "Other"}</div>
-                    {g.items.map((n) => <NavLink key={n.to} to={n.to} className="flex h-6 items-center gap-2 text-fg-2 hover:text-fg"><n.icon className="size-3.5" />{n.label}</NavLink>)}
-                  </div>
-                ))}
-              </div>
-              <div className="mt-3 border-t border-line pt-2 text-2xs text-muted">The specialist tools use the same engine and data. <Kbd>⌘K</Kbd> searches everything.</div>
-            </PopoverContent>
-          </Popover>
         </header>
         <div className="min-h-0 flex-1 overflow-auto"><Outlet /></div>
         {palette && <Palette onClose={() => setPalette(false)} />}

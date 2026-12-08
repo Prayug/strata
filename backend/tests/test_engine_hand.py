@@ -190,7 +190,8 @@ def test_physical_assignment_at_expiration(tmp_path):
     write_options(st, "TST", D2, chain("10:00", {(100, "P"): (8.0, 8.2, -0.9)}, D2))
     s = put_spread_strategy(legs=[{"id": "sp", "side": "sell", "right": "P", "dte": 0, "strike": {"method": "fixed", "value": 95}}],
                             entry={"conditions": {"kind": "group", "children": [{"kind": "cond", "type": "entry_times", "params": {"times": "10:00"}}, {"kind": "cond", "type": "day_of_week", "params": {"days": ["Mon"]}}]}})
-    res = bt(st, s, execution={"stock_slippage_bps": 0})
+    # engine 7.1.0: settlement at intrinsic value is the default; delivery is asked for explicitly
+    res = bt(st, s, execution={"stock_slippage_bps": 0, "physical_settlement": "close_next_open"})
     t = res.trades[0]
     # +100 credit, assigned 100 sh @95, sold at next open 92 -> -300, commission 0.65
     assert t["pnl"] == pytest.approx(100 - 300 - 0.65)

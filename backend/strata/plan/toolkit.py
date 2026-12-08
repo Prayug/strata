@@ -22,6 +22,7 @@ import difflib
 import hashlib
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time as _time
@@ -202,7 +203,8 @@ class ResultStore:
 
     def _path(self, rid: str, part: str = "") -> Path:
         if not isinstance(rid, str) or not RESULT_ID.match(rid):
-            raise ToolError("not_found", f"{rid!r} is not a result id. A result id is the 12-character `result_id` a run_study or run_backtest call returned.")
+            raise ToolError("not_found", f"{rid!r} is not a result id. A result id is the 12-character `result_id` a run_study, run_backtest "
+                                         "or run_backtests call returned.")
         return self.root / f"{rid}{part}.json"
 
     def save(self, rid: str, record: dict, head: dict) -> None:
@@ -249,6 +251,48 @@ def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+VIA = ("mcp", "website", "command_line")
+CONSULTING = ("get_result", "get_rows", "get_trades", "get_trade", "chart_data", "compare_results", "get_research")  # they read a stored result
+CONVERSATION_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+def _origin_of(origin: Any) -> dict | None:
+    """The caller's part of a result's origin (CONTRACT B): how this toolkit is reached, and the website conversation it
+    serves. None when not given; a value it does not know is refused rather than stored."""
+    if origin is None:
+        return None
+    if not isinstance(origin, dict) or origin.get("via") not in VIA:
+        raise ValueError(f"origin must be {{'via': one of {', '.join(VIA)}, 'conversation': a 12-character id or None}}, not {origin!r}")
+    conv = origin.get("conversation")
+    if conv is not None and not (isinstance(conv, str) and CONVERSATION_ID.match(conv)):
+        raise ValueError(f"origin conversation must be 12 lowercase hexadecimal characters, not {conv!r}")
+    return {"via": origin["via"], "conversation": conv}
+
+
+def _uses_of(plan: Any) -> list[str]:
+    """The result ids a plan names in `dates.from_result`, in order, each once (read from the plan as sent, before the
+    dates are filled in)."""
+    if isinstance(plan, str):
+        try:
+            plan = json.loads(plan)
+        except ValueError:
+            return []
+    found: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, dict):
+            rid = node.get("from_result")
+            if node.get("type") == "dates" and isinstance(rid, str) and RESULT_ID.match(rid) and rid not in found:
+                found.append(rid)
+            for v in node.values():
+                walk(v)
+    walk(plan)
+    return found
+
+
 def _text(v: Any, limit: int) -> str:
     return (v if isinstance(v, str) else "" if v is None else str(v))[:limit]
 
@@ -287,7 +331,55 @@ def _cell(x: Any, kind: str) -> Any:
     return round(float(x), 2 if kind in (V.PRICE, V.POINTS, V.VIX) else 3 if kind == V.PERCENT else 4)
 
 
+def _round(x: Any) -> Any:
+    """A figure as a model reads it: money to the cent, a small number (a p-value) to four places."""
+    if isinstance(x, list):
+        return [_round(v) for v in x]
+    if isinstance(x, float):
+        return round(x, 2) if abs(x) >= 1 else round(x, 4)
+    return x
+
+
+BATCH_WITHHELD = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_result says why."
+# V12: the one cause that is no fault of the plan and has a way out, said at once (still without a digit)
+BATCH_WITHHELD_MISSING = ("Withheld: recorded prices its trades were held through were never downloaded, so it has no figure. get_result "
+                          "says how many are missing and how the user can have them fetched.")
+BATCH_FIGURES = ("trades", "net_pnl", "win_rate_percent", "total_costs", "max_drawdown_dollars")
+
+
+def _missing_only(rec: dict) -> bool:
+    """Whether a withheld backtest is withheld for missing recorded prices and nothing else: every failed check is the coverage
+    check, and the record's own coverage block counts at least one contract-day that was never downloaded (so `get_result`
+    has a `missing_prices` block to show, and fetching them is the whole way out)."""
+    cov = rec.get("coverage") if isinstance(rec.get("coverage"), dict) else {}
+    return (rec.get("kind") != "study" and isinstance(cov.get("pairs_missing"), int) and cov["pairs_missing"] > 0
+            and {c.get("name") for c in RS.failed_checks(rec)} == {"coverage"})
+
+
+def _batch_item(rec: dict) -> dict:
+    """What run_backtests says of one stored result: a withheld one has its digit-free headline and no figure."""
+    if rec.get("status") == "withheld":
+        # no digit at all, as in list_research: the count of failed checks in the stored headline is said by get_result
+        return {"result_id": rec.get("result_id"), "status": "withheld", "headline": BATCH_WITHHELD_MISSING if _missing_only(rec) else BATCH_WITHHELD, "figures": None}
+    fig = rec.get("figures") or {}
+    return {"result_id": rec.get("result_id"), "status": rec.get("status"), "headline": rec.get("headline"),
+            "figures": {k: _round(fig.get(k)) for k in BATCH_FIGURES} if rec.get("status") == "confirmed" else None}
+
+
+def _analysis(rec: dict) -> list[dict]:
+    """The findings of plan/insight.py for a confirmed result, as words only: [{"id", "title", "text"}] (no lists of figures).
+    Empty when they cannot be worked out: the result itself stands without them."""
+    try:
+        from strata.plan import insight as IN
+        got = IN.backtest(rec) if rec.get("kind") == "backtest" else IN.study(rec)
+    except Exception:  # noqa: BLE001  (a record this code cannot read further is still a result)
+        return []
+    return [{"id": f.get("id"), "title": f.get("title"), "text": f.get("text")} for f in got.get("findings") or [] if isinstance(f, dict)]
+
+
 # ----------------------------------------------------------------------------- the toolkit
+MAX_BATCH = 24     # plans in one run_backtests call
+MAX_COMPARED = 12  # results in one compare_results call
 EVIDENCE_KEPT = 6            # lists of observations kept between the pages of get_rows
 EVIDENCE_KEPT_SECONDS = 300
 MB = 1024 * 1024  # here 1 MB is 1,048,576 bytes (a MiB)
@@ -312,7 +404,7 @@ class Toolkit:
     application and the MCP server (limits enforced), `worker.Inline` in tests."""
 
     def __init__(self, store=None, results: Path | None = None, runner=None, limits: Limits | None = None, db_path: Path | None = None,
-                 runs_dir: Path | None = None):
+                 runs_dir: Path | None = None, origin: dict | None = None):
         from strata.config import get_settings
         from strata.data.store import MarketStore
         settings = get_settings()
@@ -325,6 +417,12 @@ class Toolkit:
         self._lock = threading.Lock()
         self._described: tuple | None = None
         self._evidence_kept: dict[str, tuple[float, dict]] = {}
+        # V12: where the results of this toolkit come from (CONTRACT B). Written with every result only when the caller said
+        # how it is reached (`origin={"via": ...}`); a toolkit built without one records nothing it would have to guess.
+        self.origin = _origin_of(origin)
+        self.session = secrets.token_hex(6)
+        self._seq = 0
+        self._consulted: list[str] = []
 
     # ------------------------------------------------------------------ dispatch
     def call(self, name: str, args: dict | None = None) -> dict:
@@ -344,13 +442,56 @@ class Toolkit:
         if missing:
             return ToolError("invalid_arguments", f"`{name}` needs {', '.join('`' + k + '`' for k in missing)}.").body()
         try:
-            return fn(**args)
+            out = fn(**args)
+            if name in CONSULTING and isinstance(out, dict) and "error" not in out:
+                self._note_read(name, args)
+            return out
         except ToolError as e:
             return e.body()
         except JobError as e:
             return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
         except V.PlanError as e:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
+
+    # ------------------------------------------------------------------ provenance (V12, CONTRACT B)
+    def _note_read(self, name: str, args: dict) -> None:
+        """Remember the stored results this session has read: they are the `consulted` of every later result."""
+        if name == "compare_results":
+            ids = [str(r) for r in args.get("result_ids") or []]
+        elif name == "get_research":
+            kind, _, rid = str(args.get("ref") or "").strip().partition(":")
+            ids = [rid] if kind == "result" else [kind] if not rid else []
+        else:
+            ids = [str(args.get("result_id") or "")]
+        with self._lock:
+            for rid in ids:
+                if RESULT_ID.match(rid) and rid not in self._consulted:
+                    self._consulted.append(rid)
+
+    def _origin(self, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict | None:
+        """The origin of a result about to be stored (None when this toolkit was given none): counts `seq` up. `again` is the
+        result this one was run again from (`run_again`); the key `run_again_from` is there only then."""
+        if self.origin is None:
+            return None
+        with self._lock:
+            self._seq += 1
+            origin = {**self.origin, "session": self.session, "seq": self._seq, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
+        if again:
+            origin["run_again_from"] = again
+        return origin
+
+    def _store(self, rec: dict, uses: list[str], batch: dict | None = None, again: str | None = None) -> None:
+        """Store one result and its listing entry, with its provenance. The id is the plan's and the data's alone."""
+        from strata.config import ENGINE_VERSION
+        origin = self._origin(uses, batch, again if again != rec.get("result_id") else None)
+        if origin is not None:
+            rec["origin"] = origin
+        rec["engine_version"] = ENGINE_VERSION
+        head = {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")}
+        if origin is not None:
+            head["origin"] = origin
+        head["engine_version"] = ENGINE_VERSION
+        self.results.save(rec["result_id"], rec, head)
 
     # ------------------------------------------------------------------ what is stored
     def _fingerprint(self, *symbols: str) -> str:
@@ -405,6 +546,7 @@ class Toolkit:
                 item["one_minute_bars"] = None
             opts: dict = {}
             from strata.plan import backtest as _bt  # the datasets a backtest reads, and no other: see option_sessions
+            from strata.plan import prices as _pr    # which expirations the stored trades hold, from the store's index
             for mode, label in (("intraday", "intraday_trades"), ("end_of_day", "end_of_day_quotes")):
                 key, days = _bt.option_sessions(st, sym, mode)
                 if not days:
@@ -413,7 +555,8 @@ class Toolkit:
                 if mode == "intraday":
                     partial = sorted(k for k, v in st.session_states(key).items() if (v or {}).get("status") == "partial")
                     o["what"] = "one-minute bars of option trades (prices actually traded; no bid/ask, no open interest)"
-                    o["contracts"] = "expirations 0 to 7 days out, strikes within about 3% of the previous close"
+                    # what the index holds, and nothing it does not say: the band of strikes a store was collected with is not recorded
+                    o["contracts"] = _pr.reach_brief(_pr.stored(st, sym, key))
                     if partial:
                         o["incomplete_sessions"] = partial
                 else:
@@ -436,7 +579,7 @@ class Toolkit:
                 "the VIX during the day (one value a day)",
                 "scheduled events and news: Fed meetings, CPI, payrolls, earnings, option-expiration calendars",
                 "indicators that need them, and fundamentals; implied volatility of an underlying as a series",
-                "option bid/ask during the day; option prices for expirations more than 7 days out during the day; options on anything but the instruments above",
+                "option bid/ask during the day; option trades during the day for expirations other than those each instrument's `contracts` line gives; options on anything but the instruments above",
                 "live or delayed current prices: the history ends on the last date shown above",
             ],
             "what_can_be_asked": [
@@ -446,7 +589,8 @@ class Toolkit:
             "how": "Call `plan_guide` before writing a plan. A plan is checked, calculated and returned with the sentence that says what was calculated.",
             "limits": {"rows_per_call": self.limits.rows_per_call, "seconds_per_study": self.limits.study_seconds, "seconds_per_backtest": self.limits.backtest_seconds,
                        "plan_size": f"at most {V.MAX_NODES} parts",
-                       "stored_results": f"at most {mb_text(self.limits.results_mb)} MB in all; at that size run_study and run_backtest are refused until results are deleted or the limit is raised "
+                       "stored_results": f"at most {mb_text(self.limits.results_mb)} MB in all; at that size run_study, run_backtest and "
+                                         "run_backtests are refused until results are deleted or the limit is raised "
                                          "(1 MB is 1,048,576 bytes; the size is checked when a run starts, so runs already in progress still store their results)"},
         }
         with self._lock:
@@ -603,7 +747,7 @@ class Toolkit:
         if not found and isinstance(node, S.Backtest):
             # what the compiler cannot execute as written, whatever the data (`backtest.refusals`): said when the plan is checked, so
             # that a reading is never shown, or a go-ahead asked, for a plan the run would then refuse
-            found = _backtest().refusals(node)
+            found = _backtest().refusals(node, self.store)
         problems = [{"path": p.path or "(the plan)", "message": p.message} for p in found] + self._scope(node)
         if problems:
             raise ToolError("invalid_plan", "The plan cannot be calculated as written.", problems, NOTHING_RAN)
@@ -625,7 +769,13 @@ class Toolkit:
 
     def describe_plan(self, node) -> dict:
         cov = self.coverage(node.symbol)
-        return {"kind": node.kind, "reading": R.sentence(node, cov), "parts": R.parts(node, cov), "assumptions": list(node.assumptions), "conventions": R.conventions(node)}
+        if isinstance(node, S.Backtest):
+            # the price source as this toolkit's own store decides it (an "auto" plan at the close reads the store), never the
+            # application's default store, which a toolkit started on another folder does not use
+            from strata.plan import prices as _pr
+            cov = {**cov, "price_mode": _pr.price_mode(node, self.store)}
+        return {"kind": node.kind, "reading": R.sentence(node, cov), "parts": R.parts(node, cov), "assumptions": list(node.assumptions),
+                "conventions": R.conventions(node, cov)}
 
     def tool_check_plan(self, plan: Any, question: str | None = None) -> dict:
         try:
@@ -639,12 +789,23 @@ class Toolkit:
                        + ("Then run it with run_study." if node.kind == "study" else "Then run it with run_backtest."))
         return out
 
+    def _fetch_here(self) -> bool:
+        """Whether the application's own fetch of missing prices (the result's page, `strata fill-result`) can find this toolkit's
+        results: it reads the application's own results folder and store, and a tool server may have been started on others."""
+        from strata.config import get_settings
+        settings = get_settings()
+        try:
+            return (self.results.root.resolve() == (settings.data_dir / "plan_results").resolve()
+                    and Path(self.store.root).resolve() == settings.market_dir.resolve())
+        except OSError:
+            return False
+
     # ------------------------------------------------------------------ studies
     def _brief(self, rec: dict) -> dict:
         """What a model is shown of a result: everything it may quote, none of the per-session or per-trade lists. A withheld
         result is not an answer, and is handed over as `_withheld_brief` says."""
         if rec.get("status") == "withheld":
-            return _withheld_brief(rec)
+            return _withheld_brief(rec, fetch_here=self._fetch_here())
         study = rec.get("kind") == "study"
         keys = ("result_id", "kind", "status", "reading", "assumptions", "headline", "figures") + (
             ("conditions", "sessions", "selected", "not_evaluable") if study else ("prices", "period", "entries")) + ("notes",)
@@ -659,6 +820,8 @@ class Toolkit:
             out["check"]["failed"] = [{k: c.get(k) for k in ("name", "checked", "failed", "detail", "examples")} for c in failed[:8]]
         if not study:
             out["check"]["coverage"] = _coverage_of(rec)
+        if rec.get("status") == "confirmed":
+            out["analysis"] = _analysis(rec)
         if study:
             out["next"] = ("Check `reading` against the request before answering: it is what was calculated. Report only figures that appear here. "
                            "`get_rows` lists the sessions behind them; `chart_data` gives one chart.")
@@ -685,35 +848,155 @@ class Toolkit:
                                      "folder (--results-dir; by default plan_results in the data folder). If Strata runs as the MCP server, it can instead be "
                                      "started again with a larger `--results-mb`. Results already stored can still be read.")
 
-    def tool_run_study(self, plan: Any, question: str | None = None) -> dict:
-        node = self.parse(plan)
-        if not isinstance(node, S.Study):
-            raise ToolError("invalid_arguments", 'This is a backtest plan ("kind": "backtest"): run it with run_backtest.')
+    def _run(self, node, kind: str, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict:
+        """Run one checked plan, store its result with its provenance, and return the stored record."""
         self._room_for_a_result()
-        raw = self.runner.run("study", {"plan": RS.plan_json(node)}, self.limits.study_seconds)
+        seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
+        raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
         rid = RS.plan_id(node, self._mark(node.symbol))
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
         rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw}
-        self.results.save(rid, rec, {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")})
-        return self._brief(rec)
+        self._store(rec, uses, batch, again)
+        return rec
+
+    def run_again(self, record: dict) -> dict:
+        """Run a stored backtest's plan again with its stored question, as run_backtest would (used after the prices it was
+        missing have been fetched). The new result names the one it was run again from in its origin (`run_again_from`), so
+        that each one's page leads to the other; the stored record itself is not changed. Never raises for anything the
+        record can cause: {"error": ...} when nothing could be run."""
+        plan, old = record.get("plan"), record.get("result_id")
+
+        def go():
+            node = self.parse(plan)
+            if not isinstance(node, S.Backtest):
+                raise ToolError("invalid_arguments", "Only a backtest is run again this way.")
+            return self._run(node, "backtest", record.get("question"), _uses_of(plan),
+                             again=old if isinstance(old, str) and RESULT_ID.match(old) else None)
+        out = self._safely(go)
+        return self._brief(out["record"]) if "record" in out else out
+
+    def tool_run_study(self, plan: Any, question: str | None = None) -> dict:
+        node = self.parse(plan)
+        if not isinstance(node, S.Study):
+            raise ToolError("invalid_arguments", 'This is a backtest plan ("kind": "backtest"): run it with run_backtest.')
+        return self._brief(self._run(node, "study", question, _uses_of(plan)))
 
     def tool_run_backtest(self, plan: Any, question: str | None = None) -> dict:
         node = self.parse(plan)
         if not isinstance(node, S.Backtest):
             raise ToolError("invalid_arguments", 'This is a study plan ("kind": "study"): run it with run_study.')
-        self._room_for_a_result()
-        raw = self.runner.run("backtest", {"plan": RS.plan_json(node)}, self.limits.backtest_seconds)
-        raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
-        rid = RS.plan_id(node, self._mark(node.symbol))
-        inst = self.instruments()[node.symbol]
-        if inst.get("synthetic"):
-            raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
-        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw}
-        self.results.save(rid, rec, {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")})
-        return self._brief(rec)
+        return self._brief(self._run(node, "backtest", question, _uses_of(plan)))
+
+    def tool_run_backtests(self, plans: Any, labels: Any = None, question: str | None = None) -> dict:
+        """Several backtests in one call (V12): each plan checked and run exactly as run_backtest does and stored as an
+        ordinary result, as many at once as the runner has workers. Identical plans are run once. A plan that is refused or
+        fails is an item with its error; the others go on."""
+        if not isinstance(plans, list) or not 2 <= len(plans) <= MAX_BATCH:
+            raise ToolError("invalid_arguments", f"`plans` is a list of 2 to {MAX_BATCH} backtest plans. For one plan use run_backtest.")
+        if labels is not None and (not isinstance(labels, list) or len(labels) != len(plans) or not all(isinstance(x, str) for x in labels)):
+            raise ToolError("invalid_arguments", "`labels` is a list of short texts, one for each plan, in the same order (or leave it out).")
+        names = [(_text(labels[i], 120).strip() if labels else "") or f"plan {i + 1}" for i in range(len(plans))]
+        batch_id = secrets.token_hex(6)
+        items: list[dict] = [{"label": names[i], "result_id": None, "status": None, "headline": None, "figures": None, "error": None} for i in range(len(plans))]
+        todo: dict[str, tuple[int, Any]] = {}  # the plan as calculated -> (the first item that asked for it, the parsed plan)
+        same: dict[int, str] = {}
+        for i, plan in enumerate(plans):
+            try:
+                node = self.parse(plan)
+                if not isinstance(node, S.Backtest):
+                    raise ToolError("invalid_arguments", 'This is a study plan ("kind": "study"): run_backtests runs backtest plans only; run it with run_study.')
+            except ToolError as e:
+                items[i]["error"] = e.body()["error"]
+                continue
+            key = json.dumps(RS.plan_json(node), sort_keys=True, default=str)
+            same[i] = key
+            todo.setdefault(key, (i, node))
+
+        def one(i: int, node) -> dict:
+            batch = {"id": batch_id, "index": i, "of": len(plans), "label": names[i]}
+            return self._safely(lambda: self._run(node, "backtest", question, _uses_of(plans[i]), batch))
+
+        runs = list(todo.values())
+        workers = max(1, min(len(runs), int(getattr(self.runner, "workers", 1) or 1))) if runs else 1
+        done: dict[int, dict] = {}
+        if workers == 1:
+            for i, node in runs:
+                done[i] = one(i, node)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="strata-batch") as ex:
+                futures = {i: ex.submit(one, i, node) for i, node in runs}
+            done = {i: f.result() for i, f in futures.items()}
+        first_of = {key: i for key, (i, _) in todo.items()}
+        recs: list[dict] = []
+        for i, key in same.items():
+            got = done[first_of[key]]
+            if "error" in got:
+                items[i]["error"] = got["error"]
+                continue
+            rec = got["record"]
+            if first_of[key] == i:
+                recs.append(rec)
+            items[i].update(_batch_item(rec))
+            if first_of[key] != i:
+                items[i]["same_as"] = names[first_of[key]]
+        out: dict = {"batch": batch_id, "results": items}
+        confirmed = [r for r in recs if r.get("status") == "confirmed"]
+        if len(confirmed) >= 2:
+            label_of: dict[str, str] = {}
+            for x in items:
+                if x["result_id"]:
+                    label_of.setdefault(x["result_id"], x["label"])
+            out["comparison"] = self._comparison(confirmed, label_of)
+        failed = sum(1 for x in items if x["error"])
+        withheld = sum(1 for x in items if x["status"] == "withheld")
+        out["next"] = ("Each result is stored under its `result_id`: get_result gives one in full with its `analysis`. "
+                       + ("`comparison` sets the confirmed ones side by side (over every session each traded, and over the sessions all of them traded); "
+                          "compare_results gives the same for any other set. " if "comparison" in out else "")
+                       + ("Some plans were not run: each says why under `error`; correct them and run them again. " if failed else "")
+                       + ("A withheld result is unconfirmed and has no figures to report. " if withheld else "")
+                       + "A profitable result over the tested period is not evidence that the rule will make money in future.")
+        return out
+
+    def _safely(self, fn) -> dict:
+        """{"record": ...} or {"error": {...}}: a failure of one plan of a batch never stops the others."""
+        try:
+            return {"record": fn()}
+        except ToolError as e:
+            return e.body()
+        except JobError as e:
+            return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
+        except V.PlanError as e:
+            return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
+        except Exception as e:  # noqa: BLE001  (a defect in one run is that item's error, not the batch's)
+            return ToolError("internal", f"The calculation failed ({type(e).__name__}). Nothing was stored for this plan.").body()
+
+    def _comparison(self, recs: list[dict], names: dict[str, str] | None = None) -> dict | None:
+        """The comparison of plan/compare.py for confirmed backtests, without its long lists (no equity, no histograms, no
+        months, no sessions): both scopes' figures for each result, the paired tests and the cost grid."""
+        from strata.plan import compare as CP
+        named = [{**r, "question": (names or {}).get(r["result_id"]) or r.get("question") or r["result_id"]} for r in recs]
+        try:
+            v = CP.view(named)
+        except ValueError as e:
+            return {"note": str(e)}
+        scopes = {k: {"sessions": s["sessions"], "first": s["first"], "last": s["last"], "what": s["what"],
+                      "results": {i: {f: _round(x) for f, x in fig.items() if f not in ("equity", "monthly", "histogram")} for i, fig in s["items"].items()}}
+                  for k, s in v["scopes"].items()}
+        pairs = [{k: _round(p.get(k)) for k in ("a", "b", "n", "mean_difference", "interval_95", "t", "p_value", "a_better", "b_better", "ties", "sign_p_value", "verdict")}
+                 for p in v["pairs"]]
+        grid = v.get("cost_grid")
+        out = {"results": [{"result_id": it["id"], "label": it["label"], "costs": it["costs_setting"], "costs_can_be_recalculated": it["recost"]["ok"],
+                            "why": it["recost"]["why"]} for it in v["items"]],
+               "scopes": scopes, "pairs": pairs,
+               "cost_grid": None if grid is None else {"commission_per_contract": grid["commission"], "slippage_percent": grid["slippage_percent"],
+                                                       "net_pnl": {i: [[_round(x) for x in row] for row in rows] for i, rows in grid["net"].items()},
+                                                       "how": grid["how"] + " Rows are the commissions, columns the slippage percentages. A result whose costs can change its trades is left out: it needs a new run."},
+               "notes": v["notes"]}
+        return out
 
     def tool_get_result(self, result_id: str) -> dict:
         rec = self.results.load(result_id)
@@ -722,8 +1005,8 @@ class Toolkit:
         return out
 
     def tool_compare_results(self, result_ids: Any) -> dict:
-        if not isinstance(result_ids, list) or not 2 <= len(result_ids) <= 6 or len(set(map(str, result_ids))) != len(result_ids):
-            raise ToolError("invalid_arguments", "`result_ids` is a list of 2 to 6 different result ids.")
+        if not isinstance(result_ids, list) or not 2 <= len(result_ids) <= MAX_COMPARED or len(set(map(str, result_ids))) != len(result_ids):
+            raise ToolError("invalid_arguments", f"`result_ids` is a list of 2 to {MAX_COMPARED} different result ids.")
         recs = [self.results.load(r) for r in result_ids]
         bad = [r["result_id"] for r in recs if r.get("status") == "withheld"]
         if bad:
@@ -739,6 +1022,11 @@ class Toolkit:
             figs = [r.get("figures") or {} for r in recs]
             out["figures"] = {k: [f.get(k) for f in figs] for k in figs[0] if all(isinstance(f.get(k), (int, float)) and not isinstance(f.get(k), bool) for f in figs)}
             out["periods_tested"] = [(r.get("period") or {}).get("tested") for r in recs]
+            if all(r.get("status") == "confirmed" for r in recs):
+                out["comparison"] = self._comparison(recs)
+            else:
+                out["comparison"] = None
+                out["note_on_comparison"] = "A result that is not confirmed (one with no trades) is in the list, so there is no session-by-session comparison."
         else:
             ms = [((r.get("_raw") or {}).get("first") or {}).get("measure") or {} for r in recs]
             types = {m.get("type") for m in ms}
@@ -1026,9 +1314,9 @@ class Toolkit:
             rows = sorted(rows, key=lambda t: (t.get("pnl") or 0), reverse=sort == "best")
         elif sort == "date_desc":
             rows = rows[::-1]
-        page = [_trade_brief(t) for t in rows[offset:offset + limit]]
+        page = [_trade_row(t) for t in rows[offset:offset + limit]]
         out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), "trades": page,
-               "columns": "pnl and the cash figures are dollars for the whole position, after costs; prices are per share (x100 for one contract)"}
+               "columns": "pnl and the cash figures are dollars for the whole position, after costs; prices are per share (x100 for one contract). " + exit_kinds_words(trades) + "."}
         if offset + limit < len(rows):
             out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
         if rec.get("status") == "withheld":
@@ -1065,13 +1353,33 @@ UNCONFIRMED = ("Values of a result that failed its checks. They are not an answe
                "into the failure.")
 WITHHELD_NEXT = ("Tell the user that this result is withheld as unconfirmed, and why (`check` says it in words). Report no value from "
                  "`unconfirmed`, and no figure worked out from them, as an answer.")
+# V12: a backtest withheld because recorded prices its trades were held through were never downloaded. Nothing is wrong with
+# the plan, and there is a way out that only the user can take (the fetch uses the data provider's key, which no AI client
+# is given): the result's page offers it, and so does the command line. `{id}` is the result's id.
+MISSING_NEXT = ("This one is withheld because recorded prices are missing from the store, not because the plan is wrong (`missing_prices` "
+                "says how many). Tell the user that the page of this result in Strata offers to fetch exactly those prices from the data "
+                "provider and run the plan again, and that `strata fill-result {id}` does the same from a terminal. You cannot fetch them "
+                "yourself. Never put a theoretical price or another contract in their place.")
+# the same cause, on a tool server started on another results folder or store than the application's: the application's page and
+# command look in its own folders, so they would not find this result
+MISSING_NEXT_ELSEWHERE = ("This one is withheld because recorded prices are missing from the store, not because the plan is wrong "
+                          "(`missing_prices` says how many). Only the user can have them fetched from the data provider, with Strata's "
+                          "collector; this tool server keeps its results or its data in another folder than the application, whose page and "
+                          "`strata fill-result` command would not find this result. Tell the user which prices are missing. You cannot "
+                          "fetch them yourself. Never put a theoretical price or another contract in their place.")
+# recorded prices are missing AND another check failed: fetching is needed, and is not enough
+MISSING_ALSO = ("Recorded prices are also missing from the store (`missing_prices` says how many), but another check failed as well, so "
+                "fetching them would not by itself make this result an answer: report both. Never put a theoretical price or another "
+                "contract in their place.")
 
 
 def _has_digit(text: Any) -> bool:
     return any(ch.isdigit() for ch in str(text))
 
 
-def _withheld_brief(rec: dict) -> dict:
+def _withheld_brief(rec: dict, fetch_here: bool = True) -> dict:
+    """What a model is shown of a withheld result. `fetch_here`: whether the application's fetch of missing prices can find this
+    result (`Toolkit._fetch_here`)."""
     study = rec.get("kind") == "study"
     chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
     out: dict = {k: rec.get(k) for k in ("result_id", "kind", "status", "reading", "parts", "assumptions", "conventions")}
@@ -1102,6 +1410,18 @@ def _withheld_brief(rec: dict) -> dict:
     out["check"] = check
     out["unconfirmed"] = un
     out["next"] = WITHHELD_NEXT
+    cov = rec.get("coverage") if isinstance(rec.get("coverage"), dict) else {}
+    if not study and isinstance(cov.get("pairs_missing"), int) and cov["pairs_missing"] > 0:
+        # the store's gaps (which contracts on which sessions), not values of the withheld run
+        out["missing_prices"] = {"contract_days": cov["pairs_missing"], "trades_held_through_them": cov.get("trades_affected"),
+                                 "first": [f"{m[0]} {m[1]}" for m in (cov.get("missing") or [])[:5] if isinstance(m, (list, tuple)) and len(m) >= 2],
+                                 "what_a_contract_day_is": "one option contract on one trading day"}
+        if not _missing_only(rec):
+            out["next"] = WITHHELD_NEXT + " " + MISSING_ALSO
+        elif fetch_here:
+            out["next"] = WITHHELD_NEXT + " " + MISSING_NEXT.format(id=rec.get("result_id") or "<result id>")
+        else:
+            out["next"] = WITHHELD_NEXT + " " + MISSING_NEXT_ELSEWHERE
     return out
 
 
@@ -1221,11 +1541,50 @@ def _leg_brief(l: dict) -> dict:
             "contracts": l.get("contracts"), "entry_price": l.get("entry_price"), "exit_price": l.get("exit_price")}
 
 
+# V12: how a trade's exit was really made, said with every trade. A delayed exit is never to be reported as made on time.
+EXIT_KINDS = ("`exit_kind`: on_time = closed at the planned time at {on_time}; older_trade = closed at the price of an earlier trade "
+              "because the contract had not traded in that minute: at the planned time, or, where `exit_later_than_planned` is true, at "
+              "the session's close because no recent trade was recorded at the planned time or after it; delayed = closed later than "
+              "planned, at the first recent trade; settlement = settled at expiration, not at a trade; unavailable = no exit price (in "
+              "none of the figures). Never describe a delayed, settled or older_trade exit as made at the planned time at that minute's price")
+ON_TIME_RECORDED = "a trade recorded in that minute"
+# a record made before engine 7.1.0 does not hold how old each price was: its on-time exits are within five minutes, no nearer
+ON_TIME_OLDER_RECORD = ("the contract's last trade of the five minutes before (this result was made before each price's age was "
+                        "recorded, so no exit of it is known to be at a trade of that very minute)")
+
+
+def exit_kinds_words(trades: list[dict]) -> str:
+    """The legend of `exit_kind` for a result's trades, in the words that are true of that record."""
+    from strata.plan import insight as IN
+    recorded = any(t.get("exit_kind") in IN.EXIT_LABELS for t in trades)
+    return EXIT_KINDS.format(on_time=ON_TIME_RECORDED if recorded or not trades else ON_TIME_OLDER_RECORD)
+
+
+def _trade_row(t: dict) -> dict:
+    """One trade of get_trades: the brief, how its exit was made, and a mark on an exit that was closed at the session's close
+    later than planned (an "older_trade" exit that was not at the planned time)."""
+    from strata.plan import insight as IN
+    row = {**_trade_brief(t), "exit_kind": _exit_kind(t)}
+    if IN.closed_late(t):
+        row["exit_later_than_planned"] = True
+    return row
+
+
+def _exit_kind(t: dict) -> str:
+    from strata.plan import insight as IN
+    return IN.exit_kind(t)[0]
+
+
 def _trade_brief(t: dict) -> dict:
     return {"trade": t.get("id"), "entry": t.get("entry_time"), "exit": t.get("exit_time"), "exit_reason": t.get("exit_reason"), "units": t.get("units"),
             "pnl": round(t.get("pnl") or 0.0, 2), "entry_underlying": t.get("entry_spot"), "exit_underlying": t.get("exit_spot"),
-            "legs": [f"{l.get('side')} {l.get('contracts')} {l.get('expiration')} {l.get('strike'):g} {'call' if l.get('right') == 'C' else 'put'} @ {l.get('entry_price')} -> {l.get('exit_price')}"
+            "legs": [f"{l.get('side')} {l.get('contracts')} {l.get('expiration')} {l.get('strike'):g} {'call' if l.get('right') == 'C' else 'put'} @ {_px(l.get('entry_price'))} -> {_px(l.get('exit_price'))}"
                      for l in t.get("legs") or [] if l.get("kind", "option") == "option"]}
+
+
+def _px(v: Any) -> Any:
+    """A price per share as it is stored, without the noise of binary fractions (0.029099999999999997 is 0.0291)."""
+    return float(f"{v:.6g}") if isinstance(v, float) else v
 
 
 def _trade_full(t: dict) -> dict:
@@ -1244,6 +1603,10 @@ def _trade_full(t: dict) -> dict:
                    for l in t.get("legs") or []]
     out["why_entered"] = [x.get("text") for x in t.get("entry_explain") or [] if x.get("text")][:12]
     out["why_exited"] = [x.get("text") for x in t.get("exit_explain") or [] if x.get("text")][:6]
+    # V12: how the exit was really made (strata.plan.insight.exit_detail): its kind, when the rule asked for it and when it was
+    # filled, how old the price used was when the record holds that, and one sentence that says it
+    from strata.plan import insight as IN
+    out["how_it_was_closed"] = IN.exit_detail(t)
     if t.get("audit"):
         out["audit"] = t["audit"]
     return out
@@ -1338,8 +1701,22 @@ TOOLS: list[dict] = [
                     "positive is received, negative is paid, so an average debit of 1.25 a share is -125 and an average payout at expiration of 0.80 a share is 80. "
                     "`underlying_change_per_100_shares` is what 100 shares held from the first to the last close of the tested period gained or lost (price alone, no dividends), for a comparison with holding the shares.",
      "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words; kept with the result."}}, "required": ["plan"]}},
+    {"name": "run_backtests",
+     "description": "Run 2 to 24 backtest plans in one call: strategies to compare, or one strategy under several assumptions (costs, exit times, periods). "
+                    "Each plan is checked, run and audited exactly as run_backtest does and stored as its own result; several run at once (as many as there are calculation workers), "
+                    "and identical plans are run once. A plan that is refused or fails gets its `error` and does not stop the others. "
+                    "Returns, for each plan in order, its `label`, `result_id`, `status`, `headline` and a few `figures` (trades, net_pnl, win_rate_percent, total_costs, max_drawdown_dollars; none for a withheld result), "
+                    "and `comparison` (as compare_results gives it) when two or more confirmed results came out. get_result gives one result in full with its `analysis`. "
+                    "Prefer this to several run_backtest calls.",
+     "parameters": {"type": "object", "properties": {"plans": {"type": "array", "items": _PLAN_ARG, "description": "The backtest plans, 2 to 24."},
+                                                     "labels": {"type": "array", "items": {"type": "string"}, "description": "A short name for each plan, in the same order (optional)."},
+                                                     "question": {"type": "string", "description": "The user's request in their own words; kept with every result."}}, "required": ["plans"]}},
     {"name": "compare_results",
-     "description": "Set 2 to 6 stored results of the same kind side by side: their figures, the difference between two of them with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both.",
+     "description": "Set 2 to 12 stored results of the same kind side by side: their figures, the difference between two studies with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both. "
+                    "For confirmed backtests `comparison` adds, without new runs: each result's figures over every session it traded (`scopes.full`) and over only the sessions all of them traded (`scopes.common`, the like-for-like one); "
+                    "for each pair, the average difference a session with its 95% range, a paired t-test and a sign test; and a `cost_grid`: the net result at other commissions and slippage. "
+                    "Other costs are recalculated from the recorded prices only for a backtest whose trades costs cannot change (a fixed number of contracts, no profit target, stop or daily loss limit, prices from recorded trades, never near the account's limit); "
+                    "for any other backtest other costs need a new run.",
      "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
     {"name": "get_rows",
      "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable. `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
@@ -1405,4 +1782,10 @@ How to work:
    an answer; do not present any of them, or anything worked out from them, as the answer.
 7. When the user changes one part of an earlier request, change that part of the plan and keep the rest; say what changed.
    A correction to one part does not confirm the others: if anything else was uncertain, it still is.
+8. For several backtests (strategies to compare, or one strategy under several costs), use `run_backtests` once, not
+   `run_backtest` many times. `compare_results` then gives the comparison over the sessions all of them traded, paired
+   tests, and the net result at other commissions and slippage without more runs (where costs cannot change the trades).
+9. A confirmed result carries `analysis`: what to be careful about (costs, single trades that decide the result, the
+   years, the size of the sample, the market's own drift, chance, late exits). Report what matters of it in plain words.
+   A profitable past result is not an edge and not proof that a rule works: say what happened in the tested period.
 """

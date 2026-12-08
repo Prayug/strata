@@ -737,7 +737,9 @@ def test_the_progress_line_and_a_local_model_through_the_loop(env, monkeypatch):
     finally:
         TC._TOOL_CAPABLE.clear()
     assert c["answer"]["headline"].startswith("SPY. On 16 of 32") and c["model"] == "ollama:qwen3:8b", "finish named no known result: the run of this turn is the answer"
-    assert all(b["think"] is False and len(b["tools"]) == len(TK.TOOLS) + len(TA.APP_TOOLS) for b in bodies)
+    # V12: the batch tool (run_backtests) is not offered to this agent, which keeps one plan waiting for a go-ahead
+    assert all(b["think"] is False and len(b["tools"]) == len(TK.TOOLS) - len(TA.NOT_OFFERED) + len(TA.APP_TOOLS) for b in bodies)
+    assert all("run_backtests" not in json.dumps(b["tools"]) for b in bodies)
     assert c["usage"] == {**c["usage"], "input_tokens": 2400, "output_tokens": 70, "cost_usd": 0.0, "model_calls": 2}
     rows = db.usage_summary()["rows"]
     assert rows and {r["purpose"] for r in rows} == {"agent"} and rows[0]["calls"] == 2

@@ -1,0 +1,378 @@
+/* TimeSeries: one or several lines over dates (or over minutes), drawn with lightweight-charts.
+
+   Props
+     series      [{id, name, color?, points: [[x, value | null], ...]}]   x is a date "YYYY-MM-DD" or unix seconds (then the
+                 axis is New York time). color defaults to the series colour of the item's position in this array: when
+                 the same things appear on several charts, pass color = seriesColor(<the thing's own index>) so that a
+                 thing keeps its colour. null values leave a gap. At most eight series (more: the chart says so and draws
+                 nothing; let the reader choose up to eight).
+     kind        "money" | "percent" | "price" | "number" (default "number"): how values and axis ticks are written
+     format      value formatter for the tooltip and the table (overrides kind); axisFormat the same for axis ticks
+     wash        a 10% wash of the line's colour under the line (to the bottom of the chart, or to `washTo` when given)
+     washTo      the value the wash is drawn to (e.g. 0 for a fall from the peak)
+     includeZero the value axis always includes 0;   zeroLine  a hairline at 0
+     note        (x) => text | null: an extra line in the tooltip for that date (e.g. "Trade 41: -$80.77")
+     height      px of the whole chart including its time axis (default 280, 220 below 600px wide)
+     link        a TimeLink from useTimeLink(): charts given the same link share their visible time range and crosshair
+                 (an equity curve above, its Drawdown below). Linked charts should have the same `reserveRight`.
+     table       false to leave out the "Show as table" twin (default true); tableLabel: the heading of the x column
+     xLabel      the heading of the date column in the table (default "Date")
+     testid      data-testid of the outer element
+
+   Rules it keeps (DESIGN.md): colours only from theme.ts; one value axis (on the left); a legend when two or more series,
+   and a name at the end of each line when four or fewer; crosshair and tooltip; lines 2px; solid hairline grid; the
+   container's height includes the axis band, so nothing is clipped. The mouse wheel scrolls the page, never the chart;
+   drag to pan, drag the time axis to zoom, double-click it to reset. */
+import {
+  AreaSeries, BaselineSeries, ColorType, createChart, CrosshairMode, LineSeries, LineStyle, MismatchDirection, TickMarkType,
+  type IChartApi, type ISeriesApi, type MouseEventParams, type Time,
+} from "lightweight-charts";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { etChartTime } from "@/components/charts/LWChart";
+import { useWidth } from "@/pages/v8/chartkit";
+import { date as fmtDate, dateNY, MONTH_NAMES, money, moneyAxis, num, pct, pctAxis, price, timeNY } from "../format";
+import { CHART, MAX_SERIES, SERIES, T, wash as washOf } from "../theme";
+import { Problem, Table, TableToggle, type Column } from "../ui";
+
+export type X = string | number;
+export type TSPoint = [X, number | null];
+export interface TSSeries { id: string; name: string; color?: string; points: TSPoint[] }
+export type ValueKind = "money" | "percent" | "price" | "number";
+
+/* ------------------------------------------------------------------------------------------------ shared pieces */
+
+export const formatters = (kind: ValueKind): { value: (v: number) => string; axis: (v: number) => string } => {
+  switch (kind) {
+    case "money": return { value: money, axis: moneyAxis };
+    case "percent": return { value: (v) => pct(v), axis: pctAxis };
+    case "price": return { value: price, axis: (v) => price(v) };
+    default: return { value: (v) => num(v, 2), axis: (v) => num(v, 2) };
+  }
+};
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** Year, month, day (and hour, minute for intraday) of a chart time. Unix times were shifted to read as New York time. */
+export function partsOf(t: Time): { y: number; m: number; d: number; hh: number; mm: number; intraday: boolean } {
+  if (typeof t === "number") {
+    const d = new Date(t * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), hh: d.getUTCHours(), mm: d.getUTCMinutes(), intraday: true };
+  }
+  if (typeof t === "string") {
+    const [y, m, d] = t.slice(0, 10).split("-").map(Number);
+    return { y, m, d, hh: 0, mm: 0, intraday: false };
+  }
+  return { y: t.year, m: t.month, d: t.day, hh: 0, mm: 0, intraday: false };
+}
+export const keyOf = (t: Time) => (typeof t === "number" ? String(t) : typeof t === "string" ? t.slice(0, 10) : `${t.year}-${pad(t.month)}-${pad(t.day)}`);
+export const toTime = (x: X): Time => (typeof x === "number" ? etChartTime(x) : (x.slice(0, 10) as Time));
+
+/** Axis ticks: years as "2025", months as "Mar 2025", days as "4 Mar", minutes as "09:35". */
+export const tickMark = (t: Time, type: TickMarkType): string => {
+  const p = partsOf(t);
+  if (type === TickMarkType.Year) return String(p.y);
+  if (type === TickMarkType.Month) return `${MONTH_NAMES[p.m - 1]} ${p.y}`;
+  if (type === TickMarkType.DayOfMonth) return `${p.d} ${MONTH_NAMES[p.m - 1]}`;
+  return `${pad(p.hh)}:${pad(p.mm)}`;
+};
+/** The crosshair's label on the time axis and the tooltip's first line. */
+export const timeLabel = (t: Time): string => {
+  const p = partsOf(t);
+  const day = `${p.d} ${MONTH_NAMES[p.m - 1]} ${p.y}`;
+  return p.intraday ? `${day}, ${pad(p.hh)}:${pad(p.mm)}` : day;
+};
+/** An x value as text (table rows). */
+export const xLabel = (x: X) => (typeof x === "number" ? `${fmtDate(dateNY(x))}, ${timeNY(x)}` : fmtDate(x));
+
+/** Chart options in the V12 look (left value axis, solid hairline grid, quiet crosshair, no wheel capture). */
+export function baseOptions(o: { axis: (v: number) => string; intraday: boolean; axisWidth?: number }) {
+  return {
+    autoSize: true,
+    layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: T.axis, fontSize: CHART.tickSize, fontFamily: CHART.font, attributionLogo: false },
+    grid: { vertLines: { visible: false }, horzLines: { color: T.grid, style: LineStyle.Solid } },
+    leftPriceScale: { visible: true, borderVisible: false, minimumWidth: o.axisWidth ?? 68, scaleMargins: { top: 0.1, bottom: 0.08 } },
+    rightPriceScale: { visible: false },
+    timeScale: {
+      borderVisible: true, borderColor: T.grid, timeVisible: o.intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true,
+      lockVisibleTimeRangeOnResize: true, tickMarkFormatter: tickMark, minBarSpacing: 0.05,
+    },
+    crosshair: {
+      mode: CrosshairMode.Normal,
+      vertLine: { color: T.faint, width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: T.ink2 },
+      horzLine: { visible: false, labelVisible: false },
+    },
+    localization: { priceFormatter: o.axis, timeFormatter: timeLabel },
+    handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { time: true, price: false }, axisDoubleClickReset: { time: true, price: true } },
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------ linking charts */
+interface Member { chart: IChartApi; first: () => ISeriesApi<any> | null; }
+export interface TimeLink { members: Set<Member>; active: Member | null }
+/** One link for charts that should move together (same visible time range, one crosshair). */
+export function useTimeLink(): TimeLink {
+  return useRef<TimeLink>({ members: new Set(), active: null }).current;
+}
+/** Registers a chart in a link; returns the function that removes it. Only a chart under the reader's hand leads. */
+export function joinLink(link: TimeLink | undefined, host: HTMLElement, m: Member): () => void {
+  if (!link) return () => {};
+  link.members.add(m);
+  const others = () => [...link.members].filter((o) => o !== m);
+  const onRange = (r: any) => {
+    if (!r || link.active !== m) return;
+    for (const o of others()) { try { o.chart.timeScale().setVisibleRange(r); } catch { /* no data yet */ } }
+  };
+  m.chart.timeScale().subscribeVisibleTimeRangeChange(onRange);
+  const onMove = (p: MouseEventParams) => {
+    if (!p.sourceEvent) return;
+    for (const o of others()) {
+      const s = o.first();
+      if (!s) continue;
+      try { if (p.time) o.chart.setCrosshairPosition(NaN, p.time, s); else o.chart.clearCrosshairPosition(); } catch { /* outside its range */ }
+    }
+  };
+  m.chart.subscribeCrosshairMove(onMove);
+  let release: ReturnType<typeof setTimeout> | null = null;
+  const hold = () => { if (release) clearTimeout(release); link.active = m; };
+  const let_go = () => { if (link.active === m) release = setTimeout(() => { if (link.active === m) link.active = null; }, 300); };
+  const leave = () => { for (const o of others()) { try { o.chart.clearCrosshairPosition(); } catch { /* gone */ } } };
+  host.addEventListener("pointerdown", hold);
+  host.addEventListener("touchstart", hold, { passive: true });
+  host.addEventListener("pointerleave", leave);
+  window.addEventListener("pointerup", let_go);
+  window.addEventListener("touchend", let_go);
+  return () => {
+    link.members.delete(m);
+    if (link.active === m) link.active = null;
+    if (release) clearTimeout(release);
+    try { m.chart.timeScale().unsubscribeVisibleTimeRangeChange(onRange); m.chart.unsubscribeCrosshairMove(onMove); } catch { /* removed */ }
+    host.removeEventListener("pointerdown", hold);
+    host.removeEventListener("touchstart", hold);
+    host.removeEventListener("pointerleave", leave);
+    window.removeEventListener("pointerup", let_go);
+    window.removeEventListener("touchend", let_go);
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------ tooltip */
+export interface TipState { left: number; top: number; title: string; rows: { color: string; name: string; value: string }[]; note?: ReactNode }
+export function Tip({ tip }: { tip: TipState | null }) {
+  if (!tip) return null;
+  return (
+    <div className="v12-tip" style={{ left: tip.left, top: tip.top }} role="presentation">
+      <div className="d">{tip.title}</div>
+      {tip.rows.map((r, i) => (
+        <div className="row" key={i}>
+          {tip.rows.length > 1 && <span className="v12-key" style={{ background: r.color }} />}
+          {tip.rows.length > 1 && <span className="n">{r.name}</span>}
+          <span className="x">{r.value}</span>
+        </div>
+      ))}
+      {tip.note && <div className="note">{tip.note}</div>}
+    </div>
+  );
+}
+/** Where a tooltip goes: beside the pointer, flipped to its left near the right edge, kept inside the box. */
+export function placeTip(x: number, y: number, boxW: number, boxH: number, tipW = 190, tipH = 70) {
+  const left = x + 16 + tipW > boxW ? Math.max(0, x - 16 - tipW) : x + 16;
+  const top = Math.max(0, Math.min(Number.isFinite(y) ? y - tipH / 2 : 8, boxH - tipH - 30));
+  return { left, top };
+}
+
+/* ------------------------------------------------------------------------------------------------ the chart */
+export interface TimeSeriesProps {
+  series: TSSeries[];
+  kind?: ValueKind;
+  format?: (v: number) => string;
+  axisFormat?: (v: number) => string;
+  wash?: boolean;
+  washTo?: number;
+  includeZero?: boolean;
+  zeroLine?: boolean;
+  note?: (x: X) => ReactNode | null;
+  height?: number;
+  link?: TimeLink;
+  reserveRight?: number;
+  table?: boolean;
+  xLabel?: string;
+  testid?: string;
+}
+
+export function TimeSeries(p: TimeSeriesProps) {
+  const fm = formatters(p.kind ?? "number");
+  const valueFmt = p.format ?? fm.value;
+  const many = p.series.length > MAX_SERIES;
+  const colored = useMemo(() => p.series.map((s, i) => ({ ...s, color: (s.color ?? SERIES[i % SERIES.length]) as string })), [p.series]);
+  if (many) return <Problem testid="too-many-lines">There are {p.series.length} lines here; at most eight can be told apart. Choose up to eight to draw.</Problem>;
+  const allEmpty = colored.every((s) => !s.points.some((q) => q[1] !== null && Number.isFinite(q[1] as number)));
+  if (allEmpty) return <Problem testid="no-points">There are no values to draw.</Problem>;
+  const chart = (
+    <div data-testid={p.testid}>
+      {colored.length >= 2 && (
+        <div className="v12-legend" aria-label="Legend">
+          {colored.map((s) => <span key={s.id}><span className="v12-key" style={{ background: s.color }} />{s.name}</span>)}
+        </div>
+      )}
+      <TimeSeriesChart {...p} series={colored} valueFmt={valueFmt} axisFmt={p.axisFormat ?? fm.axis} />
+    </div>
+  );
+  if (p.table === false) return chart;
+  return <TableToggle chart={chart} table={<SeriesTable series={colored} fmt={valueFmt} xLabel={p.xLabel} note={p.note} />} />;
+}
+
+function SeriesTable({ series, fmt, xLabel: xl, note }: { series: (TSSeries & { color: string })[]; fmt: (v: number) => string; xLabel?: string; note?: (x: X) => ReactNode | null }) {
+  const rows = useMemo(() => {
+    const m = new Map<string, { x: X; v: Record<string, number | null> }>();
+    for (const s of series) for (const [x, v] of s.points) {
+      const k = String(x);
+      if (!m.has(k)) m.set(k, { x, v: {} });
+      m.get(k)!.v[s.id] = v;
+    }
+    return [...m.values()].sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+  }, [series]);
+  const cols: Column<{ x: X; v: Record<string, number | null> }>[] = [
+    { key: "x", label: xl ?? (typeof rows[0]?.x === "number" ? "Time (New York)" : "Date"), render: (r) => xLabel(r.x) },
+    ...series.map((s) => ({ key: `s-${s.id}`, label: series.length > 1 ? s.name : "Value", right: true, render: (r: { v: Record<string, number | null> }) => (r.v[s.id] === null || r.v[s.id] === undefined ? "—" : fmt(r.v[s.id] as number)) })),
+  ];
+  if (note) cols.push({ key: "note", label: "Note", render: (r) => note(r.x) ?? "" });
+  return <Table columns={cols} rows={rows} rowKey={(r) => String(r.x)} testid="series-table" />;
+}
+
+interface Handle { id: string; name: string; color: string; api: ISeriesApi<any>; n: number }
+
+function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSeries & { color: string })[]; valueFmt: (v: number) => string; axisFmt: (v: number) => string }) {
+  const [boxRef, width] = useWidth<HTMLDivElement>();
+  const el = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const handles = useRef<Handle[]>([]);
+  const [tip, setTip] = useState<TipState | null>(null);
+  const [ends, setEnds] = useState<{ id: string; name: string; color: string; y: number }[]>([]);
+  const intraday = p.series.some((s) => s.points.some((q) => typeof q[0] === "number"));
+  const height = p.height ?? (width < 600 ? 220 : 280);
+  const endLabels = p.series.length >= 2 && p.series.length <= CHART.endLabelsUpTo;
+  const band = endLabels ? Math.min(160, Math.max(...p.series.map((s) => s.name.length)) * 6.6 + 30) : (p.reserveRight ?? 0);
+  const fmts = useRef({ value: p.valueFmt, note: p.note });
+  fmts.current = { value: p.valueFmt, note: p.note };
+  const xOf = useRef(new Map<string, X>());
+  // drawn again only when the data really change (an inline array on every render must not reset the view)
+  const sig = useMemo(() => JSON.stringify(p.series.map((s) => [s.id, s.name, s.color, s.points])), [p.series]);
+
+  // where the names at the ends of the lines go: at the last visible value, pushed apart so they never overlap
+  const place = () => {
+    const c = chartRef.current;
+    if (!c || !endLabels) return;
+    const r = c.timeScale().getVisibleLogicalRange();
+    const plotH = (el.current?.clientHeight ?? height) - c.timeScale().height();
+    const out: { id: string; name: string; color: string; y: number }[] = [];
+    for (const h of handles.current) {
+      const d = r ? (h.api.dataByIndex(Math.floor(r.to), MismatchDirection.NearestLeft) as any) : null;
+      const y = d && Number.isFinite(d.value) ? h.api.priceToCoordinate(d.value) : null;
+      if (y !== null && Number.isFinite(y)) out.push({ id: h.id, name: h.name, color: h.color, y: y as number });
+    }
+    out.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < out.length; i++) if (out[i].y - out[i - 1].y < 16) out[i].y = out[i - 1].y + 16;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const max = i === out.length - 1 ? plotH - 8 : out[i + 1].y - 16;
+      if (out[i].y > max) out[i].y = max;
+      if (out[i].y < 8) out[i].y = 8;
+    }
+    setEnds(out);
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+
+  useEffect(() => {
+    if (!el.current) return;
+    const c = createChart(el.current, baseOptions({ axis: p.axisFmt, intraday }) as any);
+    chartRef.current = c;
+    const host = el.current;
+    const onMove = (m: MouseEventParams) => {
+      if (!m.time || !m.point || m.point.x < 0) { setTip(null); return; }
+      const rows = handles.current.flatMap((h) => {
+        const d = m.seriesData.get(h.api) as any;
+        return d && Number.isFinite(d.value) ? [{ color: h.color, name: h.name, value: fmts.current.value(d.value) }] : [];
+      });
+      if (!rows.length) { setTip(null); return; }
+      const x = xOf.current.get(keyOf(m.time));
+      const note = fmts.current.note && x !== undefined ? fmts.current.note(x) : null;
+      const pos = placeTip(m.point.x, m.point.y, host.clientWidth, host.clientHeight, 200, 40 + rows.length * 18 + (note ? 20 : 0));
+      setTip({ ...pos, title: timeLabel(m.time), rows, note });
+    };
+    c.subscribeCrosshairMove(onMove);
+    const onRange = () => requestAnimationFrame(() => placeRef.current());
+    c.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    c.timeScale().subscribeSizeChange(onRange);
+    const unlink = joinLink(p.link, host, { chart: c, first: () => handles.current[0]?.api ?? null });
+    return () => {
+      unlink();
+      c.remove();
+      chartRef.current = null;
+      handles.current = [];
+    };
+    // the chart is made once per kind of time axis; data and formatters are applied below
+  }, [intraday, p.link]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    chartRef.current?.applyOptions({ localization: { priceFormatter: p.axisFmt, timeFormatter: timeLabel } });
+  }, [p.axisFmt]);
+
+  useEffect(() => {
+    const c = chartRef.current;
+    if (!c) return;
+    for (const h of handles.current) { try { c.removeSeries(h.api); } catch { /* rebuilt */ } }
+    handles.current = [];
+    xOf.current = new Map();
+    const auto = p.includeZero
+      ? (orig: () => any) => {
+          const r = orig();
+          return r ? { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, 0), maxValue: Math.max(r.priceRange.maxValue, 0) } } : r;
+        }
+      : undefined;
+    p.series.forEach((s, i) => {
+      const common = { priceScaleId: "left", lineWidth: CHART.line, priceLineVisible: false, lastValueVisible: false, crosshairMarkerRadius: 3, crosshairMarkerBorderColor: T.surface, crosshairMarkerBackgroundColor: s.color, ...(auto ? { autoscaleInfoProvider: auto } : {}) };
+      const api = !p.wash
+        ? c.addSeries(LineSeries, { ...common, color: s.color })
+        : p.washTo !== undefined
+          ? c.addSeries(BaselineSeries, {
+              ...common, baseValue: { type: "price", price: p.washTo },
+              topLineColor: s.color, bottomLineColor: s.color, topFillColor1: washOf(s.color), topFillColor2: washOf(s.color), bottomFillColor1: washOf(s.color), bottomFillColor2: washOf(s.color),
+            })
+          : c.addSeries(AreaSeries, { ...common, lineColor: s.color, topColor: washOf(s.color), bottomColor: washOf(s.color) });
+      const seen = new Map<string, any>();
+      for (const [x, v] of s.points) {
+        const t = toTime(x);
+        const k = keyOf(t);
+        xOf.current.set(k, x);
+        seen.set(k, v === null || v === undefined || !Number.isFinite(v) ? { time: t } : { time: t, value: v });
+      }
+      const data = [...seen.values()].sort((a, b) => (keyOf(a.time) < keyOf(b.time) ? -1 : 1));
+      // unix keys sort as numbers, not as text
+      if (intraday) data.sort((a, b) => (a.time as number) - (b.time as number));
+      api.setData(data);
+      if (i === 0 && p.zeroLine) api.createPriceLine({ price: 0, color: T.rule2, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "" });
+      handles.current.push({ id: s.id, name: s.name, color: s.color, api, n: data.length });
+    });
+    c.timeScale().fitContent();
+    requestAnimationFrame(() => placeRef.current());
+  }, [sig, p.wash, p.washTo, p.includeZero, p.zeroLine, intraday]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { requestAnimationFrame(() => placeRef.current()); }, [endLabels, height, width]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div ref={boxRef} className="v12-chart" style={{ display: "flex", height }}>
+      <div ref={el} style={{ position: "relative", flex: 1, minWidth: 0, height }} onPointerLeave={() => setTip(null)}>
+        <Tip tip={tip} />
+      </div>
+      {band > 0 && (
+        <div style={{ position: "relative", width: band, flex: "none", height }} aria-hidden={!endLabels}>
+          {endLabels && (
+            <div className="v12-endlabels" style={{ width: band }}>
+              {ends.map((e) => <span key={e.id} style={{ top: e.y, maxWidth: band - 8 }}><span className="v12-key" style={{ background: e.color }} />{e.name}</span>)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+

@@ -1,0 +1,545 @@
+/* What the V12 pages ask the server, and the shapes it answers with (CONTRACT.md sections B, C and G).
+   Every hook is a TanStack Query hook over the `api` helper of lib/api.ts; every key starts with "v12" so that the
+   library stream can refresh all of them at once. Nothing here calculates a figure: the server does.
+
+   Event streams: subscribe(url, onEvent) opens an EventSource and returns a function that closes it.
+   - subscribeLibrary(onEvent)            GET /api/lib/stream       {"type":"hello"} first, then {"type":"result","head"}
+   - subscribeConversation(sid, onEvent)  GET /api/ask/{sid}/stream replays the running turn, then live events. A "start"
+     event begins a turn again from nothing: reset that turn's text on it (a reconnect replays the deltas). */
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { api, queryClient } from "@/lib/api";
+
+/* ------------------------------------------------------------------------------------------------ B. provenance */
+export type Via = "mcp" | "website" | "command_line";
+export interface Origin {
+  via: Via;
+  session: string;
+  seq: number;
+  conversation: string | null;
+  consulted: string[];
+  uses: string[];
+  batch: { id: string; index: number; of: number; label: string } | null;
+}
+
+/** A stored head (data/plan_results/<id>.head.json), as the library stream sends it. */
+export interface Head {
+  result_id: string;
+  kind: "study" | "backtest";
+  created: string;
+  question: string;
+  symbol: string | null;
+  status: "confirmed" | "withheld";
+  reading: string;
+  headline: string;
+  origin?: Origin | null;
+  engine_version?: string | null;
+}
+
+/* ------------------------------------------------------------------------------------------------ C. the library */
+export type EntryKind = "study" | "backtest" | "conversation" | "notebook" | "run";
+export type Source = "claude_code" | "website" | "command_line" | "not_recorded" | "older_notebook" | "older_run";
+export interface Entry {
+  ref: string;                 // "result:<id>" | "conversation:<sid>" | "notebook:<sid>" | "run:<run id>"
+  kind: EntryKind;
+  title: string;
+  headline: string;
+  symbol: string | null;
+  status: "confirmed" | "withheld" | null;
+  created: string;
+  source: Source;
+  source_label: string;
+  href: string;
+  group: string;
+  seq: number | null;
+  uses: string[];
+  consulted: string[];
+}
+export interface Group {
+  id: string;
+  label: string;
+  /** short: "7 Dec 2026, 12:37 to 13:05" for a group made by time, else the first question (about 90 characters) */
+  title?: string;
+  /** one quiet line: how the group was made and where it came from */
+  note?: string;
+  started: string;
+  ended: string;
+  count: number;
+  source: Source | string;
+  how: "session" | "conversation" | "time";
+}
+export interface EntriesResponse { entries: Entry[]; total: number; groups: Group[] }
+export interface GroupResponse { group: Group; entries: Entry[] }
+
+/** What an investigation shows of one result (GET /api/lib/groups/{gid}/cards, /api/lib/results/{id}/card). */
+export interface Card {
+  id: string;
+  kind: "study" | "backtest";
+  question: string;
+  created: string;
+  symbol: string | null;
+  status: "confirmed" | "withheld";
+  /** lead: a backtest's answer sentence (a study's only when it has no figure and no short sentences) */
+  answer: { lead: string; short: string[]; figure: { value: string; caption: string } | null };
+  /** a backtest's one supporting line ("247 of 706 trades (35.0%) made money.") */
+  line: string | null;
+  /** the run of several backtests at once this result belongs to, with the name it was given there ("A 1%"); results of
+      one batch share their question, so the label is what tells them apart */
+  batch?: { id: string; index: number | null; of: number | null; label: string | null } | null;
+  /** a checked backtest that made trades, as one row of a table: the figures its answer sentence is made of, already rounded
+      as the sentence rounds them, and its cost setting in words ("with no costs", "at $0.65 a contract and 1% slippage") */
+  row?: { trades: number; before_costs: number; costs: number; after_costs: number; made_money_percent: number; costs_words?: string } | null;
+  picture:
+    | { type: "equity"; caption: string; points: [string, number][] }
+    | { type: "bars"; caption: string; items: { label: string; value: number; note: string }[];
+        orientation?: "horizontal" | "vertical"; reference?: { value: number; label: string } | null }
+    | { type: "histogram"; caption: string; edges: number[]; counts: number[] }
+    | null;
+  /** a withheld result: why, and nothing else */
+  why: string | null;
+}
+/** The backtests of an investigation worth comparing: same symbol and period, different rules, one cost setting. */
+export interface CompareOffer {
+  ids: string[]; count: number; of: number; symbol: string | null; start: string | null; end: string | null;
+  costs: CostSetting; no_costs: boolean; what: string; note: string;
+}
+export interface GroupCardsResponse extends GroupResponse { cards: Record<string, Card>; offer: CompareOffer | null }
+
+/** The id part of an entry's ref ("result:48f1880a8146" gives "48f1880a8146"). */
+export const refId = (ref: string) => ref.slice(ref.indexOf(":") + 1);
+
+export interface Finding {
+  id: string;                  // "costs" | "one_trade" | "few_trades" | "years" | "sample" | "drift" | "baseline" | "chance" | "exits" | "not_an_edge" | ...
+  tone: "caution" | "plain" | "reassuring";
+  title: string;
+  text: string;
+  numbers: Record<string, any>;
+}
+export interface Insight { findings: Finding[]; concentration: Record<string, any> | null; by_year: any[]; sample: Record<string, any>; groups?: StudyGroup[] }
+/** One group (or band) of a study, side by side (insight.study_groups). */
+export interface StudyGroup {
+  label: string; definition: string | null; type: string | null; k: number | null; n: number | null; percent: number | null;
+  interval_95: [number, number] | null; value: string | null; small: boolean;
+}
+/** A study's short answer (insight.answer): the figure, one to three short sentences, the exact wording counted. */
+export interface StudyAnswer { figure?: { value: string; caption: string } | null; short?: string[]; counted?: string | null }
+
+export interface FrequencyFigure {
+  type: "frequency"; k: number; n: number; percent: number; outcome_unknown?: number;
+  baseline?: { k: number; n: number; percent: number } | null;
+  interval_95?: [number, number] | null;
+  against_other_sessions?: { other_k: number; other_n: number; other_percent: number; difference_points: number; p_value: number } | null;
+  [key: string]: any;
+}
+export type MeasureFigure = FrequencyFigure | ({ type: string } & Record<string, any>);
+
+export interface Histogram { edges: number[]; counts: number[] }
+
+export interface MeasureView {
+  index: number;
+  label: string;
+  type: string;
+  status: string;
+  headline: string;
+  figure: MeasureFigure;
+  by_year: { year: number; k: number; n: number; percent: number }[] | null;
+  by_weekday: { weekday: string; k: number; n: number; percent: number }[] | null;
+  values: { n: number; histogram: Histogram } | null;
+  /** statistics only: what sort of number each session's value is ("percent", "price", "points", "time", ...) */
+  value_kind?: string | null;
+}
+export interface StudyView {
+  sessions: Record<string, any>;
+  conditions: { text: string; true: number; false: number; unknown: number; cumulative_true?: number }[];
+  selected: number;
+  not_evaluable: number;
+  measures: MeasureView[];
+  insight?: Insight;
+}
+
+export type ExitKind = "on_time" | "older_trade" | "delayed" | "settlement" | "unavailable";
+export interface BacktestView {
+  figures: Record<string, any>;
+  period: { asked?: any; tested?: { start: string; end: string; sessions: number }; note?: string } & Record<string, any>;
+  prices: { used?: string; why?: string } & Record<string, any>;
+  entries: Record<string, any>;
+  account: { start: number; end: number };
+  costs: { before_costs: number; slippage: number; commissions: number; net: number; profitable_before_costs: boolean; profitable_after_costs: boolean };
+  equity: [string, number][];
+  drawdown: [string, number][];
+  histogram: Histogram;
+  monthly: { month: string; pnl: number; trades: number; wins: number }[];
+  yearly: { year: number; pnl: number; trades: number; wins: number; win_rate_percent: number }[];
+  positions: { label: string; trades: number; net_pnl: number; win_rate_percent: number }[];
+  exit_kinds: { kind: ExitKind | string; label: string; count: number }[];
+  /** engine 7.1.0 and later: recorded prices the trades needed and did not find; what early closes changed; positions with no exit price */
+  coverage?: ContractDays | null;
+  early_closes?: Record<string, any> | null;
+  unresolved?: Record<string, any>[];
+  insight: Insight;
+  recost: { ok: boolean; why: string };
+}
+/** Contract-and-session pairs a backtest's trades were held through: how many it needed and how many were never downloaded. */
+export interface ContractDays { pairs_needed: number; pairs_missing: number; trades_affected: number; truncated: boolean }
+
+export interface ResultView {
+  id: string;
+  kind: "study" | "backtest";
+  question: string;
+  created: string;
+  symbol: string | null;
+  status: "confirmed" | "withheld";
+  headline: string;
+  reading: string;
+  parts: { path: string; role: string; text: string }[];
+  assumptions: string[];
+  conventions: string[];
+  notes: string[];
+  origin: Origin | null;
+  engine_version: string | null;
+  source: Source;
+  source_label: string;
+  plan: Record<string, any>;
+  check: { agree: boolean; method: string; line: string; failed: { name: string; detail: string }[] };
+  answer: { lead: string; points: string[] } & StudyAnswer;
+  neighbours: {
+    group: Group | null; previous: Entry | null; next: Entry | null; uses: Entry[]; used_by: Entry[];
+    run_again_from?: Entry | null; run_again_as?: Entry[];  // a result run again after its missing prices were fetched, and its original
+  };
+  study: StudyView | null;
+  backtest: BacktestView | null;
+  unconfirmed: Record<string, any> | null;
+  /** a withheld backtest: the same count as BacktestView.coverage */
+  coverage?: ContractDays | null;
+}
+
+export interface TradeRow {
+  n: number;
+  date: string;
+  position: string;
+  what: string;
+  entry_time: string;
+  exit_time: string;
+  entry_price: number;
+  exit_price: number;
+  contracts: number;
+  pnl: number;
+  before_costs: number;
+  costs: number;
+  exit_kind: ExitKind | string;
+  exit_label: string;
+  flags: string[];
+  win: boolean;
+}
+export interface TradesResponse { rows: TradeRow[]; total: number }
+
+/** One stored one-minute bar: [unix seconds, open, high, low, close, volume]. */
+export type Bar = [number, number, number, number, number, number];
+export interface PricePoint { t: number; recorded: number; filled: number }
+export interface TradeView {
+  row: TradeRow;
+  legs: (Record<string, any> & { label: string })[];
+  why: { entered: string[]; exited: string[] };
+  /** `note` is the server's one sentence on how the trade was closed; `rule` the sentence naming the plan's rule that closed it */
+  exit: { kind: string; label: string; requested_time: string | null; filled_time: string | null; delay_seconds: number;
+    price_age_seconds: number | null; sessions_late?: number | null; age_recorded?: boolean; rule?: string | null; note: string };
+  costs: { before_costs: number; slippage: number; commissions: number; net: number };
+  underlying: { symbol: string; date: string; bars: Bar[]; marks: { t: number; label: string; price: number }[] };
+  contracts: { label: string; bars: Bar[]; entry: PricePoint; exit: PricePoint | null; note: string }[];
+}
+
+export type Outcome = "hit" | "miss" | "unknown";
+export interface SessionsResponse { rows: { date: string; outcome: Outcome; value: number | null }[]; total: number }
+export interface BarsResponse { symbol: string; date: string; bars: Bar[]; previous_close: number | null }
+
+export interface CostSetting { commission_per_contract: number; slippage_percent: number; slippage_dollars: number }
+export interface ScopeItem {
+  trades: number; net: number; before_costs: number; costs: number; win_rate_percent: number; average: number; median: number;
+  best: number; worst: number; max_drawdown_dollars: number; equity: [string, number][]; monthly: { month: string; pnl: number }[]; histogram: Histogram;
+}
+export interface Scope { sessions: number; first: string; last: string; what: string; items: Record<string, ScopeItem> }
+export interface Pair {
+  a: string; b: string; n: number; mean_difference: number; interval_95: [number, number]; t: number; p_value: number;
+  a_better: number; b_better: number; ties: number; sign_p_value: number; verdict: string;
+  top_sessions: { date: string; a: number; b: number; difference: number }[];
+}
+export interface CostGrid { slippage_percent: number[]; commission: number[]; net: Record<string, number[][]>; how: string }
+export interface CompareView {
+  items: { id: string; label: string; headline: string; costs_setting: CostSetting; recost: { ok: boolean; why: string }; recosted: boolean }[];
+  scopes: { full: Scope; common: Scope };
+  pairs: Pair[];
+  cost_grid: CostGrid | null;
+  notes: string[];
+  sets: { strategies: any[]; costs: any[] };
+}
+export interface CostQuery { commission?: number; slippage_percent?: number; slippage_dollars?: number }
+
+/* ------------------------------------------------------------------------------------------------ G. Claude Code */
+export interface AskStatus {
+  engine: string;
+  claude_code: { found: boolean; version: string | null; signed_in: boolean | null; ready: boolean; problem: string | null; what_to_do: string | null };
+  chosen: boolean;
+}
+export interface Step {
+  id: string; tool: string; label: string; status: "running" | "done" | "failed"; seconds: number | null; result_id: string | null;
+  done?: number | null; total?: number | null;   // a step that runs several tests: how many of them have finished (QA1 section 6)
+}
+/** The program's last rate-limit report of a turn (QA1 section 6): one quiet line on the page, never a meter. */
+export interface Usage {
+  windows: { name: string; percent: number | null; resets: string | null }[];
+  status: "allowed" | "allowed_warning" | "rejected" | string;
+  extra_usage: boolean;
+}
+export interface Turn {
+  n: number;
+  question: string;
+  status: "running" | "done" | "stopped" | "failed";
+  text: string;
+  steps: Step[];
+  results: string[];
+  error: { kind: string; message: string; what_to_do: string } | null;
+  figures_check: { checked: number; not_found: string[] } | null;
+  seconds: number | null;
+  started: string;
+  model: string | null;
+  usage?: Usage | null;
+}
+export interface Conversation { id: string; title: string; created: string; running: boolean; turns: Turn[] }
+
+export type LibraryEvent = { type: "hello"; count: number } | { type: "result"; head: Head };
+export type ConversationEvent =
+  | { type: "start"; turn: number; model?: string | null }
+  | { type: "text"; delta: string }
+  | { type: "step"; step: Step }
+  | { type: "result"; result_id: string; head: Head }
+  | { type: "error"; error: { kind: string; message: string; what_to_do: string } }
+  | { type: "progress"; step: string; done: number; total: number; label?: string | null }
+  | ({ type: "usage" } & Usage)
+  | { type: "done"; turn: Turn };
+
+/* ------------------------------------------------------------------------------------------------ hooks */
+const qs = (o: Record<string, string | number | null | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number }
+/** The research library, newest first. Keeps the previous answer on screen while a new search loads. */
+export function useEntries(p: EntriesQuery = {}) {
+  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0 };
+  return useQuery({
+    queryKey: ["v12", "entries", params],
+    queryFn: () => api.get<EntriesResponse>(`/api/lib/entries${qs(params)}`),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useGroup(gid: string | undefined) {
+  return useQuery({ queryKey: ["v12", "group", gid], queryFn: () => api.get<GroupResponse>(`/api/lib/groups/${gid}`), enabled: !!gid, retry: false });
+}
+
+/** The cards of every result of a group, and the comparison to offer, in one request. Its key starts with
+    ["v12", "group"], so the library stream refreshes it with the group. Keeps the cards on screen while it refreshes. */
+export function useGroupCards(gid: string | undefined) {
+  return useQuery({
+    queryKey: ["v12", "group", gid, "cards"],
+    queryFn: () => api.get<GroupCardsResponse>(`/api/lib/groups/${gid}/cards`),
+    enabled: !!gid,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/** One result's card (for a card shown on its own; an investigation gets every card at once with useGroupCards). */
+export function useCard(id: string | undefined, enabled = true) {
+  return useQuery({ queryKey: ["v12", "card", id], queryFn: () => api.get<Card>(`/api/lib/results/${id}/card`), enabled: !!id && enabled, retry: false });
+}
+
+/** Which of these results to offer to compare (the server chooses: library.offer_for), or null. */
+export function useOffer(ids: string[], enabled = true) {
+  return useQuery({
+    queryKey: ["v12", "offer", ids.join(",")], queryFn: () => api.get<{ offer: CompareOffer | null }>(`/api/lib/offer?ids=${ids.join(",")}`),
+    enabled: enabled && ids.length > 1, staleTime: 60_000, retry: false,
+  });
+}
+
+export function useResult(id: string | undefined) {
+  return useQuery({ queryKey: ["v12", "result", id], queryFn: () => api.get<ResultView>(`/api/lib/results/${id}`), enabled: !!id, staleTime: 5 * 60_000, retry: false });
+}
+
+/** Every trade of a backtest (compact rows). Off for a withheld result: pass enabled=false. */
+export function useTrades(id: string | undefined, enabled = true) {
+  return useQuery({ queryKey: ["v12", "trades", id], queryFn: () => api.get<TradesResponse>(`/api/lib/results/${id}/trades`), enabled: !!id && enabled, staleTime: 5 * 60_000, retry: false });
+}
+
+export function useTrade(id: string | undefined, n: number | null | undefined) {
+  return useQuery({
+    queryKey: ["v12", "trade", id, n],
+    queryFn: () => api.get<TradeView>(`/api/lib/results/${id}/trades/${n}`),
+    enabled: !!id && n !== null && n !== undefined,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+export interface SessionsQuery { measure?: number; outcome?: "all" | Outcome; offset?: number; limit?: number }
+export function useSessions(id: string | undefined, p: SessionsQuery = {}) {
+  const params = { measure: p.measure ?? 0, outcome: p.outcome ?? "all", offset: p.offset ?? 0, limit: p.limit ?? 500 };
+  return useQuery({
+    queryKey: ["v12", "sessions", id, params],
+    queryFn: () => api.get<SessionsResponse>(`/api/lib/results/${id}/sessions${qs(params)}`),
+    enabled: !!id,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export function useBars(symbol: string | null | undefined, date: string | null | undefined) {
+  return useQuery({
+    queryKey: ["v12", "bars", symbol, date],
+    queryFn: () => api.get<BarsResponse>(`/api/lib/bars${qs({ symbol, date })}`),
+    enabled: !!symbol && !!date,
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+}
+
+/** Two to twelve backtests side by side; with `costs`, those that can be recalculated are, at those costs. */
+export function useCompare(ids: string[], costs?: CostQuery | null) {
+  const params = { ids: ids.join(","), commission: costs?.commission, slippage_percent: costs?.slippage_percent, slippage_dollars: costs?.slippage_dollars };
+  return useQuery({
+    queryKey: ["v12", "compare", params],
+    queryFn: () => api.get<CompareView>(`/api/lib/compare${qs(params)}`),
+    enabled: ids.length >= 2 && ids.length <= 12,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** Who answers questions typed on the home page. A failure means "as before": the page says nothing about it. */
+export function useAskStatus() {
+  return useQuery({ queryKey: ["v12", "ask-status"], queryFn: askStatus, staleTime: 60_000, retry: false });
+}
+export const askStatus = () => api.get<AskStatus>("/api/ask/status");
+
+/** One conversation answered by Claude Code. `poll` asks again every 3 s while a turn runs (a fallback to the stream). */
+export function useConversation(sid: string | undefined, poll = false) {
+  return useQuery({
+    queryKey: ["v12", "conversation", sid],
+    queryFn: () => api.get<Conversation>(`/api/ask/${sid}`),
+    enabled: !!sid,
+    retry: false,
+    refetchInterval: (q) => (poll && q.state.data?.running ? 3000 : false),
+  });
+}
+
+/** Starts a turn (a new conversation when `conversation` is null); returns at once. */
+export const askClaudeCode = (text: string, conversation: string | null = null) =>
+  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation });
+
+export const stopConversation = (sid: string) => api.post<{ stopped: boolean }>(`/api/ask/${sid}/stop`);
+
+/** Saves the setting ai.engine = "claude_code" through the settings route, as pages/Settings.tsx saves a setting. */
+export function useChooseClaudeCode() {
+  return useMutation({
+    mutationFn: () => api.put<any>("/api/settings", { settings: { "ai.engine": "claude_code" } }),
+    onSuccess: (d) => {
+      if (d && typeof d === "object" && "settings" in d) queryClient.setQueryData(["settings"], d);
+      queryClient.invalidateQueries({ queryKey: ["v12", "ask-status"] });
+    },
+  });
+}
+
+/* ------------------------------------------------------------------------------------------------ streams */
+export interface SubscribeOptions {
+  /** open again after the server closed or refused the stream, waiting 2 s, then 4, 8, ... up to 60 s (default true) */
+  reconnect?: boolean;
+  /** close for good when this returns true for an event (e.g. a "done" event) */
+  closeOn?: (e: any) => boolean;
+  onError?: () => void;
+}
+
+/** Opens an event stream; every `data:` line is parsed as JSON and handed to onEvent. Returns the function that closes it. */
+export function subscribe<E = any>(url: string, onEvent: (e: E) => void, opts: SubscribeOptions = {}): () => void {
+  let es: EventSource | null = null;
+  let closed = false;
+  let wait = 2000;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const open = () => {
+    if (closed) return;
+    es = new EventSource(url);
+    es.onopen = () => { wait = 2000; };
+    es.onmessage = (m) => {
+      let e: any;
+      try { e = JSON.parse(m.data); } catch { return; }
+      onEvent(e);
+      if (opts.closeOn?.(e)) stop();
+    };
+    es.onerror = () => {
+      opts.onError?.();
+      // a dropped connection is retried by the browser itself; a refused one (404, 500) is CLOSED and retried here, slowly
+      if (es && es.readyState === EventSource.CLOSED && !closed && opts.reconnect !== false) {
+        timer = setTimeout(open, wait);
+        wait = Math.min(wait * 2, 60_000);
+      }
+    };
+  };
+  const stop = () => {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    es?.close();
+  };
+  open();
+  return stop;
+}
+
+export const subscribeLibrary = (onEvent: (e: LibraryEvent) => void, opts?: SubscribeOptions) => subscribe<LibraryEvent>("/api/lib/stream", onEvent, opts);
+export const subscribeConversation = (sid: string, onEvent: (e: ConversationEvent) => void, opts?: SubscribeOptions) =>
+  subscribe<ConversationEvent>(`/api/ask/${sid}/stream`, onEvent, { reconnect: false, ...opts });
+
+/** Keeps the library pages up to date: on every new or changed result, refreshes the v12 queries, and returns the refs
+    ("result:<id>") that appeared while the page was open, each for `forMs` (to mark the new line "new" for a moment). */
+export function useLibraryLive(forMs = 8000): Set<string> {
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    // the server ends the stream after 45 s and the browser connects again a second later; a result saved in that second
+    // is not sent as an event, but the new connection's "hello" counts it: a count that changed refreshes the lists
+    let count: number | null = null;
+    const stop = subscribeLibrary((e) => {
+      if (e.type === "hello") {
+        if (count !== null && e.count !== count) {
+          queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
+          queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
+        }
+        count = e.count;
+        return;
+      }
+      if (e.type !== "result" || !e.head?.result_id) return;
+      const ref = `result:${e.head.result_id}`;
+      // new only when no list on screen holds it yet (a head that changed is refreshed, not marked)
+      const known = queryClient.getQueriesData<EntriesResponse>({ queryKey: ["v12", "entries"] })
+        .some(([, d]) => d?.entries?.some((x) => x.ref === ref));
+      queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
+      queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
+      queryClient.invalidateQueries({ queryKey: ["v12", "result", e.head.result_id] });
+      queryClient.invalidateQueries({ queryKey: ["v12", "card", e.head.result_id] });
+      if (count !== null && !known) count += 1;
+      if (known) return;
+      setFresh((s) => new Set(s).add(ref));
+      timers.current.push(setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(ref); return n; }), forMs));
+    });
+    return () => {
+      stop();
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
+    };
+  }, [forMs]);
+  return fresh;
+}

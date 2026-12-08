@@ -177,7 +177,8 @@ def test_a_faithful_butterfly_passes_every_check():
     bad = [(c["name"], c["examples"]) for c in res["checks"] if not c["ok"]]
     assert res["ok"], bad
     names = [c["name"] for c in res["checks"]]
-    assert names == ["entries", "structure", "expirations", "strikes", "exits", "late_exits", "missed_exits", "size", "profit_and_loss",
+    # V12: "coverage" (section 1 of the execution convention) comes first
+    assert names == ["coverage", "entries", "structure", "expirations", "strikes", "exits", "late_exits", "missed_exits", "size", "profit_and_loss",
                      "maximum_loss", "prices", "costs_conformance", "summary"]
     for n in ("entries", "structure", "expirations", "strikes", "exits", "size", "profit_and_loss", "maximum_loss", "prices"):
         assert _check(res, n)["checked"] == 1, n

@@ -156,6 +156,10 @@ def test_the_read_back_compares_the_structure_of_a_clock_exit_on_the_expiration_
     d = plan("close-15").model_dump(mode="json", exclude_none=True)
     d["legs"] = [{**PUT, "expiration": {"date": SHORT.isoformat()}}]  # within the stored sessions, so the moments are run
     p = S.Backtest.model_validate({**d, "exits": {"time": "close-15", "on_expiration_day": True}})
+    # V12: a plan whose expiration the store's index holds on no session of its period is refused before it runs (the execution
+    # convention, section 7), so the index lists that expiration here (no bars are needed: only the configuration is read back)
+    st.write_option_bars("SPY", "testfeed", None, [{"date": x, "occ": SRC.occ_symbol("SPY", SHORT, "P", k), "expiration": SHORT, "strike": k, "right": "P",
+                                                    "bars": 0, "status": "empty", "pages": 1} for x in SESSIONS if x <= SHORT for k in (495.0, 500.0, 505.0)])
     mo = B.moments(p, st)["moments"]
     cfg = B.compile(p, mo, st)
     [leaf] = cfg["strategies"][0]["exits"]["custom"]["children"]

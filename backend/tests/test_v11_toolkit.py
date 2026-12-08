@@ -325,7 +325,8 @@ def test_a_missing_folder_of_results_holds_nothing(tk):
 
 
 def test_the_size_limit_is_told_to_the_model(tk):
-    assert tk.call("describe_data")["limits"]["stored_results"].startswith("at most 2,048 MB in all; at that size run_study and run_backtest are refused until results are deleted or the limit is raised")
+    assert tk.call("describe_data")["limits"]["stored_results"].startswith(
+        "at most 2,048 MB in all; at that size run_study, run_backtest and run_backtests are refused until results are deleted or the limit is raised")
 
 
 def test_at_the_size_limit_a_backtest_is_refused_before_it_runs(store, tmp_path):  # noqa: F811

@@ -17,7 +17,7 @@ from typing import Iterator
 from zoneinfo import ZoneInfo
 
 from strata.plan import schema as S
-from strata.plan.prices import INTRADAY_MAX_DAYS, all_at_close, far, max_days, price_mode
+from strata.plan.prices import all_at_close, max_days
 
 OPEN, CLOSE, EARLY_CLOSE = 570, 960, 780
 _NY = ZoneInfo(S.NY)
@@ -968,7 +968,12 @@ def _size(p: S.Backtest, pos: S.Position, who: str, out: list[Problem]) -> None:
 
 
 def _prices(p: S.Backtest, out: list[Problem]) -> None:
-    mode, why = price_mode(p)
+    """The rules of the price source that the plan alone decides. Which expirations the recorded intraday trades hold is read
+    from the store's index when the plan runs (`strata.plan.backtest.scope`, `strata.plan.prices`), never assumed here: until
+    V12 a fixed reach of 7 days refused plans here. Under "auto" a plan that enters or exits during the session is always
+    priced from the intraday trades; only a plan whose every entry and exit is at the close may be priced from the end-of-day
+    quotes, so the end-of-day refusal below concerns a plan that asks for them."""
+    mode = p.prices if p.prices != "auto" else (None if all_at_close(p) else "intraday")
     if mode == "end_of_day" and not all_at_close(p):
         x, e = p.exits, p.entry
         where = [(f"entry.at[{i}]", f"the entry at {words(a)}") for i, a in enumerate(e.at) if not (a.anchor == "close" and a.minutes == 0)]
@@ -978,29 +983,16 @@ def _prices(p: S.Backtest, out: list[Problem]) -> None:
             where.append(("exits.after_minutes", "the exit after a number of minutes"))
         elif x.time is not None and not (x.time.anchor == "close" and x.time.minutes == 0):
             where.append(("exits.time", f"the exit at {words(x.time)}"))
-        legs = [l for pos in p.alternatives() for l in pos.legs if far(l.expiration, p.period.start)]
-        dated = [l.expiration.date for l in legs if l.expiration.date is not None]
-        auto = ' (with `"prices": "auto"`)' if p.prices == "end_of_day" else ""
         # an exit at the close of the entry session itself would not come after an entry at the close: it must be on a later one
         ways = ('enter and exit at the close (`"at": ["close"]`, and `"time": "close"` with `"sessions_later"` of 1 or more, or '
                 f'`hold_to_expiration`), which needs end-of-day option quotes of {p.symbol} (describe_data says which instruments have them; '
-                'where there are none, this cannot be tested as asked: tell the user)',)
-        if not legs or len(dated) < len(legs):
-            fixed = [l for l in legs if l.expiration.date is not None]
-            ways += (f"or choose expirations within {INTRADAY_MAX_DAYS} days of the entry"
-                     + (f" for every leg, including {_list([f'leg {l.id!r} (now dated {l.expiration.date})' for l in fixed])}" if fixed else "")
-                     + f", for which the recorded intraday trades are used{auto}",)
-        note = ""
-        if dated:
-            way, note = _later_start(p, legs, auto)
-            ways += (way,) if way else ()
-        if p.prices == "auto" and legs and all(l.expiration.sessions is not None and l.expiration.sessions <= 5 for l in legs):
-            ways += ('or write `"prices": "intraday"`: the days on which the expiration is more than 7 days away then have no trade',)
-        head = why if p.prices == "auto" else "the plan asks for the end-of-day option quotes"
-        out.append(Problem(where[0][0], f"{head}; those are one snapshot a session at the 16:00 close, so every entry and the exit must be at the close, and "
-                                        f"{_list([w for _, w in where])} {'is' if len(where) == 1 else 'are'} not. "
-                                        + ("Either " + ", ".join(ways) if len(ways) > 1 else ways[0][0].upper() + ways[0][1:])
-                                        + (f". {note}" if note else "")))
+                'where there are none, this cannot be tested as asked: tell the user)',
+                'or write `"prices": "auto"`: the recorded intraday option trades are then used, on the sessions on which the store holds the '
+                "plan's expirations (describe_data says which it holds; a session without them gives no trade, and a plan whose expirations "
+                "are stored on no session of its period is refused with what is stored)")
+        out.append(Problem(where[0][0], "the plan asks for the end-of-day option quotes; those are one snapshot a session at the 16:00 close, so every entry "
+                                        f"and the exit must be at the close, and {_list([w for _, w in where])} {'is' if len(where) == 1 else 'are'} not. "
+                                        "Either " + ", ".join(ways)))
     if mode == "intraday":
         # a recorded price is an option's last trade in the five minutes BEFORE the moment, and options begin trading at 09:30:
         # at 09:30 itself nothing has traded, so an entry there could never be filled (every session would be a counted skip)
@@ -1030,58 +1022,6 @@ def _prices(p: S.Backtest, out: list[Problem]) -> None:
         x = p.exits
         if x.time is not None and x.time.anchor != "entry" and (x.sessions_later or x.on_expiration_day) and any(m is not None and m <= OPEN for m in year_minutes(x.time)):
             out.append(Problem("exits.time", at_the_open("exit", x.time)))
-    if p.prices == "intraday":
-        for j, pos in enumerate(p.alternatives()):
-            pre = f"positions[{j}]." if p.positions else ""
-            for i, l in enumerate(pos.legs):
-                e = l.expiration
-                least = _least_days(e)
-                if least is not None and least > INTRADAY_MAX_DAYS:
-                    out.append(Problem(f"{pre}legs[{i}].expiration", f"`prices` \"intraday\" uses the recorded option trades, which exist only for expirations up to "
-                                                                     f"{INTRADAY_MAX_DAYS} days out, and leg {l.id!r} always expires at least {least} days after the "
-                                                                     "entry, so they cannot price it. Leave `prices` \"auto\": an instrument that has end-of-day "
-                                                                     "quotes is then tested on those, with entry and exit at the close (describe_data says which "
-                                                                     "instruments have them). Where there are none the request cannot be tested as asked: say so; a "
-                                                                     "nearer expiration is a different trade, to be tested only if the user asks for it"))
-
-
-def _later_start(p: S.Backtest, far_legs: list[S.Leg], auto: str) -> tuple[str, str]:
-    """The way out by a later start of the period, for a plan held on end-of-day prices by legs with exact expiration dates. It is
-    offered only when following it alone (or with the one change it names) makes every leg expire within 7 days of every entry:
-    the latest far date minus 7 days must not be after any leg's date (no leg may expire before the period starts) nor after the
-    period's end. Otherwise it says why no later start helps, never a date that would be refused again. (way, note): either may be ""."""
-    def ids(ls: list[S.Leg]) -> str:
-        return _list([repr(l.id) for l in ls])
-    dated = [l for l in far_legs if l.expiration.date is not None]
-    counted = [l for l in far_legs if l.expiration.date is None]
-    last = max(dated, key=lambda l: l.expiration.date)
-    start = last.expiration.date - timedelta(days=INTRADAY_MAX_DAYS)
-    every = [l for pos in p.alternatives() for l in pos.legs if l.expiration.date is not None]
-    first = min(every, key=lambda l: l.expiration.date)
-    if first.expiration.date < start:
-        return "", (f"A later start of the period does not help: leg {first.id!r} expires on {first.expiration.date} and leg {last.id!r} on "
-                    f"{last.expiration.date}, more than {INTRADAY_MAX_DAYS} days apart, and the period may not start after a leg's expiration "
-                    f"date, so the first entry is always more than {INTRADAY_MAX_DAYS} days before {last.expiration.date}. The recorded intraday "
-                    f"trades can price exact dates at most {INTRADAY_MAX_DAYS} days apart")
-    if p.period.end is not None and p.period.end < start:
-        return "", (f"A later start of the period does not help: the period ends on {p.period.end}, more than {INTRADAY_MAX_DAYS} days before "
-                    f"{last.expiration.date}, the expiration of leg {last.id!r}; on the recorded intraday trades every entry would have to be on "
-                    f"{start} or later")
-    also = ""
-    if counted:
-        also = (f" and also give leg{'s' if len(counted) != 1 else ''} {ids(counted)} an expiration within {INTRADAY_MAX_DAYS} days of the "
-                f"entry ({'they are' if len(counted) != 1 else 'it is'} counted from each entry, so a later start alone leaves "
-                f"{'them' if len(counted) != 1 else 'it'} beyond {INTRADAY_MAX_DAYS} days)")
-    # the start that works is a bounded range: from the latest far date less 7 days, to the first leg's own date (the period may
-    # not start after a leg has expired) or the period's end, whichever comes first
-    upper = first.expiration.date if p.period.end is None else min(first.expiration.date, p.period.end)
-    if upper == start:
-        why = f"leg {first.id!r} expires that day" if upper == first.expiration.date else "the period ends that day"
-        when = f"on {start} (it can start no later: {why})"
-    else:
-        when = f"on a day from {start} to {upper}"
-    return (f"or start the period {when}{also}, so that no entry is more than {INTRADAY_MAX_DAYS} days before "
-            f"{_list([str(d) for d in sorted({l.expiration.date for l in dated})])}; the recorded intraday trades are then used{auto}"), ""
 
 
 def _least_days(e: S.Expiration) -> int | None:

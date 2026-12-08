@@ -505,18 +505,40 @@ def entry_moments_difference(d: dict) -> dict:
     return {**d, "where": str(d.get("where") or "").rsplit(": ", 1)[-1]}
 
 
+def coverage_in_words(rec: dict) -> str | None:
+    """What a backtest's missing prices are, in one sentence from its coverage block (V12), or None when it has none. The
+    counts are of the store's gaps and of the trades held through them, the same the withheld headline gives."""
+    cov = rec.get("coverage") if isinstance(rec.get("coverage"), dict) else {}
+    k = _whole(cov.get("pairs_missing"))
+    if not k or k < 0:
+        return None
+    t = _whole(cov.get("trades_affected"))
+    held = f"; {t:,} trade{'s were' if t != 1 else ' was'} held through {'them' if k != 1 else 'it'}" if t and t > 0 else ""
+    return (f"the recorded prices of {k:,} contract-day{'s' if k != 1 else ''} (one option contract on one trading day) were never "
+            f"downloaded{held}")
+
+
 def withheld_reasons(rec: dict) -> list:
     """Why a result is withheld, free of values. A study: each place where the two calculations differ, in plain words. A
-    backtest: each failed check, {"name", "in_words"}."""
+    backtest: each failed check, {"name", "in_words"}, one entry for each NAME: two checks can share one (V12: the plan
+    layer's count of the missing contract-days and the audit's own count of them are both named "coverage"), and a reader is
+    told a thing once."""
     if rec.get("kind") == "backtest":
-        out = []
+        out: list = []
+        by_name: dict = {}
         for c in failed_checks(rec):
-            said = failed_check_in_words(c)
+            name = str(c.get("name") or "a check")
+            said = (coverage_in_words(rec) if name == "coverage" else None) or failed_check_in_words(c)
             if c.get("name") == MOMENTS_CHECK:
                 ex = [x for x in c.get("examples") or [] if isinstance(x, dict)]
                 if ex:
                     said += f"; the first difference is in {difference_in_words(entry_moments_difference(ex[0]), 'the entry minutes')}"
-            out.append({"name": str(c.get("name") or "a check"), "in_words": said})
+            if name in by_name:
+                if said not in by_name[name]["in_words"]:
+                    by_name[name]["in_words"] += "; " + said
+                continue
+            by_name[name] = {"name": name, "in_words": said}
+            out.append(by_name[name])
         return out
     diffs, _ = withheld_differences(rec)
     return list(dict.fromkeys(difference_in_words(d) for d in diffs))
@@ -543,6 +565,14 @@ def _withheld_backtest_headline(rec: dict) -> str:
         where = f" The first difference is in {difference_in_words(entry_moments_difference(ex[0]), 'the entry minutes')}." if ex else ""
         return ("Withheld: the two independent calculations of the entry moments do not agree, so nothing was run: they pick different sessions "
                 f"or minutes.{where} The differences, with the values of both calculations, are in {WHERE_THE_VALUES_ARE}")
+    if names and set(names) == {"coverage"}:
+        # V12: not a disagreement either: some (session, contract) pairs the trades were held through were never downloaded, so
+        # nothing is known about them. How many pairs (a count of the store's gaps, not of the withheld record's trades)
+        k = _whole((rec.get("coverage") or {}).get("pairs_missing")) if isinstance(rec.get("coverage"), dict) else None
+        what = f"{k:,} contract-day{'s' if k != 1 else ''}" if k else "some contract-days"
+        return (f"Withheld: {what} that these trades were held through {'are' if k != 1 else 'is'} not stored (never downloaded), so it is not "
+                "known whether those contracts traded then and the exits cannot be judged. No figure is given. Fetch them and run the plan again; "
+                f"which they are, and what the checks found, is in {WHERE_THE_VALUES_ARE}")
     if names == ["late_exits"]:
         # not a disagreement between calculations: the stored prices cannot close these positions when the plan says. How many
         # could not be closed, and what share of the exits checked that is; never "of the N trades" (the withheld count)
@@ -559,10 +589,12 @@ def _withheld_backtest_headline(rec: dict) -> str:
                 f"positions held longer than the plan says. What the check found, with the values it compared, is in {WHERE_THE_VALUES_ARE}")
     if not bad:
         return f"Withheld: a check of this backtest failed, so no figure is given. What the checks found is in {WHERE_THE_VALUES_ARE}"
-    # each failed check by its name and its words; never its detail or examples, which carry the withheld figures
-    named = "; ".join(f"\"{c.get('name')}\": {failed_check_in_words(c)}" for c in bad[:3])
+    # each failed check by its name and its words; never its detail or examples, which carry the withheld figures. A name is
+    # said once (V12: the plan layer's count of the missing contract-days and the audit's own are both named "coverage")
+    said = withheld_reasons(rec)
+    named = "; ".join(f"\"{r['name']}\": {r['in_words']}" for r in said[:3])
     return (f"Withheld: {len(bad)} check{'s' if len(bad) != 1 else ''} of this backtest failed, so no figure is given. Failed: {named}"
-            + (f"; and {len(bad) - 3} more" if len(bad) > 3 else "") + f". What each check found, with the values it compared, is in {WHERE_THE_VALUES_ARE}")
+            + (f"; and {len(said) - 3} more" if len(said) > 3 else "") + f". What each check found, with the values it compared, is in {WHERE_THE_VALUES_ARE}")
 
 
 def _all_figures(plan: S.Study, a: dict) -> dict:

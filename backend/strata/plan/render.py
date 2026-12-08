@@ -1165,8 +1165,16 @@ def costs(c: S.Costs) -> str:
     return f"{com}; {slip}"
 
 
+def _mode(p: S.Backtest, coverage: dict | None) -> tuple[str, str]:
+    """The price source and why: the one the run decided (`coverage["price_mode"]`, strata.plan.backtest), else
+    strata.plan.prices.price_mode, which reads the application's store only for a plan left to "auto" with every entry and exit
+    at the close."""
+    said = (coverage or {}).get("price_mode")
+    return tuple(said) if said else price_mode(p)
+
+
 def prices(p: S.Backtest, coverage: dict | None = None) -> str:
-    mode, why = price_mode(p)
+    mode, why = _mode(p, coverage)
     cov = coverage or {}
     if mode == "intraday":
         since = f", stored from {cov['option_trades_first']}" if cov.get("option_trades_first") else ""
@@ -1180,7 +1188,7 @@ def prices(p: S.Backtest, coverage: dict | None = None) -> str:
 
 def _bt_period(p: S.Backtest, coverage: dict | None) -> str:
     if p.period.start is None and p.period.end is None:
-        mode = price_mode(p)[0]
+        mode = _mode(p, coverage)[0]
         return {"intraday": "over every stored session with recorded intraday option trades",
                 "end_of_day": "over every stored session with end-of-day option quotes",
                 "modeled": "over the whole stored history"}[mode]
@@ -1217,7 +1225,20 @@ def _bt_pieces(p: S.Backtest, coverage: dict | None) -> list[tuple[str, str, obj
     out.append(("account", "account", lambda: account(p.account)))
     out.append(("costs", "costs", lambda: costs(p.costs)))
     out.append(("prices", "prices", lambda: prices(p, coverage)))
+    if p.early_close in ("skip_day", "exit_at_close"):
+        out.append(("early_close", "entry", lambda: early_close(p)))
     return out
+
+
+def early_close(p: S.Backtest) -> str:
+    """The plan's policy for sessions that close early, when it is not the default (V12 convention, section 5)."""
+    if p.early_close == "skip_day":
+        return ('on a session that closes early (13:00) no position is opened, and none that is planned to close on such a session '
+                '(early closes: "skip_day")')
+    if p.early_close == "exit_at_close":
+        return ("on a session that closes early (13:00), an exit time that does not exist that day is replaced by that session's close, and the "
+                'position is still opened (early closes: "exit_at_close")')
+    return 'clock times mean themselves on a session that closes early (13:00): a time after it does not exist that day (early closes: "keep_times")'
 
 
 def _one_expiry(legs: list[S.Leg]) -> bool:
@@ -1247,10 +1268,13 @@ def _bt_sentence(p: S.Backtest, coverage: dict | None) -> str:
             body = legs[0] if len(legs) == 1 else "; ".join(f"({i + 1}) {t}" for i, t in enumerate(legs))
             rest = [get(q) for q, r, _ in pcs if r == "leg" and not q.startswith("legs[")]
             out.append("The position (one unit): " + "; ".join([body, *rest]) + ".")
-        times = [get(q) for q, r, _ in pcs if r == "entry" and q != "entry.max_open"]
+        times = [get(q) for q, r, _ in pcs if r == "entry" and q not in ("entry.max_open", "early_close")]
         when = join(times) + (" (each time a separate entry)" if len(times) > 1 else "")
         cs = conds(p.entry.where)
         out.append(f"Opened {when}, " + (f"on sessions where {'; and '.join(cs)}" if cs else "on every session") + f"; {get('entry.max_open')}.")
+        if any(q == "early_close" for q, _, _ in pcs):
+            ec = get("early_close")
+            out.append(ec[0].upper() + ec[1:] + ".")
         rules = [get(q) for q, r, _ in pcs if r == "exit"]
         last = rules[-1]
         out.append(("It ends at whichever comes first: " + "; ".join(rules[:-1]) + f"; otherwise {last}." if len(rules) > 1
@@ -1270,8 +1294,8 @@ def _bt_parts(p: S.Backtest, coverage: dict | None) -> list[dict]:
 
 
 # ----------------------------------------------------------------------------- what a reader must know
-def conventions(p: S.Node) -> list[str]:
-    """The standing definitions a reader needs for this plan, and no others."""
+def conventions(p: S.Node, coverage: dict | None = None) -> list[str]:
+    """The standing definitions a reader needs for this plan, and no others. `coverage` as for `sentence` (the price source)."""
     out = ["A session is the regular trading day, 09:30 to 16:00 New York time (13:00 on an early close). Prices are adjusted for splits, not for dividends."]
     if V.uses_minutes(p):
         out.append("Anything measured at a time of day uses one-minute bars; a session without them cannot be evaluated and is counted apart.")
@@ -1282,12 +1306,12 @@ def conventions(p: S.Node) -> list[str]:
     if any(isinstance(n, S.At) and n.clock is not None and n.zone != S.NY for _, n in V.walk(p)):
         out.append("Times said in another zone are converted to New York time session by session, daylight saving included.")
     if isinstance(p, S.Backtest):
-        out += _bt_conventions(p)
+        out += _bt_conventions(p, coverage)
     return out
 
 
-def _bt_conventions(p: S.Backtest) -> list[str]:
-    mode = price_mode(p)[0]
+def _bt_conventions(p: S.Backtest, coverage: dict | None = None) -> list[str]:
+    mode = _mode(p, coverage)[0]
     x = p.exits
     out = []
     if mode == "intraday":
@@ -1320,11 +1344,16 @@ def _bt_conventions(p: S.Backtest) -> list[str]:
         out.append(f"A target or stop written as a multiple of the entry price is written for a position opened for a {side}: a moment at which the recorded "
                    f"prices would open it for {'a debit' if side == 'credit' else 'a credit'} (or for nothing) is not traded, and such moments are counted and reported.")
     if mode == "intraday":
-        out.append("An entry for which a leg has no usable recorded price is not taken, and such entries are counted and reported. An exit at a moment when a leg "
-                   "has had no trade in the last five minutes waits for its next trade that session; a position expiring that day may then be settled at "
-                   "expiration. If a leg has still not traded by that session's close, the exit is made at the close at that leg's last trade of the "
-                   "session, however old; such exits are counted and reported. If it has no stored price at all that session (it did not trade, "
-                   "or its strike is outside the strikes stored for that day) the exit cannot be priced, and the whole result is withheld rather than reported with a position held longer than the plan says.")
+        out.append("An entry for which a leg has no recorded trade in the five minutes before it is not taken, and such entries are counted and reported; "
+                   "so is an entry on a session whose option record is stored only in part.")
+        out.append("An exit is made at the minute the plan's rule decides it when every leg has a trade in the five minutes before; otherwise it waits "
+                   "for the first minute at which every leg has one. At the session's close it is made at each leg's last trade of the session, however "
+                   "old, when every leg traded that session; when one did not, it is carried to the next session. An option still open at its expiration "
+                   "is settled. Each trade says how its exit was made (at the planned time, from an older trade, later than planned, or settled), and "
+                   "none but the first is counted as on time.")
+        out.append("A position that still has no exit price when the stored prices end is left out of every figure and counted apart. A session and "
+                   "contract that was never downloaded is not taken to mean that the contract did not trade: a result whose trades were held through "
+                   "one is withheld until it is fetched.")
     elif mode == "end_of_day":
         out.append("An entry for which a leg has no usable quote that session is not taken, and such entries are counted and reported.")
     return out
