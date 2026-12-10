@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, KeyRound, Loader2, PlugZap, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { ErrorBox, Loading, PageHeader, Panel } from "@/components/common";
 import { Button, Field, Input, Select } from "@/components/ui";
@@ -114,10 +115,15 @@ export default function Settings() {
   const [tests, setTests] = useState<Record<string, any>>({});
   const [spendText, setSpendText] = useState<string | null>(null); // what is typed, so that "0." can become "0.5"
   const [spendFresh, setSpendFresh] = useState<any>(null); // llm.spend fetched again after a provider test; cleared on save
+  // the time limit as typed, so that the field can be emptied and a number typed digit by digit; nothing goes into the draft
+  // while it is typed. It is read when the field is left and on Save: a whole number of minutes from 1 to 600 goes into the
+  // draft, anything else puts back the value loaded from the server, with a note that stays until the field is edited again
+  const [minutesText, setMinutesText] = useState<string | null>(null);
+  const [minutesNote, setMinutesNote] = useState(false);
   useEffect(() => { if (q.data) setDraft(q.data.settings); }, [q.data]);
   const save = useMutation({
     mutationFn: (body: any) => api.put<any>("/api/settings", body),
-    onSuccess: (d) => { setSpendFresh(null); queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); setKeys({}); toast.success("Settings saved"); },
+    onSuccess: (d) => { setSpendFresh(null); setMinutesText(null); queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); queryClient.invalidateQueries({ queryKey: ["v12", "ask-status"] }); setKeys({}); toast.success("Settings saved"); },
     onError: (e: any) => toast.error(e.message),
   });
   const test = useMutation({
@@ -154,8 +160,43 @@ export default function Settings() {
   const engine: string = ["auto", "tools", "rules", "claude_code"].includes(draft["ai.engine"]) ? draft["ai.engine"] : "auto";
   // V12: the stored model of Claude Code ("opus" when never set, as the server's default); a value not in the list is still shown
   const ccModel: string = typeof draft["claude_code.model"] === "string" ? draft["claude_code.model"] : "opus";
-  const dirty = JSON.stringify(draft) !== JSON.stringify(d.settings) || Object.values(keys).some((v) => v !== undefined && v !== "");
-  const commit = () => save.mutate({ settings: draft, secrets: Object.fromEntries(Object.entries(keys).filter(([, v]) => v !== "")) });
+  // only what was changed on this page is sent: the whole draft would also send back every setting as it was when the page was
+  // loaded, and so undo a choice made elsewhere in the meantime (app.when_closed, chosen on the Status page or in the Mac
+  // application's Quit question, for one)
+  const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(d.settings[k])));
+  const MINUTES = "claude_code.max_minutes";
+  const minutesShown = String(draft[MINUTES] ?? 30);
+  // a time limit typed but not yet read counts as a change, so that Save can be pressed without leaving the field first
+  const dirty = Object.keys(changed).length > 0 || Object.values(keys).some((v) => v !== undefined && v !== "")
+    || (minutesText !== null && minutesText !== minutesShown);
+  /** A whole number of minutes from 1 to 600, or null. */
+  const minutes = (t: string) => (/^\d+$/.test(t.trim()) && Number(t) >= 1 && Number(t) <= 600 ? Number(t) : null);
+  /** Reads what is typed in the time-limit field: the value, now in the draft; undefined when nothing is typed; null when it
+      is not a valid value, and the field is then put back to the value loaded from the server, with the note. */
+  const readMinutes = (): number | null | undefined => {
+    if (minutesText === null) return undefined;
+    const v = minutes(minutesText);
+    setMinutesText(null);
+    if (v === null) {
+      set(MINUTES, d.settings[MINUTES]);
+      setMinutesNote(true);
+      return null;
+    }
+    set(MINUTES, v);
+    return v;
+  };
+  const commit = () => {
+    // an invalid time limit: this press saves nothing
+    const v = readMinutes();
+    if (v === null) return;
+    // the value just read is not in `changed` yet (the draft is updated after this press)
+    const settings = { ...changed };
+    if (v !== undefined) {
+      delete settings[MINUTES];
+      if (JSON.stringify(v) !== JSON.stringify(d.settings[MINUTES])) settings[MINUTES] = v;
+    }
+    save.mutate({ settings, secrets: Object.fromEntries(Object.entries(keys).filter(([, x]) => x !== "")) });
+  };
   const clearKey = (name: string) => confirm(`Remove the stored ${d.secrets[name].label} key?`) && save.mutate({ settings: {}, secrets: { [name]: "" } });
   const keyRow = (name: string) => {
     const s = d.secrets[name];
@@ -171,9 +212,15 @@ export default function Settings() {
   };
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Settings"><Button variant="primary" disabled={!dirty || save.isPending} onClick={commit}>{save.isPending ? <Loader2 className="animate-spin" /> : <Check />} Save changes</Button></PageHeader>
+      <PageHeader title="Settings"><Button variant="primary" disabled={!dirty || save.isPending} onClick={commit}
+        // the field being edited keeps the focus on a press of Save, so that the press itself reads the time limit (a blur
+        // first would read it on its own, and the press would then save around a value that was put back)
+        onMouseDown={(e) => e.preventDefault()}>{save.isPending ? <Loader2 className="animate-spin" /> : <Check />} Save changes</Button></PageHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto grid max-w-[1100px] grid-cols-2 gap-3 p-4">
+          <div className="col-span-2 text-xs">
+            <Link className="text-info hover:underline" to="/status" data-testid="settings-status-link">Status: connections and historical data</Link>
+          </div>
           <Panel title="AI interpreter" className="col-span-2">
             <div className="grid grid-cols-[1fr_1.2fr] gap-4 p-3">
               <div className="flex flex-col gap-2.5">
@@ -203,6 +250,19 @@ export default function Settings() {
                     <Select value={ccModel} onChange={(v) => set("claude_code.model", v)} options={[
                       ...CLAUDE_CODE_MODELS,
                       ...(CLAUDE_CODE_MODELS.some((m) => m.value === ccModel) ? [] : [{ value: ccModel, label: ccModel }])]} />
+                  </Field>
+                  <Field label="Claude Code program" hint="Leave empty and Strata finds it by itself (on PATH, then the usual places it is installed to). Give the full path of the program only to use another one.">
+                    <Input sz="sm" className="font-mono text-2xs" autoComplete="off" spellCheck={false} placeholder="found by itself" value={draft["claude_code.path"] ?? ""} data-testid="claude-code-path"
+                      onChange={(e) => set("claude_code.path", e.target.value)} />
+                  </Field>
+                  <Field label="Time limit for one answer, in minutes" hint="An answer from Claude Code that takes longer is stopped and says so.">
+                    <Input sz="sm" className="num" inputMode="numeric" value={minutesText ?? minutesShown} data-testid="claude-code-max-minutes"
+                      onBlur={() => { readMinutes(); }}
+                      onChange={(e) => {
+                        setMinutesText(e.target.value);
+                        setMinutesNote(false);
+                      }} />
+                    {minutesNote && <span className="text-2xs leading-snug text-warn" data-testid="max-minutes-note">Whole minutes from 1 to 600 only: the field was put back to {minutesShown}.</span>}
                   </Field>
                   {/* the values the built-in path acts on (strata/ai/agent.py, `_read`); the V7 values "check", "assist" and "model" are
                       read there as automatic, so they are shown as automatic rather than offered as different behaviour */}

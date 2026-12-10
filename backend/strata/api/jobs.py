@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import multiprocessing as mp
+import os
+import signal
 import threading
 import time
 import traceback
@@ -49,6 +51,81 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
             q.put({"id": run_id, "status": "error", "message": err[:300]})
 
 
+def _alive(pid: int, proc_dir: str = "/proc") -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # it exists but belongs to someone else: not ours to signal
+        return False
+    # A process that has ended and was not collected by its parent still answers the signal. Where the server is the
+    # first process (the Docker image has no init) the processes it ended stay like that: they count as gone.
+    try:
+        with open(os.path.join(proc_dir, str(pid), "stat")) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def _proc_descendants(pid: int, proc_dir: str = "/proc") -> list[int]:
+    """Every process started, directly or not, by `pid`, read from /proc (Linux). The Docker image has no `ps`."""
+    children: dict[int, list[int]] = {}
+    try:
+        names = os.listdir(proc_dir)
+    except OSError:
+        return []
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc_dir, name, "stat")) as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])  # "pid (name) state ppid ...": the name may hold spaces
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(int(name))
+    found, todo = [], [pid]
+    while todo:
+        for c in children.get(todo.pop(), []):
+            if c not in found and c != pid:
+                found.append(c)
+                todo.append(c)
+    return found
+
+
+def _descendants(pid: int) -> list[int]:
+    """From ps; where it finds nothing and there is /proc (Linux, also without ps), from /proc."""
+    from strata.ai.claude_code import _descendants as from_ps
+    return from_ps(pid) or (_proc_descendants(pid) if os.path.isdir("/proc") else [])
+
+
+def _end_tree(proc, wait: float = 2.0) -> None:
+    """End a worker that did not stop in time, and every process it started. A worker that runs a ProcessPoolExecutor
+    (an optimisation, a research execution) leaves its pool's processes behind when only it is signalled: they wait on
+    their queue for ever. The tree is read while the worker is alive, so every pid in it is the worker's own descendant."""
+    tree = [proc.pid, *_descendants(proc.pid)] if proc.pid else []
+    for pid in tree:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    proc.join(wait)
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and any(_alive(p) for p in tree[1:]):
+        time.sleep(0.05)
+    if proc.is_alive():
+        proc.kill()
+    for pid in tree[1:]:
+        if _alive(pid):
+            try:
+                os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows has no SIGKILL
+            except OSError:
+                pass
+    proc.join(1.0)
+
+
+CANCEL_WAIT = 8.0  # seconds a cancelled worker has to stop by itself before it is ended
+
+
 class JobManager:
     def __init__(self, max_concurrent: int = 2):
         self.ctx = mp.get_context("spawn")
@@ -64,6 +141,9 @@ class JobManager:
         # the scheduler waits on this, not on time.sleep: a test that switches sleeping off for the whole process (to skip a
         # provider's retry delays) would otherwise turn every scheduler still alive into a spinning thread that starves it
         self._tick = threading.Event()
+        # runs whose cancelling is under way: their end is recorded by cancel(), never by the scheduler as a worker that
+        # "died without reporting" (the two wrote the status at the same time, and a cancelled run could read as an error)
+        self.cancelling: set[str] = set()
         threading.Thread(target=self._reader, daemon=True).start()
         threading.Thread(target=self._scheduler, daemon=True).start()
 
@@ -83,23 +163,90 @@ class JobManager:
                     self._publish(run_id)
                     return True
             item = self.running.get(run_id)
+            if item:
+                self.cancelling.add(run_id)
         if not item:
             return False
         proc, ev, started = item
         ev.set()
 
         def killer():
-            proc.join(8)
-            if proc.is_alive():
-                proc.terminate()
-                db.update_run(run_id, status="cancelled", finished_at=db.now(), message="terminated")
-                self._on_msg({"id": run_id, "status": "cancelled", "message": "terminated"})
+            try:
+                proc.join(CANCEL_WAIT)
+                if proc.is_alive():
+                    _end_tree(proc)  # with the processes it started: a pool's workers would wait for ever
+                row = db.get_run(run_id) or {}
+                if row.get("status") in (None, "queued", "running"):  # it did not report its own end: it was ended, or died on the way
+                    db.update_run(run_id, status="cancelled", finished_at=db.now(), message="terminated")
+                    self._on_msg({"id": run_id, "status": "cancelled", "message": "terminated"})
+                else:
+                    # it recorded its own end. Its last word to this process may have been lost on the way (it is not
+                    # waited for): what is shown as running here is put right from the record, as the scheduler does
+                    with self.lock:
+                        st = self.state.get(run_id, {})
+                        stale = st.get("status") in ("queued", "running")
+                        if stale:
+                            self.state[run_id] = {**st, "status": row["status"], "message": row.get("message") or "worker exited"}
+                    if stale:
+                        self._publish(run_id)
+            except Exception:  # noqa: BLE001  (the record could not be read or written: a database that is busy or closed)
+                # The scheduler has left this run to the cancel, so nothing else will look at it again: at least this
+                # server must not go on counting it as running. The record is put right at the next start.
+                traceback.print_exc()  # into the server's log, as it was when this ended the thread
+                with self.lock:
+                    st = self.state.get(run_id, {})
+                    stale = st.get("status") in ("queued", "running")
+                    if stale:
+                        self.state[run_id] = {**st, "status": "cancelled", "message": "terminated"}
+                if stale:
+                    self._publish(run_id)
+            finally:
+                with self.lock:
+                    self.cancelling.discard(run_id)
         threading.Thread(target=killer, daemon=True).start()
         return True
 
     def active(self) -> list[dict]:
         with self.lock:
             return [s for s in self.state.values() if s["status"] in ("queued", "running")]
+
+    def shutdown(self, grace: float = 3.0) -> int:
+        """The server is closing: no queued job starts any more, and every running worker is asked to stop, then ended
+        together with every process it started (_end_tree).
+        Each is recorded as cancelled with the reason, so it is not found "running" (and marked as an error) at the next
+        start. Returns how many jobs were ended. A worker left alone would outlive the server: it is not a daemon process,
+        so the server could not even exit while it runs."""
+        why = "Strata was closed while this was running. Run it again."
+        self._stop = True
+        self._tick.set()
+        with self.lock:
+            queued = [rid for rid, *_rest in self.pending]
+            self.pending.clear()
+            running = list(self.running.items())
+            self.running.clear()
+        for rid in queued:
+            self._closed(rid, why)
+        for _rid, (_proc, ev, _started) in running:
+            ev.set()
+        deadline = time.time() + max(0.0, grace)
+        for _rid, (proc, _ev, _started) in running:
+            proc.join(max(0.0, deadline - time.time()))
+        for _rid, (proc, _ev, _started) in running:
+            if proc.is_alive():
+                _end_tree(proc)
+        for rid, _item in running:
+            row = db.get_run(rid) or {}
+            if row.get("status") in (None, "queued", "running"):  # a worker that finished or cancelled in time wrote its own
+                self._closed(rid, why)
+        return len(queued) + len(running)
+
+    def _closed(self, rid: str, why: str) -> None:
+        try:
+            db.update_run(rid, status="cancelled", finished_at=db.now(), message=why)
+        except Exception:  # noqa: BLE001  (the database may already be closed to this process; the next start marks the run)
+            pass
+        with self.lock:
+            self.state[rid] = {**self.state.get(rid, {}), "status": "cancelled", "message": why}
 
     def snapshot(self, run_id: str) -> dict | None:
         return self.state.get(run_id)
@@ -112,6 +259,8 @@ class JobManager:
                     if not proc.is_alive():
                         proc.join(0.1)
                         del self.running[rid]
+                        if rid in self.cancelling:  # cancel() records how it ended
+                            continue
                         st = self.state.get(rid, {})
                         if st.get("status") in ("queued", "running"):  # died without reporting
                             run = db.get_run(rid) or {}

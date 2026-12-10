@@ -14,6 +14,7 @@ limits stated next to every number.
 
 ## Contents
 - [Quick start](#quick-start)
+- [What V12.1 changes](#what-v121-changes)
 - [What V12 changes](#what-v12-changes)
 - [What V11 changes](#what-v11-changes)
 - [What V10 changes](#what-v10-changes)
@@ -44,6 +45,15 @@ scripts/setup.sh     # venv + backend, frontend deps, database, free real market
 scripts/dev.sh       # API on :8765, UI on :5199
 ```
 Open http://localhost:5199. API docs are at http://localhost:8765/docs.
+
+On a Mac, after `setup.sh`, Strata can be an ordinary application instead:
+
+```bash
+macos/build.sh --install     # once: builds Strata.app from macos/ (about half a minute) and puts it in /Applications
+```
+From then on open **Strata** from Spotlight, the Dock or the Finder. It starts the engine by itself, waits until it
+answers and shows the site in a window of its own; quitting it stops what it started. `scripts/dev.sh` is then only for
+working on Strata's own code. See [What V12.1 changes](#what-v121-changes).
 
 `setup.sh` downloads daily history since 1993 and recent intraday bars for SPY, QQQ and IWM,
 plus VIX, from Yahoo Finance and Cboe. To add real option chains (free, about 350 MB for five
@@ -86,6 +96,168 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
    option contract's own prints underneath; press `?` for the keyboard shortcuts.
 5. **Market Explorer**, **Strategy Builder**, **Backtests** and **Data** remain for working
    by hand. Everything the lab runs appears there too.
+
+## What V12.1 changes
+V12.1 adds no research feature and changes no calculation. It makes Strata open like any other Mac application: no
+terminal, no commands, no server to start by hand. What was checked, and what was not, is listed at the end of this
+section.
+
+- **Strata.app** (`macos/`, built and installed by `macos/build.sh --install`). A small native application: about 3,300
+  lines of Swift on AppKit and the system's own web view, with no framework and nothing downloaded. The engine and the
+  interface are the ones in this folder, unchanged, and so are the data folder, the database, the stored keys and the
+  Claude sign-in. The application itself keeps a log, a note of the engine it started, its window's size and zoom, the
+  folder chosen with Locate, and the small preferences the pages keep for themselves (the last view chosen, for one),
+  which its window holds apart from any browser's; it keeps no research data. Opened
+  from Spotlight, the Dock or the Finder, it looks for an engine that already serves this copy's data folder and uses
+  it; if there is none it starts one (`strata serve` on 127.0.0.1, port 8765, or the first free one of 8865 to 8874 when
+  another program holds 8765), waits until it answers, and shows the site in a window of its own. No terminal window
+  opens. While the engine starts, and when it cannot start, the window says so in words, with Try Again, View Logs,
+  Copy Diagnostics, Quit and (when Strata's folder was moved) Locate; a blank page is never shown. A wait that lasts a
+  minute gets View Logs, Copy Diagnostics and Quit next to its spinner. An engine that has been starting for three
+  minutes is still waited for, and the window then offers Start Again as well. These waits count the time the Mac is
+  awake, not the time it sleeps. After a restart or an update the window shows the page it showed before.
+  Opening the application again while it runs brings the first one forward; opening it again while it is still closing
+  starts Strata again. Closing the window leaves Strata running; Quit ends it.
+- **One engine on a data folder.** A server now takes a lock in its data folder when it starts
+  (`strata/core/single.py`) and a second `strata serve` on the same folder says which process holds it and ends (exit
+  code 4) instead of starting. The application never starts an engine while one holds the folder: an engine started
+  from a terminal (`scripts/dev.sh`) is used as it is, and the application neither stops nor restarts it; when that
+  engine stops, the application starts its own a few seconds later. An answer on a port is believed only when the
+  process it names is this user's and is the one listening there; that holds for the application's own engine too, so
+  a program that takes the port first and answers in the engine's name is not shown. What the application signals is only the process it
+  started itself (recognised by its id and its start time), the process group that one leads, and the processes found
+  under it. An engine that ended by itself is started again, at most three times in five minutes; after that the window
+  says so and waits for Try Again. Its own engine found alive but silent is waited for, for three minutes; after 45
+  seconds the window offers Start Again, which stops it and starts a new one. A terminal's server that was started
+  before the interface was built has no pages to show, and the window says how to go on.
+- **Started without a shell.** A program opened from the Finder gets no shell profile: its PATH is the system's four
+  folders, so `~/.local/bin/claude`, Homebrew and Node are not on it. The application gives what it starts the user's
+  identity, the locale, the temporary folder and the shell's name, a PATH that adds `~/.local/bin`, Homebrew's folders,
+  pnpm's, Volta's and the newest nvm Node, and Strata's own switches; the git commands of Check for Updates also get
+  the SSH agent's socket. Nothing else of its own environment is passed on. Strata looks for Claude Code on that PATH and then in
+  the usual places, so the program is found however Strata was started; "Claude Code program" under Settings names it
+  by hand when it lives somewhere else. For the same reason a setting that exists only in a shell profile (an
+  `export STRATA_DATA_DIR=…` or a key exported there) does not reach an engine the application starts. What the
+  engine reads by itself, this folder's `.env` and the Keychain, it reads however it is started. The Data page names
+  the data folder in use.
+- **Claude Code without set-up.** The V12 integration is unchanged. The choice "Answer with Claude Code" is a stored
+  setting, so it is made once; each question starts the program with Strata's tool server named on its command line,
+  so no MCP command is typed and no environment variable is set. New in V12.1: when the program reports that it is not
+  signed in, the page says so and offers **Sign in to Claude**, which opens Claude Code's own sign-in
+  (`claude auth login`) in a Terminal window. That sign-in is the one place a terminal window appears, and only on that
+  button: signing in is a conversation between Claude Code and the browser, and Strata does not see what is entered.
+  The message for a plan's usage limit is V12's and unchanged: the page says that the limit is reached, gives the time
+  the program names for the reset, and asks again only when its owner does. Nothing is retried in the background and
+  no limit is worked around.
+- **The Strata menu.** Open Strata, Restart Strata, Check Connection Status…, Check Historical Data Status…, View
+  Diagnostic Logs…, Check for Updates…, Settings… and Quit Strata. The two status items open the new **Status** page
+  (`/status`): the engine and who started it, Claude Code, which market-data keys are stored (never the keys), the last
+  check of the Alpaca account's data access, the collector, what the stored data holds, and what happens when Strata is
+  closed. *View Diagnostic Logs* shows the application's log and the engine's, with stored keys, anything shaped like a
+  key or a token, e-mail addresses and query strings removed and the home folder and the user's name written as `~`
+  and `(user)`; *Copy Diagnostics* puts the same text on the clipboard. When the full report cannot be produced (the
+  Python side does not run), a short form is shown and copied instead and says so: it is cleaned by shape only, so read
+  it before passing it on. The log files themselves (`~/Library/Logs/Strata/`) are not cleaned.
+- **Check for Updates** compares four things: this copy with the branch it follows on GitHub (a `git fetch`; no file
+  changes), the running engine with the code on disk, the built interface with its sources, and the application with
+  its own sources. *Update* is offered only when it is safe by every test: on the main branch, following the repository
+  the application was built from, strictly behind it, with no edited file. It stops the engine, fast-forwards, installs
+  what changed, builds the interface and starts Strata again; it never merges and never overwrites an edited file. Two
+  updates of one copy cannot run at once, and an application opened while an update runs (one started in a terminal,
+  say) waits for it before it starts anything. *Rebuild the Application* builds the application again and swaps it in
+  after it has closed.
+- **Closing, and collecting data while Strata is closed.** The collector runs inside the engine, once after each market
+  close, so it works only while the engine runs. By default Quit stops the engine: nothing runs in the background and
+  nothing is collected until Strata is opened again. The Status page offers the other choice, *Keep collecting after I
+  quit Strata*: Quit then closes the window and leaves the engine running, and the next opening finds it again. With
+  the collector switched on and no choice made yet, the first Quit asks. Either way the engine ends at logout or a
+  restart of the Mac, nothing starts it again by itself, and nothing is collected while the Mac sleeps. *Quit and Stop
+  Background Collection* appears in the menu while the engine would stay. Quit asks before it ends an answer or a
+  calculation that is still running.
+- **Sleep, crashes and leftovers.** After the Mac wakes the application looks at the engine again. If the application
+  is killed, the engine it started keeps running and is found again at the next opening. Before a new engine is
+  started, the processes that a killed one left in its process group are ended when they run the same Python the
+  engine ran: nothing older than that engine, no other program, and nothing at all from a note made before the Mac was
+  last started (process numbers are given out anew after that). An engine that was killed before it first answered had
+  not had its program noted yet; of its group, what is called Python is ended. An engine that is being stopped is asked
+  first and given 20 seconds at Quit, 25 at a restart or an update and 8 when the Mac logs out (up to a minute and a
+  half while it is still starting, unless its owner asked for another one or the Mac is logging out); then it and
+  everything under it is ended by force.
+
+**What was checked, and how.** No evaluation campaign, and one real question.
+
+- *The application's life, scenario by scenario* (`macos/lifecycle_test.py`; it needs a Mac, builds test copies of the
+  application under another name, and is not part of CI). 54 scenarios, all passing. 11 use the real engine on a
+  throw-away data folder: a cold start, the saved research and the Status page, quit and reopen, a second copy, the
+  engine killed, the application killed, an engine started in a terminal used and left alone, collecting while closed,
+  a port taken by another program, Claude Code found without a shell, the diagnostics with planted credentials. 41 use
+  a stand-in engine for what a real one does not do on request: deaf to a stop, slow to start, ending again and again,
+  a stranger answering in its name, an update through a stand-in helper, the wake after sleep, the leftovers of a
+  dead engine, a page asked for while the engine comes back, Quit while a load is being tried again, a page whose own
+  process is ended, a page that answers a menu item only after Restart or Quit has begun, Back or Reload chosen before
+  a busy page has answered or while a page is still on its way. One is for a folder that was moved and one for the
+  build script. Every copy is opened the way the Finder opens one, with none of a shell's environment. For the last
+  three of those and for the folder that was moved, thirteen faults were put into the window's code one at a time (among
+  them: a page's process ending handled only while Strata runs, Back offered without a page, an earlier item's late
+  answer acted on after a later one, Back undone by a late answer, Reload during a load left to the web view, the
+  first copy's page kept after Locate), and a scenario failed for each.
+- *The installed application.* `macos/build.sh --install` put Strata.app (under 2 MB) in /Applications; its signature
+  verifies and Spotlight's index lists it as the one application named Strata. An earlier build of the same day,
+  opened with an empty environment while a server started in a terminal was running, showed that server's pages in
+  about a second, stayed one process at a second opening and, when it closed, left the server as it was.
+- *The installed application on its own.* With the terminal's server stopped (on the owner's word), the final build was
+  opened with an empty environment and started the engine itself on the real data folder: the engine answered after
+  1.1 seconds and the page was shown 1.9 seconds after opening. The engine was the application's child, in a process
+  group of its own. A second opening left one application and one engine. Asked to quit, the application stopped its
+  engine within a second and the port was free; opened again, it started a new one. Looked at in a browser pointed at
+  that engine: the Status page said that the Mac application had started it, Claude Code was signed in and both
+  Alpaca keys were stored; the library listed 357 entries and a saved backtest opened with its figures. The
+  collector's cycle for that day, which had come due while nothing was running, ran in that engine a minute after the
+  application was opened and finished (the owner's own collector on the owner's settings, not a test).
+- *The owner's research in the window* (a test copy of the application on the real data folder, joined to the engine
+  that was running): the library listed all 356 stored entries, a saved backtest opened with its figures, and the
+  Status page named the engine, Claude Code and its sign-in, the two stored Alpaca keys and the last data-access check.
+- *A question through Claude Code*, asked twice. From an engine the application started itself, with the Finder's
+  environment and a throw-away data folder, the program was found, was signed in and answered in 5.5 seconds. On the
+  real data, "which symbols do I have stored daily prices for" was answered in 7.2 seconds, and every date in the
+  answer agreed with the store's own coverage listing. The plan's usage read 18% before and after. The real question
+  stored the choice "Answer with Claude Code" and added one conversation to the library.
+- *Keys without `.env`*: an engine started by the application reported both Alpaca keys as stored, read from the
+  Keychain.
+- *Check for Updates* on this copy: the real comparison with GitHub ran (a fetch; no file changed) and found the copy
+  level with GitHub's. *Update* itself was exercised only against stand-in repositories (the backend's tests) and
+  through a stand-in helper (the application's scenarios): there was nothing to fetch from GitHub.
+- *The ordinary suites*: 3,710 backend tests pass (273 opt-in ones are skipped), the type check and the build are
+  clean, and the 81 browser tests pass in Chrome, 15 of them new.
+
+**Not checked, and known limits.**
+- The keystrokes themselves (Command-Space, the name, Return), a double click in the Finder and a place in the Dock
+  need the owner's hands and were not performed; the application was opened the way they open it.
+- The installed application has no test channel: its pages were looked at in test copies built from the same sources
+  and, for its own engine on the real data folder, in a browser pointed at that engine; its own window was not looked
+  at beyond its log saying that the page was shown. No question was asked through that engine on the real data: the
+  one real question went through the server that was then running in a terminal.
+- Not exercised for real: the Mac sleeping (the application was sent the wake notification instead), logout, a restart
+  of the Mac, the system's own dialogs, the Terminal window of the sign-in, an expired sign-in and a plan limit that
+  is reached (the last two are shown from the program's recorded words).
+- Built and tried on Apple silicon and macOS 26.5 only; the declared minimum, macOS 13, was not tried. The application
+  is signed ad hoc and is not notarised: it is built on the Mac that runs it and is tied to this folder (Locate points
+  it at another), so a copy carried to another Mac will not open there.
+- Nothing starts the engine again after a logout or a restart of the Mac until Strata is opened.
+- The window keeps the pages' small preferences apart from a browser's, so a view chosen in the browser is not the
+  window's.
+- The cleaning of the diagnostics also removes what merely looks like a key: ids shaped like UUIDs and commit ids.
+- The engine's new code was not run on Linux here. The lock, the check for a process that has ended and was not
+  collected, and the reading of a worker's processes from /proc are covered by tests that CI runs on Linux.
+- A server started by an older copy of Strata, one without the lock, is recognised by its lease and its start time; a
+  start time inside the hour that repeats when daylight saving ends can be read an hour off.
+- One of the window's rare paths has no scenario of its own: the page's own process ending in the very instant in which
+  the window is being emptied for a new load. What the window does then is the same few lines that the scenario for a
+  page whose process is ended runs outside that instant.
+- Two things were found by reading the code, were not measured, and are left as they are. When an engine that had
+  been silent for half a minute answers again in the very moment Restart is chosen, the window can take it for running
+  while it is being stopped, and a page item of the menu chosen then asks that engine for its page. And a page item
+  chosen between two tries of a page that fails to load makes the six tries run out sooner.
 
 ## What V12 changes
 V12 adds no new kind of calculation. It makes the research V11's tools already do usable from the website: a question
@@ -1344,6 +1516,7 @@ backend/strata/
                compared by where the rule fires on stored sessions)
   core/        calendar, Black-Scholes / American pricing, causal indicators
                V6: instance (one machine at a time opens a data folder: the lease, standby, the claim protocol)
+               V12.1: single (one server at a time on a data folder of this computer: the lock a second one stops at)
   data/        store (datasets, manifests), migrate, catalog, planner (requirements, coverage,
                selective and adaptive acquisition), importers, bulk (streaming imports),
                providers/ (free sources, paid adapters, bench = live verification, market =
@@ -1379,6 +1552,9 @@ backend/strata/
   analytics/ · optimize/ · portfolio/
   api/         FastAPI app, research_api, v4_api, v5_api, v6_api, v7_api, ide (strategy IDE: compact form, section
                edits, debugger), launch (jobs + caching), settings (credential stores), notify, db
+               V12.1: desktop_api (GET /api/desktop: who started this engine, what closing Strata does, what is running)
+  desktop.py   V12.1: what the Mac application asks the Python side (`python -m strata.desktop where | interface |
+               diagnostics | updates | update | stamp`), each answered as one line of JSON
   validate.py  the `strata validate` command
 backend/tests/ unit suite, test_live.py (opt-in), test_reproducibility.py, e2e_seed.py
 frontend/src/  pages/lab (research workspace, Canvas, Research and Graph views), pages/explore
@@ -1392,6 +1568,10 @@ benchmarks/    baseline.json, history.jsonl (backend), frontend.jsonl (browser r
                dataset_latest.json + dataset_history.jsonl (the stored history, V7)
 docs/          V7_REPORT.md and v7_evidence/ (what was measured, file by file)
 frontend/e2e/  browser tests            .github/workflows/ci.yml
+macos/         V12.1: the Mac application. Sources/ (Swift: Engine = finding, starting, watching and stopping the
+               engine; Proc = processes; App, Window, Panels = menus, the window, logs and updates; Scrub = cleaning
+               what is copied), icon/ (the icon is drawn by a program), build.sh (build, install, swap),
+               TestSupport/ + lifecycle_test.py (the application's own tests; a Mac with a screen, not part of CI)
 scripts/       setup.sh · dev.sh · init_db.sh · docker-entrypoint.sh
 ```
 

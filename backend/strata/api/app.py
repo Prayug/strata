@@ -8,7 +8,7 @@ import io
 import json
 import math
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -30,6 +30,7 @@ from strata.engine.models import BacktestConfig, Execution, StrategyConfig
 
 jobs: JobManager | None = None
 
+STARTED = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")  # when this server process came up
 
 standby = False  # True while another machine holds the data directory: this copy has not opened the database
 
@@ -40,8 +41,18 @@ async def lifespan(app: FastAPI):
     import os
     import threading
 
-    from strata.core import instance
+    from strata.api import shutdown
+    from strata.core import instance, single
+    shutdown.started()
     instance.configure(role="server", url=os.environ.get("STRATA_PUBLIC_URL"))
+    try:
+        # one server per data folder on a computer (V12.1): before anything is read or written, and before the start-up
+        # below marks "interrupted" what another server on this folder is in the middle of
+        port = os.environ.get("STRATA_SERVE_PORT")
+        single.acquire(port=int(port) if port and port.isdigit() else None, url=os.environ.get("STRATA_PUBLIC_URL"), host=os.environ.get("STRATA_SERVE_HOST"))
+    except single.Taken as e:
+        print(f"[strata] NOT STARTED. {e}", flush=True)
+        raise
     loop = asyncio.get_running_loop()
     st: dict = {"sched": None}
     stop = threading.Event()
@@ -85,7 +96,6 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=wait_then_start, name="strata-standby", daemon=True).start()
     yield
     stop.set()
-    from strata.api import shutdown
     shutdown.mark()  # every stream that never ends by itself ends now
     try:
         from strata.ai import claude_code
@@ -94,9 +104,19 @@ async def lifespan(app: FastAPI):
         print(f"[strata] stopping Claude Code turns failed: {type(e).__name__}", flush=True)
     if st["sched"] is not None:
         st["sched"].stop()
+    # Under `strata serve --reload` (STRATA_RELOAD, set by cmd_serve) every saved file stops this process and starts another:
+    # a developer's run must not be cancelled by an edit, so the workers are left to finish, as they did before V12.1.
+    if jobs is not None and os.environ.get("STRATA_RELOAD") != "1":
+        try:
+            n = await asyncio.to_thread(jobs.shutdown)  # V12.1: a job's worker process does not outlive the server that started it
+            if n:
+                print(f"[strata] stopped {n} running job(s): the server is closing", flush=True)
+        except Exception as e:  # noqa: BLE001  (stopping must go on)
+            print(f"[strata] stopping running jobs failed: {type(e).__name__}", flush=True)
     from strata.ai.toolagent import close_toolkit
     close_toolkit()  # V11: the research toolkit's worker processes
     instance.release()
+    single.release()
 
 
 app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan,
@@ -222,6 +242,10 @@ from strata.api.ask_api import router as ask_router  # noqa: E402
 
 app.include_router(ask_router)  # V12: a research conversation answered by the user's own Claude Code
 
+from strata.api.desktop_api import router as desktop_router  # noqa: E402
+
+app.include_router(desktop_router)  # V12.1: what the Mac application and the Status page ask
+
 
 def J(o) -> JSONResponse:
     return JSONResponse(content=json.loads(dumps(o)))
@@ -239,7 +263,11 @@ def health():
     s_ = instance.status()
     if standby and not s_.get("standby"):
         s_ = {"standby": True, "starting": True, "message": "The other copy of Strata has gone: this one is starting."}
-    return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None}
+    import os
+    # pid, started, desktop (V12.1): which process answers and since when, so that whoever started it (the Mac application)
+    # can tell its own server from another, and code changed since from code that is running
+    return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None,
+            "pid": os.getpid(), "started": STARTED, "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
 
 
 @app.get("/api/meta")
@@ -1198,18 +1226,34 @@ async def job_stream(rid: str):
 
 
 # ======================================================================= static frontend
-def mount_frontend(application: FastAPI, dist: Path) -> bool:
+NO_INTERFACE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="4"><title>Strata</title>
+<style>body{background:#0b0e13;color:#d6dce5;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;display:grid;place-items:center;min-height:100vh}
+main{max-width:520px;padding:32px}h1{font-size:19px;font-weight:600;margin:0 0 10px}p{margin:0 0 10px;color:#9aa4b5}code{color:#e8a33d}</style></head>
+<body><main data-testid="no-interface"><h1>Strata is running, but its interface has not been built yet.</h1>
+<p>The Mac application builds it by itself: this page reloads every few seconds and shows Strata as soon as the build is there.
+If it stays, the reason is in the diagnostic log (Strata menu, View Diagnostic Logs).</p>
+<p>From a terminal: <code>cd frontend &amp;&amp; pnpm install &amp;&amp; pnpm build</code>.</p></main></body></html>"""
+
+
+def mount_frontend(application: FastAPI, dist: Path, always: bool = False) -> bool:
     """Serve the built interface: its files, and the application shell for every other path (client-side routing).
 
     Only files INSIDE the build directory are ever served. The path arrives percent-decoded, so `..%2f..%2f` reaches this
     function as `../../`: it is resolved and must still lie under the build directory, otherwise the shell is returned.
-    An unknown /api path is a 404, not the shell: a caller must not mistake a page of HTML for an answer."""
+    An unknown /api path is a 404, not the shell: a caller must not mistake a page of HTML for an answer.
+
+    The shell is sent with `Cache-Control: no-cache`: its file names carry no hash, so a window that kept an old copy would
+    ask for script files that a newer build no longer has. (The files under /assets carry a hash and may be kept.)
+
+    `always` (V12.1, set for a server started by the Mac application): the routes exist whether or not the build does. Until
+    it does, every page says that the interface is not built yet instead of "Not Found", and it is served from the moment
+    it appears. Returns whether the build directory existed when called."""
     dist = Path(dist)
-    if not dist.exists():
+    if not dist.exists() and not always:
         return False
     root = dist.resolve()
-    if (root / "assets").is_dir():
-        application.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+    if always or (root / "assets").is_dir():
+        application.mount("/assets", StaticFiles(directory=root / "assets", check_dir=False), name="assets")
 
     @application.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
@@ -1221,11 +1265,13 @@ def mount_frontend(application: FastAPI, dist: Path) -> bool:
             except (OSError, ValueError):
                 f = None
             if f is not None and f.is_relative_to(root) and f.is_file():
-                return FileResponse(f)
-        return FileResponse(root / "index.html")
+                return FileResponse(f, headers={"Cache-Control": "no-cache"} if f.name == "index.html" else None)
+        if not (root / "index.html").is_file():
+            return Response(NO_INTERFACE, status_code=503, media_type="text/html", headers={"Cache-Control": "no-store", "Retry-After": "4"})
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
 
-    return True
+    return dist.exists()
 
 
 _dist = Path(__import__("os").environ.get("STRATA_FRONTEND_DIST") or Path(__file__).resolve().parents[3] / "frontend" / "dist")
-mount_frontend(app, _dist)
+mount_frontend(app, _dist, always=__import__("os").environ.get("STRATA_DESKTOP") == "1")

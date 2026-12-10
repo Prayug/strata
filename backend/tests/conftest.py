@@ -79,6 +79,16 @@ def _known_time_zone():
 
 
 @pytest.fixture(autouse=True)
+def _a_server_that_is_not_stopping():
+    """"The server is stopping" is one flag for the whole process, and it is set whenever a test closes the application (a
+    TestClient leaving its lifespan). A test that then starts an answer is told "Strata is restarting". Every test begins
+    with the flag cleared, whatever ran before it."""
+    from strata.api import shutdown
+    shutdown._stopping.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fresh_reference_and_plan_caches():
     """Each test reads its own small store. The independent reference keeps one in-memory copy of the last store it loaded,
     and the plan calculators keep the tables of the instruments they have read; left over from another test's store, either

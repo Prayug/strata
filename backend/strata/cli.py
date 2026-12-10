@@ -74,13 +74,66 @@ def cmd_demo(a):
     print("These are not market data. Runs that use them must set allow_synthetic and are labelled SIMULATED everywhere.")
 
 
+class NoHealthLines:
+    """Keeps the access-log line of a successful /api/health out of the log: whoever watches the server asks every few seconds."""
+
+    def filter(self, record) -> bool:
+        a = getattr(record, "args", None)
+        return not (isinstance(a, tuple) and len(a) >= 5 and str(a[2]).split("?")[0] == "/api/health" and a[4] == 200)
+
+
+def serve_log_config() -> dict | None:
+    """A server started by the Mac application writes to a log file that its owner reads later: every line carries its time,
+    and the application's own "are you there" question is left out. Any other server logs as before (None)."""
+    if os.environ.get("STRATA_DESKTOP") != "1":
+        return None
+    import copy
+
+    from uvicorn.config import LOGGING_CONFIG
+    cfg = copy.deepcopy(LOGGING_CONFIG)
+    for f in cfg["formatters"].values():
+        f["fmt"] = "%(asctime)s " + f["fmt"]
+        f["datefmt"] = "%Y-%m-%d %H:%M:%S"
+        f["use_colors"] = False
+    cfg.setdefault("filters", {})["no_health"] = {"()": "strata.cli.NoHealthLines"}
+    cfg["handlers"]["access"]["filters"] = ["no_health"]
+    return cfg
+
+
 def cmd_serve(a):
     import uvicorn
     pkg = str(Path(__file__).resolve().parent)
     # where this copy can be opened: shown by another copy that finds the data directory in use
     os.environ.setdefault("STRATA_PUBLIC_URL", f"http://localhost:{a.port}")
+    # one server per data folder on a computer (V12.1). The serving process takes the lock when it starts (strata.api.app);
+    # looking here first lets a second `strata serve` stop at once, with its own exit code, before anything is loaded.
+    os.environ["STRATA_SERVE_PORT"], os.environ["STRATA_SERVE_HOST"] = str(a.port), str(a.host)
+    if a.reload:
+        # The reloader serves from a new process that inherits the environment and nothing else. It is told that it is one
+        # (strata.api.app's lifespan then leaves running jobs alone at each reload, as before V12.1), and it is given the
+        # folder of --data-dir, which main() applied only to this process: otherwise it would serve and lock another folder
+        # than the one looked at below.
+        os.environ["STRATA_RELOAD"] = "1"
+        if getattr(a, "data_dir", None):
+            from strata.config import get_settings
+            os.environ["STRATA_DATA_DIR"] = str(Path(get_settings().data_dir).resolve())
+    else:
+        os.environ.pop("STRATA_RELOAD", None)  # a value inherited from elsewhere must not keep this server's jobs alive
+    from strata.core import single
+    if single.enabled():
+        try:
+            single.check()
+        except single.Taken as e:
+            print(f"NOT STARTED. {e}", file=sys.stderr, flush=True)
+            sys.exit(4)
+        other = single.holder()
+        if other is not None:
+            print(f"NOT STARTED. {single.message(other)}", file=sys.stderr, flush=True)
+            sys.exit(4)
     # a page keeps a live-update stream open for as long as it is shown; when stopping, wait at most a few seconds for such connections
-    uvicorn.run("strata.api.app:app", host=a.host, port=a.port, reload=a.reload, reload_dirs=[pkg] if a.reload else None, workers=1, timeout_graceful_shutdown=5)
+    log_config = serve_log_config()
+    uvicorn.run("strata.api.app:app", host=a.host, port=a.port, reload=a.reload, reload_dirs=[pkg] if a.reload else None, workers=1, timeout_graceful_shutdown=5,
+                **({"log_config": log_config} if log_config else {}))
 
 
 def cmd_backtest(a):

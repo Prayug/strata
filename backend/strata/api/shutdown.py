@@ -29,6 +29,12 @@ def mark() -> None:
     _stopping.set()
 
 
+def started() -> None:
+    """An application that starts is not stopping. In a server this changes nothing (its process is new); it matters where
+    one process opens and closes the application several times, as the tests do."""
+    _stopping.clear()
+
+
 def hook() -> bool:
     """Chain onto the handlers installed for SIGINT and SIGTERM. Only the main thread can do it; anywhere else this does
     nothing and returns False, and the callers' own time limits remain the protection. Safe to call on every request."""

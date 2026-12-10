@@ -279,6 +279,8 @@ export interface AskStatus {
   engine: string;
   claude_code: { found: boolean; version: string | null; signed_in: boolean | null; ready: boolean; problem: string | null; what_to_do: string | null };
   chosen: boolean;
+  /** V12.1: Strata can open Claude Code's own sign-in on this computer (POST /api/ask/sign-in) */
+  sign_in_here?: boolean;
 }
 export interface Step {
   id: string; tool: string; label: string; status: "running" | "done" | "failed"; seconds: number | null; result_id: string | null;
@@ -422,11 +424,40 @@ export function useCompare(ids: string[], costs?: CostQuery | null) {
   });
 }
 
-/** Who answers questions typed on the home page. A failure means "as before": the page says nothing about it. */
+const ASK_STATUS_KEY = ["v12", "ask-status"];
+
+/** Who answers questions typed on the home page. A failure means "as before": the page says nothing about it.
+    V12.1: while Claude Code is found but not ready (not signed in, say), the status is read again, fresh, whenever the
+    window gets the focus back, so that the page corrects itself after the owner has signed in elsewhere. */
 export function useAskStatus() {
-  return useQuery({ queryKey: ["v12", "ask-status"], queryFn: askStatus, staleTime: 60_000, retry: false });
+  const q = useQuery({ queryKey: ASK_STATUS_KEY, queryFn: askStatus, staleTime: 60_000, retry: false });
+  const waiting = !!q.data?.claude_code?.found && !q.data.claude_code.ready;
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => { checkClaudeAgain().catch(() => {}); };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [waiting]);
+  return q;
 }
 export const askStatus = () => api.get<AskStatus>("/api/ask/status");
+
+let rereading: Promise<AskStatus> | null = null;
+/** Reads the status again with fresh=1 (the server forgets its remembered sign-in answer first) into the same cache as
+    useAskStatus. Several pages asking at once share one request. */
+export function checkClaudeAgain(): Promise<AskStatus> {
+  if (!rereading) {
+    rereading = api.get<AskStatus>("/api/ask/status?fresh=1")
+      .then((s) => { queryClient.setQueryData(ASK_STATUS_KEY, s); return s; })
+      .finally(() => { rereading = null; });
+  }
+  return rereading;
+}
+
+/** Opens Claude Code's own sign-in in a window of its own on this computer; the server says what happened in one sentence. */
+export function useSignInClaude() {
+  return useMutation({ mutationFn: () => api.post<{ opened: boolean; message: string }>("/api/ask/sign-in") });
+}
 
 /** One conversation answered by Claude Code. `poll` asks again every 3 s while a turn runs (a fallback to the stream). */
 export function useConversation(sid: string | undefined, poll = false) {

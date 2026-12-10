@@ -2,7 +2,9 @@
    Who answers a question: GET /api/ask/status. When Claude Code is the chosen engine and ready, Enter starts a
    conversation with it (POST /api/ask, then /c/<conversation>). When it is chosen but not ready, the page says what is
    wrong and what to do, and sends nothing. Otherwise (not chosen, the status route failing, or no answer within 1.5 s)
-   Enter does exactly what the V8 home page did: a notebook (startNotebook), then /ask/<id>. Browser tests rely on that. */
+   Enter does exactly what the V8 home page did: a notebook (startNotebook), then /ask/<id>. Browser tests rely on that.
+   V12.1: when what is wrong is that Claude Code is not signed in, and the server can open its sign-in here, the problem
+   line offers "Sign in to Claude" and "Check again" (SignIn.tsx). */
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +13,7 @@ import { toast } from "sonner";
 import { api, queryClient } from "@/lib/api";
 import { startNotebook } from "@/pages/v8/data";
 import { askClaudeCode, askStatus, useAskStatus, useChooseClaudeCode, useEntries, useLibraryLive, type AskStatus } from "./api";
+import { SignInClaude } from "./SignIn";
 import { EntryRow, Loading, Problem } from "./ui";
 
 /** "2.1.339 (Claude Code)" as reported by the program, written "2.1.339". */
@@ -87,6 +90,7 @@ export function Home() {
         {st && cc && blocked && (
           <div className="v12-under" data-testid="ask-problem">
             <Problem>{[cc.problem || "Claude Code is chosen to answer, but it is not ready.", cc.what_to_do].filter(Boolean).join(" ")}</Problem>
+            {cc.found && cc.signed_in === false && <SignInClaude status={st} />}
           </div>
         )}
         {st && cc && !st.chosen && cc.found && (

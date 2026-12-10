@@ -235,10 +235,10 @@ def cc(tmp_settings, monkeypatch):  # noqa: F811
 
 # ----------------------------------------------------------------------------- environment and command
 def test_the_childs_environment_holds_no_credential_and_switches_memory_off():
-    base = {"PATH": "/bin", "HOME": "/h", "ANTHROPIC_API_KEY": "x", "ANTHROPIC_BASE_URL": "y", "CLAUDE_CODE_OAUTH_TOKEN": "z", "CLAUDECODE": "1",
+    base = {"PATH": "/bin", "HOME": "/h", "USER": "u", "LOGNAME": "u", "ANTHROPIC_API_KEY": "x", "ANTHROPIC_BASE_URL": "y", "CLAUDE_CODE_OAUTH_TOKEN": "z", "CLAUDECODE": "1",
             "CLAUDE_CONFIG_DIR": "/c", "MY_SECRET_TOKEN": "s", "ALPACA_API_KEY": "a", "db_password": "p", "GH_AUTH": "g", "LANG": "C"}
     env = CC.child_env(base)
-    assert env == {"PATH": "/bin", "HOME": "/h", "LANG": "C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+    assert env == {"PATH": "/bin", "HOME": "/h", "USER": "u", "LOGNAME": "u", "LANG": "C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
 
 
 def test_the_command_is_the_documented_print_mode_with_only_strata_tools(tmp_path):
@@ -310,7 +310,7 @@ def test_status_when_the_program_is_missing_or_strata_is_offline(cc, monkeypatch
     from strata.api.settings import set_setting
     set_setting("claude_code.path", str(cc / "nothing-here"))
     s = CC.status()["claude_code"]
-    assert s["found"] is False and s["ready"] is False and "claude_code.path" in s["problem"]
+    assert s["found"] is False and s["ready"] is False and "under Settings" in s["problem"]
     set_setting("claude_code.path", str(cc / "fake_claude.py"))
     monkeypatch.setenv("STRATA_OFFLINE", "1")
     s = CC.status()["claude_code"]

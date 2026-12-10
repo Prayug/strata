@@ -34,3 +34,6 @@ docs/v11_evidence/_work_backup/
 
 # property-test cache
 .hypothesis/
+
+# the Mac application: build output (the installed copy lives in /Applications)
+macos/build.noindex/

@@ -89,6 +89,10 @@ DEFAULTS = {
     "ai.confirm_complex": True,
     "ui.mode": "simple",  # simple | advanced: how much of each screen is shown. One calculation engine either way.
     "ui.onboarded": "",
+    # V12.1, the Mac application: what Quit does to the engine it started. "" = not chosen yet (the engine stops, and the
+    # application asks once if the collector is on) | stop = the engine stops with the application | keep = the engine goes
+    # on in the background so the collector keeps its schedule, until the owner logs out or the computer restarts
+    "app.when_closed": "",
 }
 
 

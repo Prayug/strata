@@ -1,0 +1,273 @@
+#!/bin/bash
+# Builds the Strata application for this Mac from the sources next to this file.
+#
+#   macos/build.sh                build macos/build.noindex/Strata.app
+#   macos/build.sh --install      build it and put it in /Applications (replacing an earlier copy of it); when this user
+#                                 cannot write there, in ~/Applications. --install DIR puts it in DIR.
+#
+# Used by the application itself (Check for Updates, Rebuild the Application):
+#   macos/build.sh --stage                                 build only
+#   macos/build.sh --swap DEST --after-pid PID [--open]    put the staged build at DEST once process PID has ended
+#
+# Used by the lifecycle tests: a copy with another name and identity, which carries the test channel
+#   macos/build.sh --test OUT.app --test-dir DIR --support-name NAME [--ports "P1 P2"] [--env K=V]... [--time K=SECONDS]...
+#                  [--hidden] [--real-data] [--checkout DIR]
+# and, for any of the above:
+#   --out DIR        where the build is made (default macos/build.noindex)
+#   --no-register    the system is not told about the application that was put in place
+#
+# Needs Xcode's command line tools (swiftc, iconutil, codesign): `xcode-select --install`, once.
+# Nothing is downloaded, and the application is signed for this Mac only (an ad-hoc signature).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+ROOT="$(cd "$HERE/.." && pwd -P)"
+OUT="$HERE/build.noindex"   # .noindex: Spotlight leaves this folder alone, so a search for Strata finds the installed one only
+APP=""
+VERSION="12.1"
+BUNDLE_ID="local.strata-research.Strata"
+NAME="Strata"
+
+MODE=build; DEST=""; AFTER_PID=""; OPEN=0; REGISTER=1; TEST_DIR=""; SUPPORT_NAME=""; PORTS=""; HIDDEN=0; REAL_DATA=0; CHECKOUT="$ROOT"; ENVS=(); TIMES=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --install) MODE=install; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then DEST="$2"; shift; fi ;;
+    --stage) MODE=build ;;
+    --swap) MODE=swap; DEST="$2"; shift ;;
+    --after-pid) AFTER_PID="$2"; shift ;;
+    --open) OPEN=1 ;;
+    --no-register) REGISTER=0 ;;
+    --out) OUT="$2"; shift ;;
+    --test) MODE=test; APP="$2"; shift ;;
+    --test-dir) TEST_DIR="$2"; shift ;;
+    --support-name) SUPPORT_NAME="$2"; shift ;;
+    --ports) PORTS="$2"; shift ;;
+    --env) ENVS+=("$2"); shift ;;
+    --time) TIMES+=("$2"); shift ;;
+    --hidden) HIDDEN=1 ;;
+    --real-data) REAL_DATA=1 ;;
+    --checkout) CHECKOUT="$2"; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    *) echo "build.sh: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -n "$APP" ] || APP="$OUT/Strata.app"
+
+# The bundle identifier of the application at a path ("" when there is none to read; PlistBuddy answers a missing file
+# with a sentence of its own, so that case is seen first).
+bundle_id_of() {
+  [ -f "$1/Contents/Info.plist" ] || return 0
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# Whether two paths name one and the same folder. (The application may be running from the folder it is built in: then
+# the build is in place already, and there is nothing to copy and nothing to clear away.)
+same_place() {
+  [ -d "$1" ] && [ -d "$2" ] && [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$(cd "$2" 2>/dev/null && pwd -P)" ]
+}
+
+# Put a built application where it belongs: copied next to the place first, then swapped in by renaming, so there is
+# never half an application there. Only an earlier copy of the same application (the same bundle identifier) is ever replaced.
+#
+# The swap is two renames. If this script is ended between them (or the Mac loses power), the earlier copy is not lost: it
+# is put back at once when the script is ended by a signal or an error, and otherwise the next run finds it next to the
+# place and puts it back before doing anything else.
+PIP_TMP=""; PIP_OLD=""; PIP_DEST=""
+pip_undo() {
+  if [ -n "$PIP_DEST" ]; then
+    if [ ! -e "$PIP_DEST" ] && [ -n "$PIP_OLD" ] && [ -e "$PIP_OLD" ]; then mv "$PIP_OLD" "$PIP_DEST" 2>/dev/null || true; fi
+    if [ -n "$PIP_TMP" ]; then rm -rf "$PIP_TMP"; fi
+  fi
+  PIP_DEST=""
+}
+put_in_place() {
+  local src="$1" dest="$2" dir base id want left
+  dir="$(dirname "$dest")"; base="$(basename "$dest")"
+  case "$base" in *.app) ;; *) echo "build.sh: $dest is not an application" >&2; return 1 ;; esac
+  want="$(bundle_id_of "$src")"
+  case "$want" in local.strata-research.*) ;; *) echo "build.sh: $src is not a build of Strata; nothing was replaced" >&2; return 1 ;; esac
+  mkdir -p "$dir"
+  # what an interrupted earlier run left: the copy it had moved aside comes back when there is none in place
+  for left in "$dir"/."$base".old.*; do
+    [ -e "$left" ] || continue
+    if [ ! -e "$dest" ] && [ "$(bundle_id_of "$left")" = "$want" ]; then
+      mv "$left" "$dest" && echo "build.sh: an earlier run was interrupted; the application it had moved aside is back at $dest"
+    fi
+  done
+  if [ -e "$dest" ]; then
+    id="$(bundle_id_of "$dest")"
+    if [ "$id" != "$want" ]; then echo "build.sh: $dest is another application (${id:-no identifier}); nothing was replaced" >&2; return 1; fi
+  fi
+  if [ -e "$dest" ]; then  # with a copy in place, what earlier runs left next to it is only in the way
+    for left in "$dir"/."$base".old.* "$dir"/."$base".new.*; do
+      [ -d "$left" ] && [ ! -L "$left" ] || continue
+      id="$(bundle_id_of "$left")"   # a copy that was never finished has none
+      if [ "$id" = "$want" ] || { [ -z "$id" ] && [ "${left##*.new.}" != "$left" ]; }; then rm -rf "$left"; fi
+    done
+  fi
+  PIP_TMP="$dir/.$base.new.$$"; PIP_OLD="$dir/.$base.old.$$"; PIP_DEST="$dest"
+  trap 'pip_undo' EXIT
+  trap 'pip_undo; exit 130' INT TERM HUP
+  rm -rf "$PIP_TMP"
+  /usr/bin/ditto "$src" "$PIP_TMP"
+  if [ -e "$dest" ]; then mv "$dest" "$PIP_OLD"; fi
+  if ! mv "$PIP_TMP" "$dest"; then
+    pip_undo
+    trap - EXIT INT TERM HUP
+    return 1
+  fi
+  PIP_DEST=""
+  trap - EXIT INT TERM HUP
+  rm -rf "$PIP_OLD"
+  touch "$dest"
+  if [ "$REGISTER" = 1 ]; then
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$dest" >/dev/null 2>&1 || true
+  fi
+}
+
+if [ "$MODE" = swap ]; then
+  [ -d "$APP" ] || { echo "build.sh: there is no staged build at $APP" >&2; exit 1; }
+  [ -n "$DEST" ] || { echo "build.sh: --swap needs the place of the application" >&2; exit 2; }
+  if [ -n "$AFTER_PID" ]; then
+    n=0
+    while kill -0 "$AFTER_PID" 2>/dev/null && [ "$n" -lt 600 ]; do /bin/sleep 0.2; n=$((n + 1)); done
+    if kill -0 "$AFTER_PID" 2>/dev/null; then echo "build.sh: process $AFTER_PID is still running; nothing was replaced" >&2; exit 1; fi
+  fi
+  if same_place "$APP" "$DEST"; then
+    echo "build.sh: the new application was built where it runs from, at $DEST"
+  else
+    put_in_place "$APP" "$DEST"
+    rm -rf "$APP"
+    echo "build.sh: the new application is in place at $DEST"
+  fi
+  # opened with an empty environment, the way the Finder opens it
+  if [ "$OPEN" = 1 ]; then /usr/bin/env -i /usr/bin/open "$DEST"; fi
+  exit 0
+fi
+
+SWIFTC="$(/usr/bin/xcrun --find swiftc 2>/dev/null || true)"
+if [ ! -x "$SWIFTC" ]; then
+  echo "build.sh: the Swift compiler was not found. Install Xcode's command line tools once (xcode-select --install), then run this again." >&2
+  exit 1
+fi
+SDK="$(/usr/bin/xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
+case "$(uname -m)" in arm64) TARGET=arm64-apple-macos13.0 ;; *) TARGET=x86_64-apple-macos13.0 ;; esac
+COMPILE=("$SWIFTC" -O -swift-version 5 -target "$TARGET")
+if [ -n "$SDK" ]; then COMPILE+=(-sdk "$SDK"); fi
+# the Python that writes Info.plist is this copy's own (or the system's); the one of the copy the application will start
+# is only asked for the stamp of its sources
+PY="$ROOT/backend/.venv/bin/python"; [ -x "$PY" ] || PY=/usr/bin/python3
+
+mkdir -p "$OUT"
+
+# The icon is drawn by icon/make_icon.swift, and made again only when that file changes.
+ICON="$OUT/Strata.icns"
+ICON_KEY="$(/usr/bin/shasum -a 256 "$HERE/icon/make_icon.swift" | cut -c1-16)"
+if [ ! -f "$ICON" ] || [ "$(cat "$OUT/icon.key" 2>/dev/null || true)" != "$ICON_KEY" ]; then
+  "${COMPILE[@]}" "$HERE/icon/make_icon.swift" -o "$OUT/make_icon"
+  rm -rf "$OUT/Strata.iconset"
+  "$OUT/make_icon" "$OUT/Strata.iconset" >/dev/null
+  /usr/bin/iconutil -c icns "$OUT/Strata.iconset" -o "$ICON"
+  echo "$ICON_KEY" > "$OUT/icon.key"
+fi
+
+SOURCES=("$HERE"/Sources/*.swift); FLAGS=()
+if [ "$MODE" = test ]; then
+  if [ -z "$TEST_DIR" ] || [ -z "$SUPPORT_NAME" ]; then echo "build.sh: --test needs --test-dir and --support-name" >&2; exit 2; fi
+  BUNDLE_ID="local.strata-research.StrataLifecycleTest"; NAME="Strata Lifecycle Test"
+  SOURCES+=("$HERE"/TestSupport/*.swift); FLAGS=(-D STRATA_TEST)
+fi
+
+STAGE="$APP.building.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+trap 'rm -rf "$STAGE"' EXIT
+"${COMPILE[@]}" ${FLAGS[@]+"${FLAGS[@]}"} "${SOURCES[@]}" -o "$STAGE/Contents/MacOS/Strata"
+cp "$ICON" "$STAGE/Contents/Resources/Strata.icns"
+
+# What the application was built from: "Check for Updates" compares this with the sources on disk.
+STAMP="$( (cd "$CHECKOUT" 2>/dev/null && "$CHECKOUT/backend/.venv/bin/python" -m strata.desktop stamp 2>/dev/null || true) | /usr/bin/sed -n 's/.*"stamp": *"\([0-9a-f]*\)".*/\1/p' | tail -1)"
+# Where this copy came from, to compare with at "Check for Updates". A name or token written into a web address
+# (https://name:token@host/…) is left out: the application's Info.plist is readable by every program on this Mac.
+REMOTE="$(/usr/bin/git -C "$CHECKOUT" remote get-url origin 2>/dev/null | /usr/bin/sed -E 's#^([Hh][Tt][Tt][Pp][Ss]?://)[^/@]*@#\1#' || true)"
+
+"$PY" -I - "$STAGE/Contents/Info.plist" "$NAME" "$BUNDLE_ID" "$VERSION" "$(date +%Y%m%d.%H%M)" "$CHECKOUT" "$STAMP" "$REMOTE" \
+      "$TEST_DIR" "$SUPPORT_NAME" "$PORTS" "$HIDDEN" "$REAL_DATA" "${#ENVS[@]}" ${ENVS[@]+"${ENVS[@]}"} ${TIMES[@]+"${TIMES[@]}"} <<'PY'
+import plistlib
+import sys
+
+out, name, bundle_id, version, build, checkout, stamp, remote, test_dir, support, ports, hidden, real, n_env = sys.argv[1:15]
+info = {
+    "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Strata",
+    "CFBundleIconFile": "Strata", "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
+    "CFBundleShortVersionString": version, "CFBundleVersion": build, "LSMinimumSystemVersion": "13.0",
+    "NSHighResolutionCapable": True, "NSPrincipalClass": "NSApplication", "LSApplicationCategoryType": "public.app-category.finance",
+    # closing always goes through the application's own Quit, which stops the engine it started
+    "NSSupportsAutomaticTermination": False, "NSSupportsSuddenTermination": False,
+    "StrataCheckout": checkout, "StrataSourceStamp": stamp, "StrataRemote": remote,
+}
+if test_dir:  # a test copy: its own folders, ports and data, and no window in front of the person at the Mac
+    info.update({"StrataTestDir": test_dir, "StrataSupportName": support, "StrataTestHidden": hidden == "1", "StrataTestRealData": real == "1"})
+    if ports.split():
+        info["StrataPorts"] = [int(p) for p in ports.split()]
+    rest = sys.argv[15:]
+    env = dict(a.split("=", 1) for a in rest[:int(n_env)])
+    if env:
+        info["StrataEnv"] = env
+    times = {k: float(v) for k, v in (a.split("=", 1) for a in rest[int(n_env):])}
+    if times:  # shorter waits than the application's usual ones, for a test of what happens after them
+        info["StrataTestTimes"] = times
+    if hidden == "1":
+        info["LSUIElement"] = True
+with open(out, "wb") as f:
+    plistlib.dump(info, f)
+PY
+
+/usr/bin/codesign --force --sign - "$STAGE" >/dev/null 2>&1
+/usr/bin/codesign --verify --strict "$STAGE"
+rm -rf "$APP"
+mv "$STAGE" "$APP"
+trap - EXIT
+echo "build.sh: built $APP (sources ${STAMP:-unknown})"
+
+if [ "$MODE" = install ]; then
+  WHY=""
+  if [ -z "$DEST" ]; then
+    if [ -w /Applications ]; then
+      DEST=/Applications
+    else
+      DEST="$HOME/Applications"
+      WHY=" (this user cannot write to /Applications, so the Applications folder of this user is used; Spotlight and the Dock find it there too)"
+    fi
+  fi
+  DEST="$(mkdir -p "$DEST" && cd "$DEST" && pwd -P)"
+  if ! same_place "$APP" "$DEST/Strata.app"; then
+    put_in_place "$APP" "$DEST/Strata.app"
+    rm -rf "$APP"   # one Strata.app on this Mac: the installed one
+  fi
+  if [ "$REGISTER" = 1 ]; then /usr/bin/mdimport "$DEST/Strata.app" >/dev/null 2>&1 || true; fi
+  echo "build.sh: Strata is installed at $DEST/Strata.app$WHY"
+  # A second copy of the application elsewhere: Spotlight would offer both, and they would not know of each other's windows.
+  {
+    for other in /Applications/Strata.app "$HOME/Applications/Strata.app"; do echo "$other"; done
+    if [ "$REGISTER" = 1 ]; then /usr/bin/mdfind "kMDItemCFBundleIdentifier == '$BUNDLE_ID'" 2>/dev/null || true; fi
+  } | /usr/bin/sort -u | while IFS= read -r other; do
+    [ -d "$other" ] || continue
+    other="$(cd "$other" 2>/dev/null && pwd -P || true)"
+    [ -n "$other" ] || continue
+    if [ "$other" != "$DEST/Strata.app" ] && [ "$(bundle_id_of "$other")" = "$BUNDLE_ID" ]; then
+      echo "build.sh: another copy of the Strata application is at $other. Move it to the Trash, so that there is one to open."
+    fi
+  done
+  # A copy that is open now keeps running the build it was started from.
+  /bin/ps -axo pid=,comm= 2>/dev/null | while read -r pid comm; do
+    case "$comm" in */Contents/MacOS/Strata) ;; *) continue ;; esac
+    running="${comm%/Contents/MacOS/Strata}"
+    if [ "$running" = "$DEST/Strata.app" ]; then
+      echo "build.sh: Strata is open now (process $pid). Quit it and open it again to use the new build."
+    elif [ "$(bundle_id_of "$running")" = "$BUNDLE_ID" ]; then
+      echo "build.sh: another copy of the Strata application is open now (process $pid, $running); it is not the one that was just installed."
+    fi
+  done
+fi

@@ -790,6 +790,19 @@ def option_sources(store: MarketStore) -> list[dict]:
     return out
 
 
+OFFLINE = "Nothing is collected while the computer is asleep or off, or while Strata is not running."
+OFFLINE_KEEPS = OFFLINE + " With this source that costs nothing but time: the next cycle collects every session since the last stored one."
+OFFLINE_LOSES = OFFLINE + " Run the collector on a machine that stays on (see README: unattended collection) if gaps matter."
+
+
+def offline_note(store: MarketStore | None = None, cfg: dict | None = None) -> str:
+    """What a missed session costs with the option source the collector uses now (V12.1: also said where the Mac application
+    explains what closing Strata does)."""
+    cfg = cfg or load_config()
+    cur = next((x for x in option_sources(store or MarketStore()) if x["name"] == cfg["options"]["provider"]), None)
+    return OFFLINE_KEEPS if cur and cur["keeps_expired"] else OFFLINE_LOSES
+
+
 def state(store: MarketStore | None = None) -> dict:
     store = store or MarketStore()
     cfg = load_config()
@@ -814,8 +827,7 @@ def state(store: MarketStore | None = None) -> dict:
             "universe": (f"Every listed contract within {band:g}% of the previous close that expires within {max_dte} days, calls and puts as chosen." if keeps
                          else "Contracts constructed around the previous close at the chosen expirations, nearest the money first."),
             "continue": None if cont is None else {**cont, "in_effect": same},
-            "offline": ("Nothing is collected while the computer is asleep or off, or while Strata is not running. With this source that costs nothing but time: the next cycle collects every session since the last stored one." if keeps
-                        else "Nothing is collected while the computer is asleep or off, or while Strata is not running. Run the collector on a machine that stays on (see README: unattended collection) if gaps matter."),
+            "offline": OFFLINE_KEEPS if keeps else OFFLINE_LOSES,
             "safety": "The collector only reads market data (GET requests). It cannot place, change or read orders: no trading endpoint is reachable from this code.",
             "how_to_schedule": "While the Strata server is running the collector starts by itself after each close. To collect without the app open, schedule `strata collect --once` (cron or launchd) on a machine that stays awake."}
 

@@ -82,7 +82,11 @@ RESEARCH_PROMPT = (
 )
 
 WHAT_TO_DO_SIGN_IN = "Open a terminal, run claude, and sign in there. Strata never asks for your login."
-WHAT_TO_DO_INSTALL = "Install Claude Code, or write the full path of the claude program under Settings (claude_code.path), then ask again."
+# V12.1: where Strata can open Claude Code's own sign-in for its owner (sign_in_here), the page shows a button for it
+WHAT_TO_DO_SIGN_IN_HERE = ("Press Sign in to Claude: Claude Code's own sign-in opens in a Terminal window and continues in your "
+                           "browser. Strata never sees your login.")
+WHAT_TO_DO_INSTALL = ("Install Claude Code, or give the full path of the claude program under Settings (AI interpreter, Claude Code "
+                      "program), then ask again.")
 
 
 class Busy(RuntimeError):
@@ -123,8 +127,19 @@ def _arg_setting(key: str, default: str) -> str:
 
 
 # ----------------------------------------------------------------------------- the program
+def usual_places() -> list[Path]:
+    """Where the claude program is installed when it is not on PATH. A server started by the Mac application, or by anything
+    else that is not a shell, has the bare PATH of the system (/usr/bin:/bin:/usr/sbin:/sbin) and none of the folders a shell
+    profile adds: the native installer's ~/.local/bin first, then the folders of the other ways to install it."""
+    from strata.desktop import tool_dirs
+    home = Path.home()
+    first = [home / ".local" / "bin", home / ".claude" / "local"]
+    return first + [d for d in tool_dirs() if d not in first]
+
+
 def find_program() -> str | None:
-    """The setting claude_code.path, else `claude` on PATH, else ~/.local/bin/claude when it is an executable file."""
+    """The setting claude_code.path, else `claude` on PATH, else the first executable `claude` in the usual places
+    (~/.local/bin, then the other folders programs of this kind are installed to)."""
     configured = str(_setting("claude_code.path", "") or "").strip()
     if configured:
         p = Path(configured).expanduser()
@@ -132,20 +147,42 @@ def find_program() -> str | None:
     found = shutil.which("claude")
     if found:
         return found
-    p = Path.home() / ".local" / "bin" / "claude"
-    return str(p) if p.is_file() and os.access(p, os.X_OK) else None
+    for folder in usual_places():
+        p = folder / "claude"
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return None
 
 
 _SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 
 
-def child_env(base: dict | None = None) -> dict:
+def child_env(base: dict | None = None, program: str | None = None) -> dict:
     """The child's environment (contract G2): the server's without ANTHROPIC_*, CLAUDE_*, CLAUDECODE and every name that looks
-    like a credential, then the two switches that keep the owner's memory and CLAUDE.md files out of the conversation."""
+    like a credential, then the two switches that keep the owner's memory and CLAUDE.md files out of the conversation.
+
+    V12.1: HOME, USER and LOGNAME are always there. The program finds the login its owner made through them (measured with
+    2.1.339: without USER, `claude auth status` answers "not logged in" for an account that is), and a server started
+    outside a shell cannot be relied on to have them. With `program`, its own folder is on PATH: an installation through
+    npm is a script that looks for `node` there."""
     src = dict(os.environ if base is None else base)
     env = {k: v for k, v in src.items()
            if not (k.upper().startswith("ANTHROPIC_") or k.upper().startswith("CLAUDE_") or k.upper() == "CLAUDECODE"
                    or _SECRET_NAME.search(k))}
+    if not (env.get("HOME") and env.get("USER") and env.get("LOGNAME")):
+        try:
+            import pwd
+            me = pwd.getpwuid(os.getuid())
+            env["HOME"] = env.get("HOME") or me.pw_dir
+            env["USER"] = env.get("USER") or me.pw_name
+            env["LOGNAME"] = env.get("LOGNAME") or env["USER"]
+        except (ImportError, KeyError, OSError):
+            pass  # no account database (not a Unix): the program is given what there is
+    if program:
+        folder = str(Path(program).parent)
+        parts = [x for x in env.get("PATH", "").split(os.pathsep) if x]
+        if folder not in parts:
+            env["PATH"] = os.pathsep.join(parts + [folder])
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
     return env
@@ -161,7 +198,7 @@ def version(program: str) -> str | None:
         return _versions[program]
     v = None
     try:
-        r = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=VERSION_SECONDS, env=child_env(),
+        r = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=VERSION_SECONDS, env=child_env(program=program),
                            stdin=subprocess.DEVNULL)
         line = (r.stdout or "").strip().splitlines()
         v = line[0][:80] if r.returncode == 0 and line else None
@@ -193,7 +230,7 @@ def signed_in(program: str) -> bool | None:
     if hit is not None and hit[1] > time.monotonic():
         return hit[0]
     try:
-        r = subprocess.run([program, "auth", "status"], capture_output=True, text=True, timeout=AUTH_SECONDS, env=child_env(),
+        r = subprocess.run([program, "auth", "status"], capture_output=True, text=True, timeout=AUTH_SECONDS, env=child_env(program=program),
                            stdin=subprocess.DEVNULL, cwd=str(_work_dir(create=True)))
         said = _logged_in(r.returncode, r.stdout or "")
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -214,27 +251,119 @@ def status() -> dict:
     cc: dict = {"found": False, "version": None, "signed_in": None, "ready": False, "problem": None, "what_to_do": None}
     configured = str(_setting("claude_code.path", "") or "").strip()
     program = find_program()
+    here = False
     if program is None:
-        cc["problem"] = (f"The program named in the setting claude_code.path ({configured}) is not an executable file." if configured
+        cc["problem"] = (f"The Claude Code program named under Settings ({configured}) is not an executable file." if configured
                          else "Strata could not find the Claude Code program on this computer.")
         cc["what_to_do"] = WHAT_TO_DO_INSTALL
     else:
         cc["found"] = True
-        cc["version"] = version(program)
-        if _offline():
+        if _offline():  # offline, the program is not started at all: not even to ask its version
             cc["problem"] = "Strata is running offline (STRATA_OFFLINE is set), so it does not start Claude Code, which needs the internet."
             cc["what_to_do"] = "Start Strata without STRATA_OFFLINE to ask Claude Code."
         else:
+            cc["version"] = version(program)
             cc["signed_in"] = signed_in(program)
+            here = sign_in_here(program)
             if cc["signed_in"] is False:
                 cc["problem"] = "Claude Code is not signed in on this computer."
-                cc["what_to_do"] = WHAT_TO_DO_SIGN_IN
+                cc["what_to_do"] = WHAT_TO_DO_SIGN_IN_HERE if here else WHAT_TO_DO_SIGN_IN
             else:
                 cc["ready"] = True
                 if cc["signed_in"] is None:
-                    cc["what_to_do"] = ("Strata could not tell whether Claude Code is signed in. If an answer fails, "
-                                        + WHAT_TO_DO_SIGN_IN[0].lower() + WHAT_TO_DO_SIGN_IN[1:])
-    return {"engine": eng, "claude_code": cc, "chosen": eng == ENGINE}
+                    how = WHAT_TO_DO_SIGN_IN_HERE if here else WHAT_TO_DO_SIGN_IN
+                    cc["what_to_do"] = "Strata could not tell whether Claude Code is signed in. If an answer fails, " + how[0].lower() + how[1:]
+    # sign_in_here (V12.1): the page may offer a button that opens Claude Code's own sign-in (POST /api/ask/sign-in)
+    return {"engine": eng, "claude_code": cc, "chosen": eng == ENGINE, "sign_in_here": here}
+
+
+# ----------------------------------------------------------------------------- signing in again (V12.1)
+SIGN_IN_FILE = "Sign in to Claude.command"
+OPENER = ["/usr/bin/open"]  # hands a file to the system to open with the program its owner chose for it
+SIGN_IN_PREFIX = "strata-sign-in-"
+_sign_in_folder: Path | None = None  # the private folder of this process's last sign-in file, removed before the next one is made
+_sign_in_lock = threading.Lock()
+
+
+def _mac() -> bool:
+    return sys.platform == "darwin"
+
+
+def sign_in_here(program: str | None = None) -> bool:
+    """Can Strata open Claude Code's own sign-in for its owner? On a Mac, when the program found is Claude Code by its own
+    account (`--version`). Strata then only STARTS the program's `auth login` in a Terminal window: what is typed or approved
+    there goes to the program and the browser, never through Strata."""
+    if not _mac() or _offline():
+        return False
+    program = program or find_program()
+    return bool(program) and "claude code" in str(version(program) or "").lower()
+
+
+def _plain_env() -> dict:
+    """For the program that opens the sign-in window: who the user is and the system's own PATH, nothing of this server's.
+    (A program the system starts for a request inherits the requester's environment: a Terminal started here must not carry
+    this server's switches into the shells its owner opens in it later.)"""
+    src = child_env()
+    env = {k: src[k] for k in ("HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "LANG", "__CF_USER_TEXT_ENCODING") if src.get(k)}
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    return env
+
+
+def open_sign_in() -> dict:
+    """POST /api/ask/sign-in: write a two-line command file that runs `<the program> auth login` and hand it to the system
+    to open (Terminal, unless the owner chose another program for such files). Returns {"opened": bool, "message": str}.
+
+    The program is the one every question already runs; it is named in the file as one quoted word, so a path with spaces or
+    shell characters stays a path. The file is NOT in the data folder: a container may share that folder, and a process
+    there could swap the file between its writing and Terminal running it on the computer. It lies in a private folder of
+    its own (_sign_in_file)."""
+    import shlex
+    program = find_program()
+    if not sign_in_here(program):
+        return {"opened": False, "message": WHAT_TO_DO_SIGN_IN}
+    text = ("#!/bin/sh\n# Written by Strata: opens Claude Code's own sign-in. Strata does not see what is entered here.\n"
+            "PATH=" + shlex.quote(str(Path(str(program)).parent)) + ':"$PATH"; export PATH\n'
+            "clear\n" + shlex.quote(str(program)) + " auth login\n"
+            "echo\necho 'You can close this window and go back to Strata.'\n")
+    try:
+        script = _sign_in_file(text)
+        subprocess.run([*OPENER, str(script)], check=True, timeout=15, stdin=subprocess.DEVNULL, capture_output=True, env=_plain_env())
+    except (OSError, subprocess.SubprocessError) as e:
+        _remove_sign_in_folder()  # nothing was opened from it
+        return {"opened": False, "message": f"The sign-in window could not be opened ({type(e).__name__}). " + WHAT_TO_DO_SIGN_IN}
+    forget_status()  # the next look asks the program again
+    return {"opened": True, "message": "Claude Code's sign-in is open in a Terminal window. When it says you are signed in, come back here: Strata checks again by itself."}
+
+
+def _remove_sign_in_folder(locked: bool = False) -> None:
+    """Remove the private folder of this process's last sign-in file, and only that folder."""
+    global _sign_in_folder
+    if not locked:
+        with _sign_in_lock:
+            return _remove_sign_in_folder(locked=True)
+    if _sign_in_folder is not None:
+        shutil.rmtree(_sign_in_folder, ignore_errors=True)
+        _sign_in_folder = None
+
+
+def _sign_in_file(text: str) -> Path:
+    """Write the sign-in command file in a new private folder (tempfile.mkdtemp: mode 0700, in the user's temporary folder),
+    created new and never through a link, owner-only and executable. The folder of this process's previous sign-in is removed
+    first: a window opened from it has read the file long ago, and only that one folder is ever removed."""
+    import tempfile
+    global _sign_in_folder
+    with _sign_in_lock:
+        _remove_sign_in_folder(locked=True)
+        folder = Path(tempfile.mkdtemp(prefix=SIGN_IN_PREFIX))
+        _sign_in_folder = folder
+        script = folder / SIGN_IN_FILE
+        fd = os.open(script, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), 0o700)
+        try:
+            os.fchmod(fd, 0o700)  # the umask may have taken bits away; the file must be executable by its owner
+            os.write(fd, text.encode("utf-8"))
+        finally:
+            os.close(fd)
+        return script
 
 
 # ----------------------------------------------------------------------------- the command
@@ -320,12 +449,21 @@ def scrub(text: str) -> str:
     return t[:400]
 
 
+def _log_place() -> str:
+    """Where the owner finds the server's log: a server started by the Mac application writes it to a file the application
+    shows; one started from a terminal prints it there."""
+    if os.environ.get("STRATA_DESKTOP") == "1":
+        return "Strata menu, View Diagnostic Logs"
+    return "the output of strata serve; python -m strata.mcp_server --self-test checks the research tools alone"
+
+
 def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float | None = None) -> dict:
     if kind == "not_found":
         return {"kind": kind, "message": detail or "Strata could not find the Claude Code program on this computer.",
                 "what_to_do": WHAT_TO_DO_INSTALL}
     if kind == "not_signed_in":
-        return {"kind": kind, "message": "Claude Code is not signed in on this computer.", "what_to_do": WHAT_TO_DO_SIGN_IN}
+        return {"kind": kind, "message": "Claude Code is not signed in on this computer.",
+                "what_to_do": WHAT_TO_DO_SIGN_IN_HERE if sign_in_here() else WHAT_TO_DO_SIGN_IN}
     if kind == "usage_limit":
         when = f" It resets at {reset}." if reset else ""
         return {"kind": kind, "message": "The usage limit of your Claude plan has been reached." + when,
@@ -333,7 +471,7 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
     if kind == "tools_unavailable":
         return {"kind": kind,
                 "message": "Claude Code could not start Strata's research tools, so it was stopped before it could answer without them.",
-                "what_to_do": "Check that Strata's MCP server starts (python -m strata.mcp_server --self-test), then ask again."}
+                "what_to_do": f"Restart Strata, then ask again. If it happens again, the reason is in Strata's log ({_log_place()})."}
     if kind == "tools_not_ready":
         return {"kind": "tools_unavailable",
                 "message": "Strata's research tools were still starting when Claude Code began, and nothing was calculated in this turn. "
@@ -346,10 +484,10 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
     if kind == "timeout":
         m = f"{minutes:g}" if minutes is not None else "the allowed number of"
         return {"kind": kind, "message": f"The answer took longer than {m} minutes, so it was stopped.",
-                "what_to_do": "Ask a narrower question, or raise claude_code.max_minutes under Settings."}
+                "what_to_do": "Ask a narrower question, or raise the time limit for one answer under Settings (AI interpreter)."}
     msg = "Claude Code stopped with a problem." + (f" It said: {scrub(detail)}" if detail else "")
     return {"kind": "failed", "message": msg,
-            "what_to_do": "Try again. If it keeps happening, run claude in a terminal to see what it says."}
+            "what_to_do": f"Try again. If it keeps happening, Strata's log holds what Claude Code said ({_log_place()})."}
 
 
 def _reset_words(v: Any) -> str | None:
@@ -746,7 +884,7 @@ def _execute(run: dict, question: str) -> tuple[dict | None, list[float]]:
         if run["stop_reason"]:
             return _error(run["stop_reason"], minutes=_max_seconds() / 60), []
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(_work_dir(data_dir)),
-                                env=child_env(), start_new_session=True, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                                env=child_env(program=program), start_new_session=True, text=True, encoding="utf-8", errors="replace", bufsize=1)
         run["proc"] = proc
     limit = _max_seconds()
     timer = threading.Timer(limit, _terminate, args=(run, "timeout"))
@@ -1150,6 +1288,8 @@ def _finish(run: dict, err: dict | None, tool_numbers: list[float]) -> None:
                 run["unsaved"] = stored  # written at the next read of the conversation (see _reconcile), or at the server's stop
     if err is not None:
         _emit(run, {"type": "error", "error": err})
+        if err.get("kind") in ("failed", "tools_unavailable", "not_signed_in", "usage_limit", "timeout"):
+            print(f"[strata] Claude Code: turn {turn.get('n')} of conversation {run.get('sid')} ended as {err.get('kind')}: {scrub(err.get('message') or '')}", flush=True)
     with run["lock"]:
         final = json.loads(json.dumps(_public(turn), default=str))
         run["events"].append({"type": "done", "turn": final})

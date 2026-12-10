@@ -1,0 +1,990 @@
+"""What the Mac application (macos/) asks of Python. Nothing of the research engine is imported here, so every command
+answers quickly and works while the server is down.
+
+    python -m strata.desktop where          the data folder, and any server already running on it
+    python -m strata.desktop interface      is the built interface as new as its sources? build it when it is not
+    python -m strata.desktop updates        this copy against GitHub; the running engine against the code; the app against its source
+    python -m strata.desktop update         bring this copy up to date (fast-forward only, never over local changes)
+    python -m strata.desktop diagnostics    versions, states and the ends of the logs, with credentials and names removed
+    python -m strata.desktop stamp          the fingerprint of the application's own sources
+
+Every command prints one JSON object. The application shows the sentences found in it as they are, so the wording lives
+here, where it is tested, and not in the application."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+# ----------------------------------------------------------------------------- where
+def _alive(pid) -> bool:
+    """Whether a process of this user has that id now. A process that exists but belongs to another user (PermissionError)
+    cannot be this user's server, so it counts as not alive, just like a process that does not exist."""
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except PermissionError:
+        return False
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+
+
+LEASE_SLACK = 5.0  # seconds: ps reports whole seconds and the lease records its start time to the second
+
+
+def _process_started(pid) -> float | None:
+    """When the process with that id started (seconds since the epoch), or None when that cannot be told."""
+    try:
+        # ps writes the time in its own time zone and mktime reads it in this process's: ps is given the same one
+        zone = {"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}  # an empty TZ is a zone too (UTC)
+        r = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
+                           env={"LC_ALL": "C", "PATH": SYSTEM_PATH, **zone}, stdin=subprocess.DEVNULL)
+        return time.mktime(time.strptime(r.stdout.strip(), "%a %b %d %H:%M:%S %Y"))
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, OverflowError):
+        return None
+
+
+def _lease_time(d: dict, holder: dict, path: Path) -> float | None:
+    """The latest time the holder named in the lease can have started: the start time the lease records for it, else the
+    last beat, else the file's modification time."""
+    started = holder.get("started")
+    if started:
+        try:
+            t = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
+            return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            pass
+    try:
+        if d.get("beat"):
+            return float(d["beat"])
+    except (TypeError, ValueError):
+        pass
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _same_process(pid, lease_time: float | None) -> bool:
+    """A lease outlives a server that was killed, and its process id may since have been given to another program. That
+    program started after the lease was written, so a process that started later than the lease is not the server it
+    names. When the start time cannot be read, the process is taken to be the server, as before."""
+    if lease_time is None:
+        return True
+    began = _process_started(pid)
+    return began is None or began <= lease_time + LEASE_SLACK
+
+
+def _port_of(url) -> int | None:
+    try:
+        from urllib.parse import urlsplit
+        return urlsplit(str(url or "")).port
+    except ValueError:
+        return None
+
+
+def running(data_dir: Path) -> list[dict]:
+    """Servers that hold this data folder now. First the one that holds the server lock (strata.core.single): the lock is
+    released by the kernel when its process ends, so this is never a stale description. Then the server named in the lease
+    of this kernel, if its process is alive (a server that runs without the lock: an older version, or one started with the
+    guard switched off). Each names a port to ask; whether anything answers there is for the caller to find out. The
+    application starts no engine of its own while this list is not empty."""
+    from strata.core import instance, single
+    out: list[dict] = []
+    try:
+        h = single.holder(data_dir)
+    except OSError:
+        h = None
+    if h is not None:
+        out.append({"source": "lock", "pid": h.get("pid"), "port": h.get("port") or _port_of(h.get("url")), "desktop": bool(h.get("desktop"))})
+    try:
+        lease = data_dir / instance.FILE
+        d = json.loads(lease.read_text())
+        h = d.get("holder") or {}
+        if (d.get("kernel") == instance.kernel_id() and not d.get("released") and h.get("role") == "server" and _alive(h.get("pid"))
+                and not any(o["pid"] == h.get("pid") for o in out) and _same_process(h.get("pid"), _lease_time(d, h, lease))):
+            out.append({"source": "lease", "pid": h.get("pid"), "port": _port_of(h.get("url")), "desktop": False})
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def _repo() -> Path:
+    from strata.config import REPO_ROOT
+    return REPO_ROOT
+
+
+def _newest_code() -> float:
+    newest = 0.0
+    for root, dirs, files in os.walk(_repo() / "backend" / "strata"):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for f in files:
+            if f.endswith(".py"):
+                try:
+                    newest = max(newest, os.stat(os.path.join(root, f)).st_mtime)
+                except OSError:
+                    pass
+    return newest
+
+
+UPDATE_LOCK = "strata-update.lock"  # in .git: held by update() for its whole run
+
+
+def _update_lock_file() -> Path | None:
+    """The file an update holds a lock on. Only a checkout with a .git folder can be updated, so only it has one."""
+    git = _repo() / ".git"
+    return git / UPDATE_LOCK if git.is_dir() else None
+
+
+def updating() -> bool:
+    """Whether an update of this copy is running now in another process (or through another open file of this one). It is
+    told by trying a shared lock and letting go of it at once, so asking never delays the update."""
+    try:
+        import fcntl
+    except ImportError:  # Windows: no lock is taken, so there is nothing to see
+        return False
+    try:
+        path = _update_lock_file()
+        if path is None:
+            return False
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:  # no lock file: no update has ever run here
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def where() -> dict:
+    from strata.config import ENGINE_VERSION, REPO_ROOT, get_settings
+    data = get_settings().data_dir
+    return {"ok": True, "home": str(REPO_ROOT), "data_dir": str(data), "engine_version": ENGINE_VERSION,
+            "python": sys.version.split()[0], "interface_dir": str(interface_dir()), "running": running(data),
+            "code_changed": round(_newest_code(), 3), "updating": updating()}
+
+
+# ----------------------------------------------------------------------------- programs outside a shell
+def tool_dirs() -> list[Path]:
+    """Folders where command-line programs usually live, for a process started without a shell profile (its PATH is the
+    system's bare /usr/bin:/bin:/usr/sbin:/sbin). PATH itself comes first."""
+    home = Path.home()
+    dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    dirs += [home / ".local" / "bin", home / "Library" / "pnpm", Path("/opt/homebrew/bin"), Path("/usr/local/bin"), home / ".volta" / "bin",
+             home / ".npm-global" / "bin", home / ".bun" / "bin"]
+    nvm = home / ".nvm" / "versions" / "node"
+    if nvm.is_dir():
+        def number(p: Path):
+            try:
+                return tuple(int(x) for x in p.name.lstrip("v").split("."))
+            except ValueError:
+                return (0,)
+        dirs += [v / "bin" for v in sorted((d for d in nvm.iterdir() if d.is_dir()), key=number, reverse=True)]
+    seen: set[str] = set()
+    return [d for d in dirs if not (str(d) in seen or seen.add(str(d)))]
+
+
+def find_tool(name: str) -> Path | None:
+    for d in tool_dirs():
+        p = d / name
+        if p.is_file() and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def tool_env(*first: Path, ssh: bool = False) -> dict:
+    """The environment of a build or version-control program this module starts: who the user is, a PATH, and nothing else.
+    In particular none of the provider keys that strata.config may have read from .env into this process."""
+    env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "SHELL") if os.environ.get(k)}
+    parts = [str(p) for p in first] + [p for p in os.environ.get("PATH", "").split(os.pathsep) if p] + SYSTEM_PATH.split(":")
+    seen: set[str] = set()
+    env["PATH"] = os.pathsep.join(p for p in parts if not (p in seen or seen.add(p)))
+    if ssh and os.environ.get("SSH_AUTH_SOCK"):
+        env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
+    return env
+
+
+def _run(cmd: list[str], cwd: Path, env: dict, seconds: float) -> tuple[int, str]:
+    try:
+        r = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL)
+        return r.returncode, ((r.stdout or "") + (r.stderr or ""))[-2000:]
+    except subprocess.TimeoutExpired:
+        return 124, f"stopped after {seconds:.0f} s"
+    except OSError as e:
+        return 127, f"{type(e).__name__}: {e}"
+
+
+def _last_line(said: str, code: int) -> str:
+    lines = [ln.strip() for ln in said.strip().splitlines() if ln.strip()]
+    return _tidy(lines[-1])[:300] if lines else f"exit code {code}"
+
+
+# ----------------------------------------------------------------------------- the built interface
+SOURCES = ("src", "public", "index.html", "package.json", "pnpm-lock.yaml", "vite.config.ts", "tsconfig.json")
+CARRIED = ".carried"  # in assets/: the files of the build before, kept one more round for pages that are still open
+
+
+def interface_dir() -> Path:
+    """Where the server looks for the built interface (strata.api.app)."""
+    return Path(os.environ.get("STRATA_FRONTEND_DIST") or _repo() / "frontend" / "dist")
+
+
+def _newest_source_stat(frontend: Path) -> tuple[float, int]:
+    """The modification time of the newest source file, as seconds and as nanoseconds. The nanoseconds are what a build is
+    stamped with: a time set from them reads back as exactly the same seconds, so the build compares equal, not older."""
+    newest, newest_ns = 0.0, 0
+
+    def see(s: os.stat_result) -> None:
+        nonlocal newest, newest_ns
+        if s.st_mtime_ns > newest_ns:
+            newest, newest_ns = s.st_mtime, s.st_mtime_ns
+
+    for name in SOURCES:
+        p = frontend / name
+        if p.is_file():
+            see(p.stat())
+        elif p.is_dir():
+            for root, _dirs, files in os.walk(p):
+                for f in files:
+                    if f != ".DS_Store":
+                        try:
+                            see(os.stat(os.path.join(root, f)))
+                        except OSError:
+                            pass
+    return newest, newest_ns
+
+
+def newest_source(frontend: Path) -> float:
+    return _newest_source_stat(frontend)[0]
+
+
+def _dependencies_installed(frontend: Path) -> bool:
+    """Whether the program the build runs is installed. An empty or half-filled node_modules (a failed install leaves one)
+    does not count, so the install is tried again."""
+    bin_dir = frontend / "node_modules" / ".bin"
+    return any((bin_dir / name).exists() for name in ("vite", "vite.cmd"))
+
+
+INSTALLED = ".strata-installed"  # in node_modules: a hash of the files the dependencies were last installed from here
+LOCKFILES = ("pnpm-lock.yaml", "package-lock.json")
+INSTALL_RECORDS = (".modules.yaml", ".package-lock.json")  # in node_modules: what pnpm and npm write at each install
+
+
+def _dependency_hash(frontend: Path) -> str:
+    h = hashlib.sha256()
+    for name in ("package.json", *LOCKFILES):
+        try:
+            data = (frontend / name).read_bytes()
+        except OSError:
+            continue
+        h.update(name.encode() + b"\0" + data + b"\0")
+    return h.hexdigest()
+
+
+def _mark_installed(frontend: Path) -> None:
+    """Remember what the dependencies were installed from. Only into a node_modules that is there; never made for it."""
+    try:
+        (frontend / "node_modules" / INSTALLED).write_text(_dependency_hash(frontend) + "\n")
+    except OSError:
+        pass
+
+
+def _install_needed(frontend: Path) -> bool:
+    """Whether the dependencies must be installed before a build: they are missing, or package.json or a lockfile changed
+    since they were installed (the owner pulled in a terminal). Without the marker (an install made by scripts/setup.sh or
+    by hand), a package.json or lockfile newer than the package manager's own record of its last install counts as changed;
+    otherwise what is there is taken as installed and the marker written."""
+    if not _dependencies_installed(frontend):
+        return True
+    modules = frontend / "node_modules"
+    try:
+        return (modules / INSTALLED).read_text().strip() != _dependency_hash(frontend)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return True
+    records = [modules / r for r in INSTALL_RECORDS if (modules / r).is_file()] or [modules]
+    try:
+        installed = max(r.stat().st_mtime for r in records)
+    except OSError:
+        return True
+    for name in ("package.json", *LOCKFILES):
+        try:
+            if (frontend / name).stat().st_mtime > installed:
+                return True
+        except OSError:
+            continue
+    _mark_installed(frontend)
+    return False
+
+
+def _carry(old_assets: Path, new_assets: Path) -> None:
+    """A page that is open keeps asking for the script files of the build it was loaded from. Those of the build being
+    replaced are copied into the new one (their names carry a hash, so nothing is overwritten) and dropped one build later."""
+    if not old_assets.is_dir() or not new_assets.is_dir():
+        return
+    try:
+        before = set((old_assets / CARRIED).read_text().split("\n"))
+    except OSError:
+        before = set()
+    kept = []
+    for f in sorted(old_assets.iterdir()):
+        if f.is_file() and f.name != CARRIED and f.name not in before and not (new_assets / f.name).exists():
+            try:
+                shutil.copy2(f, new_assets / f.name)
+                kept.append(f.name)
+            except OSError:
+                pass
+    (new_assets / CARRIED).write_text("\n".join(kept))
+
+
+def interface(build: bool = True) -> dict:
+    """Is the built interface at least as new as its sources? When it is not (or there is none) and `build` is set, build
+    it: into a folder beside the dependencies, then swapped in by renaming, so a running server never serves half a build.
+    A build that fails leaves the previous one in place, and is not tried again until a source file changes. The
+    dependencies are installed first when they are missing or package.json or a lockfile changed since (_install_needed)."""
+    t0 = time.time()
+    frontend = _repo() / "frontend"
+    dist = interface_dir()
+    index = dist / "index.html"
+    have = index.is_file()
+
+    def out(state: str, detail: str = "", ok: bool | None = None) -> dict:
+        return {"ok": have if ok is None else ok, "state": state, "dist": str(dist), "seconds": round(time.time() - t0, 2), "detail": detail}
+
+    if not frontend.is_dir():
+        return out("current" if have else "missing", "" if have else "This copy of Strata has no frontend folder, so there is no interface to show.")
+    newest = newest_source(frontend)
+    if have and index.stat().st_mtime >= newest:
+        return out("current")
+    if not build:
+        return out("stale" if have else "missing")
+
+    def kept(why: str) -> dict:
+        return out("kept" if have else "missing", why + (" The interface built earlier is shown; it may be older than the code." if have
+                                                         else " There is no built interface to show."))
+
+    work = frontend / "node_modules" / ".strata-build"
+    memo = work / "failed.json"
+    install = _install_needed(frontend)
+    try:
+        failed = json.loads(memo.read_text())
+        # a failure remembered on dependencies that are about to be installed again may not happen on the new ones
+        if not install and abs(float(failed.get("sources", 0)) - newest) < 1e-6:
+            return kept(str(failed.get("why") or "The last build of the interface failed.") + " (Not tried again until a source file changes.)")
+    except (OSError, ValueError, TypeError):
+        pass
+    pnpm = find_tool("pnpm")
+    npm = None if pnpm else find_tool("npm")
+    tool, node = pnpm or npm, find_tool("node")
+    if tool is None or node is None:
+        return kept("Node.js with pnpm (or npm) was not found on this computer, so the interface could not be built.")
+    env = tool_env(tool.parent, node.parent)
+    env["CI"] = "1"  # no prompts, no progress animation
+
+    def fail(why: str) -> dict:
+        try:
+            work.mkdir(parents=True, exist_ok=True)
+            memo.write_text(json.dumps({"sources": newest, "why": why}))
+        except OSError:
+            pass
+        return kept(why)
+
+    if install:
+        code, said = _run([str(tool), "install", "--frozen-lockfile"] if pnpm else [str(tool), "ci"], frontend, env, 900)
+        if code != 0:  # usually the network: not remembered, so the next start tries again
+            return kept(f"Installing what the interface is built with failed ({_last_line(said, code)}).")
+        _mark_installed(frontend)
+    work.mkdir(parents=True, exist_ok=True)
+    import fcntl
+    with open(work / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one build at a time; a second caller waits and then finds the build current
+        # The sources as they are before the build starts: the build is stamped with this time, not with the time it ends,
+        # so a source edited while it runs is newer than the build and the next call builds again.
+        built_from, built_from_ns = _newest_source_stat(frontend)
+        if index.is_file() and index.stat().st_mtime >= built_from:
+            have = True
+            return out("current")
+        new = work / f"dist-{os.getpid()}"
+        shutil.rmtree(new, ignore_errors=True)
+        cmd = [str(tool), "exec", "vite", "build", "--outDir", str(new), "--emptyOutDir"] if pnpm else \
+              [str(tool), "exec", "--", "vite", "build", "--outDir", str(new), "--emptyOutDir"]
+        code, said = _run(cmd, frontend, env, 900)
+        if code != 0 or not (new / "index.html").is_file():
+            shutil.rmtree(new, ignore_errors=True)
+            why = f"Building the interface failed ({_last_line(said, code)})."
+            return kept(why) if code == 124 else fail(why)  # a build that ran out of time may well succeed next time
+        placed = _swap_in(new, dist)
+        if placed:
+            return kept(f"The new build of the interface could not be put in place ({placed}).")
+        stamped = Path(os.path.realpath(dist)) / "index.html"
+        try:
+            os.utime(stamped, ns=(built_from_ns, built_from_ns))
+            if stamped.stat().st_mtime < built_from:  # a file system with coarser times: never leave the build looking stale
+                os.utime(stamped, None)
+        except OSError:
+            pass
+        try:
+            memo.unlink()
+        except OSError:
+            pass
+    have = True
+    return out("built")
+
+
+def _swap_in(new: Path, dist: Path) -> str:
+    """Put the build in `new` where `dist` is, by renaming, so a running server never serves half a build. When dist is a
+    symbolic link, the folder it points to is replaced and the link is left as it is (a running server resolved the link
+    when it started). When the build is on another volume, it is first copied beside dist and then renamed. Returns "" when
+    the build is in place, else what went wrong; the previous build is then still in place."""
+    real = Path(os.path.realpath(dist))
+    pid = os.getpid()
+    staged = real.parent / f".{real.name}.new-{pid}"
+    old = real.parent / f".{real.name}.old-{pid}"
+    try:
+        real.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        shutil.rmtree(new, ignore_errors=True)
+        return _tidy(f"{type(e).__name__}: {e}")
+    shutil.rmtree(staged, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    _carry(real / "assets", new / "assets")
+    try:
+        os.replace(new, staged)
+    except OSError:  # another volume (STRATA_FRONTEND_DIST): copy it there first, while the previous build is still served
+        try:
+            shutil.copytree(new, staged)
+        except (OSError, shutil.Error) as e:
+            shutil.rmtree(staged, ignore_errors=True)
+            return _tidy(f"{type(e).__name__}: {e}")[:300]
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+    try:
+        if real.exists():
+            os.replace(real, old)
+        os.replace(staged, real)
+    except OSError as e:
+        if not real.exists() and old.exists():
+            try:
+                os.replace(old, real)
+            except OSError:
+                pass
+        shutil.rmtree(staged, ignore_errors=True)
+        return _tidy(f"{type(e).__name__}: {e}")[:300]
+    shutil.rmtree(old, ignore_errors=True)
+    return ""
+
+
+# ----------------------------------------------------------------------------- updates
+APP_SOURCES = ("macos/Sources", "macos/icon", "macos/build.sh")
+
+
+def stamp() -> str:
+    """A fingerprint of the application's own sources. The build writes it into the application; when the two differ, the
+    installed application was built from other sources than the ones beside it."""
+    h = hashlib.sha256()
+    root = _repo()
+    files: list[Path] = []
+    for name in APP_SOURCES:
+        p = root / name
+        if p.is_file():
+            files.append(p)
+        elif p.is_dir():
+            files += [f for f in p.rglob("*") if f.is_file() and f.name != ".DS_Store"]
+    for f in sorted(files):
+        h.update(str(f.relative_to(root)).encode())
+        h.update(b"\0")
+        h.update(f.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()[:16] if files else ""
+
+
+def _git(*args: str, seconds: float = 20) -> tuple[int, str]:
+    env = tool_env(ssh=True)
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/usr/bin/true", SSH_ASKPASS="/usr/bin/true", LC_ALL="C",
+               GIT_SSH_COMMAND="ssh -oBatchMode=yes -oConnectTimeout=10")  # never a question nobody can answer
+    try:
+        r = subprocess.run(["git", "-C", str(_repo()), *args], capture_output=True, text=True, timeout=seconds, env=env, stdin=subprocess.DEVNULL)
+        return r.returncode, (r.stdout or "").strip() if r.returncode == 0 else ((r.stderr or r.stdout or "").strip())
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+    except OSError as e:
+        return 127, type(e).__name__
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _same_remote(a: str, b: str) -> bool:
+    def norm(u: str) -> str:
+        u = u.strip().lower().removesuffix("/").removesuffix(".git")
+        u = re.sub(r"^(ssh://)?git@([^:/]+)[:/]", r"\2/", u)
+        return re.sub(r"^https?://([^@/]+@)?", "", u)
+    return norm(a) == norm(b)
+
+
+def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
+    """This copy against the branch it follows. Never changes a file of the working tree: a fetch only records what the
+    remote has. `action` is "update" only when updating is safe by every test here: on the main branch, following the
+    expected remote, strictly behind it, and with no edited file."""
+    code, _ = _git("rev-parse", "--is-inside-work-tree")
+    if code != 0:
+        return {"key": "copy", "state": "not_git", "action": None,
+                "sentence": "This copy of Strata is not a git checkout, so it cannot be compared with GitHub."}
+    _, head = _git("rev-parse", "--short", "HEAD")
+    _, branch = _git("symbolic-ref", "--short", "-q", "HEAD")
+    code, upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if code != 0:
+        return {"key": "copy", "state": "no_upstream", "action": None, "local": head,
+                "sentence": f"This copy ({head}) does not follow a branch on GitHub, so there is nothing to compare it with."}
+    remote = upstream.split("/", 1)[0]
+    _, url = _git("remote", "get-url", remote)
+    reached = True
+    if fetch:
+        code, _ = _git("fetch", "--quiet", remote, seconds=45)
+        reached = code == 0
+    code, counts = _git("rev-list", "--left-right", "--count", f"HEAD...{upstream}")
+    try:
+        ahead, behind = (int(x) for x in counts.split())
+    except ValueError:
+        ahead = behind = 0
+    _, dirty_out = _git("status", "--porcelain", "--untracked-files=no")
+    dirty = len([ln for ln in dirty_out.splitlines() if ln.strip()])
+    incoming = []
+    if behind:
+        _, log = _git("log", "--format=%s", f"HEAD..{upstream}", "-n", "8")
+        incoming = [_tidy(ln)[:140] for ln in log.splitlines() if ln.strip()]
+    d = {"key": "copy", "local": head, "branch": branch, "upstream": upstream, "ahead": ahead, "behind": behind, "changed_files": dirty,
+         "incoming": incoming, "reached": reached, "action": None}
+    asked = "" if reached else " GitHub could not be reached just now, so this is as of the last time it was."
+    newer = f"A newer Strata is on GitHub: {_plural(behind, 'change')} this copy does not have."
+    if behind and expect_remote and not _same_remote(expect_remote, url):
+        d.update(state="other_remote",
+                 sentence=newer + " This copy now follows another repository than the one the application was built from, so it is not updated automatically." + asked)
+    elif behind and branch not in ("main", "master"):
+        d.update(state="other_branch",
+                 sentence=newer + f" This copy is on the branch {branch or '(none)'}, not the main one, so it is not updated automatically." + asked)
+    elif behind and ahead:
+        d.update(state="diverged",
+                 sentence=(f"This copy and GitHub have gone separate ways ({ahead} here only, {behind} there only), so it is not "
+                           f"updated automatically.{asked}"))
+    elif behind and dirty:
+        d.update(state="behind_dirty",
+                 sentence=(newer + f" But {_plural(dirty, 'file')} of this copy {'has' if dirty == 1 else 'have'} been edited and not "
+                           f"committed, so it is not updated automatically.{asked}"))
+    elif behind:
+        d.update(state="behind", action="update", sentence=newer + asked)
+    elif ahead:
+        d.update(state="ahead", sentence=f"This copy ({head}) is newer than GitHub by {_plural(ahead, 'change')}: nothing to fetch.{asked}")
+    else:
+        d.update(state="current" if reached else "unknown",
+                 sentence=(f"This copy ({head}) is the same as GitHub's." if reached
+                           else f"GitHub could not be reached. This copy ({head}) matched it the last time it was."))
+    if dirty and not behind:
+        d["sentence"] += f" {_plural(dirty, 'file')} of this copy {'has' if dirty == 1 else 'have'} been edited and not committed."
+    return d
+
+
+def engine_state(started: str | None, external: bool = False) -> dict:
+    """Whether the running engine was started before the code now on disk was last changed."""
+    if not started:
+        return {"key": "engine", "state": "unknown", "action": None, "sentence": "The engine is not running, so there is nothing to compare."}
+    try:
+        t = datetime.fromisoformat(started.replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return {"key": "engine", "state": "unknown", "action": None, "sentence": "The engine did not say when it was started."}
+    if _newest_code() > t.timestamp() + 1:
+        if external:
+            return {"key": "engine", "state": "restart_needed", "action": None,
+                    "sentence": "Strata's code was changed after the engine was started. That engine was started outside this application "
+                                "(from a terminal): restart it there to run the current code."}
+        return {"key": "engine", "state": "restart_needed", "action": "restart",
+                "sentence": "Strata's code was changed after the engine was started. Restart Strata to run the current code."}
+    return {"key": "engine", "state": "current", "action": None, "sentence": "The engine is running the code that is on this computer."}
+
+
+def app_state(installed: str | None) -> dict:
+    now = stamp()
+    if not installed or not now:
+        return {"key": "app", "state": "unknown", "action": None, "sentence": "The application could not be compared with its source."}
+    if installed != now:
+        return {"key": "app", "state": "rebuild_needed", "action": "rebuild",
+                "sentence": "The Strata application was built from other sources than the ones in this copy. Rebuild it to bring it up to date."}
+    return {"key": "app", "state": "current", "action": None, "sentence": "The Strata application matches its source."}
+
+
+def interface_state() -> dict:
+    st = interface(build=False)
+    if st["state"] == "current":
+        return {"key": "interface", "state": "current", "action": None, "sentence": "The interface is built from the current sources."}
+    if st["state"] == "missing":
+        return {"key": "interface", "state": "missing", "action": "restart",
+                "sentence": "The interface has not been built. Restart Strata to build it." + (f" {st['detail']}" if st["detail"] else "")}
+    return {"key": "interface", "state": "stale", "action": "restart",
+            "sentence": "The interface shown is older than its sources. Restart Strata to build the current one."}
+
+
+def updates(app_stamp: str | None = None, engine_started: str | None = None, fetch: bool = True, expect_remote: str | None = None,
+            external: bool = False) -> dict:
+    items = [git_state(fetch=fetch, expect_remote=expect_remote), engine_state(engine_started, external), interface_state(), app_state(app_stamp)]
+    if external:  # an engine the application did not start is not restarted or updated from the application
+        for it in items:
+            if it["action"] in ("update", "restart"):
+                it["action"] = None
+                if it["key"] == "copy":
+                    it["sentence"] += " Strata is running from a terminal now: stop it there first, and the application can update this copy."
+    return {"ok": True, "items": items, "updating": updating()}
+
+
+BUSY = {"ok": False, "state": "busy", "steps": [], "changed": False, "rebuild_app": False,
+        "sentence": "An update of this copy of Strata is already running."}
+
+
+def update(expect_remote: str | None = None) -> dict:
+    """Fast-forward this copy to the branch it follows, then bring what depends on the changed files up to date. Refuses
+    unless git_state says "update": nothing of the owner's is ever overwritten or merged. The caller stops the engine first.
+
+    The whole run holds a lock on .git/strata-update.lock, so a second update waits for nothing and changes nothing, and
+    the application can see (where, updates) that one is running before it starts an engine on a copy being rewritten."""
+    try:
+        import fcntl
+    except ImportError:  # Windows: no lock
+        return _update(expect_remote)
+    path = _update_lock_file()
+    if path is None:
+        return _update(expect_remote)
+    try:
+        lock = open(path, "a")
+    except OSError:  # .git cannot be written to; the merge will say so
+        return _update(expect_remote)
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return dict(BUSY)
+        except OSError:
+            pass
+        return _update(expect_remote)
+
+
+def _in_the_way(upstream: str) -> list[str]:
+    """Files of this copy that git does not track (ignored or untracked) at a place where the incoming commits add a file.
+    git treats an ignored file as expendable and overwrites it in a merge without a word, so these are found first. Renames
+    are not detected, so a file the incoming commits move to a new place counts as added there."""
+    code, out = _git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", upstream)
+    if code != 0:
+        return []
+    root = _repo()
+    found: list[str] = []
+    looked: set[str] = set()
+    for name in (n for n in out.split("\0") if n):
+        parts = name.split("/")
+        for i in range(1, len(parts) + 1):
+            here = "/".join(parts[:i])
+            if here in looked:
+                continue
+            looked.add(here)
+            p = root / here
+            if i < len(parts):  # a folder on the way: only a file or a link there is in the way
+                if not (p.is_symlink() or (p.exists() and not p.is_dir())):
+                    continue
+            elif not os.path.lexists(p):
+                continue
+            code, _ = _git("--literal-pathspecs", "ls-files", "--error-unmatch", "--", here)
+            if code != 0:
+                found.append(here)
+    return found
+
+
+def _python_installer(target: str) -> tuple[list[str] | None, dict]:
+    """The command that installs the engine's packages into this Python: pip when this environment has it, else uv (an
+    environment made by uv has no pip), else None."""
+    code, _ = _run([sys.executable, "-m", "pip", "--version"], _repo(), tool_env(), 60)
+    if code == 0:
+        return [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-e", target], tool_env()
+    uv = find_tool("uv")
+    if uv is not None:
+        return [str(uv), "pip", "install", "--quiet", "-p", sys.executable, "-e", target], tool_env(uv.parent)
+    return None, {}
+
+
+def _update(expect_remote: str | None) -> dict:
+    st = git_state(fetch=True, expect_remote=expect_remote)
+    steps: list[dict] = []
+    if st.get("action") != "update":
+        return {"ok": False, "steps": steps, "sentence": "Nothing was changed. " + st.get("sentence", ""), "changed": False, "rebuild_app": False}
+    blocked = _in_the_way(st["upstream"])
+    if blocked:
+        named = ", ".join(_tidy(b) for b in blocked[:3]) + (f" (and {len(blocked) - 3} more)" if len(blocked) > 3 else "")
+        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False,
+                "sentence": (f"Nothing was changed. The new version adds files where this copy has files of its own that git does not "
+                             f"track, and updating would overwrite them: {named}. Move them away first, then update again.")}
+    _, before = _git("rev-parse", "HEAD")
+    was_stamp = stamp()
+    code, said = _git("merge", "--ff-only", st["upstream"], seconds=120)
+    steps.append({"name": "Fetch the new version", "ok": code == 0, "detail": "" if code == 0 else _tidy(said)[-300:]})
+    if code != 0:
+        return {"ok": False, "steps": steps, "sentence": "The new version could not be applied; this copy is unchanged.", "changed": False, "rebuild_app": False}
+    _, names = _git("diff", "--name-only", before, "HEAD")
+    changed = set(names.splitlines())
+    ok = True
+    if "backend/pyproject.toml" in changed:
+        extras = [e for e, mod in (("mcp", "mcp"), ("ml", "sklearn")) if _importable(mod)]
+        target = "backend" + (f"[{','.join(extras)}]" if extras else "")
+        cmd, env = _python_installer(target)
+        if cmd is None:
+            code, detail = 127, "No installer was found for this Python environment (neither pip nor uv), so its packages could not be installed."
+        else:
+            code, said = _run(cmd, _repo(), env, 900)
+            detail = "" if code == 0 else _last_line(said, code)
+        steps.append({"name": "Install what the engine needs", "ok": code == 0, "detail": detail})
+        ok = ok and code == 0
+    interface_deps_failed = False
+    if {"frontend/pnpm-lock.yaml", "frontend/package-lock.json", "frontend/package.json"} & changed:
+        pnpm = find_tool("pnpm")
+        npm = None if pnpm else find_tool("npm")
+        tool, node = pnpm or npm, find_tool("node")
+        if tool is None or node is None:
+            code, detail = 127, ("Node.js with pnpm (or npm) was not found on this computer, so what the interface is built with "
+                                 "could not be installed.")
+        else:
+            env = tool_env(tool.parent, node.parent)
+            env["CI"] = "1"
+            code, said = _run([str(tool), "install", "--frozen-lockfile"] if pnpm else [str(tool), "ci"], _repo() / "frontend", env, 900)
+            detail = "" if code == 0 else _last_line(said, code)
+            if code == 0:
+                _mark_installed(_repo() / "frontend")
+        steps.append({"name": "Install what the interface is built with", "ok": code == 0, "detail": detail})
+        interface_deps_failed = code != 0
+        ok = ok and code == 0
+    if interface_deps_failed:  # a build on the old dependencies would fail, and its failure would be remembered
+        steps.append({"name": "Build the interface", "ok": False, "detail": "Skipped, because the step before it failed."})
+        ok = False
+    else:
+        built = interface(build=True)
+        good = built["state"] in ("current", "built") or not (_repo() / "frontend").is_dir()
+        steps.append({"name": "Build the interface", "ok": good, "detail": built.get("detail", "")})
+        ok = ok and good
+    return {"ok": ok, "steps": steps, "changed": True, "rebuild_app": stamp() != was_stamp,
+            "sentence": ("Strata is up to date." if ok else "The new version was fetched, but a step after it failed. Strata starts with what it has.")}
+
+
+def _importable(module: str) -> bool:
+    import importlib.util
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+# ----------------------------------------------------------------------------- diagnostics
+_QUERY = re.compile(r"(\?)[^\s\"'<>]+")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*")
+_VALUE = r"""("[^"]*"|'[^']*'|[^\s"']+)"""  # a quoted value with its quotes, else everything up to a space or a quote
+_HEADER = re.compile(r"""(?i)\b((?:proxy-)?authorization)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^"',}\]]+)""")
+_ASSIGNED = re.compile(r"""(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)(["']?\s*[=:]\s*)""" + _VALUE)
+# A run of the characters of keys and of base64 (with "." so that a dotted name is seen whole, and padding at its end). Which
+# runs are secrets is decided by _secretish: file names, paths, host names and versions are not.
+_RUN = re.compile(r"(?<![\w/.~+-])[A-Za-z0-9_+/.-]{24,}={0,2}")
+_KEYS = re.compile(r"\b(sk-[A-Za-z0-9_\-]{6,}|AIza[0-9A-Za-z_\-]{20,}|PK[A-Z0-9]{16,}|AK[A-Z0-9]{16,})")
+LINE_LIMIT = 2000  # a line is cut to this many characters before any pattern runs, so none can take long
+
+
+def _hide(m: re.Match) -> str:
+    v = m.group(3)
+    q = v[0] if len(v) >= 2 and v[0] in "\"'" and v[-1] == v[0] else ""
+    return m.group(1) + m.group(2) + q + "[removed]" + q
+
+
+def _mixed(s: str) -> float:
+    """How often neighbouring characters change between lower case, upper case and digit. Random key material changes all
+    the time; words and paths, even in camelCase, rarely."""
+    kinds = ["u" if c.isupper() else "l" if c.islower() else "d" if c.isdigit() else "" for c in s]
+    return sum(1 for a, b in zip(kinds, kinds[1:]) if a and b and a != b) / max(1, len(s))
+
+
+def _secretish(m: re.Match) -> str:
+    run = m.group(0)
+    core = run.rstrip(".")  # the full stop of a sentence is not part of the key
+    body = core.rstrip("=")
+    if len(body) < 24 or "." in body or body.startswith("/") or "//" in body:
+        return run  # a file name, a path, a host name, a version or a module: never a key (tokens with dots are _JWT's)
+    if not (any(c.isdigit() for c in body) and any(c.isalpha() for c in body)):
+        return run
+    if ("/" in body or "+" in body) and not (any(c.isupper() for c in body) and any(c.islower() for c in body) and _mixed(body) >= 0.25):
+        return run  # a relative path such as frontend/src/components/Chart3D
+    return "[removed]" + run[len(core):]
+
+
+def _tidy(line: str, secrets: list[str] | None = None) -> str:
+    """Text made safe to copy into a message to somebody else: no configured credential, nothing shaped like a key, a
+    token or an e-mail address, no query string, and the home folder and the user's name written as ~ and (user)."""
+    t = str(line)
+    for v in secrets or ():
+        if v and v in t:
+            t = t.replace(v, "[removed]")
+    return "\n".join(_tidy_line(x) for x in t.split("\n"))
+
+
+def _tidy_line(t: str) -> str:
+    if len(t) > LINE_LIMIT:
+        t = t[:LINE_LIMIT] + " …[cut]"
+    t = _QUERY.sub(r"\1…", t)
+    t = _JWT.sub("[removed]", t)
+    t = _HEADER.sub(_hide, t)
+    t = _BEARER.sub(r"\1 [removed]", t)
+    t = _ASSIGNED.sub(_hide, t)
+    t = _KEYS.sub("[removed]", t)
+    t = _RUN.sub(_secretish, t)
+    t = _EMAIL.sub("[removed]", t)
+    home = str(Path.home())
+    if len(home) > 1:
+        t = t.replace(home, "~")
+    user = os.environ.get("USER") or Path.home().name
+    if user and len(user) >= 3:  # in any letter case, and also with a possessive s (as in a computer's name)
+        t = re.sub(r"(?i)(?<![A-Za-z0-9_])" + re.escape(user) + r"(?=s?(?![A-Za-z0-9_]))", "(user)", t)
+    return t
+
+
+def _tail(path: str | None, lines: int) -> list[str]:
+    if not path:
+        return []
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 200_000))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    return text.splitlines()[-lines:]
+
+
+def diagnostics(launcher_log: str | None = None, engine_log: str | None = None, notes: list[str] | None = None, lines: int = 150) -> dict:
+    """The text behind "Copy Diagnostics": what is installed, what is running, and the ends of both logs. Every line goes
+    through _tidy, with the configured credentials among what it removes (they are read only to be removed)."""
+    try:
+        from strata.api.settings import known_secret_values
+        secrets = known_secret_values()
+    except Exception:  # noqa: BLE001  (the shapes of keys are still removed)
+        secrets = []
+    out: list[str] = [f"Strata diagnostics, {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC"]
+
+    def part(title: str, fn) -> None:
+        try:
+            got = fn()
+        except Exception as e:  # noqa: BLE001  (a part that cannot be read says so; the rest is still worth having)
+            got = [f"could not be read ({type(e).__name__})"]
+        out.append("")
+        out.append(title)
+        out.extend("  " + x for x in got)
+
+    def versions() -> list[str]:
+        import platform
+        w = where()
+        run = [f"server process {r['pid']} on port {r['port']} (found by its {r['source']}" + (", started by the application)" if r["desktop"] else ")")
+               for r in w["running"]] or ["no server holds the data folder"]
+        return [f"engine {w['engine_version']}, Python {w['python']}, macOS {platform.mac_ver()[0] or platform.platform()}",
+                f"copy of Strata: {w['home']}", f"data folder: {w['data_dir']}", *run]
+
+    def built() -> list[str]:
+        st = interface(build=False)
+        return [f"interface: {st['state']}" + (f" ({st['detail']})" if st["detail"] else "")]
+
+    def claude() -> list[str]:
+        from strata.ai import claude_code as CC
+        p = CC.find_program()
+        if p is None:
+            return ["Claude Code: not found"]
+        if CC._offline():  # offline, the program is not started at all: not even to ask its version
+            return [f"Claude Code: {p} (Strata is running offline, so the program was not asked for its version or sign-in)"]
+        s = CC.signed_in(p)
+        return [f"Claude Code: {p}, {CC.version(p) or 'version unknown'}, " + {True: "signed in", False: "NOT signed in", None: "sign-in state unknown"}[s]]
+
+    def code() -> list[str]:
+        g = git_state(fetch=False)
+        return [g.get("sentence", "")]
+
+    part("Installed", versions)
+    part("Interface", built)
+    part("Claude Code", claude)
+    part("This copy", code)
+    if notes:
+        out.append("")
+        out.append("Application")
+        out.extend("  " + str(n) for n in notes)
+    for title, path in (("Application log (latest lines)", launcher_log), ("Engine log (latest lines)", engine_log)):
+        out.append("")
+        out.append(title)
+        tail = _tail(path, lines)
+        out.extend("  " + x for x in tail) if tail else out.append("  (empty)")
+    return {"ok": True, "text": "\n".join(_tidy(x, secrets) for x in out)}
+
+
+# ----------------------------------------------------------------------------- command line
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m strata.desktop", description=(__doc__ or "").split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("where")
+    p = sub.add_parser("interface")
+    p.add_argument("--check", action="store_true", help="only report; build nothing")
+    for name in ("updates", "update"):
+        p = sub.add_parser(name)
+        p.add_argument("--expect-remote", default="")
+        if name == "updates":
+            p.add_argument("--app-stamp", default="")
+            p.add_argument("--engine-started", default="")
+            p.add_argument("--external", action="store_true", help="the running engine was not started by the application")
+            p.add_argument("--no-fetch", action="store_true")
+    p = sub.add_parser("diagnostics")
+    p.add_argument("--launcher-log", default="")
+    p.add_argument("--engine-log", default="")
+    p.add_argument("--note", action="append", default=[])
+    sub.add_parser("stamp")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "where":
+            out = where()
+        elif a.cmd == "interface":
+            out = interface(build=not a.check)
+        elif a.cmd == "updates":
+            out = updates(a.app_stamp or None, a.engine_started or None, fetch=not a.no_fetch, expect_remote=a.expect_remote or None, external=a.external)
+        elif a.cmd == "update":
+            out = update(expect_remote=a.expect_remote or None)
+        elif a.cmd == "diagnostics":
+            out = diagnostics(a.launcher_log or None, a.engine_log or None, a.note)
+        else:
+            out = {"ok": True, "stamp": stamp()}
+    except Exception as e:  # noqa: BLE001  (the application shows this sentence; a traceback would tell its user nothing)
+        out = {"ok": False, "error": _tidy(f"{type(e).__name__}: {e}")[:400]}
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,7 +21,7 @@ async function req<T>(method: string, path: string, body?: unknown, isForm = fal
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Cannot reach the Strata API. Is the backend running? (strata serve)");
+    throw new ApiError(0, "Cannot reach Strata's engine. In the Mac application: Strata menu, Restart Strata. Started from a terminal: check that strata serve is still running.");
   }
   const text = await res.text();
   let data: any = null;

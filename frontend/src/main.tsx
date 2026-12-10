@@ -21,6 +21,7 @@ const Compare = lazy(() => import("@/pages/v12/Compare"));
 const Notebook = lazy(() => import("@/pages/v8/NotebookPage"));
 const Explorer = lazy(() => import("@/pages/Explorer"));
 const Settings = lazy(() => import("@/pages/Settings"));
+const Status = lazy(() => import("@/pages/Status"));
 const Builder = lazy(() => import("@/pages/builder/Builder"));
 const Results = lazy(() => import("@/pages/results/Results"));
 const Replay = lazy(() => import("@/pages/Replay"));
@@ -78,9 +79,23 @@ const router = createBrowserRouter([
       { path: "forward", element: S(<Forward />) },
       { path: "forward/:id", element: S(<Forward />) },
       { path: "registry", element: S(<Registry />) },
+      { path: "status", element: S(<Status />) },
     ],
   },
 ]);
+
+// the Mac application uses it to open a page without reloading the one on screen; a path that is taken is said to be
+// taken (the event is cancelled), so that the sender loads the address itself only when this page did not move. Only a
+// plain path of this site is taken: a browser reads "/\example.com" as "//example.com", and a control character (a tab or a
+// line break) is dropped from an address before it is read, so either could turn a path into another site's address
+const NOT_PLAIN = /[\\\u0000-\u001f\u007f]/;
+window.addEventListener("strata:navigate", (e) => {
+  const to = (e as CustomEvent).detail;
+  if (typeof to === "string" && to.startsWith("/") && !to.startsWith("//") && !NOT_PLAIN.test(to)) {
+    e.preventDefault();
+    router.navigate(to);
+  }
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

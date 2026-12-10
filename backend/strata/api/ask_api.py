@@ -10,6 +10,7 @@ tool. This module never reads, stores or forwards a credential. The work is done
   GET  /api/ask/{sid}           the conversation and its turns
   GET  /api/ask/{sid}/stream    server-sent events of the running turn (replayed from its start), ending after its "done"
   POST /api/ask/{sid}/stop      stop the running turn
+  POST /api/ask/sign-in         (V12.1) open Claude Code's own sign-in in a window of its own; Strata sees none of it
 """
 from __future__ import annotations
 
@@ -49,6 +50,37 @@ async def ask_status(fresh: bool = False) -> JSONResponse:
     if fresh:
         CC.forget_status()
     return J(await asyncio.to_thread(CC.status))
+
+
+@router.post("/api/ask/sign-in")
+async def ask_sign_in(request: Request) -> JSONResponse:
+    """Open the program's own `auth login` for the owner (a Mac only; see claude_code.open_sign_in). It opens a window on
+    this computer, so a browser's request is taken only from this server's own page (an Origin equal to the request's own
+    scheme, host and port) or from Strata's development page (an origin named in STRATA_CORS_ORIGINS on port 5199). Every
+    other origin is refused, also one named in STRATA_CORS_ORIGINS on another port: the default list names port 5173, where
+    any other project's development server runs. A request with no Origin does not come from a page in a browser."""
+    from strata.ai import claude_code as CC
+    origin = request.headers.get("origin")
+    if origin is not None and not _sign_in_origin(origin, request):
+        raise HTTPException(403, "The sign-in window is only opened for Strata's own page.")
+    return J(await asyncio.to_thread(CC.open_sign_in))
+
+
+DEV_PAGE_PORT = 5199  # frontend/vite.config.ts: the port of Strata's own development page
+
+
+def _sign_in_origin(origin: str, request: Request) -> bool:
+    from urllib.parse import urlsplit
+
+    from strata.config import get_settings
+    o = origin.strip().lower()
+    if o == f"{request.url.scheme}://{request.headers.get('host') or ''}".lower():
+        return True
+    try:
+        port = urlsplit(o).port
+    except ValueError:
+        return False
+    return port == DEV_PAGE_PORT and o in {c.strip().lower() for c in get_settings().cors_origins}
 
 
 @router.post("/api/ask")

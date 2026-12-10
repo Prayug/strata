@@ -18,12 +18,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from "react-router-dom";
 import { api, queryClient } from "@/lib/api";
 import {
-  askClaudeCode, stopConversation, subscribeConversation, useConversation, useOffer,
+  askClaudeCode, stopConversation, subscribeConversation, useAskStatus, useConversation, useOffer,
   type Card, type Conversation as Conv, type ConversationEvent, type ResultView, type Step, type Turn, type Usage,
 } from "./api";
 import { duration, int, moneySigned, moneyTrade, pct, plural, when } from "./format";
 import Markdown from "./Markdown";
 import ResultCard from "./ResultCard";
+import { SignInClaude } from "./SignIn";
 import { Loading, Page, Problem } from "./ui";
 
 /** A question longer than this many characters is set in the smaller size. */
@@ -381,6 +382,12 @@ function TurnFoot({ turn, showUsage }: { turn: ShownTurn; showUsage: boolean }) 
   );
 }
 
+/** Under a turn that failed because Claude Code is not signed in: the way to sign in again, when the server can open it. */
+function SignInAgain() {
+  const status = useAskStatus();
+  return <SignInClaude status={status.data} />;
+}
+
 function TurnView({ turn, last, results, now, onStop, stopping, onRetry, canRetry }: {
   turn: ShownTurn; last: boolean; results: string[]; now: number; onStop: () => void; stopping: boolean;
   onRetry: (q: string) => void; canRetry: boolean;
@@ -408,6 +415,7 @@ function TurnView({ turn, last, results, now, onStop, stopping, onRetry, canRetr
       {turn.status !== "stopped" && err && (
         <div className="v12-turn-error" data-testid="turn-error">
           <Problem what={err.what_to_do || undefined}>{err.message || "The answer could not be finished."}</Problem>
+          {err.kind === "not_signed_in" && <SignInAgain />}
         </div>
       )}
       {!running && (turn.status === "stopped" || err) && (
