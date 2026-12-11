@@ -82,3 +82,69 @@ test("a link with rules and size fills the form and runs that question; a run pu
   await expect(page.getByTestId("account-lead")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("rules")).toContain("starting_balance");
 });
+
+// fix7 account2 (held-out users r2 A4): with no profit target no start can pass. The page led with "passed 0 times ... 0.0%", an interval of
+// "0.0% to 85.3%", "if every one had passed, 65.2%" and an empty "How long did passing take?". The server now says `answer_kind: "survival"`
+// and the page leads with its survival sentence and shows none of those; with a target the pass-rate answer is unchanged.
+test("an account with no profit target is answered as survival, with no pass rate anywhere on the page", async ({ page, request }) => {
+  const id = await aBacktest(request);
+  const rules = { starting_balance: 50000, drawdown: { kind: "trailing_intraday", amount: 2000 } };
+  await page.goto(`/account?backtest=${id}&rules=${encodeURIComponent(JSON.stringify(rules))}&size=1`);
+  await expect(page.getByTestId("account-lead")).toContainText(/survived to the end of the data \d+ times and failed \d+ times/);
+  await expect(page.getByTestId("account-lead")).toContainText("no pass rate is given");
+  await expect(page.getByTestId("account-outcome")).not.toContainText("%");
+  await expect(page.getByTestId("account-interval")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "How long did passing take?" })).toHaveCount(0);
+  await expect(page.getByTestId("account-limits")).toContainText("No interval is given: the rules have no profit target");
+  await expect(page.getByTestId("account-drawdown-basis")).toContainText("closed trades at the end of each day");
+  const withTarget = { ...rules, profit_target: 3000 };
+  await page.goto(`/account?backtest=${id}&rules=${encodeURIComponent(JSON.stringify(withTarget))}&size=1`);
+  await expect(page.getByTestId("account-lead")).toContainText(/Started on each of the \d+ trading days/);
+  await expect(page.getByRole("heading", { name: "How long did passing take?" })).toBeVisible();
+});
+
+// w7-account (review 2 S2-2): a Size that is not a number above zero runs nothing and says so beside the box. "1,5" once ran size 1
+// (a fallback), answered a question nobody asked and wrote "1,5" into the address; the address now carries only the number that ran.
+test("a size that is not a number runs nothing and says so; the address carries the size that ran", async ({ page, request }) => {
+  const id = await aBacktest(request);
+  await page.goto(`/account?backtest=${id}`);
+  await expect(page.getByLabel("Starting balance ($)")).toHaveValue("50000");
+  for (const bad of ["1,5", "", "0", "-2", "two"]) {
+    await page.locator("#acc-size").fill(bad);
+    await page.getByTestId("account-run").click();
+    await expect(page.getByTestId("account-size-problem")).toContainText("not a number above zero, so nothing was run");
+    await expect(page.getByTestId("account-lead")).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get("size")).toBeNull();
+  }
+  await page.locator("#acc-size").fill(" 1.5 ");
+  await expect(page.getByTestId("account-size-problem")).toHaveCount(0);
+  await page.getByTestId("account-run").click();
+  await expect(page.getByTestId("account-lead")).toBeVisible();
+  await expect(page.getByTestId("account-contracts")).toContainText("the size 1.5 multiplies that");
+  expect(new URL(page.url()).searchParams.get("size")).toBe("1.5");
+  // a link whose size is not a number fills the form and runs nothing (it once ran nothing only because the server refused NaN)
+  await page.goto(`/account?backtest=${id}&rules=${encodeURIComponent(JSON.stringify({ starting_balance: 50000, drawdown: { kind: "static", amount: 2000 } }))}&size=1%2C5`);
+  await expect(page.getByTestId("account-size-problem")).toBeVisible();
+  await expect(page.locator("#acc-size")).toHaveValue("1,5");
+  await expect(page.getByTestId("account-lead")).toHaveCount(0);
+  await expect(page.getByTestId("account-error")).toHaveCount(0);
+});
+
+// w7-account (review 2 S2-1): a saved rule sets file that cannot be read is named, never listed as empty, and never written over
+test("an unreadable rule sets file is named, and saving into it is refused with the file left as it was", async ({ page }) => {
+  const file = path.join(process.env.E2E_DATA_DIR!, "account", "rule_sets.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const damaged = '{"Mine A": {"rules": {"starting_balance": 50000}}, "Mine B": {"rules": {"starting_balance": 100000}},}\n';
+  fs.writeFileSync(file, damaged);
+  try {
+    await page.goto("/account");
+    await expect(page.getByTestId("account-rulesets-unreadable")).toContainText("cannot be read");
+    await expect(page.getByTestId("account-rulesets-unreadable")).toContainText("rule_sets.json");
+    await page.getByLabel("Save these rules as").fill("E2E new");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByTestId("account-save-error")).toContainText("Nothing was saved");
+    expect(fs.readFileSync(file, "utf8")).toBe(damaged);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});

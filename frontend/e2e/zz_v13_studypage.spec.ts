@@ -173,7 +173,9 @@ test("v13 session sheet: a session with no one-minute bars shows its daily recor
   await page.goto("/r/synthetic-thin");
   await page.getByTestId("session-row").first().click();
   const sheet = page.getByTestId("session-sheet");
-  await expect(sheet.getByTestId("session-day")).toContainText("Open $41.00, high $42.50, low $39.50, close $42.00");
-  await expect(sheet.getByTestId("session-day")).toContainText("from the previous close of $40.00");
+  // round r2 A12/D11 (w7-studypage): the day line names its kind of price ("Daily record", "official close") and the change is the official
+  // close against the previous official close, so the shown prices reproduce the change; the figures are the fixture's, unchanged
+  await expect(sheet.getByTestId("session-day")).toContainText("Daily record: open $41.00, high $42.50, low $39.50, official close $42.00");
+  await expect(sheet.getByTestId("session-day")).toContainText("from the previous official close of $40.00");
   await expect(sheet).toContainText("the line above is its daily record");
 });

@@ -87,7 +87,9 @@ test.describe("trade list words", () => {
       // in place of its own wording; they are left out here, so that this checks the page's wording for a row without them
       body.rows = body.rows.map(({ exit_words: _w, ...r }: any) => ({ ...r, exit_kind: "on_time", exit_label: "at the planned time", exit_reason: "stop_loss" }));
       // and one row as a two-leg credit spread whose net price the server signs (a credit negative)
-      body.rows[0] = { ...body.rows[0], entry_price: -0.06, exit_price: 0.1,
+      // round r2 A13 (w7-backtestpage): the exit net is signed as the position was opened, so a buy-back of a sold spread is negative and
+      // is money paid: a debit. The fixture said exit_price 0.1 (money received), which the page now rightly reads as "credit $0.10".
+      body.rows[0] = { ...body.rows[0], entry_price: -0.06, exit_price: -0.1,
         legs: [{ side: "sell", contracts: 1, strike: 484, right: "P", kind: "option" }, { side: "buy", contracts: 1, strike: 479, right: "P", kind: "option" }] };
       await route.fulfill({ response: res, json: body });
     });
