@@ -10,6 +10,7 @@ import { useLoadSample, useOverview, type Instrument, type Overview, type Stored
 import { ClockStrip } from "./futures/ClockStrip";
 import { ZonePicker } from "./futures/common";
 import { ImportForm } from "./futures/ImportForm";
+import { RunStudy } from "./futures/RunStudy";
 import "./futures/futures.css";
 
 const RES_WORD: Record<string, string> = { "1m": "1-minute", "5m": "5-minute", "10m": "10-minute", "15m": "15-minute", "30m": "30-minute", "60m": "hourly", "1d": "daily" };
@@ -207,6 +208,12 @@ export default function Futures() {
               <Examples o={o} />
             </Section>
           )}
+          {/* fix10: a futures study or backtest started from this page, without the assistant (shown, switched off with its reason,
+              while no intraday bars are stored) */}
+          <Section q="Run a study now" testid="futures-run-section"
+            lede="Without the assistant: choose the contract and the numbers, read what it would calculate, and run it. Each runs only on the intraday bars stored here (listed below; before anything is loaded, none): with the sample, CNBC chart data collected once, with an unknown delay, and a short history, as the first sentence of this page says. A contract with no stored bars is not offered and nothing stands in for it; no ETF is used for a future. The result is a simulation on recorded history and opens on its own page.">
+            <RunStudy o={o} />
+          </Section>
           {o.loaded && (
             <Section q="Which bars are stored, and how good are they?" lede={`${plural(o.series.length, "series", "series")}. A dated contract is used from the date it became the front month; its earlier bars are thin back-month trading.`} testid="futures-series">
               <StoredTable series={o.series} cols={wrapCols} />
