@@ -33,6 +33,14 @@ TOP_DAYS_REMOVED = 5
 CVAR_LEVEL = 0.05
 
 MIN_TRADES = 100
+# The minimum evidence for a class above Exploratory (the protocol names 100 trades for development only; the numbers below
+# are this lab's, written in docs/LAB.md). Below them the bootstrap p of a handful of winning trades is 1/(draws+1) and a
+# two-trade holdout interval contains almost anything, so the class stops at "Promising but unvalidated" with that reason.
+MIN_TRADES_VALIDATION = 50  # trades in the validation split (2022-2024 less the embargo)
+MIN_TRADES_HOLDOUT = 30  # trades in the holdout split (2025-2026 less the embargo)
+MIN_TRADES_YEAR = 10  # a validation year counts as positive only with at least this many trades
+MIN_TRADES_FOR_P = 20  # below this many trades the session bootstrap gives no p-value (None)
+STABILITY_MIN_NEIGHBOURS = 2  # the neighbourhood rule needs at least this many recorded neighbours
 STABILITY_MIN_POSITIVE = 0.60  # share of immediate neighbours positive after costs on development
 STABILITY_MAX_RATIO = 2.0  # own result at most this multiple of the neighbours' median
 BH_LEVEL = 0.10  # across families, over the validation p-values of all candidates put forward
@@ -52,7 +60,8 @@ class ProtocolError(PermissionError):
 def fingerprint() -> str:
     body = {"splits": {a: {k: [str(x) for x in v] for k, v in s.items()} for a, s in SPLITS.items()}, "embargo": EMBARGO_SESSIONS, "cost_bp": COST_BP, "stop_extra_bp": STOP_EXTRA_BP,
             "stress": COST_STRESS, "boot": [BOOT_MEAN_BLOCK, BOOT_DRAWS, PLACEBO_DRAWS], "min_trades": MIN_TRADES, "stability": [STABILITY_MIN_POSITIVE, STABILITY_MAX_RATIO],
-            "levels": [BH_LEVEL, VALIDATION_P, FAMILY_LEVEL, PLACEBO_LEVEL], "max_candidates": MAX_CANDIDATES_PER_FAMILY}
+            "levels": [BH_LEVEL, VALIDATION_P, FAMILY_LEVEL, PLACEBO_LEVEL], "max_candidates": MAX_CANDIDATES_PER_FAMILY,
+            "min_evidence": [MIN_TRADES_VALIDATION, MIN_TRADES_HOLDOUT, MIN_TRADES_YEAR, MIN_TRADES_FOR_P, STABILITY_MIN_NEIGHBOURS]}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
 
 

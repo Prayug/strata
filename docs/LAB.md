@@ -100,11 +100,78 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
 - Prospective: a frozen candidate registered with `leaderboard.register_prospective` may be evaluated on split
   `prospective` (sessions from 2026-12-11), recorded like the others.
 - A failed evaluation is recorded with `status: failed` (an aborted holdout is marked so that a crash does not spend it).
-- Trials: `registry.count(family)` and `registry.count()` are what a finding reports.
+- Trials: `registry.trials(family)` and `registry.trials()`, the number of distinct configurations (spec hashes) evaluated on
+  any split, failed or not, are what a finding reports; `registry.count()` (rows) is reported beside them in `adjustment`.
 
 Settled where the protocol text leaves a number or case open (cautious side): the family-wise level is 5%; a candidate whose
 validation or holdout has the opposite sign is Rejected; "survived" needs the Benjamini-Hochberg-adjusted validation p < 0.05
 (the stricter of the two numbers in the text); a placebo p >= 0.05 rejects.
+
+### Rules changed on 2026-12-11 after the adversarial review (H1-H5, M2, M5, L3-L5)
+
+Minimum evidence for a class above Exploratory (protocol.py; the protocol text names only the 100 development trades):
+
+| figure | minimum | below it |
+|---|---|---|
+| trades on development | 100 (`MIN_TRADES`, unchanged) | Inconclusive |
+| trades in validation | 50 (`MIN_TRADES_VALIDATION`) | at most "Promising but unvalidated", reason "N trades in validation (fewer than 50)"; the holdout is not offered |
+| trades in the holdout | 30 (`MIN_TRADES_HOLDOUT`) | at most "Promising but unvalidated", reason "N trades in the holdout (fewer than 30)" |
+| trades in a validation year for it to count as a positive year | 10 (`MIN_TRADES_YEAR`) | the year is not counted (2 positive years of 3 are still needed) |
+| trades for any bootstrap p-value or interval | 20 (`MIN_TRADES_FOR_P`) | p and interval are None (a validation p of None does not enter Benjamini-Hochberg and cannot pass) |
+| recorded neighbours for the neighbourhood rule | 2 (`STABILITY_MIN_NEIGHBOURS`) | not stable |
+
+- Family-wise p (H4): each configuration is judged on its OWN max-statistic adjusted p, the share of the family's resampled
+  SPA maxima at or above its own studentised statistic (`stats.reality_check(...)["adjusted_p"]`, `family_test(...)["adjusted_p"]`
+  by evaluation id). For the family's best configuration this equals the SPA p; every other member gets a larger one. Before,
+  every member inherited the best's SPA p.
+- Neighbourhood rule (L3): stable needs, besides the 60% / 2x conditions, a positive own mean and at least 2 recorded neighbours.
+  (`investigate.regions`, which draws the grid's stable regions for the page, still skips zero-trade neighbours where
+  `robust.stability` counts them as losses.)
+- Holdout spent (H1): a holdout is spent when an evaluation of the same spec hash with figures (`status: ok`) is recorded on the
+  holdout split in ANY family, or when an allowed holdout request has no later `aborted` line. An `aborted` line therefore re-arms
+  only a holdout that produced no figures (a crash). Before allowing a holdout, the candidate's development vector is compared with
+  those of every candidate whose holdout was seen: identical trades (same trade sessions, values within 1e-6 bp) mean the same
+  strategy spelled differently, and its holdout is spent. A holdout is refused while `registry.jsonl` or `access.jsonl` no longer
+  ends at the line its head file names.
+- One configuration is one candidate (L4): registering a spec that is already a candidate of another family is refused (the
+  candidate id is `c-<spec hash>`; before, the second family's entry overwrote the first's).
+- The holdout is spent only on validated evidence (H2): `spend_holdout` reads the evidence again at that moment (Benjamini-Hochberg
+  over every candidate recorded so far) and requires `leaderboard.validation_passed`: validation mean > 0 on at least 50 trades,
+  BH-adjusted p < 0.05, at least 2 positive validation years with at least 10 trades each, and the holdout not spent. The class
+  name is no longer the gate ("Promising but unvalidated" is also the class of a validation that was not significant).
+- No new family after validation (M5): once a validation of an investigation was evaluated (its figures were returned),
+  `lab_run_family` refuses further families in that investigation. The number of investigations is not limited; every
+  validation is counted in the program-wide Benjamini-Hochberg step.
+- Registry integrity (M2): every append writes `<file>.head` (last sequence number and line hash), so an edited, added or dropped
+  LAST line breaks `verify()`; each new row stores `vector.sha256` of its [2, sessions] float32 block and `verify()` recomputes it.
+  A registry written before these existed reports `last_line_covered: false` and has no vector hashes to check.
+- Program-wide figures (H3, L5): Benjamini-Hochberg over validation p-values, the trial count and the deflated Sharpe ratio are
+  computed over the registry given. When teams wrote one registry each, they are program-wide only on a merged record (below).
+  In Benjamini-Hochberg a configuration put forward by two teams (same spec hash) is one hypothesis. A finding now stores
+  `adjustment`: its scope (one registry, or a merged program record and its sources), the trials and rows of the program, the
+  candidates in the Benjamini-Hochberg step and the deflated Sharpe ratio of its development evaluation with that trial count.
+- Not changed tonight (M1): an options plan's registry row has no per-trade mean or years, so `classify` cannot read an options
+  finding from the record; `reclassify` leaves such findings at the class their team wrote and says so.
+
+### Merging team registries into one program record
+
+```
+python -m strata.lab merge lab_run/A1-breakouts/registry lab_run/B1-daily-reversion/registry ... --into lab_run/_program
+python -m strata.lab reclassify --registry lab_run/_program
+python -m strata.lab verify --registry lab_run/_program
+```
+
+`merge` (merge.py) refuses a non-empty target folder and any source that does not verify. Each source is read under its lock.
+Every line of every source is copied whole, in the order the sources are given and, inside a team, in the team's own order,
+as `{"source", "source_seq", "source_hash", "record"}`; `source_hash` is the hash the team's chain gave the line, and the merged
+file chains its own lines over them (`verify()` also checks that every `record` still has its `source_hash`). Vectors are copied
+under `vectors/<team>/`, findings under `findings/<team>/`. In the merged view, ids are `<team>/<id>` (two teams' `e0000001` stay
+apart); a family name two teams both used becomes `<team>/<family>` (listed in `program.json`); a configuration two teams both
+evaluated is one trial (`trials()`), one Benjamini-Hochberg hypothesis, and stays a row and a candidate under each team
+(`program.json: duplicate_configurations`). A merged record refuses writes: evaluate in a team registry and merge again.
+`reclassify` re-derives every intraday finding's evidence and class from the merged record under the rules above and writes
+`reclassification.json`: for every finding the stored class and evidence, the new ones, and for a class that changed, the
+evidence fields that changed and the rule behind each. The stored findings are not rewritten.
 
 ## Commands
 
@@ -114,10 +181,11 @@ STRATA_DATA_DIR=<folder> python -m strata.lab evaluate spec.json --family F --te
 python -m strata.lab grid grid.json --family F --team T
 python -m strata.lab list [--family F] | candidates | register spec.json --family F | family-test F | stability F spec.json
 python -m strata.lab classify EVAL_ID | write-finding finding.json | finding ID | findings | rerun EVAL_ID | verify
+python -m strata.lab merge REGISTRY_DIR... --into DIR | reclassify --registry MERGED_DIR
 ```
 
 `classify` reads the Evidence of a development evaluation from the registry (`leaderboard.evidence_from`: its bootstrap and
-placebo, the family's SPA p-value, the neighbourhood rule, and for a candidate its validation p after Benjamini-Hochberg
+placebo, its own family-wise adjusted p-value, the neighbourhood rule, and for a candidate its validation p after Benjamini-Hochberg
 across all candidates, its validation years and its holdout interval) and applies `leaderboard.classify`. `write-finding`
 takes `{"development_id", "hypothesis", "mechanism", "failure_modes", "reviewer_assessment", "validation_id", "holdout_id"}`
 and stores the leaderboard record under `<registry>/findings/`. Spec times are stored as minute indices (`"at": 30` is 10:00).
@@ -325,7 +393,7 @@ investigation whose whole record is saved.
 | `lab/investigate.py` | the investigation: start, run a family, validate a candidate, conclude; the user's holdout (`spend_holdout`); `rerun` |
 | `lab/tools.py` | the tools (`LAB_TOOLS`, plain JSON in and out, errors returned as `{"error": {...}}`, every result under 8,000 characters), `toolkit_method` for the toolkit, `call` for a caller without one |
 | `lab/guide.py` | `lab_guide`: the spec language, the protocol in short, how an investigation runs, its limits (about 930 words) |
-| `api/lab_api.py` | the routes of the findings page |
+| `api/lab_api.py` | the routes of the findings page; `listing` is the one list of findings: the Discover page and the assistant's `lab_findings` read it (V13 fix 6), so both have the same rows (duplicates merged), the same order (a finding that reversed in validation after every other) and the same counts (trials = the registry's distinct configurations); the tool keeps fewer fields per row and at most 30 rows |
 
 ### An investigation
 
@@ -355,7 +423,9 @@ investigation whose whole record is saved.
   `review`, `token`) freezes the finding's validated candidate (the review reference is the user's words, or the record of their
   confirmation), evaluates it once through the evaluation-officer role (the registry records the access), classifies the finding
   again and saves it. It is offered only for a finding that is "Promising but unvalidated" (the one class the holdout can
-  change); spent on any other it would decide nothing and would spend the holdout of later candidates of the same skeleton.
+  change) AND whose validation passed when the evidence is read again at that moment (`leaderboard.validation_passed`, see
+  "Rules changed on 2026-12-11"); spent on any other it would decide nothing and would spend the holdout of later candidates of
+  the same skeleton.
 
 ### Routes (`/api/lab`)
 
@@ -366,6 +436,57 @@ dates, the heat map of its family's grid through the finding's configuration, co
 `GET /summary` (families, configurations, candidates, holdouts spent, findings by class), `POST /findings/{id}/holdout`,
 `POST /rerun/{evaluation_id}` (evaluates again, recorded, and says whether every figure and the vector reproduced; a holdout is
 never run again). The read-only routes create nothing and answer an empty lab with empty lists and zero counts.
+
+What the summary counts (V13 fix4). `families` is the number of hypothesis families: a family with a written finding, or one in
+an investigation not yet concluded. Not counted, and listed in `families_not_counted` with the reason: the families of a merged
+source whose folder name says SUPERSEDED (a superseded copy of a team's registry, kept for the record; the current copy is counted
+under the team's name), and recorded families with no finding and no open investigation (a smoke or probe check of the harness).
+`families_recorded` is every family name in the registry. `configurations` (distinct spec hashes) and `rows` (every evaluation)
+count everything, the superseded copy and the checks included: every configuration tried counts against the search. `candidates`
+and `validated` leave out the superseded copy's (`candidates_recorded` counts all). On tonight's merged record: 168 hypothesis
+families (180 names: 10 superseded, `smoke` and `E2-options-structures/probe-straddle`), 18,944 configurations, 20,230 rows,
+24 candidates (26 recorded), 20 evaluated on validation, 190 finding files (148 Rejected, 40 Inconclusive, 2 Exploratory) shown as 177 rows once duplicates are merged (143, 33, 1; see below), no holdout.
+
+A finding's page also gets: `charts.heatmap_missing` (why there is no map: an options plan, a single configuration, a configuration
+outside every recorded grid), `charts.stability_now` (the protocol's neighbourhood rule applied by the server to the recorded
+development rows), `search` (the registry's counts now beside the ones the finding recorded when it was written), and `pair` for a
+market-neutral pair (`classification_reasons[0]` starts "OFFICER JUDGMENT: Market-neutral pair"): the figures attached to such a
+finding are one leg's, and `pair` carries the pair's own development figures, cost stress and placebo from `sensitivity.pair_*`.
+
+One source for the counts (V13 fix4, second pass; users r1 A12, items 87-90 and 189). Every count and family-wise figure a page
+shows as current comes from the registry as it is now; what a finding recorded when it was written is kept and labelled as such.
+- `GET /findings` (`lab_api.listing`): `trials_family` / `trials_program` are the registry's distinct configurations now (the
+  headline's source); `trials_family_when_written` / `trials_program_when_written` are the record's. A finding whose validation mean
+  has the opposite sign of its development mean has `reversed_in_validation: true` and is listed after every finding that did not
+  reverse, whatever its class (then class in the protocol's order, then rows under 100 development trades). Findings of one family
+  that record the same configuration (spec hash) on each split with the same class and the same figures are one row, the other ids
+  in `also_recorded_as`; on the merged record 13 such pairs (`cand-...` and its family's `fam-...`): 190 finding files, 177 rows.
+  `total` counts rows, `total_recorded` the files; the summary's `findings` and `by_class` count rows, `findings_recorded` the files.
+- `GET /findings/{id}`: `search.family_wise_now` is the family-wise test (`stats.family_test`, Hansen's SPA and White's RC, seed
+  fixed) over the family's development rows now, with this configuration's own max-statistic adjusted p (`own_p`, what the class
+  rule reads) and `trials` (evaluations, a repeated configuration counted again). On `cand-A1-qqq-hv-fade` it reproduces the
+  record's figures exactly (SPA 0.267, RC 0.0315, own 0.275 over 163 evaluations). The largest family (2,308 evaluations) takes
+  about 4 s the first time; the result is memoised per registry size. `reversed_in_validation` is set on the finding as well.
+- `GET /investigations` and `/investigations/{id}`: `evaluations` (every row, what the budget counts; the same number as
+  `configurations_used`) and `configurations` (distinct spec hashes): one configuration evaluated on development and on validation
+  is one configuration and two evaluations.
+- `GET /page-of/{id}`: where a lab id has its page: a finding id gives `/discover?finding=<id>`, an investigation id
+  `/discover?investigation=<id>`, an evaluation id the finding that records it on one of its splits; anything else is a 404. The
+  result page `/r/<id>` asks it after its own 404, so the lab ids the assistant quotes open their pages.
+
+A research team's custom signal is a function registered only in the process that ran it. Reading its recorded configurations
+does not need the function: `strategy.normalise(spec, require_registered=False)` lays the spec out for hashing, and
+`robust.stability` and `robust.heatmap` use it, so the neighbourhood rule and the map work on recorded rows in any process
+(117 of the 130 custom-signal findings of the merged record get a map; the other 13 are configurations outside every recorded
+grid, and the page says so). Evaluating a custom spec still needs the function. This is why the final officer's re-classification
+recorded "corrected stability: None" for the QQQ noise band (`cand-A2-qqq-noise-band`): it ran where `a2_band` was not registered.
+Applied to the same recorded rows, the rule gives a plateau (8 of 10 one-step neighbours positive, own result 1.15 times their
+median), the same as the team's own figure; the record is not rewritten, the page shows both.
+
+Where the record and the report are. The merged research record of 2026-12-11 is kept outside the repository, in the scratch
+folder of that night's session (`lab_final/registry`); a copy placed at `<data>/lab` is what the Discover page reads. The report
+for the owner is `docs/v13_evidence/lab/RESEARCH_REPORT.md` with `docs/v13_evidence/lab/LEADERBOARD.json`; the page does not link
+them (it links nothing it cannot open).
 
 ### Two real investigations (sandbox `mk_sandbox.sh lab-app`, 2026-12-11)
 

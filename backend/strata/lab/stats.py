@@ -44,8 +44,10 @@ def bootstrap_mean(x, draws: int = P.BOOT_DRAWS, mean_block: float = P.BOOT_MEAN
     recentred resampled means at or above the estimate)."""
     x = np.asarray(x, float)
     t = np.isfinite(x)
-    if t.sum() < 2:
-        return {"mean": float(x[t].mean()) if t.any() else None, "ci": [None, None], "p_one_sided": None, "trades": int(t.sum())}
+    if t.sum() < max(2, P.MIN_TRADES_FOR_P):
+        # with a handful of trades the resampled means of all-winning trades are all positive and p is 1/(draws+1): no p-value
+        return {"mean": float(x[t].mean()) if t.any() else None, "ci": [None, None], "p_one_sided": None, "trades": int(t.sum()),
+                "reason": f"fewer than {P.MIN_TRADES_FOR_P} trades: too few for a session bootstrap"}
     est = float(x[t].mean())
     b = _boot_means(x, draws, mean_block, seed)
     b = b[np.isfinite(b)]
@@ -134,10 +136,15 @@ def reality_check(M, draws: int = 2_000, mean_block: float = P.BOOT_MEAN_BLOCK, 
     rc_star = math.sqrt(T) * (bm - dbar).max(axis=1)
     thr = -np.sqrt(omega ** 2 / T * 2 * math.log(math.log(T)))
     g = np.where(dbar >= thr, dbar, 0.0)
-    t_spa = max(0.0, float((math.sqrt(T) * dbar / omega).max()))
+    t_k = math.sqrt(T) * dbar / omega
+    t_spa = max(0.0, float(t_k.max()))
     spa_star = np.maximum(0.0, (math.sqrt(T) * (bm - g) / omega).max(axis=1))
+    # SPA answers "does the best of K beat zero"; it is not the p-value of any other column. Each configuration gets its own
+    # single-step max-statistic adjusted p: the share of resampled maxima at or above ITS studentised statistic (for the best
+    # column this is the SPA p itself).
+    adj = [float(np.mean(spa_star >= max(0.0, float(t)))) for t in t_k]
     return {"rc_p": float(np.mean(rc_star >= v_rc)), "spa_p": float(np.mean(spa_star >= t_spa)), "best": int(dbar.argmax()), "best_mean": float(dbar.max()), "strategies": K, "sessions": T,
-            "draws": draws}
+            "draws": draws, "adjusted_p": adj}
 
 
 def benjamini_hochberg(pvals: list[float | None]) -> list[float | None]:
@@ -156,8 +163,23 @@ def per_day_sharpe(v) -> float:
     return float(d.mean() / s) if s > 0 else float("nan")
 
 
+def _memo(registry, key: tuple, fn):
+    """Reuse a result while the registry has not changed, when the caller asked for it (reclassify sets registry._memo)."""
+    m = getattr(registry, "_memo", None)
+    if m is None:
+        return fn()
+    k = (*key, registry.count(), len(registry._events()))
+    if k not in m:
+        m[k] = fn()
+    return m[k]
+
+
 def family_test(registry, family: str, split: str = "development", draws: int = 2_000) -> dict:
     """RC and SPA over every recorded evaluation of a family on a split (failed ones count as trials but have no returns)."""
+    return _memo(registry, ("family_test", family, split, draws), lambda: _family_test(registry, family, split, draws))
+
+
+def _family_test(registry, family: str, split: str, draws: int) -> dict:
     rows = registry.rows(family=family, split=split)
     ok = [r for r in rows if r.get("status") == "ok"]
     if not ok:
@@ -167,8 +189,20 @@ def family_test(registry, family: str, split: str = "development", draws: int = 
         return {"rc_p": None, "spa_p": None, "trials": len(rows), "error": "evaluations of this family cover different sessions (different data)"}
     M = np.stack([np.asarray(registry.vector(r)[0], float) for r in ok], axis=1)
     out = reality_check(M, draws=draws)
-    out.update(trials=len(rows), best_evaluation=ok[out["best"]]["id"] if out.get("best") is not None else None)
+    adj = out.pop("adjusted_p", None) or []
+    out.update(trials=len(rows), best_evaluation=ok[out["best"]]["id"] if out.get("best") is not None else None,
+               adjusted_p={r["id"]: a for r, a in zip(ok, adj)})
     return out
+
+
+def own_family_p(ft: dict, registry, family: str, row: dict, split: str = "development") -> float | None:
+    """The family-wise adjusted p-value of one configuration (its own column of the max-statistic test), not the best's.
+    A configuration evaluated more than once (a grid row and its full report) has identical columns: the largest p is used."""
+    adj = ft.get("adjusted_p") or {}
+    if row["id"] in adj:
+        return adj[row["id"]]
+    same = [adj[r["id"]] for r in registry.rows(family=family, split=split, spec=row["spec_hash"]) if r["id"] in adj]
+    return max(same) if same else None
 
 
 # ----------------------------------------------------------------------------- the full report of one evaluation
@@ -183,29 +217,57 @@ def report(net, excess, dates, placebo_in: dict | None = None, draws: int = P.BO
 
 
 # ----------------------------------------------------------------------------- program-wide
+# "Program-wide" means every registry of the research program. Teams that each wrote their own registry are combined with
+# `python -m strata.lab merge` (merge.py); these functions then read the merged record, where a configuration evaluated by
+# two teams is one trial and one hypothesis.
 def program_deflated(registry, eval_id: str) -> dict:
-    """Deflated Sharpe ratio of one evaluation with trials = every configuration the program evaluated (every registry row)
-    and the dispersion of the per-day Sharpe ratios of the intraday evaluations that produced returns."""
+    """Deflated Sharpe ratio of one evaluation with trials = every distinct configuration the program evaluated (on any split,
+    failed or not; a configuration two teams both evaluated counts once) and the dispersion of the per-day Sharpe ratios of the
+    distinct intraday configurations that produced returns."""
     row = registry.get(eval_id)
-    sharpes = [per_day_sharpe(registry.vector(r)[0]) for r in registry.rows() if r.get("status") == "ok" and r.get("asset") == "underlying"]
-    return deflated(np.asarray(registry.vector(row)[0], float), registry.count(), sharpes)
+
+    def sharpes() -> list[float]:
+        first: dict[str, dict] = {}
+        for r in registry.rows():
+            if r.get("status") == "ok" and r.get("asset") == "underlying" and r["spec_hash"] not in first:
+                first[r["spec_hash"]] = r
+        by_file: dict[str, list[dict]] = {}
+        for r in first.values():
+            by_file.setdefault(r["vector"]["file"], []).append(r)
+        out = []
+        for f, rs in by_file.items():  # each vector file read once (a registry holds tens of thousands of rows)
+            block = np.load(registry.path / "vectors" / f, mmap_mode="r")
+            out.extend(per_day_sharpe(np.asarray(block[r["vector"]["index"]][0], float)) for r in rs)
+        return out
+    out = deflated(np.asarray(registry.vector(row)[0], float), registry.trials(), _memo(registry, ("sharpes",), sharpes))
+    return {**out, "trials": registry.trials(), "rows": registry.count()}
 
 
 def validation_bh(registry) -> dict[str, dict]:
-    """Across families: Benjamini-Hochberg over the validation p-values of every candidate put forward (one-sided,
-    session-clustered bootstrap of its latest validation evaluation). Candidates without a validation evaluation are listed
-    with p None and do not enter the adjustment."""
-    out, ps = {}, []
+    return _memo(registry, ("validation_bh",), lambda: _validation_bh(registry))
+
+
+def _validation_bh(registry) -> dict[str, dict]:
+    """Across families and teams: Benjamini-Hochberg over the validation p-values of every candidate put forward (one-sided,
+    session-clustered bootstrap of its latest validation evaluation). Candidates without a validation evaluation, or with
+    fewer than MIN_TRADES_FOR_P validation trades, are listed with p None and do not enter the adjustment. The same
+    configuration put forward by two teams (same spec hash) is one hypothesis: it enters once and both get its adjusted p."""
+    out, by_spec = {}, {}
     for c in registry.candidates():
         rows = [r for r in registry.rows(family=c["family"], split="validation", spec=c["spec_hash"]) if r.get("status") == "ok"]
         p = None
         if rows:
+            trades = int((rows[-1].get("metrics") or {}).get("trades") or 0)
             rep = (rows[-1].get("metrics") or {}).get("report") or {}
-            p = (rep.get("net") or {}).get("p_one_sided")
-            if p is None:
+            p = (rep.get("net") or {}).get("p_one_sided") if trades >= P.MIN_TRADES_FOR_P else None
+            if p is None and trades >= P.MIN_TRADES_FOR_P:
                 p = bootstrap_mean(np.asarray(registry.vector(rows[-1])[0], float), draws=P.BOOT_DRAWS)["p_one_sided"]
-        out[c["candidate"]] = {"family": c["family"], "p": p, "evaluation": rows[-1]["id"] if rows else None}
-        ps.append(p)
-    for (k, v), adj in zip(out.items(), benjamini_hochberg(ps)):
-        v["p_bh"] = adj
+        out[c["candidate"]] = {"family": c["family"], "p": p, "evaluation": rows[-1]["id"] if rows else None, "spec_hash": c["spec_hash"]}
+        if p is not None and c["spec_hash"] not in by_spec:
+            by_spec[c["spec_hash"]] = p
+    keys = list(by_spec)
+    adj = dict(zip(keys, benjamini_hochberg([by_spec[k] for k in keys])))
+    for v in out.values():
+        v["p_bh"] = adj.get(v["spec_hash"]) if v["p"] is not None else None
+        v["candidates_in_adjustment"] = len(keys)
     return out

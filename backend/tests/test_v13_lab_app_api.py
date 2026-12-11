@@ -35,7 +35,7 @@ def lab(tmp_path_factory):
 def test_read_only_routes_answer_an_empty_lab_with_empty_lists_and_create_nothing(monkeypatch, tmp_path):
     empty = I.Lab(tmp_path / "nothing" / "lab", data=lambda: pytest.fail("a read-only route loaded market data"))
     c = _client(monkeypatch, empty)
-    assert c.get("/api/lab/findings").json() == {"findings": [], "total": 0, "trials_program": 0}
+    assert c.get("/api/lab/findings").json() == {"findings": [], "total": 0, "trials_program": 0, "rows_program": 0}
     assert c.get("/api/lab/investigations").json() == {"investigations": []}
     s = c.get("/api/lab/summary").json()
     assert s["configurations"] == 0 and s["families"] == 0 and s["by_class"]["Rejected"] == 0
@@ -47,7 +47,8 @@ def test_read_only_routes_answer_an_empty_lab_with_empty_lists_and_create_nothin
 def test_findings_list_with_class_counts_and_headline_figures(monkeypatch, lab):
     c = _client(monkeypatch, lab)
     out = c.get("/api/lab/findings").json()
-    assert out["total"] == 2 and out["trials_program"] == lab.registry.count()
+    # trials are distinct configurations, rows every evaluation (lab tools, V13 fix4)
+    assert out["total"] == 2 and out["trials_program"] == lab.registry.trials() and out["rows_program"] == lab.registry.count()
     top = out["findings"][0]
     assert top["id"] == f"{lab.inv}-gap-down" and top["class"] == "Promising but unvalidated" and top["synthetic_data"] is True
     assert top["dev_trades"] > 100 and top["val_mean_bp"] is not None and top["investigation"] == lab.inv
@@ -81,7 +82,21 @@ def test_investigations_and_summary(monkeypatch, lab):
     one = c.get(f"/api/lab/investigations/{lab.inv}").json()
     assert one["record"]["intact"] and "Tried and judged" in one["conclusion"]["summary"] and len(one["families"]) == 2
     s = c.get("/api/lab/summary").json()
-    assert s["configurations"] == lab.registry.count() and s["candidates"] == 1 and s["findings"] == 2 and s["investigations"] == 1
+    # "configurations" is the number of distinct things tried; "rows" is every recorded evaluation (one configuration evaluated
+    # on development and on validation is two rows). The summary used to report rows under the name configurations.
+    assert s["configurations"] == lab.registry.trials() and s["rows"] == lab.registry.count() and s["rows"] >= s["configurations"]
+    assert s["candidates"] == 1 and s["findings"] == 2 and s["investigations"] == 1
+
+
+def test_an_investigation_counts_its_evaluations_and_its_distinct_configurations_apart(monkeypatch, lab):
+    # users r1 #89: "1 family, 2 configurations" for one configuration evaluated on development and on validation
+    c = _client(monkeypatch, lab)
+    row = c.get("/api/lab/investigations").json()["investigations"][0]
+    rows = lab.registry.rows(team=I.team_of(lab.inv))
+    assert row["evaluations"] == row["configurations_used"] == len(rows)
+    assert row["configurations"] == len({r["spec_hash"] for r in rows}) < row["evaluations"]  # the validated centre is one configuration, two rows
+    one = c.get(f"/api/lab/investigations/{lab.inv}").json()
+    assert one["evaluated"] == {"evaluations": row["evaluations"], "configurations": row["configurations"]}
 
 
 def test_rerun_reports_whether_every_figure_reproduced(monkeypatch, lab):
@@ -127,3 +142,13 @@ def test_the_registration_patch_serves_the_lab_tools_through_the_toolkits_own_ca
     assert tk.call("lab_run_family", {"investigation": inv, "name": "f", "base": GAP, "grid": {"exit.at": ["10:00"]}, **WORDS})["error"]["kind"] == "refused"
     assert tk.call("lab_findings", {"class": "Rejected"})["findings"] == []
     assert tk.call("lab_holdout", {})["error"]["kind"] == "unknown_tool"
+
+
+def test_a_finding_states_the_registrys_counts_now_beside_the_ones_it_recorded(monkeypatch, lab):
+    """V13 fix4: a page showed 2,903 on a finding and 2,960 on the headline, both true at different times; the route gives both."""
+    c = _client(monkeypatch, lab)
+    out = c.get(f"/api/lab/findings/{lab.inv}-gap-down").json()
+    s = out["search"]
+    assert s["program_now"] == lab.registry.trials() and s["family_now"] == lab.registry.trials(out["record"]["family"])
+    assert s["family_when_written"] == out["record"]["configurations_tested_family"]
+    assert out["pair"] is None and out["charts"]["heatmap"] is not None and out["charts"]["heatmap_missing"] is None

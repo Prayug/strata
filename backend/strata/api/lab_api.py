@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any, Optional
 
 import numpy as np
@@ -21,6 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from strata.lab import investigate as I
+from strata.lab import leaderboard as LB
 from strata.lab import protocol as P
 
 router = APIRouter(prefix="/api/lab")
@@ -98,7 +100,7 @@ def _heatmap(lab: I.Lab, record: dict) -> dict | None:
         rows = {r["spec_hash"]: r for r in lab.registry.rows(family=fam) if r["id"] in set(g["ids"]) and r.get("status") == "ok"}
         from strata.lab.robust import _normal_values
         from strata.lab.strategy import normalise
-        base = normalise(g["base"])
+        base = normalise(g["base"], require_registered=False)
         vals = _normal_values(base, x, g["axes"][x])
         z = []
         for v in vals:
@@ -120,6 +122,129 @@ def _heatmap(lab: I.Lab, record: dict) -> dict | None:
     return out
 
 
+def _split_figures(lab: I.Lab, row: dict | None) -> dict | None:
+    """One split's figures side by side with the others (V13 /discover): net per trade with its session-clustered interval, the
+    excess over the market's drift with its interval, the placebo where it was run, doubled and quadrupled costs, the period.
+    A full evaluation carries its bootstrap; otherwise it is computed from the stored vector with the protocol's draws and seeds
+    (the same calculation `leaderboard.evidence_from` makes), and the placebo is reported as not run."""
+    if not row or row.get("status") != "ok":
+        return None
+    from strata.lab import stats as LS
+    m = row.get("metrics") or {}
+    rep = m.get("report") or {}
+    try:
+        vec = np.asarray(lab.registry.vector(row), float)
+    except (OSError, KeyError, ValueError):
+        vec = None
+    net = rep.get("net") or (LS.bootstrap_mean(vec[0]) if vec is not None else {})
+    exc = rep.get("excess_over_drift") or rep.get("excess") or (LS.bootstrap_mean(vec[1], seed=8) if vec is not None and len(vec) > 1 else {})
+    cal = lab.calendar(row.get("data_fingerprint", ""), row["split"]) or []
+    # a merged team record carries no session calendars: the split's bounds from the protocol then stand for the period, said so
+    bounds = P.SPLITS["options" if row.get("asset") == "options" else "underlying"].get(row["split"]) if not cal else None
+    pl = rep.get("placebo") or None
+    return {"split": row["split"], "evaluation": row["id"], "trades": m.get("trades"), "sessions": m.get("sessions") or (int(vec.shape[-1]) if vec is not None else None),
+            "first": cal[0] if cal else (bounds[0].isoformat() if bounds else None), "last": cal[-1] if cal else (bounds[1].isoformat() if bounds else None),
+            "period_basis": "sessions" if cal else ("protocol_split" if bounds else None),
+            "mean_bp": m.get("mean_bp"), "ci_bp": net.get("ci"), "p_one_sided": net.get("p_one_sided"),
+            "excess_mean_bp": m.get("excess_mean_bp"), "excess_ci_bp": exc.get("ci"), "excess_p": exc.get("p_one_sided"),
+            "placebo": {"p": pl.get("p"), "mean_bp": pl.get("placebo_mean_bp"), "range_95": pl.get("placebo_95"), "draws": pl.get("draws")} if pl else None,
+            "mean_bp_2x": m.get("mean_bp_2x"), "mean_bp_4x": m.get("mean_bp_4x"), "mean_bp_optimistic": m.get("mean_bp_optimistic"),
+            "win_rate": m.get("win_rate"), "profit_factor": m.get("profit_factor"), "max_drawdown_bp": m.get("max_drawdown_bp"), "worst_day_bp": m.get("worst_day_bp"),
+            "exits": m.get("exits"), "time": row.get("time"), "data_fingerprint": row.get("data_fingerprint")}
+
+
+def _safe_heatmap(lab: I.Lab, record: dict) -> dict | None:
+    """The neighbourhood map of a finding's family, or None when it cannot be drawn here (`_no_map` says why). A research team's
+    custom signal is laid out from its recorded specs without its function (`normalise(require_registered=False)`); the
+    finding's own figures do not depend on the map."""
+    from strata.lab.strategy import SpecError
+    try:
+        return _heatmap(lab, record)
+    except (SpecError, KeyError, ValueError, TypeError):
+        return None
+
+
+def _no_map(lab: I.Lab, record: dict) -> str:
+    """Why a finding has no neighbourhood map, in words a reader can act on (V13 fix4: the page showed an empty frame)."""
+    from strata.lab.registry import spec_hash
+    from strata.lab.robust import _grid_of
+    rules = record.get("rules")
+    if not isinstance(rules, dict):
+        return "no_rules"
+    if rules.get("kind", "intraday") != "intraday":
+        return "options"
+    if (record.get("configurations_tested_family") or 0) <= 1:
+        return "single_configuration"
+    try:
+        g = _grid_of(lab.registry, record.get("family") or "", spec_hash(rules))
+    except (KeyError, ValueError, TypeError):
+        g = None
+    if g is None:
+        return "custom_not_in_grid" if (rules.get("entry") or {}).get("type") == "custom" else "not_in_grid"
+    return "custom_layout" if (rules.get("entry") or {}).get("type") == "custom" else "layout"
+
+
+def short_title(text: str | None, limit: int = 200) -> str:
+    """A finding's hypothesis as a list title, cut at a word boundary: the lab tools' own function (one copy), at the page's 200."""
+    from strata.lab.tools import short_title as cut
+    return cut(text, limit)
+
+
+PAIR_MARK = "OFFICER JUDGMENT: Market-neutral pair"
+
+
+def _pair(record: dict) -> dict | None:
+    """A market-neutral pair finding: its class was applied by hand to the pair, while the development/validation figures attached
+    to the finding are one leg's. The pair's own figures, where the record has them (`sensitivity.pair_*`), side by side."""
+    reasons = record.get("classification_reasons") or []
+    if not (reasons and str(reasons[0]).startswith(PAIR_MARK)):
+        return None
+    s = record.get("sensitivity") or {}
+    dev = s.get("pair_development") if isinstance(s.get("pair_development"), dict) else None
+    pl = s.get("pair_placebo") if isinstance(s.get("pair_placebo"), dict) else None
+    return {"one_leg": True, "pair": s.get("pair"), "leg_ids": s.get("leg_ids"),
+            "development": {k: dev.get(k) for k in ("trades", "mean_bp", "ci", "p", "win", "worst_day_bp", "max_dd_bp", "years")} if dev else None,
+            "mean_bp_2x": s.get("pair_2x_mean_bp"), "mean_bp_4x": s.get("pair_4x_mean_bp"),
+            "placebo": {"p": pl.get("p"), "mean_bp": pl.get("placebo_mean_bp"), "range_95": pl.get("placebo_95")} if pl else None}
+
+
+def _stability_now(lab: I.Lab, record: dict, dev_row: dict | None) -> dict | None:
+    """The protocol's neighbourhood rule applied by this server to the recorded development rows. A record written in a process
+    that lacked a team's custom signal says "corrected stability: None" (the rule could not lay the spec out there); the rule
+    reads only recorded rows, so it is applied here again and shown beside the recorded value."""
+    from strata.lab.robust import stability
+    if not dev_row or dev_row.get("status") != "ok" or not isinstance(dev_row.get("spec"), dict) or dev_row["spec"].get("kind", "intraday") != "intraday":
+        return None
+    try:
+        st = stability(lab.registry, dev_row["family"], dev_row["spec"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    st.pop("detail", None)
+    if st.get("reason", "").startswith("this configuration is not part of a recorded grid"):
+        st["reason"] = "this configuration is not part of a grid the record holds, so it has no recorded neighbours"
+    return st
+
+
+def _family_wise_now(lab: I.Lab, record: dict, dev_row: dict | None) -> dict | None:
+    """The family-wise chance figure over the family's rows as the registry holds them now, from the same registry as the counts
+    beside it (users r1 A12: one finding read "154 configurations ... SPA 0.17" in one place and "144 configurations; SPA 0.21" in
+    another, each written at a different time). The record's own figures are not rewritten; the page labels them as written then.
+    `spa_p` is Hansen's SPA of the family's best configuration; `own_p` this configuration's own max-statistic adjusted p (what the
+    protocol's class rule reads); `trials` the evaluations the test ran over."""
+    from strata.lab import stats as LS
+    fam = record.get("family")
+    if not fam or not dev_row or dev_row.get("status") != "ok":
+        return None
+    try:
+        ft = LS.family_test(lab.registry, fam, "development")
+        own = LS.own_family_p(ft, lab.registry, fam, dev_row)
+    except (KeyError, ValueError, TypeError, OSError):
+        return None
+    r4 = lambda v: None if v is None else round(float(v), 4)
+    return {"spa_p": r4(ft.get("spa_p")), "rc_p": r4(ft.get("rc_p")), "own_p": r4(own), "trials": ft.get("trials"), "level": P.FAMILY_LEVEL,
+            "configurations": lab.registry.trials(fam), "error": ft.get("error")}
+
+
 def finding_full(lab: I.Lab, fid: str) -> dict:
     from strata.lab.robust import cost_stress
     from strata.lab.tools import finding_brief
@@ -133,29 +258,110 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
             rows[split] = reg.get(rid) if rid else None
         except KeyError:
             rows[split] = None
+    hm = _safe_heatmap(lab, d)
     charts = {"per_year": _per_year(d), "cumulative": [c for c in (_cumulative(lab, rows[s]) for s in rows) if c],
-              "heatmap": _heatmap(lab, d), "cost_stress": cost_stress(rows["development"]) if rows["development"] else None}
-    can_spend = bool(d.get("candidate")) and not d.get("holdout") and d.get("classification") in I.HOLDOUT_CLASSES
-    return {"record": d, "charts": charts, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
-                                                       "status": d.get("holdout_status")}}
+              "heatmap": hm, "heatmap_missing": None if hm else _no_map(lab, d), "cost_stress": cost_stress(rows["development"]) if rows["development"] else None,
+              "stability_now": _stability_now(lab, d, rows["development"])}
+    cand = I.candidate_id(reg, d)
+    can_spend = bool(cand) and not d.get("holdout") and d.get("classification") in I.HOLDOUT_CLASSES
+    if can_spend:
+        # review lab-account H2: the class name is not the gate ("Promising but unvalidated" is also the class of a validation that was
+        # not significant). Offer the button only when the backend would spend it: the same check as investigate's holdout refusal.
+        c = next((x for x in reg.candidates() if x["candidate"] == cand), None)
+        dev_id = (d.get("development") or {}).get("id")
+        try:
+            ev = LB.evidence_from(reg, c["family"], dev_id, None) if c and dev_id else None
+        except (KeyError, ValueError, LookupError):
+            ev = None
+        can_spend = bool(ev) and LB.validation_passed(ev)[0] and not ev.holdout_spent
+    splits = [x for x in (_split_figures(lab, rows[s]) for s in ("development", "validation", "holdout")) if x]
+    # the counts as the registry holds them now, beside the ones the finding recorded when it was written (a page showed 2,903 on a
+    # finding and 2,960 on the headline: both true, at different times, and nothing said so)
+    search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": reg.trials(),
+              "family_when_written": d.get("configurations_tested_family"), "program_when_written": d.get("configurations_tested_program"),
+              "family_wise_now": _family_wise_now(lab, d, rows["development"])}
+    rev = reversed_in_validation(((d.get("development") or {}).get("metrics") or {}).get("mean_bp"), ((d.get("validation") or {}).get("metrics") or {}).get("mean_bp"))
+    return {"record": d, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
+                                                       "status": d.get("holdout_status"), "candidate": cand}}
+
+
+def superseded(source: str | None) -> bool:
+    """A merged source the merge kept for the record but that a later copy replaced (its folder name says SUPERSEDED)."""
+    return bool(source) and "superseded" in str(source).lower()
+
+
+def family_counts(lab: I.Lab) -> dict:
+    """How many hypothesis families the record holds, and what is left out of that count and why (V13 fix4: the page said 180 for
+    a record of 168). A family is counted when it was pre-registered and tested: it has a written finding, or it belongs to an
+    investigation not yet concluded. Not counted: the families of a superseded copy of a team's registry (each has its current
+    copy under the team's own name) and recorded families with no finding and no open investigation (a smoke or probe check of
+    the harness). Their configurations still count in the number of things tried."""
+    reg = lab.registry
+    rows_by: dict[str, set] = {}
+    for r in reg.rows():
+        rows_by.setdefault(r.get("family", ""), set()).add(r.get("team_registry"))
+    with_finding: set[str] = set()
+    folder = lab.root / "findings"
+    if folder.exists():
+        for f in folder.glob("*.json"):
+            try:
+                with_finding.add(json.loads(f.read_text()).get("family") or "")
+            except (OSError, ValueError):
+                continue
+    open_inv: set[str] = set()
+    for inv in lab.investigations():
+        try:
+            st = I.state(lab, inv)
+        except (I.LabError, OSError, ValueError, KeyError):
+            continue
+        if not st.get("conclusion"):
+            open_inv |= {f.get("family") or n for n, f in (st.get("families") or {}).items()}
+    counted, left = [], []
+    for fam, sources in sorted(rows_by.items()):
+        if sources and all(superseded(s) for s in sources):
+            left.append({"family": fam, "reason": "superseded"})
+        elif fam in with_finding or fam in open_inv:
+            counted.append(fam)
+        else:
+            left.append({"family": fam, "reason": "no_finding", "rows": reg.count(family=fam)})
+    return {"hypothesis_families": len(counted), "recorded": len(rows_by), "not_counted": left}
 
 
 def summary(lab: I.Lab) -> dict:
-    out = {"families": 0, "configurations": 0, "candidates": 0, "holdouts_spent": 0, "findings": 0, "by_class": {c: 0 for c in P.CLASSES}, "investigations": 0}
+    out = {"families": 0, "configurations": 0, "candidates": 0, "validated": 0, "holdouts_spent": 0, "findings": 0, "by_class": {c: 0 for c in P.CLASSES}, "investigations": 0,
+           # what an investigation may use when the assistant starts one (the page states them before a question is sent)
+           "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID}}
     if not lab.exists():
         return out
     reg = lab.registry
-    out["families"] = len(reg.families())
-    out["configurations"] = reg.count()
-    out["candidates"] = len(reg.candidates())
+    fams = family_counts(lab)
+    out["families"] = fams["hypothesis_families"]
+    out["families_recorded"] = fams["recorded"]
+    out["families_not_counted"] = fams["not_counted"]
+    # every configuration tried counts against the search, the superseded copy and the checks included: the conservative count
+    out["configurations"] = reg.trials()  # distinct configurations: the number of things tried
+    out["rows"] = reg.count()  # every recorded evaluation (a configuration evaluated on two splits is two rows)
+    out["candidates"] = sum(1 for c in reg.candidates() if not superseded(c.get("team_registry")))
+    out["candidates_recorded"] = len(reg.candidates())
+    # a candidate counts as validated once an evaluation of it on validation finished (V13 /discover)
+    out["validated"] = len({r.get("candidate") for r in reg.rows(split="validation")
+                            if r.get("candidate") and r.get("status") == "ok" and not superseded(r.get("team_registry"))})
     out["holdouts_spent"] = sum(1 for a in reg.accesses() if a["split"] == "holdout" and a["outcome"] == "allowed")
     out["investigations"] = len(lab.investigations())
-    from strata.lab.tools import findings_list
-    fl = findings_list(lab, limit=10_000)
+    fl = listing(lab, limit=1_000_000)  # the page's list: findings recording the same evaluations are one
     out["findings"] = fl["total"]
+    out["findings_recorded"] = fl.get("total_recorded", fl["total"])
     for f in fl["findings"]:
         out["by_class"][f["class"]] = out["by_class"].get(f["class"], 0) + 1
     return out
+
+
+def _evaluated(lab: I.Lab, inv: str) -> dict:
+    """What an investigation evaluated, from the registry: `evaluations` every recorded row (what its budget counts, the same number
+    as `configurations_used`), `configurations` the distinct rule settings among them. A page wrote "1 family, 2 configurations"
+    for one configuration evaluated on development and on validation, beside a finding that said its family tried 1 (users r1 #89)."""
+    rows = lab.registry.rows(team=I.team_of(inv)) if (lab.root / "registry.jsonl").exists() else []
+    return {"evaluations": len(rows), "configurations": len({r.get("spec_hash") for r in rows if r.get("spec_hash")})}
 
 
 def investigations(lab: I.Lab) -> dict:
@@ -169,7 +375,8 @@ def investigations(lab: I.Lab) -> dict:
         except (OSError, ValueError, I.LabError):
             continue
         out.append({k: s.get(k) for k in ("id", "title", "question", "symbols", "started", "configurations_used", "seconds_used", "concluded", "classes", "synthetic", "holdouts")}
-                   | {"families": len(s.get("families") or []), "candidates": len(s.get("candidates") or []), "findings": s.get("findings") or []})
+                   | {"families": len(s.get("families") or []), "candidates": len(s.get("candidates") or []), "findings": s.get("findings") or []}
+                   | _evaluated(lab, inv))
     return {"investigations": out}
 
 
@@ -178,22 +385,129 @@ def investigation(lab: I.Lab, inv: str) -> dict:
     fams = [{k: f.get(k) for k in ("name", "family", "hypothesis", "mechanism", "refutation", "base", "axes", "configurations", "valid", "invalid", "positive_after_costs",
                                    "family_p", "regions", "stable_configurations", "centre", "seconds", "time")} for f in st["families"].values()]
     return {"id": inv, "question": st["question"], "title": st["title"], "symbols": st["symbols"], "limits": st["limits"], "started": st["started"],
-            "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "families": fams,
+            "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "evaluated": _evaluated(lab, inv), "families": fams,
             "candidates": [{k: c.get(k) for k in ("name", "candidate", "spec_hash", "development_id", "validation_id", "stable", "time")} for c in st["candidates"]],
             "conclusion": {k: (st["conclusion"] or {}).get(k) for k in ("summary", "findings", "classes", "time")} if st["conclusion"] else None,
             "holdouts": [{k: h.get(k) for k in ("finding", "candidate", "evaluation", "class", "time")} for h in st["holdouts"]], "record": lab.verify(inv)}
 
 
+def reversed_in_validation(dev_mean: Any, val_mean: Any) -> bool:
+    """Validation went the other way from development (a positive development mean turned negative, or the reverse)."""
+    return isinstance(dev_mean, (int, float)) and isinstance(val_mean, (int, float)) and dev_mean * val_mean < 0
+
+
+def _spec_of(reg, eid: str | None) -> str | None:
+    """The configuration (spec hash) an evaluation id recorded, or the id itself when the registry does not hold it."""
+    if not eid:
+        return None
+    try:
+        return reg.get(eid).get("spec_hash") or eid
+    except KeyError:
+        return eid
+
+
+def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -> dict:
+    """The findings as the Discover page lists them, from the lab's leaderboard (lab.tools.findings_list) with three corrections
+    from users r1 (A12, triage rank 13):
+    - counts: `trials_family` / `trials_program` are the registry's distinct configurations now, the same source as the page's
+      headline; what the finding recorded when it was written is kept as `trials_family_when_written` / `..._program_...`;
+    - order: a finding whose validation mean has the opposite sign of its development mean is never above one that did not
+      reverse: every reversed row comes after every other, then class in the protocol's order, then rows under the protocol's
+      minimum of development trades, then the leaderboard's own order (development mean). `reversed_in_validation` marks them;
+    - duplicates: findings of the same family that record the same configuration on each split with the same class and the same
+      figures (a candidate's finding and its family's finding) are one row; the other ids are in `also_recorded_as`."""
+    from strata.lab.tools import findings_list
+    out = findings_list(lab, cls, search, 1_000_000)
+    if not out["total"]:
+        return out
+    reg = lab.registry
+    fam_trials: dict[str, int] = {}
+    rows: list[dict] = []
+    seen: dict[tuple, dict] = {}
+    for f in out["findings"]:
+        try:
+            d = json.loads((lab.root / "findings" / f"{f['id']}.json").read_text())
+        except (OSError, ValueError):
+            d = {}
+        f["title"] = short_title(d.get("hypothesis")) or f.get("title")
+        f["reasons"] = d.get("classification_reasons") or []
+        f["symbol"] = (d.get("rules") or {}).get("symbol")
+        f["rules"] = d.get("rules")  # two findings of one hypothesis are told apart by their configuration
+        pair = _pair(d)
+        f["one_leg"] = bool(pair)  # the figures in this row are one leg's; the pair's own development figures beside them
+        f["pair_dev_mean_bp"] = ((pair or {}).get("development") or {}).get("mean_bp")
+        f["pair_dev_trades"] = ((pair or {}).get("development") or {}).get("trades")
+        f["trials_family_when_written"], f["trials_program_when_written"] = f.get("trials_family"), f.get("trials_program")
+        fam = f.get("family")
+        if fam and fam not in fam_trials:
+            fam_trials[fam] = reg.trials(fam)
+        f["trials_family"] = fam_trials.get(fam) if fam else None
+        f["trials_program"] = out.get("trials_program")
+        f["reversed_in_validation"] = reversed_in_validation(f.get("dev_mean_bp"), f.get("val_mean_bp"))
+        # the same configuration (spec hash) on each split, the same class and the same figures: one row. A configuration evaluated
+        # twice on the same data has two evaluation ids and identical figures (cand-D-relvol-pair and its family's finding)
+        ids = tuple(_spec_of(reg, (d.get(s) or {}).get("id")) for s in ("development", "validation", "holdout"))
+        key = (fam, *ids, f.get("class"), *(f.get(k) for k in ("dev_trades", "dev_mean_bp", "val_trades", "val_mean_bp", "holdout_mean_bp")))
+        if ids[0] and key in seen:
+            seen[key]["also_recorded_as"].append(f["id"])
+            continue
+        f["also_recorded_as"] = []
+        seen[key] = f
+        rows.append(f)
+    order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
+    rows.sort(key=lambda x: (x["reversed_in_validation"], order.get(x.get("class"), 99),
+                             x.get("dev_trades") is not None and x["dev_trades"] < P.MIN_TRADES))
+    return {"findings": rows[:limit], "total": len(rows), "total_recorded": out["total"], "merged": out["total"] - len(rows),
+            "trials_program": out.get("trials_program"), "rows_program": out.get("rows_program")}
+
+
 # ----------------------------------------------------------------------------- routes
 @router.get("/findings")
 def lab_findings(cls: Optional[str] = Query(None, alias="class"), search: Optional[str] = None, limit: int = 200):
-    from strata.lab.tools import findings_list
-    return _answer(lambda: findings_list(_lab(), cls, search, max(1, min(limit, 1000))))
+    return _answer(lambda: listing(_lab(), cls, search, max(1, min(limit, 1000))))
 
 
 @router.get("/findings/{fid}")
 def lab_finding(fid: str):
-    return _answer(lambda: finding_full(_lab(), fid))
+    def run():
+        try:
+            return finding_full(_lab(), fid)
+        except I.LabError as e:
+            if e.kind != "not_found":
+                raise
+            # the assistant's tool names itself in its message ("lab_findings lists them"); a page reader needs plain words
+            raise I.LabError("not_found", f"There is no finding {fid!r} in the lab's record.") from None
+    return _answer(run)
+
+
+def page_of(lab: I.Lab, any_id: str) -> dict:
+    """Where a lab id has its page (users r1 A12: `/r/<lab id>` said "There is no saved result" for the ids the assistant quoted).
+    A finding id opens its finding, an investigation id its investigation, an evaluation id the finding that records it on one of
+    its splits. Reads only; an id the lab does not hold is not_found."""
+    from urllib.parse import quote
+    k = str(any_id or "")
+    if not re.fullmatch(r"[A-Za-z0-9:_/-]{1,160}", k):
+        raise I.LabError("not_found", f"There is nothing with the id {k!r} in the lab's record.")
+    folder = lab.root / "findings"
+    if "/" not in k and (folder / f"{k}.json").exists():
+        return {"kind": "finding", "id": k, "page": f"/discover?finding={quote(k, safe='')}"}
+    if k in lab.investigations():
+        return {"kind": "investigation", "id": k, "page": f"/discover?investigation={quote(k, safe='')}"}
+    if folder.exists():
+        for f in sorted(folder.glob("*.json")):
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            for split in ("development", "validation", "holdout"):
+                if (d.get(split) or {}).get("id") == k:
+                    return {"kind": "evaluation", "id": k, "split": split, "finding": d["id"], "page": f"/discover?finding={quote(str(d['id']), safe='')}"}
+    raise I.LabError("not_found", f"There is nothing with the id {k!r} in the lab's record.")
+
+
+@router.get("/page-of/{any_id:path}")
+def lab_page_of(any_id: str):
+    return _answer(lambda: page_of(_lab(), any_id))
 
 
 @router.get("/investigations")

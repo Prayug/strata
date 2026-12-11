@@ -10,7 +10,9 @@
   write-finding F.json                                                        {"development_id", "hypothesis", "mechanism", ...}: a leaderboard record
   finding ID | findings                                                       stored leaderboard records
   rerun EVAL_ID                                                               evaluate a recorded configuration again (recorded too) and compare
-  verify                                                                      check the chained registry files
+  verify                                                                      check the chained registry files, heads and vector hashes
+  merge REGISTRY_DIR... --into DIR                                            one program-wide record from several team registries (merge.py)
+  reclassify --registry MERGED_DIR                                            every finding's class re-derived from a merged record
 
 The data folder is Strata's (STRATA_DATA_DIR); the registry is <data folder>/lab unless --registry is given.
 """
@@ -61,12 +63,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--token")
     ap.add_argument("--quick", action="store_true", help="skip the bootstrap and placebo")
     ap.add_argument("--full", action="store_true", help="print the whole registry row")
+    ap.add_argument("--into", type=Path, help="merge: the new folder of the program-wide record")
     a = ap.parse_args(argv)
     from strata.lab import leaderboard as LB
     from strata.lab import protocol as P
     from strata.lab.registry import Registry
-    reg = Registry(a.registry)
     cmd = a.command
+    if cmd in ("merge", "reclassify"):  # before any Registry(): neither may fall back to the data folder's own registry
+        from strata.lab import merge as M
+        try:
+            if cmd == "merge":
+                if not a.into or not a.arg:
+                    raise SystemExit("merge needs registry folders and --into DIR")
+                _out(M.merge(a.arg, a.into))
+            else:
+                if not a.registry:
+                    raise SystemExit("reclassify needs --registry MERGED_DIR")
+                _out(M.reclassify(a.registry))
+        except P.ProtocolError as e:
+            _out({"refused": str(e)})
+            return 2
+        return 0
+    reg = Registry(a.registry)
 
     def data():
         from strata.lab.data import load
@@ -90,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             res = evaluate_grid(g["base"], g["axes"], data(), registry=reg, team=a.team, family=need_family(), role=a.role)
             ok = sorted((r for r in res["rows"] if r["status"] == "ok"), key=lambda r: -(r["metrics"].get("mean_bp") or -1e9))
             _out({"configurations": len(res["rows"]), "seconds": res["seconds"], "grid": res["grid"]["seq"], "best_5": [_short(r) for r in ok[:5]],
-                  "positive_after_costs": sum(1 for r in ok if (r["metrics"].get("mean_bp") or 0) > 0), "trials_in_family": reg.count(a.family), "trials_in_program": reg.count()})
+                  "positive_after_costs": sum(1 for r in ok if (r["metrics"].get("mean_bp") or 0) > 0), "trials_in_family": reg.trials(a.family), "trials_in_program": reg.trials(), "rows_in_program": reg.count()})
         elif cmd == "list":
             _out([_short(r) for r in reg.rows(family=a.family, split=a.split if "--split" in (argv or sys.argv) else None)])
         elif cmd == "candidates":
@@ -112,7 +130,8 @@ def main(argv: list[str] | None = None) -> int:
             st = stability(reg, row["family"], row["spec"])
             e = LB.evidence_from(reg, row["family"], row["id"], st)
             cls, why = LB.classify(e)
-            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "evidence": asdict(e), "trials_family": reg.count(row["family"]), "trials_program": reg.count()})
+            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "evidence": asdict(e), "trials_family": reg.trials(row["family"]), "trials_program": reg.trials(),
+                  "rows_program": reg.count()})
         elif cmd == "write-finding":
             from strata.lab.robust import cost_stress, stability
             w = json.loads(Path(a.arg[0]).read_text())

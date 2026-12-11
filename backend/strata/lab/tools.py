@@ -25,6 +25,15 @@ from strata.lab.guide import guide as _guide
 MAX_CHARS = 8_000  # every tool result is at most this many characters of JSON
 
 
+def short_title(text: Any, limit: int = 160) -> str:
+    """A finding's hypothesis as a list title: whole when it fits, else cut at the last word boundary with an ellipsis. It was cut at
+    160 characters mid-word, which a reader took for a typo (V13 fix4 lab; the Discover page's lab_api.short_title does the same)."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    return s[:limit].rsplit(" ", 1)[0].rstrip(",;:.-") + "\u2026"
+
+
 def _err(kind: str, message: str, hint: str = ""):
     from strata.plan.toolkit import ToolError
     return ToolError(kind, message, hint=hint)
@@ -96,12 +105,19 @@ def _headline(d: dict) -> dict:
             "val_trades": val.get("trades"), "val_mean_bp": I._r(val.get("mean_bp"), 2), "holdout_mean_bp": I._r(ho.get("mean_bp"), 2)}
 
 
+def _page_of(fid: str) -> str:
+    """The finding's page in the application. A lab id is not a result id: `/r/<lab id>` says there is no saved result, so the
+    assistant gave dead links (V13 fix4, users r1 A12)."""
+    from urllib.parse import quote
+    return f"/discover?finding={quote(str(fid), safe='')}"
+
+
 def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 50) -> dict:
     """The leaderboard, best class first, with headline figures. Reads only: an empty lab gives an empty list."""
     if cls not in (None, "") and cls not in P.CLASSES:
         raise I.LabError("invalid_arguments", f"`class` is one of: {', '.join(P.CLASSES)}.")
     if not (lab.root / "findings").exists():
-        return {"findings": [], "total": 0, "trials_program": 0}
+        return {"findings": [], "total": 0, "trials_program": 0, "rows_program": 0}
     words = [w for w in re.split(r"\s+", str(search or "").lower()) if w]
     out = []
     for p in sorted((lab.root / "findings").glob("*.json")):
@@ -114,17 +130,37 @@ def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 
         hay = " ".join(str(d.get(k, "")) for k in ("id", "hypothesis", "mechanism", "family", "investigation_title", "question")).lower()
         if words and not all(w in hay for w in words):
             continue
-        out.append({"id": d["id"], "class": d.get("classification"), "title": str(d.get("hypothesis", ""))[:160], "family": d.get("family"), "team": d.get("team"),
+        out.append({"id": d["id"], "class": d.get("classification"), "title": short_title(d.get("hypothesis"), 160), "family": d.get("family"), "team": d.get("team"),
                     "investigation": d.get("investigation"), "trials_family": d.get("configurations_tested_family"), "trials_program": d.get("configurations_tested_program"),
                     "synthetic_data": bool(d.get("synthetic_data") or str((d.get("development") or {}).get("data_fingerprint", "")).startswith("synthetic:")),
-                    "holdout": "evaluated" if d.get("holdout") else "not evaluated", **_headline(d)})
+                    "holdout": "evaluated" if d.get("holdout") else "not evaluated", "page": _page_of(d["id"]), **_headline(d)})
     order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
     out.sort(key=lambda x: (order.get(x["class"], 99), -(x["dev_mean_bp"] or -1e9)))
-    return {"findings": out[:limit], "total": len(out), "trials_program": lab.registry.count() if (lab.root / "registry.jsonl").exists() else 0}
+    # trials are distinct configurations (spec hashes); rows are every recorded evaluation (one configuration on two splits is two
+    # rows). Reporting rows as trials overstated the number of things tried (V13 fix4, as the API summary was corrected)
+    have = (lab.root / "registry.jsonl").exists()
+    return {"findings": out[:limit], "total": len(out), "trials_program": lab.registry.trials() if have else 0,
+            "rows_program": lab.registry.count() if have else 0}
+
+
+ASSISTANT_ROW = ("id", "class", "title", "family", "team", "investigation", "trials_family", "trials_program", "synthetic_data", "holdout", "page",
+                 "dev_trades", "dev_mean_bp", "dev_ci_bp", "val_trades", "val_mean_bp", "holdout_mean_bp", "reversed_in_validation", "one_leg",
+                 "also_recorded_as")
+
+
+def assistant_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 30) -> dict:
+    """The findings as the Discover page lists them (strata.api.lab_api.listing): the same rows in the same order (a finding that
+    reversed in validation after every other, duplicates merged) and the same counts (trials are the registry's distinct
+    configurations). The assistant's list had its own order and the counts written into each finding (round r1, w6), so it and the
+    page disagreed. Each row keeps only what the model needs; `lab_finding` gives the rest."""
+    from strata.api.lab_api import listing  # imported here: lab_api imports this module
+    out = listing(lab, cls, search, limit)
+    out["findings"] = [{k: f.get(k) for k in ASSISTANT_ROW if k in f} for f in out.get("findings") or []]
+    return out
 
 
 def lab_findings(lab: I.Lab, **kw) -> dict:
-    return _guard(findings_list, lab, kw.get("class"), kw.get("search"), 30)
+    return _guard(assistant_list, lab, kw.get("class"), kw.get("search"), 30)
 
 
 def finding_brief(lab: I.Lab, finding_id: Any) -> dict:
@@ -134,7 +170,7 @@ def finding_brief(lab: I.Lab, finding_id: Any) -> dict:
     d = LB.load(lab.registry, fid)
     pick = lambda r: None if not r else {"id": r["id"], **{k: I._r((r.get("metrics") or {}).get(k)) for k in ("trades", "mean_bp", "mean_bp_2x", "mean_bp_4x", "win_rate", "excess_mean_bp")}}
     sens = d.get("sensitivity") or {}
-    return {"id": d["id"], "class": d.get("classification"), "reasons": d.get("classification_reasons"), "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
+    return {"id": d["id"], "page": _page_of(d["id"]), "class": d.get("classification"), "reasons": d.get("classification_reasons"), "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
             "rules": d.get("rules"), "family": d.get("family"), "investigation": d.get("investigation"), "trials": {"family": d.get("configurations_tested_family"),
                                                                                                                    "program": d.get("configurations_tested_program")},
             "development": pick(d.get("development")), "validation": pick(d.get("validation")), "holdout": pick(d.get("holdout")), "holdout_status": d.get("holdout_status"),

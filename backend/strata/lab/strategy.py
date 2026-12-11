@@ -75,9 +75,11 @@ def known_at(f: dict) -> int:
     return 0  # previous sessions only
 
 
-def normalise(spec: dict) -> dict:
+def normalise(spec: dict, require_registered: bool = True) -> dict:
     """Check a spec and fill its defaults. The result is what is hashed and recorded: two specs that mean the same thing
-    get the same hash."""
+    get the same hash. `require_registered=False` lays out a custom signal's spec without its function being registered in
+    this process (a research team's signal lives in the process that ran it): enough to find recorded configurations and
+    their neighbours by hash, never enough to evaluate one."""
     s = copy.deepcopy(spec)
     if s.get("kind", "intraday") != "intraday":
         raise SpecError("not an intraday spec")
@@ -110,7 +112,7 @@ def normalise(spec: dict) -> dict:
         if e["type"] == "vwap_dev":
             e["bp"] = float(e.get("bp", 30))
         if e["type"] == "custom":
-            if e.get("name") not in CUSTOM:
+            if require_registered and e.get("name") not in CUSTOM:
                 raise SpecError(f"no custom signal {e.get('name')!r} is registered")
             e["params"] = e.get("params", {})
     s["entry"] = e
@@ -586,12 +588,17 @@ def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, s
     e2, d2 = (np.asarray(a) for a in fn(pert, sym, params))
     act = ent >= 0
     bad_a = np.flatnonzero(act & ((e2 != ent) | (d2 != dirn)))
+    # (b) compares the signal on a cut history with the SAME signal on the whole history, before the split mask and the
+    # filters. `ent` is the traded signal: on validation and holdout it is -1 on every earlier session the view keeps for
+    # trailing windows (and on sessions a filter removed), while the rerun on a cut history is unmasked, so comparing the
+    # two refused every custom signal that trades at all outside the split (2026-12-11: six candidates' validations).
+    ref_e, ref_d = (np.asarray(a) for a in fn(data, sym, params))
     bad_b = []
     for cut in sorted(rng.choice(np.arange(max(1, len(data) // 4), len(data)), size=min(cuts, max(1, len(data) - 1)), replace=False)):
         v = data.upto(str(data.dates[cut]))
         e3, d3 = (np.asarray(a) for a in fn(v, sym, params))
         n = len(v)
-        bad_b += list(np.flatnonzero((e3 != ent[:n]) | ((d3 != dirn[:n]) & (ent[:n] >= 0))))
+        bad_b += list(np.flatnonzero((e3 != ref_e[:n]) | ((d3 != ref_d[:n]) & (ref_e[:n] >= 0))))
     return {"perturbed_sessions": int(act.sum()), "changed_after_noise": [str(data.dates[i]) for i in bad_a[:10]], "changed_after_cut": sorted({str(data.dates[i]) for i in bad_b})[:10],
             "passed": bad_a.size == 0 and not bad_b}
 

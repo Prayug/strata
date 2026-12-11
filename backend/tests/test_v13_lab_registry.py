@@ -240,7 +240,7 @@ def test_classification_follows_the_protocol_in_order():
     assert LB.classify(LB.Evidence(**{**good, "dev_mean_bp_2x": -0.1, "val_mean_bp": 2.0}))[0] == "Exploratory"
     v = {**good, "val_mean_bp": 2.0, "val_p_bh": 0.2, "val_years_positive": 2}
     assert LB.classify(LB.Evidence(**v))[0] == "Promising but unvalidated"
-    v.update(val_p_bh=0.01)
+    v.update(val_p_bh=0.01, val_trades=200, holdout_trades=120)  # above the minimum evidence (P.MIN_TRADES_VALIDATION / MIN_TRADES_HOLDOUT)
     assert LB.classify(LB.Evidence(**v))[0] == "Promising but unvalidated"  # holdout not evaluated
     assert LB.classify(LB.Evidence(**{**v, "holdout_mean_bp": 1.5, "holdout_ci": [0.2, 2.5]}))[0] == "Survived historical validation"
     assert LB.classify(LB.Evidence(**{**v, "holdout_mean_bp": 1.5, "holdout_ci": [0.2, 1.8]}))[0] == "Promising but unvalidated"
@@ -261,7 +261,10 @@ def test_a_finding_carries_the_registry_counts_and_is_stored_beside_it(data, tmp
     St.evaluate(SPEC, data, registry=reg, team="B", family="g", full=False)
     dev = reg.rows(family="f")[0]
     f = LB.build(reg, hypothesis="h", mechanism="m", family="f", team="A", evidence=LB.Evidence(dev_mean_bp=-1.0), development_id=dev["id"])
-    assert f.configurations_tested_family == 2 and f.configurations_tested_program == 3 and f.classification == "Rejected"
+    # 3 rows, but SPEC (exit 15:00) is also the grid's second configuration: one configuration evaluated twice is one trial
+    assert reg.count() == 3 and reg.trials() == 2
+    assert f.configurations_tested_family == 2 and f.configurations_tested_program == 2 and f.classification == "Rejected"
+    assert f.adjustment["rows_program"] == 3 and f.adjustment["trials_program"] == 2 and f.adjustment["scope"] == "this registry only"
     LB.save(reg, f)
     assert LB.load(reg, f.id)["rules"] == dev["spec"] and LB.listing(reg)[0]["class"] == "Rejected"
 
@@ -354,7 +357,7 @@ def test_evidence_is_read_from_the_registry_and_classified(data, tmp_path):
     assert cls in LB.P.CLASSES and why
     from strata.lab import stats as LS
     dsr = LS.program_deflated(reg, out["id"])
-    assert dsr["n_trials"] == reg.count() == 2
+    assert reg.count() == 2 and dsr["n_trials"] == reg.trials() == 1  # development and validation of one configuration: one trial
 
 
 def test_cross_symbol_transfer_is_recorded_as_trials_of_the_family(data, tmp_path):

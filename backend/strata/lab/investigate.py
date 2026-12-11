@@ -21,6 +21,7 @@ seconds used can end slightly above the limit, and then every further call is re
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -396,12 +397,25 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
             raise LabError("refused", f"The family {nm!r} already ran in this investigation. A family runs once; a different hypothesis is a new family.")
         if b["families_left"] <= 0:
             raise LabError("limit", f"This investigation has run its {st['limits']['families']} families. Conclude it (lab_conclude).")
+        if st["candidates"]:
+            # validation figures have been returned: a family chosen after reading them is chosen on validation data, which the
+            # Benjamini-Hochberg step counts but does not correct. Families are pre-registered before any validation.
+            raise LabError("refused", "A validation of this investigation has already been evaluated: no new family is opened after validation figures were seen. "
+                                      "Run every family first, then validate; or conclude and start a new investigation.")
         try:
             nb = St.normalise(base)
         except (ValueError, KeyError, TypeError) as e:
             raise LabError("invalid_spec", f"The base spec cannot be evaluated: {e}") from None
         if nb["symbol"] not in st["symbols"]:
             raise LabError("invalid_arguments", f"This investigation is about {', '.join(st['symbols'])}; the spec trades {nb['symbol']}.")
+        # an axis must name a place that exists in the base (a stop's value needs a stop): otherwise the grid's expansion failed
+        # inside Strata with a bare KeyError (found by U2 on 2026-12-11) after the family was half set up
+        for path in axes:
+            try:
+                St._set(copy.deepcopy(nb), path, (list(axes[path]) or [None])[0])
+            except (KeyError, IndexError, TypeError, ValueError):
+                raise LabError("invalid_spec", f"The grid's axis {path!r} names nothing in the base spec.",
+                               "Put the part it varies in the base first, e.g. a stop {\"kind\": \"pct\", \"value\": 0.5} before an axis exit.stop.value.") from None
         key = hashlib.sha256(canonical({"base": nb, "axes": axes}).encode()).hexdigest()[:16]
         twin = next((f for f in st["families"].values() if f.get("grid_key") == key), None)
         if twin:
@@ -636,6 +650,20 @@ def save_finding(reg: Registry, f: LB.Finding, extra: dict) -> str:
 
 
 # ----------------------------------------------------------------------------- the user's holdout, and reruns
+def candidate_id(reg: Registry, d: dict) -> str | None:
+    """The candidate of a finding: an investigation's finding names it; a research team's finding (written with
+    `python -m strata.lab write-finding`) does not, so it is the registered candidate of the finding's family with exactly its rules."""
+    if d.get("candidate"):
+        return d["candidate"]
+    if not d.get("family") or not isinstance(d.get("rules"), dict):
+        return None
+    try:
+        c = reg.candidate_of(d["family"], spec_hash(d["rules"]))
+    except (OSError, ValueError, KeyError):
+        return None
+    return c["candidate"] if c else None
+
+
 def spend_holdout(lab: Lab, finding_id: str, confirm: Any, review: Any = None, token: str | None = None) -> dict:
     """The user spends the holdout of a finding's validated candidate: frozen (the review reference is the user's own words,
     or the record of their confirmation on the findings page), evaluated ONCE through the evaluation-officer role, the access
@@ -649,7 +677,7 @@ def spend_holdout(lab: Lab, finding_id: str, confirm: Any, review: Any = None, t
         d = LB.load(reg, finding_id)
     except (OSError, ValueError):
         raise LabError("not_found", f"There is no finding {finding_id!r}.") from None
-    cid = d.get("candidate")
+    cid = candidate_id(reg, d)
     if not cid:
         raise LabError("refused", "This finding has no validated candidate: there is nothing frozen whose holdout could be evaluated.")
     if d.get("holdout"):
@@ -662,6 +690,16 @@ def spend_holdout(lab: Lab, finding_id: str, confirm: Any, review: Any = None, t
     c = next((x for x in reg.candidates() if x["candidate"] == cid), None)
     if c is None:
         raise LabError("not_found", f"The candidate {cid} is not in the registry.")
+    # The class name is not the gate: "Promising but unvalidated" is also the class of a validation that was NOT significant.
+    # The evidence is read again now (Benjamini-Hochberg over every candidate recorded so far) and validation must have passed.
+    ev_now = LB.evidence_from(reg, c["family"], d["development"]["id"], None)
+    passed, why_not = LB.validation_passed(ev_now)
+    if not passed:
+        raise LabError("refused", "The holdout is spent only on a candidate whose validation passed, and this one's did not (read now, across every candidate "
+                                  f"recorded so far): {'; '.join(why_not)}. It is not spent.")
+    if ev_now.holdout_spent:
+        raise LabError("refused", "This candidate was registered after a holdout of its family, or of a configuration differing from it only in parameter values, "
+                                  "had been seen: its holdout is spent.")
     rv = str(review or "").strip() or f"Confirmed by the user on the findings page after reading finding {finding_id} (class {d.get('classification')} at the time)."
     try:
         reg.freeze(cid, by="user", review=rv)

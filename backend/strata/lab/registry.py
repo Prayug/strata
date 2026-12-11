@@ -61,9 +61,25 @@ def skeleton(spec: dict) -> str:
     return hashlib.sha256(canonical(strip(spec)).encode()).hexdigest()[:16]
 
 
+def same_trades(a: np.ndarray, b: np.ndarray) -> bool:
+    """Two per-session vectors with the same trade sessions and the same values (within 1e-6 bp): the same strategy on the
+    evidence, whatever its spec says."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return a.shape == b.shape and bool(np.isfinite(a).any()) and np.array_equal(np.isfinite(a), np.isfinite(b)) \
+        and bool(np.allclose(np.nan_to_num(a), np.nan_to_num(b), rtol=0, atol=1e-6))
+
+
 def default_path() -> Path:
     from strata.config import get_settings
     return get_settings().data_dir / "lab"
+
+
+CHAINED = ("registry.jsonl", "candidates.jsonl", "access.jsonl", "grids.jsonl")
+
+
+def vector_sha(block: np.ndarray) -> str:
+    """The hash of one stored [2, sessions] float32 vector block (its bytes, C order)."""
+    return hashlib.sha256(np.ascontiguousarray(block, dtype=np.float32).tobytes()).hexdigest()[:16]
 
 
 class Registry:
@@ -71,6 +87,11 @@ class Registry:
         self.path = Path(path) if path is not None else default_path()
         (self.path / "vectors").mkdir(parents=True, exist_ok=True)
         self._rows_cache: tuple[int, list[dict]] | None = None
+        # a merged program record (merge.py): every team's lines, wrapped, read through as one registry; never written to
+        # except by the merge itself
+        prog = self.path / "program.json"
+        self.program: dict | None = json.loads(prog.read_text()) if prog.exists() else None
+        self._merge_writing = False
 
     # ------------------------------------------------------------------ files
     @contextmanager
@@ -91,7 +112,35 @@ class Registry:
         f = self.path / name
         if not f.exists():
             return []
-        return [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+        out = [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
+        if self.program is not None and name in CHAINED:
+            out = [self._unwrap(name, w) for w in out]
+        return out
+
+    def _family_in_program(self, src: str, family: str | None) -> str | None:
+        return ((self.program or {}).get("families") or {}).get(src, {}).get(family, family)
+
+    def _unwrap(self, name: str, w: dict) -> dict:
+        """A line of a merged record as a row of one registry: ids prefixed with the team's registry name so that two teams'
+        e0000001 stay apart, families renamed only where two teams used the same name (program.json lists the renames)."""
+        src, rec = w["source"], dict(w["record"])
+        pre = lambda x: None if x is None else f"{src}/{x}"
+        rec["family"] = self._family_in_program(src, rec.get("family"))
+        rec["team_registry"] = src
+        if name == "registry.jsonl":
+            rec.update(id=pre(rec["id"]), vector={**rec["vector"], "file": f"{src}/{rec['vector']['file']}"})
+            if rec.get("candidate"):
+                rec["candidate"] = pre(rec["candidate"])
+        elif name == "candidates.jsonl":
+            rec["candidate"] = pre(rec.get("candidate"))
+            if rec.get("development_evaluation"):
+                rec["development_evaluation"] = pre(rec["development_evaluation"])
+        elif name == "access.jsonl":
+            if rec.get("candidate"):
+                rec["candidate"] = pre(rec["candidate"])
+        elif name == "grids.jsonl":
+            rec["ids"] = [pre(i) for i in rec.get("ids") or []]
+        return rec
 
     def _tail(self, name: str) -> tuple[int, str]:
         """(sequence number, hash) of the last line of a chained file."""
@@ -111,8 +160,37 @@ class Registry:
         last = lines[-1]
         return int(json.loads(last)["seq"]), hashlib.sha256(last).hexdigest()[:16]
 
+    def _write_head(self, name: str, seq: int, h: str) -> None:
+        """The last line's sequence number and hash, beside the file: without it the last line is covered by nothing (no line
+        after it carries its hash) and a truncated file is a valid chain."""
+        tmp = self.path / f".{name}.head.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps({"seq": seq, "hash": h}))
+        os.replace(tmp, self.path / f"{name}.head")
+
+    def _head_check(self, name: str, raws: list[bytes] | None = None) -> tuple[bool | None, int]:
+        """(ok, uncovered lines). ok is None when no head was ever written (an older registry), False when the line the head
+        names is gone or changed (the file was cut short, or that line edited), True otherwise. Lines after the head's line
+        were appended by a writer that keeps no head (code from before heads, still running in another process): they are
+        reported as uncovered, not as broken, because appending hides nothing that was recorded."""
+        hf = self.path / f"{name}.head"
+        if not hf.exists():
+            return None, 0
+        head = json.loads(hf.read_text())
+        if raws is None:
+            f = self.path / name
+            raws = [ln for ln in (f.read_bytes().splitlines() if f.exists() else []) if ln.strip()]
+        seq = int(head["seq"])
+        if seq < 1 or len(raws) < seq or hashlib.sha256(raws[seq - 1]).hexdigest()[:16] != head["hash"]:
+            return False, 0
+        return True, len(raws) - seq
+
+    def _head_ok(self, name: str) -> bool | None:
+        return self._head_check(name)[0]
+
     def _append(self, name: str, rows: list[dict]) -> list[dict]:
         """Append chained lines. Call with the lock held."""
+        if self.program is not None and not self._merge_writing:
+            raise P.ProtocolError("This is a merged program record (python -m strata.lab merge): it is read, not written. Evaluate in a team's registry and merge again.")
         seq, prev = self._tail(name)
         out, text = [], []
         for r in rows:
@@ -126,23 +204,49 @@ class Registry:
             fh.write("\n".join(text) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
+        self._write_head(name, seq, prev)
         return out
 
     def verify(self) -> dict:
-        """Check the chain of every file: a line that was edited or removed breaks it."""
+        """Check the chain of every file (a line edited or removed breaks it), the head file (an edited, added or dropped LAST
+        line breaks it; a registry written before heads were kept says `last_line_covered: false`), the sha256 of every stored
+        vector block a row names, and in a merged record that every team line still has the hash it had in its team's file."""
         out = {}
-        for name in ("registry.jsonl", "candidates.jsonl", "access.jsonl", "grids.jsonl"):
+        for name in CHAINED:
             f = self.path / name
-            prev, n, bad = GENESIS, 0, None
-            for raw in (f.read_bytes().splitlines() if f.exists() else []):
-                if not raw.strip():
-                    continue
+            prev, n, bad, src_bad = GENESIS, 0, None, None
+            raws = [ln for ln in (f.read_bytes().splitlines() if f.exists() else []) if ln.strip()]
+            for raw in raws:
                 n += 1
                 row = json.loads(raw)
                 if bad is None and (row.get("prev") != prev or row.get("seq") != n):
                     bad = n
+                if self.program is not None and src_bad is None and hashlib.sha256(canonical(row.get("record")).encode()).hexdigest()[:16] != row.get("source_hash"):
+                    src_bad = n
                 prev = hashlib.sha256(raw).hexdigest()[:16]
-            out[name] = {"lines": n, "intact": bad is None, **({"first_broken_line": bad} if bad else {})}
+            head, uncovered = self._head_check(name, raws)
+            if head is None and not n:
+                head = True
+            ok = bad is None and head is not False and src_bad is None
+            out[name] = {"lines": n, "intact": ok, "last_line_covered": bool(head) and not uncovered, **({"first_broken_line": bad} if bad else {}),
+                         **({"uncovered_tail_lines": uncovered} if uncovered else {}),
+                         **({"head": "the line the head file names is missing or changed (the last covered line was edited, or the file was cut short)"} if head is False else {}),
+                         **({"first_line_unlike_its_team_record": src_bad} if src_bad else {})}
+        bad_vec = []
+        blocks: dict[str, np.ndarray] = {}
+        for r in self.rows():
+            v = r.get("vector") or {}
+            if not v.get("sha256"):
+                continue
+            if v["file"] not in blocks:
+                try:
+                    blocks[v["file"]] = np.load(self.path / "vectors" / v["file"])
+                except OSError:
+                    blocks[v["file"]] = None
+            b = blocks[v["file"]]
+            if b is None or v["index"] >= len(b) or vector_sha(b[v["index"]]) != v["sha256"]:
+                bad_vec.append(r["id"])
+        out["vectors"] = {"checked": sum(1 for r in self.rows() if (r.get("vector") or {}).get("sha256")), "intact": not bad_vec, **({"changed": bad_vec[:50]} if bad_vec else {})}
         out["intact"] = all(v["intact"] for v in out.values())
         return out
 
@@ -160,7 +264,8 @@ class Registry:
                 np.save(fh, vectors)
             os.replace(tmp, self.path / "vectors" / name)
             stamp = _now()
-            stored = self._append("registry.jsonl", [{"id": f"e{seq + 1 + i:07d}", "time": stamp, **r, "vector": {"file": name, "index": i, "sessions": int(vectors.shape[2])}} for i, r in enumerate(rows)])
+            stored = self._append("registry.jsonl", [{"id": f"e{seq + 1 + i:07d}", "time": stamp, **r, "vector": {"file": name, "index": i, "sessions": int(vectors.shape[2]),
+                                                                                                                  "sha256": vector_sha(vectors[i])}} for i, r in enumerate(rows)])
         self._rows_cache = None
         return stored
 
@@ -185,8 +290,13 @@ class Registry:
         return np.load(self.path / "vectors" / v["file"], mmap_mode="r")[v["index"]]
 
     def count(self, family: str | None = None) -> int:
-        """Trials: every row, on any split, failed or not. With `family`, the rows of that family."""
+        """Rows: every evaluation, on any split, failed or not. With `family`, the rows of that family."""
         return len(self.rows(family=family))
+
+    def trials(self, family: str | None = None) -> int:
+        """Trials: distinct configurations evaluated (spec hashes, on any split, failed or not). A configuration evaluated
+        again (a rerun, its full report after a grid row, the same rules tried by two teams in a merged record) is one trial."""
+        return len({r.get("spec_hash") for r in self.rows(family=family)})
 
     def families(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -216,9 +326,38 @@ class Registry:
             elif e["event"] == "prospective" and e["candidate"] in out:
                 out[e["candidate"]].update(prospective=e.get("prospective"))
         seen = {a.get("candidate") for a in self.accesses() if a["split"] == "holdout" and a["outcome"] == "allowed"}
+        seen_specs = self.holdout_specs()
         for c in out.values():
-            c["holdout_seen"] = c["candidate"] in seen
+            c["holdout_seen"] = c["candidate"] in seen or c["spec_hash"] in seen_specs
         return [c for c in out.values() if family is None or c["family"] == family]
+
+    def holdout_specs(self) -> set[str]:
+        """Spec hashes with a recorded holdout evaluation that produced figures, in any family. This, not the access log, is
+        what spends a holdout: an 'aborted' line or a shortened access.jsonl cannot re-arm a holdout whose figures exist."""
+        return {r["spec_hash"] for r in self.rows(split="holdout") if r.get("status") == "ok"}
+
+    def holdout_twin(self, c: dict) -> str | None:
+        """A candidate whose holdout was seen and whose development vector is identical to this candidate's: the same
+        strategy spelled differently (a key the evaluator never reads changes the spec hash, not the trades). Returns its spec
+        hash, or None."""
+        dev_id = c.get("development_evaluation")
+        if not dev_id:
+            return None
+        try:
+            mine = np.asarray(self.vector(dev_id), float)
+        except (KeyError, OSError):
+            return None
+        seen = self.holdout_specs() | {x["spec_hash"] for x in self.candidates() if x.get("holdout_seen")}
+        for o in self.candidates():
+            if o["spec_hash"] == c["spec_hash"] or o["spec_hash"] not in seen or not o.get("development_evaluation"):
+                continue
+            try:
+                theirs = np.asarray(self.vector(o["development_evaluation"]), float)
+            except (KeyError, OSError):
+                continue
+            if same_trades(mine, theirs):
+                return o["spec_hash"]
+        return None
 
     def candidate_of(self, family: str, shash: str) -> dict | None:
         return next((c for c in self.candidates(family) if c["spec_hash"] == shash), None)
@@ -237,6 +376,10 @@ class Registry:
             cur = self.candidates(family)
             if any(c["spec_hash"] == h for c in cur):
                 return next(c for c in cur if c["spec_hash"] == h)
+            other = next((c for c in self.candidates() if c["spec_hash"] == h), None)
+            if other is not None:  # the candidate id is c-<spec hash>: a second family's entry would overwrite the first's
+                raise P.ProtocolError(f"This exact configuration is already a candidate of the family {other['family']!r} ({other['candidate']}); one configuration "
+                                      "is one candidate, under one family.")
             if len(cur) >= P.MAX_CANDIDATES_PER_FAMILY:
                 raise P.ProtocolError(f"The family {family!r} already has {len(cur)} candidates; the protocol allows {P.MAX_CANDIDATES_PER_FAMILY}.")
             sk = skeleton(spec)
@@ -247,6 +390,15 @@ class Registry:
             dev = [r for r in self.rows(family=family, split="development", spec=h) if r.get("status") == "ok"]
             if not dev:
                 raise P.ProtocolError("A candidate is registered on development evidence: no development evaluation of exactly this configuration is recorded in this family.")
+            mine = np.asarray(self.vector(dev[-1]), float)
+            for o in self.candidates():
+                try:
+                    theirs = np.asarray(self.vector(o["development_evaluation"]), float) if o.get("development_evaluation") else None
+                except (KeyError, OSError):
+                    theirs = None
+                if theirs is not None and same_trades(mine, theirs):  # a key the evaluator never reads changes the hash, not the trades
+                    raise P.ProtocolError(f"This configuration's development trades are identical to those of the candidate {o['candidate']} (family {o['family']!r}): "
+                                          "it is the same strategy spelled differently, and it is already a candidate.")
             spent = any(c["holdout_seen"] for c in cur) or any(c["holdout_seen"] for c in same)
             row = self._append("candidates.jsonl", [{"event": "candidate", "candidate": f"c-{h}", "time": _now(), "family": family, "team": team, "spec": spec, "spec_hash": h,
                                                      "development_evaluation": dev[-1]["id"], "holdout_spent": spent, "note": note}])[0]
@@ -306,9 +458,15 @@ class Registry:
                 why = f"This configuration is not a registered candidate of the family {family!r}: {split} is evaluated for registered candidates only."
             elif split == "holdout":
                 tok = self.path / "officer.json"
-                done = [a for a in self.accesses() if a["split"] == "holdout" and a.get("candidate") == c["candidate"]]
-                spent = sum(1 for a in done if a["outcome"] == "allowed") > sum(1 for a in done if a["outcome"] == "aborted")
-                if tok.exists() and hashlib.sha256(str(token or "").encode()).hexdigest() != json.loads(tok.read_text())["sha256"]:
+                done = [a for a in self.accesses() if a["split"] == "holdout" and (a.get("candidate") == c["candidate"] or a.get("spec_hash") == shash)]
+                # an allowed request with no later 'aborted' line, or figures recorded for this spec in any family, spend it
+                spent = sum(1 for a in done if a["outcome"] == "allowed") > sum(1 for a in done if a["outcome"] == "aborted") or shash in self.holdout_specs()
+                twin = None if spent else self.holdout_twin(c)
+                heads = [n for n in ("registry.jsonl", "access.jsonl") if self._head_ok(n) is False]
+                if heads:
+                    why = (f"In the registry's {' and '.join(heads)} the line its head file names is missing or changed (a line was edited, or the file was cut short): "
+                           "no holdout is evaluated.")
+                elif tok.exists() and hashlib.sha256(str(token or "").encode()).hexdigest() != json.loads(tok.read_text())["sha256"]:
                     why = "This registry has an officer token and the one given does not match it."
                 elif not c["frozen"]:
                     why = "Holdout is evaluated for a frozen candidate: freeze it first (after validation and the skeptics' review)."
@@ -317,6 +475,9 @@ class Registry:
                            "its holdout is spent. The best class it can reach is awaiting prospective validation.")
                 elif spent:
                     why = "The holdout of this candidate has already been evaluated once. It is not evaluated again."
+                elif twin:
+                    why = (f"This candidate's development trades are identical to those of {twin}, whose holdout was already evaluated: it is the same strategy "
+                           "spelled differently, and its holdout is spent.")
             self._log_access(split=split, role=role, team=team, family=family, spec_hash=shash, candidate=(c or {}).get("candidate"), outcome="refused" if why else "allowed", reason=why)
         if why:
             raise P.ProtocolError(why)

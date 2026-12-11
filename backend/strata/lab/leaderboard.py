@@ -30,12 +30,14 @@ class Evidence:
     dev_excess_p: float | None = None  # the same for the return in excess of drift
     placebo_p: float | None = None
     lookahead_ok: bool = True
-    family_p: float | None = None  # SPA p-value of the family on development
+    family_p: float | None = None  # this configuration's own family-wise adjusted p on development (max-statistic over the family's bootstrap)
     stable: bool | None = None
     dev_mean_bp_2x: float | None = None
     val_mean_bp: float | None = None
     val_p_bh: float | None = None  # one-sided, Benjamini-Hochberg-adjusted across all candidates put forward
-    val_years_positive: int | None = None
+    val_years_positive: int | None = None  # validation years with at least MIN_TRADES_YEAR trades and a positive mean
+    val_trades: int | None = None
+    holdout_trades: int | None = None
     holdout_mean_bp: float | None = None
     holdout_ci: list | None = None
     holdout_spent: bool = False  # registered after a holdout of its family was seen
@@ -63,7 +65,7 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
     if e.placebo_p is None:  # a grid row has no placebo; the protocol rejects on a failed placebo, so an unrun one cannot pass
         return "Inconclusive", ["the matched random-entry placebo was not run (a grid or quick evaluation): evaluate this configuration with its full report"]
     if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:
-        return "Inconclusive", [f"not significant after the family-wise correction (SPA p = {e.family_p})"]
+        return "Inconclusive", [f"not significant after the family-wise correction (this configuration's max-statistic adjusted p = {e.family_p})"]
     if e.stable is not True:
         why.append("fails the neighbourhood rule" if e.stable is False else "stability not established")
     if e.dev_mean_bp_2x is None or e.dev_mean_bp_2x <= 0:
@@ -74,15 +76,17 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         return "Exploratory", why
     if e.val_mean_bp <= 0:
         return "Rejected", ["validation has the opposite sign"]
-    if e.val_p_bh is None or e.val_p_bh >= P.VALIDATION_P or (e.val_years_positive or 0) < P.VALIDATION_YEARS_POSITIVE:
-        return "Promising but unvalidated", [f"validation the same sign but not significant after Benjamini-Hochberg (p = {e.val_p_bh}) or positive in "
-                                             f"{e.val_years_positive} of 3 validation years"]
+    ok, why_not = validation_passed(e)
+    if not ok:
+        return "Promising but unvalidated", why_not
     if e.holdout_spent:
         if e.prospective:
             return "Awaiting prospective validation", ["holdout spent (changed after a holdout was seen); registered for paper tracking"]
         return "Promising but unvalidated", ["holdout spent (changed after a holdout was seen): only prospective validation remains"]
     if e.holdout_mean_bp is None:
         return "Promising but unvalidated", ["passed validation; holdout not evaluated yet"]
+    if (e.holdout_trades or 0) < P.MIN_TRADES_HOLDOUT:
+        return "Promising but unvalidated", [f"{e.holdout_trades or 0} trades in the holdout (fewer than {P.MIN_TRADES_HOLDOUT}): too few to confirm or refute validation"]
     if e.holdout_mean_bp <= 0:
         return "Rejected", ["holdout has the opposite sign"]
     lo, hi = (e.holdout_ci or [None, None])[:2]
@@ -91,6 +95,24 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
     if e.frozen and e.prospective:
         return "Awaiting prospective validation", ["survived historical validation; frozen and registered for paper tracking"]
     return "Survived historical validation", ["development, validation and the single holdout evaluation agree"]
+
+
+def validation_passed(e: Evidence) -> tuple[bool, list[str]]:
+    """The validation half of the protocol, from figures: a positive mean on at least MIN_TRADES_VALIDATION trades, a
+    Benjamini-Hochberg-adjusted one-sided p below VALIDATION_P, and VALIDATION_YEARS_POSITIVE positive years (each with at
+    least MIN_TRADES_YEAR trades). The holdout is offered only when this holds (spend_holdout reads it, not a class name)."""
+    why = []
+    if e.val_mean_bp is None:
+        return False, ["not taken to validation"]
+    if e.val_mean_bp <= 0:
+        why.append("validation has the opposite sign")
+    if (e.val_trades or 0) < P.MIN_TRADES_VALIDATION:
+        why.append(f"{e.val_trades or 0} trades in validation (fewer than {P.MIN_TRADES_VALIDATION}): too few to validate")
+    if e.val_p_bh is None or e.val_p_bh >= P.VALIDATION_P:
+        why.append(f"validation not significant after Benjamini-Hochberg across the program's candidates (p = {e.val_p_bh}, level {P.VALIDATION_P})")
+    if (e.val_years_positive or 0) < P.VALIDATION_YEARS_POSITIVE:
+        why.append(f"positive in {e.val_years_positive or 0} validation years with at least {P.MIN_TRADES_YEAR} trades (needs {P.VALIDATION_YEARS_POSITIVE})")
+    return not why, why
 
 
 @dataclass
@@ -116,6 +138,7 @@ class Finding:
     classification: str = ""
     classification_reasons: list[str] = field(default_factory=list)
     reproduce: str = ""
+    adjustment: dict = field(default_factory=dict)  # what the program-wide figures were computed over (registries, candidates, trials) and the deflated Sharpe
     limitations: str = ("Earlier versions of Strata and its user have looked at all of these years for other questions; the holdout "
                         "is untouched by this program, not by all eyes. Prospective paper validation is the only clean test.")
     written: str = ""
@@ -135,14 +158,33 @@ def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, 
     ho = registry.get(holdout_id) if holdout_id else None
     cls, why = classify(evidence)
     rep = (dev.get("metrics") or {}).get("report") or {}
+    adjustment = program_adjustment(registry, dev)
     f = Finding(id=fid or _slug(f"{family}-{dev['spec_hash']}"), hypothesis=hypothesis, rules=dev["spec"], mechanism=mechanism, family=family, team=team,
-                configurations_tested_family=registry.count(family), configurations_tested_program=registry.count(), development=pick(dev), validation=pick(val), holdout=pick(ho),
+                configurations_tested_family=registry.trials(family), configurations_tested_program=registry.trials(), development=pick(dev), validation=pick(val), holdout=pick(ho),
                 sample_sizes={k: (r or {}).get("metrics", {}).get("trades") if r else None for k, r in (("development", dev), ("validation", val), ("holdout", ho))},
                 uncertainty={"development_ci_bp": (rep.get("net") or {}).get("ci"), "development_p": (rep.get("net") or {}).get("p_one_sided"), "placebo": rep.get("placebo")},
                 sensitivity=sensitivity or {}, failure_modes=failure_modes or [], reviewer_assessment=reviewer_assessment, evidence=asdict(evidence), classification=cls,
-                classification_reasons=why, reproduce=f"python -m strata.lab rerun {development_id} --registry {registry.path}",
+                classification_reasons=why, reproduce=f"python -m strata.lab rerun {development_id} --registry {registry.path}", adjustment=adjustment,
                 written=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     return f
+
+
+def program_adjustment(registry, dev: dict) -> dict:
+    """What the program-wide figures of a finding were computed over: the registries (one, or a merged program record), the
+    candidates in the Benjamini-Hochberg step, the distinct configurations (trials), and the deflated Sharpe ratio of the
+    development evaluation with that trial count (intraday evaluations only)."""
+    from strata.lab import stats as LS
+    prog = getattr(registry, "program", None)
+    out = {"scope": "merged program record" if prog else "this registry only", "registries": (prog or {}).get("sources") or [str(registry.path)],
+           "trials_program": registry.trials(), "rows_program": registry.count(),
+           "candidates_in_adjustment": max((v["candidates_in_adjustment"] for v in LS.validation_bh(registry).values()), default=0)}
+    if dev.get("asset") == "underlying" and dev.get("status") == "ok":
+        try:
+            ds = LS.program_deflated(registry, dev["id"])
+            out["deflated_sharpe"] = {k: (float(v) if isinstance(v, (int, float)) else v) for k, v in ds.items()}
+        except Exception as e:  # noqa: BLE001 - a figure that cannot be computed is reported as such, not invented
+            out["deflated_sharpe"] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    return out
 
 
 def save(registry, f: Finding) -> str:
@@ -198,9 +240,10 @@ def evidence_from(registry, family: str, development_id: str, stability: dict | 
     vec = np.asarray(registry.vector(dev), float)
     net = rep.get("net") or LS.bootstrap_mean(vec[0])
     exc = rep.get("excess") or LS.bootstrap_mean(vec[1], seed=8)
+    ft = LS.family_test(registry, family)
     e = Evidence(dev_mean_bp=m.get("mean_bp"), dev_trades=int(m.get("trades") or 0), dev_p=net.get("p_one_sided"), dev_excess_p=exc.get("p_one_sided"),
                  placebo_p=(rep.get("placebo") or {}).get("p"), lookahead_ok=(dev.get("lookahead_check") or {}).get("passed", True),
-                 family_p=LS.family_test(registry, family).get("spa_p"), stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
+                 family_p=LS.own_family_p(ft, registry, family, dev), stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
     c = registry.candidate_of(family, dev["spec_hash"])
     if c:
         e.holdout_spent, e.frozen, e.prospective = bool(c.get("holdout_spent")), bool(c.get("frozen")), bool(c.get("prospective"))
@@ -208,10 +251,12 @@ def evidence_from(registry, family: str, development_id: str, stability: dict | 
         if val:
             vm = val[-1]["metrics"]
             e.val_mean_bp = vm.get("mean_bp")
-            e.val_years_positive = sum(1 for y in (vm.get("by_year") or {}).values() if y["mean_bp"] > 0)
+            e.val_trades = int(vm.get("trades") or 0)
+            # a year counts only with enough trades to say anything: one winning trade is not a positive year
+            e.val_years_positive = sum(1 for y in (vm.get("by_year") or {}).values() if y["mean_bp"] > 0 and int(y.get("trades") or 0) >= P.MIN_TRADES_YEAR)
             e.val_p_bh = LS.validation_bh(registry).get(c["candidate"], {}).get("p_bh")
         ho = [r for r in registry.rows(family=family, split="holdout", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if ho:
             hb = LS.bootstrap_mean(np.asarray(registry.vector(ho[-1])[0], float))
-            e.holdout_mean_bp, e.holdout_ci = hb["mean"], hb["ci"]
+            e.holdout_mean_bp, e.holdout_ci, e.holdout_trades = hb["mean"], hb["ci"], int(hb["trades"])
     return e

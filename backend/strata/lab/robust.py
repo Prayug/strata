@@ -36,7 +36,7 @@ def _normal_values(spec: dict, path: str, values: list) -> list:
         s = copy.deepcopy(spec)
         _set(s, path, v)
         try:
-            out.append(_get(normalise(s), path))
+            out.append(_get(normalise(s, require_registered=False), path))
         except (ValueError, KeyError):
             out.append(v)
     return out
@@ -63,7 +63,7 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
     """The protocol's rule, on development: at least 60% of the immediate neighbours positive after costs, and the
     configuration's own mean at most twice the neighbours' median. Neighbours are looked up among recorded evaluations
     (axes from the grid the configuration was found in, unless given)."""
-    s = normalise(spec)
+    s = normalise(spec, require_registered=False)  # reads recorded rows only: a team's custom signal need not be registered here
     h = spec_hash(s)
     if axes is None:
         g = _grid_of(registry, family, h)
@@ -77,7 +77,7 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
     found, missing = [], []
     for nb in neighbours(s, axes):
         try:
-            nh = spec_hash(normalise(nb))
+            nh = spec_hash(normalise(nb, require_registered=False))
         except ValueError:
             continue  # a neighbour that is not a valid spec (an exit before the entry) is not a neighbour
         rows = [r for r in registry.rows(family=family, split="development", spec=nh) if r.get("status") == "ok"]
@@ -91,7 +91,11 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
     share = float(np.mean(np.nan_to_num(vals, nan=-1.0) > 0))
     med = float(np.nanmedian(vals)) if np.isfinite(vals).any() else float("nan")
     ratio_ok = own_mean is not None and np.isfinite(med) and med > 0 and own_mean <= P.STABILITY_MAX_RATIO * med
-    return {"stable": bool(share >= P.STABILITY_MIN_POSITIVE and ratio_ok), "share_positive": share, "neighbours": len(found), "missing": len(missing), "own_mean_bp": own_mean,
+    # a losing configuration is not "stable" because its neighbours win, and one neighbour is not a neighbourhood
+    enough = len(found) >= P.STABILITY_MIN_NEIGHBOURS
+    stable = bool(share >= P.STABILITY_MIN_POSITIVE and ratio_ok and own_mean is not None and own_mean > 0 and enough)
+    return {"stable": stable, "share_positive": share, "neighbours": len(found), "missing": len(missing), "own_mean_bp": own_mean,
+            **({} if enough else {"reason": f"{len(found)} recorded neighbour(s); the rule needs at least {P.STABILITY_MIN_NEIGHBOURS}"}),
             "neighbour_median_bp": med, "own_over_median": (own_mean / med) if med and np.isfinite(med) and own_mean is not None else None, "detail": found}
 
 
@@ -114,7 +118,7 @@ def transfer(spec: dict, data, registry, team: str, family: str, symbols=("SPY",
 
 def heatmap(registry, family: str, grid: dict, x: str, y: str, fix: dict | None = None, metric: str = "mean_bp") -> dict:
     """A 2-D table of a metric over two axes of a recorded grid; the other axes held at `fix` (default: their first value)."""
-    base = normalise(grid["base"])
+    base = normalise(grid["base"], require_registered=False)
     axes = {k: _normal_values(base, k, v) for k, v in grid["axes"].items()}
     fix = {k: (fix or {}).get(k, v[0]) for k, v in axes.items() if k not in (x, y)}
     rows = {r["id"]: r for r in registry.rows(family=family) if r["id"] in set(grid["ids"])}
