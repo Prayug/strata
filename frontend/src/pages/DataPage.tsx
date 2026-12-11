@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
-import { LWChart, dayTime } from "@/components/charts/LWChart";
+import { LWChart, dailyTime } from "@/components/charts/LWChart";
 import { Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, SyntheticBadge, Warnings } from "@/components/common";
 import { Button, Field, Input, NumInput, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
@@ -41,7 +41,7 @@ export default function DataPage() {
   const market = Object.values(storage.data?.market || {}).reduce((a: number, b: any) => a + b, 0) as number;
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Data" sub={<span className="num text-2xs text-muted">{storage.data?.data_dir} · market {bytes(market)} · results {bytes(storage.data?.results)} · download cache {bytes(storage.data?.cache)}</span>}>
+      <PageHeader title="Data" sub={<span className="num text-2xs text-muted" title={storage.data?.data_dir ? `Data folder on this computer: ${storage.data.data_dir}` : undefined}>market {bytes(market)} · results {bytes(storage.data?.results)} · download cache {bytes(storage.data?.cache)}</span>}>
         <JobBar job={job} />
         <Button variant="ghost" onClick={() => { api.get("/api/data/catalog?refresh=true").then(refreshData); }}><RefreshCw /> Rescan</Button>
       </PageHeader>
@@ -233,7 +233,7 @@ function SymbolDetail({ sym }: { sym: string }) {
     <div className="grid grid-cols-[1.25fr_1fr] gap-px border-t border-line bg-line">
       <div className="flex flex-col gap-px bg-line">
         <Panel className="border-0" title={`${sym} daily bars`}>
-          <LWChart height={200} series={[{ type: "candles", data: (candles.data?.bars || []).map((b: number[]) => ({ time: dayTime(new Date(b[0] * 1000).toISOString().slice(0, 10)), open: b[1], high: b[2], low: b[3], close: b[4] })) }]} />
+          <LWChart height={200} series={[{ type: "candles", data: (candles.data?.bars || []).map((b: number[]) => ({ time: dailyTime(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })) }]} />
         </Panel>
         {cal && <Panel className="border-0" title="Option snapshot coverage by session (red = missing, amber = partial)"><EChart option={cal as any} height={(cal as any).height} /></Panel>}
         <Panel className="border-0" title="Where this data came from">

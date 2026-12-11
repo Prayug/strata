@@ -7,11 +7,12 @@ import { Input, Segmented } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago, money, num, pct } from "@/lib/format";
 import type { RunRow } from "@/lib/types";
+import { ResultBoundary } from "./ResultBoundary";
 import { RunDetail } from "./RunDetail";
 
 export default function Results() {
   const { id } = useParams();
-  if (id) return <RunDetail id={id} />;
+  if (id) return <ResultBoundary id={id} raw={`/api/runs/${encodeURIComponent(id)}`}><RunDetail id={id} /></ResultBoundary>;
   return <RunList />;
 }
 
@@ -23,6 +24,8 @@ function Spark({ data }: { data: number[] }) {
   return <svg width="80" height="20"><polyline points={pts} fill="none" stroke={up ? "#26a69a" : "#ef5350"} strokeWidth="1.2" /></svg>;
 }
 
+// a research run that stopped to ask has no result by design (the server sends summary.outcome "needs_decision")
+const noResult = (r: RunRow) => (r.summary as any)?.outcome === "needs_decision";
 const thin = (r: RunRow) => r.kind === "backtest" && (r.summary?.trades ?? 0) < 10;
 const PRICED: Record<string, string> = { study: "underlying only", historical: "bid/ask quotes", trades: "trade prints", modeled: "THEORETICAL", auto: "observed prices" };
 
@@ -42,9 +45,9 @@ function RunList() {
   }, [runs.data, q]);
   const cols: Col<RunRow>[] = [
     { key: "st", label: "", render: (r) => <StatusDot status={r.status} />, width: 14 },
-    { key: "name", label: "Run", render: (r) => <span className="flex items-center gap-1.5"><span className="truncate max-w-[340px] text-fg">{r.name}</span>{r.kind === "portfolio" && <span className="text-2xs text-info">PORTFOLIO</span>}{r.kind === "study" && <span className="text-2xs text-info">STUDY {r.summary?.probability !== null && r.summary?.probability !== undefined ? `${(r.summary.probability * 100).toFixed(1)}% of ${r.summary.qualifying_sessions}` : ""}</span>}<SyntheticBadge on={r.synthetic} /></span>, sort: (r) => r.name },
+    { key: "name", label: "Run", render: (r) => <span className="flex items-center gap-1.5"><span className="truncate max-w-[340px] text-fg">{r.name}</span>{r.kind === "portfolio" && <span className="text-2xs text-info">PORTFOLIO</span>}{r.kind === "study" && <span className="text-2xs text-info">STUDY {r.summary?.probability !== null && r.summary?.probability !== undefined ? `${(r.summary.probability * 100).toFixed(1)}% of ${r.summary.qualifying_sessions}` : ""}</span>}<SyntheticBadge on={r.synthetic} />{noResult(r) && <span className="text-2xs text-warn" title="The run stopped to ask a question before any trade was simulated: it has no trades and no figures">NO RESULT: STOPPED TO ASK</span>}</span>, sort: (r) => r.name },
     { key: "mode", label: "Priced on", render: (r) => { const m = (r.summary as any)?.mode || (r.kind === "study" ? "study" : null); return m ? <span className={m === "modeled" ? "text-warn" : m === "trades" ? "text-[#56b6c2]" : "text-fg-2"} title={m === "modeled" ? "Option premiums are theoretical estimates, not observed prices" : undefined}>{PRICED[m] || m}</span> : <span className="text-faint">—</span>; } },
-    { key: "period", label: "Period", render: (r) => <span className="num text-fg-2">{r.summary?.start} → {r.summary?.end}</span> },
+    { key: "period", label: "Period", render: (r) => (r.summary?.start || r.summary?.end ? <span className="num text-fg-2">{r.summary?.start} → {r.summary?.end}</span> : <span className="text-faint">—</span>) },
     { key: "spark", label: "Equity", render: (r) => <Spark data={r.summary?.equity_spark} /> },
     { key: "trades", label: "Trades", align: "r", render: (r) => <span className="num">{r.summary?.trades ?? "—"}</span>, sort: (r) => r.summary?.trades },
     { key: "pnl", label: "Net P&L", align: "r", render: (r) => <Pnl v={r.summary?.net_pnl} fmt={(x) => money(x, 0, true)} />, sort: (r) => r.summary?.net_pnl },

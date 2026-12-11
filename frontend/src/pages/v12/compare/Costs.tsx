@@ -85,7 +85,15 @@ export function Costs({ v, scope, strats, names, costs, setCosts }: {
         </ul>
       )}
 
-      <h3 className="cmp-h3">Profit after costs at each slippage level, at {dollars(barC ?? 0)} a contract</h3>
+      {/* "as run" above with bars at another commission read as a contradiction (users r1, triage A14): the heading says why */}
+      <h3 className="cmp-h3" data-testid="cost-bars-heading">
+        Profit after costs at each slippage level, at {dollars(barC ?? 0)} a contract
+        {costs?.commission === undefined && !same(barC ?? 0, ownC ?? NaN)
+          ? (ownC !== null
+            ? ` (the tests were run at ${dollars(ownC)} a contract, which is not one of the levels recalculated)`
+            : " (the tests were run at different commissions, so the bars use one recalculated level for all)")
+          : ""}
+      </h3>
       <p className="v12-chart-note" style={{ marginTop: 2 }}>
         {scope === "common" ? "Over the sessions all of them traded." : "Over each strategy's own full history."} {grid.how}
       </p>

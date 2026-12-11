@@ -16,16 +16,18 @@ import {
 } from "lightweight-charts";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import { useWidth } from "@/pages/v8/chartkit";
-import { useTrades, type BacktestView as BV, type ResultView, type TradeRow } from "./api";
+import { ResultBoundary } from "@/pages/results/ResultBoundary";
+import { useTrades, type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
 import { Drawdown } from "./charts/Drawdown";
 import { Histogram } from "./charts/Histogram";
 import { MonthGrid } from "./charts/MonthGrid";
-import { baseOptions, joinLink, keyOf, placeTip, Tip, timeLabel, useTimeLink, type TimeLink, type TipState } from "./charts/TimeSeries";
-import { date as fmtDate, int, money, moneyAxis, moneySigned, moneyTrade, pct, plural } from "./format";
+import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, useTimeLink, type TimeLink, type TipState } from "./charts/TimeSeries";
+import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
-import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, optPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
-import { Empty, Figures, Loading, Problem, Prose, Section, Table, TableToggle, type FigureItem } from "./ui";
+import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
+import { Empty, Figures, Loading, Problem, Prose, Section, StaleNote, Table, TableToggle, type FigureItem } from "./ui";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? null : x > 0 ? "gain" : "loss") as "gain" | "loss" | null;
@@ -37,16 +39,49 @@ const made = (x: number | null | undefined, trade = true) => {
 };
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 /** "a, b and c" */
+const MON: Record<string, string> = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
+/** The New York date a trade was closed ("YYYY-MM-DD"). The server writes an exit on the entry session as "HH:MM" and one
+    on a later session as "D Mon YYYY HH:MM"; an exit_date field, when a server sends one, is used as it is. */
+export function exitDay(r: TradeRow): string {
+  const given = (r as TradeRow & { exit_date?: string | null }).exit_date;
+  if (given) return given.slice(0, 10);
+  const m = /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})/.exec(r.exit_time ?? "");
+  return m && MON[m[2]] ? `${m[3]}-${MON[m[2]]}-${m[1].padStart(2, "0")}` : r.date.slice(0, 10);
+}
+/** The exit time short enough for its column: "10:00" on the entry session, "+1d 10:00" one calendar day later. */
+function exitShort(r: TradeRow): string {
+  const d = exitDay(r), e = r.date.slice(0, 10);
+  if (d === e) return r.exit_time;
+  const days = Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 86_400_000);
+  const hm = /(\d{2}:\d{2})$/.exec(r.exit_time ?? "")?.[1] ?? "";
+  return Number.isFinite(days) ? `+${days}d ${hm}`.trim() : r.exit_time;
+}
+
+// what the record's row price is (library trade_row: one unit of the whole position, per share, after slippage, signed)
+const PRICE_TITLE = "Per share, for one unit of the whole position, after slippage. With several legs it is their net, written as the " +
+  "credit received or the debit paid, not their sum; each leg's own price is on the trade's page. With one leg it is that option's price.";
 const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
+// a part of this view that throws must not blank the whole result page: the boundary says what failed and links the raw record
 export default function BacktestView({ view }: { view: ResultView }) {
+  return (
+    <ResultBoundary id={view.id} raw={`/api/lib/results/${encodeURIComponent(view.id)}`} back={{ href: "/library", label: "Open the research library" }}>
+      <BacktestBody view={view} />
+    </ResultBoundary>
+  );
+}
+
+function BacktestBody({ view }: { view: ResultView }) {
   const bt = view.backtest;
-  const trades = useTrades(view.id, view.status === "confirmed" && !!bt);
+  // a run with no trade has no rows to ask for (the server answers 409)
+  const trades = useTrades(view.id, view.status === "confirmed" && !!bt && !view.empty);
   const rows = trades.data?.rows;
   const byDate = useMemo(() => {
     const m = new Map<string, TradeRow[]>();
+    // keyed by the day each trade was CLOSED: that is the day its profit or loss is realised in the account value
+    // (keyed by entry, an overnight trade's result was credited to the day before the account moved)
     for (const r of rows ?? []) {
-      const k = r.date.slice(0, 10);
+      const k = exitDay(r);
       if (!m.has(k)) m.set(k, []);
       m.get(k)!.push(r);
     }
@@ -54,22 +89,42 @@ export default function BacktestView({ view }: { view: ResultView }) {
   }, [rows]);
   // which kind of exit the trade table shows (null: every exit); "How were the trades closed?" can set it
   const [exitFilter, setExitFilter] = useState<string | null>(null);
+  // which rule's trades it shows (null: every rule), from the server's own count per rule (`exit_reasons`)
+  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
   const showExits = useCallback((kind: string) => {
     setExitFilter(kind);
     document.querySelector('[data-testid="bt-trades"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
+  const showReason = useCallback((reason: string) => {
+    setReasonFilter(reason);
+    document.querySelector('[data-testid="bt-trades"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
   if (!bt) return <Problem testid="backtest-view">The figures of this backtest are not in the answer from the server.</Problem>;
+  // a backtest that made no trade (every check passed): no statistic exists, so none is drawn (a "$0.00 largest fall" read as a
+  // figure); what was skipped and why is the answer, with the cautions the server gives
+  if (view.empty) {
+    return (
+      <div data-testid="backtest-view" data-empty="true">
+        <StaleNote stale={view.stale} />
+        <SkippedSection bt={bt} />
+        <CarefulSection bt={bt} />
+      </div>
+    );
+  }
   return (
     <div data-testid="backtest-view">
+      {/* V13: an out-of-date record says so first (the answer above is what was calculated then) */}
+      <StaleNote stale={view.stale} />
       <TopFigures view={view} bt={bt} />
       <MoneySection bt={bt} />
-      <AccountSection bt={bt} byDate={byDate} />
+      <AccountSection id={view.id} bt={bt} byDate={byDate} />
       <TradeSizeSection bt={bt} />
       <CalendarSection bt={bt} />
       <CarefulSection bt={bt} />
-      <ExitsSection view={view} bt={bt} onShow={showExits} />
+      <ExitsSection view={view} bt={bt} onShow={showExits} onShowReason={showReason} />
       <SkippedSection bt={bt} />
-      <TradesSection view={view} bt={bt} query={trades} exitFilter={exitFilter} setExitFilter={setExitFilter} />
+      <TradesSection view={view} bt={bt} query={trades} exitFilter={exitFilter} setExitFilter={setExitFilter}
+        reasonFilter={reasonFilter} setReasonFilter={setReasonFilter} />
     </div>
   );
 }
@@ -82,11 +137,24 @@ function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
 }
 
 /* ------------------------------------------------------------------------------------------------ 1. figures row */
-/** True when the answer sentence already gives this amount (written with or without its sign, with or without cents). */
-function inLead(lead: string, values: string[]): boolean {
+/** True when the answer sentence already gives this amount (written with or without its sign, with or without cents) AND
+    names the quantity it is (`about`, when given, must occur in the sentence). An amount is matched as a whole figure:
+    "$1,397" is not found inside "$1,397.67", and a drawdown equal to the net loss is not taken for it unless the
+    sentence speaks of a drawdown (a substring match had dropped the drawdown from the page in both cases). */
+function inLead(lead: string, values: string[], about?: RegExp): boolean {
   if (!lead) return false;
-  return values.some((v) => v && lead.includes(v));
+  if (about && !about.test(lead)) return false;
+  return values.some((v) => {
+    if (!v) return false;
+    for (let i = lead.indexOf(v); i >= 0; i = lead.indexOf(v, i + 1)) {
+      const before = lead.slice(Math.max(0, i - 1), i), after = lead.slice(i + v.length, i + v.length + 2);
+      if (!/[\d.,]/.test(before) && !/^[.,]?\d/.test(after)) return true;
+    }
+    return false;
+  });
 }
+const ABOUT_WINS = /made money|win|profitable/i;
+const ABOUT_DRAWDOWN = /drawdown|from (a|its|the) peak|below (a|its|the) peak/i;
 function moneyForms(x: number): string[] {
   const a = Math.abs(x);
   return [
@@ -103,11 +171,11 @@ function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
   if (ok(net) && !inLead(lead, moneyForms(net))) {
     items.push({ key: "net", value: moneySigned(net), label: "profit after costs", tone: tone(net) });
   }
-  if (ok(f.win_rate_percent) && !inLead(lead, [pct(f.win_rate_percent), `${Math.round(f.win_rate_percent)}%`])) {
+  if (ok(f.win_rate_percent) && !inLead(lead, [pct(f.win_rate_percent), `${Math.round(f.win_rate_percent)}%`], ABOUT_WINS)) {
     const label = ok(f.trades) ? `of ${plural(f.trades, "trade")} made money` : "of the trades made money";
     items.push({ key: "win", value: pct(f.win_rate_percent), label });
   }
-  if (ok(f.max_drawdown_dollars) && !inLead(lead, moneyForms(f.max_drawdown_dollars))) {
+  if (ok(f.max_drawdown_dollars) && !inLead(lead, moneyForms(f.max_drawdown_dollars), ABOUT_DRAWDOWN)) {
     items.push({
       key: "dd",
       value: money(-Math.abs(f.max_drawdown_dollars)),
@@ -121,15 +189,22 @@ function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ 2. where the money went */
+const moneyShown = (bt: BV) => !!bt.costs && [bt.costs.before_costs, bt.costs.slippage, bt.costs.commissions, bt.costs.net].every(ok);
+
 function MoneySection({ bt }: { bt: BV }) {
   const c = bt.costs;
-  if (!c || ![c.before_costs, c.slippage, c.commissions, c.net].every(ok)) return null;
+  if (!c || !moneyShown(bt)) return null;
   const costs = c.slippage + c.commissions;
+  // the break-even costs (insight's break_even finding): how much in costs the same trades could have paid
+  const be = bt.insight?.findings?.find((f) => f.id === "break_even")?.text ?? "";
   if (c.slippage === 0 && c.commissions === 0) {
     // nothing to draw: a waterfall of two empty steps says less than one sentence
     return (
       <Section q="Where did the money go?" testid="bt-costs"
-        lede="No commissions or slippage were charged in this backtest, so its profit before costs and after costs is the same." />
+        lede={"No commissions or slippage were charged in this backtest, so its profit before costs and after costs is the same."
+          + (be ? ` ${be.replace(/^This run assumed no costs at all\. /, "")}` : "")}>
+        <CostBasis bt={bt} />
+      </Section>
     );
   }
   let sentence: string;
@@ -156,7 +231,7 @@ function MoneySection({ bt }: { bt: BV }) {
   const span = Math.max(1e-9, hi - lo);
   const at = (v: number) => ((v - lo) / span) * 100;
   return (
-    <Section q="Where did the money go?" lede={sentence} testid="bt-costs">
+    <Section q="Where did the money go?" lede={be ? `${sentence} ${be}` : sentence} testid="bt-costs">
       <div className="v12-fall" role="table" aria-label="Profit before costs, the costs, and profit after costs">
         {steps.map((s) => {
           const left = at(Math.min(s.from, s.to));
@@ -177,19 +252,41 @@ function MoneySection({ bt }: { bt: BV }) {
           );
         })}
       </div>
+      <CostBasis bt={bt} />
     </Section>
   );
 }
 
+/** Under the costs (engine 7.2.3, w6-FIELDS): the server's sentence on what prices targets and stops were checked on, and the
+    average slippage charged per option share on the fills, as the server gives it. Nothing for an older record. */
+function CostBasis({ bt }: { bt: BV }) {
+  const words = bt.trigger_basis_words?.trim();
+  const sl = bt.slippage_per_share;
+  const slip = sl && ok(sl.dollars) && sl.dollars > 0
+    ? `Slippage charged on the fills averaged ${optCents(sl.dollars)} a share` +
+      `${ok(sl.cents) ? ` (${sl.cents.toLocaleString("en-US", { maximumFractionDigits: 2 })} cents)` : ""}` +
+      `${ok(sl.dollars_a_contract) ? `, ${money(sl.dollars_a_contract)} a contract` : ""}.`
+    : null;
+  if (!words && !slip) return null;
+  return (
+    <div className="v12-under" data-testid="bt-cost-basis" style={{ marginTop: 12 }}>
+      {words && <p data-testid="bt-trigger-basis">{words}</p>}
+      {slip && <p data-testid="bt-slippage-per-share">{slip}</p>}
+    </div>
+  );
+}
+/** A small dollar amount with enough decimals to be read: $0.0047, $0.01, $0.125. */
+const optCents = (x: number) => `$${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: x < 0.1 ? 4 : 3 })}`;
+
 /* ------------------------------------------------------------------------------------------------ 3. the account over time */
 function dayNote(list: TradeRow[] | undefined): ReactNode | null {
   if (!list || !list.length) return null;
-  if (list.length === 1) return `Trade ${list[0].n} (${list[0].what}): ${moneySigned(list[0].pnl, true)}`;
+  if (list.length === 1) return `Closed trade ${list[0].n} (${list[0].what}): ${moneySigned(list[0].pnl, true)}`;
   const sum = list.reduce((a, r) => a + (ok(r.pnl) ? r.pnl : 0), 0);
-  return `${list.length} trades: ${moneySigned(sum, true)}`;
+  return `Closed ${list.length} trades: ${moneySigned(sum, true)}`;
 }
 
-function AccountSection({ bt, byDate }: { bt: BV; byDate: Map<string, TradeRow[]> }) {
+function AccountSection({ id, bt, byDate }: { id: string; bt: BV; byDate: Map<string, TradeRow[]> }) {
   const link = useTimeLink();
   const eq = bt.equity ?? [];
   if (!eq.length) {
@@ -215,9 +312,13 @@ function AccountSection({ bt, byDate }: { bt: BV; byDate: Map<string, TradeRow[]
           { key: "d", label: "Date", render: (r) => fmtDate(r.d) },
           { key: "v", label: "Account value", right: true, render: (r) => moneyTrade(r.v) },
           { key: "dd", label: "Below the earlier peak", right: true, render: (r) => (ok(r.dd) ? pct(r.dd, 2) : "—") },
-          { key: "note", label: "Trade that day", render: (r) => r.note ?? "" },
+          { key: "note", label: "Trades closed that day", render: (r) => r.note ?? "" },
         ]} />
       } />
+      {/* V13: the account-rules page checks this result's trades against rules the reader enters (U4's suggestion) */}
+      <p className="v12-chart-note" style={{ marginTop: 10 }}>
+        <Link className="link" to={`/account?backtest=${id}`} data-testid="bt-account-rules">Would these trades have passed a prop-firm evaluation or funded account's rules?</Link>
+      </p>
     </Section>
   );
 }
@@ -236,7 +337,10 @@ function EquityChart({ points, start, link, note }: {
   const height = width < 600 ? 220 : 280;
   useEffect(() => {
     if (!el.current) return;
-    const c: IChartApi = createChart(el.current, baseOptions({ axis: moneyAxis, intraday: false }) as any);
+    // the axis's ticks must be told apart: a $9 move on a $100,000 account read "$100K, $100K, $100K" (round r1)
+    const vals = [start, ...points.map(([, v]) => v)].filter(ok);
+    const axis = vals.length ? moneyAxisFor(Math.min(...vals), Math.max(...vals)) : moneyAxis;
+    const c: IChartApi = createChart(el.current, baseOptions({ axis, intraday: false }) as any);
     const s = c.addSeries(BaselineSeries, {
       priceScaleId: "left", baseValue: { type: "price", price: start }, lineWidth: CHART.line,
       topLineColor: T.neutral, bottomLineColor: T.neutral, topFillColor1: wash(T.neutral), topFillColor2: wash(T.neutral),
@@ -252,7 +356,12 @@ function EquityChart({ points, start, link, note }: {
     seriesRef.current = s;
     const seen = new Map<string, { time: Time; value: number }>();
     for (const [d, v] of points) if (ok(v)) seen.set(d.slice(0, 10), { time: d.slice(0, 10) as Time, value: v });
-    s.setData([...seen.values()].sort((a, b) => ((a.time as string) < (b.time as string) ? -1 : 1)));
+    const data = [...seen.values()].sort((a, b) => ((a.time as string) < (b.time as string) ? -1 : 1));
+    s.setData(data);
+    // over about four months the axis names months and years only: a day label between them was a stray ("Aug 2024, 16 Oct,
+    // 2025", round r1 #324, #328); the drawdown chart under it (TimeSeries) follows the same rule
+    const span = data.length > 1 ? daysSpanned(data[0].time, data[data.length - 1].time) : 0;
+    c.applyOptions({ timeScale: { tickMarkFormatter: tickMarkWithin(() => span) } });
     s.createPriceLine({
       price: start, color: T.faint, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, axisLabelColor: T.ink2,
       axisLabelTextColor: T.paper2, title: "start",
@@ -334,6 +443,12 @@ function CalendarSection({ bt }: { bt: BV }) {
 
 /* ------------------------------------------------------------------------------------------------ 6. what to be careful about */
 const showsExits = (bt: BV) => (bt.exit_kinds ?? []).some((k) => k.kind !== "on_time" && k.count > 0);
+/** The server's count of trades per rule that closed them (profit target, stop, planned exit time ...), in its own order;
+    empty from a server that does not send it. The page never counts the rows itself: the table may be filtered or partial. */
+const exitReasons = (bt: BV): ExitReasonCount[] =>
+  ((bt as BacktestViewWithReasons).exit_reasons ?? []).filter((r) => !!r && !!r.reason && ok(r.count) && r.count > 0);
+/** A rule's words: the server's label, else the page's words for the engine's reason. */
+const reasonWords = (r: ExitReasonCount) => r.label || REASON_WORDS[r.reason] || r.reason.replace(/_/g, " ");
 
 function CarefulSection({ bt }: { bt: BV }) {
   const all = bt.insight?.findings ?? [];
@@ -341,7 +456,9 @@ function CarefulSection({ bt }: { bt: BV }) {
   // the costs finding says what "Where did the money go?" already says, and the exits finding what "How were the trades
   // closed?" says when that section is shown: a figure is not repeated on one page
   const last = all[all.length - 1]?.id === "not_an_edge" ? all[all.length - 1] : null;
-  const list = all.filter((f) => f !== last && f.id !== "costs" && !(f.id === "exits" && showsExits(bt)));
+  // the trigger-basis finding is the same sentence the costs section prints from `trigger_basis_words`: said once
+  const list = all.filter((f) => f !== last && f.id !== "costs" && !(f.id === "break_even" && moneyShown(bt))
+    && !(f.id === "exits" && showsExits(bt)) && !(f.id === "trigger_basis" && moneyShown(bt) && !!bt.trigger_basis_words?.trim()));
   return (
     <Section q="What to be careful about" testid="bt-findings">
       <Prose>
@@ -372,27 +489,48 @@ function onTimeWords(recordedAges: boolean, every = false): string {
   const from = recordedAges
     ? "from a trade recorded in that minute"
     : "from the last trade recorded in the five minutes before that minute; the trade's exact age was not recorded";
-  return every ? `Every trade was closed at the planned time, ${from}.` : `A trade closed at the planned time was filled ${from}.`;
+  // "on time" is when, not why: a stop or a target filled at the minute it fired is on time too
+  return every ? `Every trade was closed on time (at the minute its exit rule chose), ${from}.`
+    : `A trade closed on time (at the minute its exit rule chose, whichever rule that was) was filled ${from}.`;
 }
 
-function ExitsSection({ view, bt, onShow }: { view: ResultView; bt: BV; onShow: (kind: string) => void }) {
+function ExitsSection({ view, bt, onShow, onShowReason }: {
+  view: ResultView; bt: BV; onShow: (kind: string) => void; onShowReason: (reason: string) => void;
+}) {
   const unresolved = unresolvedCount(bt);
-  if (!showsExits(bt) && !unresolved) return null;
+  const reasons = exitReasons(bt);
+  // one rule for every trade says nothing a reader needs here; two or more (373 by the target, 314 by the stop) do
+  const byRule = reasons.length > 1;
+  if (!showsExits(bt) && !unresolved && !byRule) return null;
   const kinds = (bt.exit_kinds ?? []).filter((k) => k.count > 0);
   const total = kinds.reduce((a, k) => a + k.count, 0);
   const onTime = kinds.find((k) => k.kind === "on_time");
   const others = kinds.filter((k) => k.kind !== "on_time");
   return (
     <Section q="How were the trades closed?" testid="bt-exits"
-      lede={`Of ${plural(total, "trade")}: ${and(kinds.map((k) => `${int(k.count)} ${k.label || EXIT_WORDS[k.kind] || k.kind}`))}.`}>
+      lede={showsExits(bt) || unresolved ? `Of ${plural(total, "trade")}: ${and(kinds.map((k) => `${int(k.count)} ${exitKindWords(k.kind, k.label)}`))}.` : undefined}>
       <Prose>
+        {byRule && (
+          <p data-testid="exits-reasons">
+            By the rule that closed them:{" "}
+            {reasons.map((r, i) => (
+              <span key={r.reason}>
+                {i > 0 && <span className="mute"> · </span>}
+                <button className="v12-action" onClick={() => onShowReason(r.reason)} data-testid={`exits-reason-${r.reason}`}
+                  title={`Show only the trades closed by the ${reasonWords(r)}`}>
+                  {int(r.count)} {reasonWords(r)}
+                </button>
+              </span>
+            ))}
+          </p>
+        )}
         {others.length > 0 && (
           <p>
             {others.map((k, i) => (
               <span key={k.kind}>
                 {i > 0 && <span className="mute"> · </span>}
                 <button className="v12-action" onClick={() => onShow(k.kind)} data-testid={`exits-show-${k.kind}`}>
-                  Show the {k.count === 1 ? "trade" : `${int(k.count)} trades`} closed {k.label || EXIT_WORDS[k.kind] || k.kind}
+                  Show the {k.count === 1 ? "trade" : `${int(k.count)} trades`} closed {exitKindWords(k.kind, k.label)}
                 </button>
               </span>
             ))}
@@ -487,6 +625,8 @@ type Outcome = "all" | "win" | "loss";
 type SortKey = "date" | "pnl";
 const ROW_H = 38;
 const COLS = "100px minmax(96px, 1.2fr) 50px 50px 76px 76px 96px minmax(170px, 1.5fr)";
+// when any trade is closed on a later session the Out column says so ("+1d 10:00") and needs the room for it
+const COLS_HELD = "100px minmax(96px, 1.2fr) 50px 76px 76px 76px 96px minmax(170px, 1.5fr)";
 // below this width the two price columns are left out (the inspector gives both prices) so that how each trade was
 // closed stays in view without scrolling sideways
 const NARROW = 860;
@@ -505,10 +645,13 @@ function useBoxWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, w];
 }
 const COLS_NARROW = "96px minmax(84px, 1fr) 46px 46px 92px minmax(170px, 1.6fr)";
+const COLS_NARROW_HELD = "96px minmax(84px, 1fr) 46px 72px 92px minmax(150px, 1.6fr)";
 
-function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
+function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilter, setReasonFilter }: {
   view: ResultView; bt: BV; query: ReturnType<typeof useTrades>; exitFilter: string | null; setExitFilter: (k: string | null) => void;
+  reasonFilter: string | null; setReasonFilter: (r: string | null) => void;
 }) {
+  const reasons = exitReasons(bt);
   const all = (query.data?.rows ?? []) as Row[];
   const [outcome, setOutcome] = useState<Outcome>("all");
   const [position, setPosition] = useState<string | null>(null);
@@ -535,6 +678,7 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
       (outcome === "all" || (outcome === "win" ? r.pnl > 0 : r.pnl < 0)) &&
       (!position || r.position === position) &&
       (!exitFilter || r.exit_kind === exitFilter) &&
+      (!reasonFilter || r.exit_reason === reasonFilter) &&
       (!needle || r.date.includes(needle) || fmtDate(r.date).toLowerCase().includes(needle)));
     const dir = sort.desc ? -1 : 1;
     out = [...out].sort((a, b) => {
@@ -542,12 +686,13 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
       return dir * (a.date < b.date ? -1 : a.date > b.date ? 1 : a.n - b.n);
     });
     return out;
-  }, [all, outcome, position, exitFilter, q, sort]);
+  }, [all, outcome, position, exitFilter, reasonFilter, q, sort]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const [boxRef, boxWidth] = useBoxWidth();
   const narrow = boxWidth > 0 && boxWidth < NARROW;
-  const cols = narrow ? COLS_NARROW : COLS;
+  const held = useMemo(() => all.some((r) => exitDay(r) !== r.date.slice(0, 10)), [all]);
+  const cols = narrow ? (held ? COLS_NARROW_HELD : COLS_NARROW) : held ? COLS_HELD : COLS;
   const virt = useVirtualizer({ count: shown.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_H, overscan: 14 });
 
   const idx = open === null ? -1 : shown.findIndex((r) => r.n === open);
@@ -558,7 +703,9 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
     virt.scrollToIndex(i, { align: "auto" });
   }, [shown, virt]);
 
-  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === "pnl" }));
+  // the first click on "After costs" puts the largest amounts first: the best trades, or, while only the trades that lost money
+  // are shown, the worst losses (round r1: sorting the losers put the smallest loss first and read as "sorting did nothing")
+  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === "pnl" && outcome !== "loss" }));
   const arrow = (key: SortKey) => (sort.key === key ? (sort.desc ? " ↓" : " ↑") : "");
   type Aria = "descending" | "ascending" | "none";
   const ariaSort = (key: SortKey): Aria => (sort.key === key ? (sort.desc ? "descending" : "ascending") : "none");
@@ -570,7 +717,7 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
 
   return (
     <Section q="Every trade" testid="bt-trades"
-      lede={`Times are New York time.${exitNote} Click a trade to see why it was opened, the prices around it and how it was closed; ` +
+      lede={`Times are New York time${held ? "; an exit written “+1d 10:00” was at 10:00 one calendar day after the entry" : ""}.${exitNote} Click a trade to see why it was opened, the prices around it and how it was closed; ` +
         "click Date or After costs to sort."}>
       <div ref={boxRef}>
       {query.isError && <Problem error={query.error} what="Open the result again to retry." />}
@@ -601,6 +748,20 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
                   ))}
                 </div>
               )}
+              {reasons.length > 1 && (
+                <div className="v12-toggles" role="group" aria-label="Which rule closed the trade" data-testid="trades-reason-filter">
+                  <button aria-pressed={reasonFilter === null} onClick={() => setReasonFilter(null)} data-testid="trades-reason-all">
+                    Every rule
+                  </button>
+                  {/* the count beside each rule is the server's, over every trade of the result */}
+                  {reasons.map((r) => (
+                    <button key={r.reason} aria-pressed={reasonFilter === r.reason} onClick={() => setReasonFilter(r.reason)}
+                      data-testid={`trades-reason-${r.reason}`}>
+                      {cap(reasonWords(r))} <span className="mute">{int(r.count)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="v12-trade-search">
                 <input className="v12-search" type="search" value={q} onChange={(e) => setQ(e.target.value)}
                   placeholder="Find a date, e.g. 2024-02 or 19 Jan" aria-label="Find a date" data-testid="trades-search" />
@@ -610,21 +771,24 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
               </div>
             </div>
             {shown.length === 0 ? (
-              <Empty>No trade matches these choices. Choose All, Every exit, or clear the date.</Empty>
+              <Empty>No trade matches these choices. Choose All, Every exit{reasons.length > 1 ? ", Every rule" : ""}, or clear the date.</Empty>
             ) : (
               <div className="v12-vtable" ref={scroller} role="table" aria-label="Every trade" aria-rowcount={shown.length + 1}
                 data-testid="trades-table">
                 <div className="in" style={narrow ? { minWidth: 0 } : undefined}>
                   <div className="head" role="row" style={{ gridTemplateColumns: cols }}>
-                    <button role="columnheader" aria-sort={ariaSort("date")} onClick={() => sortBy("date")}>Date{arrow("date")}</button>
+                    {/* a header that sorts is a column header holding a button, so that it is found and announced as a button */}
+                    <span role="columnheader" aria-sort={ariaSort("date")}>
+                      <button onClick={() => sortBy("date")} data-testid="trades-sort-date">Date{arrow("date")}</button>
+                    </span>
                     <span role="columnheader">Traded</span>
                     <span role="columnheader" className="r">In</span>
                     <span role="columnheader" className="r">Out</span>
-                    {!narrow && <span role="columnheader" className="r">Price in</span>}
-                    {!narrow && <span role="columnheader" className="r">Price out</span>}
-                    <button role="columnheader" aria-sort={ariaSort("pnl")} className="r" onClick={() => sortBy("pnl")}>
-                      After costs{arrow("pnl")}
-                    </button>
+                    {!narrow && <span role="columnheader" className="r" title={PRICE_TITLE}>Price in</span>}
+                    {!narrow && <span role="columnheader" className="r" title={PRICE_TITLE}>Price out</span>}
+                    <span role="columnheader" aria-sort={ariaSort("pnl")} className="r">
+                      <button onClick={() => sortBy("pnl")} data-testid="trades-sort-pnl">After costs{arrow("pnl")}</button>
+                    </span>
                     <span role="columnheader">How it was closed</span>
                   </div>
                   <div className="body" style={{ height: virt.getTotalSize() }}>
@@ -644,9 +808,9 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter }: {
                             {traded}
                           </span>
                           <span role="cell" className="r">{r.entry_time}</span>
-                          <span role="cell" className="r">{r.exit_time}</span>
-                          {!narrow && <span role="cell" className="r">{optPrice(r.entry_price)}</span>}
-                          {!narrow && <span role="cell" className="r">{optPrice(r.exit_price)}</span>}
+                          <span role="cell" className="r" title={r.exit_time}>{exitShort(r)}</span>
+                          {!narrow && <span role="cell" className="r">{netPrice(r.entry_price, r.legs?.length ?? 1)}</span>}
+                          {!narrow && <span role="cell" className="r">{netPrice(r.exit_price, r.legs?.length ?? 1)}</span>}
                           <span role="cell" className={`r ${tone(r.pnl) ?? ""}`}>{moneySigned(r.pnl, true)}</span>
                           <span role="cell" className={onTime ? "k" : "k late"} title={exit}
                             style={onTime ? { color: "var(--mute)" } : { color: "var(--paper)", fontWeight: 500 }}>{exit}</span>

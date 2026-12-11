@@ -157,10 +157,44 @@ export function whenRange(a: string | null | undefined, b: string | null | undef
 /** Seconds as plain words: "4 s", "2 min 5 s", "1 h 3 min". */
 export function duration(s: number | null | undefined): string {
   if (!ok(s)) return DASH;
-  if (s < 60) return `${Math.round(s)} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 >= 1 ? ` ${Math.round(s % 60)} s` : ""}`;
-  return `${Math.floor(s / 3600)} h${Math.round((s % 3600) / 60) ? ` ${Math.round((s % 3600) / 60)} min` : ""}`;
+  // round the whole first, then split it: rounding each remainder on its own wrote 119.6 s as "1 min 60 s"
+  const t = Math.max(0, Math.round(s));
+  if (t < 60) return `${t} s`;
+  if (t < 3600) return `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ""}`;
+  const m = Math.round(t / 60);   // above an hour the seconds are dropped: round to whole minutes before splitting
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+
+/** A clock time from minutes after midnight: 570 -> "09:30". */
+export function clock(minutes: number | null | undefined): string {
+  if (!ok(minutes)) return DASH;
+  const m = Math.round(minutes);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
+}
+
+/** One value of a statistics measure in its unit (MeasureView.value_kind), and a shorter form for a chart axis. An
+    unknown or missing kind is written as a plain number. */
+export function valueFormat(kind: string | null | undefined): { full: (x: number | null | undefined) => string; axis: (x: number) => string } {
+  switch (kind) {
+    case "percent": return { full: (x) => (ok(x) ? `${x.toFixed(2)}%` : DASH), axis: pctAxis };
+    case "price": return { full: price, axis: (x) => (ok(x) ? `$${trim(x, 2)}` : "") };
+    case "points": return { full: (x) => (ok(x) ? `${num(x, 2)} points` : DASH), axis: (x) => num(x, 2) };
+    case "time": return { full: clock, axis: (x) => (ok(x) ? clock(x) : "") };
+    case "volume": return { full: (x) => (ok(x) ? `${int(x)} shares` : DASH), axis: (x) => int(x) };
+    case "count": return { full: (x) => num(x, 2), axis: (x) => num(x, 2) };
+    default: return { full: (x) => num(x, 4), axis: (x) => num(x, 2) };
+  }
 }
 
 /** The kind of a library entry in a word. */
 export const KIND_WORD: Record<string, string> = { study: "study", backtest: "backtest", conversation: "conversation", notebook: "notebook", run: "run" };
+
+/** V13 round r1 (backtest page): an axis formatter for money whose ticks stay apart over the range a chart shows. moneyAxis
+    writes $100,000 to $100,450 all as "$100K" or "$100.4K"; over a range under $1,000 on values of $10,000 or more the ticks
+    are written in whole dollars ("$100,009"), and over a range under $5 in cents. Otherwise it is moneyAxis. */
+export function moneyAxisFor(lo: number, hi: number): (x: number) => string {
+  const span = Math.abs(hi - lo);
+  if (!ok(span) || span >= 1000 || Math.max(Math.abs(lo), Math.abs(hi)) < 10_000) return moneyAxis;
+  const d = span >= 5 ? 0 : 2;
+  return (x: number) => (ok(x) ? `${x < 0 ? "-" : ""}$${sep(Math.abs(x), d)}` : "");
+}

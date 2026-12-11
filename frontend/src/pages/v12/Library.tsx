@@ -98,6 +98,8 @@ export function Library() {
         <p className="tiny mute mt-2" data-testid="library-count">
           {entries.data.total > list.length ? `Showing ${int(list.length)} of ${int(entries.data.total)}.` : `${plural(list.length, "entry", "entries")}.`}
           {qd.trim() ? ` Matching “${qd.trim()}”.` : ""}
+          {/* only backtests can be compared, so only their rows carry a tick box: say what it is for */}
+          {list.some(compareable) ? " The tick box in front of a backtest selects it: tick two or more to compare them." : ""}
         </p>
       )}
       {entries.isError && <div className="mt-6"><Problem error={entries.error} what="Try again in a moment; if it stays, the server log says why." /></div>}

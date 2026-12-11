@@ -53,7 +53,13 @@ export const STATUS_NAME: Record<string, string> = {
   missing: "Missing data", none: "Did not qualify",
 };
 
-export const fmtDur = (s?: number) => (s === undefined || s === null ? "" : s < 1 ? "<1s" : s < 60 ? `${s.toFixed(0)}s` : `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`);
+// whole seconds are rounded before minutes are split off: 119.6 s is "2m 0s", never "1m 60s" (59.7 s is "1m 0s", not "60s")
+export const fmtDur = (s?: number) => {
+  if (s === undefined || s === null || !Number.isFinite(s)) return "";
+  if (s < 1) return "<1s";
+  const t = Math.round(s);
+  return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${t % 60}s`;
+};
 export const hhmmOf = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 export const fact = (facts: Fact[] | undefined, key: string) => facts?.find((f) => f.key === key);
 export const pp = (x: number | null | undefined, dp = 1) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(dp)}%`);

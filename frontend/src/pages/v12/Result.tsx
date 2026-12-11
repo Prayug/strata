@@ -3,23 +3,30 @@
       headline and the supporting points as a short list. A study: its figure ("50.9%", "1,385 of 2,720 sessions"), one to
       three short serif sentences with the comparison, and the exact wording of what was counted, once, clamped to two
       lines (older records without these fall back to the lead);
+   1b. V13: "Ask about this result" (AskAbout.tsx), only when Claude Code is chosen and ready;
    2. the study's or the backtest's own view (StudyView / BacktestView);
+   2b. V13: "What if it were another symbol or period?" (RunAgain.tsx): change the plan, check it, run it again;
    3. "What exactly was calculated": the reading part by part, the assumptions and conventions, behind one quiet
       disclosure, and the plan as JSON behind a second one;
    4. one small line: "Checked: ..." (for a withheld result, why it is withheld; then no figure anywhere on the page:
-      the stored values appear only under "Not confirmed");
+      its stored, unconfirmed values are never drawn, not even as raw JSON);
    5. where it came from and what it is linked to: source and date, its group, the results before and after it, what it
       was built on and what used it, its id, and "Compare with..." for a backtest.
-   A result that does not exist: one sentence and a link to the library. */
+   A result that does not exist: one sentence and a link to the library.
+   V13: a futures result (the view says asset_class "future") is drawn by pages/v13/FuturesResult.tsx, then RunAgain. */
 import { useLayoutEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { ApiError } from "@/lib/api";
+import FuturesResult from "@/pages/v13/FuturesResult";
+import { useLabPageOf } from "@/pages/v13/discover/api";
 import { refId, useResult, type Entry, type ResultView } from "./api";
+import AskAbout from "./AskAbout";
 import BacktestView from "./BacktestView";
 import MissingPrices from "./MissingPrices";
+import RunAgain from "./RunAgain";
 import { when } from "./format";
 import StudyView, { Disclosure } from "./StudyView";
-import { Hero, Loading, Page, Problem, Prose, Section } from "./ui";
+import { Hero, Loading, Page, Problem, Prose, Section, StaleNote } from "./ui";
 
 const hasDigit = (s: string | null | undefined) => !!s && /\d/.test(s);
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -29,9 +36,12 @@ export function Result() {
   const r = useResult(id);
   const v = r.data;
   const missing = r.isError && r.error instanceof ApiError && (r.error.status === 404 || r.error.status === 422);
+  // a lab id (a finding, an investigation, an evaluation) is not a result id: its page is under /discover (users r1 A12)
+  const lab = useLabPageOf(id, missing);
+  if (missing && lab.data) return <Navigate replace to={lab.data} />;
   return (
     <Page testid="result">
-      {missing && (
+      {missing && !lab.isFetching && (
         <Prose>
           <p className="v12-empty" data-testid="result-missing">
             There is no saved result with the id <span className="font-mono">{id}</span>.{" "}
@@ -50,7 +60,24 @@ export function Result() {
   );
 }
 
-function ResultBody({ v }: { v: ResultView }) {
+function ResultBody({ v }: { v: ResultView & { asset_class?: string | null } }) {
+  // V13: a futures study or backtest has a page of its own; changing and running it again works the same way
+  if (v.asset_class === "future") {
+    return (
+      <>
+        {/* V13: a futures result out of date says so too (its own page does not read `stale`) */}
+        <Prose>
+          {v.subtitle && <p className="v12r-subtitle" data-testid="result-subtitle">{v.subtitle}</p>}
+          <Lineage v={v} />
+          <StaleNote stale={v.stale} />
+        </Prose>
+        <FuturesResult view={v} />
+        <AskAbout key={`ask-${v.id}`} v={v} />
+        <RunAgain key={v.id} v={v} />
+        <AskedAgainNote v={v} />
+      </>
+    );
+  }
   const confirmed = v.status === "confirmed";
   // a withheld result shows no figure: its answer is written without numbers by the server; checked again here
   const lead = confirmed ? v.answer?.lead : hasDigit(v.answer?.lead) ? "" : v.answer?.lead;
@@ -63,6 +90,8 @@ function ResultBody({ v }: { v: ResultView }) {
     <>
       <Prose>
         <p className="v12r-asked" data-testid="result-question">{v.question || "(no question was recorded)"}</p>
+        {v.subtitle && <p className="v12r-subtitle" data-testid="result-subtitle">{v.subtitle}</p>}
+        <Lineage v={v} />
         {studyShort ? <StudyAnswerHead v={v} /> : (
           <>
             <h1 className="v12r-lead" data-testid="result-lead">
@@ -77,10 +106,16 @@ function ResultBody({ v }: { v: ResultView }) {
         )}
       </Prose>
 
+      <AskAbout key={`ask-${v.id}`} v={v} />
+
       {confirmed && v.kind === "study" && <StudyView view={v} />}
       {confirmed && v.kind === "backtest" && <BacktestView view={v} />}
 
+      <RunAgain key={v.id} v={v} />
+
       <Calculated v={v} />
+
+      <AskedAgainNote v={v} />
 
       <Prose>
         {confirmed ? (
@@ -141,6 +176,30 @@ function Counted({ text }: { text: string }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ 3. what was calculated */
+
+/** V13: the later identical requests that were answered from this saved result without calculating it again (the record is
+    unchanged by them). The five most recent are listed. */
+function AskedAgainNote({ v }: { v: ResultView }) {
+  const list = v.asked_again ?? [];
+  if (list.length === 0) return null;
+  return (
+    <Prose>
+      <div className="v12r-check" data-testid="asked-again">
+        <p>
+          The same question was asked again {list.length === 1 ? "once" : `${list.length} times`} on the same stored data and answered from
+          this saved result, without calculating it again:
+        </p>
+        <ul>
+          {list.slice(-5).reverse().map((a, i) => (
+            <li key={i}>
+              {when(a.created)}{a.source_label ? `, ${a.source_label}` : ""}{a.question ? `: “${a.question}”` : ""}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Prose>
+  );
+}
 
 function Calculated({ v }: { v: ResultView }) {
   const parts = v.parts ?? [];
@@ -205,6 +264,8 @@ function Withheld({ v, said }: { v: ResultView; said: string }) {
   const line = hasDigit(v.check?.line) ? "A check of this result failed, so no figure is given." : v.check?.line;
   return (
     <div data-testid="withheld">
+      {/* V13: a withheld record out of date says so too (a confirmed one says it from StudyView or BacktestView) */}
+      <StaleNote stale={v.stale} />
       {/* the reason is said once: the headline above usually holds it already */}
       {line && !said.includes(line) && !(missing && failed.length === 0) && <p className="v12r-check">{line}</p>}
       {failed.length > 0 && (
@@ -215,13 +276,31 @@ function Withheld({ v, said }: { v: ResultView; said: string }) {
       {(v.notes ?? []).filter((n) => !hasDigit(n)).map((n, i) => <p key={i} className="v12r-check">{n}</p>)}
       {/* withheld because recorded prices were never downloaded: say what is missing and offer to fetch exactly that */}
       {missing && <MissingPrices id={v.id} />}
-      {v.unconfirmed && (
-        <div className="mt-4">
-          <Disclosure label="Not confirmed" testid="unconfirmed">
-            <p className="v12r-note">These values come from a calculation whose check failed. They are not results.</p>
-            <pre className="v12r-json">{JSON.stringify(v.unconfirmed, null, 2)}</pre>
-          </Disclosure>
-        </div>
+      {/* the unconfirmed values of a withheld result are never drawn, not even as raw JSON (round r1, triage rank 10): a figure
+          on a result page is read as its answer, whatever the note above it says. The reason it is withheld is said above. */}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------ run again: both ways
+   At the top of the page, so that an older record says at once that a newer result was run from it, and the newer one where
+   it came from (the server's lineage: neighbours.run_again_from / run_again_as). The full list stays under "Where did this come from?". */
+function Lineage({ v }: { v: ResultView }) {
+  const from = v.neighbours?.run_again_from ?? null;
+  const as = v.neighbours?.run_again_as ?? [];
+  if (!from && as.length === 0) return null;
+  return (
+    <div className="v12r-lineage" data-testid="result-lineage">
+      {as.length > 0 && (
+        <p data-testid="lineage-newer">
+          {as.length === 1 ? "This was run again: " : `This was run again ${as.length} times; the latest: `}
+          <EntryLink e={as[0]} />{as[0].created ? <span className="mute"> ({when(as[0].created)})</span> : null}
+        </p>
+      )}
+      {from && (
+        <p data-testid="lineage-source">
+          Run again from <EntryLink e={from} />{from.created ? <span className="mute"> ({when(from.created)})</span> : null}
+        </p>
       )}
     </div>
   );

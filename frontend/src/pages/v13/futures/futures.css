@@ -1,0 +1,29 @@
+/* V13 futures pages: only what the V12 classes do not already give. Colours are the v8 variables (the same values as theme.ts). */
+.v12 .fut-strip { position: relative; margin-top: 8px; }
+.v12 .fut-strip .lane { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.v12 .fut-strip .lane .name { font-size: 13.5px; color: var(--paper); }
+.v12 .fut-strip .lane .name small { display: block; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.v12 .fut-strip .track { position: relative; height: 14px; background: color-mix(in srgb, var(--paper) 4%, transparent); border-radius: 2px; }
+.v12 .fut-strip .span { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.v12 .fut-strip .axis { display: grid; grid-template-columns: 170px 1fr; gap: 16px; }
+.v12 .fut-strip .ticks { position: relative; height: 18px; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.v12 .fut-strip .ticks span { position: absolute; transform: translateX(-50%); top: 4px; }
+.v12 .fut-strip .now { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--amber); }
+.v12 .fut-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 20px; margin-top: 6px; max-width: 760px; }
+.v12 .fut-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--mute); }
+.v12 .fut-form input, .v12 .fut-form select { background: var(--ink-1); border: 1px solid var(--rule-2); border-radius: 4px; padding: 7px 9px; color: var(--paper); font: inherit; font-size: 13.5px; }
+.v12 .fut-form input:focus-visible, .v12 .fut-form select:focus-visible, .v12 .fut-btn:focus-visible, .v12 .fut-link:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.v12 .fut-btn { background: none; border: 1px solid var(--rule-2); border-radius: 4px; padding: 7px 14px; color: var(--paper); font: inherit; font-size: 13.5px; cursor: pointer; }
+.v12 .fut-btn:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+.v12 .fut-btn:disabled { opacity: 0.5; cursor: default; }
+.v12 .fut-btn.go { border-color: var(--amber); color: var(--amber); }
+.v12 .fut-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.v12 .fut-confirm { margin-top: 12px; padding: 12px 14px; border-left: 2px solid var(--amber); font-size: 14px; line-height: 1.55; color: var(--paper-2); max-width: 760px; }
+.v12 .fut-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.v12 .fut-link:hover { color: var(--amber); }
+.v12 .fut-side { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; max-width: 760px; }
+.v12 .fut-side .fig .v { font-size: 26px; font-weight: 600; letter-spacing: -0.015em; }
+.v12 .fut-side .fig .l { font-size: 13px; color: var(--mute); line-height: 1.45; margin-top: 3px; }
+.v12 .fut-findings { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--paper-2); white-space: normal; }
+.v12 table.v12-table td.wrap { white-space: normal; min-width: 260px; }
+@media (max-width: 760px) { .v12 .fut-side { grid-template-columns: 1fr; } .v12 .fut-strip .lane, .v12 .fut-strip .axis { grid-template-columns: 110px 1fr; } }

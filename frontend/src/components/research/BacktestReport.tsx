@@ -57,7 +57,10 @@ export function BacktestReport({ run }: { run: RunRow }) {
         <Stat label="Net P&L" value={money(m.net_pnl, 0, true)} tone={tone(m.net_pnl)} sub={pct(m.total_return, 2, true)} />
         <Stat label="Trades" value={m.trades ?? 0} sub={`${m.max_consecutive_losses ?? 0} max losing streak`} />
         <Stat label="Win rate" value={pct(m.win_rate, 1)} sub={<span><span className="text-up">{money(m.avg_winner, 0)}</span> / <span className="text-down">{money(m.avg_loser, 0)}</span></span>} />
-        <Stat label="Per trade" value={money(m.expectancy, 2, true)} tone={tone(m.expectancy)} sub={`± ${money(m.expectancy_std_err, 2)} s.e.`} hint="Mean P&L per trade and its standard error" />
+        {/* statistics review S6: when trades overlap the standard error is the per-session one the t-stat uses, or none */}
+        <Stat label="Per trade" value={money(m.expectancy, 2, true)} tone={tone(m.expectancy)}
+          sub={m.expectancy_std_err == null && m.t_stat_method === "sessions" ? "no s.e.: trades overlap" : `± ${money(m.expectancy_std_err, 2)} s.e.`}
+          hint={m.t_stat_method === "sessions" ? "Mean P&L per trade; standard error from per-session sums (trades overlap)" : "Mean P&L per trade and its standard error"} />
         <Stat label="Profit factor" value={num(m.profit_factor)} sub={`t-stat ${num(m.t_stat)}`} hint="A t-statistic below about 2 means the average trade is not distinguishable from zero" />
         <Stat label="Max drawdown" value={pct(m.max_drawdown, 1)} tone="text-down" sub={money(m.max_drawdown_dollars, 0)} />
         <Stat label="Costs" value={money(-((m.total_commissions || 0) + (m.total_slippage || 0)), 0)} tone="text-down" sub={`comm ${money(m.total_commissions, 0)} · slip ${money(m.total_slippage, 0)}`} />

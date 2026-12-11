@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Minus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { C } from "@/components/charts/EChart";
-import { dayTime, etChartTime, LWChart, type LWSeries } from "@/components/charts/LWChart";
+import { dailyTime, dayTime, etChartTime, LWChart, type LWSeries } from "@/components/charts/LWChart";
 import { Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
@@ -136,7 +136,7 @@ export function DayView({ runId, day, onClose }: { runId: string; day: string; o
   const price = useMemo<LWSeries[]>(() => {
     if (!d?.chart) return [];
     const daily = d.chart.resolution === "1d";
-    const tm = (t: number) => (daily ? dayTime(new Date(t * 1000).toISOString().slice(0, 10)) : etChartTime(t));
+    const tm = (t: number) => (daily ? dailyTime(t) : etChartTime(t));
     const lines: any[] = [];
     const o = d.observation;
     if (o?.target_level) lines.push({ price: o.target_level, color: C.up, title: "target", style: "solid" });

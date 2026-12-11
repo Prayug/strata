@@ -7,12 +7,13 @@
    TableToggle a chart with its table twin and the quiet "Show as table" switch
    Table       a plain table (tabular figures, scrolls sideways and down inside its own box)
    Empty, Problem, Loading (keeps what it wraps on screen at 60% opacity while new data loads)
-   EntryRow    one line of research (home page and library) */
+   EntryRow    one line of research (home page and library); an out-of-date record says so quietly (`stale`)
+   StaleNote   on a result page: one sentence saying the record is out of date, why, and how to calculate it again */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
-import type { Entry } from "./api";
+import type { Entry, Stale } from "./api";
 import { KIND_WORD, when } from "./format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -71,12 +72,14 @@ export function Figures({ items, testid }: { items: FigureItem[]; testid?: strin
 /** The side sheet. Rendered into document.body; Escape or a click on the scrim calls onClose. */
 export function Sheet({ title, onClose, children, testid, aside }: { title: ReactNode; onClose: () => void; children: ReactNode; testid?: string; aside?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
+    // the body is what scrolls: focused, PageDown, Space and the arrow keys scroll the sheet (round r1 #333)
+    (body.current ?? ref.current)?.focus();
     const h = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -98,7 +101,7 @@ export function Sheet({ title, onClose, children, testid, aside }: { title: Reac
           {aside}
           <button className="v12-quiet" onClick={() => close.current()} aria-label="Close"><X size={17} /></button>
         </header>
-        <div className="v12-sheet-body">{children}</div>
+        <div ref={body} className="v12-sheet-body" tabIndex={-1} style={{ outline: "none" }}>{children}</div>
       </div>
     </>,
     document.body,
@@ -122,18 +125,34 @@ export function TableToggle({ chart, table, testid, initial = "chart" }: { chart
 
 export interface Column<R> { key: string; label: ReactNode; right?: boolean; render?: (row: R) => ReactNode }
 /** A plain table. `maxHeight` makes it scroll inside its own box (headers stay). */
-export function Table<R extends Record<string, any>>({ columns, rows, maxHeight = 360, rowKey, testid }: {
+export function Table<R extends Record<string, any>>({ columns, rows, maxHeight = 360, rowKey, testid, highlight, label }: {
   columns: Column<R>[]; rows: R[]; maxHeight?: number | null; rowKey?: (r: R, i: number) => string | number; testid?: string;
+  /** rows to mark (e.g. the minutes of an entry and an exit): drawn emphasised; the box opens scrolled to the first of them */
+  highlight?: (r: R) => boolean;
+  /** what the table is, for a screen reader; a box that scrolls can then be focused and paged with the keyboard (round r1 #280) */
+  label?: string;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const first = highlight ? rows.findIndex(highlight) : -1;
+  useEffect(() => {
+    const el = box.current;
+    if (!el || first < 0 || !maxHeight) return;
+    const tr = el.querySelectorAll("tbody tr")[first] as HTMLElement | undefined;
+    const head = (el.querySelector("thead") as HTMLElement | null)?.offsetHeight ?? 0;
+    // scroll inside the box only (scrollIntoView would also move the page or the sheet around it); two rows of context above
+    if (tr) el.scrollTop = Math.max(0, tr.offsetTop - head - 2 * tr.offsetHeight);
+  }, [first, maxHeight]);
+  const scrolls = !!maxHeight;
   return (
-    <div className="v12-tbox" style={maxHeight ? { maxHeight } : undefined} data-testid={testid}>
+    <div ref={box} className="v12-tbox" style={maxHeight ? { maxHeight } : undefined} data-testid={testid}
+      tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? (label ?? "Table") : undefined}>
       <table className="v12-table">
         <thead>
           <tr>{columns.map((c) => <th key={c.key} className={c.right ? "r" : undefined}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey ? rowKey(r, i) : i}>
+            <tr key={rowKey ? rowKey(r, i) : i} className={highlight?.(r) ? "v12-row-mark" : undefined}>
               {columns.map((c) => <td key={c.key} className={c.right ? "r" : undefined}>{c.render ? c.render(r) : r[c.key]}</td>)}
             </tr>
           ))}
@@ -167,17 +186,86 @@ export function Loading({ loading, children, text = "Loading…" }: { loading: b
 
 const WITHHELD = "Not confirmed: the result is withheld, so no figures are shown.";
 
+/** A usable staleness value (V13 contract), or null: absent, null, or not the expected shape all mean "nothing to say". */
+export function staleOf(x: unknown): Stale | null {
+  if (!x || typeof x !== "object") return null;
+  const s = x as Partial<Stale>;
+  const reasons = Array.isArray(s.reasons) ? s.reasons.filter((r): r is string => typeof r === "string" && r.trim() !== "") : [];
+  return { engine: typeof s.engine === "string" ? s.engine : null, current: typeof s.current === "string" ? s.current : "", reasons, can_rerun: s.can_rerun === true };
+}
+
+/** "Calculated by engine 7.1.0; the engine is now 7.2.0." (or that the engine was not recorded), then the server's reasons. */
+export function staleWords(st: Stale): string {
+  const engine = st.engine && st.current && st.engine !== st.current
+    ? `It was calculated by engine ${st.engine}; the engine is now ${st.current}.`
+    : !st.engine && st.current
+      // the server's reason already says the engine was not recorded (and which engines that means): not said twice
+      ? (st.reasons.some((r) => r.startsWith("No engine version was recorded")) ? `The engine is now ${st.current}.`
+        : `The engine that calculated it was not recorded; the engine is now ${st.current}.`)
+      : "";
+  // the server's first reason restates the engine versions ("It was calculated by engine X; the current engine is Y."): said once
+  const reasons = st.reasons.filter((r) => !(engine && /^It was calculated by engine \S+; the current engine is \S+?\.?$/.test(r.trim())))
+    .map((r) => (/[.!?]$/.test(r.trim()) ? r.trim() : `${r.trim()}.`));
+  return [engine, ...reasons].filter(Boolean).join(" ");
+}
+
+/** On a result page when the stored record is out of date: one plain sentence first (why, in general terms), the way to
+    calculate it again, then every one of the server's reasons, in its words, under "What changed" (B1 of the r1 triage: all
+    ten people read the engine-version paragraph as noise; nothing is dropped, it is one click away). Running again stores a
+    new result beside this one; this one is never changed. Renders nothing when `stale` is null or absent. */
+export function StaleNote({ stale, testid }: { stale: unknown; testid?: string }) {
+  const nav = useNavigate();
+  const st = staleOf(stale);
+  if (!st) return null;
+  const again = () => {
+    // the result page's own "Change and run again" section, when it has one: open it unchanged; otherwise ask again
+    const sec = document.querySelector('[data-testid="run-again"]');
+    if (sec) {
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      const open = sec.querySelector<HTMLElement>('[data-testid="run-again-open"] > button');
+      if (open && open.getAttribute("aria-expanded") !== "true") open.click();
+    } else nav("/");
+  };
+  // "an older version" only when that is so: an engine that differs, or one that was not recorded (before engines were stamped)
+  const older = !st.engine || (!!st.current && st.engine !== st.current);
+  const words = staleWords(st);
+  return (
+    <div className="v12-stale" role="note" data-testid={testid ?? "stale-note"}>
+      This result may be out of date.{" "}
+      {older ? "It was calculated by an older version of Strata, so its figures may differ now." : "What it was calculated from has changed since, so its figures may differ now."}{" "}
+      {st.can_rerun ? (
+        <>
+          Running it again calculates it with the current version and data and saves the new result beside this one, which is kept as it is.{" "}
+          <button className="v12-action" onClick={again} data-testid="stale-run-again">Run it again</button>
+        </>
+      ) : "It cannot be calculated again here, so it is kept as it was."}
+      {words && (
+        <details className="v12-stale-why" data-testid="stale-why">
+          <summary>What changed</summary>
+          <p>{words}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** One line of research: the question (serif), the headline (small, muted), then when and what kind.
     A withheld result shows no headline figures, only that it is withheld. `check` adds a checkbox in front. */
 export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolean; check?: { checked: boolean; onChange: (v: boolean) => void; label: string } | null; testid?: string }) {
   const headline = e.status === "withheld" ? WITHHELD : e.headline;
+  const st = staleOf(e.stale);
   const body = (
     <>
       <span>
         <span className="q">{e.title || "(no question recorded)"}{fresh && <span className="fresh">new</span>}</span>
+        {/* the server's words for what tells this result apart from its closest sibling (same question, other plan) */}
+        {e.subtitle && <span className="sub" data-testid="entry-subtitle">{e.subtitle}</span>}
         {headline && <span className="h">{headline}</span>}
       </span>
-      <span className="m">{when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span></span>
+      <span className="m">
+        {when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span>
+        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale">out of date<span className="sr-only">: {staleWords(st)}</span></span>}
+      </span>
     </>
   );
   if (check !== undefined) {

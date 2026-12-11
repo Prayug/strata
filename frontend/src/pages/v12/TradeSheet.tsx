@@ -27,12 +27,17 @@ export type Row = TradeRow & {
   exit_price_age_seconds?: number | null;
   units?: number | null;
   legs?: RowLeg[] | null;
+  /** which rule closed it (profit_target, stop_loss, time_exit ...), when the view model gives it */
+  exit_reason?: string | null;
 };
 type Exit = TradeView["exit"] & { sessions_late?: number | null; rule?: string | null };
 
 /** The plain words of each kind of exit (QA1 section 7), used where the view gives no label of its own. */
+// "on_time" is about WHEN, not WHY: the exit was filled at the minute its rule chose, whichever rule that was (a stop or a
+// target included). "at the planned time" read as "held to the planned exit time" on stopped trades (round r1), so the page
+// says "on time" for it, whatever label the record carries.
 export const EXIT_WORDS: Record<string, string> = {
-  on_time: "at the planned time",
+  on_time: "on time",
   older_trade: "from an earlier trade",
   delayed: "later than planned",
   settlement: "settled at expiration",
@@ -40,12 +45,25 @@ export const EXIT_WORDS: Record<string, string> = {
 };
 /** The words of the exit filter's buttons. */
 export const EXIT_FILTER_WORDS: Record<string, string> = {
-  on_time: "At the planned time",
+  on_time: "On time",
   older_trade: "From an earlier trade",
   delayed: "Later than planned",
   settlement: "Settled at expiration",
   unavailable: "No exit price",
 };
+
+/** Which rule closed a trade, in words (the engine's exit reasons). */
+export const REASON_WORDS: Record<string, string> = {
+  profit_target: "profit target", stop_loss: "stop", trailing_stop: "trailing stop", time_exit: "planned exit time", dte_exit: "days-to-expiration exit",
+  max_hold: "longest hold reached", underlying_stop: "underlying's stop", underlying_target: "underlying's target", strike_breach: "strike breached",
+  greek_stop: "greek stop", custom_exit: "custom exit rule", roll: "rolled", expiration: "held to expiration", assigned: "assigned",
+  exercised: "exercised", margin_call: "margin call", end_of_backtest: "end of the test period", leg_stop: "one leg's stop", leg_target: "one leg's target",
+};
+
+/** The timing words of an exit kind: the page's own for "on_time" (see EXIT_WORDS), else the record's label. */
+export function exitKindWords(kind: string, label?: string | null): string {
+  return kind === "on_time" ? EXIT_WORDS.on_time : label || EXIT_WORDS[kind] || String(kind || "");
+}
 
 /** "40 seconds", "9 minutes", "1 minute 30 seconds", "2 hours 5 minutes". */
 export function span(seconds: number): string {
@@ -69,19 +87,32 @@ const ageWords = (age: number) => (age === 0 ? "a trade recorded in that minute"
 
 /** The exit of a row in the table's words: the label, then how late or how old when the row says so. */
 export function rowExitWords(r: Row): string {
-  const label = r.exit_label || EXIT_WORDS[r.exit_kind] || String(r.exit_kind || "");
+  // the server's own words when it sends them (rule and timing; a late price exit says when it was reached, how much later it was
+  // carried out and which leg was waited for): the page words it only for an older server
+  const own = (r as Row & { exit_words?: string }).exit_words;
+  if (own && own.trim()) return cap(own.trim());
+  const label = exitKindWords(r.exit_kind, r.exit_label);
+  const why = r.exit_reason ? `${cap(REASON_WORDS[r.exit_reason] || r.exit_reason.replace(/_/g, " "))}, ` : "";
   if (r.exit_kind === "delayed") {
     const late = lateWords(r.exit_delay_seconds, r.exit_sessions_late);
-    return late ? `${label}: ${late}` : label;
+    return why + (late ? `${label}: ${late}` : label);
   }
-  if (r.exit_kind === "older_trade" && ok(r.exit_price_age_seconds)) return `${label}: ${ageWords(r.exit_price_age_seconds)}`;
-  return label;
+  if (r.exit_kind === "older_trade" && ok(r.exit_price_age_seconds)) return `${why}${label}: ${ageWords(r.exit_price_age_seconds)}`;
+  return why + label;
 }
 
 /** An option's price per share: two decimals unless the stored value has more, at most four ($0.78, $0.8034, $0.0097). */
 export function optPrice(x: number | null | undefined): string {
   if (!ok(x)) return DASH;
   return `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+}
+
+/** A trade row's price for the whole position: with several legs the record's net is signed (a debit positive, a credit
+    negative) and is written "credit $0.06" / "debit $1.20"; a single leg's price is the option's own and is written as such. */
+export function netPrice(x: number | null | undefined, legs: number): string {
+  if (!ok(x) || legs <= 1) return optPrice(x);
+  if (x === 0) return optPrice(0);
+  return `${x < 0 ? "credit" : "debit"} ${optPrice(Math.abs(x))}`;
 }
 
 const rightWord = (r: unknown) => (r === "C" ? "call" : r === "P" ? "put" : "contract");
@@ -177,7 +208,7 @@ export function closedSentence(v: TradeView): string {
   const several = v.legs.length > 1;
   switch (e.kind) {
     case "on_time":
-      return `Closed at ${filled || "the planned time"}, at the planned time, ${age !== null
+      return `Closed ${filled ? `at ${filled}` : ""}${filled ? ", " : ""}on time (at the minute its exit rule chose), ${age !== null
         ? `from ${ageWords(age)}`
         : `from the last trade recorded in the five minutes before that minute; the trade's exact age was not recorded`}.`;
     case "delayed": {
@@ -265,6 +296,9 @@ function TradeBody({ v }: { v: TradeView }) {
   });
   const several = (v.contracts ?? []).length > 1;
   const rule = ruleSentence(v);
+  // a settled leg is valued against the official close, the chart's exit mark is the last one-minute price: they can differ by
+  // a few cents (round r1 #263: "settled at $14.98" beside "out 16:00 $653.11" read as a contradiction)
+  const settles = (v.legs ?? []).some(settledLeg);
   return (
     <div className="v12-trade">
       <p className="v12-trade-lead" data-testid="trade-summary">{summary(v)}</p>
@@ -278,7 +312,11 @@ function TradeBody({ v }: { v: TradeView }) {
 
       <section>
         <h3>{u?.symbol || "The underlying"} on {fmtDate(u?.date || v.row.date)}</h3>
-        <p className="mute">One-minute candles of the session, New York time, with the entry and the exit at the underlying's price.</p>
+        <p className="mute">
+          One-minute candles of the session, New York time, with the entry and the exit at the underlying's price.
+          {settles && <span data-testid="trade-settle-note"> A leg settled at expiration is valued against the official close, which
+            can differ by a few cents from the last one-minute price marked here.</span>}
+        </p>
         <Candles bars={u?.bars ?? []} markers={marks} height={260} testid="trade-underlying"
           emptyText="No one-minute bars of the underlying are stored for this session." />
       </section>
@@ -321,8 +359,12 @@ function TradeBody({ v }: { v: TradeView }) {
       <section data-testid="trade-closed">
         <h3>How it was closed</h3>
         {/* the server words how it was closed (when asked for, when filled, at what kind of price); the page words it only for an older server */}
-        <p data-testid="trade-exit" data-kind={v.exit?.kind}>{v.exit?.note || closedSentence(v)}</p>
-        {rule && <p className="mute">{rule}</p>}
+        <div data-testid="trade-exit-block">
+          <p data-testid="trade-exit" data-kind={v.exit?.kind}>{v.exit?.note || closedSentence(v)}</p>
+          {rule && <p className="mute">{rule}</p>}
+          {/* engine 7.2.3: a price exit carried out later than the minute its level was reached is said by the note above, in the
+              server's sentence (when it was reached, when carried out, the leg waited for, the amount beyond a stop's level) */}
+        </div>
       </section>
 
       <section>

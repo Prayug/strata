@@ -55,6 +55,8 @@
 
 /* tables (and the table twin of a chart) */
 .v12 .v12-tbox { overflow: auto; max-width: 100%; border-top: 1px solid var(--rule-2); }
+.v12 .v12-tbox:focus-visible { outline: 1px solid var(--rule-2); outline-offset: 2px; }
+.v12 .v12-table tr.v12-row-mark td { background: color-mix(in srgb, var(--paper-2, currentColor) 7%, transparent); font-weight: 500; }
 .v12 table.v12-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .v12 table.v12-table th { text-align: left; font-weight: 500; color: var(--mute); font-size: 12px; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--rule-2); position: sticky; top: 0; background: var(--ink-0); white-space: nowrap; }
 .v12 table.v12-table td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--rule); white-space: nowrap; color: var(--paper); }
@@ -96,6 +98,13 @@
 .v12 .v12-row .h { margin-top: 3px; font-size: 13px; line-height: 1.5; color: var(--mute); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .v12 .v12-row .m { font-size: 12px; color: var(--faint); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .v12 .v12-row .m .k { display: block; color: var(--mute); }
+.v12 .v12-row .m .st { display: block; color: var(--mute); font-style: italic; }
+.v12 .v12-stale { margin: 18px 0 0; max-width: 760px; font-size: 13.5px; line-height: 1.55; color: var(--paper-2); border-left: 2px solid var(--rule); padding-left: 12px; }
+.v12 .v12-stale .v12-action { margin-left: 2px; }
+.v12 .v12-stale-why { margin-top: 6px; }
+.v12 .v12-stale-why summary { cursor: pointer; color: var(--mute); width: max-content; }
+.v12 .v12-stale-why summary:hover, .v12 .v12-stale-why summary:focus-visible { color: var(--paper-2); }
+.v12 .v12-stale-why p { margin: 6px 0 0; color: var(--mute); }
 .v12 .v12-row .fresh { color: var(--amber); font-size: 12px; margin-left: 8px; font-family: var(--font-sans); }
 .v12 .v12-row.is-new { background: color-mix(in srgb, var(--amber) 6%, transparent); }
 .v12 a.v12-row:hover .q, .v12 .v12-row a:hover .q { color: var(--amber-2); }
@@ -122,11 +131,29 @@
 /* the home page */
 .v12.v12-page.v12-home { padding-top: 9vh; }
 .v12 .v12-under { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--paper-2); }
+/* V13 first page: what Strata can do, a runnable question for each, and the page that does it */
+.v12 .v12-can { list-style: none; margin: 0; padding: 0; }
+.v12 .v12-can li { display: grid; grid-template-columns: 170px 1fr 120px; gap: 20px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--rule); }
+.v12 .v12-can li:last-child { border-bottom: 1px solid var(--rule); }
+.v12 .v12-can .w { font-size: 13px; line-height: 1.4; color: var(--mute); }
+.v12 .v12-can .q { font-family: var(--serif); font-size: 16px; line-height: 1.4; text-align: left; color: var(--paper); background: none; border: 0; padding: 0; cursor: pointer; transition: color 120ms; }
+.v12 .v12-can .q:hover { color: var(--amber-2); }
+.v12 .v12-can .q:focus-visible, .v12 .v12-can .p:focus-visible { outline: 1px solid var(--amber); outline-offset: 3px; }
+.v12 .v12-can .p { font-size: 13px; text-align: right; color: var(--paper-2); }
+@media (max-width: 760px) {
+  .v12 .v12-can li { grid-template-columns: 1fr auto; gap: 4px 16px; }
+  .v12 .v12-can .w { grid-column: 1 / -1; }
+  .v12 .v12-can .q { grid-column: 1; }
+}
 .v12 .v12-under small { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); }
 
 /* ------------------------------------------------------------------------------------------------ the page of one result
    (Result.tsx, StudyView.tsx, SessionSheet.tsx) */
 .v12 .v12r-asked { font-size: 14px; line-height: 1.5; color: var(--mute); }
+/* V13: what tells a result apart from its closest sibling (server's words), and the run-again links at the top of a result */
+.v12 .v12r-subtitle { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--paper); opacity: 0.8; }
+.v12 .v12r-lineage { margin-top: 8px; font-size: 13px; line-height: 1.6; color: var(--mute); }
+.v12 .v12-row .sub { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--paper); opacity: 0.75; }
 .v12 h1.v12r-lead { margin-top: 10px; font-family: var(--serif); font-weight: 500; font-size: clamp(21px, 2.3vw, 27px); line-height: 1.38; letter-spacing: -0.005em; color: var(--paper); }
 .v12 .v12r-points { margin-top: 18px; padding-left: 18px; list-style: disc; font-size: 15px; line-height: 1.6; color: var(--paper-2); }
 .v12 .v12r-points li + li { margin-top: 4px; }

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CandlestickChart, Database, FlaskRound, Loader2, Microscope, Play, Plus, Table2, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { LWChart, dayTime, etChartTime } from "@/components/charts/LWChart";
+import { LWChart, dailyTime, dayTime, etChartTime } from "@/components/charts/LWChart";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, SyntheticBadge } from "@/components/common";
 import { ExprInput } from "@/components/research/ExprInput";
 import { SessionReplay, StudyReport } from "@/components/research/StudyReport";
@@ -158,7 +158,7 @@ function Prices() {
   const row = symbols.find((r) => r.symbol === s);
   const series = useMemo(() => {
     const bars: number[][] = q.data?.bars || [];
-    const t = (b: number[]) => (tf === "1d" ? dayTime(new Date(b[0] * 1000).toISOString().slice(0, 10)) : etChartTime(b[0]));
+    const t = (b: number[]) => (tf === "1d" ? dailyTime(b[0]) : etChartTime(b[0]));
     return [
       { type: "candles" as const, data: bars.map((b) => ({ time: t(b), open: b[1], high: b[2], low: b[3], close: b[4] })) },
       { type: "histogram" as const, pane: 1, data: bars.map((b) => ({ time: t(b), value: b[5] || 0, color: b[4] >= b[1] ? "rgba(38,166,154,0.5)" : "rgba(239,83,80,0.5)" })), options: { priceFormat: { type: "volume" } } },

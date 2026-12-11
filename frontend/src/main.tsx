@@ -4,6 +4,7 @@ import "./pages/v12/v12.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
+import { NotFound, PageError } from "@/components/NotFound";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Loading } from "@/components/common";
@@ -18,6 +19,10 @@ const Result = lazy(() => import("@/pages/v12/Result"));
 const Conversation = lazy(() => import("@/pages/v12/Conversation"));
 const Investigation = lazy(() => import("@/pages/v12/Investigation"));
 const Compare = lazy(() => import("@/pages/v12/Compare"));
+// V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
+const Discover = lazy(() => import("@/pages/v13/Discover"));
+const Futures = lazy(() => import("@/pages/v13/Futures"));
+const Account = lazy(() => import("@/pages/v13/Account"));
 const Notebook = lazy(() => import("@/pages/v8/NotebookPage"));
 const Explorer = lazy(() => import("@/pages/Explorer"));
 const Settings = lazy(() => import("@/pages/Settings"));
@@ -44,6 +49,7 @@ const router = createBrowserRouter([
   {
     path: "/",
     element: <Shell />,
+    errorElement: <PageError />,
     children: [
       { index: true, element: S(<Home />) },
       { path: "library", element: S(<Library />) },
@@ -51,6 +57,9 @@ const router = createBrowserRouter([
       { path: "c/:sid", element: S(<Conversation />) },
       { path: "i/:gid", element: S(<Investigation />) },
       { path: "compare", element: S(<Compare />) },
+      { path: "discover", element: S(<Discover />) },
+      { path: "futures", element: S(<Futures />) },
+      { path: "account", element: S(<Account />) },
       { path: "ask/:sid", element: S(<Notebook />) },
       { path: "lab", element: S(<Lab />) },
       { path: "lab/:sid", element: S(<Lab />) },
@@ -80,6 +89,7 @@ const router = createBrowserRouter([
       { path: "forward/:id", element: S(<Forward />) },
       { path: "registry", element: S(<Registry />) },
       { path: "status", element: S(<Status />) },
+      { path: "*", element: <NotFound /> },
     ],
   },
 ]);

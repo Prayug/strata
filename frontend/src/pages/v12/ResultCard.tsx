@@ -36,7 +36,7 @@ function Picture({ p }: { p: NonNullable<Card["picture"]> }) {
           orientation={p.orientation ?? "horizontal"} reference={p.reference ?? null} height={p.orientation === "vertical" ? 220 : undefined} />
       )}
       {p.type === "histogram" && (
-        <Histogram edges={p.edges} counts={p.counts} kind="number" one="session" many="sessions" signed={false} testid="card-histogram" />
+        <Histogram edges={p.edges} counts={p.counts} kind="number" valueKind={p.value_kind} one="session" many="sessions" signed={false} testid="card-histogram" />
       )}
       {p.type === "equity" && <TimeSeries series={series} kind="money" wash height={200} testid="card-equity" />}
     </div>
@@ -52,6 +52,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
     return (
       <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="empty">
         {titled && title && <p className="v12-card-title" data-testid="card-title">{title}</p>}
+        {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
         <p className="v12-card-why" data-testid="card-empty">No trades: {c.why || "no session met the entry conditions."} {open}</p>
       </div>
     );
@@ -60,6 +61,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
     return (
       <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="withheld">
         {titled && title && <p className="v12-card-title" data-testid="card-title">{title}</p>}
+        {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
         <p className="v12-card-why" data-testid="card-withheld">
           Withheld, so no figures are shown: {c.why || "a check of this result failed."} {open}
         </p>
@@ -71,6 +73,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
   return (
     <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-kind={c.kind}>
       {titled && title && <p className={c.batch?.label ? "v12-card-title named" : "v12-card-title"} data-testid="card-title">{title}</p>}
+        {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
       {a.figure && (
         <p className="v12-card-hero" data-testid="card-figure">
           <span className="v">{a.figure.value}</span> <span className="c">{a.figure.caption}</span>

@@ -5,10 +5,12 @@
      note      a line under the title (e.g. how the study counted this session)
      position  where this session is in the caller's list ("12 of 2,720")
    The day's figures are read off the stored bars: open = the first bar's open, high and low over all bars, close = the
-   last bar's close, change against the previous session's stored close (or, when there is none, against the open). */
+   last bar's close, change against the previous session's stored close (or, when there is none, against the open). A session
+   with no one-minute bars (before the minute history began) shows the server's daily record of it instead, when it sends
+   one, and says that it has no candles: before, the sheet showed only "no bars" and nothing on why the day counted. */
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import { useBars, type BarsResponse } from "./api";
+import { useBars, type BarsResponse, type BarsResponseWithDay } from "./api";
 import { Candles, type CandleMark } from "./charts/Candles";
 import { date as fmtDate, price, pctSigned } from "./format";
 import { Loading, Problem, Sheet } from "./ui";
@@ -73,7 +75,9 @@ export default function SessionSheet({ symbol, date, marks, onClose, onPrev, onN
               <Candles bars={shown.bars} markers={stale ? [] : marks ?? []}
                 priceLines={shown.previous_close !== null && shown.previous_close !== undefined
                   ? [{ price: shown.previous_close, label: "previous close" }] : []}
-                emptyText="No one-minute bars are stored for this session." testid="session-candles" />
+                emptyText={(shown as BarsResponseWithDay).day
+                  ? "No one-minute bars are stored for this session, so there are no candles to draw; the line above is its daily record."
+                  : "No one-minute bars are stored for this session."} testid="session-candles" />
             </div>
           </div>
         )}
@@ -83,13 +87,19 @@ export default function SessionSheet({ symbol, date, marks, onClose, onPrev, onN
 }
 
 /** "Open $484.63, high $487.02, low $483.90, close $486.13: +0.67% (+$3.25) from the previous close of $482.88." */
-function DayLine({ r }: { r: BarsResponse }) {
+export function DayLine({ r }: { r: BarsResponse }) {
   const bars = [...(r.bars ?? [])].filter((b) => Array.isArray(b) && Number.isFinite(b[0])).sort((a, b) => a[0] - b[0]);
-  if (!bars.length) return null;
-  const open = bars[0][1];
-  const close = bars[bars.length - 1][4];
-  let high = -Infinity, low = Infinity;
-  for (const b of bars) { if (b[2] > high) high = b[2]; if (b[3] < low) low = b[3]; }
+  const day = (r as BarsResponseWithDay).day;
+  const fromDay = !bars.length && !!day && [day.open, day.high, day.low, day.close].every((x) => typeof x === "number" && Number.isFinite(x));
+  if (!bars.length && !fromDay) return null;
+  let open: number, close: number, high = -Infinity, low = Infinity;
+  if (fromDay) {
+    ({ open, close, high, low } = day!);
+  } else {
+    open = bars[0][1];
+    close = bars[bars.length - 1][4];
+    for (const b of bars) { if (b[2] > high) high = b[2]; if (b[3] < low) low = b[3]; }
+  }
   const prev = typeof r.previous_close === "number" && Number.isFinite(r.previous_close) && r.previous_close > 0 ? r.previous_close : null;
   const from = prev ?? open;
   const ch = close - from;

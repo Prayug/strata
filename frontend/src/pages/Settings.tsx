@@ -203,7 +203,7 @@ export default function Settings() {
     return (
       <div key={name} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="w-36 shrink-0 text-xs text-fg-2">{s.label}</span>
-        <Input sz="sm" type="password" autoComplete="off" className="num flex-1" placeholder={s.set ? `${s.hint || "set"}  (${s.source})` : "not set"} value={keys[name] || ""} onChange={(e) => setKeys((k) => ({ ...k, [name]: e.target.value }))} />
+        <Input sz="sm" type="password" autoComplete="off" className="num flex-1" placeholder={s.set ? `${s.hint || "set"}  (${s.source})` : s.elsewhere ? "not set in this copy" : "not set"} value={keys[name] || ""} onChange={(e) => setKeys((k) => ({ ...k, [name]: e.target.value }))} />
         {s.set && s.source !== "environment variable" && <Button size="iconSm" variant="ghost" title="Remove stored key" onClick={() => clearKey(name)}><X /></Button>}
         <span className={cn("w-4", s.set ? "text-up" : "text-faint")}>{s.set ? <Check className="size-3.5" /> : null}</span>
         {!s.set && s.elsewhere && <div className="basis-full pl-[152px] text-2xs leading-snug text-warn" data-testid={`elsewhere-${name}`}>{s.elsewhere.note}</div>}

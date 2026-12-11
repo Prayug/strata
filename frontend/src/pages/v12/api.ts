@@ -37,6 +37,11 @@ export interface Head {
 }
 
 /* ------------------------------------------------------------------------------------------------ C. the library */
+/** V13 staleness contract: null (or absent, from a server before V13) when the stored record was calculated by the current
+    engine on the data as it is now; otherwise who calculated it, the engine now, one plain sentence per reason, and whether
+    it can be calculated again (a new record is stored beside the old one; the old one is never rewritten). */
+export interface Stale { engine: string | null; current: string; reasons: string[]; can_rerun: boolean }
+
 export type EntryKind = "study" | "backtest" | "conversation" | "notebook" | "run";
 export type Source = "claude_code" | "website" | "command_line" | "not_recorded" | "older_notebook" | "older_run";
 export interface Entry {
@@ -54,6 +59,10 @@ export interface Entry {
   seq: number | null;
   uses: string[];
   consulted: string[];
+  stale?: Stale | null;
+  /** V13: what differs from the closest sibling result, written by the server ("QQQ instead of SPY", "stop 50%"); "" or absent
+      when nothing tells them apart or the server is older */
+  subtitle?: string;
 }
 export interface Group {
   id: string;
@@ -93,10 +102,13 @@ export interface Card {
     | { type: "equity"; caption: string; points: [string, number][] }
     | { type: "bars"; caption: string; items: { label: string; value: number; note: string }[];
         orientation?: "horizontal" | "vertical"; reference?: { value: number; label: string } | null }
-    | { type: "histogram"; caption: string; edges: number[]; counts: number[] }
+    // value_kind: the measure's unit (as MeasureView.value_kind); older servers do not send it and the edges are plain numbers
+    | { type: "histogram"; caption: string; edges: number[]; counts: number[]; value_kind?: string | null }
     | null;
   /** a withheld result: why, and nothing else */
   why: string | null;
+  /** V13: what differs from the closest sibling result (server's words); "" or absent when nothing to say */
+  subtitle?: string;
 }
 /** The backtests of an investigation worth comparing: same symbol and period, different rules, one cost setting. */
 export interface CompareOffer {
@@ -178,6 +190,24 @@ export interface BacktestView {
   unresolved?: Record<string, any>[];
   insight: Insight;
   recost: { ok: boolean; why: string };
+  /** engine 7.2.3 (w6-FIELDS): on what prices targets and stops were checked, and the server's sentence saying it (null for an older
+      record: say nothing then) */
+  trigger_basis?: "recorded" | "mixed" | null;
+  trigger_basis_words?: string | null;
+  /** the engine's count of price exits carried out later than their condition was met; `recorded` false = not known (older record) */
+  late_price_exits?: LatePriceExits | null;
+  /** the average slippage charged per option share on the fills */
+  slippage_per_share?: { dollars: number; cents: number; dollars_a_contract: number; basis: "engine" | "legs" } | null;
+}
+export interface LatePriceExits {
+  recorded: boolean; price_exits: number; count: number; stops: number; median_wait_minutes: number | null;
+  longest_wait_minutes: number | null; loss_beyond_stop_dollars: number | null;
+  example?: { trade: number; entry_date: string; reason: string; waited_for: string[] } | null;
+}
+/** A price exit carried out later than the minute its condition was met on the legs' last known prices (engine 7.2.3) */
+export interface LateExit {
+  reason: string; rule: string; reached_time: string; carried_out_time: string; minutes_later: number; waited_for: string[];
+  beyond_level_dollars: number | null; words: string;
 }
 /** Contract-and-session pairs a backtest's trades were held through: how many it needed and how many were never downloaded. */
 export interface ContractDays { pairs_needed: number; pairs_missing: number; trades_affected: number; truncated: boolean }
@@ -211,7 +241,16 @@ export interface ResultView {
   unconfirmed: Record<string, any> | null;
   /** a withheld backtest: the same count as BacktestView.coverage */
   coverage?: ContractDays | null;
+  stale?: Stale | null;
+  /** V13: each later identical request answered from this stored record (which is unchanged), oldest first */
+  asked_again?: AskedAgain[];
+  /** V13: what differs from the closest sibling result, written by the server; "" or absent when there is nothing to say */
+  subtitle?: string;
+  /** a backtest that made no trade although every check passed: there is no statistic to show, only what was skipped and why */
+  empty?: boolean;
 }
+
+export interface AskedAgain { created: string; question: string; source: string; source_label: string; conversation: string | null }
 
 export interface TradeRow {
   n: number;
@@ -228,6 +267,10 @@ export interface TradeRow {
   costs: number;
   exit_kind: ExitKind | string;
   exit_label: string;
+  /** the server's words for how the trade was closed (rule and timing), e.g. "stop, reached 13:43, carried out 11 minutes later:
+      the 575 put had not traded"; absent from an older server */
+  exit_words?: string;
+  exit_late?: LateExit | null;
   flags: string[];
   win: boolean;
 }
@@ -242,7 +285,8 @@ export interface TradeView {
   why: { entered: string[]; exited: string[] };
   /** `note` is the server's one sentence on how the trade was closed; `rule` the sentence naming the plan's rule that closed it */
   exit: { kind: string; label: string; requested_time: string | null; filled_time: string | null; delay_seconds: number;
-    price_age_seconds: number | null; sessions_late?: number | null; age_recorded?: boolean; rule?: string | null; note: string };
+    price_age_seconds: number | null; sessions_late?: number | null; age_recorded?: boolean; rule?: string | null; note: string;
+    late_price_exit?: LateExit | null };
   costs: { before_costs: number; slippage: number; commissions: number; net: number };
   underlying: { symbol: string; date: string; bars: Bar[]; marks: { t: number; label: string; price: number }[] };
   contracts: { label: string; bars: Bar[]; entry: PricePoint; exit: PricePoint | null; note: string }[];
@@ -259,13 +303,15 @@ export interface ScopeItem {
 }
 export interface Scope { sessions: number; first: string; last: string; what: string; items: Record<string, ScopeItem> }
 export interface Pair {
-  a: string; b: string; n: number; mean_difference: number; interval_95: [number, number]; t: number; p_value: number;
-  a_better: number; b_better: number; ties: number; sign_p_value: number; verdict: string;
+  // interval, t and p are null when overlapping trades leave too few independent sessions (statistics review S2; `withheld` says why)
+  a: string; b: string; n: number; mean_difference: number; interval_95: [number, number] | null; t: number | null; p_value: number | null;
+  a_better: number; b_better: number; ties: number; sign_p_value: number | null; lag?: number; method?: "t" | "hansen_hodrick"; withheld?: string;
+  verdict: string;
   top_sessions: { date: string; a: number; b: number; difference: number }[];
 }
 export interface CostGrid { slippage_percent: number[]; commission: number[]; net: Record<string, number[][]>; how: string }
 export interface CompareView {
-  items: { id: string; label: string; headline: string; costs_setting: CostSetting; recost: { ok: boolean; why: string }; recosted: boolean }[];
+  items: { id: string; label: string; headline: string; costs_setting: CostSetting; recost: { ok: boolean; why: string }; recosted: boolean; subtitle?: string }[];
   scopes: { full: Scope; common: Scope };
   pairs: Pair[];
   cost_grid: CostGrid | null;
@@ -573,4 +619,41 @@ export function useLibraryLive(forMs = 8000): Set<string> {
     };
   }, [forMs]);
   return fresh;
+}
+
+/** V13 (study page): one group's own figure for one measure of a study with groups, and the comparison between the groups,
+    as the server sends them on a MeasureView (plan/insight.study_measures `groups` and `difference`). Absent on a study
+    without groups, and on a server that does not send them yet: the page then says the measure's figure is over every
+    session, the groups together. */
+export interface MeasureGroupFigure { label: string; figure: Record<string, any> }
+export type MeasureViewGrouped = MeasureView & { groups?: MeasureGroupFigure[] | null; difference?: Record<string, any> | null };
+
+/** V13 (session sheet): GET /api/lib/bars with the session's own daily record (`day`, from the stored daily bars), so a
+    session before the one-minute history still shows its open, high, low and close. Absent from a server that does not
+    send it. */
+export type BarsResponseWithDay = BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null };
+
+/** V13 round r1 (backtest page): how many trades each rule closed, as the server counts them (the backtest view's
+    `exit_reasons`: `reason` is the engine's exit_reason of the trade rows, `label` its words). Absent from a server that does
+    not send it: the page then shows no count and no filter per rule (it never counts them itself). */
+export interface ExitReasonCount { reason: string; label: string; count: number }
+export type BacktestViewWithReasons = BacktestView & { exit_reasons?: ExitReasonCount[] | null };
+
+/** V13 fix round w5 (triage rank 8): the stored figures of a study with groups, from GET /api/plan/results/{id} (the same
+    record the assistant's get_result reads): each group's own figure of the plan's measure and of each further measure
+    (`figures.groups[i].measure`, with its 95% range and how it was worked out) and the stored comparison between two groups
+    (`figures.difference`). The result view does not carry them yet; the page reads them here instead of showing a pooled
+    range alone. `enabled` false: no request. */
+export interface StoredGroupFigures {
+  figures?: { measure?: Record<string, any>; groups?: { label: string; measure?: Record<string, any> }[] | null; difference?: Record<string, any> | null } | null;
+  more?: { figures?: { measure?: Record<string, any>; groups?: { label: string; measure?: Record<string, any> }[] | null; difference?: Record<string, any> | null } | null }[] | null;
+}
+export function useStoredGroupFigures(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["v12", "stored-group-figures", id],
+    queryFn: () => api.get<StoredGroupFigures>(`/api/plan/results/${id}`),
+    enabled: !!id && enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
 }

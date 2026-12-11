@@ -119,15 +119,8 @@ function TechnicalLevel({ m, a, sid }: { m: AiMessage; a: any; sid: string }) {
           {(a.check.dates || []).length > 0 && <p className="tiny mute">Sessions that differ: {a.check.dates.slice(0, 20).join(", ")}</p>}
         </div>
       )}
-      {(a?.unconfirmed || []).length > 0 && (
-        <div className="mb-6 small" data-testid="withheld-technical">
-          <div className="kicker mb-1" style={{ color: "var(--down)" }}>The unconfirmed values</div>
-          {/* V11, after the evaluation: everything the result's tool hands over under `unconfirmed`, and nowhere else on the page. A
-              backtest can be withheld by a check of its trades, not only by two calculations that disagree, so the note says neither. */}
-          <p className="soft mb-1" data-testid="withheld-technical-note">These are the unconfirmed values of a withheld result, not an answer: they are here only to look into the check that failed.</p>
-          {a.unconfirmed.map((l: string, i: number) => <p key={i} className="tiny mute mb-1 break-words">{l}</p>)}
-        </div>
-      )}
+      {/* the unconfirmed values of a withheld result are never drawn, not even here (round r1, triage rank 10): a figure on a page
+          is read as an answer, whatever the note beside it says */}
       {(a?.terms || []).length > 0 && (
         <div className="mb-6">
           <div className="kicker mb-2">The words used, and their technical names</div>
@@ -169,6 +162,8 @@ export function AnswerView({ m, sid, onOpen, onAsk, onTrade, prev }: { m: AiMess
     );
   }
   const runId = a.viz?.run_id || c.run_id;
+  // an answer (not a plan answer) whose two calculations disagree is withheld: none of its figures is drawn, in words or charts
+  const held = a.check?.status === "differs" && a.kind !== "plan";
   const levels: [Level, string][] = [["answer", "Answer"], ["explore", "Explore"], ["technical", "Technical details"]];
   return (
     <article data-testid="answer" data-kind={a.kind}>
@@ -181,20 +176,21 @@ export function AnswerView({ m, sid, onOpen, onAsk, onTrade, prev }: { m: AiMess
             <div className="mb-5 p-3" style={{ border: "1px solid var(--down)" }} data-testid="check-disagrees" role="alert">
               <div className="kicker mb-1" style={{ color: "var(--down)" }}>The independent check disagrees with this answer</div>
               <p className="small soft">{a.check.text}</p>
-              <p className="tiny mute mt-1.5">Two separate calculations from the same stored files should agree. Until this is traced, treat the numbers below as unconfirmed{(a.check.dates || []).length ? "; the sessions listed are where to look first" : ""}. The method of the check is under Technical details.</p>
+              <p className="tiny mute mt-1.5">Two separate calculations from the same stored files should agree. Until this is traced, no figure of this answer is shown{(a.check.dates || []).length ? "; the sessions listed under Technical details are where to look first" : ""}. The method of the check is under Technical details.</p>
             </div>
           )}
-          <h2 className="headline" data-testid="headline">{a.headline}</h2>
-          {(a.happened || []).length > 0 && <div className="mt-4 flex flex-col gap-2.5">{a.happened.map((h: string, i: number) => <p key={i} className="lede">{h}</p>)}</div>}
+          <h2 className="headline" data-testid="headline">{held && /\d/.test(String(a.headline || "")) ? "This answer is withheld: two calculations disagree, so no figure is shown." : a.headline}</h2>
+          {!held && (a.happened || []).length > 0 && <div className="mt-4 flex flex-col gap-2.5">{a.happened.map((h: string, i: number) => <p key={i} className="lede">{h}</p>)}</div>}
           {a.matters && <p className="lede mt-4"><span className="kicker mr-2" style={{ color: "var(--paper-2)" }}>Why it matters</span>{a.matters}</p>}
-          {(a.numbers || []).length > 0 && (
+          {/* an answer whose two calculations disagree shows none of its figures (a plan answer's figures are its other results only) */}
+          {(a.numbers || []).length > 0 && !held && (
             <div className="mt-8 grid gap-x-8 gap-y-5 rule pt-5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }} data-testid="figures">
               {(a.kind === "plan" ? a.numbers : a.numbers.slice(0, 5)).map((n: any, i: number) => <Figure key={i} n={n} onOpen={onOpen} />)}
             </div>
           )}
           {a.check && (a.check.status !== "differs" || (a.kind === "plan" && (a.check.parts || []).some((p: any) => p.status !== "differs"))) && <CheckLine check={a.check} plan={a.kind === "plan"} />}
-          {a.viz && <div className="mt-8"><Viz a={a} onOpen={onOpen} onTrade={(id) => onTrade(runId, id)} /></div>}
-          {a.overlay && <CandleOverlay o={a.overlay} />}
+          {!held && a.viz && <div className="mt-8"><Viz a={a} onOpen={onOpen} onTrade={(id) => onTrade(runId, id)} /></div>}
+          {!held && a.overlay && <CandleOverlay o={a.overlay} />}
           {prev && <BeforeAfter before={prev} after={a} />}
           {a.illustration && <div className="mt-8"><PayoffViz ill={a.illustration} /></div>}
           {(a.sizing?.lines || []).length > 2 && (
@@ -203,7 +199,7 @@ export function AnswerView({ m, sid, onOpen, onAsk, onTrade, prev }: { m: AiMess
               {a.sizing.lines.map((l: string, i: number) => <p key={i} className="small soft mb-1.5">{l}</p>)}
             </div>
           )}
-          {(a.story?.lines || []).length > 0 && <div className="mt-6 flex flex-col gap-2">{a.story.lines.map((l: string, i: number) => <p key={i} className="lede">{l}</p>)}</div>}
+          {!held && (a.story?.lines || []).length > 0 && <div className="mt-6 flex flex-col gap-2">{a.story.lines.map((l: string, i: number) => <p key={i} className="lede">{l}</p>)}</div>}
           {(a.trade || c.trade_id != null) && <button className="link small mt-3" onClick={() => onTrade(a.trade?.run_id || c.run_id, a.trade?.trade_id ?? c.trade_id)}>Replay this trade</button>}
           {a.example && (
             <div className="mt-8 rule pt-5">

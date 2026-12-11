@@ -87,6 +87,8 @@ export default function Findings() {
               <p className="mt-2 text-[14px] leading-relaxed">{f.statement}</p>
               <Numbers n={f.numbers} />
               {(f.why || []).length > 0 && <ul className="mt-2 list-disc pl-5 text-xs soft">{f.why.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul>}
+              {/* the server lists a finding recorded again by the same notebook once, with how often it was recorded */}
+              {(f as { repeats?: number }).repeats! > 1 && <div className="mt-1 text-[11px] text-faint" data-testid="finding-repeats">Recorded {(f as { repeats?: number }).repeats} times by this notebook; shown once.</div>}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button className="btn sm" onClick={() => nav(`/lab/${f.session_id}`)} title={f.notebook}>Open the notebook<ArrowRight /></button>
                 {f.convertible && (

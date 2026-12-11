@@ -1,0 +1,30 @@
+/* V13 /discover: only what the V12 classes do not already give. Colours are the v8 variables (theme.ts holds the same values). */
+.v12 .dv-back { margin-bottom: 28px; font-size: 13px; }
+.v12 .dv-back a { color: var(--mute); text-decoration: none; }
+.v12 .dv-back a:hover { color: var(--amber); }
+.v12 .dv-h1 { font-size: clamp(26px, 3.2vw, 36px); }
+.v12 .dv-small { font-size: 13px; line-height: 1.6; color: var(--mute); margin-top: 8px; }
+.v12 .dv-synth { margin-top: 12px; color: var(--amber); font-size: 14px; }
+.v12 .dv-classes { list-style: none; margin: 22px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 24px; font-size: 13px; color: var(--paper-2); }
+.v12 .dv-classes .n { font-family: var(--serif); font-size: 18px; color: var(--paper); margin-right: 6px; }
+.v12 .dv-filter { display: flex; gap: 24px; align-items: baseline; margin-bottom: 14px; font-size: 13px; color: var(--mute); }
+.v12 .dv-filter select, .v12 .dv-filter input { margin-left: 8px; background: transparent; color: var(--paper); border: 0; border-bottom: 1px solid var(--rule-2); padding: 4px 2px; font: inherit; }
+.v12 .dv-filter select:focus, .v12 .dv-filter input:focus { outline: none; border-color: var(--amber); }
+.v12 .dv-filter option { background: var(--ink-1); }
+.v12 .dv-rows { list-style: none; margin: 0; padding: 0; }
+.v12 .dv-rows li { display: grid; grid-template-columns: 190px 1fr; gap: 20px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--rule); }
+.v12 .dv-rows li:last-child { border-bottom: 1px solid var(--rule); }
+.v12 .dv-rows .c { font-size: 12px; color: var(--mute); }
+.v12 .dv-rows .t a { font-family: var(--serif); font-size: 16px; line-height: 1.4; color: var(--paper); text-decoration: none; }
+.v12 .dv-rows .t a:hover, .v12 .dv-rows .t a:focus-visible { color: var(--amber); }
+.v12 .dv-rows .t small { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+.v12 .dv-list { margin: 8px 0 0 18px; list-style: disc; }
+.v12 .dv-list li { margin: 4px 0; }
+.v12 .dv-details { margin-top: 8px; font-size: 13px; color: var(--mute); }
+.v12 .dv-details pre, .v12 .dv-pre { white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55; color: var(--paper-2); margin-top: 8px; }
+.v12 .dv-heat td.dv-marked { outline: 2px solid var(--amber); outline-offset: -2px; font-weight: 600; }
+.v12 .dv-heat th[scope="row"] { color: var(--paper-2); font-weight: 400; }
+.v12 .dv-check { display: block; margin-top: 12px; font-size: 14px; color: var(--paper-2); }
+.v12 .dv-family { padding: 16px 0; border-top: 1px solid var(--rule); }
+.v12 .dv-family h3 { font-family: var(--serif); font-size: 18px; color: var(--paper); margin-bottom: 6px; }
+@media (max-width: 720px) { .v12 .dv-rows li { grid-template-columns: 1fr; gap: 4px; } .v12 .dv-classes { grid-template-columns: 1fr 1fr; } }

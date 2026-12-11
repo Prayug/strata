@@ -74,13 +74,14 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
   if (q.isLoading) return <Skeleton className="h-40" />;
   const r = q.data || {};
   const blocked = r.status === "blocked";
-  const tone = r.verified ? "border-up/40 bg-up/[0.05]" : blocked ? "border-down/45 bg-down/[0.06]" : "border-warn/40 bg-warn/[0.06]";
+  // no key is the normal state for someone who studies stored prices: neutral, not red (the key is optional)
+  const tone = r.verified ? "border-up/40 bg-up/[0.05]" : blocked && !r.key_stored ? "border-line bg-bg-1" : blocked ? "border-down/45 bg-down/[0.06]" : "border-warn/40 bg-warn/[0.06]";
   return (
     <div data-testid="alpaca-access" data-status={r.status}>
       <div className={cn("rounded-[12px] border px-4 py-3.5", tone)}>
         <div className="flex flex-wrap items-center gap-2.5">
-          {r.verified ? <Check className="size-4 text-up" strokeWidth={3} /> : <ShieldAlert className={cn("size-4", blocked ? "text-down" : "text-warn")} />}
-          <span className="text-[14.5px] font-medium">Alpaca: {r.verified ? "verified from this installation" : blocked ? "BLOCKED, no credentials" : r.status === "not_run" ? "not tested yet" : String(r.status || "").replace(/_/g, " ")}</span>
+          {r.verified ? <Check className="size-4 text-up" strokeWidth={3} /> : <ShieldAlert className={cn("size-4", blocked && !r.key_stored ? "text-muted" : blocked ? "text-down" : "text-warn")} />}
+          <span className="text-[14.5px] font-medium">Alpaca: {r.verified ? "verified from this installation" : blocked && !r.key_stored ? "optional, not set up" : blocked ? "blocked" : r.status === "not_run" ? "not tested yet" : String(r.status || "").replace(/_/g, " ")}</span>
           {r.run_at && <span className="text-xs dim">tested {ago(r.run_at)}</span>}
           <span className="flex-1" />
           <Link to="/settings#alpaca" className="btn sm" data-testid="enter-key" data-stored={r.key_stored ? "yes" : "no"}><KeyRound />{r.key_stored ? "Key stored (change it in Settings)" : "Enter the key in Settings"}</Link>

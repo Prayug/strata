@@ -11,6 +11,7 @@ import { useWidth } from "@/pages/v8/chartkit";
 import { int, money, moneyAxis } from "../format";
 import { CHART, ECHARTS_TOOLTIP, T } from "../theme";
 import { Problem } from "../ui";
+import { straddleNote } from "../charts/Histogram";
 
 export function SharedHistogram({ edges, counts, xMin, xMax, height = 190, testid }: {
   edges: number[]; counts: number[]; xMin: number; xMax: number; height?: number; testid?: string;
@@ -55,7 +56,14 @@ export function SharedHistogram({ edges, counts, xMin, xMax, height = 190, testi
     };
   }, [bins, width, xMin, xMax]);
   if (!ok) return <Problem testid="no-histogram">There are no trades to count here.</Problem>;
-  return <div ref={ref} className="v12-chart" data-testid={testid ?? "shared-histogram"}><EChart option={option} height={height} /></div>;
+  // which bar spans $0 and what the colours mean, as on the single histogram (users r1 #252, #277)
+  const note = straddleNote(bins, money, "trade", "trades");
+  return (
+    <div ref={ref} className="v12-chart" data-testid={testid ?? "shared-histogram"}>
+      <EChart option={option} height={height} />
+      {note && <p className="v12r-note" data-testid="histogram-straddle">{note}</p>}
+    </div>
+  );
 }
 
 export default SharedHistogram;

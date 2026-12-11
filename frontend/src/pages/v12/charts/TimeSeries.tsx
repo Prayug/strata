@@ -17,6 +17,10 @@
                  (an equity curve above, its Drawdown below). Linked charts should have the same `reserveRight`.
      table       false to leave out the "Show as table" twin (default true); tableLabel: the heading of the x column
      xLabel      the heading of the date column in the table (default "Date")
+     toScale     daily x only: give every weekday from the first date to the last a place on the axis. lightweight-charts
+                 spaces points by their index, so a series with few, irregular dates (the sessions several backtests
+                 all traded) was drawn as if evenly spaced in time; with toScale a month is a month wide, whatever the
+                 number of points in it. The lines still join a series' own points; nothing is invented between them.
      testid      data-testid of the outer element
 
    Rules it keeps (DESIGN.md): colours only from theme.ts; one value axis (on the left); a legend when two or more series,
@@ -74,6 +78,14 @@ export const tickMark = (t: Time, type: TickMarkType): string => {
   if (type === TickMarkType.DayOfMonth) return `${p.d} ${MONTH_NAMES[p.m - 1]}`;
   return `${pad(p.hh)}:${pad(p.mm)}`;
 };
+/** The days between two chart times (calendar days; for a daily series). */
+const dayNo = (t: Time) => { const p = partsOf(t); return Date.UTC(p.y, p.m - 1, p.d) / 86_400_000; };
+/** Ticks for a view spanning `span()` calendar days: over about four months a day label ("16 Oct") between month labels is a
+    stray (round r1 #324, #328: "Aug 2024, 16 Oct, 2025"): the axis then names months and years only. Zoomed in, days return. */
+export const tickMarkWithin = (span: () => number) => (t: Time, type: TickMarkType): string =>
+  type === TickMarkType.DayOfMonth && span() > 120 ? "" : tickMark(t, type);
+/** The calendar days between the first and the last of some chart times (for tickMarkWithin). */
+export const daysSpanned = (first: Time, last: Time) => dayNo(last) - dayNo(first);
 /** The crosshair's label on the time axis and the tooltip's first line. */
 export const timeLabel = (t: Time): string => {
   const p = partsOf(t);
@@ -195,6 +207,7 @@ export interface TimeSeriesProps {
   reserveRight?: number;
   table?: boolean;
   xLabel?: string;
+  toScale?: boolean;
   testid?: string;
 }
 
@@ -238,13 +251,29 @@ function SeriesTable({ series, fmt, xLabel: xl, note }: { series: (TSSeries & { 
   return <Table columns={cols} rows={rows} rowKey={(r) => String(r.x)} testid="series-table" />;
 }
 
+/** Every Monday-to-Friday date from a to b ("YYYY-MM-DD", inclusive); empty when either is not a date. */
+function weekdays(a: string, b: string): string[] {
+  const t0 = Date.parse(`${a}T00:00:00Z`), t1 = Date.parse(`${b}T00:00:00Z`);
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 < t0) return [];
+  const out: string[] = [];
+  for (let t = t0; t <= t1 && out.length < 20_000; t += 86_400_000) {
+    const d = new Date(t).getUTCDay();
+    if (d !== 0 && d !== 6) out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
 interface Handle { id: string; name: string; color: string; api: ISeriesApi<any>; n: number }
 
 function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSeries & { color: string })[]; valueFmt: (v: number) => string; axisFmt: (v: number) => string }) {
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const el = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  // the calendar days the view spans now (daily series only), read by the tick formatter
+  const spanRef = useRef(0);
+  const ticksRef = useRef<((span: number) => void) | null>(null);
   const handles = useRef<Handle[]>([]);
+  const fillerRef = useRef<ISeriesApi<any> | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
   const [ends, setEnds] = useState<{ id: string; name: string; color: string; y: number }[]>([]);
   const intraday = p.series.some((s) => s.points.some((q) => typeof q[0] === "number"));
@@ -284,6 +313,16 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
   useEffect(() => {
     if (!el.current) return;
     const c = createChart(el.current, baseOptions({ axis: p.axisFmt, intraday }) as any);
+    // the chart keeps the labels it formatted: a new formatter is given whenever the view crosses the four-month line
+    const ticksFor = (span: number) => {
+      const was = spanRef.current > 120;
+      spanRef.current = span;
+      if (was !== span > 120 || !ticksSet) c.applyOptions({ timeScale: { tickMarkFormatter: tickMarkWithin(() => spanRef.current) } });
+      ticksSet = true;
+    };
+    let ticksSet = false;
+    ticksRef.current = ticksFor;
+    ticksFor(0);
     chartRef.current = c;
     const host = el.current;
     const onMove = (m: MouseEventParams) => {
@@ -299,7 +338,11 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
       setTip({ ...pos, title: timeLabel(m.time), rows, note });
     };
     c.subscribeCrosshairMove(onMove);
-    const onRange = () => requestAnimationFrame(() => placeRef.current());
+    const onRange = () => {
+      const r = c.timeScale().getVisibleRange();
+      if (r) ticksFor(dayNo(r.to) - dayNo(r.from));
+      requestAnimationFrame(() => placeRef.current());
+    };
     c.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     c.timeScale().subscribeSizeChange(onRange);
     const unlink = joinLink(p.link, host, { chart: c, first: () => handles.current[0]?.api ?? null });
@@ -307,6 +350,7 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
       unlink();
       c.remove();
       chartRef.current = null;
+      fillerRef.current = null;
       handles.current = [];
     };
     // the chart is made once per kind of time axis; data and formatters are applied below
@@ -320,6 +364,7 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
     const c = chartRef.current;
     if (!c) return;
     for (const h of handles.current) { try { c.removeSeries(h.api); } catch { /* rebuilt */ } }
+    if (fillerRef.current) { try { c.removeSeries(fillerRef.current); } catch { /* rebuilt */ } fillerRef.current = null; }
     handles.current = [];
     xOf.current = new Map();
     const auto = p.includeZero
@@ -351,10 +396,23 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
       api.setData(data);
       if (i === 0 && p.zeroLine) api.createPriceLine({ price: 0, color: T.rule2, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "" });
       handles.current.push({ id: s.id, name: s.name, color: s.color, api, n: data.length });
+      // the whole series is in view at first: its span decides the ticks before the first paint
+      if (i === 0 && data.length > 1) ticksRef.current?.(dayNo(data[data.length - 1].time) - dayNo(data[0].time));
     });
+    if (p.toScale && !intraday) {
+      // a series of empty (whitespace) points on every weekday: it draws nothing and has no tooltip row, it only gives
+      // the time axis a place for each day, so the drawn lines are spaced by the calendar instead of by their count
+      const xs = p.series.flatMap((s) => s.points.map((q) => String(q[0]).slice(0, 10))).sort();
+      const days = xs.length ? weekdays(xs[0], xs[xs.length - 1]) : [];
+      if (days.length) {
+        const filler = c.addSeries(LineSeries, { priceScaleId: "left", color: "rgba(0,0,0,0)", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+        filler.setData(days.map((d) => ({ time: toTime(d) })));
+        fillerRef.current = filler;
+      }
+    }
     c.timeScale().fitContent();
     requestAnimationFrame(() => placeRef.current());
-  }, [sig, p.wash, p.washTo, p.includeZero, p.zeroLine, intraday]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sig, p.wash, p.washTo, p.includeZero, p.zeroLine, p.toScale, intraday]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { requestAnimationFrame(() => placeRef.current()); }, [endLabels, height, width]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { C, EChart } from "@/components/charts/EChart";
-import { LWChart, dayTime, etChartTime } from "@/components/charts/LWChart";
+import { LWChart, dailyTime, dayTime, etChartTime } from "@/components/charts/LWChart";
 import { DataTable, ErrorBox, Loading, Panel, Stat, SyntheticBadge, Warnings, type Col } from "@/components/common";
 import { api } from "@/lib/api";
 import { cn, num, pct } from "@/lib/format";
@@ -154,7 +154,7 @@ export function SessionReplay({ symbol, row, height = 260 }: { symbol: string; r
       { price: row.entry_price, color: C.accent, title: "start" },
       ...(d.prev_close ? [{ price: d.prev_close, color: "#7a8496", title: "prev close" }] : []),
     ];
-    return [{ type: "candles" as const, data: d.bars.map((b: number[]) => ({ time: daily ? dayTime(new Date(b[0] * 1000).toISOString().slice(0, 10)) : etChartTime(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })), priceLines: lines,
+    return [{ type: "candles" as const, data: d.bars.map((b: number[]) => ({ time: daily ? dailyTime(b[0]) : etChartTime(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })), priceLines: lines,
       markers: daily ? [{ time: dayTime(row.date), position: "aboveBar" as const, color: C.accent, shape: "arrowDown" as const, text: row.date }] : [] }];
   }, [q.data, row]);
   if (q.isLoading) return <Loading />;

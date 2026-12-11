@@ -30,6 +30,12 @@ export function etChartTime(ts: number): UTCTimestamp {
   return (ts + off) as UTCTimestamp;
 }
 export const dayTime = (iso: string) => iso as unknown as Time;
+/** The session date of a daily bar sent as unix seconds. The engine has sent the midnight of ITS computer's time zone, so
+    reading the seconds as UTC put every candle a day early on a computer east of UTC (Berlin, Tokyo). Midnight anywhere
+    from UTC-11 to UTC+11 lies within 12 hours of that date's UTC midnight, so rounding to the nearest UTC midnight gives
+    the session date either way (and is exact for a UTC-midnight timestamp). */
+export const dailyDate = (unixSeconds: number) => new Date(Math.round(unixSeconds / 86_400) * 86_400_000).toISOString().slice(0, 10);
+export const dailyTime = (unixSeconds: number) => dayTime(dailyDate(unixSeconds));
 
 const BASE = {
   layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#7a8496", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace", attributionLogo: false },

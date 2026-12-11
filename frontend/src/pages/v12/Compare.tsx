@@ -25,6 +25,9 @@ import SessionSheet from "./SessionSheet";
 import { seriesColor } from "./theme";
 import { Empty, Loading, Page, Problem, Prose, Section, Table, TableToggle, type Column } from "./ui";
 
+/** The server's subtitle of a compared result ("" when it has none). */
+const subOf = (it: { subtitle?: string } | undefined) => (it?.subtitle ?? "").trim();
+
 type ScopeKey = "common" | "full";
 const MIN_COMMON = 20;
 
@@ -133,7 +136,7 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
           const on = !off.has(s.id);
           return (
             <button key={s.id} className={on ? "on" : "off"} aria-pressed={on} onClick={() => toggle(s.id)}
-              title={`${bv.items.find((i) => i.id === s.id)?.label ?? s.name}\n${on ? "Click to leave it out" : "Click to put it back"}`}
+              title={`${bv.items.find((i) => i.id === s.id)?.label ?? s.name}${subOf(bv.items.find((i) => i.id === s.id)) ? `\n${subOf(bv.items.find((i) => i.id === s.id))}` : ""}\n${on ? "Click to leave it out" : "Click to put it back"}`}
               data-testid="strategy-toggle">
               <span className="k">
                 {s.color
@@ -174,7 +177,7 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
           {/* 3. cumulative profit */}
           <Section q="Which made or lost the most?" lede={`Profit after costs added up session by session, ${over}.`} testid="cmp-equity">
             {drawn.length ? (
-              <TimeSeries kind="money" zeroLine includeZero testid="equity-chart"
+              <TimeSeries kind="money" zeroLine includeZero toScale testid="equity-chart"
                 series={drawn.map((s) => ({ id: s.id, name: s.name, color: s.color!, points: fig(s.id)?.equity ?? [] }))} />
             ) : <Empty>None of the strategies switched on can be drawn.</Empty>}
             {/* five strategies and four lines: say which lie on one another, and why */}
@@ -232,7 +235,9 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
       <Section q="Each result on its own" ruled testid="cmp-links">
         <ul className="cmp-links">
           {bv.items.map((it) => (
-            <li key={it.id}><Name s={byId.get(it.id)!} /> <Link to={`/r/${it.id}`} className="v12-action">{it.label}</Link></li>
+            <li key={it.id}><Name s={byId.get(it.id)!} /> <Link to={`/r/${it.id}`} className="v12-action">{it.label}</Link>
+              {/* what tells this result from its closest sibling, in the server's words (two strategies can share a label) */}
+              {subOf(it) && <span className="v12r-subtitle" style={{ display: "block" }} data-testid="compare-subtitle">{subOf(it)}</span>}</li>
           ))}
         </ul>
       </Section>

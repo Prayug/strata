@@ -1,0 +1,32 @@
+/* V13 /account: form and strip on the V12 editorial page. Colours are the v8 tokens (the same values as pages/v12/theme.ts). */
+.v12 .acc-kicker { font-size: 13px; color: var(--mute); }
+.v12 .acc-sub { margin-top: 14px; font-size: 15px; line-height: 1.6; color: var(--paper-2); max-width: 760px; }
+.v12 .acc-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px 40px; margin-top: 20px; }
+.v12 .acc-form fieldset { border: 0; border-top: 1px solid var(--rule); padding: 14px 0 6px; margin: 0; min-width: 0; }
+.v12 .acc-form legend { font-size: 13px; font-weight: 600; color: var(--paper); padding-right: 10px; }
+.v12 .acc-field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; min-width: 0; }
+.v12 .acc-field label { font-size: 13px; color: var(--paper-2); }
+.v12 .acc-field small { font-size: 12px; color: var(--mute); line-height: 1.45; }
+.v12 .acc-field small a { color: var(--paper-2); }
+.v12 .acc-input { background: transparent; border: 0; border-bottom: 1px solid var(--rule-2); color: var(--paper); font: inherit; font-size: 15px; padding: 6px 0 7px; outline: none; max-width: 100%; }
+.v12 .acc-input:focus { border-color: var(--amber); }
+.v12 .acc-input.narrow { width: 90px; }
+.v12 select.acc-input { min-width: 260px; }
+.v12 select.acc-input option, .v12 select.acc-input optgroup { background: var(--ink-1); color: var(--paper); }
+.v12 .acc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 28px; margin-top: 12px; }
+.v12 .acc-inline { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--paper-2); }
+.v12 .acc-button { background: var(--paper); color: var(--ink-0); border: 0; border-radius: 4px; padding: 8px 16px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; margin-bottom: 10px; }
+.v12 .acc-button.quiet { background: transparent; color: var(--paper-2); border: 1px solid var(--rule-2); }
+.v12 .acc-button:disabled { opacity: 0.45; cursor: default; }
+.v12 .acc-button:focus-visible, .v12 .acc-input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.v12 .acc-answer { margin-top: 72px; border-top: 1px solid var(--rule); padding-top: 36px; }
+.v12 .acc-strip { display: block; width: 100%; height: 34px; border-radius: 2px; }
+.v12 .acc-strip-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--mute); margin: 6px 0 22px; }
+.v12 .acc-example { margin-top: 28px; }
+.v12 .acc-example h3 { font-size: 14px; font-weight: 500; color: var(--paper); margin-bottom: 10px; }
+.v12 .acc-limits { list-style: disc; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.6; color: var(--paper-2); }
+.v12 .acc-more { margin-top: 18px; }
+.v12 .acc-more > summary { cursor: pointer; font-size: 13.5px; color: var(--paper-2); padding: 6px 0; }
+.v12 .acc-more > summary:hover { color: var(--paper); }
+.v12 .acc-more > summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.v12 .acc-answer:focus { outline: none; }

@@ -38,20 +38,82 @@ export function RunDetail({ id }: { id: string }) {
         <PageHeader title={r.name} />
         <div className="p-3 space-y-2">
           <ErrorBox error={`Run ${r.status}: ${r.message || ""}\n\n${(r.error || "").slice(0, 3000)}`} />
-          <RerunButton run={r} />
+          <div className="flex items-center gap-3"><RerunButton run={r} /><RawLink id={id} /></div>
         </div>
       </div>
     );
   }
+  // a finished run can hold no result: a research run that stopped to ask (summary.outcome "needs_decision") has none by
+  // design, and a record can lose its files. Drawing the result view then read `undefined.metrics` and crashed the page.
+  if (!hasResult(r)) return <NoResult run={r} />;
   if (r.kind === "study") {
     return (
       <div className="flex h-full flex-col">
         <PageHeader title={r.name} sub={<span className="num text-2xs text-muted">market study · data {Object.values(r.dataset_versions || {})[0] as string}</span>} />
+        <RunNotices run={r} />
         <div className="min-h-0 flex-1 overflow-auto"><StudyReport res={r.result} /></div>
       </div>
     );
   }
   return <ResultView run={r} />;
+}
+
+/** A finished run whose record carries something to draw: a study its report, a backtest its metrics, meta and config. */
+export function hasResult(r: RunRow): boolean {
+  const res: any = (r as any).result;
+  if (!res || typeof res !== "object") return false;
+  return r.kind === "study" ? true : !!res.metrics && !!res.meta && !!res.config;
+}
+
+function RawLink({ id }: { id: string }) {
+  return <a className="text-xs text-fg-2 underline" href={`/api/runs/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">Open the raw stored record</a>;
+}
+
+/** A finished run with nothing to draw. It says why in the server's own words (the question the run stopped at and the
+    choices it offered, or the error it recorded) and links the raw record; it shows no figure, because there is none. */
+function NoResult({ run }: { run: RunRow }) {
+  const s: any = run.summary || {};
+  const decision = s.outcome === "needs_decision" ? s.decision || {} : null;
+  const choices: { id?: string; label?: string; detail?: string }[] = Array.isArray(decision?.choices) ? decision.choices : [];
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title={run.name} />
+      <div className="max-w-3xl space-y-3 p-4 text-sm text-fg-2" data-testid="run-no-result">
+        <p className="text-fg">
+          {decision ? "This run stopped before any trade was simulated, so it has no result: no trades, no profit or loss, no figures."
+            : "This run is marked finished, but no result is stored for it, so there is nothing to show: no trades and no figures."}
+        </p>
+        {decision?.reason && <p><span className="text-muted">Why it stopped: </span>{String(decision.reason)}</p>}
+        {choices.length > 0 && (
+          <div>
+            <p className="text-muted">It stopped to ask which of these to do. This page cannot make the choice; ask the assistant to run the strategy again with one of them.</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {choices.map((c, i) => <li key={c.id || i}><span className="text-fg">{c.label}</span>{c.detail ? <span className="text-muted">: {c.detail}</span> : null}</li>)}
+            </ul>
+          </div>
+        )}
+        {run.error && <p><span className="text-muted">The record also notes: </span>{String(run.error).slice(0, 600)}</p>}
+        <div className="flex items-center gap-3 pt-1">
+          <RawLink id={run.id} />
+          <a className="text-xs text-fg-2 underline" href="/results">Back to the list of runs</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** V13: what makes a stored run out of date (an older engine, data changed since), one sentence each, from the server's
+    `notices` (on the run, or in its result). Nothing is shown when there are none or the server sends no such field. */
+function RunNotices({ run }: { run: RunRow }) {
+  const raw = (run as any).notices ?? (run as any).result?.notices;
+  const list: string[] = Array.isArray(raw) ? raw.filter((x: unknown): x is string => typeof x === "string" && x.trim() !== "") : [];
+  if (!list.length) return null;
+  return (
+    <div className="border-b border-line px-3 py-2 text-xs text-fg-2" role="note" data-testid="run-notices">
+      <span className="text-warn">This run may be out of date.</span> {list.join(" ")}
+      {run.kind !== "study" && <span className="text-muted"> Re-run calculates it again and keeps this one.</span>}
+    </div>
+  );
 }
 
 function RerunButton({ run }: { run: RunRow }) {
@@ -64,11 +126,38 @@ function RerunButton({ run }: { run: RunRow }) {
   return <Button onClick={() => m.mutate()} disabled={m.isPending}><RotateCw /> Re-run</Button>;
 }
 
+/** The price basis of a run as its record states it (meta.pricing): a run filled on recorded option trades has no bid/ask
+    and must not carry the "observed quotes" badge (round r1: a trade-print run was badged OBSERVED QUOTES). */
+function PriceBasisBadge({ pricing }: { pricing?: string }) {
+  if (pricing === "trades") {
+    return <span className="rounded-[2px] border border-info/50 bg-info/10 px-1.5 py-px text-[10px] font-semibold tracking-wider text-info"
+      title="Fills use recorded option trades (the price a trade printed at), not bid/ask quotes">HISTORICAL OPTIONS · TRADE PRINTS (NO BID/ASK)</span>;
+  }
+  return <PricingBadge modeled={pricing === "modeled"} />;
+}
+
+/** The engine's trade flags in words; an unknown flag is shown as it is stored, its underscores read as spaces. */
+const FLAG_WORDS: Record<string, string> = {
+  trade_based_fill: "filled at a recorded trade (no bid/ask)", stale_quotes: "a price used was old", missing_quotes: "a price was missing",
+  deferred_exit: "the exit waited for a price", settled_after_deferred_exit: "settled after the exit waited", exercised: "exercised into shares",
+  assigned: "assigned", early_assignment: "assigned early", ambiguous_exit: "target and stop fired together (the loss was recorded)",
+  intrabar_ambiguous: "target and stop in the same bar", closed_at_last_known_quote: "closed at its last known price",
+  exit_at_last_session_price: "closed at the session's last price", unfilled_at_end: "still open at the end of the test",
+  partial_fill: "partly filled", partial_exit: "partly closed", scaled_out: "closed in parts", margin_call: "margin call",
+  modeled_prices: "modeled (estimated) prices", contract_adjusted: "contract adjusted (split or special dividend)", delta_hedged: "delta hedged",
+  held_through_partial_session: "held through a shortened session", settled_at_intrinsic: "settled at its value at expiration",
+  settled_late: "settled later than its expiration",
+};
+const flagWords = (f: string) => FLAG_WORDS[f] || f.replace(/_/g, " ");
+
 export function useTrades(id: string) {
   return useQuery({ queryKey: ["trades", id], queryFn: () => api.get<Trade[]>(`/api/backtests/${id}/trades`) });
 }
 
-export function KpiStrip({ m }: { m: any }) {
+export function KpiStrip({ m, exercises = 0 }: { m: any; exercises?: number }) {
+  // an option exercised into shares holds the shares' whole value as buying power until they are sold: one exercise of a
+  // one-call strategy showed "Max BP used $58,354, 58% of equity" with no word why (round r1 #248). The count is the record's.
+  const ex = Number.isFinite(exercises) && exercises > 0 ? exercises : 0;
   const items: [string, React.ReactNode, string?, string?, string?][] = [
     ["Net P&L", money(m.net_pnl, 0, true), tone(m.net_pnl), pct(m.total_return, 2, true)],
     ["CAGR", pct(m.cagr, 1, true), tone(m.cagr), `${num(m.years, 1)} yrs`],
@@ -77,11 +166,15 @@ export function KpiStrip({ m }: { m: any }) {
     ["Max DD", pct(m.max_drawdown, 1), "text-down", money(m.max_drawdown_dollars, 0), "Peak-to-trough on daily marked equity, the starting capital counted as the first peak (results run before V13 left it out)"],
     ["Trades", m.trades ?? 0, "", `${num(m.exposure ? m.exposure * 100 : null, 0)}% exposure`],
     ["Win rate", pct(m.win_rate, 1), "", `${m.max_consecutive_wins ?? 0}W / ${m.max_consecutive_losses ?? 0}L streak`],
-    ["Expectancy", money(m.expectancy, 2, true), tone(m.expectancy), `±${money(m.expectancy_std_err, 2)} s.e.`, "Mean P&L per trade with its standard error"],
+    // statistics review S6: when trades overlap the standard error is the per-session one the t-stat uses, or none
+    ["Expectancy", money(m.expectancy, 2, true), tone(m.expectancy),
+      m.expectancy_std_err == null && m.t_stat_method === "sessions" ? "no s.e.: trades overlap" : `±${money(m.expectancy_std_err, 2)} s.e.`,
+      m.t_stat_method === "sessions" ? "Mean P&L per trade; standard error from per-session sums (trades overlap)" : "Mean P&L per trade with its standard error"],
     ["Profit factor", num(m.profit_factor), "", `payoff ${num(m.payoff_ratio)}`],
     ["Avg win / loss", <span key="w"><span className="text-up">{money(m.avg_winner, 0)}</span> / <span className="text-down">{money(m.avg_loser, 0)}</span></span>, "", `worst ${money(m.largest_loser, 0)}`],
     ["Return on risk", pct(m.return_on_capital_at_risk, 1), "", `avg ${pct(m.avg_return_on_risk, 1)}/trade`, "Total P&L / total buying power committed"],
-    ["Max BP used", money(m.max_bp_used, 0), "", `${pct(m.max_capital_utilization, 0)} of equity`],
+    ["Max BP used", money(m.max_bp_used, 0), "", `${pct(m.max_capital_utilization, 0)} of equity${ex ? ` · ${ex} exercise${ex === 1 ? "" : "s"} into shares` : ""}`,
+      ex ? `This run exercised ${ex === 1 ? "an option" : `${ex} options`} into shares. While shares are held, buying power counts their whole value, so the largest figure can come from those days rather than from the options.` : undefined],
     ["Capital util.", pct(m.avg_capital_utilization, 1), "", "average BP / equity"],
     ["CVaR 95% (day)", pct(m.cvar_95_daily, 2), "text-down", `VaR ${pct(m.var_95_daily, 2)}`, "Mean of the worst 5% of daily returns"],
     ["Trade CVaR 95%", money(m.trade_cvar_95, 0), "text-down", `t-stat ${num(m.t_stat)}${m.t_stat_method === "sessions" ? " (per session)" : ""}`,
@@ -114,7 +207,7 @@ function ResultView({ run }: { run: RunRow }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={run.name} sub={<>
-        <PricingBadge modeled={meta.pricing === "modeled"} />
+        <PriceBasisBadge pricing={meta.pricing} />
         <SyntheticBadge on={meta.synthetic} />
         <span className="num text-2xs text-muted">{res.config.start} → {res.config.end} · {meta.sessions} sessions · {meta.runtime_seconds}s</span>
         <Tip content={<div className="num text-2xs space-y-0.5"><div>config {meta.config_hash}</div>{Object.entries(meta.dataset_versions).map(([k, v]) => <div key={k}>{k} data {v as string}</div>)}<div>events {meta.events_version}</div><div>engine {meta.engine_version}</div></div>}>
@@ -128,7 +221,8 @@ function ResultView({ run }: { run: RunRow }) {
         <RerunButton run={run} />
         <Button variant="ghost" size="icon" onClick={() => confirm("Delete this run and its stored results?") && del.mutate()}><Trash2 /></Button>
       </PageHeader>
-      <KpiStrip m={m} />
+      <RunNotices run={run} />
+      <KpiStrip m={m} exercises={Number(res.diagnostics?.exercises ?? 0)} />
       <div className="border-b border-line px-3 py-1.5">
         <Warnings items={[
           ...(meta.pricing === "modeled" ? [{ level: "warn", text: `MODELED premiums - estimates, not observed option prices. ${(meta.pricing_assumptions || []).join(" ")}` }] : []),
@@ -302,7 +396,7 @@ function TradesTab({ runId, trades }: { runId: string; trades?: Trade[] }) {
     { key: "hold", label: "Hold", align: "r", render: (t) => <span className="num text-fg-2">{minutesLabel(t.holding_minutes)}</span>, sort: (t) => t.holding_minutes },
     { key: "vix", label: "VIX", align: "r", render: (t) => <span className="num text-fg-2">{num(t.entry_vix, 1)}</span>, sort: (t) => t.entry_vix },
     { key: "exit_reason", label: "Exit", render: (t) => <span className={cn(["stop_loss", "trailing_stop", "underlying_stop", "margin_call", "strike_breach"].includes(t.exit_reason) ? "text-down" : t.exit_reason === "profit_target" ? "text-up" : "text-fg-2")}>{REASON_LABEL[t.exit_reason] || t.exit_reason}</span>, sort: (t) => t.exit_reason },
-    { key: "flags", label: "Flags", render: (t) => <span className="text-2xs text-warn">{t.flags.join(" ")}</span> },
+    { key: "flags", label: "Flags", render: (t) => <span className="text-2xs text-warn" title={t.flags.join(", ")}>{t.flags.map(flagWords).join("; ")}</span> },
     { key: "go", label: "", render: (t) => <PlayCircle className="size-3.5 text-faint" /> },
   ];
   return (
@@ -399,7 +493,7 @@ function Diagnostics({ res }: { res: any }) {
       </Panel>
       <Panel className="border-0" title="Data quality">
         <table className="tbl"><tbody>
-          <tr><td>Option prices</td><td className="r">{meta.pricing === "modeled" ? <span className="text-warn">modeled (estimated)</span> : "observed historical quotes"}</td></tr>
+          <tr><td>Option prices</td><td className="r">{meta.pricing === "modeled" ? <span className="text-warn">modeled (estimated)</span> : meta.pricing === "trades" ? "recorded option trades (no bid/ask)" : "observed historical quotes"}</td></tr>
           {dataResolutionLines(meta).map((t) => <tr key={t}><td colSpan={2} className="whitespace-normal text-2xs text-fg-2">{t}</td></tr>)}
           <tr><td>Simulated sandbox data</td><td className="r">{meta.synthetic ? <SyntheticBadge on /> : "no"}</td></tr>
           <tr><td>Missing option sessions</td><td className="r num">{meta.data_quality.missing_sessions}</td></tr>

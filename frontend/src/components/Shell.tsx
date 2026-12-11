@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import {
-  Activity, BarChart3, Bell, Blocks, BookOpenText, BrainCircuit, Briefcase, ChevronsLeft, ChevronsRight, Code2, Database, FlaskConical, Grid3x3, Library, Microscope, PlayCircle, Scale, Settings as SettingsIcon, Sigma, Snowflake,
+  Activity, BarChart3, Bell, Blocks, BookOpenText, BrainCircuit, Briefcase, ChartCandlestick, Code2, Compass, Database, FlaskConical, Grid3x3, Library, Microscope, PlayCircle, Scale, Settings as SettingsIcon, ShieldCheck, Sigma, Snowflake,
   Sparkles, Waves,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,8 +17,16 @@ import { useUi } from "@/lib/store";
      Build     turn an idea into a strategy: in words, with the visual builder, or in the IDE
      Validate  backtest, challenge, compare, and follow a frozen configuration forward
    `adv` items are tools for people who want them; simple mode keeps them out of the way (one engine either way). */
-type Item = { to: string; label: string; icon: any; key: string; match?: string[]; adv?: boolean };
+type Item = { to: string; label: string; icon: any; key: string; match?: string[]; adv?: boolean; desc?: string };
+/* V13: the three research pages a beginner is pointed to from the first page. They have the quiet chrome; in it they are
+   the first lines of the Tools menu (with what each one does), in the tool rail the first group, and in the palette. */
+export const RESEARCH: Item[] = [
+  { to: "/discover", label: "What the lab tried", icon: Compass, key: "v", desc: "Every idea the research lab tested, and what came of it" },
+  { to: "/futures", label: "Futures", icon: ChartCandlestick, key: "u", desc: "Test a futures strategy on the stored NQ, ES, RTY and YM sessions" },
+  { to: "/account", label: "Account rules", icon: ShieldCheck, key: "c", desc: "Would a strategy's trades have survived an account's rules?" },
+];
 export const GROUPS: { id: string; label: string; hint: string; tone: string; items: Item[] }[] = [
+  { id: "research", label: "Research", hint: "The research lab, futures, account rules", tone: "var(--color-accent)", items: RESEARCH },
   { id: "explore", label: "Explore", hint: "Ask questions, investigate, discover", tone: "var(--color-accent)", items: [
     { to: "/", label: "Ask", icon: Sparkles, key: "a", match: ["/ask"] },
     { to: "/lab", label: "Research workspace", icon: FlaskConical, key: "y", adv: true },
@@ -59,7 +67,7 @@ function Notifications() {
           <Bell className={cn("size-3", n > 0 && "text-accent")} />{n > 0 && <span className="num text-accent">{n}</span>}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-[380px] !p-0">
+      <PopoverContent side="bottom" align="end" className="w-[380px] !p-0">
         <div className="border-b border-line px-3 py-2 text-xs font-medium">What happened while you were away</div>
         <div className="max-h-[340px] overflow-auto">
           {(q.data?.notifications || []).length === 0 && <div className="px-3 py-5 text-xs text-muted">Nothing yet. Collection cycles and forward evaluations leave a note here. Strata sends nothing to any outside service.</div>}
@@ -82,7 +90,6 @@ export function Shell() {
   const [palette, setPalette] = useState(false);
   const cov = useQuery({ queryKey: ["coverage"], queryFn: () => api.get<any[]>("/api/data/coverage"), staleTime: 60_000 });
   const real = (cov.data || []).filter((r) => !r.synthetic);
-  const sandbox = (cov.data || []).filter((r) => r.synthetic);
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api.get<{ active: any[]; recent: any[] }>("/api/jobs"), refetchInterval: 3000 });
   // while another copy of Strata holds the data directory this one is on standby: ask often, and load everything once it is over
   const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<any>("/api/health"), refetchInterval: (q) => (q.state.data?.standby ? 3000 : 15000), retry: false });
@@ -136,125 +143,90 @@ export function Shell() {
 
   const active = jobs.data?.active || [];
   if (standby) return <Standby s={standby} />;
-  // the primary experience (ask, answer, explore) has its own quiet chrome: no tool rail, no status bar
-  const quiet = loc.pathname === "/" || ["/ask", "/library", "/r/", "/c/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p));
-  if (quiet) {
-    const top = ({ isActive }: { isActive: boolean }) => ({ textDecoration: "none", color: isActive ? "var(--paper)" : undefined });
-    return (
-      <div className="v8 flex h-full flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-6 border-b px-5 md:px-8" style={{ borderColor: "var(--rule)" }}>
-          <NavLink to="/" className="flex items-center gap-2.5" style={{ textDecoration: "none" }} data-testid="wordmark">
-            <svg viewBox="0 0 32 32" className="size-[15px] shrink-0"><path d="M4 24h24M4 16h16M4 8h8" stroke="#e8a33d" strokeWidth="3.5" /></svg>
-            <span className="text-[13px] font-semibold tracking-[0.14em]" style={{ color: "var(--paper)" }}>STRATA</span>
-          </NavLink>
-          <nav className="flex items-center gap-5 text-[13.5px]" aria-label="Main">
-            <NavLink to="/" end className="link" style={({ isActive }) => top({ isActive: isActive || loc.pathname.startsWith("/c/") || loc.pathname.startsWith("/ask") })}>Ask</NavLink>
-            <NavLink to="/library" className="link" style={({ isActive }) => top({ isActive: isActive || ["/r/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p)) })} data-testid="nav-library">Library</NavLink>
-            <Popover>
-              <PopoverTrigger asChild><button className="link text-[13.5px]" style={{ textDecoration: "none" }} data-testid="all-tools">Tools</button></PopoverTrigger>
-              <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-24px)] !p-4">
-                <div className="grid grid-cols-3 gap-4 text-xs">
-                  {GROUPS.map((g) => (
-                    <div key={g.id}>
-                      <div className="label mb-1.5">{g.label || "Other"}</div>
-                      {g.items.map((n) => <NavLink key={n.to} to={n.to} className="flex h-6 items-center gap-2 text-fg-2 hover:text-fg"><n.icon className="size-3.5" />{n.label}</NavLink>)}
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 border-t border-line pt-2 text-2xs text-muted">The specialist tools use the same engine and data. <Kbd>⌘K</Kbd> searches everything.</div>
-              </PopoverContent>
-            </Popover>
-            <NavLink to="/data" className="link hidden sm:inline" style={top}>Data</NavLink>
-            <NavLink to="/settings" className="link hidden sm:inline" style={top}>Settings</NavLink>
-          </nav>
-          <span className="flex-1" />
-          {active.length > 0 && <span className="tiny mute hidden items-center gap-1.5 md:flex"><Activity className="size-3" style={{ color: "var(--amber)" }} />working on {active.length} run{active.length > 1 ? "s" : ""}</span>}
-        </header>
-        <div className="min-h-0 flex-1 overflow-auto"><Outlet /></div>
-        {palette && <Palette onClose={() => setPalette(false)} />}
-      </div>
-    );
-  }
+  // V13 (users r1 #342, #343, #345, #348): ONE frame on every page, the top bar. Before, the research pages had a top bar and
+  // the older tools a sidebar and a status bar, so the way around changed from page to page. Futures, Account rules and what the
+  // lab tried are one click away everywhere; every other tool is in the Tools menu (and ⌘K). The research pages keep their
+  // own scrolling area and look; the older tools are drawn as before inside a plain area (their styles are not the research pages').
+  const quiet = loc.pathname === "/" || ["/ask", "/library", "/r/", "/c/", "/i/", "/compare", "/discover", "/futures", "/account"].some((p) => loc.pathname.startsWith(p));
+  const onTool = !quiet && NAV.some((n) => n.to !== "/" && isOn(n) && !RESEARCH.includes(n) && n.to !== "/data" && n.to !== "/settings");
+  const top = ({ isActive }: { isActive: boolean }) => ({ textDecoration: "none", color: isActive ? "var(--paper)" : undefined });
+  const setMode = (m: "simple" | "advanced") => { set({ mode: m }); api.put("/api/settings", { settings: { "ui.mode": m } }).catch(() => {}); };
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-0 flex-1">
-        <aside className={cn("flex shrink-0 flex-col border-r border-line bg-bg-1 transition-[width] duration-150", navCollapsed ? "w-11" : "w-[196px]")}>
-          <div className="flex h-10 items-center gap-2 border-b border-line px-3">
-            <svg viewBox="0 0 32 32" className="size-4 shrink-0"><path d="M4 24h24M4 16h16M4 8h8" stroke="#e8a33d" strokeWidth="3.5" /></svg>
-            {!navCollapsed && <span className="text-sm font-semibold tracking-wide">STRATA</span>}
-          </div>
-          <nav className="flex flex-1 flex-col overflow-y-auto p-1.5" aria-label="Workflows">
-            {GROUPS.map((grp) => {
-              const items = grp.items.filter((n) => advanced || !n.adv || isOn(n));
-              const here = grp.items.some(isOn);
-              return (
-                <div key={grp.id} className={cn(grp.id === "support" ? "mt-auto pt-2" : "mb-2")} data-testid={`nav-${grp.id}`}>
-                  {grp.label && !navCollapsed && (
-                    <Tip content={grp.hint} side="right">
-                      <div className="flex h-6 items-center gap-1.5 px-2 text-[10.5px] font-semibold uppercase tracking-[0.09em]" style={{ color: here ? grp.tone : "var(--color-faint)" }}>
-                        <span className="size-1 rounded-full" style={{ background: grp.tone, opacity: here ? 1 : 0.5 }} />{grp.label}
-                      </div>
-                    </Tip>
-                  )}
-                  {grp.label && navCollapsed && <div className="mx-auto my-1 h-px w-5" style={{ background: grp.tone, opacity: here ? 0.9 : 0.3 }} />}
-                  <div className="flex flex-col gap-px">
-                    {items.map((n) => (
-                      <Tip key={n.to} content={navCollapsed ? `${n.label}  (g ${n.key})` : null} side="right">
-                        <NavLink to={n.to} end={n.to === "/"}
-                          className={cn("flex h-7 items-center gap-2.5 rounded-sm px-2 text-xs text-muted transition-colors hover:bg-bg-3 hover:text-fg", isOn(n) && "bg-bg-3 text-fg")}
-                          style={isOn(n) ? { boxShadow: `inset 2px 0 0 ${grp.tone}` } : undefined}>
-                          <n.icon className="size-3.5 shrink-0" />
-                          {!navCollapsed && <span className="flex-1 truncate">{n.label}</span>}
-                          {!navCollapsed && <span className="font-mono text-[9.5px] text-faint">g{n.key}</span>}
-                        </NavLink>
-                      </Tip>
+      <header className="v8 flex h-12 shrink-0 items-center gap-6 border-b px-5 md:px-8" style={{ borderColor: "var(--rule)", minHeight: 0 }} data-testid="frame">
+        <NavLink to="/" className="flex items-center gap-2.5" style={{ textDecoration: "none" }} data-testid="wordmark">
+          <svg viewBox="0 0 32 32" className="size-[15px] shrink-0"><path d="M4 24h24M4 16h16M4 8h8" stroke="#e8a33d" strokeWidth="3.5" /></svg>
+          <span className="text-[13px] font-semibold tracking-[0.14em]" style={{ color: "var(--paper)" }}>STRATA</span>
+        </NavLink>
+        <nav className="flex min-w-0 items-center gap-5 overflow-x-auto text-[13.5px]" aria-label="Main">
+          <NavLink to="/" end className="link" style={({ isActive }) => top({ isActive: isActive || loc.pathname.startsWith("/c/") || loc.pathname.startsWith("/ask") })}>Ask</NavLink>
+          <NavLink to="/library" className="link" style={({ isActive }) => top({ isActive: isActive || ["/r/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p)) })} data-testid="nav-library">Library</NavLink>
+          {RESEARCH.map((n) => (
+            <NavLink key={n.to} to={n.to} className="link whitespace-nowrap" style={top} title={n.desc} data-testid={`nav-${n.to.slice(1)}`}>
+              {n.to === "/discover" ? "Discover" : n.label}
+            </NavLink>
+          ))}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button className="link text-[13.5px]" style={{ textDecoration: "none", color: onTool ? "var(--paper)" : undefined }} aria-current={onTool ? "page" : undefined} data-testid="all-tools">Tools</button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-24px)] !p-4">
+              <nav aria-label="Research" className="mb-3 border-b border-line pb-3" data-testid="tools-research">
+                {RESEARCH.map((n) => (
+                  <NavLink key={n.to} to={n.to} className="flex items-start gap-2.5 rounded-sm px-1 py-1.5 text-fg-2 hover:bg-bg-2 hover:text-fg" data-testid={`tools-${n.to.slice(1)}`}>
+                    <n.icon className="mt-0.5 size-3.5 shrink-0" />
+                    <span><span className="block text-[13px] text-fg">{n.label}</span><span className="block text-2xs text-muted">{n.desc}</span></span>
+                  </NavLink>
+                ))}
+              </nav>
+              <div className="grid grid-cols-3 gap-4 text-xs">
+                {GROUPS.filter((g) => g.id !== "research").map((g) => (
+                  <div key={g.id} data-testid={`nav-${g.id}`}>
+                    <div className="label mb-1.5">{g.label || "Other"}</div>
+                    {/* simple mode keeps the advanced tools out of this menu (they stay in ⌘K); the page open now is always listed */}
+                    {g.items.filter((n) => advanced || !n.adv || isOn(n)).map((n) => (
+                      <NavLink key={n.to} to={n.to} end={n.to === "/"} className={cn("flex h-6 items-center gap-2 text-fg-2 hover:text-fg", isOn(n) && "text-fg")}>
+                        <n.icon className="size-3.5" />{n.label}<span className="ml-auto font-mono text-[9.5px] text-faint">g{n.key}</span>
+                      </NavLink>
                     ))}
                   </div>
-                </div>
-              );
-            })}
-          </nav>
-          {!navCollapsed && (
-            <div className="border-t border-line px-2 py-1.5">
-              <Tip side="right" content="Simple shows the main path through each workflow. Advanced adds the specialist tools. The calculations are identical in both.">
-                <div className="flex rounded-sm border border-line-2 bg-bg-2 p-0.5 text-2xs" role="group" aria-label="Interface detail" data-testid="mode-toggle">
-                  {(["simple", "advanced"] as const).map((m) => (
-                    <button key={m} onClick={() => { set({ mode: m }); api.put("/api/settings", { settings: { "ui.mode": m } }).catch(() => {}); }}
-                      className={cn("h-5 flex-1 rounded-[2px] capitalize transition-colors", mode === m ? "bg-bg-4 text-fg" : "text-muted hover:text-fg")} aria-pressed={mode === m}>{m}</button>
-                  ))}
-                </div>
-              </Tip>
-            </div>
-          )}
-          <button className="flex h-8 items-center gap-2 border-t border-line px-3 text-2xs text-faint hover:text-fg" onClick={() => set({ navCollapsed: !navCollapsed })}>
-            {navCollapsed ? <ChevronsRight className="size-3.5" /> : <><ChevronsLeft className="size-3.5" /> Collapse <Kbd>⌘\</Kbd></>}
-          </button>
-        </aside>
-        <main className="flex min-w-0 flex-1 flex-col bg-bg-0">
-          <Outlet />
-        </main>
-      </div>
-      <footer className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-bg-1 px-3 text-2xs text-muted">
-        <span className="flex items-center gap-1.5">
-          <span className={cn("size-1.5 rounded-full", health.isError ? "bg-down" : "bg-up")} />
-          {health.isError ? "API offline" : `engine ${health.data?.engine_version ?? ""}`}
-        </span>
-        {active.length > 0 ? (
-          <span className="flex items-center gap-1.5 text-fg-2">
-            <Activity className="size-3 text-accent" />
-            {active.map((j) => (
-              <span key={j.id} className="flex items-center gap-1"><StatusDot status={j.status} />{j.kind} {j.status === "running" ? `${Math.round((j.progress || 0) * 100)}%` : j.status}</span>
-            ))}
-          </span>
-        ) : <span>no running jobs</span>}
+                ))}
+              </div>
+              <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-2xs text-muted">
+                <span className="flex-1">Not sure which one? Type the question into Ask instead: it picks the tool. <Kbd>⌘K</Kbd> searches everything.</span>
+                <Tip content="Simple shows the main path through each workflow. Advanced adds the specialist tools. The calculations are identical in both.">
+                  <div className="flex rounded-sm border border-line-2 bg-bg-2 p-0.5 text-2xs" role="group" aria-label="Interface detail" data-testid="mode-toggle">
+                    {(["simple", "advanced"] as const).map((m) => (
+                      <button key={m} onClick={() => setMode(m)} className={cn("h-5 rounded-[2px] px-2 capitalize transition-colors", mode === m ? "bg-bg-4 text-fg" : "text-muted hover:text-fg")} aria-pressed={mode === m}>{m}</button>
+                    ))}
+                  </div>
+                </Tip>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <NavLink to="/data" className="link hidden sm:inline" style={top}>Data</NavLink>
+          <NavLink to="/settings" className="link hidden sm:inline" style={top}>Settings</NavLink>
+        </nav>
         <span className="flex-1" />
-        {cov.isSuccess && (real.length ? (
-          <span className="flex items-center gap-1"><Database className="size-3" /> real market data: {real.filter((r) => r.symbol !== "VIX").map((r) => r.symbol).slice(0, 6).join(" · ")}</span>
-        ) : <NavLink to="/data" className="flex items-center gap-1 text-warn hover:underline"><Database className="size-3" /> no market data stored - get free data</NavLink>)}
-        {sandbox.length > 0 && <span className="flex items-center gap-1" title="Simulated sandbox symbols are stored. They are never used unless a strategy names them."><FlaskConical className="size-3 text-synth" /> {sandbox.length} simulated sandbox symbol{sandbox.length > 1 ? "s" : ""}</span>}
-        <Notifications />
-        <button onClick={() => setPalette(true)} className="flex items-center gap-1 hover:text-fg"><Kbd>⌘K</Kbd> commands</button>
-      </footer>
+        {active.length > 0 && (
+          <span className="tiny mute hidden items-center gap-1.5 md:flex" title={active.map((j) => `${j.kind} ${j.status === "running" ? `${Math.round((j.progress || 0) * 100)}%` : j.status}`).join("\n")}>
+            <Activity className="size-3" style={{ color: "var(--amber)" }} />working on {active.length} run{active.length > 1 ? "s" : ""}
+          </span>
+        )}
+        {cov.isSuccess && !real.length && <NavLink to="/data" className="tiny hidden items-center gap-1 md:flex" style={{ color: "var(--amber)" }}><Database className="size-3" /> no market data stored</NavLink>}
+        {health.isError && <span className="tiny flex items-center gap-1" style={{ color: "var(--down)" }} data-testid="api-offline">engine not reachable</span>}
+        <span className="tiny mute flex items-center gap-4">
+          <Notifications />
+          <button onClick={() => setPalette(true)} className="hidden items-center gap-1 hover:text-fg sm:flex" aria-label="Search and commands"><Kbd>⌘K</Kbd></button>
+        </span>
+      </header>
+      {quiet ? (
+        /* relative: an absolutely placed element inside a page (a screen-reader-only label, a tooltip) is placed within this
+           scrolling area; without it, it is placed on the whole window, which then scrolls the top bar away (End key) */
+        <div className="v8 relative min-h-0 flex-1 overflow-auto" data-testid="page-scroll"><Outlet /></div>
+      ) : (
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg-0" data-testid="page-scroll"><Outlet /></main>
+      )}
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
   );
@@ -277,14 +249,18 @@ function Palette({ onClose }: { onClose: () => void }) {
   return (
     <div className="cmdk-overlay" onClick={onClose}>
       <Command className="mx-auto mt-[14vh] w-[560px] overflow-hidden rounded-md border border-line-2 bg-bg-1 shadow-2xl" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        filter={paletteMatch} onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <Command.Input autoFocus placeholder="Search research, runs and strategies, or jump to a page…" className="h-10 w-full border-b border-line bg-transparent px-3 text-sm outline-none placeholder:text-faint" />
         <Command.List className="max-h-[52vh] overflow-auto p-1 text-xs">
-          <Command.Empty className="p-3 text-muted">No matches.</Command.Empty>
+          <Command.Empty className="p-3 text-muted" data-testid="palette-empty">
+            Nothing here contains every word typed. Saved research is in the Library; futures sessions and imported files are on the Futures page.
+          </Command.Empty>
           <Command.Group heading="Pages" className="[&_[cmdk-group-heading]]:label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
             {NAV.map((n) => (
-              <Command.Item key={n.to} onSelect={() => go(n.to)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
-                <n.icon className="size-3.5 text-muted" /> {n.label} <span className="ml-auto font-mono text-faint">g {n.key}</span>
+              <Command.Item key={n.to} value={`page ${n.label} ${n.to.slice(1)} ${n.desc ?? ""}`} onSelect={() => go(n.to)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
+                <n.icon className="size-3.5 shrink-0 text-muted" /> <span className="shrink-0">{n.label}</span>
+                {n.desc && <span className="truncate text-faint">{n.desc}</span>}
+                <span className="ml-auto shrink-0 font-mono text-faint">g {n.key}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -320,6 +296,14 @@ function Palette({ onClose }: { onClose: () => void }) {
       </Command>
     </div>
   );
+}
+
+/** The palette's search: an item is kept when every word typed appears in it (any order, any case). cmdk's own score keeps
+    any item whose letters merely occur in order, so "my file" kept almost every long question and nothing seemed to filter. */
+export function paletteMatch(value: string, search: string): number {
+  const v = value.toLowerCase();
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.every((w) => v.includes(w)) ? 1 : 0;
 }
 
 /** Another copy of Strata (on the other side of a container boundary) holds this data directory. This copy has not opened
