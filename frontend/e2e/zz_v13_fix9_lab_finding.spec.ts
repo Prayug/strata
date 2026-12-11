@@ -67,3 +67,17 @@ test("a refused validation says so with its reason, and a request that could not
   await expect(res).toContainText("could not be run again (Method Not Allowed)");
   await expect(res).not.toContainText("Not everything reproduced");
 });
+
+test("an options finding does not present the share rules' fills and costs as its own; a share finding keeps them", async ({ page }) => {
+  // recheck D: under "This is an options plan" the page printed the record's share-engine text ("Costs per side of notional SPY 0.5 bp ...
+  // stressed at 2x and 4x. No overnight position."), which every record carries and which does not describe an options plan
+  const SHARE_TEXT = "Costs per side of notional SPY 0.5 bp, QQQ 0.5 bp, IWM 1.0 bp, plus 0.5 bp on a stop fill; stressed at 2x and 4x. No overnight position.";
+  await stub(page);
+  await page.route("**/api/lab/findings/o-1", (r) => r.fulfill({ json: { ...OPTIONS, record: { ...OPTIONS.record, execution_assumptions: SHARE_TEXT } } }));
+  await page.route("**/api/lab/findings/b-1", (r) => r.fulfill({ json: { ...REFUSED, record: { ...REFUSED.record, execution_assumptions: SHARE_TEXT } } }));
+  await page.goto("/discover?finding=o-1");
+  await expect(page.getByTestId("dv-execution")).toContainText("The record also carries the share rules' standard text on fills and costs, which does not describe an options plan; an options plan is charged its own commissions and slippage.");
+  await expect(page.getByText("Costs per side of notional", { exact: false })).toHaveCount(0);
+  await page.goto("/discover?finding=b-1");
+  await expect(page.getByTestId("dv-execution")).toContainText(SHARE_TEXT);
+});

@@ -153,3 +153,26 @@ test("without the stale field nothing is said and nothing breaks", async ({ page
   await expect(page.getByTestId("stale-note")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// recheck H: the palette asked /api/runs/search with no kind, which lists only backtest, study, discovery and portfolio runs, so an
+// optimization or ML run could never be found although the palette knows its page. The stand-in route answers as the server does:
+// only the kinds asked for (SYNTHETIC runs).
+test("the palette asks for optimization and ML runs too, and Enter opens an optimization on its own page", async ({ page }) => {
+  const asked: string[] = [];
+  await page.route("**/api/runs/search?*", async (r) => {
+    const kinds = (new URL(r.request().url()).searchParams.get("kind") || "backtest,study,discovery,portfolio").split(",");
+    asked.push(kinds.join(","));
+    const all = [{ id: "e2ew11opt001", kind: "optimization", name: "SYNTHETIC zqxwopt grid search", status: "done", created_at: "2026-12-11T10:00:00Z" },
+      { id: "e2ew11ml0001", kind: "ml", name: "SYNTHETIC zqxwml model fit", status: "done", created_at: "2026-12-11T10:00:00Z" }];
+    await r.fulfill({ json: all.filter((x) => kinds.includes(x.kind)) });
+  });
+  await page.goto("/library");
+  await page.keyboard.press("Meta+k");
+  await page.locator("[cmdk-input]").fill("zqxwml");
+  await expect(page.locator("[cmdk-item]").filter({ hasText: "SYNTHETIC zqxwml model fit" })).toBeVisible();
+  await page.locator("[cmdk-input]").fill("zqxwopt");
+  await expect(page.locator("[cmdk-item]").filter({ hasText: "SYNTHETIC zqxwopt grid search" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/optimize\/e2ew11opt001$/);
+  expect(asked.some((k) => k.includes("optimization") && k.includes("ml"))).toBe(true);
+});

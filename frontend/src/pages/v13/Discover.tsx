@@ -63,7 +63,7 @@ function Overview() {
       </Prose>
 
       <Section q="Which ideas were tested, and how did each end?" testid="dv-findings" ruled
-        lede="Grouped by class, the strongest class first (the protocol's order: an Inconclusive idea lacks evidence, a Rejected one failed a test). The tests come in a fixed order and an idea stops at the first one it fails: an idea is Rejected when it lost money on development after costs, or its own result could not be told from zero, from the market's drift or from random entries (an idea that made money over fewer than 100 development trades is Inconclusive before those tests, and so is one whose random-entry test was not run); only an idea that passed them reaches the family-wise correction for the search, and failing that makes it Inconclusive. So an Inconclusive idea with a large adjusted p passed tests that a Rejected idea with a small p did not. An idea whose validation went the other way from development is listed after every idea that did not, whatever its class; within a class, one with fewer than 100 development trades comes after the rest. A rejected idea is kept: it is something learned. Open one for its full record.">
+        lede="Grouped by class, the strongest class first (the protocol's order: an Inconclusive idea lacks evidence, a Rejected one failed a test). The tests come in a fixed order and an idea stops at the first one it fails: an idea is Rejected when it lost money on development after costs, or its own result could not be told from zero, from the market's drift or from random entries (an idea that made money over fewer than 100 development trades is Inconclusive before those tests, and so is one whose random-entry test was not run, unless a reviewer's judgment, shown in the finding's reasons, set another class); only an idea that passed them reaches the family-wise correction for the search, and failing that makes it Inconclusive. So an Inconclusive idea with a large adjusted p passed tests that a Rejected idea with a small p did not. An idea whose validation went the other way from development is listed after every idea that did not, whatever its class; within a class, one with fewer than 100 development trades comes after the rest. A rejected idea is kept: it is something learned. Open one for its full record.">
         {findings.data && <NotesKey rows={findings.data.findings} />}
         {findings.isError ? <Problem error={findings.error} what="Reload the page; if it persists, the lab's folder may be unreadable." />
           : <Loading loading={findings.isLoading} text="Reading the findings…">{findings.data && <FindingList rows={findings.data.findings as Row[]} />}</Loading>}
@@ -216,8 +216,8 @@ const NOTE_TERMS: { re: RegExp; term: string; means: string }[] = [
   { re: /\bskeptic/i, term: "skeptic", means: "a reviewer who looked for objections to a team's findings" },
   { re: /\bPROVISIONAL\b/, term: "PROVISIONAL", means: "an options team's figures, made with an earlier options engine (7.1.0) and not run again after that engine's corrections" },
   { re: /\bSPA\b|reality check/i, term: "SPA, reality check", means: "Hansen's SPA test and White's reality check: family-wise tests of whether the best of the configurations a family tried is better than luck of the search" },
-  { re: /\bBH\b|Benjamini/, term: "BH", means: "Benjamini-Hochberg, a correction of each p-value for the number of configurations tried in the whole program" },
-  { re: /\bplacebo\b/i, term: "placebo", means: "the random-entry test: the same number of trades entered at random times" },
+  { re: /\bBH\b|Benjamini/, term: "BH", means: "Benjamini-Hochberg, a correction of each candidate's validation p-value for the number of candidates evaluated on validation in the whole program" },
+  { re: /\bplacebo\b/i, term: "placebo", means: "the random-entry test: the real trades, at the same times of day and in the same direction, moved to sessions drawn at random" },
   { re: /\bregistry\b/i, term: "registry", means: "the lab's append-only record of every evaluation" },
   { re: /\b(?:review )?[HM]\d\b|\bE1\b/, term: "H1 to H5, M1, E1", means: "numbered items of the reviews of the lab's code (H, M) and of the backtest engine (E1)" },
   { re: /[\w/-]+\.md\b/, term: "file names ending in .md", means: "notes of the night's research and reviews; they are not part of this application" },
@@ -249,7 +249,7 @@ function whichWords(r: FindingRow): string {
 /** A row's per-trade figure in the unit the server gives (contract C-A): never a dollar figure labelled bp. */
 export function rowFigure(x: number | null | undefined, unit: string | null | undefined): string {
   if (x == null) return "—";
-  return unit === "usd" ? moneySigned(x, true) : bp(x);
+  return unit === "usd" ? moneySigned(x, true) : bp(x, 2);  // recheck C: the server sends bp to 2 decimals; printing 1 rounded twice
 }
 
 /** Final walk D3/D6: validated options candidates read "not validated" (only `val_mean_bp` was read, which an options row never has),
@@ -260,14 +260,14 @@ export function rowWords(r: Row): string {
   const unit = r.unit ?? "bp";
   const devMean = r.dev_mean !== undefined ? r.dev_mean : r.dev_mean_bp;
   const valMean = r.val_mean !== undefined ? r.val_mean : r.val_mean_bp;
-  const dev = devMean != null ? `development ${rowFigure(devMean, unit)} per trade over ${int(r.dev_trades)} trades${unit === "bp" && r.dev_ci_bp ? ` (${bpRange(r.dev_ci_bp)})` : ""}`
+  const dev = devMean != null ? `development ${rowFigure(devMean, unit)} per trade over ${int(r.dev_trades)} trades${unit === "bp" && r.dev_ci_bp ? ` (${bpRange(r.dev_ci_bp, 2)})` : ""}`
     : r.dev_trades != null ? `development ${plural(r.dev_trades, "trade")} (its per-trade figure is on the finding's page)` : "";
   const status = r.validation ?? (valMean != null || r.val_trades != null ? "ok" : "none");
   const val = status === "refused" ? `validation refused${r.validation_reason ? `: ${r.validation_reason}` : ""}`
     : status === "ok" ? (valMean != null ? `validation ${rowFigure(valMean, unit)} per trade over ${int(r.val_trades)}` : `validated${r.val_trades != null ? ` over ${plural(r.val_trades, "trade")}` : ""} (its per-trade figure is on the finding's page)`)
     : "not validated";
-  const ho = r.holdout_mean_bp != null ? (unit === "bp" ? `holdout ${bp(r.holdout_mean_bp)}` : "holdout evaluated (its figure is on the finding's page)") : "";
-  const leg = r.one_leg ? `figures shown are one leg of a market-neutral pair${r.pair_dev_mean_bp != null ? `; the pair itself: development ${bp(r.pair_dev_mean_bp)} per trade over ${int(r.pair_dev_trades)} trades` : ""}` : "";
+  const ho = r.holdout_mean_bp != null ? (unit === "bp" ? `holdout ${bp(r.holdout_mean_bp, 2)}` : "holdout evaluated (its figure is on the finding's page)") : "";
+  const leg = r.one_leg ? `figures shown are one leg of a market-neutral pair${r.pair_dev_mean_bp != null ? `; the pair itself: development ${bp(r.pair_dev_mean_bp, 2)} per trade over ${int(r.pair_dev_trades)} trades` : ""}` : "";
   const fig = [dev, val, ho].filter(Boolean).join("; ");
   return [why ? why.replace(/(p\s*=\s*)(\d\.\d{4,})/g, (_, a: string, b: string) => `${a}${pval(Number(b))}`) : "", leg, leg ? `one leg: ${fig}` : fig, `family ${r.family}, ${plural(r.trials_family ?? 0, "configuration")}${r.team && !r.investigation ? `, ${r.team}` : ""}`]
     .filter(Boolean).join(" · ");

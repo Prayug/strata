@@ -14,6 +14,7 @@ import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL, tone } from "@
 import { useBuilder, useUi } from "@/lib/store";
 import type { RunRow, Trade } from "@/lib/types";
 import { runPage } from "./runPage";
+import { staleLine3 } from "../v12/format";
 
 export function RunDetail({ id }: { id: string }) {
   const run = useRun(id, true);
@@ -50,7 +51,9 @@ export function RunDetail({ id }: { id: string }) {
       <div className="flex h-full flex-col">
         <PageHeader title={r.name} />
         <div className="p-3 space-y-2">
-          <ErrorBox error={`Run ${r.status}: ${r.message || ""}\n\n${(r.error || "").slice(0, 3000)}`} />
+          {/* recheck G: `message` is the last progress message ("session 2021-12-27 (501/1496)"), not the error: the error is the one stored.
+              A run that failed with an exception stores the error as its message too: that is not said twice as where it stopped. */}
+          <ErrorBox error={`Run ${r.status}: ${(r.error || "no error was recorded").slice(0, 3000)}${r.message && !(r.error || "").startsWith(r.message) && r.message !== r.status ? `\n\nWhere it stopped: ${r.message}` : ""}`} />
           <div className="flex items-center gap-3"><RerunButton run={r} /><RawLink id={id} /></div>
         </div>
       </div>
@@ -134,6 +137,11 @@ function OtherKind({ run }: { run: RunRow }) {
   const page = runPage(run);
   const session: string | undefined = typeof cfg.session === "string" && cfg.session ? cfg.session : undefined;
   const target: string | undefined = run.kind === "hires" && typeof cfg.target === "string" ? cfg.target : undefined;
+  // recheck F: a fills check is drawn only by ExecutionCheck, under the "Execution" tab of the notebook that ran the backtest it checks
+  // (lab/Report.tsx); the backtest's own /results page does not draw it. The notebook is known only when that backtest's config names it.
+  const targetRun = useRun(target);
+  const tcfg: any = targetRun.data?.config || {};
+  const targetSession: string | undefined = typeof tcfg.session === "string" && tcfg.session ? tcfg.session : undefined;
   const what = KIND_WORDS[run.kind] || `a run of kind "${run.kind}"`;
   // the server sends the result of some kinds with the run (discovery, optimization) and keeps others in files of their own
   // (graph.json, experiment.json) or with the backtest they check: so "no result is stored" is never said of these kinds
@@ -146,7 +154,9 @@ function OtherKind({ run }: { run: RunRow }) {
         <p data-testid="run-other-kind-where">
           {page ? <>It is drawn on <a className="underline" href={page}>its own page</a>.</>
             : session ? <>It is shown in <a className="underline" href={`/ask/${encodeURIComponent(session)}`}>the notebook it was made in</a>, if that notebook still exists.</>
-            : target ? <>It is shown with <a className="underline" href={`/results/${encodeURIComponent(target)}`}>the backtest it checks</a>, in the notebook that ran that backtest (its Performance tab).</>
+            : target && targetRun.isLoading ? <>Looking up the backtest it checks.</>
+            : target && targetSession ? <>It is shown in <a className="underline" href={`/ask/${encodeURIComponent(targetSession)}`}>the notebook that ran the backtest it checks</a>, under that backtest's Execution tab, if that notebook still exists.</>
+            : target ? <>No page draws it: only a notebook draws a fills check (under a backtest's Execution tab), and no notebook is recorded for the backtest it checks ({target}). The raw stored record below holds its summary.</>
             : sent ? <>No page draws this kind of result by its own address. The raw stored record below holds all of it.</>
             : <>No page draws this kind of run by its own address. The raw stored record below holds the run's settings and summary.</>}
         </p>
@@ -167,7 +177,8 @@ function RunNotices({ run }: { run: RunRow }) {
   if (!list.length) return null;
   return (
     <div className="border-b border-line px-3 py-2 text-xs text-fg-2" role="note" data-testid="run-notices">
-      <span className="text-warn">This run may be out of date.</span> {list.join(" ")}
+      {/* recheck E: the Library lists exactly these runs (the same notices, plan/library.py _run_stale) at level "affected", in these words */}
+      <span className="text-warn">{staleLine3({ level: "affected" })}.</span> {list.join(" ")}
       {run.kind !== "study" && <span className="text-muted"> Re-run calculates it again and keeps this one.</span>}
     </div>
   );

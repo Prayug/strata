@@ -165,3 +165,24 @@ test("the teams' notes are shown as written, with a key to only the terms that o
   await expect(key).not.toContainText("SPA");  // a term that does not occur is not defined
   await expect(page.getByTestId("dv-finding-row")).toContainText("OFFICER JUDGMENT: the first officer kept the harness's class (review M1).");
 });
+
+test("the key defines BH and the placebo as the lab computes them; the protocol sentence names a reviewer's judgment; list bp figures keep the server's two decimals", async ({ page }) => {
+  // recheck A: BH was "for the number of configurations tried" (it is over the candidates' validation p-values, docs/LAB.md 107/144/148)
+  // and the placebo "the same number of trades entered at random times" (stats.py placebo(): the real trades moved to random sessions).
+  // recheck B: nine Rejected rows made money over fewer than 100 trades by a reviewer's judgment, which the sentence did not allow.
+  // recheck C: 4.9472 sent as 4.95 was printed "+5.0" (rounded twice).
+  const noted = { ...row("n-2", "Rejected", "Synthetic: a noted idea."), dev_mean_bp: 4.95, dev_ci_bp: [-1.25, 11.15], dev_trades: 62,
+    reasons: ["OFFICER JUDGMENT: BH 0.114; placebo p 0.42."] };
+  await stubWith(page, {}, [noted]);
+  await page.goto("/discover");
+  const key = page.getByTestId("dv-notes-key");
+  await key.getByText("What the terms in these notes mean").click();
+  await expect(key).toContainText("a correction of each candidate's validation p-value for the number of candidates evaluated on validation in the whole program");
+  await expect(key).not.toContainText("configurations tried in the whole program");
+  await expect(key).toContainText("the real trades, at the same times of day and in the same direction, moved to sessions drawn at random");
+  await expect(key).not.toContainText("the same number of trades entered at random times");
+  await expect(page.getByText("unless a reviewer's judgment, shown in the finding's reasons, set another class")).toBeVisible();
+  const r = page.getByTestId("dv-finding-row");
+  await expect(r).toContainText("development +4.95 bp per trade over 62 trades (−1.25 to +11.15 bp)");
+  await expect(r).not.toContainText("+5.0 bp");
+});

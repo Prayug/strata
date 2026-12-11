@@ -74,6 +74,14 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
   if (q.isLoading) return <Skeleton className="h-40" />;
   const r = q.data || {};
   const blocked = r.status === "blocked";
+  // recheck I: offline, the route puts its "Not checked" sentence first and keeps the report saved by the last check made online (an
+  // offline press saves nothing: access.py offline_report). That report's findings, requests and time are shown only under a line
+  // that says so, with its date; nothing is printed as if the offline press had tested anything.
+  const off = !!r.offline;
+  const summary: string[] = r.summary || [];
+  const offLine: string | null = off && summary.length ? summary[0] : null;
+  const rest = off ? summary.slice(1) : summary;
+  const earlierOnline = off && !!r.run_at;
   // no key is the normal state for someone who studies stored prices: neutral, not red (the key is optional)
   const tone = r.verified ? "border-up/40 bg-up/[0.05]" : blocked && !r.key_stored ? "border-line bg-bg-1" : blocked ? "border-down/45 bg-down/[0.06]" : "border-warn/40 bg-warn/[0.06]";
   return (
@@ -82,12 +90,15 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
         <div className="flex flex-wrap items-center gap-2.5">
           {r.verified ? <Check className="size-4 text-up" strokeWidth={3} /> : <ShieldAlert className={cn("size-4", blocked && !r.key_stored ? "text-muted" : blocked ? "text-down" : "text-warn")} />}
           <span className="text-[14.5px] font-medium">Alpaca: {r.verified ? "verified from this installation" : blocked && !r.key_stored ? "optional, not set up" : blocked ? "blocked" : r.status === "not_run" ? "not tested yet" : String(r.status || "").replace(/_/g, " ")}</span>
-          {r.run_at && <span className="text-xs dim">tested {ago(r.run_at)}</span>}
+          {r.run_at && !off && <span className="text-xs dim">tested {ago(r.run_at)}</span>}
           <span className="flex-1" />
           <Link to="/settings#alpaca" className="btn sm" data-testid="enter-key" data-stored={r.key_stored ? "yes" : "no"}><KeyRound />{r.key_stored ? "Key stored (change it in Settings)" : "Enter the key in Settings"}</Link>
-          <button className="btn primary sm" disabled={run.isPending} onClick={() => run.mutate()} data-testid="run-access">{run.isPending ? <Loader2 className="animate-spin" /> : <Play />}{r.key_stored ? "Run the access test" : "Re-check without a key"}</button>
+          {off ? <button className="btn primary sm" disabled title="Strata was started in offline mode: nothing is sent while offline" data-testid="run-access">Nothing is sent while offline</button>
+            : <button className="btn primary sm" disabled={run.isPending} onClick={() => run.mutate()} data-testid="run-access">{run.isPending ? <Loader2 className="animate-spin" /> : <Play />}{r.key_stored ? "Run the access test" : "Re-check without a key"}</button>}
         </div>
-        <ul className="mt-2 flex flex-col gap-1 text-[13px] soft">{(r.summary || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ul>
+        {offLine && <div className="mt-2 text-[13px] soft" data-testid="alpaca-offline">{offLine}</div>}
+        {earlierOnline && <div className="mt-2 text-xs dim" data-testid="alpaca-earlier">The last check made while online, on {fmtWhen(r.run_at)}, found:</div>}
+        <ul className="mt-2 flex flex-col gap-1 text-[13px] soft">{rest.map((s: string, i: number) => <li key={i}>{s}</li>)}</ul>
         {r.reason && <div className="mt-1.5 text-xs dim">{r.reason}</div>}
       </div>
       {!r.verified && (r.how || []).length > 0 && (
@@ -120,7 +131,7 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
       )}
       {(r.requests || []).length > 0 && (
         <div className="mt-3">
-          <button className="text-xs text-info hover:underline" onClick={() => setRaw((x) => !x)} data-testid="toggle-diagnostics">{raw ? "Hide" : "Show"} the sanitized diagnostics ({r.requests.length} requests)</button>
+          <button className="text-xs text-info hover:underline" onClick={() => setRaw((x) => !x)} data-testid="toggle-diagnostics">{raw ? "Hide" : "Show"} the sanitized diagnostics ({r.requests.length} requests{earlierOnline ? `, made by the last check while online, on ${fmtWhen(r.run_at)}` : ""})</button>
           {raw && (
             <div className="mt-2 overflow-x-auto rounded-lg border border-line">
               <table className="t" data-testid="access-diagnostics">
@@ -277,4 +288,10 @@ export function Readiness({ onJob }: { onJob: (id: string) => void }) {
       </div>
     </div>
   );
+}
+
+/** "11 Dec 2026, 17:52" in the reader's time zone, from an ISO time. */
+function fmtWhen(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }

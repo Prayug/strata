@@ -304,6 +304,7 @@ function Lineage({ v }: { v: ResultView }) {
       {from && (
         <p data-testid="lineage-source">
           Run again from <EntryLink e={from} />{from.created ? <span className="mute"> ({when(from.created)})</span> : null}
+          {isResult(from) && <SamePlan v={v} fromId={refId(from.ref)} />}
         </p>
       )}
       {from && isResult(from) && <BothFigures v={v} fromId={refId(from.ref)} />}
@@ -345,6 +346,28 @@ function mainFigures(x: ResultView): string[] {
     ].filter(Boolean);
   }
   return [];
+}
+
+/** The same JSON whatever the order of its keys, to compare two stored plans. */
+function canonical(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(canonical).join(",")}]`;
+  if (x && typeof x === "object") return `{${Object.keys(x as object).sort().map((k) => `${JSON.stringify(k)}:${canonical((x as any)[k])}`).join(",")}}`;
+  return JSON.stringify(x ?? null);
+}
+
+/** Recheck J: a result run again with a plan identical to the earlier record's ( /r/30babe0c4459: the earlier title ends "(changed: ...)",
+    which read as this run's change). The two records' plans are compared; when they are the same the line says that nothing was
+    changed. Why it was calculated again is not claimed: only a difference of engine version, which both records state, is named. */
+function SamePlan({ v, fromId }: { v: ResultView; fromId: string }) {
+  const old = useResult(fromId).data;
+  if (!old || !old.plan || !v.plan || canonical(old.plan) !== canonical(v.plan)) return null;
+  const engines = old.engine_version && v.engine_version && old.engine_version !== v.engine_version
+    ? ` That result was made with engine ${old.engine_version}, this one with engine ${v.engine_version}.` : "";
+  return (
+    <span data-testid="lineage-same-plan">
+      . Nothing was changed: the plan is the same as that result's, and it was calculated again.{engines}
+    </span>
+  );
 }
 
 function BothFigures({ v, fromId }: { v: ResultView; fromId: string }) {

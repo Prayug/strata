@@ -384,11 +384,16 @@ export function Shell() {
   );
 }
 
+/** Recheck H: /api/runs/search lists only backtest, study, discovery and portfolio runs unless asked for kinds (research_api.py
+    runs_search; db.list_runs splits the parameter on commas), so an optimization or ML run, which opens on its own page
+    (results/runPage.ts), could never be found here. */
+const PALETTE_RUN_KINDS = "backtest,study,discovery,portfolio,optimization,ml";
+
 function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
   const nav = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   // every run and every research notebook is searchable here: by name, symbol, id, pricing basis, or a question that was asked
-  const runs = useQuery({ queryKey: ["runs", "palette"], queryFn: () => api.get<any[]>("/api/runs/search?limit=300") });
+  const runs = useQuery({ queryKey: ["runs", "palette"], queryFn: () => api.get<any[]>(`/api/runs/search?kind=${PALETTE_RUN_KINDS}&limit=300`) });
   const sessions = useQuery({ queryKey: ["notebooks", ""], queryFn: () => api.get<any[]>("/api/ai/search?q=&limit=200") });
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: () => api.get<any[]>("/api/strategies") });
   // V13 final walk D5: saved results (the Library) were not searched here, while the Tools menu says "⌘K searches everything":

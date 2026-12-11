@@ -115,6 +115,12 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   await expect(acc).toContainText("Alpaca: offline");
   await expect(acc).toContainText("Not checked: Strata was started in offline mode, so it sends no request to Alpaca");
   await expect(acc).toContainText("Optional, not set up: no Alpaca key is stored");
+  // recheck I: offline, the button promised requests ("Re-check without a key", "Access test started: read-only requests"); it is
+  // switched off and says that nothing is sent; no "tested ... ago" is printed as if an offline press had tested anything
+  await expect(acc.getByTestId("run-access")).toBeDisabled();
+  await expect(acc.getByTestId("run-access")).toHaveText("Nothing is sent while offline");
+  await expect(acc).not.toContainText("Re-check without a key");
+  await expect(acc).not.toContainText(/tested .* ago/);
   await expect(acc.getByTestId("enter-key")).toHaveAttribute("data-stored", "no");
   const how = acc.getByTestId("alpaca-how");
   await expect(how.locator("li")).toHaveCount(4);
@@ -272,4 +278,22 @@ test("a key stored where this copy cannot read it is accounted for, not reported
   await expect(note).toContainText("enter the key here as well");
   await expect(page.getByTestId("elsewhere-ALPACA_API_SECRET")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("PK"); // where the key is, never the key
+});
+
+// recheck I: offline, the route keeps the report saved by the last check made online (an offline press saves nothing) and puts its "Not
+// checked" sentence first; the panel showed that report's findings, "tested 59m ago" and "4 requests" as if they were this check's.
+// SYNTHETIC report through a stand-in route.
+test("offline, an earlier online check's findings are shown only under a line that says so, with its date", async ({ page }) => {
+  const OFF = "Not checked: Strata was started in offline mode, so it sends no request to Alpaca or to any other provider. Start Strata without offline mode to run this check.";
+  const req = (i: number) => ({ what: `synthetic probe ${i}`, endpoint: "/v2/synthetic", params: {}, status: 401, class: "authentication", explanation: "synthetic" });
+  await page.route("**/api/data/access/alpaca", (r) => r.fulfill({ json: { provider: "alpaca", symbol: "SPY", run_at: "2026-12-11T17:52:00+00:00", status: "offline", offline: true,
+    verified: false, key_stored: false, matrix: [], findings: {}, requests: [req(1), req(2), req(3), req(4)], summary: [OFF, "SYNTHETIC: BLOCKED: no credentials."] } }));
+  await page.goto("/data");
+  const acc = page.getByTestId("alpaca-access");
+  await expect(acc.getByTestId("alpaca-offline")).toHaveText(OFF);
+  await expect(acc.getByTestId("alpaca-earlier")).toContainText("The last check made while online, on 11 Dec 2026");
+  await expect(acc).toContainText("SYNTHETIC: BLOCKED: no credentials.");
+  await expect(acc.getByTestId("toggle-diagnostics")).toContainText("4 requests, made by the last check while online, on 11 Dec 2026");
+  await expect(acc).not.toContainText(/tested .* ago/);
+  await expect(acc.getByTestId("run-access")).toBeDisabled();
 });

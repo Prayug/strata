@@ -111,6 +111,7 @@ test("a run filled on trade prints is badged as such and its flags are words", a
   const dates = ["2024-02-01", "2024-02-02"];
   const run = {
     id, kind: "backtest", status: "done", name: "synthetic call bought on trade prints", config: {}, summary: { mode: "trades" }, error: null,
+    notices: ["(synthetic) A correction made since applies to this run."],  // recheck E: the run page's notice line
     result: {
       metrics: { trades: 1, net_pnl: -10, warnings: [], total_commissions: 1, total_slippage: 1 },
       meta: { pricing: "trades", synthetic: false, sessions: 2, runtime_seconds: 1, config_hash: "0", dataset_versions: { SPY: "v" },
@@ -129,6 +130,10 @@ test("a run filled on trade prints is badged as such and its flags are words", a
   await page.goto(`/results/${id}`);
   await expect(page.getByText("HISTORICAL OPTIONS · TRADE PRINTS (NO BID/ASK)")).toBeVisible();
   await expect(page.getByText("OBSERVED QUOTES")).toHaveCount(0);
+  // recheck E: the page said "This run may be out of date." where its Library row says "May change: a correction made since applies to
+  // it" (STALE_LINE3.affected, the level the Library gives exactly these runs): one wording for both
+  await expect(page.getByTestId("run-notices")).toContainText("May change: a correction made since applies to it. (synthetic) A correction made since applies to this run.");
+  await expect(page.getByTestId("run-notices")).not.toContainText("This run may be out of date.");
   await page.getByRole("tab", { name: /Trades/ }).click();
   await expect(page.getByText("filled at a recorded trade (no bid/ask); a price used was old")).toBeVisible();
   await expect(page.getByText("trade_based_fill stale_quotes")).toHaveCount(0);
@@ -159,4 +164,28 @@ test("a cancelled run says so calmly, how far it had got, and that nothing was s
   await page.goto(`/results/${run.id}`);
   await expect(page.getByTestId("run-cancelled")).toContainText("This run was cancelled before it finished, at 63%. Nothing was stored");
   await expect(page.getByText("Run cancelled: cancelled")).toHaveCount(0);
+});
+
+test("a fills check names the notebook tab that draws it, or says that no page draws it; an interrupted run prints its error, not its last progress", async ({ page }) => {
+  // recheck F: the page said the check is shown "with the backtest it checks ... (its Performance tab)" and linked /results/<backtest>, which
+  // draws no fills check: only a notebook's Execution tab does (lab/Report.tsx ExecutionCheck)
+  const target = { ...STOPPED, id: "e2ew11bt0001", summary: {}, error: null, config: { session: "e2ew11sess01" } };
+  const orphan = { ...STOPPED, id: "e2ew11bt0002", summary: {}, error: null, config: {} };
+  const check = (id: string, t: string) => ({ ...STOPPED, id, kind: "hires", name: "synthetic fills check", summary: { status: "ran" }, error: null, config: { target: t } });
+  for (const r of [target, orphan, check("e2ew11hr0001", target.id), check("e2ew11hr0002", orphan.id)]) await page.route(`**/api/runs/${r.id}`, (x) => x.fulfill({ json: r }));
+  await page.goto("/results/e2ew11hr0001");
+  const where = page.getByTestId("run-other-kind-where");
+  await expect(where).toContainText("under that backtest's Execution tab");
+  await expect(where.getByRole("link", { name: "the notebook that ran the backtest it checks" })).toHaveAttribute("href", "/ask/e2ew11sess01");
+  await expect(where).not.toContainText("Performance tab");
+  await page.goto("/results/e2ew11hr0002");
+  await expect(where).toContainText("No page draws it: only a notebook draws a fills check (under a backtest's Execution tab), and no notebook is recorded for the backtest it checks (e2ew11bt0002). The raw stored record below holds its summary.");
+  await expect(where.getByRole("link")).toHaveCount(0);
+  // recheck G: "Run error: session 2021-12-27 (501/1496)" was the last progress message printed as the error
+  const failed = { ...STOPPED, id: "e2ew11int001", status: "error", message: "session 2021-12-27 (501/1496)", summary: {} };
+  await page.route(`**/api/runs/${failed.id}`, (x) => x.fulfill({ json: failed }));
+  await page.goto(`/results/${failed.id}`);
+  await expect(page.getByText("Run error: interrupted: server restarted while the job was running")).toBeVisible();
+  await expect(page.getByText("Where it stopped: session 2021-12-27 (501/1496)")).toBeVisible();
+  await expect(page.getByText("Run error: session 2021-12-27")).toHaveCount(0);
 });

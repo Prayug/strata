@@ -155,3 +155,23 @@ test("Where did the money go? gives the server's figures to the cent (results-sh
   await expect(costs).toContainText("-$11,013.72");
   await expect(costs).not.toContainText("$11,014");
 });
+
+test("a result run again from an identical plan says that nothing was changed, whatever the earlier title says (recheck J)", async ({ page }) => {
+  // recheck J: /r/30babe0c4459 read "Run again from <title> (changed: ... -1 → -2) (date)", which read as this run's change, although the
+  // two records' plans are identical. SYNTHETIC earlier record: the seeded backtest under another id and title.
+  const EARLIER = "bbbbbbbbbbbb";
+  const real = await (await page.request.get(`/api/lib/results/${backtest}`)).json();
+  const fromEntry = { ref: `result:${EARLIER}`, kind: "backtest", title: "SYNTHETIC earlier (changed: commission per contract ($): 0 → 0.65)", headline: "",
+    symbol: "XYZ", status: "confirmed", created: "2026-12-07T21:03:00Z", source: "website", source_label: "", href: `/r/${EARLIER}`, group: "", seq: null, uses: [], consulted: [] };
+  await editView(page, backtest, (v) => ({ ...v, neighbours: { ...v.neighbours, run_again_from: fromEntry } }));
+  let earlierPlan: any = real.plan;
+  await page.route(new RegExp(`/api/lib/results/${EARLIER}(\\?.*)?$`), (route) => route.fulfill({ json: { ...real, id: EARLIER, plan: earlierPlan } }));
+  await page.goto(`/r/${backtest}`);
+  const line = page.getByTestId("lineage-source");
+  await expect(line).toContainText("Nothing was changed: the plan is the same as that result's, and it was calculated again.");
+  // a plan that differs is not called the same
+  earlierPlan = { ...real.plan, synthetic_difference: 1 };
+  await page.reload();
+  await expect(line).toContainText("Run again from SYNTHETIC earlier");
+  await expect(page.getByTestId("lineage-same-plan")).toHaveCount(0);
+});

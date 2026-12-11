@@ -73,7 +73,10 @@ function Body({ f }: { f: FindingFull }) {
         <p className="dv-small" data-testid="dv-unit">{usdUnit
           ? "This is an options plan: its figures are dollars of net profit per trade, after the plan's commissions and slippage, from the plan engine's own backtest of each part of the history. "
           : "Figures are basis points of the amount traded, after the protocol's costs: 1 bp is $1 per $10,000. "}These are simulated trades on recorded history; this is what the recorded history did under these rules, not a forecast.</p>
-        {r.execution_assumptions && <p className="dv-small" data-testid="dv-execution"><b>How trades are filled and what they cost.</b> {r.execution_assumptions}
+        {/* recheck D: an options finding's record carries the share engine's standard text (bar fills, bp of notional, 2x/4x, no overnight
+            position), which is not how an options plan is filled or charged: it is named for what it is, not shown as this plan's */}
+        {r.execution_assumptions && usdUnit && <p className="dv-small" data-testid="dv-execution">{OPTIONS_EXECUTION_WORDS}</p>}
+        {r.execution_assumptions && !usdUnit && <p className="dv-small" data-testid="dv-execution"><b>How trades are filled and what they cost.</b> {r.execution_assumptions}
           {r.rules && (!r.rules.kind || r.rules.kind === "intraday") ? " Fills are at recorded bar prices (an open, a stop or target level, the last close), not at a bid or an ask, so the cost per side is the whole allowance for the spread, commission and slippage: nothing else is charged." : ""}</p>}
       </Prose>
 
@@ -158,7 +161,7 @@ function Body({ f }: { f: FindingFull }) {
       <Holdout f={f} />
 
       <Section q="Under what assumptions?">
-        <Prose><p className="dv-small">{r.execution_assumptions}</p>
+        <Prose><p className="dv-small">{usdUnit && r.execution_assumptions ? OPTIONS_EXECUTION_WORDS : r.execution_assumptions}</p>
           <p className="dv-small">Recorded {when(r.written)}. Data fingerprint {dev?.data_fingerprint ?? "—"}.{f.rerun?.available === false ? "" : " “Run it again” above reproduces it from this page."}</p>
           {r.reproduce && <details className="dv-details"><summary>For developers: the command recorded with it</summary>
             <p className="dv-small">Its folder is where the finding was first written and may no longer exist on this Mac.</p><pre>{r.reproduce}</pre></details>}</Prose>
@@ -485,3 +488,6 @@ function Holdout({ f }: { f: FindingFull }) {
   return <Section q="What about the holdout?" testid="dv-holdout"><Prose>{body}</Prose></Section>;
 }
 
+/** Recheck D: what an options finding's `execution_assumptions` is (the share rules' standard text, copied into every record). */
+const OPTIONS_EXECUTION_WORDS =
+  "The record also carries the share rules' standard text on fills and costs, which does not describe an options plan; an options plan is charged its own commissions and slippage.";
