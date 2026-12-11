@@ -1,0 +1,237 @@
+"""The lab's tools for a language model: plain JSON in and out, every result small (no arrays of thousands of numbers).
+
+Each tool takes a `Lab` (strata.lab.investigate: the shared registry folder and the data) as its first argument. A caller's
+mistake is raised as the toolkit's ToolError, which `Toolkit.call` (or `call` below, for a caller without a toolkit) turns
+into the returned failure {"error": {"kind", "message", "hint"}}; nothing is ever raised to the model.
+
+The holdout is not a tool. It is spent by the user from the findings page (`investigate.spend_holdout`, through
+`POST /api/lab/findings/{id}/holdout`), once per frozen candidate, through the evaluation-officer role.
+
+What these tools write: the shared lab registry (`<data>/lab`: every evaluation, candidates, accesses, grids, findings) and
+the investigation's folder under it. They read the market store (through `lab.data`, which keeps a cache of its arrays under
+`<data>/cache/lab`). No network, no credentials, no file named by the caller.
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from strata.lab import investigate as I
+from strata.lab import leaderboard as LB
+from strata.lab import protocol as P
+from strata.lab.guide import guide as _guide
+
+MAX_CHARS = 8_000  # every tool result is at most this many characters of JSON
+
+
+def _err(kind: str, message: str, hint: str = ""):
+    from strata.plan.toolkit import ToolError
+    return ToolError(kind, message, hint=hint)
+
+
+def _guard(fn, *a, **k) -> dict:
+    """Run one lab function; its refusals become ToolErrors (returned to the model as errors), and the result is kept small."""
+    try:
+        out = fn(*a, **k)
+    except I.LabError as e:
+        raise _err(e.kind, e.message, e.hint) from None
+    except P.ProtocolError as e:
+        raise _err("refused", str(e)) from None
+    return _small(out)
+
+
+def _small(out: dict) -> dict:
+    """A result over MAX_CHARS is cut down, never sent whole: long lists are shortened and the cut is said."""
+    if len(json.dumps(out, default=str)) <= MAX_CHARS:
+        return out
+    out = dict(out)
+    for k, v in list(out.items()):
+        if isinstance(v, list) and len(v) > 5:
+            out[k] = v[:5]
+            out.setdefault("cut", []).append(f"{k}: first 5 of {len(v)}")
+    s = json.dumps(out, default=str)
+    if len(s) > MAX_CHARS:
+        return {"cut": "This result was too long to return whole; read it on the findings page or with lab_finding.", "keys": list(out)[:30]}
+    return out
+
+
+def lab_for(tk) -> I.Lab:
+    """The Lab a toolkit's lab tools use: `<data>/lab` and the toolkit's market store. Built once per toolkit."""
+    lab = getattr(tk, "_lab", None)
+    if lab is None:
+        from strata.lab import data as D
+        store = getattr(tk, "store", None)
+        lab = I.Lab(data=(lambda: D.load(store=store)) if store is not None else None)
+        tk._lab = lab
+    return lab
+
+
+# ----------------------------------------------------------------------------- the tools
+def lab_guide(lab: I.Lab) -> dict:
+    return _guide()
+
+
+def lab_start(lab: I.Lab, question: Any, title: Any, symbols: Any = None, limits: Any = None) -> dict:
+    return _guard(I.start, lab, question, title, symbols, limits)
+
+
+def lab_run_family(lab: I.Lab, investigation: Any, name: Any, hypothesis: Any, mechanism: Any, refutation: Any, base: Any, grid: Any) -> dict:
+    return _guard(I.run_family, lab, investigation, name, hypothesis, mechanism, refutation, base, grid)
+
+
+def lab_validate(lab: I.Lab, investigation: Any, family: Any, spec: Any) -> dict:
+    return _guard(I.validate, lab, investigation, family, spec)
+
+
+def lab_conclude(lab: I.Lab, investigation: Any) -> dict:
+    return _guard(I.conclude, lab, investigation)
+
+
+def _headline(d: dict) -> dict:
+    dev = (d.get("development") or {}).get("metrics") or {}
+    val = (d.get("validation") or {}).get("metrics") or {}
+    ho = (d.get("holdout") or {}).get("metrics") or {}
+    return {"dev_trades": dev.get("trades"), "dev_mean_bp": I._r(dev.get("mean_bp"), 2), "dev_ci_bp": I._r((d.get("uncertainty") or {}).get("development_ci_bp"), 2),
+            "val_trades": val.get("trades"), "val_mean_bp": I._r(val.get("mean_bp"), 2), "holdout_mean_bp": I._r(ho.get("mean_bp"), 2)}
+
+
+def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 50) -> dict:
+    """The leaderboard, best class first, with headline figures. Reads only: an empty lab gives an empty list."""
+    if cls not in (None, "") and cls not in P.CLASSES:
+        raise I.LabError("invalid_arguments", f"`class` is one of: {', '.join(P.CLASSES)}.")
+    if not (lab.root / "findings").exists():
+        return {"findings": [], "total": 0, "trials_program": 0}
+    words = [w for w in re.split(r"\s+", str(search or "").lower()) if w]
+    out = []
+    for p in sorted((lab.root / "findings").glob("*.json")):
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if cls and d.get("classification") != cls:
+            continue
+        hay = " ".join(str(d.get(k, "")) for k in ("id", "hypothesis", "mechanism", "family", "investigation_title", "question")).lower()
+        if words and not all(w in hay for w in words):
+            continue
+        out.append({"id": d["id"], "class": d.get("classification"), "title": str(d.get("hypothesis", ""))[:160], "family": d.get("family"), "team": d.get("team"),
+                    "investigation": d.get("investigation"), "trials_family": d.get("configurations_tested_family"), "trials_program": d.get("configurations_tested_program"),
+                    "synthetic_data": bool(d.get("synthetic_data") or str((d.get("development") or {}).get("data_fingerprint", "")).startswith("synthetic:")),
+                    "holdout": "evaluated" if d.get("holdout") else "not evaluated", **_headline(d)})
+    order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
+    out.sort(key=lambda x: (order.get(x["class"], 99), -(x["dev_mean_bp"] or -1e9)))
+    return {"findings": out[:limit], "total": len(out), "trials_program": lab.registry.count() if (lab.root / "registry.jsonl").exists() else 0}
+
+
+def lab_findings(lab: I.Lab, **kw) -> dict:
+    return _guard(findings_list, lab, kw.get("class"), kw.get("search"), 30)
+
+
+def finding_brief(lab: I.Lab, finding_id: Any) -> dict:
+    fid = str(finding_id or "")
+    if not re.fullmatch(r"[A-Za-z0-9:_-]{1,120}", fid) or not (lab.root / "findings" / f"{fid}.json").exists():
+        raise I.LabError("not_found", f"There is no finding {fid!r}; lab_findings lists them.")
+    d = LB.load(lab.registry, fid)
+    pick = lambda r: None if not r else {"id": r["id"], **{k: I._r((r.get("metrics") or {}).get(k)) for k in ("trades", "mean_bp", "mean_bp_2x", "mean_bp_4x", "win_rate", "excess_mean_bp")}}
+    sens = d.get("sensitivity") or {}
+    return {"id": d["id"], "class": d.get("classification"), "reasons": d.get("classification_reasons"), "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
+            "rules": d.get("rules"), "family": d.get("family"), "investigation": d.get("investigation"), "trials": {"family": d.get("configurations_tested_family"),
+                                                                                                                   "program": d.get("configurations_tested_program")},
+            "development": pick(d.get("development")), "validation": pick(d.get("validation")), "holdout": pick(d.get("holdout")), "holdout_status": d.get("holdout_status"),
+            "uncertainty": {"development_ci_bp": I._r((d.get("uncertainty") or {}).get("development_ci_bp")), "development_p": I._r((d.get("uncertainty") or {}).get("development_p"), 4),
+                            "placebo_p": I._r(((d.get("uncertainty") or {}).get("placebo") or {}).get("p"), 4)},
+            "sensitivity": {"stability": {k: v for k, v in (sens.get("stability") or {}).items() if k in ("stable", "share_positive", "neighbours", "own_over_median")},
+                            "cost_stress": sens.get("cost_stress"), "family_wise": sens.get("family_wise"), "positive_after_costs": sens.get("positive_after_costs")},
+            "failure_modes": d.get("failure_modes"), "reviewer_assessment": d.get("reviewer_assessment"), "execution_assumptions": d.get("execution_assumptions"),
+            "limitations": d.get("limitations"), "reproduce": d.get("reproduce")}
+
+
+def lab_finding(lab: I.Lab, id: Any) -> dict:  # noqa: A002  (the tool's argument is called id)
+    return _guard(finding_brief, lab, id)
+
+
+# ----------------------------------------------------------------------------- schemas
+_INV = {"type": "string", "description": "The investigation id lab_start returned."}
+_SPEC = {"type": "object", "description": "A strategy spec (lab_guide shows the language)."}
+LAB_TOOLS: list[dict] = [
+    {"name": "lab_guide",
+     "description": "How the research lab works: the strategy spec language with an example of each entry kind, the protocol (splits, who may see what, costs, classes), how a "
+                    "bounded investigation runs and its limits. Read it once before lab_start.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "lab_start",
+     "description": "Start a bounded investigation of intraday strategies (a deep-research mode with fixed limits): returns its id and limits. Use it when the user asks to find, "
+                    "test or compare intraday strategies on SPY, QQQ or IWM shares. `limits` may lower families, configurations, seconds or candidates_per_family, never raise them past the caps.",
+     "parameters": {"type": "object", "properties": {"question": {"type": "string", "description": "The user's request in their own words."},
+                                                     "title": {"type": "string", "description": "A short title for the investigation."},
+                                                     "symbols": {"type": "array", "items": {"type": "string"}, "description": "SPY, QQQ and/or IWM (default SPY)."},
+                                                     "limits": {"type": "object", "description": "Optional, lower than the defaults: families, configurations, seconds, candidates_per_family."}},
+                    "required": ["question", "title"]}},
+    {"name": "lab_run_family",
+     "description": "Pre-register one hypothesis family and run its whole parameter grid on development (2016-2021); every configuration is recorded. Returns the number of "
+                    "configurations, the family-wise p-values, the stable regions, the centre configuration's figures with its interval, excess over drift, placebo, 2x/4x cost "
+                    "stress and years, and the budget left. Refused when hypothesis, mechanism or refutation is empty, when the grid exceeds the budget, or when it already ran.",
+     "parameters": {"type": "object", "properties": {"investigation": _INV, "name": {"type": "string", "description": "A short name: lower-case letters, digits, dashes."},
+                                                     "hypothesis": {"type": "string", "description": "What you expect to find, stated before the test."},
+                                                     "mechanism": {"type": "string", "description": "Why the market would pay it (who is on the other side)."},
+                                                     "refutation": {"type": "string", "description": "What result would refute it."},
+                                                     "base": _SPEC, "grid": {"type": "object", "description": "{\"dotted.path\": [values], ...} over the base."}},
+                    "required": ["investigation", "name", "hypothesis", "mechanism", "refutation", "base", "grid"]}},
+    {"name": "lab_validate",
+     "description": "Put one configuration of a family's grid forward as a candidate (at most 3 per family) and evaluate it once on validation (2022-2024). Returns its development "
+                    "and validation figures and its stability. The holdout is not available to you.",
+     "parameters": {"type": "object", "properties": {"investigation": _INV, "family": {"type": "string", "description": "The family's name."}, "spec": _SPEC},
+                    "required": ["investigation", "family", "spec"]}},
+    {"name": "lab_conclude",
+     "description": "Close the investigation: classify every family and candidate with the protocol's rules (the tool decides the classes), write one finding per family to the "
+                    "leaderboard (rejected ones too), and return the summary to report to the user: what was tried, what was rejected and why, what remains and how strong the evidence is.",
+     "parameters": {"type": "object", "properties": {"investigation": _INV}, "required": ["investigation"]}},
+    {"name": "lab_findings",
+     "description": "The research leaderboard: findings with their class, title, trial counts and headline figures, best class first. `class` filters by class; `search` by words.",
+     "parameters": {"type": "object", "properties": {"class": {"type": "string", "enum": list(P.CLASSES)}, "search": {"type": "string"}}}},
+    {"name": "lab_finding",
+     "description": "One finding in full: hypothesis, exact rules, class and reasons, development / validation / holdout figures, uncertainty, sensitivity, failure modes, the "
+                    "lab's assessment, execution assumptions and how to reproduce it.",
+     "parameters": {"type": "object", "properties": {"id": {"type": "string", "description": "The finding id from lab_findings or lab_conclude."}}, "required": ["id"]}},
+]
+
+FUNCTIONS = {"lab_guide": lab_guide, "lab_start": lab_start, "lab_run_family": lab_run_family, "lab_validate": lab_validate, "lab_conclude": lab_conclude,
+             "lab_findings": lab_findings, "lab_finding": lab_finding}
+
+
+def toolkit_method(name: str):
+    """The `Toolkit.tool_<name>` method of a lab tool: the toolkit's own `call` checks the arguments against LAB_TOOLS (once they
+    are in its TOOLS) and turns a ToolError into the returned failure."""
+    fn = FUNCTIONS[name]
+
+    def method(self, **args):
+        return fn(lab_for(self), **args)
+    method.__name__ = f"tool_{name}"
+    method.__doc__ = next(t["description"] for t in LAB_TOOLS if t["name"] == name)
+    return method
+
+
+def call(lab: I.Lab, name: str, args: dict | None = None) -> dict:
+    """Run one lab tool the way `Toolkit.call` runs its tools (for a caller without a toolkit, and the tests): the arguments
+    are checked against the tool's schema and every failure is returned, never raised."""
+    from strata.plan.toolkit import ToolError
+    spec = next((t for t in LAB_TOOLS if t["name"] == name), None)
+    if spec is None:
+        return ToolError("unknown_tool", f"There is no lab tool called {name!r}.").body()
+    args = args or {}
+    if not isinstance(args, dict):
+        return ToolError("invalid_arguments", "The arguments of a tool are one JSON object.").body()
+    known = spec["parameters"].get("properties", {})
+    extra = [k for k in args if k not in known]
+    if extra:
+        return ToolError("invalid_arguments", f"`{name}` has no argument called {', '.join(repr(k) for k in extra)}. Its arguments are: {', '.join(known) or 'none'}.").body()
+    missing = [k for k in spec["parameters"].get("required", []) if args.get(k) in (None, "")]
+    if missing:
+        return ToolError("invalid_arguments", f"`{name}` needs {', '.join('`' + k + '`' for k in missing)}.").body()
+    try:
+        return FUNCTIONS[name](lab, **args)
+    except ToolError as e:
+        return e.body()
+    except Exception as e:  # noqa: BLE001  (a tool call is answered in words)
+        import logging
+        logging.getLogger("strata.lab").exception("lab tool %s failed", name)
+        return ToolError("internal", f"`{name}` failed inside Strata ({type(e).__name__}: {str(e)[:200]}). Say so rather than answering without it.").body()
