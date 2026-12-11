@@ -306,6 +306,13 @@ officer's, and they cannot be re-derived from the registry (review M1, not corre
   "holdout not available" for `cand-D-relvol-pair`, `cand-A2-qqq-noise-band` and `fam-C-regimes-C-lh__trend200`. I checked
   this in a separate Python process; `lab_api.py` was not edited.
 
+Added 2026-12-11 at about 09:00 PST by the documentation pass (the text above is unchanged): both problems were corrected after this
+section was written. The HTTP 500 on custom-signal findings: the heat map was made optional, and 117 of the 130 now get a map
+(docs/V13_AUDIT.md section 4.13, row lab-api-heatmap; tests/test_v13_lab_app_api.py). The counts: `trials_program` and the summary
+now give the record's true counts (168 families, 18,944 distinct configurations, 20,230 registry rows, 24 candidates, 0 holdouts),
+and a pair's row is marked "figures shown are one leg" (row users-r1-A12; tests/test_v13_fix4_lab_record.py). The Discover page
+lists 177 findings after merging repeats (1 Exploratory, 33 Inconclusive, 143 Rejected); the registry holds the 190 above.
+
 ## 13. Files
 
 - Final record: `/private/tmp/claude-501/s/257825369439/scratchpad/lab_final/registry`

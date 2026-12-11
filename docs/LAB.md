@@ -407,7 +407,16 @@ investigation whose whole record is saved.
   the deflated Sharpe ratio count every configuration any investigation ran. `<data>/lab/investigations/<id>/events.jsonl` is the
   investigation's own append-only, hash-chained record (start, each family with its pre-registration and figures, each
   candidate, the conclusion, a holdout); `state.json` beside it is a summary for listings rebuilt from the events.
-  `<data>/lab/calendars/` keeps the session dates of each split (the registry stores vectors without dates) for charts.
+  `<data>/lab/calendars/` keeps the session dates of each split (the registry stores vectors without dates) for charts. A record
+  merged from team registries has no calendar for some splits; `Lab.calendar` then takes the dates from the lab's data cache of
+  the same fingerprint (`<data>/cache/lab/<fingerprint>/calendar.npz`) through the split's mask, embargo included, and the routes
+  use dates only when their count equals the vector's length (users r2 A15: a validation curve was drawn against session
+  numbers read as Unix seconds, "31 Dec 1969").
+- A record that cannot be added to (`Lab.read_only()`: a merged program record, `program.json`) refuses `lab_run_family` before any
+  calculation, and writes the refusal into the investigation's own record as a `refused` event carrying the pre-registration
+  (hypothesis, mechanism, refutation, base, grid) and the reason. `GET /investigations/{id}` gives `refused` ({reason, time,
+  families}) and `read_only`; `GET /investigations` gives each row's `refused` reason; `GET /summary` gives `read_only`, and the
+  Discover page then disables its question box and says why (users r2 A16: a refused investigation read "not concluded yet").
 - `lab_run_family` needs the pre-registration (hypothesis, mechanism, refutation: refused when any is empty), runs the whole grid on
   development, finds the stable regions by the protocol's rule over the whole grid (positive, at least 60% of one-step neighbours
   positive, at most twice their median; stable neighbours form a region), evaluates the centre of the largest region in full
@@ -433,9 +442,12 @@ investigation whose whole record is saved.
 (the record, and charts: per-year bars of every split evaluated, the cumulative net return of each split at most 500 points with
 dates, the heat map of its family's grid through the finding's configuration, cost stress; whether the holdout can be spent),
 `GET /investigations`, `GET /investigations/{id}` (families with their regions, candidates, conclusion, budget, chain check),
-`GET /summary` (families, configurations, candidates, holdouts spent, findings by class), `POST /findings/{id}/holdout`,
+`GET /summary` (families, configurations, candidates, holdouts spent, findings by class, `read_only`), `POST /findings/{id}/holdout`,
 `POST /rerun/{evaluation_id}` (evaluates again, recorded, and says whether every figure and the vector reproduced; a holdout is
-never run again). The read-only routes create nothing and answer an empty lab with empty lists and zero counts.
+never run again). The read-only routes create nothing and answer an empty lab with empty lists and zero counts. `/summary`,
+`/findings` and `/findings/{id}` are kept per state of the lab's files (size and modification time of the registry, candidates,
+access, grids, `program.json`, every findings file, every investigation's events and every calendar): any write is a new state
+and is calculated again (users r2 C1: about a second each on every request, three for a finding page).
 
 What the summary counts (V13 fix4). `families` is the number of hypothesis families: a family with a written finding, or one in
 an investigation not yet concluded. Not counted, and listed in `families_not_counted` with the reason: the families of a merged

@@ -143,9 +143,29 @@ def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 
             "rows_program": lab.registry.count() if have else 0}
 
 
+# No holdout figure is in the assistant's row (V13 fix7, review2 R2-6): once the user has spent a holdout, its figures would let the
+# assistant shape a later investigation on them, and the tool promises that the holdout is not available to it. `holdout` (evaluated
+# or not) stays; the Discover page still shows the user the figures (lab_api.listing keeps them).
 ASSISTANT_ROW = ("id", "class", "title", "family", "team", "investigation", "trials_family", "trials_program", "synthetic_data", "holdout", "page",
-                 "dev_trades", "dev_mean_bp", "dev_ci_bp", "val_trades", "val_mean_bp", "holdout_mean_bp", "reversed_in_validation", "one_leg",
+                 "dev_trades", "dev_mean_bp", "dev_ci_bp", "val_trades", "val_mean_bp", "reversed_in_validation", "one_leg",
                  "also_recorded_as")
+
+# the lab's own sentence about the holdout in its assessment (investigate._assessment) and the class reason that carries the holdout's
+# trade count (leaderboard.classify): both are figures of the holdout, said to the assistant without them
+_HOLDOUT_SENTENCE = re.compile(r"Holdout \(evaluated once\): \S+ bp, interval (?:\[[^\]]*\]|\(.*?\)|\S+?)\.(?=\s|$)")
+_HOLDOUT_COUNT = re.compile(r"^\d+ trades in the holdout \(fewer than \d+\)")
+
+
+def _without_holdout_figures(text: Any) -> Any:
+    if not isinstance(text, str):
+        return text
+    return _HOLDOUT_SENTENCE.sub("Holdout: evaluated once (its figures are shown to the user only, never to the assistant).", text)
+
+
+def _reasons_without_holdout_figures(reasons: Any) -> Any:
+    if not isinstance(reasons, list):
+        return reasons
+    return [_HOLDOUT_COUNT.sub("too few trades in the holdout", r) if isinstance(r, str) else r for r in reasons]
 
 
 def assistant_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 30) -> dict:
@@ -170,15 +190,20 @@ def finding_brief(lab: I.Lab, finding_id: Any) -> dict:
     d = LB.load(lab.registry, fid)
     pick = lambda r: None if not r else {"id": r["id"], **{k: I._r((r.get("metrics") or {}).get(k)) for k in ("trades", "mean_bp", "mean_bp_2x", "mean_bp_4x", "win_rate", "excess_mean_bp")}}
     sens = d.get("sensitivity") or {}
-    return {"id": d["id"], "page": _page_of(d["id"]), "class": d.get("classification"), "reasons": d.get("classification_reasons"), "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
+    # no figure of the holdout (V13 fix7, review2 R2-6, as ASSISTANT_ROW): whether it was evaluated is `holdout_status`; the class it
+    # decided stays (it is the protocol's verdict), its trades, mean and interval are the user's to read on the Discover page
+    return {"id": d["id"], "page": _page_of(d["id"]), "class": d.get("classification"), "reasons": _reasons_without_holdout_figures(d.get("classification_reasons")),
+            "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
             "rules": d.get("rules"), "family": d.get("family"), "investigation": d.get("investigation"), "trials": {"family": d.get("configurations_tested_family"),
                                                                                                                    "program": d.get("configurations_tested_program")},
-            "development": pick(d.get("development")), "validation": pick(d.get("validation")), "holdout": pick(d.get("holdout")), "holdout_status": d.get("holdout_status"),
+            "development": pick(d.get("development")), "validation": pick(d.get("validation")),
+            "holdout": None if not d.get("holdout") else "evaluated once; its figures are shown to the user only, never to the assistant",
+            "holdout_status": d.get("holdout_status"),
             "uncertainty": {"development_ci_bp": I._r((d.get("uncertainty") or {}).get("development_ci_bp")), "development_p": I._r((d.get("uncertainty") or {}).get("development_p"), 4),
                             "placebo_p": I._r(((d.get("uncertainty") or {}).get("placebo") or {}).get("p"), 4)},
             "sensitivity": {"stability": {k: v for k, v in (sens.get("stability") or {}).items() if k in ("stable", "share_positive", "neighbours", "own_over_median")},
                             "cost_stress": sens.get("cost_stress"), "family_wise": sens.get("family_wise"), "positive_after_costs": sens.get("positive_after_costs")},
-            "failure_modes": d.get("failure_modes"), "reviewer_assessment": d.get("reviewer_assessment"), "execution_assumptions": d.get("execution_assumptions"),
+            "failure_modes": d.get("failure_modes"), "reviewer_assessment": _without_holdout_figures(d.get("reviewer_assessment")), "execution_assumptions": d.get("execution_assumptions"),
             "limitations": d.get("limitations"), "reproduce": d.get("reproduce")}
 
 
@@ -222,11 +247,11 @@ LAB_TOOLS: list[dict] = [
                     "leaderboard (rejected ones too), and return the summary to report to the user: what was tried, what was rejected and why, what remains and how strong the evidence is.",
      "parameters": {"type": "object", "properties": {"investigation": _INV}, "required": ["investigation"]}},
     {"name": "lab_findings",
-     "description": "The research leaderboard: findings with their class, title, trial counts and headline figures, best class first. `class` filters by class; `search` by words.",
+     "description": "The research leaderboard: findings with their class, title, trial counts and development and validation headline figures (no holdout figure), best class first. `class` filters by class; `search` by words.",
      "parameters": {"type": "object", "properties": {"class": {"type": "string", "enum": list(P.CLASSES)}, "search": {"type": "string"}}}},
     {"name": "lab_finding",
-     "description": "One finding in full: hypothesis, exact rules, class and reasons, development / validation / holdout figures, uncertainty, sensitivity, failure modes, the "
-                    "lab's assessment, execution assumptions and how to reproduce it.",
+     "description": "One finding in full: hypothesis, exact rules, class and reasons, development and validation figures, whether its holdout was evaluated (never its "
+                    "figures: only the user sees them), uncertainty, sensitivity, failure modes, the lab's assessment, execution assumptions and how to reproduce it.",
      "parameters": {"type": "object", "properties": {"id": {"type": "string", "description": "The finding id from lab_findings or lab_conclude."}}, "required": ["id"]}},
 ]
 

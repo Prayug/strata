@@ -66,7 +66,8 @@ THE GRID: {{"dotted.path": [values], ...}} applied to the base, every combinatio
 
 WHAT TO TELL THE USER
 What was tried (each family's hypothesis and grid size), what was rejected and why, what remains with its class and interval,
-how many configurations the program has evaluated in all, and that the holdout has not been seen. Never call a result an edge,
+how many configurations the program has evaluated in all, and whether the holdout has been evaluated (only the user spends it, on
+the findings page; its figures are never given to you, so never state one). Never call a result an edge,
 a sure thing, or profitable in the future.
 """
 

@@ -58,6 +58,53 @@ def _answer(fn):
         raise HTTPException(STATUS.get(e.kind, 400), e.message) from None
 
 
+# users r2 C1: /api/lab/summary and /api/lab/findings took about a second each on every request (the whole registry and every
+# findings file read again) and a finding page three. The answers depend only on the lab's files, so they are kept per state of
+# those files: the size and modification time of every file the answers read. Any write (an evaluation, a rerun, a holdout, a new
+# investigation event, a finding rewritten) changes the stamp, and the next request calculates again.
+_CACHE: dict[tuple, Any] = {}
+_CACHE_MAX = 64
+
+
+def stamp(lab: I.Lab) -> tuple:
+    """The state of the lab's files the read-only answers are calculated from (cheap: stat calls only)."""
+    root = lab.root
+    out: list = [str(root)]
+    for name in ("registry.jsonl", "candidates.jsonl", "access.jsonl", "grids.jsonl", "program.json"):
+        try:
+            st = (root / name).stat()
+            out.append((name, st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append((name, None))
+    for sub, pattern in (("findings", "*.json"), ("investigations", "*/events.jsonl"), ("calendars", "*.json")):
+        n, size, newest = 0, 0, 0
+        folder = root / sub
+        if folder.exists():
+            for f in folder.glob(pattern):
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                n, size, newest = n + 1, size + st.st_size, max(newest, st.st_mtime_ns)
+        out.append((sub, n, size, newest))
+    return tuple(out)
+
+
+def _answer_cached(name: str, args: tuple, fn):
+    """`_answer`, kept per `stamp` of the lab's files (a refusal is not kept: it is raised again)."""
+    try:
+        lab = _lab()
+        key = (name, args, stamp(lab))
+        if key not in _CACHE:
+            content = _clean(fn(lab))
+            if len(_CACHE) >= _CACHE_MAX:
+                _CACHE.pop(next(iter(_CACHE)))
+            _CACHE[key] = content
+        return JSONResponse(content=_CACHE[key])
+    except I.LabError as e:
+        raise HTTPException(STATUS.get(e.kind, 400), e.message) from None
+
+
 # ----------------------------------------------------------------------------- charts of one finding
 def _cumulative(lab: I.Lab, row: dict | None) -> dict | None:
     """The cumulative net return (bp, sessions without a trade add 0) of one evaluation, at most 500 points."""
@@ -139,6 +186,8 @@ def _split_figures(lab: I.Lab, row: dict | None) -> dict | None:
     net = rep.get("net") or (LS.bootstrap_mean(vec[0]) if vec is not None else {})
     exc = rep.get("excess_over_drift") or rep.get("excess") or (LS.bootstrap_mean(vec[1], seed=8) if vec is not None and len(vec) > 1 else {})
     cal = lab.calendar(row.get("data_fingerprint", ""), row["split"]) or []
+    if cal and vec is not None and len(cal) != vec.shape[-1]:
+        cal = []  # dates that do not index this vector (an options row, a calendar of other data) are not its period
     # a merged team record carries no session calendars: the split's bounds from the protocol then stand for the period, said so
     bounds = P.SPLITS["options" if row.get("asset") == "options" else "underlying"].get(row["split"]) if not cal else None
     pl = rep.get("placebo") or None
@@ -330,7 +379,9 @@ def family_counts(lab: I.Lab) -> dict:
 def summary(lab: I.Lab) -> dict:
     out = {"families": 0, "configurations": 0, "candidates": 0, "validated": 0, "holdouts_spent": 0, "findings": 0, "by_class": {c: 0 for c in P.CLASSES}, "investigations": 0,
            # what an investigation may use when the assistant starts one (the page states them before a question is sent)
-           "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID}}
+           "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID},
+           # why nothing can be added to this record (the page disables the question box and says so), or None
+           "read_only": lab.read_only()}
     if not lab.exists():
         return out
     reg = lab.registry
@@ -364,6 +415,20 @@ def _evaluated(lab: I.Lab, inv: str) -> dict:
     return {"evaluations": len(rows), "configurations": len({r.get("spec_hash") for r in rows if r.get("spec_hash")})}
 
 
+def refusal(lab: I.Lab, st: dict) -> dict | None:
+    """Why an investigation was refused, or None (users r2 A16: a refused investigation read "Not concluded yet"). Its own
+    record's refusals (each family's pre-registration with the reason, written by `investigate.run_family`); an investigation
+    with no family and no conclusion on a record that cannot be added to was refused too, before refusals were recorded."""
+    refused = st.get("refused") or []
+    if refused:
+        return {"reason": refused[-1].get("reason"), "time": refused[-1].get("time"),
+                "families": [{k: r.get(k) for k in ("name", "hypothesis", "mechanism", "refutation", "base", "grid", "reason", "time")} for r in refused]}
+    ro = lab.read_only()
+    if ro and not st.get("conclusion") and not st.get("families"):
+        return {"reason": ro, "time": None, "families": []}
+    return None
+
+
 def investigations(lab: I.Lab) -> dict:
     out = []
     for inv in lab.investigations():
@@ -374,8 +439,13 @@ def investigations(lab: I.Lab) -> dict:
             s = json.loads(f.read_text())
         except (OSError, ValueError, I.LabError):
             continue
+        try:
+            ref = refusal(lab, I.state(lab, inv))
+        except (OSError, ValueError, KeyError, I.LabError):
+            ref = None
         out.append({k: s.get(k) for k in ("id", "title", "question", "symbols", "started", "configurations_used", "seconds_used", "concluded", "classes", "synthetic", "holdouts")}
                    | {"families": len(s.get("families") or []), "candidates": len(s.get("candidates") or []), "findings": s.get("findings") or []}
+                   | {"refused": (ref or {}).get("reason")}
                    | _evaluated(lab, inv))
     return {"investigations": out}
 
@@ -388,7 +458,8 @@ def investigation(lab: I.Lab, inv: str) -> dict:
             "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "evaluated": _evaluated(lab, inv), "families": fams,
             "candidates": [{k: c.get(k) for k in ("name", "candidate", "spec_hash", "development_id", "validation_id", "stable", "time")} for c in st["candidates"]],
             "conclusion": {k: (st["conclusion"] or {}).get(k) for k in ("summary", "findings", "classes", "time")} if st["conclusion"] else None,
-            "holdouts": [{k: h.get(k) for k in ("finding", "candidate", "evaluation", "class", "time")} for h in st["holdouts"]], "record": lab.verify(inv)}
+            "holdouts": [{k: h.get(k) for k in ("finding", "candidate", "evaluation", "class", "time")} for h in st["holdouts"]], "record": lab.verify(inv),
+            "refused": refusal(lab, st), "read_only": lab.read_only()}
 
 
 def reversed_in_validation(dev_mean: Any, val_mean: Any) -> bool:
@@ -464,20 +535,20 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
 # ----------------------------------------------------------------------------- routes
 @router.get("/findings")
 def lab_findings(cls: Optional[str] = Query(None, alias="class"), search: Optional[str] = None, limit: int = 200):
-    return _answer(lambda: listing(_lab(), cls, search, max(1, min(limit, 1000))))
+    return _answer_cached("findings", (cls, search, max(1, min(limit, 1000))), lambda lab: listing(lab, cls, search, max(1, min(limit, 1000))))
 
 
 @router.get("/findings/{fid}")
 def lab_finding(fid: str):
-    def run():
+    def run(lab: I.Lab):
         try:
-            return finding_full(_lab(), fid)
+            return finding_full(lab, fid)
         except I.LabError as e:
             if e.kind != "not_found":
                 raise
             # the assistant's tool names itself in its message ("lab_findings lists them"); a page reader needs plain words
             raise I.LabError("not_found", f"There is no finding {fid!r} in the lab's record.") from None
-    return _answer(run)
+    return _answer_cached("finding", (fid,), run)
 
 
 def page_of(lab: I.Lab, any_id: str) -> dict:
@@ -522,7 +593,7 @@ def lab_investigation(inv: str):
 
 @router.get("/summary")
 def lab_summary():
-    return _answer(lambda: summary(_lab()))
+    return _answer_cached("summary", (), summary)
 
 
 class HoldoutBody(BaseModel):

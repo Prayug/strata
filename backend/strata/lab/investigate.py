@@ -131,6 +131,15 @@ class Lab:
         finally:
             fh.close()
 
+    def read_only(self) -> str | None:
+        """Why this lab's record cannot be added to, or None when it can. A merged program record (`program.json`, written by
+        `python -m strata.lab merge`) is read, never written: every evaluation is refused there (users r2 A16: an investigation
+        started on such a copy showed "not concluded yet" and nothing said it could never run)."""
+        if (self.root / "program.json").exists():
+            return ("this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be "
+                    "recorded here (research is evaluated in a team's registry and merged again)")
+        return None
+
     def events(self, inv: str) -> list[dict]:
         f = self.folder(inv) / "events.jsonl"
         if not f.exists():
@@ -179,8 +188,23 @@ class Lab:
         os.replace(tmp, f)
 
     def calendar(self, fingerprint: str, split: str) -> list[str] | None:
-        f = self.root / "calendars" / f"{str(fingerprint).replace(':', '_')}-{split}.json"
-        return json.loads(f.read_text()) if f.exists() else None
+        """The session dates a split's vectors are indexed by. A record merged from a team's registry stores no calendar of its
+        own (users r2 A15: its validation curve was plotted against session numbers read as Unix seconds, "31 Dec 1969"); the
+        lab's data cache of the same fingerprint (`<data>/cache/lab/<fingerprint>`, written by `data.load`) holds the session
+        dates, and the split's mask (`protocol.split_mask`, the embargo included) gives the same sessions `save_calendar` writes.
+        The caller uses the dates only when their count equals the vector's length."""
+        fp = str(fingerprint).replace(':', '_')
+        f = self.root / "calendars" / f"{fp}-{split}.json"
+        if f.exists():
+            return json.loads(f.read_text())
+        npz = self.root.parent / "cache" / "lab" / fp / "calendar.npz"
+        if not fp or "/" in fp or not npz.exists() or split not in P.SPLITS["underlying"]:
+            return None
+        try:
+            dates = np.load(npz)["dates"].astype("datetime64[D]")
+        except (OSError, KeyError, ValueError):
+            return None
+        return [str(x) for x in dates[P.split_mask(dates, split)]]
 
 
 # ----------------------------------------------------------------------------- state
@@ -190,7 +214,7 @@ def state(lab: Lab, inv: str) -> dict:
     start = ev[0]
     st = {"id": inv, "question": start["question"], "title": start["title"], "symbols": start["symbols"], "limits": start["limits"], "started": start["time"],
           "data_fingerprint": start.get("data_fingerprint"), "synthetic": start.get("synthetic", False), "families": {}, "candidates": [], "conclusion": None, "holdouts": [],
-          "seconds_used": 0.0}
+          "refused": [], "seconds_used": 0.0}
     for e in ev[1:]:
         if e["event"] == "family":
             st["families"][e["name"]] = e
@@ -200,6 +224,8 @@ def state(lab: Lab, inv: str) -> dict:
             st["conclusion"] = e
         elif e["event"] == "holdout":
             st["holdouts"].append(e)
+        elif e["event"] == "refused":
+            st["refused"].append(e)
         st["seconds_used"] += float(e.get("seconds") or 0.0) if e["event"] in ("family", "candidate") else 0.0
     st["configurations_used"] = len(lab.registry.rows(team=team_of(inv)))
     return st
@@ -226,7 +252,7 @@ def _write_state(lab: Lab, inv: str) -> dict:
                                                                        "centre": (f.get("centre") or {}).get("id")} for n, f in st["families"].items()],
                  candidates=[{"family": c["name"], "candidate": c["candidate"], "validation": c.get("validation_id")} for c in st["candidates"]],
                  concluded=st["conclusion"] is not None, findings=(st["conclusion"] or {}).get("findings", []), classes=(st["conclusion"] or {}).get("classes", {}),
-                 holdouts=len(st["holdouts"]))
+                 holdouts=len(st["holdouts"]), refused=[{"family": r.get("name"), "reason": r.get("reason"), "time": r.get("time")} for r in st["refused"]])
     f = lab.folder(inv) / "state.json"
     tmp = f.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(small, indent=1, default=str))
@@ -392,6 +418,15 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
     folder = lab.folder(inv)
     with lab._locked(folder):
         st = _open(lab, inv)
+        ro = lab.read_only()
+        if ro:
+            # the registry would refuse the first evaluation (registry._append); refused here, before any calculation, and recorded
+            # with its pre-registration in the investigation's own record (which is writable), so the page can say what was asked,
+            # when, and why it was not run
+            lab.append(inv, {"event": "refused", "name": nm, "hypothesis": hyp, "mechanism": mech, "refutation": ref, "base": base,
+                             "grid": grid if isinstance(grid, (dict, list)) else None, "reason": ro})
+            _write_state(lab, inv)
+            raise LabError("refused", f"Not run: {ro}. The hypothesis and what would refute it are recorded in the investigation {inv} as refused.")
         b = budget(st)
         if nm in st["families"]:
             raise LabError("refused", f"The family {nm!r} already ran in this investigation. A family runs once; a different hypothesis is a new family.")
