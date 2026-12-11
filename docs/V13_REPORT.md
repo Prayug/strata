@@ -751,8 +751,9 @@ Nothing below was decided for you. Each item says what each choice would change.
 ## 14. Commits and the build server
 
 Everything is pushed. The build server passed on 78ef996 (run 48856524001, finished 11:32) and on 7c5fe7c (run 48859277533, finished
-11:51; this document, the audit, the README and the evidence). One more commit followed at about 12:12 (the end of this section):
-two corrected sentences on pages, with this text. The build server's result on that last commit is not in this document.
+11:51; this document, the audit, the README and the evidence). Two more commits were pushed at 12:08 (the end of this section):
+2870232, two corrected sentences on pages, and 9f1ae7a, this text; a correction of this paragraph followed at about 12:10. The
+build server's result on these last commits is not in this document.
 
 - Pushed at 05:02 (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the build failure you knew of, then green),
   45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
@@ -819,9 +820,9 @@ two corrected sentences on pages, with this text. The build server's result on t
 - The independent re-check of fb9a3c5 (10:48-11:01; section 5), then two commits pushed at 11:17 (fb9a3c5..78ef996): 3de2765 (three ready futures plans, two studies and a backtest, run from the Futures page without the assistant: section 10) and 78ef996 (the page corrections the re-check asked for: section 5). Both change pages and browser tests only; no file of the engine or the server changed after fb9a3c5, on which the full backend suite and the lifecycle test above had run.
 - The checks on that tree: the type check clean; the whole browser suite on a copy of the tree as committed: 164 passed, 0 failed, 0 skipped (11:12-11:15; fixes/w11-recheck-fixes.md); the futures form's own proof in a browser on a copy of your data (section 10; fixes/w10-futures-form.md); the interface built again at 11:16 by the application's own step, equal file for file to a fresh build of the final sources (0 of 150 differ; 49 older files are kept beside them).
 - The build server on 78ef996 (run 48856524001, finished 11:32): passed, with the same jobs as on fb9a3c5 (the browser tests on its own Chromium among them; the optional job that reaches live data providers skipped by design).
-- A last check (11:54-12:02; section 5), then one more commit at about 12:12: two sentences on pages (a fills check's page; the
-  introduction of the Futures page's "Run a study now") with the browser test that pins the first, this report, the audit's section
-  4.18 and the check's notes. Before it was pushed: the type check clean; the whole browser suite on a copy of that tree: 164 passed,
+- A last check (11:54-12:02; section 5), then two commits pushed at 12:08: 2870232 (two sentences on pages: a fills check's page and
+  the introduction of the Futures page's "Run a study now", with the browser test that pins the first) and 9f1ae7a (this report, the
+  audit's section 4.18 and the check's notes). Before they were pushed: the type check clean; the whole browser suite on a copy of that tree: 164 passed,
   0 failed; the interface built again by the application's own step and compared with a fresh build. No file of the engine or the
   server changed.
 - **The installation (09:19-09:35).**
