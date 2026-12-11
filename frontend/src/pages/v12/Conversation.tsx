@@ -95,30 +95,36 @@ const WINDOW_WORDS: Record<string, string> = {
 const windowWords = (name: string) => WINDOW_WORDS[name] ?? name.replace(/_/g, " ");
 
 /** "6:00 PM" today, "8 Dec, 6:00 PM" another day (in this computer's own time zone). */
-function resetWords(iso: string | null | undefined): string | null {
+function resetWords(iso: string | null | undefined, withDate = false): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return null;
   const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const today = new Date();
-  if (d.toDateString() === today.toDateString()) return time;
+  if (!withDate && d.toDateString() === today.toDateString()) return time;
   return `${d.getDate()} ${d.toLocaleString("en-US", { month: "short" })}, ${time}`;
 }
 
-/** One quiet line from the program's last rate-limit report: "42% of this plan's five-hour allowance used; resets 6:00 PM." */
-export function usageLine(u: Usage | null | undefined): string | null {
+/** One quiet line from the program's last rate-limit report: "42% of this plan's five-hour allowance used; resets 6:00 PM."
+    V13 final walk: the report stored with a turn of an earlier day read as today's usage ("18% ... used; resets 1:00 PM"). For a
+    turn that did not start today (`asOf`, its start), the line says it was so at the time of that answer, with dates. */
+export function usageLine(u: Usage | null | undefined, asOf?: string | null, now: Date = new Date()): string | null {
   if (!u) return null;
+  const at = asOf ? new Date(asOf) : null;
+  const past = !!at && Number.isFinite(at.getTime()) && at.toDateString() !== now.toDateString();
   const parts: string[] = [];
   for (const w of u.windows ?? []) {
     if (typeof w?.percent !== "number" || !Number.isFinite(w.percent)) continue;
-    const r = resetWords(w.resets);
+    const r = resetWords(w.resets, past);
     const whose = parts.length ? "the" : "this plan's";
-    parts.push(`${Math.round(w.percent)}% of ${whose} ${windowWords(w.name)} allowance used${r ? `; resets ${r}` : ""}`);
+    parts.push(past ? `${Math.round(w.percent)}% of ${whose} ${windowWords(w.name)} allowance was used${r ? ` (it was to reset ${r})` : ""}`
+      : `${Math.round(w.percent)}% of ${whose} ${windowWords(w.name)} allowance used${r ? `; resets ${r}` : ""}`);
   }
-  if (u.status === "rejected" && !parts.length) parts.push("The plan's usage limit has been reached");
-  if (u.extra_usage) parts.push("usage beyond the plan is being used");
+  if (u.status === "rejected" && !parts.length) parts.push(past ? "the plan's usage limit had been reached" : "The plan's usage limit has been reached");
+  if (u.extra_usage) parts.push(past ? "usage beyond the plan was being used" : "usage beyond the plan is being used");
   if (!parts.length) return null;
   const s = parts.join(". ");
+  if (past) return `At the time of this answer (${resetWords(asOf, true)}): ${s}.`;
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 }
 
@@ -385,7 +391,7 @@ function FiguresCheck({ fc }: { fc: Turn["figures_check"] }) {
 
 /** Under a finished turn: how long it took and by whom, its steps folded into one line, and (last turn) the plan's usage. */
 function TurnFoot({ turn, showUsage }: { turn: ShownTurn; showUsage: boolean }) {
-  const usage = showUsage ? usageLine(turn.usage) : null;
+  const usage = showUsage ? usageLine(turn.usage, turn.started) : null;
   const by = turn.model ? `Claude Code (${turn.model})` : "Claude Code";
   const took = turn.status === "done" && typeof turn.seconds === "number" ? `Answered in ${duration(turn.seconds)} by ${by}.` : null;
   if (!took && !turn.steps.length && !usage) return null;

@@ -81,7 +81,8 @@ test("the three V13 pages are in the Tools menu and the palette, with the quiet 
   await expect(page.getByRole("navigation", { name: "Main" }).locator("a, button")).toHaveCount(8);
 
   await page.keyboard.press("Meta+k");
-  const input = page.getByPlaceholder("Search research, runs and strategies, or jump to a page…");
+  // V13 final walk (D5): the palette searches the Library's saved results too, and its placeholder says so
+  const input = page.getByPlaceholder("Search saved results, research, runs and strategies, or jump to a page…");
   await input.click();
   await input.fill("account rules");
   await expect(page.locator("[cmdk-item]").first()).toContainText("Account rules");
@@ -91,6 +92,31 @@ test("the three V13 pages are in the Tools menu and the palette, with the quiet 
   await page.keyboard.press("g");
   await page.keyboard.press("v");
   await expect(page).toHaveURL(/\/discover$/);
+});
+
+// V13 final walk (D4): the Tools menu opened with the focus on "Simple" and its tooltip, and the first Escape only closed the tooltip
+test("the Tools menu opens on its first item and one Escape closes it, giving the focus back to Tools", async ({ page }) => {
+  await page.goto("/library");
+  await page.getByTestId("all-tools").click();
+  await expect(page.getByTestId("tools-research").getByRole("link").first()).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tools-research")).toHaveCount(0);
+  await expect(page.getByTestId("all-tools")).toBeFocused();
+});
+
+// V13 final walk (D5): a word of a saved result's title finds it in the palette, under its own heading (the seeded library)
+test("the palette finds a saved result by a word of its title, under Library", async ({ page }) => {
+  await page.goto("/library");
+  const first = await page.evaluate(async () => (await (await fetch("/api/lib/entries?limit=50")).json()).entries.find((e: any) => e.href?.startsWith("/r/")));
+  test.skip(!first, "the seeded library holds no saved result");
+  const word = String(first.title).split(/\s+/).filter((w: string) => /^[A-Za-z]{5,}$/.test(w))[0];
+  test.skip(!word, "no plain word in the first title");
+  await page.keyboard.press("Meta+k");
+  await page.locator("[cmdk-input]").fill(word);
+  const group = page.getByTestId("palette-library");
+  await expect(group).toBeVisible();
+  await expect(group.locator("[cmdk-item]").filter({ hasText: first.title }).first()).toBeVisible();
 });
 
 test("an out-of-date record says so quietly on its library row and in one sentence on its page (synthetic stale field)", async ({ page }) => {

@@ -13,6 +13,7 @@ import { api, queryClient, useJob, useRun } from "@/lib/api";
 import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL, tone } from "@/lib/format";
 import { useBuilder, useUi } from "@/lib/store";
 import type { RunRow, Trade } from "@/lib/types";
+import { runPage } from "./runPage";
 
 export function RunDetail({ id }: { id: string }) {
   const run = useRun(id, true);
@@ -28,6 +29,18 @@ export function RunDetail({ id }: { id: string }) {
           <div className="text-sm text-fg-2">Backtest {r.status === "queued" ? "queued" : "running"} in a background worker</div>
           <JobBar job={job || { id, status: r.status, progress: r.progress, message: r.message }} onCancel={() => cancelJob(id)} />
           <div className="text-2xs text-faint">Chronological event loop · conservative fills · results are cached by config hash + dataset version</div>
+        </div>
+      </div>
+    );
+  }
+  if (r.status === "cancelled") {
+    // V13 final walk D11: a cancel is something the owner asked for, not an error: no red box, and nothing was stored
+    return (
+      <div className="flex h-full flex-col">
+        <PageHeader title={r.name} />
+        <div className="space-y-2 p-3 text-sm text-fg-2" data-testid="run-cancelled">
+          <p>This run was cancelled before it finished{typeof r.progress === "number" && r.progress > 0 ? `, at ${Math.round(r.progress * 100)}%` : ""}. Nothing was stored: no trades and no figures.</p>
+          <div className="flex items-center gap-3"><RerunButton run={r} /><RawLink id={id} /></div>
         </div>
       </div>
     );
@@ -69,12 +82,23 @@ function RawLink({ id }: { id: string }) {
   return <a className="text-xs text-fg-2 underline" href={`/api/runs/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">Open the raw stored record</a>;
 }
 
-/** A finished run with nothing to draw. It says why in the server's own words (the question the run stopped at and the
-    choices it offered, or the error it recorded) and links the raw record; it shows no figure, because there is none. */
+/** What a stored run of a kind this page does not draw is, in plain words. */
+const KIND_WORDS: Record<string, string> = {
+  discovery: "an exploration of many variants of one question", graph: "a research plan (a graph of steps)", experiment: "an experiment over several configurations",
+  optimization: "a parameter search", hires: "a finer check of the fills of a backtest", ml: "a model fit", portfolio: "a portfolio backtest",
+  stress: "a stress test", challenge: "a review of a finding", hypothesis: "a hypothesis test",
+  alpaca_access: "a check of what an Alpaca key can retrieve", collector: "a cycle of the data collector", nl_eval: "an evaluation of how written questions are read",
+};
+
+/** A finished run with nothing to draw here. A backtest or study stored without its result, or one that stopped to ask, says
+    why in the server's own words (the question it stopped at and the choices it offered, or the error it recorded). A run of
+    another kind DOES have a stored result (V13 final walk: it was told "no result is stored", which was false): it says that
+    this page draws backtests and studies, and where that kind is drawn. It shows no figure either way. */
 function NoResult({ run }: { run: RunRow }) {
   const s: any = run.summary || {};
   const decision = s.outcome === "needs_decision" ? s.decision || {} : null;
   const choices: { id?: string; label?: string; detail?: string }[] = Array.isArray(decision?.choices) ? decision.choices : [];
+  if (run.kind !== "backtest" && run.kind !== "study" && !decision) return <OtherKind run={run} />;
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={run.name} />
@@ -93,6 +117,39 @@ function NoResult({ run }: { run: RunRow }) {
           </div>
         )}
         {run.error && <p><span className="text-muted">The record also notes: </span>{String(run.error).slice(0, 600)}</p>}
+        <div className="flex items-center gap-3 pt-1">
+          <RawLink id={run.id} />
+          <a className="text-xs text-fg-2 underline" href="/results">Back to the list of runs</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A finished run of a kind this page does not draw (discovery, graph, experiment, optimization, a fills check ...): its result is
+    stored, and the page says where it can be seen: the page that draws that kind, the notebook it was made in, the backtest it
+    checks, and always the raw stored record. */
+function OtherKind({ run }: { run: RunRow }) {
+  const cfg: any = run.config || {};
+  const page = runPage(run);
+  const session: string | undefined = typeof cfg.session === "string" && cfg.session ? cfg.session : undefined;
+  const target: string | undefined = run.kind === "hires" && typeof cfg.target === "string" ? cfg.target : undefined;
+  const what = KIND_WORDS[run.kind] || `a run of kind "${run.kind}"`;
+  // the server sends the result of some kinds with the run (discovery, optimization) and keeps others in files of their own
+  // (graph.json, experiment.json) or with the backtest they check: so "no result is stored" is never said of these kinds
+  const sent = !!(run as any).result && typeof (run as any).result === "object";
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title={run.name} />
+      <div className="max-w-3xl space-y-3 p-4 text-sm text-fg-2" data-testid="run-other-kind">
+        <p className="text-fg">This run is {what}{sent ? ", and its result is stored" : ""}. This page draws backtests and studies only, so it does not show {sent ? "that result" : "runs of this kind"} here.</p>
+        <p data-testid="run-other-kind-where">
+          {page ? <>It is drawn on <a className="underline" href={page}>its own page</a>.</>
+            : session ? <>It is shown in <a className="underline" href={`/ask/${encodeURIComponent(session)}`}>the notebook it was made in</a>, if that notebook still exists.</>
+            : target ? <>It is shown with <a className="underline" href={`/results/${encodeURIComponent(target)}`}>the backtest it checks</a>, in the notebook that ran that backtest (its Performance tab).</>
+            : sent ? <>No page draws this kind of result by its own address. The raw stored record below holds all of it.</>
+            : <>No page draws this kind of run by its own address. The raw stored record below holds the run's settings and summary.</>}
+        </p>
         <div className="flex items-center gap-3 pt-1">
           <RawLink id={run.id} />
           <a className="text-xs text-fg-2 underline" href="/results">Back to the list of runs</a>

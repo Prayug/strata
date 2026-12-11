@@ -143,6 +143,7 @@ function SampleDone({ load }: { load: LoadSample }) {
     <p className="v12-under" role="status" data-testid="futures-sample-done">
       Done: the sample is loaded. {plural(load.data.datasets_written, "dataset")} written ({int(load.data.new)} new)
       {load.data.roots?.length ? ` for ${load.data.roots.join(", ")}` : ""}; they are listed under “Which bars are stored” below.
+      {load.data.files_note ? ` ${load.data.files_note}` : ""}
     </p>
   );
 }

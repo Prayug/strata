@@ -97,6 +97,8 @@ test("an account with no profit target is answered as survival, with no pass rat
   await expect(page.getByRole("heading", { name: "How long did passing take?" })).toHaveCount(0);
   await expect(page.getByTestId("account-limits")).toContainText("No interval is given: the rules have no profit target");
   await expect(page.getByTestId("account-drawdown-basis")).toContainText("closed trades at the end of each day");
+  // V13 final walk (w9shell): rules without a target have no pass rate, so the footer does not speak of one
+  await expect(page.getByTestId("account-limits")).not.toContainText("pass rate promises");
   const withTarget = { ...rules, profit_target: 3000 };
   await page.goto(`/account?backtest=${id}&rules=${encodeURIComponent(JSON.stringify(withTarget))}&size=1`);
   await expect(page.getByTestId("account-lead")).toContainText(/Started on each of the \d+ trading days/);
@@ -147,4 +149,22 @@ test("an unreadable rule sets file is named, and saving into it is refused with 
   } finally {
     fs.rmSync(file, { force: true });
   }
+});
+
+// V13 final walk (w9shell): after a rule was edited, the form and the answer's readback still named the example as the rules' source
+test("rules changed from an example say they started from it and were changed; back to its values, the example's source returns", async ({ page }) => {
+  await page.goto("/account");
+  const set = page.getByTestId("account-ruleset");
+  const example = (await set.locator("optgroup[label^='Examples'] option").first().textContent()) || "";
+  await set.selectOption({ label: example });
+  const src = page.getByLabel("Source (for your record)");
+  const own = await src.inputValue();
+  const target = page.getByLabel(/profit target/i).first();
+  const was = await target.inputValue();
+  await target.fill(String(Number(was || "0") + 500));
+  await expect(src).toHaveValue(`started from the example “${example}”, then changed`);
+  await expect(page.getByTestId("account-changed-from-example")).toBeVisible();
+  await target.fill(was);
+  await expect(src).toHaveValue(own);
+  await expect(page.getByTestId("account-changed-from-example")).toHaveCount(0);
 });

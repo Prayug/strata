@@ -217,12 +217,35 @@ def load_sample(confirm: bool) -> dict:
     from strata.futures import providers
     fs = _fs()
     before = {k.id for k in fs.keys()}
+    files = len(list(folder.glob("*.parquet")))
     keys = providers.ingest_scout_files(fs, folder)
     ids = sorted({k.id for k in keys})
     # F-157: say what was loaded, from the datasets written (the roots of their series ids), not from the promise
     roots = sorted({specs.parse_series(k.symbol)["root"] for k in keys if _parses(k.symbol)})
-    return {"datasets_written": len(ids), "roots": roots, "new": len([i for i in ids if i not in before]), "updated": len([i for i in ids if i in before]),
-            "datasets": ids}
+    out = {"datasets_written": len(ids), "roots": roots, "new": len([i for i in ids if i not in before]), "updated": len([i for i in ids if i in before]),
+           "datasets": ids}
+    out.update(_files_words(files, keys))
+    return out
+
+
+def _files_words(files: int, keys: list) -> dict:
+    """How the files of the sample became datasets (V13 final walk: "Load 50 files" was answered by "47 datasets written" and no word
+    on the other three). A dataset written from more than one file is named with its bar size; a file that was not read is counted.
+    The later file's bars are merged into the dataset (the last copy of a bar wins), so nothing is stored twice."""
+    from collections import Counter
+    n = Counter(k.id for k in keys)
+    by_id = {k.id: k for k in keys}
+    repeated = [{"dataset": i, "symbol": by_id[i].symbol, "res": by_id[i].res, "files": c} for i, c in sorted(n.items()) if c > 1]
+    skipped = max(0, files - len(keys))
+    parts = []
+    if repeated:
+        extra = sum(r["files"] - 1 for r in repeated)
+        named = ", ".join(f"{r['symbol']} at {r['res']}" for r in repeated)
+        parts.append(f"{files} files were read into {len(n)} datasets: {extra} of the files {'holds' if extra == 1 else 'hold'} bars of a dataset another file also holds "
+                     f"({named}), and their bars were merged into that one dataset.")
+    if skipped:
+        parts.append(f"{skipped} file{'s' if skipped != 1 else ''} of the folder {'were' if skipped != 1 else 'was'} not recognised as part of the sample and not loaded.")
+    return {"files": files, "files_loaded": len(keys), "files_skipped": skipped, "repeated": repeated, "files_note": " ".join(parts) or None}
 
 
 def _parses(series_id: str) -> bool:

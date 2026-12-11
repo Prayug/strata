@@ -29,7 +29,9 @@ function daysText(q: { median: number; p25: number; p75: number; min: number; ma
     const list = Object.entries(q.counts).sort((a, b) => Number(a[0]) - Number(b[0])).flatMap(([k, c]) => Array(c).fill(k));
     return `The ${plural(n, who.replace(/s$/, ""))} ${verb} ${list.join(", ")} trading days.`;
   }
-  return `Half the ${who} ${verb} ${num(q.median, 1)} trading days or fewer; the middle half ${verb} ${num(q.p25, 1)} to ${num(q.p75, 1)}, the quickest ${int(q.min)} and the slowest ${int(q.max)}.`;
+  // V13 final walk: "the middle half took 33.3 to 72.8 trading days": a count of trading days is said in whole days (the server's
+  // quartiles fall between two starts; the Monte Carlo section below already says them in whole days)
+  return `Half the ${who} ${verb} ${num(q.median, 0)} trading days or fewer; the middle half ${verb} ${num(q.p25, 0)} to ${num(q.p75, 0)}, the quickest ${int(q.min)} and the slowest ${int(q.max)}.`;
 }
 
 function rateText(r: Rate) {
@@ -180,7 +182,8 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
                 Which day such a trade counts on changes what a daily loss limit or an end-of-day trailing drawdown sees, so accounts that met one under those rules are counted as not decided.</li>
             )}
             <li>How Strata read the rules, to check against your account's terms: {d.reading}</li>
-            <li>This is research on recorded history. Nothing on this page places or routes an order, and a past pass rate promises no future payout.</li>
+            {/* V13 final walk: rules without a profit target have no pass rate, so the footer does not speak of one */}
+            <li>This is research on recorded history. Nothing on this page places or routes an order, and {survival ? "how accounts fared on past data promises nothing about the future" : "a past pass rate promises no future payout"}.</li>
           </ul>
         </Prose>
       </Section>

@@ -34,6 +34,12 @@ def alpaca_access_report():
     rep["key_stored"] = has_key
     # a report made before the key was entered no longer describes this installation
     rep["stale"] = bool(has_key and rep.get("status") == "blocked")
+    if A.offline():
+        # V13 (final walk D1): in offline mode the check sends nothing, and the page says so above whatever was found before
+        rep["offline"] = True
+        rep["summary"] = [A.OFFLINE_SUMMARY] + [x for x in (rep.get("summary") or []) if x != A.OFFLINE_SUMMARY]
+        if not rep.get("verified"):
+            rep["status"] = "offline"
     return J(rep)
 
 

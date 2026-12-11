@@ -15,10 +15,14 @@ def no_alpaca_key(monkeypatch):
     monkeypatch.setattr(S.Alpaca, "available", lambda self: (False, "no key (test)"))
 
 
-def test_without_a_key_the_provider_box_says_optional_and_not_blocked(tmp_settings, no_alpaca_key):
+def test_without_a_key_the_provider_box_says_optional_and_not_blocked(tmp_settings, no_alpaca_key, monkeypatch):
     from fastapi.testclient import TestClient
 
     from strata.api.app import app
+    # What a copy that may reach its providers says. The suite itself runs in offline mode, and since the final walk an offline
+    # copy says first that nothing was checked (tests/test_v13_fix9_shell_offline_access.py); reading the stored report sends nothing.
+    from strata.data.providers import access as A
+    monkeypatch.setattr(A, "offline", lambda: False)
     rep = TestClient(app).get("/api/data/access/alpaca").json()
     assert rep["key_stored"] is False and rep["verified"] is False
     said = " ".join(rep["summary"])

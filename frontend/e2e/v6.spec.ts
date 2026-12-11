@@ -106,12 +106,16 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   await r.getByTestId("readiness-LNG").click();
   await expect(tbl.locator('[data-capability="intraday"]')).toHaveAttribute("data-ready", "no");
 
-  // no key exists here: the state is BLOCKED, never "working", and the steps name the page the key is typed on
+  // no key exists here: the state is never "working" or verified, and the steps name the page the key is typed on.
+  // V13 final walk (w9shell 5, offline mode): this server runs with STRATA_OFFLINE=1, and an offline server now sends no request to
+  // any provider; the route reports status "offline" (not "blocked") and says first that nothing was checked and why. The
+  // "optional, not set up" words (w6-frontend) are still on the page, as the line on the stored key under it.
   const acc = r.getByTestId("alpaca-access");
-  await expect(acc).toHaveAttribute("data-status", "blocked");
-  // w6-frontend: with no key stored the heading says the connection is optional and not set up (it said "BLOCKED, no
-  // credentials", which read as a fault of the installation); data-status still says blocked
-  await expect(acc).toContainText("Alpaca: optional, not set up");
+  await expect(acc).toHaveAttribute("data-status", "offline");
+  await expect(acc).toContainText("Alpaca: offline");
+  await expect(acc).toContainText("Not checked: Strata was started in offline mode, so it sends no request to Alpaca");
+  await expect(acc).toContainText("Optional, not set up: no Alpaca key is stored");
+  await expect(acc.getByTestId("enter-key")).toHaveAttribute("data-stored", "no");
   const how = acc.getByTestId("alpaca-how");
   await expect(how.locator("li")).toHaveCount(4);
   await expect(how).toContainText("Connect a free Alpaca account");
@@ -119,7 +123,9 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   await expect(acc.getByTestId("enter-key")).toHaveAttribute("href", "/settings#alpaca");
   const rep = await (await request.get("/api/data/access/alpaca")).json();
   expect(rep.verified).toBe(false);
-  expect(rep.status).toBe("blocked");
+  expect(rep.status).toBe("offline");   // V13 final walk (w9shell 5): offline mode, see above
+  expect(rep.offline).toBe(true);
+  expect(rep.key_stored).toBe(false);
   expect(JSON.stringify(rep).toLowerCase()).not.toContain("secret\":\"");
 
   // the model-backed reader is reported as not run, with the way to configure it, never as passing

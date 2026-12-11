@@ -36,6 +36,25 @@ ALPACA_HOW = ["Create a free account at https://app.alpaca.markets/signup (an em
               "In Strata open Settings, find the panel \"Connect a free Alpaca account\", paste the Key ID and the Secret, and press Save and test.",
               "Then run the access test: Data -> Readiness -> Run the access test (or `strata access alpaca` in a terminal). It makes read-only requests and reports, per period, which expired contracts return observations."]
 
+# V13 (final walk D1): a server started with STRATA_OFFLINE=1 sends nothing to any provider. The access check used to send its four
+# unauthenticated requests anyway ("Re-check without a key" in an offline copy reached data.alpaca.markets).
+OFFLINE_SUMMARY = ("Not checked: Strata was started in offline mode, so it sends no request to Alpaca or to any other provider. "
+                   "Start Strata without offline mode to run this check.")
+
+
+def offline() -> bool:
+    import os
+    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+
+
+def offline_report(symbol: str = "SPY") -> dict:
+    """What the access check answers in offline mode: nothing was requested, and nothing is saved, so the last report made
+    online stays as it was. The server's job and route call this instead of `alpaca_matrix` (which the tests drive through a
+    mocked transport with STRATA_OFFLINE set, as the whole suite runs)."""
+    return {"provider": "alpaca", "symbol": symbol, "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "offline", "verified": False,
+            "requests": [], "matrix": [], "findings": {}, "reason": OFFLINE_SUMMARY, "summary": [OFFLINE_SUMMARY]}
+
+
 # One representative mid-month Wednesday per period asked for; each is moved to the next session if the exchange was closed.
 PERIODS = [("February 2024", date(2024, 2, 14)), ("March 2024", date(2024, 3, 13)), ("June 2024", date(2024, 6, 12)), ("December 2024", date(2024, 12, 11)), ("March 2025", date(2025, 3, 12)),
            ("June 2025", date(2025, 6, 11)), ("December 2025", date(2025, 12, 10)), ("March 2026", date(2026, 3, 11)), ("June 2026", date(2026, 6, 10))]

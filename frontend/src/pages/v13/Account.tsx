@@ -33,6 +33,14 @@ export function readSize(text: string): number | null {
   return Number.isFinite(k) && k > 0 ? k : null;
 }
 
+/** The source of rules that started from an example and were then changed. */
+export const editedSource = (example: string) => `started from the example “${example}”, then changed`;
+
+/** Whether any rule of the form differs from another form (the source and the date it was checked are not rules). */
+export function differsFrom(a: Form, b: Form): boolean {
+  return (Object.keys(b) as (keyof Form)[]).some((k) => k !== "source" && k !== "checked_on" && String(a[k] ?? "").trim() !== String(b[k] ?? "").trim());
+}
+
 const SIZE_PROBLEM = "The size is not a number above zero, so nothing was run. Write it as a plain number with a point for decimals, for example 1.5.";
 
 // true when the form cannot hold some value of the link's rules: a key missing from what the form gives back, or a different value
@@ -134,6 +142,17 @@ export default function Account() {
     });
   };
   const chosenSet = all.find((x) => x.name === chosen);
+  // V13 final walk: after a rule was edited, the form and the answer's readback still named the example as the rules' source. Once any
+  // value differs from the example the form started from, the source says so; it goes back if every value is the example's again.
+  // A source the owner typed is left alone.
+  const changedFromExample = !!chosenSet?.example && differsFrom(form, fromRules(chosenSet.rules));
+  useEffect(() => {
+    if (!chosenSet?.example) return;
+    const own = fromRules(chosenSet.rules).source;
+    const edited = editedSource(chosenSet.name);
+    if (changedFromExample && form.source === own) setForm((f) => ({ ...f, source: edited }));
+    else if (!changedFromExample && form.source === edited) setForm((f) => ({ ...f, source: own }));
+  }, [changedFromExample, chosenSet, form.source]);
   const answerRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (run.data && answerRef.current) answerRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [run.data]);
 
@@ -183,6 +202,7 @@ export default function Account() {
               {(sets.data?.saved.length ?? 0) > 0 && <optgroup label="Your rule sets">{sets.data!.saved.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</optgroup>}
               <optgroup label="Examples (not any firm's terms)">{(sets.data?.examples ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</optgroup>
             </select>
+            {changedFromExample && <p className="v12-under" data-testid="account-changed-from-example">Changed since: the rules below are as entered, no longer the example's.</p>}
           </div>
         </div>
         {sets.error && <Problem error={sets.error} what="Saved rule sets could not be read; you can still type the rules below." />}

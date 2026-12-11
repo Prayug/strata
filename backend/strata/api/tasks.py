@@ -158,8 +158,9 @@ def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict
         return {"target": payload["target"], "status": rep["status"], "reason": rep.get("reason"), "policy": rep["settings"]["exit_policy"], "text": sm.get("text"),
                 **{k: sm.get(k) for k in ("positions", "repriced", "entries_not_filled", "not_established", "bar_pnl_repriced", "tick_pnl_repriced", "difference", "exit_reason_changed")}}
     if kind == "alpaca_access":
-        from strata.data.providers.access import alpaca_matrix
-        out = alpaca_matrix(progress=progress, should_cancel=should_cancel, symbol=payload.get("symbol") or "SPY")
+        from strata.data.providers.access import alpaca_matrix, offline, offline_report
+        # V13 (final walk D1): in offline mode no request leaves the computer, not even the four unauthenticated ones
+        out = offline_report(payload.get("symbol") or "SPY") if offline() else alpaca_matrix(progress=progress, should_cancel=should_cancel, symbol=payload.get("symbol") or "SPY")
         return {"status": out["status"], "verified": out["verified"], "summary": out["summary"], "requests": len(out["requests"]), "dates": len(out["matrix"])}
     if kind == "usecase":
         from strata.research import usecase as U

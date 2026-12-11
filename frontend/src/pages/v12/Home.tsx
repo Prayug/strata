@@ -42,7 +42,7 @@ const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1)
 /** What history is stored, in one sentence, from the data folder itself (GET /api/data/coverage): how far back each symbol's
     daily prices go (SPY 1993, QQQ 1999, IWM 2000 in the full store), since when minute bars and option trades are stored, and
     the futures sample only when it is loaded. Until the coverage is known nothing about years is claimed. */
-export function storedHistory(cov: Cov[] | undefined, futuresLoaded: boolean | undefined): string {
+export function storedHistory(cov: Cov[] | undefined, futuresLoaded: boolean | undefined, futuresRoots?: string[]): string {
   const real = (cov ?? []).filter((r) => !r.synthetic && ["SPY", "QQQ", "IWM"].includes(r.symbol))
     .sort((a, b) => ["SPY", "QQQ", "IWM"].indexOf(a.symbol) - ["SPY", "QQQ", "IWM"].indexOf(b.symbol));
   const parts: string[] = [];
@@ -52,9 +52,18 @@ export function storedHistory(cov: Cov[] | undefined, futuresLoaded: boolean | u
   if (minute) parts.push(`minute by minute since ${minute}`);
   const trades = real.map((r) => year(r.option_trades?.first)).filter(Boolean).sort()[0];
   if (trades) parts.push(`real option trades since ${trades}`);
-  if (futuresLoaded) parts.push("a short recent sample of NQ, ES, RTY and YM futures");
+  // V13 final walk: the list was fixed text and left out MYM, which was stored; it is now the roots of the futures contracts stored
+  // (the server's overview), and without that list it names none
+  if (futuresLoaded) parts.push(futuresRoots?.length ? `a short recent sample of ${and(futuresRoots)} futures` : "a short recent sample of futures");
   if (!parts.length) return "Questions are answered from the market history stored on this computer.";
   return `Questions are answered from stored history: ${and(parts)}.`;
+}
+
+/** The roots of the futures contracts stored (not the spot crypto series), in the server's order of instruments. */
+export function futuresRoots(o: { instruments?: { root: string }[]; series?: { root?: string; kind?: string }[] } | undefined): string[] {
+  const held = new Set((o?.series ?? []).filter((x) => x.kind === "contract" && x.root).map((x) => x.root as string));
+  const order = (o?.instruments ?? []).map((i) => i.root);
+  return [...order.filter((r) => held.has(r)), ...[...held].filter((r) => !order.includes(r)).sort()];
 }
 
 /** True when intraday option prices can only come from recorded trades: option trades are stored, and the stored option
@@ -95,7 +104,7 @@ export function Home() {
   const choose = useChooseClaudeCode();
   const entries = useEntries({ limit: 12 });
   // whether the futures sample is stored (the same request and key as the Futures page); no answer means nothing is said
-  const futures = useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<{ loaded: boolean }>("/api/futures/overview"), retry: false, staleTime: 30_000 });
+  const futures = useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<{ loaded: boolean; instruments?: { root: string }[]; series?: { root?: string; kind?: string }[] }>("/api/futures/overview"), retry: false, staleTime: 30_000 });
   const cov = useQuery({ queryKey: ["coverage"], queryFn: () => api.get<Cov[]>("/api/data/coverage"), staleTime: 60_000 });
   const fresh = useLibraryLive();
   const list = (entries.data?.entries ?? []).slice(0, 12);
@@ -132,7 +141,7 @@ export function Home() {
       <div className="v12-narrow">
         <div className="kicker mb-5">Strata · historical market research</div>
         <h1 className="display">Ask what the market has done before.</h1>
-        <p className="lede mt-4 max-w-[620px]" data-testid="stored-history">{storedHistory(cov.data, futures.data?.loaded)}</p>
+        <p className="lede mt-4 max-w-[620px]" data-testid="stored-history">{storedHistory(cov.data, futures.data?.loaded, futuresRoots(futures.data))}</p>
         <div className="ask mt-9">
           <textarea ref={box} autoFocus rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="How often does SPY recover after a 1% down day?"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(text); } }} aria-label="Your question" data-testid="home-ask" />

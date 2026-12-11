@@ -86,7 +86,7 @@ export const useOverview = () => useQuery({ queryKey: ["v13-futures", "overview"
 export function useLoadSample() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<{ datasets_written: number; new: number; updated: number; roots?: string[] }>("/api/futures/sample/load", { confirm: true }),
+    mutationFn: () => api.post<{ datasets_written: number; new: number; updated: number; roots?: string[]; files_note?: string | null }>("/api/futures/sample/load", { confirm: true }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["v13-futures"] }),
   });
 }

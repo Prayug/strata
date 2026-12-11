@@ -210,6 +210,10 @@ def test_every_v6_route_refuses_another_machine_without_the_token(tmp_settings, 
     routes = ["/api/data/access/alpaca", "/api/data/readiness", "/api/research/usecase", "/api/data/bars/audit?symbol=SPY", "/api/ai/evaluation"]
     remote = TestClient(app, client=("203.0.113.9", 50000))
     monkeypatch.delenv("STRATA_API_TOKEN", raising=False)
+    # the status asserted below is that of a copy that may reach its providers; in offline mode (as the suite runs) the report's
+    # status is "offline" since the final walk (tests/test_v13_fix9_shell_offline_access.py). Reading the stored report sends nothing.
+    from strata.data.providers import access as A
+    monkeypatch.setattr(A, "offline", lambda: False)
     for r in routes:
         assert remote.get(r).status_code == 403, r
     assert remote.post("/api/data/budget", json={"config": {}}).status_code == 403 and remote.post("/api/data/access/alpaca").status_code == 403

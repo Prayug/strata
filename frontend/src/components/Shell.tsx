@@ -11,6 +11,7 @@ import { StatusDot } from "@/components/common";
 import { api, queryClient } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
 import { trapTab } from "@/lib/focus";
+import { runPage } from "@/pages/results/runPage";
 import { useUi } from "@/lib/store";
 
 /* The application is organised around three things people come to do. Everything else supports them.
@@ -23,7 +24,7 @@ type Item = { to: string; label: string; icon: any; key: string; match?: string[
    the first lines of the Tools menu (with what each one does), in the tool rail the first group, and in the palette. */
 export const RESEARCH: Item[] = [
   { to: "/discover", label: "What the lab tried", icon: Compass, key: "v", desc: "Every idea the research lab tested, and what came of it" },
-  { to: "/futures", label: "Futures", icon: ChartCandlestick, key: "u", desc: "Test a futures strategy on the stored NQ, ES, RTY and YM sessions" },
+  { to: "/futures", label: "Futures", icon: ChartCandlestick, key: "u", desc: "Test a futures strategy on the stored futures sessions" },
   { to: "/account", label: "Account rules", icon: ShieldCheck, key: "c", desc: "Would a strategy's trades have survived an account's rules?" },
 ];
 export const GROUPS: { id: string; label: string; hint: string; tone: string; items: Item[] }[] = [
@@ -99,11 +100,17 @@ export function elapsedWords(sec: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
 
+/** What the top bar says for a few seconds after a job is cancelled from the running-job row. */
+export function cancelledWords(name: string, status?: string, progress?: number): string {
+  const how = status === "queued" ? "before it started" : typeof progress === "number" && progress > 0 ? `at ${Math.round(progress * 100)}% done` : "";
+  return `Cancelled: ${name}${how ? `, ${how}` : ""}.`;
+}
+
 /** V13 (users r2 C2): the running-job row of the top bar. Twelve backtests took three minutes with nothing on screen saying
     that anything was running, and nothing could stop them. It shows how many jobs the server is running or has queued, how long
     the oldest has been going (from the server's start time of each run), and opens a list where each can be cancelled through
     POST /api/jobs/{id}/cancel (the server's own cancel: a queued job is dropped, a running one is asked to stop and then ended). */
-function Jobs({ active, recent }: { active: any[]; recent: any[] }) {
+function Jobs({ active, recent, onCancelled }: { active: any[]; recent: any[]; onCancelled?: (words: string) => void }) {
   const [now, setNow] = useState(() => Date.now());
   const [asked, setAsked] = useState<Record<string, "asking" | "refused">>({});
   useEffect(() => {
@@ -120,9 +127,13 @@ function Jobs({ active, recent }: { active: any[]; recent: any[] }) {
   const oldest = starts.length ? Math.min(...starts) : null;
   const cancel = async (id: string) => {
     setAsked((a) => ({ ...a, [id]: "asking" }));
+    const row = rows.find((x) => x.id === id);
     try {
       const r = await api.post<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(id)}/cancel`, {});
       if (!r?.ok) setAsked((a) => ({ ...a, [id]: "refused" }));
+      // V13 final walk D6: the row used to vanish without a word; the top bar now says what was cancelled and how far it had got
+      // (the last progress the server reported to this list)
+      else onCancelled?.(cancelledWords(row?.name || "the job", row?.status, row?.progress));
     } catch {
       setAsked((a) => ({ ...a, [id]: "refused" }));
     }
@@ -264,6 +275,14 @@ export function Shell() {
   }, [loc.pathname]);
 
   const active = jobs.data?.active || [];
+  const [cancelledNote, setCancelledNote] = useState("");
+  const cancelledTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showCancelled = (words: string) => {
+    setCancelledNote(words);
+    if (cancelledTimer.current) clearTimeout(cancelledTimer.current);
+    cancelledTimer.current = setTimeout(() => setCancelledNote(""), 6000);
+  };
+  useEffect(() => () => { if (cancelledTimer.current) clearTimeout(cancelledTimer.current); }, []);
   if (standby) return <Standby s={standby} />;
   // V13 (users r1 #342, #343, #345, #348): ONE frame on every page, the top bar. Before, the research pages had a top bar and
   // the older tools a sidebar and a status bar, so the way around changed from page to page. Futures, Account rules and what the
@@ -300,7 +319,13 @@ export function Shell() {
             {/* never taller than the room below the top bar: it scrolls inside itself (in advanced mode, or in a small or zoomed
                 window, its last lines and the Simple/Advanced switch were below the window's edge, out of reach) */}
             <PopoverContent align="start" className="max-h-[var(--radix-popover-content-available-height)] w-[520px] max-w-[calc(100vw-24px)] overflow-auto !p-4"
-              collisionPadding={8} onFocusOutside={(e) => e.preventDefault()}>
+              collisionPadding={8} onFocusOutside={(e) => e.preventDefault()}
+              // V13 final walk D4: the menu opened with the focus on "Simple", whose tooltip then took the first Escape. The focus
+              // goes to the first item instead, so one Escape closes the menu (and Radix gives the focus back to Tools).
+              onOpenAutoFocus={(e) => {
+                const first = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("[data-testid=tools-research] a");
+                if (first) { e.preventDefault(); first.focus(); }
+              }}>
               <nav aria-label="Research" className="mb-3 border-b border-line pb-3" data-testid="tools-research">
                 {RESEARCH.map((n) => (
                   <NavLink key={n.to} to={n.to} className="flex items-start gap-2.5 rounded-sm px-1 py-1.5 text-fg-2 hover:bg-bg-2 hover:text-fg" data-testid={`tools-${n.to.slice(1)}`}>
@@ -338,7 +363,8 @@ export function Shell() {
           <NavLink to="/settings" className="link hidden sm:inline" style={top}>Settings</NavLink>
         </nav>
         <span className="flex-1" />
-        {active.length > 0 && <Jobs active={active} recent={jobs.data?.recent || []} />}
+        {active.length > 0 && <Jobs active={active} recent={jobs.data?.recent || []} onCancelled={showCancelled} />}
+        <span className="tiny mute max-w-[320px] truncate" role="status" aria-live="polite" data-testid="jobs-cancelled" title={cancelledNote || undefined}>{cancelledNote}</span>
         {cov.isSuccess && !real.length && <NavLink to="/data" className="tiny hidden items-center gap-1 md:flex" style={{ color: "var(--amber)" }}><Database className="size-3" /> no market data stored</NavLink>}
         {health.isError && <span className="tiny flex items-center gap-1" style={{ color: "var(--down)" }} data-testid="api-offline">engine not reachable</span>}
         <span className="tiny mute flex items-center gap-4">
@@ -365,6 +391,20 @@ function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
   const runs = useQuery({ queryKey: ["runs", "palette"], queryFn: () => api.get<any[]>("/api/runs/search?limit=300") });
   const sessions = useQuery({ queryKey: ["notebooks", ""], queryFn: () => api.get<any[]>("/api/ai/search?q=&limit=200") });
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: () => api.get<any[]>("/api/strategies") });
+  // V13 final walk D5: saved results (the Library) were not searched here, while the Tools menu says "⌘K searches everything":
+  // "reverse" did not find "Strategy D (reverse: ...)". The Library's own search (GET /api/lib/entries?q=, a substring of the
+  // title, headline, symbol, id or reading) is asked for the longest word typed; the palette then keeps the entries holding every word.
+  const [term, setTerm] = useState("");
+  const [needle, setNeedle] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setNeedle(libraryNeedle(term)), 200);
+    return () => clearTimeout(t);
+  }, [term]);
+  const library = useQuery({
+    queryKey: ["palette-library", needle], enabled: needle.length >= 2, staleTime: 30_000,
+    queryFn: () => api.get<{ entries: { ref: string; kind: string; title: string; href?: string; symbol?: string }[] }>(`/api/lib/entries?q=${encodeURIComponent(needle)}&limit=30`),
+  });
+  const libraryHits = needle.length >= 2 ? (library.data?.entries || []).filter((e) => e.href) : [];
   const go = (to: string) => {
     nav(to);
     onClose(true);
@@ -380,7 +420,7 @@ function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
         onKeyDown={(e) => { if (e.key === "Tab") trapTab(box.current, e.nativeEvent); }}>
       <Command className="mx-auto mt-[14vh] w-[560px] max-w-[calc(100vw-24px)] overflow-hidden rounded-md border border-line-2 bg-bg-1 shadow-2xl" onClick={(e) => e.stopPropagation()}
         filter={paletteMatch} onKeyDown={(e) => e.key === "Escape" && onClose(false)}>
-        <Command.Input autoFocus placeholder="Search research, runs and strategies, or jump to a page…" className="h-10 w-full border-b border-line bg-transparent px-3 text-sm outline-none placeholder:text-faint" />
+        <Command.Input autoFocus value={term} onValueChange={setTerm} placeholder="Search saved results, research, runs and strategies, or jump to a page…" className="h-10 w-full border-b border-line bg-transparent px-3 text-sm outline-none placeholder:text-faint" />
         <Command.List className="max-h-[52vh] overflow-auto p-1 text-xs">
           <Command.Empty className="p-3 text-muted" data-testid="palette-empty">
             Nothing here contains every word typed. Saved research is in the Library; futures sessions and imported files are on the Futures page.
@@ -394,6 +434,15 @@ function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
               </Command.Item>
             ))}
           </Command.Group>
+          {libraryHits.length > 0 && (
+            <Command.Group heading="Library" className="[&_[cmdk-group-heading]]:label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5" data-testid="palette-library">
+              {libraryHits.map((e) => (
+                <Command.Item key={e.ref} value={`library ${e.title} ${e.ref} ${e.symbol || ""} ${e.kind}`} onSelect={() => go(e.href!)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
+                  <Library className="size-3.5 shrink-0 text-muted" /> <span className="truncate">{e.title}</span> <span className="ml-auto shrink-0 text-faint">{e.kind}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
           <Command.Group heading="Research sessions" className="[&_[cmdk-group-heading]]:label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
             {(sessions.data || []).map((x) => (
               <Command.Item key={x.id} value={`research ${x.title} ${x.id} ${x.match || ""}`} onSelect={() => go(`/ask/${x.id}`)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
@@ -403,7 +452,7 @@ function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
           </Command.Group>
           <Command.Group heading="Runs" className="[&_[cmdk-group-heading]]:label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
             {(runs.data || []).map((r) => (
-              <Command.Item key={r.id} value={`run ${r.name} ${r.id} ${(r.symbols || []).join(" ")} ${r.mode || ""} ${r.kind}`} onSelect={() => go(r.kind === "portfolio" ? `/portfolio/${r.id}` : `/results/${r.id}`)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
+              <Command.Item key={r.id} value={`run ${r.name} ${r.id} ${(r.symbols || []).join(" ")} ${r.mode || ""} ${r.kind}`} onSelect={() => go(runPage(r) ?? `/results/${r.id}`)} className="flex items-center gap-2 rounded-sm px-2 py-1.5 data-[selected=true]:bg-bg-3">
                 <StatusDot status={r.status} /> <span className="truncate">{r.name}</span> <span className={cn("ml-auto whitespace-nowrap", r.mode === "modeled" ? "text-warn" : "text-faint")}>{r.mode === "modeled" ? "theoretical" : r.mode === "trades" ? "trade prints" : r.mode === "historical" ? "quotes" : r.kind}</span>
               </Command.Item>
             ))}
@@ -427,6 +476,11 @@ function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
       </div>
     </div>
   );
+}
+
+/** The word of what was typed that the Library is asked for: the longest one (the server matches one substring). */
+export function libraryNeedle(typed: string): string {
+  return typed.trim().split(/\s+/).filter(Boolean).reduce((a, w) => (w.length > a.length ? w : a), "").slice(0, 100);
 }
 
 /** The palette's search: an item is kept when every word typed appears in it (any order, any case). cmdk's own score keeps
