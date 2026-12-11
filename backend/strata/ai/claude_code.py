@@ -567,6 +567,13 @@ _HEX_ID = re.compile(r"\b[0-9a-f]{12}\b")
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
 _CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\.?)?")
 _MONTH_DAY = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b")
+# A date written day first ("10 December 2026", "17-24 Dec", "the 3rd of March"): its day is no figure. Without this an answer that
+# named the data's last day was told "1 figure in this answer is not in a calculated result: 10" (V13, two real turns on the final
+# build). Only a day from 1 to 31 standing alone before a month's name; "15 trades in December" and "$10" are still checked.
+_MONTH_NAME = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+               r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)")
+_DAY = r"(?:[12]?\d|3[01])(?:st|nd|rd|th)?"
+_DAY_MONTH = re.compile(r"(?<![\w.,$%\-−])(?:" + _DAY + r"\s?[-–—]\s?)?" + _DAY + r"(?:\s+of)?\s+(?=" + _MONTH_NAME + r"\b)")
 _NUMBER = re.compile(r"(?<![\w.])([-−])?(\$)?([-−])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%|[kK]\b|M\b|[xX×](?![\w]))?(?![\w])")
 # A sign said in words just before an amount ("lost $5,256", "down 310", "made $310"): without it a figure is unsigned.
 _HEDGE = r"(?:(?:about|around|roughly|nearly|almost|approximately|over|under|some|another|a further|only|just)\s+)?"
@@ -598,6 +605,7 @@ def _figures_in_text(text: str) -> list[tuple[str, float, int, bool, bool, int]]
     t = _DATE.sub(" ", t)
     t = _CLOCK.sub(" ", t)
     t = _MONTH_DAY.sub(" ", t)
+    t = _DAY_MONTH.sub(" ", t)
     out = []
     for m in _NUMBER.finditer(t):
         whole, frac, unit = m.group(4), m.group(5) or "", m.group(6) or ""
