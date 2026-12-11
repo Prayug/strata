@@ -3,6 +3,8 @@ memory and the findings knowledge base, forward validation, ML research, the pro
 marketplace and the strategy IDE helpers."""
 from __future__ import annotations
 
+import json
+
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException
@@ -186,7 +188,21 @@ def findings(q: Optional[str] = None, symbol: Optional[str] = None, session: Opt
     """Search every notebook's recorded findings (the knowledge base)."""
     from strata.research import memory as MEM
     rows = MEM.list_findings(session, symbol, q, evidence.split(",") if evidence else None, min(limit, 500))
-    return J({"findings": [{k: r.get(k) for k in ("id", "session_id", "notebook", "run_id", "symbol", "kind", "statement", "evidence", "rank", "why", "numbers", "tags", "period_start", "period_end", "created_at", "fingerprint")}
+    # V13 (users r1 #107, #109): a notebook that recorded the same finding again (same configuration, statement, grade and reasons)
+    # is listed once, its newest record, with how many times it was recorded; records that differ in grade or reasons stay apart,
+    # each with its own reasons (they are different analyses of the same configuration, e.g. with and without matched sessions)
+    seen: dict = {}
+    kept: list[dict] = []
+    for r in rows:   # newest first
+        key = (r.get("session_id"), r.get("fingerprint"), r.get("statement"), r.get("evidence"), json.dumps(r.get("why"), sort_keys=True, default=str))
+        if key in seen:
+            seen[key]["repeats"] += 1
+            continue
+        r = {**r, "repeats": 1}
+        seen[key] = r
+        kept.append(r)
+    rows = kept
+    return J({"findings": [{k: r.get(k) for k in ("id", "session_id", "notebook", "run_id", "symbol", "kind", "statement", "evidence", "rank", "why", "numbers", "tags", "period_start", "period_end", "created_at", "fingerprint", "repeats")}
                            | {"convertible": bool((r.get("config") or {}).get("cell")), "reproducible": bool((r.get("config") or {}).get("graph") or (r.get("config") or {}).get("study") or (r.get("config") or {}).get("backtest"))} for r in rows],
               "grades": MEM.GRADES})
 

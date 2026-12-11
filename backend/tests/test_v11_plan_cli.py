@@ -88,7 +88,8 @@ def test_the_strata_command_reaches_both_without_taking_the_instance_lease(tmp_p
     assert r.returncode == 0 and r.stdout.startswith("VALID.")
     m = run(None, "mcp", "--data-dir", str(tmp_path), "--self-test", module="strata.cli")
     if importlib.util.find_spec("mcp") is None:  # the optional package is not installed: the command says so and stops
-        assert m.returncode == 3 and "strata[mcp]" in m.stderr
+        # V13 (macos-app-5): the advice names the install that works (uv into backend/.venv, extras mcp and ml), not `strata[mcp]`
+        assert m.returncode == 3 and "uv pip install" in m.stderr and "[mcp,ml]" in m.stderr
     else:
         assert m.returncode == 0 and json.loads(m.stdout.strip().splitlines()[-1])["ok"] is True
     assert not [p.name for p in tmp_path.iterdir() if "lease" in p.name or "lock" in p.name]

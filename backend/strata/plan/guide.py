@@ -111,6 +111,10 @@ CANNOT BE DONE (decline that part; never replace it with something close)
   - news and calendars: Fed / FOMC days, CPI, payrolls, earnings, option-expiration weeks, unless the user lists the dates
   - results shown in another time zone (they are in New York time: say so)
   - live prices, forecasts, advice ("should I hold my calls?"): offer the history only
+  - the fall from the RECORD high and how long it took to regain it: `rolling` reaches 400 sessions at most. Say so, then
+    offer the nearest, named as not the same: the change from the 252-session high (`rolling` "max" of close, ending_day 0)
+    to the close, and its worst value; and the page /encyclopedia/drawdown-recovery (one-year high too). "Down 10% from its
+    high", no window named: the one-year high, said so.
 
 EXAMPLES
 """
@@ -235,14 +239,14 @@ HOW TO WRITE A BACKTEST PLAN (an options position opened and closed by fixed rul
  "size": {"type": "contracts", "value": 1},               optional; default 1
  "account": {"capital": 100000, "reinvest": true, "daily_loss_limit": 1500},     optional
  "costs": {"commission_per_contract": 0.7, "slippage_percent": 3, "slippage_dollars": 0},     optional; these are the defaults
+     slippage_dollars is per share (0.01 = $1 a contract); 3% of an option under $0.34 is under a cent: say so
  "prices": "auto",
  "assumptions": [...]}
 
 LEGS. Every option is written out; there are no named structures. A vertical spread is 2 legs, a straddle or strangle 2, a
 butterfly 3 (the body "quantity": 2), an iron condor 4, a calendar 2 with different expirations, a covered call 1 sold call
 with "shares": 100 (bought and sold with every trade). Shares HELD THROUGHOUT with calls sold against them: test the calls
-alone; `underlying_change_per_100_shares` is the held shares' own gain; give both and their sum, as a sum. If a leg cannot
-be written, decline: a butterfly is never run as a single call.
+alone; `underlying_change_per_100_shares` is the held shares' own gain; give both and their sum, as a sum.
   {"id": "short_put", "side": "buy" | "sell", "right": "call" | "put", "quantity": 1, "strike": strike, "expiration": expiration}
 
 STRIKES
@@ -283,13 +287,13 @@ EXITS (whichever comes first closes the whole position; exactly one of time, aft
      A bare "200% stop" on a SOLD position (no "loss of", no "x") is read two ways: buy back at 200% of the credit (multiple
      2), or at a LOSS of 200% of it (percent 200, a buy-back at 3x). Ask which is meant.
      BOUGHT: "+50%" is profit_target percent 50; "sell at a double" is multiple 2; "-25%" is stop_loss percent 25.
-  "underlying_up" / "underlying_down": close when the underlying rises / falls this many percent from its price at entry.
+  "underlying_up" / "underlying_down": close when the underlying rises / falls this many percent from entry.
      "A 0.6% move either way" sets both.
   "time": "11:00" closes at that time on the entry day; with "sessions_later": 1 on the next session; with
      "on_expiration_day": true on the day the nearest leg expires.
-  "after_minutes": 20, within the same session.
-  "hold_to_expiration": true, settled against the official close. "Let it expire" is this; "sell at the close" or "out at
-     the bell" is "time": "close" (sold at the last recorded price).
+  "after_minutes": 20, in the same session.
+  "hold_to_expiration": true, settled at the official close ("let it expire"). "Sell at the close": "time": "close" (a leg
+     expiring that day settles so, no costs; others sell at the last recorded price).
 
 SIZE
   {"type": "contracts", "value": 2}        a fixed number of units of the position
@@ -306,7 +310,7 @@ the close) of any expiration. <<STORED NOW>>
 "close": quotes if trades hold them on under half the period's sessions, quotes on more
 (entry conditions aside; rare entries can name "prices"). A test before
 the first stored date, an instrument without that kind of price, or fills at the bid, the ask or the mid cannot be tested: say so.
-"modeled" only when the user asks for an estimate. Costs: the defaults unless the user gives others. "early_close":
+"modeled" only when the user asks for an estimate. "early_close":
 "skip_day" or "exit_at_close" only when the user says what to do on 13:00 closes.
 
 WHAT A RESULT HOLDS. Trades, win rate, net and average profit after costs with a 95% interval and p-value, drawdown, the
@@ -462,8 +466,47 @@ def backtest_guide(stored: str | None = None) -> str:
     return BACKTEST_GUIDE.replace(STORED_MARK, now) + "\n" + _examples(BACKTEST_EXAMPLES)
 
 
+ACCOUNT_GUIDE = """\
+ACCOUNT RULES (account_simulate, account_pass_rate, account_monte_carlo). Simulated accounts only: nothing here reaches a broker.
+Order of work: run the strategy as a backtest first (run_backtest; options or futures), then pass its `result_id` with `rules`.
+The rules are the USER'S OWN numbers. No firm's rules are built in and none may be assumed from a firm's name: if the user names a
+firm without the numbers, ask for them (balance, target, drawdown and its kind, daily limit), and keep `source`/`checked_on`.
+
+"rules" (one JSON object; only starting_balance is required):
+  "name", "source", "checked_on" (YYYY-MM-DD)      the user's label and where they read the rules (kept, never fetched)
+  "starting_balance": 50000
+  "profit_target": 3000                              passes on the closed balance once every condition holds (an evaluation)
+  "drawdown": {"kind": "static" | "trailing_end_of_day" | "trailing_intraday", "amount": 2000, "stops_rising_at": 100}
+       static: start minus amount, never moves. trailing_end_of_day: highest closing balance of a finished day minus amount.
+       trailing_intraday: highest equity ever, unrealised included, minus amount. stops_rising_at: the threshold locks at
+       start + this (0 = locks at the start). The account ends the moment equity touches the threshold.
+  "daily_loss_limit": {"amount": 1000, "on_breach": "stop_for_day" | "fail"}   on_breach has no default: ask
+  "position_limit": {"contracts": 5, "over_limit": "reject_trade" | "fail"}
+  "consistency": {"max_day_percent": 50}            no day may hold more than this share of the profit at passing (needs a target)
+  "min_trading_days": 5, "max_trading_days": 60, "max_calendar_days": 90
+  "fees": {"commission_per_contract": 0, "evaluation": {"amount": 150, "billing": "one_time" | "monthly"}, "reset": 0, "activation": 0}
+       commission_per_contract only for costs the trades do not already include (a backtest's pnl is after its own costs)
+  "payout": {"profit_split_percent": 90, "threshold": 500, "min_trading_days_between": 5, "buffer": 2100}   funded accounts
+       only, never with a profit_target
+
+READING THE ANSWER: stored options trades carry only their worst and best unrealised values (mae/mfe), so rules on unrealised
+equity are given as a conservative and an optimistic reading, decided only when both agree; futures trades carry per-bar marks.
+Lead with account_pass_rate's `headline.say_first` (every start less the named still-running ones; the figures the Account rules
+page shows); never quote `decided_subset` as the pass rate. Give the tool's `page` as the link to the Account rules page.
+A pass rate starts an account on every trading day; starts still running when the data ended are censored and reported apart;
+its interval is a block bootstrap (overlapping starts share trades). Monte Carlo is a model with stated assumptions, not a
+forecast; iid_trades is refused when the trades are measurably dependent. On a short history (the futures sample) say how few
+days the figures rest on.
+"""
+
+
 def guide(topic: str = "all", stored: str | None = None) -> str:
-    """The guide for one topic: "study", "backtest", or "all"."""
+    """The guide for one topic: "study", "backtest", "all" (study and backtest), "futures" or "account"."""
+    if topic == "futures":
+        from strata.futures.guide import GUIDE
+        return GUIDE
+    if topic == "account":
+        return ACCOUNT_GUIDE
     parts = []
     if topic in ("study", "all"):
         parts.append(study_guide())

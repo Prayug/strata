@@ -143,12 +143,13 @@ def test_the_id_of_a_result_is_its_plan_and_its_data_alone_whoever_runs_it(store
 
 def test_a_result_run_again_names_the_one_it_was_run_again_from_and_never_itself(tk, store, tmp_path):  # noqa: F811
     """`run_again` (used after a result's missing prices were fetched): the stored plan and question run as run_backtest
-    runs them, and the new result's origin names the old one. On unchanged data the id is the same, so there is nothing to
-    name; a record that is not a backtest, or whose plan no longer checks, is an error and nothing is stored."""
+    runs them, and the new result's origin names the old one. A record that is not a backtest, or whose plan no longer checks, is an error and nothing is stored."""
     a = tk.call("run_backtest", {"plan": bt(), "question": "a call at ten"})
     old = stored(tk, a["result_id"])[1]
     same = tk.run_again(old)
-    assert same["result_id"] == a["result_id"] and "run_again_from" not in stored(tk, a["result_id"])[0]["origin"], "the same data: the same result"
+    # V13 (saved-results, w2-RS): running again always calculates and stores a NEW record beside the old one, which stays exactly as it was
+    assert same["result_id"] != a["result_id"] and stored(tk, same["result_id"])[0]["origin"]["run_again_from"] == a["result_id"]
+    assert "run_again_from" not in stored(tk, a["result_id"])[0]["origin"] and stored(tk, a["result_id"])[1] == old
     other = tk.run_again({**old, "result_id": "0123456789ab"})  # as if the data had changed since: the ids differ
     head, rec = stored(tk, other["result_id"])
     assert head["origin"]["run_again_from"] == rec["origin"]["run_again_from"] == "0123456789ab"

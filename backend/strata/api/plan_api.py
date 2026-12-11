@@ -86,13 +86,41 @@ class PlanReq(BaseModel):
     question: Optional[str] = None
 
 
+class RunReq(PlanReq):
+    # V13 (users r1, "change and run again"): the stored result this plan was changed from, so that the new result names it in
+    # its origin (`run_again_from`) and each one's page links to the other; the stored result itself is never changed
+    run_again_from: Optional[str] = None
+
+
 @router.post("/api/plan/check")
 def plan_check(req: PlanReq):
     return _tool(_kit().call("check_plan", {"plan": req.plan}))
 
 
+def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[dict]:
+    """Run a study's or an options backtest's plan that was changed from the stored result `source`, so that the new result
+    names it in its origin (`run_again_from`), as the toolkit's own run_again does after missing prices are fetched. Like
+    run_again it always calculates (an identical stored record is not returned in its place) and stores the new result beside
+    any other, never over it. None when this cannot be done here (a futures plan, a plan that is not an object, a toolkit
+    without the hook): the caller then runs the plan the ordinary way, without the link."""
+    from strata.plan import schema as S
+    from strata.plan import toolkit as TK
+    run, safely = getattr(kit, "_run", None), getattr(kit, "_safely", None)
+    if run is None or safely is None or not isinstance(plan, dict) or plan.get("kind") not in ("study", "backtest"):
+        return None
+
+    def go():
+        node = kit.parse(plan)
+        kind = "backtest" if isinstance(node, S.Backtest) else "study" if isinstance(node, S.Study) else None
+        if kind is None:
+            raise TK.ToolError("invalid_arguments", "Only a study or an options backtest is run again this way.")
+        return run(node, kind, question, TK._uses_of(plan), again=source)
+    out = safely(go)
+    return kit._answer(out["record"]) if "record" in out else out
+
+
 @router.post("/api/plan/run")
-def plan_run(req: PlanReq):
+def plan_run(req: RunReq):
     plan = req.plan
     if isinstance(plan, str):
         import json
@@ -100,7 +128,13 @@ def plan_run(req: PlanReq):
             plan = json.loads(plan)
         except ValueError:
             pass  # the tool itself says what is wrong with the text
-    name = "run_backtest" if isinstance(plan, dict) and plan.get("kind") == "backtest" else "run_study"
+    from strata.plan.toolkit import RESULT_ID
+    source = (req.run_again_from or "").strip()
+    if source and RESULT_ID.match(source):
+        out = _run_from(_kit(), plan, req.question, source)
+        if out is not None:
+            return _tool(out)
+    name = "run_backtest" if isinstance(plan, dict) and plan.get("kind") in ("backtest", "futures_backtest") else "run_study"
     args: dict = {"plan": plan}
     if req.question:
         args["question"] = req.question

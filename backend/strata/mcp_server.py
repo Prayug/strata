@@ -19,11 +19,16 @@ What this process can and cannot do, by construction:
                    result, and a short entry for listings), named by a 12-character id the server makes itself. Nothing
                    deletes old results. The folder has a size limit (--results-mb, default 2048): once its .json files hold that
                    much, run_study, run_backtest and run_backtests are refused before calculating anything, and stored results stay readable.
+                   The `lab` tool also appends to the lab registry <data>/lab (every evaluation, append-only) and keeps a cache of
+                   the lab's arrays under <data>/cache/lab; its calculations run in this process, not in the workers. The
+                   account_* tools only read stored results.
   credentials      every environment variable that looks like a key, token or secret is removed before any part of Strata is
                    loaded, the `.env` file is not read, and the lookup of stored keys is switched off: the process and its
                    workers hold no provider credential, so no tool result can contain one.
-  network          none. The process is told to stay offline; nothing here downloads, and no language model is called.
-  brokerage        none. There is no order, account or trading code behind any tool.
+  network          none. The process is told to stay offline; nothing here downloads (no futures provider either), and no
+                   language model is called.
+  brokerage        none. There is no order or trading code behind any tool, and no brokerage account: the account_* tools
+                   simulate rules over stored backtest trades.
   time and memory  each calculation runs in one of a fixed number of worker processes with a time limit and a memory limit;
                    one that exceeds either is stopped and the tool returns the reason. A request beyond the number of workers
                    waits, then is refused. By default 3 workers on a computer with 16 GB of memory or more, else 2.
@@ -235,8 +240,8 @@ def build_toolkit(a):
 
 
 # Tools that only read; the `run_` tools also store their results (in the results folder, by id) and nothing else.
-_STORES_A_RESULT = ("run_study", "run_backtest", "run_backtests")
-_TEXT_TOOLS = {"plan_guide": "guide"}  # long prose is returned as plain text, not as a JSON string full of \n
+_STORES_A_RESULT = ("run_study", "run_backtest", "run_backtests", "lab")  # lab: its actions start, run_family, validate and conclude write the lab registry
+_TEXT_TOOLS = {"plan_guide": "guide", "lab": "guide"}  # long prose is returned as plain text, not as a JSON string full of \n (lab: its action "guide")
 
 
 def make_server(toolkit):
@@ -277,7 +282,8 @@ def make_server(toolkit):
     except Exception:  # run from a checkout that was never installed
         version = "0"
     return Server("strata", version=str(version), title="Strata market research",
-                  description="Historical market research on stored SPY, QQQ and IWM prices and option prices: typed research plans, calculated and verified.",
+                  description="Historical market research on stored SPY, QQQ and IWM prices and option prices, and a short sample of index futures: typed "
+                              "research plans, calculated and verified.",
                   instructions=T.INSTRUCTIONS, on_list_tools=on_list_tools, on_call_tool=on_call_tool)
 
 
@@ -370,8 +376,18 @@ def main(argv: list[str] | None = None) -> int:
         import anyio
         import mcp  # noqa: F401
     except ImportError:
-        print("The MCP server needs the `mcp` package, which is not installed here. Install it with: pip install 'strata[mcp]'", file=sys.stderr)
+        print("The MCP server needs the `mcp` package, which is not installed in this Python environment. In the Strata application: "
+              "Strata menu, Check for Updates, Install the Research Tools. In a terminal, in the Strata folder: "
+              "uv pip install -p backend/.venv/bin/python -e 'backend[mcp,ml]' (or backend/.venv/bin/pip install -e 'backend[mcp,ml]' "
+              "where that environment has pip).", file=sys.stderr)
         return 3
+    # V13 (macos-app-1): this tool server imported the code that is on disk now; it answers nothing for an engine that runs other
+    # code (STRATA_ENGINE_CODE is the fingerprint the engine started with, passed by ai/claude_code.py; unset: started by hand)
+    from strata.desktop import code_check
+    chk = code_check()
+    if not chk["same"]:
+        print(chk["sentence"], file=sys.stderr)
+        return 4
     if a.self_test:
         return anyio.run(self_test, list(sys.argv[1:] if argv is None else argv))
     held: dict = {"pool": None}

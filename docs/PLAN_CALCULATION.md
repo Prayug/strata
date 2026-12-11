@@ -71,6 +71,13 @@ For a session with date `d`, a moment resolves to a New York minute of day `T`, 
   session's last minute (its high and its low are both the close; if a bar exists at that minute, the bar's high is
   raised and its low lowered to contain the close). So the highest observation of the window from the open to the
   close is the session's `high`, and anything that asks whether or when a level was reached sees the closing price.
+- A **hole**: on a whole minute session with a bar in at least 75% of the minutes 570 <= m < C(d), a run of 3 or more
+  consecutive minutes between its first bar and its last that have no bar, the minutes of a market-wide trading halt
+  (2020-03-09 09:34-09:49, 2020-03-12 09:35-09:50, 2020-03-16 09:30-09:45, 2020-03-18 12:56-13:11) counting as minutes
+  with a bar. What the price did inside a hole is unknown: a `touches` not met in a window that overlaps a hole is
+  unknown; a `before`, `race` or `first_time` is unknown (not evaluable, no value) when a hole of the window starts before
+  the first minute at which either event holds, or neither holds and the window has a hole; `price` at T has no value
+  when minute T - 1 lies in a hole (V13).
 
 ## 3. Values
 
@@ -86,7 +93,7 @@ exist.
 | `close` (day k) | session `i + k`: the daily record's close |
 | `high`, `low` (day k) | session `i + k`: on a whole minute session, the highest bar high (lowest bar low) together with the session's `close`; else the daily record's high (low) |
 | `volume` (day k) | session `i + k`: the daily record's volume; no value when 20 times it is below the median of the daily record's volumes of sessions `i + k - 10` to `i + k + 10` (those that exist and have one, its own included): such a row cannot be right (the record holds rows like IWM 2019-07-30, 1,200 shares on a day the minute bars sum to 19.5 million). It comes from the daily record's provider and counts prints outside the 09:30-16:00 bars, so it is larger than a `volume_between` from the open to the close (by about 10-15% on the stored sessions) |
-| `price` at `T` (day k) | session `i + k`. `T == 570`: its `open`. `T` is the close: its `close`. Otherwise (whole minute session only) the close of the last bar with `m < T`; no value if there is none |
+| `price` at `T` (day k) | session `i + k`. `T == 570`: its `open`. `T` is the close: its `close`. Otherwise (whole minute session only) the close of the last bar with `m < T`; no value if there is none; no value when minute T - 1 lies in a hole (section 2) |
 | `highest`, `lowest` from `F` to `T` (day k) | session `i + k`; the window must exist. If `F == 570` and `T` is the close: the session's `high` (`low`). Otherwise (whole minute session only): the highest high (lowest low) of the window's observations; no value if it has none |
 | `vwap` at `T` (day k) | whole minute session only: over the bars with `m < T`, the volume-weighted average of each bar's typical price `(high + low + close) / 3`, with weight `w` = the bar's volume rounded to a whole number with `numpy.round` (1 when that is not positive; a null volume counts as 0, so its weight is 1). It is worked out exactly, in whole numbers: with `H`, `L`, `C` the bar's (already rounded) high, low and close in ten-thousandths of a unit (`round(price * 10000)`, a whole number), `N = sum((H + L + C) * w)` and `D = 3 * sum(w)`; the VWAP in ten-thousandths is `N / D` rounded to the nearest whole number, an exact tie (`2 * (N mod D) == D`) going to the even one; the value is that whole number divided by 10000. The sums are exact whatever their size (whole numbers wider than 64 bits where needed). No value when no bar has `m < T`, or when the session's bar volumes cannot be used (below) |
 | `volume_between` `F`, `T` (day k) | whole minute session only; the window must exist: the summed volume of the bars with `F <= m < T` (0 when it holds no bar). No value when the session's bar volumes cannot be used: the volumes of all its bars (570 <= m < C) sum to more than 1.5 times its `volume` (not checked when `volume` has no value). A feed's minute volumes several times the real figure (seen on Yahoo's one-minute bars) would otherwise give the session's every VWAP and window volume |
@@ -126,7 +133,7 @@ rounded to 4 decimals): `at_or_above`: `high >= L`; `above`: `high > L`; `at_or_
 | `all`, `any`, `not` | as in section 1 |
 | `weekday` (day k), `month` (day k) | session `i + k` falls on one of the days (months); unknown when that session does not exist |
 | `on_day` k of `X` | the truth of `X` looked at from session `i + k`; unknown when that session does not exist |
-| `touches` level, side, `F` to `T` (day k) | on a whole minute session: true when one of the window's observations meets the event of section 4; false otherwise (also when the window holds no observation). On a session without minute bars: when `F == 570` and `T` is the close, the daily record's high (for the two "above" sides) or low is compared with the level; otherwise unknown. Unknown when the level has no value or the window does not exist |
+| `touches` level, side, `F` to `T` (day k) | on a whole minute session: true when one of the window's observations meets the event of section 4; false otherwise (also when the window holds no observation); unknown instead of false when the window overlaps a hole (section 2). On a session without minute bars: when `F == 570` and `T` is the close, the daily record's high (for the two "above" sides) or low is compared with the level; otherwise unknown. Unknown when the level has no value or the window does not exist |
 | `before` first, second, `F` to `T` (day k) | whole minute session only (else unknown); unknown when the window does not exist or either level has no value. With `t1`, `t2` the minutes of the first of the window's observations at which each event holds: false when `first` never holds; true when `second` never holds or `t1 < t2`; unknown when `t1 == t2`; false when `t2 < t1` |
 | `dates` (day k) | the date of session `i + k` is one of the listed dates; unknown when that session does not exist |
 
@@ -134,15 +141,14 @@ rounded to 4 decimals): `at_or_above`: `high >= L`; `above`: `high > L`; `at_or_
 
 - **Period**: the sessions of `D` with `start <= date <= end` (either end open). Values may reach outside the period
   (the previous close of the period's first session is used).
-- **Selected**: sessions of the period on which every condition in `where` is true. **Not evaluable**: sessions that
-  are not selected and on which some condition is unknown; they are counted and left out. "Some condition" goes into
-  `all`, `any` and `not`: such a condition is known only when each of its parts is (whatever its own truth: an `all`
-  with one part false and another unknown is false, and the session is still not evaluable), and an `on_day` k only when
-  its condition is known looked at from session `i + k`. So a session on which one condition is false and another
-  unknown is not evaluable: it could never have been selected, and it is not compared with the sessions that could
-  (before V13 such sessions were evaluable). The other sessions of the period are **evaluable**: every condition is
-  known on them, or they are selected. Every condition is also counted by itself (true, false, unknown over the
-  period), in the order written, and cumulatively.
+- **Evaluable**: sessions of the period on which every condition in `where` is known. "Every condition" goes into `all`,
+  `any` and `not`: such a condition is known only when each of its parts is (whatever its own truth: an `all` with one part
+  false and another unknown is false, and an `any` with one part true and another unknown is true, and either way the session
+  is not evaluable), and an `on_day` k only when its condition is known looked at from session `i + k`. **Selected**: evaluable
+  sessions on which every condition is true. **Not evaluable**: the other sessions of the period; they are counted and left out.
+  A session kept for the part of an `any` that could be checked and dropped when that part was false would choose the sessions
+  by that part alone (before V13 wave 3 such sessions were selected). Every condition is also counted by itself (true, false,
+  unknown over the period, three-valued), in the order written, and cumulatively (true and known, with every one before it).
 - `frequency`: over the selected sessions, `k` = outcome true, `n` = outcome true or false; `percent = 100 * k / n`.
   Sessions whose outcome is unknown are counted apart and are in neither figure. **Baseline**: the same `k / n` over
   every evaluable session of the period, selected or not (so a condition that needs one-minute bars is compared with

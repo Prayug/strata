@@ -25,6 +25,13 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
     from strata.config import override_settings
     override_settings(data_dir=data_dir)
     from strata.api import db as _db
+    # V13 (macos-app-1): this process imported the code that is on disk now, which may not be the code its server loaded
+    from strata.desktop import code_check
+    chk = code_check()
+    if not chk["same"]:
+        _db.update_run(run_id, status="error", error=chk["sentence"], finished_at=_db.now(), message=chk["sentence"][:300])
+        q.put({"id": run_id, "status": "error", "message": chk["sentence"][:300]})
+        return
     from strata.api.tasks import execute
 
     last = [0.0]

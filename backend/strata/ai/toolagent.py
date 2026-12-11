@@ -89,9 +89,15 @@ def _close_locked() -> None:
 
 
 # This agent keeps a plan waiting for the owner's go-ahead, one plan at a time. A batch of plans has no such step here, so
-# the batch tool is not offered to it (Claude Code, which asks through the tool server, uses it); were the model to
-# name it anyway, it is still treated as a run (RUNS) and never as a lookup.
-NOT_OFFERED = ("run_backtests",)
+# the batch tool is not offered to it (Claude Code, which asks through the tool server, uses it). The lab runs its calculations
+# in the calling process, here the server's, with none of a worker's time or memory limits (w2-INT-tools F), so it is not offered
+# either. A model that names a tool it was not offered is refused at dispatch, in words, and nothing runs (_bad_call).
+NOT_OFFERED = ("run_backtests", "lab")
+WHY_NOT_OFFERED = {
+    "run_backtests": "this assistant runs one plan at a time, after the owner's go-ahead; write each plan and run it with run_backtest",
+    "lab": "the research lab is not run from this assistant (its calculations would run inside the server, with no worker's time or "
+           "memory limit)",
+}
 _POINT = re.compile(r"(?m)^(\d+)\. ")
 
 
@@ -1318,6 +1324,9 @@ class ToolAgent:
     @staticmethod
     def _bad_call(name: str, args, known: set) -> str | None:
         if name not in known and name not in APP_NAMES:
+            if name in NOT_OFFERED:  # it exists, but this assistant was not given it: refused here, never passed to the toolkit
+                return (f"The tool {name!r} is not offered to this assistant: {WHY_NOT_OFFERED.get(name, 'it is not one of its tools')}. "
+                        f"Nothing was run. The tools are: {', '.join(sorted(known | APP_NAMES))}.")
             return f"There is no tool called {name!r}. The tools are: {', '.join(sorted(known | APP_NAMES))}."
         if not isinstance(args, dict):
             return "The arguments of a tool call are one JSON object."

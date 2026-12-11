@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import polars as pl
 
+from strata.audit.bars import MARKET_WIDE_HALTS
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.plan import schema as S
@@ -31,6 +32,15 @@ OPEN = 570
 NY = S.NY
 _NYZ = ZoneInfo(NY)
 KEYW = 2048  # bar key = session index * KEYW + minute of day
+# A HOLE (section 2) is a stretch of HOLE_MINUTES or more consecutive minutes of [570, C) with no bar on a whole minute
+# session, not counting the minutes of a market-wide trading halt (nothing traded then, so no bar is the truth). SPY, QQQ
+# and IWM trade every minute; a few minutes in a row without a bar is a gap in the feed (QQQ 2016-02-22 lacks 10:26-11:11),
+# and what the price did inside it is not known. One or two missing minutes are left as they are (a minute without a
+# trade on a thin early tape). Holes are looked for only on a session that has a bar in at least DENSE_SHARE of its minutes
+# (QQQ 2016-02-22, with its hole, still has 340 of 390): on a sparser session (a thin tape, a hand-made fixture) a minute
+# without a bar is a minute without a trade, and nothing is unknown.
+HOLE_MINUTES = 3
+DENSE_SHARE = 0.75
 WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
 WEEKDAY_NUM = {"mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5}
 
@@ -243,6 +253,7 @@ class Tables:
         self.bv = m["volume"].to_numpy().astype(float)
         self.real = m["real"].to_numpy().astype(bool)
         self.bkey = self.bs * KEYW + self.bm
+        self.holes = self._holes(m)
         idx = np.arange(n, dtype=np.int64)
         self.start = np.searchsorted(self.bs, idx, "left").astype(np.int64)
         self.end = np.searchsorted(self.bs, idx, "right").astype(np.int64)
@@ -268,6 +279,34 @@ class Tables:
         self.moments: dict = {}
         self.vix: dict = {}
         self._vwap_ints = None
+
+    def _holes(self, m: pl.DataFrame) -> list[tuple[int, int, int]]:
+        """The holes of every whole minute session as (session index, first missing minute, end): the minutes a <= x < end
+        between two of its real bars that have none, outside a market-wide halt, in runs of HOLE_MINUTES or more, on the sessions with a bar
+        in at least DENSE_SHARE of their minutes."""
+        real = m.filter(pl.col("real"))
+        if not real.height:
+            return []
+        halts: dict = {}
+        for d, span in MARKET_WIDE_HALTS.items():
+            a, b = ((int(x[:2]) * 60 + int(x[3:])) for x in span.split("-"))
+            halts[d] = (a, b)  # the halt's minutes a..b (both ends) are not missing data
+        out = []
+        by_s = real.group_by("s").agg(pl.col("mm").unique().sort()).sort("s")
+        for s_, mins in zip(by_s["s"].to_list(), by_s["mm"].to_list()):
+            have = np.asarray(mins, dtype=np.int64)
+            halt = halts.get(self.dates_pl[s_])
+            if halt is not None:
+                have = np.union1d(have, np.arange(halt[0], halt[1] + 1))
+            C = int(self.C[s_])
+            if len(mins) < DENSE_SHARE * (C - OPEN):
+                continue  # a sparse session: its missing minutes are minutes without a trade
+            # between two bars only: the minutes before the first bar and after the last are what the whole-session rule
+            # allows (up to 15 at each end), and a window there keeps its section 2 meaning
+            edges = have[(have >= OPEN) & (have < C)]
+            for k in np.flatnonzero(np.diff(edges) - 1 >= HOLE_MINUTES):
+                out.append((int(s_), int(edges[k]) + 1, int(edges[k + 1])))
+        return out
 
     def vwap_ints(self):
         """The whole numbers of a VWAP (section 3), per observation: a = H + L + C in ten-thousandths, w = the volume rounded
@@ -410,14 +449,37 @@ class Evaluator:
             self.memo[k] = (F, T, ok, lo, hi)
         return self.memo[k]
 
+    def hole_from(self, F: np.ndarray, T: np.ndarray) -> np.ndarray:
+        """Per session, the first minute of [F, T) that lies in a hole (section 2), or +inf when none does."""
+        out = np.full(self.n, np.inf)
+        for s_, a, b in self.t.holes:
+            f, to = F[s_], T[s_]
+            if f >= 0 and to >= 0 and a < to and b > f:
+                out[s_] = min(out[s_], max(a, f))
+        return out
+
+    def unsure(self, f: S.At, to: S.At, *firsts: np.ndarray) -> np.ndarray:
+        """True where a hole of the window [F, T) starts before the earliest of the events found (or where none was found
+        and the window has a hole): the true first event could lie in the minutes without data."""
+        F, T, *_ = self.window(f, to)
+        h = self.hole_from(F, T)
+        e = np.full(self.n, np.inf)
+        for x in firsts:
+            e = np.fmin(e, np.where(np.isnan(x), np.inf, x))
+        return h < e
+
     def price_at(self, T: np.ndarray) -> np.ndarray:
-        """`price` at minute T of each session (T = -1: none)."""
+        """`price` at minute T of each session (T = -1: none). No value when minute T - 1 lies in a hole: the last bar
+        before T is then from before the hole, not the price at T."""
         t = self.t
         hi = self._idx(T)
         ok = t.whole & (T >= 0) & (hi > t.start)
         out = np.full(self.n, np.nan)
         if ok.any():
             out[ok] = t.bc[hi[ok] - 1]
+        for s_, a, b in t.holes:
+            if a <= T[s_] - 1 < b:
+                out[s_] = np.nan
         out = np.where(T == OPEN, t.s_open, out)
         out = np.where((T == t.C) & (T >= 0), t.d_close, out)
         out[T < 0] = np.nan
@@ -534,7 +596,7 @@ class Evaluator:
         if isinstance(v, S.TimeOf):
             return self._day0(v, lambda: self._time_of(v))
         if isinstance(v, S.FirstTime):
-            return self._day0(v, lambda: self.first_event(v.event, v.from_, v.to)[0].copy())
+            return self._day0(v, lambda: self._first_time(v))
         if isinstance(v, S.Streak):
             c = self.cond(v.of)
             good = c == 1.0
@@ -549,6 +611,11 @@ class Evaluator:
         if isinstance(v, S.PeriodClose):
             return t.period_close(v.unit, v.offset)
         raise TypeError(f"not a value: {type(v).__name__}")
+
+    def _first_time(self, v: S.FirstTime) -> np.ndarray:
+        mins = self.first_event(v.event, v.from_, v.to)[0].copy()
+        mins[self.unsure(v.from_, v.to, mins)] = np.nan  # the first time could lie in a hole before the one found
+        return mins
 
     def _extreme(self, v: S.Extreme) -> np.ndarray:
         t = self.t
@@ -690,6 +757,7 @@ class Evaluator:
         daily = _cmp(t.d_high if "above" in c.side else t.d_low, op, L)
         daily = np.where((F == OPEN) & (T == t.C), daily, np.nan)
         out = np.where(t.whole, np.where(np.isnan(mins), 0.0, 1.0), daily)
+        out[t.whole & np.isnan(mins) & self.unsure(c.from_, c.to, mins)] = np.nan  # not seen, but the window has a hole
         out[~okL] = np.nan
         return out
 
@@ -700,6 +768,7 @@ class Evaluator:
         out = np.full(self.n, np.nan)
         out = np.where(np.isnan(t1), 0.0, np.where(np.isnan(t2), 1.0, np.where(t1 < t2, 1.0, np.where(t1 == t2, np.nan, 0.0))))
         out[~(ok1 & ok2 & t.whole)] = np.nan
+        out[self.unsure(c.from_, c.to, t1, t2)] = np.nan  # a hole before the earlier event: either could lie in it
         return out
 
     # ---------- measures (sections 6 and 8)
@@ -753,7 +822,7 @@ class Evaluator:
         if isinstance(m, S.Race):
             ta, oka = self.first_event(m.a, m.from_, m.to)
             tb, okb = self.first_event(m.b, m.from_, m.to)
-            ev = sel & t.whole & oka & okb
+            ev = sel & t.whole & oka & okb & ~self.unsure(m.from_, m.to, ta, tb)  # a hole before both: not evaluable
             na, nb_ = np.isnan(ta), np.isnan(tb)
             with np.errstate(invalid="ignore"):
                 a_first = ev & ~na & (nb_ | (ta < tb))
@@ -829,20 +898,22 @@ class Evaluator:
     def select(self, where, period):
         per = self.period_mask(period)
         cs = [self.cond(c) for c in where]
+        ks = [self.known(c) for c in where]
         conds, cum = [], per.copy()
-        for c in cs:
-            cum = cum & (c == 1.0)
+        for c, k in zip(cs, ks):
+            cum = cum & (c == 1.0) & k  # true with every part of it checked, like the selected sessions
             conds.append({"true": int((per & (c == 1.0)).sum()), "false": int((per & (c == 0.0)).sum()),
                           "unknown": int((per & np.isnan(c)).sum()), "cumulative_true": int(cum.sum())})
         if cs:
             x = np.array(cs)
-            sel = per & (x == 1.0).all(axis=0)
-            # Evaluable: selected, or every condition (each one inside an all / any / not as well) has a value. A session on
-            # which one condition is false and another unknown is NOT evaluable: it could never have been selected, and
-            # counting it would fill the baseline with sessions filtered by the complement of one condition only (with a
-            # daily condition and a minute one, the decades before the minute bars).
-            known = np.logical_and.reduce([self.known(c) for c in where])
-            ne = per & ~sel & ~known
+            # Evaluable: every condition (each one inside an all / any / not as well) has a value; selected: evaluable and every
+            # condition true. A session on which one condition is false and another unknown could never have been selected,
+            # and one on which an `any` is true through one part while another part is unknown would have been kept only
+            # because of the part that could be checked: counting either would select the era without one condition's data
+            # on the other condition alone (ANY(gap up, up at 10:00) on SPY: 90.5% of "checkable" sessions instead of 79.7%).
+            known = np.logical_and.reduce(ks)
+            sel = per & (x == 1.0).all(axis=0) & known
+            ne = per & ~known
         else:
             sel, ne = per.copy(), np.zeros(self.n, dtype=bool)
         return per, conds, sel, ne

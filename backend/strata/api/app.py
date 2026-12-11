@@ -265,6 +265,18 @@ from strata.api.desktop_api import router as desktop_router  # noqa: E402
 
 app.include_router(desktop_router)  # V12.1: what the Mac application and the Status page ask
 
+from strata.api.lab_api import router as lab_router  # noqa: E402
+
+app.include_router(lab_router)  # V13: the research lab (findings, investigations, the user's holdout)
+
+from strata.api.futures_api import router as futures_router  # noqa: E402
+
+app.include_router(futures_router)  # V13: the futures pages (instruments, the collected sample, file imports, a futures result)
+
+from strata.api.account_api import router as account_router  # noqa: E402
+
+app.include_router(account_router)  # V13: the account pages (rule sets, pass rate, Monte Carlo over a stored backtest)
+
 
 def J(o) -> JSONResponse:
     return JSONResponse(content=json.loads(dumps(o)))

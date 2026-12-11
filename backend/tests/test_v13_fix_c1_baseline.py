@@ -87,13 +87,14 @@ def test_the_same_inside_one_all_condition(store):
     assert a["measure"]["baseline"] == {"k": 2, "n": 4, "percent": 50.0}
 
 
-def test_a_selected_session_stays_evaluable_when_an_any_has_an_unknown_part(store):
-    # any(gap up, up at 10:00): true on 1 (gap up, 10:00 unknown) -> selected and evaluable; 2 and 3 (false, unknown) and 0
-    # (both unknown) -> not evaluable; 4-7 known (6: gap false, up at 10 true -> selected)
+def test_a_session_true_through_one_part_of_an_any_with_another_part_unknown_is_not_evaluable(store):
+    # statistics review S4 (the old test pinned the biased rule: a session kept for the part of an `any` that could be checked)
+    # any(gap up, up at 10:00): every session with a part unknown (0-3, session 1 included though its `any` is true) is not
+    # evaluable; 4-7 are known and all four meet it (6: gap false, up at 10 true)
     a = both(store, {"symbol": "SPY", "where": [{"type": "any", "of": [GAP_UP, UP_AT_10]}], "measure": {"type": "count"}})
-    assert a["selected"] == [ISO[1], ISO[4], ISO[5], ISO[6], ISO[7]]
-    assert a["not_evaluable"] == [ISO[0], ISO[2], ISO[3]]
-    assert a["measure"]["evaluable"] == 5
+    assert a["selected"] == [ISO[4], ISO[5], ISO[6], ISO[7]]
+    assert a["not_evaluable"] == [ISO[0], ISO[1], ISO[2], ISO[3]]
+    assert a["measure"]["evaluable"] == 4
 
 
 def test_on_day_reaching_before_the_history_is_not_known(store):

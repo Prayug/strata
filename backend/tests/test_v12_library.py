@@ -258,7 +258,9 @@ def test_a_withheld_backtest_shows_the_toolkits_withheld_brief_and_no_figure_els
     assert [f["name"] for f in v["check"]["failed"]] == ["late_exits"] and not re.search(r"\d", v["check"]["method"])
     # what was asked (plan, reading, parts) and the record's own id, date and question may hold digits; the headline and the failed
     # checks are the brief's own words (a count of failures, as the toolkit gives it)
-    assert digits_outside(v, ("id", "created", "question", "plan", "reading", "parts", "unconfirmed", "headline", "neighbours", "check")) == []
+    # V13 staleness contract: `stale` names engine versions and a count of sessions stored since, never a figure of the result
+    assert digits_outside(v, ("id", "created", "question", "plan", "reading", "parts", "unconfirmed", "headline", "neighbours", "check", "stale",
+                              "subtitle")) == []   # the subtitle is the plan's own words (an exit time), like `parts`
     for call in (lambda: L.trade_rows("ccccccccccc1"), lambda: L.trade_view("ccccccccccc1", 1), lambda: L.session_rows("ccccccccccc1"),
                  lambda: L.compare_view(["ccccccccccc1", "aaaaaaaaaaa1"])):
         with pytest.raises(L.LibraryError) as e:
@@ -696,7 +698,12 @@ def test_the_cards_of_a_group_come_in_one_answer_with_the_offer_and_say_the_answ
     assert L.result_card("a00000000002") == b
     # kept per file: asked again, nothing is read again until the file changes
     key = str(results(folder) / "a00000000002.json")
-    assert L._cards[key][2] is b and L.group_cards("ta00000000001")["cards"]["a00000000002"] is b
+    kept = L._cards[key][2]
+    # the card is kept per file; its `stale` is not (data added since and the engine change it while the file does not: w4 fix 4)
+    # `subtitle` is worked out from every record file (V13 fix 6, w5-shell patch 3), so it is not kept with the card either
+    assert "stale" not in kept and {**kept, "stale": b["stale"], "subtitle": b["subtitle"]} == b and "stale" in b
+    L.group_cards("ta00000000001")
+    assert L._cards[key][2] is kept
     with pytest.raises(L.LibraryError):
         L.result_card("../etc/passwd")
 

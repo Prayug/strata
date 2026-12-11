@@ -57,7 +57,8 @@ def test_an_outcome_ten_sessions_ahead_gets_a_block_range_that_covers_the_true_r
         w = PS.wilson(m["k"], m["n"])
         missed_old += not (w[0] <= 50 <= w[1])
         assert f["against_other_sessions"]["p_value"] is None and "10 sessions" in f["against_other_sessions"]["p_value_withheld"]
-        assert "blocks resampled" in f["interval_method"]
+        # statistics review S3: a cluster-robust t interval over calendar blocks replaced the resampled percentile
+        assert "-week blocks taken as the independent draws" in f["interval_method"]
     assert missed_old / sims > 0.25   # the Wilson range: the defect
     assert missed_new / sims <= 0.15  # nominal 5%; 60 histories leave room for noise
 

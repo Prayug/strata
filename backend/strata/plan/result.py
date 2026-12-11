@@ -26,6 +26,11 @@ WITHHELD_NOTE = "The two calculations must agree session for session before a fi
 
 
 # ----------------------------------------------------------------------------- formatting
+# `interval_basis`: the method behind a study measure's range, in words (for an outcome over several sessions the block range of
+# stats.allow_for_overlap replaces it, as `interval_method`); the p-values beside it carry their own `method` (z, fisher_exact, welch)
+INTERVAL_SHARE = "Wilson score interval, sessions taken as independent; p-values here are two-sided"
+INTERVAL_MEAN = "Student t interval of the mean, sessions taken as independent; p-values here are two-sided"
+
 def _zero_unsigned(text: str) -> str:
     """A figure that shows as zero is written without a sign: "-0.00%" (a value of -0.001, or a negated zero) tells a reader nothing."""
     return text.replace("-", "", 1).replace("+", "", 1) if not any(c in "123456789" for c in text) else text
@@ -107,12 +112,13 @@ def figures(m: dict, measure: S.Node, brief: bool = False) -> dict:
         w = stats.wilson(m["k"], m["n"])
         if w:
             out["interval_95"] = [round(w[0], 2), round(w[1], 2)]
+            out["interval_basis"] = INTERVAL_SHARE   # named, so a reader can check it (users_r1 statistician: "the method is never named")
         b = m.get("baseline") or {}
         if b.get("n") and m["n"] and b["n"] > m["n"]:
             rest = stats.two_proportions(m["k"], m["n"], b["k"] - m["k"], b["n"] - m["n"])
             if rest:
                 out["against_other_sessions"] = {"other_k": b["k"] - m["k"], "other_n": b["n"] - m["n"], "other_percent": 100 * (b["k"] - m["k"]) / (b["n"] - m["n"]),
-                                                 "difference_points": rest["difference_points"], "p_value": rest["p_value"]}
+                                                 "difference_points": rest["difference_points"], "p_value": rest["p_value"], "method": rest["method"]}
         return stats.allow_for_overlap(out, m, stats.horizon(measure))  # an outcome over several sessions: block range, no z-test
     if t == "statistics":
         out = {k: m.get(k) for k in ("type", "n", "mean", "median", "std", "min", "max", "percentiles", "share_positive", "share_negative", "share_zero", "no_value", "baseline")}
@@ -120,6 +126,7 @@ def figures(m: dict, measure: S.Node, brief: bool = False) -> dict:
         if mi:
             out["mean_interval_95"] = [mi["low"], mi["high"]]
             out["t_against_zero"] = mi["t"]
+            out["interval_basis"] = INTERVAL_MEAN
         return stats.allow_for_overlap(out, m, stats.horizon(measure))
     if t == "time_distribution":
         vals = sorted(v for _, v in (m.get("values") or []))
@@ -295,7 +302,14 @@ def notes(plan: S.Study, a: dict) -> list[str]:
         gn = gm.get("n", gm.get("selected", gm.get("total")))
         if isinstance(gn, int) and 0 < gn < SMALL_SAMPLE:
             out.append(f"The group {g.label!r} has only {count(gn)}.")
-    out.append("Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.")
+    # an outcome spanning several sessions gets its ranges from whole blocks and no independent-sessions test (stats.allow_for_overlap):
+    # the general sentence would be false beside those ranges (users r1 #209)
+    spans = [stats.horizon(plan.measure)] + [stats.horizon(g.measure or plan.measure) for g in plan.groups]
+    if max(spans) >= stats.OVERLAP_SPAN:
+        out.append("The 95% ranges come from whole blocks of sessions taken as the independent draws, as named beside each range; "
+                   "no p-value is given where neighbouring sessions share the outcome.")
+    else:
+        out.append("Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.")
     return out
 
 
@@ -615,11 +629,11 @@ def _all_figures(plan: S.Study, a: dict) -> dict:
             if m1.get("type") == m2.get("type") == "frequency":
                 tp = stats.two_proportions(m1["k"], m1["n"], m2["k"], m2["n"])
                 if tp:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_points": tp["difference_points"], "p_value": tp["p_value"]}
+                    out["difference"] = {"between": [g1.label, g2.label], "difference_points": tp["difference_points"], "p_value": tp["p_value"], "method": tp["method"]}
             elif m1.get("type") == m2.get("type") == "statistics":
                 tm = stats.two_means([v for _, v in m1.get("values") or []], [v for _, v in m2.get("values") or []])
                 if tm:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_of_means": tm["difference"], "p_value": tm["p_value"]}
+                    out["difference"] = {"between": [g1.label, g2.label], "difference_of_means": tm["difference"], "p_value": tm["p_value"], "method": "welch"}
             stats.withhold_difference(out.get("difference"), max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
     return out
 

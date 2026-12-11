@@ -95,7 +95,14 @@ def environment(payload: dict, store) -> dict:  # only for the tests of the limi
     return {"secret_names": sorted(k for k in os.environ if SECRET_NAME.search(k) and k not in KEEP), "offline": os.environ.get("STRATA_OFFLINE")}
 
 
-JOBS = {"study": study, "rows": rows, "backtest": backtest, "sleep": sleep, "allocate": allocate, "environment": environment}
+def futures(payload: dict, store) -> dict:
+    """A futures plan (V13, hook P2): calculated twice by strata.futures.run, which returns the whole record."""
+    from strata.futures import run as _fr
+    return _fr.job(payload, store)
+
+
+JOBS = {"study": study, "rows": rows, "backtest": backtest, "sleep": sleep, "allocate": allocate, "environment": environment,
+        "futures_study": futures, "futures_backtest": futures}
 
 
 def run(name: str, payload: dict, root: str | None):

@@ -42,7 +42,7 @@ def test_an_assistant_can_discover_the_tools_run_a_study_and_inspect_it(tmp_path
             by = {t.name: t for t in listed}
             assert all(t.annotations.destructive_hint is False and t.annotations.open_world_hint is False for t in listed)
             # they store their own results (V12: run_backtests too)
-            assert {n for n, t in by.items() if not t.annotations.read_only_hint} == {"run_study", "run_backtest", "run_backtests"}
+            assert {n for n, t in by.items() if not t.annotations.read_only_hint} == {"run_study", "run_backtest", "run_backtests", "lab"}  # V13: the lab writes its registry
             assert by["run_study"].input_schema["required"] == ["plan"] and len(by["run_study"].description) > 100
 
             async def call(name, args):

@@ -35,6 +35,9 @@ LATE_EXAMPLE = {"trade": 7, "exit_time": "2024-03-27T15:59:00-04:00", "note": "e
 MISSED_EXAMPLE = {"trade": 3, "note": "example text of missed_exits"}
 TOP = {"result_id", "kind", "status", "reading", "parts", "assumptions", "conventions", "headline", "notes", "check", "next", "unconfirmed"}
 SHOWN = ("plan", "question", "created")  # what get_result adds: the plan as asked, the user's words, when
+# V13 staleness contract (get_result): `stale` says in words why this engine on today's data would not calculate the same record, and
+# `stale_next` what to do about it; neither carries a figure of the withheld result
+SHOWN += ("stale", "stale_next")
 
 
 def _kit(store, tmp_path):  # noqa: F811

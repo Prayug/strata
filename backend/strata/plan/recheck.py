@@ -34,6 +34,7 @@ import numpy as np
 import polars as pl
 from pydantic import BaseModel
 
+from strata.audit.bars import MARKET_WIDE_HALTS
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.plan import schema as S
@@ -44,6 +45,8 @@ DAY_END = 960  # 16:00: where the buckets of a time distribution stop
 EPOCH = date(1970, 1, 1)
 WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
 ABOVE_SIDES = ("at_or_above", "above")
+HOLE_MINUTES = 3  # section 2: this many consecutive minutes without a bar (outside a market-wide halt) are a hole ...
+DENSE_SHARE = 0.75  # ... on a session with a bar in at least this share of its minutes (a sparser one has no holes)
 
 
 # ============================================================================ section 1: the data
@@ -98,7 +101,7 @@ class Session:
     """One session of the instrument: its row of the daily record (prices rounded to 4 decimals; None where the record
     holds nothing) and, when it is a whole minute session, its bars (None otherwise)."""
 
-    __slots__ = ("date", "closing_minute", "daily_open", "daily_high", "daily_low", "daily_close", "daily_volume", "bars", "bar_volumes_usable",
+    __slots__ = ("date", "closing_minute", "daily_open", "daily_high", "daily_low", "daily_close", "daily_volume", "bars", "bar_volumes_usable", "holes",
                  "trading_day_of_month", "trading_days_left_in_month")
 
 
@@ -130,6 +133,7 @@ def _read_sessions(store: MarketStore, symbol: str) -> list[Session]:
         s.daily_volume = _number(volume[k])
         s.bars = None
         s.bar_volumes_usable = False
+        s.holes = []
         sessions.append(s)
     # a daily volume that cannot be right has no value: 20 times it is below the median of the volumes of the 21 sessions
     # i - 10 .. i + 10 (those that exist and have one, its own included)
@@ -192,6 +196,34 @@ def _attach_bars(store: MarketStore, symbol: str, sessions: list[Session]) -> No
             s.bars = Bars(m.astype(np.int64), open_[a:b][used], high[a:b][used], low[a:b][used], close[a:b][used], volume[a:b][used])
             # the bars' volumes are not used when their sum is more than 1.5 times the daily volume (unchecked without one)
             s.bar_volumes_usable = s.daily_volume is None or not math.fsum(s.bars.volume.tolist()) > 1.5 * s.daily_volume
+            s.holes = _holes_of(s)
+
+
+def _holes_of(s: Session) -> list[tuple[int, int]]:
+    """Section 2, holes: the runs of HOLE_MINUTES or more consecutive minutes x between the session's first bar and its last
+    at which it has no bar, a minute of a market-wide halt counting as one that has (nothing traded, so no bar is the truth). Each run as
+    (its first minute, the minute after its last). Only on a session with a bar in at least DENSE_SHARE of its minutes."""
+    present = set(int(x) for x in s.bars.minute.tolist())
+    if len(present) < DENSE_SHARE * (s.closing_minute - OPEN):
+        return []  # a sparse session: a minute without a bar is a minute without a trade
+    halt = MARKET_WIDE_HALTS.get(s.date)
+    if halt is not None:
+        start, end = halt.split("-")
+        first = int(start[:2]) * 60 + int(start[3:])
+        last = int(end[:2]) * 60 + int(end[3:])
+        present.update(range(first, last + 1))
+    # only between the first bar and the last: the minutes before and after them are what the whole-session rule allows
+    first_bar, last_bar = int(s.bars.minute[0]), int(s.bars.minute[-1])
+    holes, run_start = [], None
+    for x in range(first_bar, last_bar + 1):
+        missing = x not in present
+        if missing and run_start is None:
+            run_start = x
+        elif not missing and run_start is not None:
+            if x - run_start >= HOLE_MINUTES:
+                holes.append((run_start, x))
+            run_start = None
+    return holes
 
 
 def _read_vol_index(store: MarketStore, symbol: str) -> dict:
@@ -460,8 +492,24 @@ class Interpreter:
             return self.session_close(j)
         if s.bars is None:
             return None
+        if any(a <= T - 1 < b for a, b in s.holes):
+            return None  # minute T - 1 has no bar and lies in a hole: the last bar before T is not the price at T
         n = s.bars.count_before(T)
         return float(s.bars.close[n - 1]) if n else None
+
+    def hole_start(self, j: int, F: int, T: int) -> Optional[int]:
+        """The first minute of the window F..T that lies in a hole of session j, or None when no hole reaches into it."""
+        starts = [max(a, F) for a, b in self.sessions[j].holes if a < T and b > F]
+        return min(starts) if starts else None
+
+    def hidden_by_hole(self, j: int, F: int, T: int, *found: Optional[int]) -> bool:
+        """Whether a hole of the window comes before the earliest event found (or the window has a hole and no event was
+        found): what happened first might then have happened in the minutes without data."""
+        h = self.hole_start(j, F, T)
+        if h is None:
+            return False
+        seen = [m for m in found if m is not None]
+        return not seen or h < min(seen)
 
     # ------------------------------------------------------------------------ section 3: values
     def value(self, node, i: int) -> Optional[float]:
@@ -632,6 +680,8 @@ class Interpreter:
         if level is None:
             return None
         m = self.first_minute(j, *window, node.event.side, level)
+        if self.hidden_by_hole(j, *window, m):
+            return None
         return None if m is None else float(m)
 
     def _streak(self, node: S.Streak, i: int) -> Optional[float]:
@@ -806,7 +856,11 @@ class Interpreter:
         F, T = window
         if s.bars is not None:
             _, highs, lows = self.observations(j, F, T)
-            return bool(_reaches(node.side, highs, lows, level).any())  # false also when the window holds no observation
+            if _reaches(node.side, highs, lows, level).any():
+                return True
+            if self.hole_start(j, F, T) is not None:
+                return None  # not seen, but the window has minutes without data: unknown, not false
+            return False  # false also when the window holds no observation (and has no hole)
         # a session without minute bars: only the whole session can be answered, from the daily record's high or low
         if F == OPEN and T == s.closing_minute:
             extreme = s.daily_high if node.side in ABOVE_SIDES else s.daily_low
@@ -826,6 +880,8 @@ class Interpreter:
             return None  # a condition on a null is unknown, never false
         t1 = self.first_minute(j, *window, node.first.side, first_level)
         t2 = self.first_minute(j, *window, node.second.side, second_level)
+        if self.hidden_by_hole(j, *window, t1, t2):
+            return None  # a hole before the earlier of the two: either could have come first inside it
         if t1 is None:
             return False  # `first` never holds
         if t2 is None or t1 < t2:
@@ -856,24 +912,27 @@ class Chosen:
 
 
 def _choose(calc: Interpreter, period: S.Period, where: list) -> tuple[Chosen, list[dict]]:
-    """The sessions of the period, the count of every condition over them, the selected sessions (every condition
-    true) and the sessions that are not evaluable (not selected, and some condition, at any depth, has no value)."""
+    """The sessions of the period, the count of every condition over them, the sessions that are not evaluable (some
+    condition, at any depth, has no value: even an `any` that is true through one part, because a session kept for the part
+    that could be checked and dropped when it was false would choose the sessions by that part alone) and the selected
+    sessions (evaluable, and every condition true)."""
     in_period = [i for i, s in enumerate(calc.sessions)
                  if (period.start is None or s.date >= period.start) and (period.end is None or s.date <= period.end)]
     counts = [{"true": 0, "false": 0, "unknown": 0, "cumulative_true": 0} for _ in where]
     selected, not_evaluable = [], []
     for i in in_period:
         truths = [calc.truth(condition, i) for condition in where]
+        checked = [calc.known(condition, i) for condition in where]
         all_so_far = True
-        for count, t in zip(counts, truths):
+        for count, t, ok in zip(counts, truths, checked):
             count["true" if t is True else "false" if t is False else "unknown"] += 1
-            all_so_far = all_so_far and t is True
+            all_so_far = all_so_far and t is True and ok
             if all_so_far:
-                count["cumulative_true"] += 1  # this condition and every one written before it
-        if all(t is True for t in truths):
+                count["cumulative_true"] += 1  # this condition and every one written before it, each fully checked
+        if not all(checked):
+            not_evaluable.append(i)  # some condition has a part with no value: whether it would be chosen is not known
+        elif all(t is True for t in truths):
             selected.append(i)
-        elif not all(calc.known(condition, i) for condition in where):
-            not_evaluable.append(i)  # not selected, and some condition has no value: it is not known whether it would be
     return Chosen(in_period, selected, not_evaluable), counts
 
 
@@ -1049,6 +1108,9 @@ def _race(calc: Interpreter, measure: S.Race, selected: list[int]) -> dict:
             continue
         ta = calc.first_minute(i, *window, measure.a.side, level_a)
         tb = calc.first_minute(i, *window, measure.b.side, level_b)
+        if calc.hidden_by_hole(i, *window, ta, tb):
+            not_evaluable += 1  # a hole before the first event found: which came first is not known
+            continue
         if ta is not None and (tb is None or ta < tb):
             outcome = "a_first"
         elif tb is not None and (ta is None or tb < ta):

@@ -127,10 +127,19 @@ def _spark(xs: list, n: int = 60) -> list:
 
 
 def load_result(rid: str) -> dict:
+    """A stored run's result.json, with `notices`: what the V13 corrections change in its stored figures, decided from what it
+    stored (plan/affected.py `notices`; worked out on reading, the file is never rewritten)."""
     p = run_dir(rid) / "result.json"
     if not p.exists():
         raise FileNotFoundError(rid)
-    return json.loads(p.read_text())
+    out = json.loads(p.read_text())
+    if isinstance(out, dict):
+        from strata.plan.affected import notices
+        try:
+            out["notices"] = notices(out)
+        except Exception:  # noqa: BLE001  (a notice that cannot be worked out is left out; the stored result is still shown)
+            out["notices"] = []
+    return out
 
 
 def load_trades(rid: str) -> list[dict]:

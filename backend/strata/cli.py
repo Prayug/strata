@@ -567,6 +567,14 @@ def cmd_migrate(a):
         print(f"moved {out['moved_files']} files; a record of the migration is in {root / 'migrations'}")
 
 
+def cmd_futures(a):
+    """`strata futures ...` (V13): strata.futures.providers.cli on the configured data folder. CNBC is never requested."""
+    from strata.futures import providers
+    code = providers.cli(list(a.rest or []))
+    if code:
+        sys.exit(code)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("mcp", "plan"):
@@ -717,6 +725,10 @@ def main(argv=None):
     p.add_argument("--verify", action="store_true", help="only check the backup; restore nothing")
     p.add_argument("--force", action="store_true", help="restore into a data directory that already holds data")
     p.set_defaults(fn=cmd_restore)
+    p = sub.add_parser("futures", help="futures bars: import a CSV/Parquet file, import the V13 sample folder (import-scout), quality, list; "
+                                       "fetch is BTC-USD from Coinbase only (no futures provider is fetched)")
+    p.add_argument("rest", nargs=argparse.REMAINDER, help="import <file> <ROOT> | import-scout <folder> | quality [--root R] | list | fetch BTC")
+    p.set_defaults(fn=cmd_futures)
     p = sub.add_parser("ingest", help="download from a configured provider")
     p.add_argument("provider", choices=["thetadata", "polygon", "databento", "orats"])
     p.add_argument("symbol")
@@ -729,6 +741,13 @@ def main(argv=None):
     if a.data_dir:
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
+    elif a.cmd == "serve":  # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected
+        from strata.config import REPO_ROOT, get_settings
+        from strata.desktop import data_missing
+        missing = data_missing(get_settings().data_dir, REPO_ROOT)
+        if missing:
+            print(missing, file=sys.stderr, flush=True)  # not "NOT STARTED.": the application reads that as another server
+            sys.exit(3)
     from strata.core import instance
     if a.cmd != "serve":
         # a command waits out a lease whose holder may have gone; the server goes on standby instead

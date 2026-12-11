@@ -165,7 +165,9 @@ def test_an_exit_kind_the_trade_carries_is_used_with_the_age_of_its_price():
                    exit_ts=1705696200)
     d = I.exit_detail(older)
     assert d["label"] == "from an earlier trade" and d["price_age_seconds"] == 120 and d["delay_seconds"] == 0
-    assert d["note"] == "Closed at the planned time, 15:30, at the contract's last trade, which was 2 minutes old."
+    # V13 recompute-backtests-2: the recorded age counts from the end of the trade's one-minute bar, so the sentence gives the range
+    assert d["note"] == ("Closed at the planned time, 15:30, at the contract's last trade, made in the one-minute bar that ended 2 minutes "
+                         "earlier (120-180 s before).")
 
 
 def test_an_older_on_time_exit_never_claims_the_exact_time():
@@ -299,7 +301,9 @@ def _freq_study(other_n: int | None = None) -> dict:
 def test_the_short_answer_of_a_study_is_its_figure_one_comparison_and_the_wording_counted_once():
     a = I.answer(_freq_study())
     assert a["figure"] == {"value": "60.0%", "caption": "60 of 100 sessions"}
-    assert a["short"] == ["A second measure on the same sessions came to 38.0% (38 of 100): 22.0 points lower."]
+    # w5 (#195): the second measure is named, not only numbered
+    assert a["short"] == ["A second measure on the same sessions, how often the close is below the price 5 minutes after the open, came to 38.0% "
+                          "(38 of 100): 22.0 points lower."]
     assert a["counted"] == ("Sessions on which the close is above the price 5 minutes after the open, out of the sessions on which "
                             "the price 5 minutes after the open is above the open.")
     assert a["lead"].startswith("On 60 of 100 qualifying sessions (60.0%), the close is above")   # kept for older readers
@@ -447,7 +451,7 @@ def test_the_real_follow_the_candle_backtest_is_answered_in_plain_words():
     f = {x["id"]: x for x in I.backtest(r)["findings"]}
     assert f["costs"]["title"] == "Costs turned a profit into a loss"
     # every exit of this test was at the planned time, from a trade recorded in the five minutes before it
-    assert I.exit_kinds(r["_trades"]) == [{"kind": "on_time", "label": "at the planned time", "count": 706}]
+    assert I.exit_kinds(r["_trades"]) == [{"kind": "on_time", "label": "on time", "count": 706}]   # w5: "on time" (A3)
     assert "exits" not in f
 
 
@@ -475,7 +479,8 @@ def test_the_real_first_candle_study_answers_with_its_figure_and_leaves_out_the_
     r = _load("48f1880a8146")
     a = I.answer(r)
     assert a["figure"] == {"value": "50.9%", "caption": "1,385 of 2,720 sessions"}
-    assert a["short"] == ["A second measure on the same sessions came to 54.0% (1,470 of 2,720): 3.1 points higher."]
+    assert a["short"] == ["A second measure on the same sessions, how often the close is above the price 5 minutes after the open, came to 54.0% "
+                          "(1,470 of 2,720): 3.1 points higher."]
     assert a["counted"].startswith("Sessions on which either (") and a["counted"].endswith("differs from the open.")
     # the 26 sessions with a flat first candle are too few to compare with (the outcome cannot happen on them)
     assert "baseline" not in {f["id"] for f in I.study(r)["findings"]}

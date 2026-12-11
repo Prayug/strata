@@ -16,6 +16,9 @@ router = APIRouter()
 
 
 # ----------------------------------------------------------------------------- provider access
+NO_ALPACA_KEY = ("Optional, not set up: no Alpaca key is stored. Everything already stored on this computer works without one; "
+                 "a key is needed only to download more history from Alpaca.")
+
 @router.get("/api/data/access/alpaca")
 def alpaca_access_report():
     """The last access report. Without one, the state is derived from whether a key is stored: nothing is requested here."""
@@ -25,7 +28,8 @@ def alpaca_access_report():
     has_key = S.Alpaca().available()[0]
     if rep is None:
         rep = {"provider": "alpaca", "symbol": "SPY", "status": "blocked" if not has_key else "not_run", "verified": False, "requests": [], "matrix": [], "findings": {},
-               "summary": ["BLOCKED: no Alpaca key is stored, so nothing about this account can be established."] if not has_key else ["A key is stored. The access check has not been run yet."],
+               # optional, said as such: to someone who only studies stored prices a "BLOCKED" alarm read as something broken (r1 #341, #344)
+               "summary": [NO_ALPACA_KEY] if not has_key else ["A key is stored. The access check has not been run yet."],
                **({"needs": ["ALPACA_API_KEY", "ALPACA_API_SECRET"], "how": A.ALPACA_HOW} if not has_key else {})}
     rep["key_stored"] = has_key
     # a report made before the key was entered no longer describes this installation

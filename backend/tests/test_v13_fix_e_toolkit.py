@@ -75,7 +75,8 @@ def test_a_group_that_is_not_text_is_refused_in_words(kit, tool):
 def test_an_unexpected_failure_inside_a_tool_is_returned_as_an_error_without_its_python_message(kit, monkeypatch):
     def boom(*a, **k):
         raise FileNotFoundError("/Users/someone/private/folder/x.tmp")
-    monkeypatch.setattr(kit.results, "save", boom)
+    # V13 (saved-results, w2-RS): results are stored with `create` (never replacing a record), not `save`
+    monkeypatch.setattr(kit.results, "create", boom)
     out = kit.call("run_study", {"plan": PLAN})
     assert out["error"]["kind"] == "internal" and "FileNotFoundError" in out["error"]["message"]
     assert "/Users/someone" not in json.dumps(out)
@@ -90,4 +91,6 @@ def test_a_result_of_an_older_engine_is_not_written_over_by_the_same_plan_run_af
     newer = kit.call("run_study", {"plan": PLAN, "question": "newer engine"})
     assert newer["result_id"] != first["result_id"]
     kept = json.loads((tmp_path / "plan_results" / f"{first['result_id']}.json").read_text())
-    assert kept["question"] == "same engine" and kept["engine_version"] != C.ENGINE_VERSION
+    # V13 (saved-results, w2-RS): the same plan asked again is answered from the stored record, which is never rewritten, so it
+    # keeps the question it was first asked with ("older engine"); the repeat is noted beside it (<id>.asked.jsonl)
+    assert kept["question"] == "older engine" and kept["engine_version"] != C.ENGINE_VERSION

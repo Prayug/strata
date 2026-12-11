@@ -21,6 +21,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -212,19 +213,67 @@ class ResultStore:
 
     def save(self, rid: str, record: dict, head: dict) -> None:
         """Write a result and its listing entry, each through a temporary file of this writer's own (two runs of one plan at
-        once, in one process or in two, write the same id: each file is replaced whole, and the last complete writer wins)."""
+        once, in one process or in two, write the same id: each file is replaced whole, and the last complete writer wins).
+        The toolkit itself stores through `create`, which never replaces a record."""
         self.root.mkdir(parents=True, exist_ok=True)
         for part, obj in (("", record), (".head", head)):
-            p = self._path(rid, part)
-            fd, name = tempfile.mkstemp(dir=self.root, prefix=f".{rid}{part}.", suffix=".tmp")
+            self._write(rid, part, obj)
+
+    def _write(self, rid: str, part: str, obj: dict) -> None:
+        p = self._path(rid, part)
+        fd, name = tempfile.mkstemp(dir=self.root, prefix=f".{rid}{part}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(json.dumps(obj, default=str, separators=(",", ":")))
+            os.replace(name, p)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(name)
+            raise
+
+    def create(self, rid: str, record: dict, head: dict) -> bool:
+        """Store a NEW result: False, with nothing written, when a record of this id is already stored. A stored record is never
+        replaced (V13, saved-results-1). The record is put in place with a hard link, which fails when the name exists, so two
+        writers of one id (two processes, two threads) cannot both succeed and cannot leave a mixed record; the listing entry is
+        written after it, by the writer whose record it is."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        p = self._path(rid)
+        fd, name = tempfile.mkstemp(dir=self.root, prefix=f".{rid}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(json.dumps(record, default=str, separators=(",", ":")))
             try:
-                with os.fdopen(fd, "w") as f:
-                    f.write(json.dumps(obj, default=str, separators=(",", ":")))
-                os.replace(name, p)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.unlink(name)
-                raise
+                os.link(name, p)
+            except FileExistsError:
+                return False
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(name)
+        self._write(rid, ".head", head)
+        return True
+
+    def note_asked_again(self, rid: str, entry: dict) -> None:
+        """Record that a stored result was asked for again (a reference beside it, one JSON line per repeat; the record and its
+        listing entry are not touched). Lines are short and appended in one write, so two writers do not mix them."""
+        p = self.root / f"{self._path(rid).stem}.asked.jsonl"
+        line = json.dumps(entry, default=str, separators=(",", ":"))[:4000] + "\n"
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        try:
+            os.write(fd, line.encode())
+        finally:
+            os.close(fd)
+
+    def asked_again(self, rid: str, most: int = 50) -> list[dict]:
+        p = self.root / f"{self._path(rid).stem}.asked.jsonl"
+        out: list[dict] = []
+        try:
+            lines = p.read_text().splitlines()
+        except OSError:
+            return out
+        for line in lines[-most:]:
+            with contextlib.suppress(ValueError):
+                out.append(json.loads(line))
+        return out
 
     def size(self) -> int:
         """Bytes held by the folder's *.json files (results and their listing entries); a missing folder holds nothing."""
@@ -244,17 +293,89 @@ class ResultStore:
             raise ToolError("not_found", f"There is no stored result {rid!r}. `list_research` lists the stored results.")
         return json.loads(p.read_text())
 
-    def heads(self, limit: int = 50) -> list[dict]:
+    def heads(self, limit: int | None = 50) -> list[dict]:
+        """Listing entries, newest first by the time each result was made (`created`; a stored record's file time is not its
+        age). limit=None reads every one (list_research searches all of them, V13 saved-results-3); each is parsed once per
+        file and kept, keyed by its size and modification time."""
         if not self.root.is_dir():
             return []
-        files = sorted(self.root.glob("*.head.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         out = []
-        for f in files[:limit]:
-            try:
-                out.append(json.loads(f.read_text()))
-            except (OSError, ValueError):
+        for f in self.root.glob("*.head.json"):
+            h = self._head(f)
+            if h is not None:
+                out.append(h)
+        out.sort(key=lambda h: (str(h.get("created") or ""), str(h.get("result_id") or "")), reverse=True)
+        return out if limit is None else out[:limit]
+
+    def _head(self, f: Path) -> dict | None:
+        try:
+            st = f.stat()
+        except OSError:
+            return None
+        sig = (st.st_size, st.st_mtime_ns)
+        hit = _HEADS.get(str(f))
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        try:
+            h = json.loads(f.read_text())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(h, dict):
+            return None
+        _HEADS[str(f)] = (sig, h)
+        return h
+
+
+_HEADS: dict = {}  # head file -> ((size, mtime_ns), parsed head): heads are small and never change once written
+
+
+# ----------------------------------------------------------------------------- what a calculation is (V13, saved-results-1)
+NO_REUSE_ENV = "STRATA_NO_RESULT_CACHE"  # "1": every run calculates again (and is stored under a new id beside the old one)
+CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
+NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py"})  # read-time only
+REUSED_NOTE = ("The same plan was calculated before on the same stored data by the same code; this is that stored result (made {created}), "
+               "returned without calculating it again.")
+_code_lock = threading.Lock()
+_code: list[str] = []
+
+
+def code_fingerprint() -> str:
+    """In a development tree (the package runs from a git checkout, as the installed application does) a hash of the calculation
+    sources, worked out once per process: ENGINE_VERSION is not moved for every change to them, and a stored result is reused
+    only when the code that would calculate it again is the code that did. "" outside a checkout (ENGINE_VERSION alone)."""
+    if not _code:
+        with _code_lock:
+            if not _code:
+                _code.append(_work_out_code_fingerprint())
+    return _code[0]
+
+
+def _work_out_code_fingerprint() -> str:
+    from strata.config import REPO_ROOT
+    if not (REPO_ROOT / ".git").exists():
+        return ""
+    root = Path(__file__).resolve().parents[1]
+    h = hashlib.sha256()
+    for pkg in CODE_PACKAGES:
+        for f in sorted((root / pkg).rglob("*.py")):
+            rel = f.relative_to(root).as_posix()
+            if rel in NOT_CALCULATION:
                 continue
-        return out
+            try:
+                h.update(rel.encode() + b"\0" + f.read_bytes() + b"\0")
+            except OSError:
+                continue
+    return h.hexdigest()[:16]
+
+
+def _reuse_off() -> bool:
+    return os.environ.get(NO_REUSE_ENV) == "1"
+
+
+def _nth_id(node, key: str, n: int) -> str:
+    """The id of a calculation: the plan's id with its identity; when that is taken by a record that is not reused (withheld, or
+    stored with reuse off), the n-th one given after it. A stored record is never replaced, so a new one needs a new id."""
+    return RS.plan_id(node, key if n == 1 else f"{key}|stored again {n}")
 
 
 # ----------------------------------------------------------------------------- small helpers
@@ -263,7 +384,23 @@ def _now() -> str:
 
 
 VIA = ("mcp", "website", "command_line")
-CONSULTING = ("get_result", "get_rows", "get_trades", "get_trade", "chart_data", "compare_results", "get_research")  # they read a stored result
+CONSULTING = ("get_result", "get_rows", "get_trades", "get_trade", "chart_data", "compare_results", "get_research", "account_simulate", "account_pass_rate",
+              "account_monte_carlo")  # they read a stored result
+FUTURES_KINDS = ("futures_study", "futures_backtest")  # V13: futures plans go through the same tools (strata.futures)
+
+
+def _ft():
+    """strata.futures.tools, imported only when a futures plan or record is handled: a defect there cannot stop the option tools."""
+    from strata.futures import tools as FT
+    return FT
+
+
+def _is_future(rec: Any) -> bool:
+    return isinstance(rec, dict) and rec.get("asset_class") == "future"
+
+
+def _futures_node(node: Any) -> bool:
+    return getattr(node, "kind", None) in FUTURES_KINDS
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -347,7 +484,12 @@ def _round(x: Any) -> Any:
     if isinstance(x, list):
         return [_round(v) for v in x]
     if isinstance(x, float):
-        return round(x, 2) if abs(x) >= 1 else round(x, 4)
+        if x != 0 and abs(x) < 0.0001 and math.isfinite(x):
+            # two significant figures, never 0.0: a sign test's p of 3e-07 came out "p 0.0", which the assistant read as "rules out
+            # chance" with a p of zero (users_r1 impatient); and never -0.0 (shown as "-0.00%")
+            return float(f"{x:.2g}")
+        r = round(x, 2) if abs(x) >= 1 else round(x, 4)
+        return r + 0.0 if r == 0 else r
     return x
 
 
@@ -496,18 +638,90 @@ class Toolkit:
             origin["run_again_from"] = again
         return origin
 
-    def _store(self, rec: dict, uses: list[str], batch: dict | None = None, again: str | None = None) -> None:
-        """Store one result and its listing entry, with its provenance. The id is the plan's and the data's alone."""
+    def _store(self, rec: dict, uses: list[str], batch: dict | None = None, again: str | None = None, node=None, key: str = "",
+               question: Any = None) -> dict:
+        """Store one NEW result and its listing entry, with its provenance, and return the record as stored (V13).
+
+        A stored record is never replaced. When its id is taken (the same plan, data and code were stored by another writer
+        meanwhile), the stored one is returned if it may be reused; otherwise (it is withheld, reuse is switched off, or this is
+        a run_again) this result is stored under a new id, the plan's id with the identity and a count, beside the old one."""
         from strata.config import ENGINE_VERSION
-        origin = self._origin(uses, batch, again if again != rec.get("result_id") else None)
-        if origin is not None:
-            rec["origin"] = origin
+        origin = self._origin(uses, batch, again)
         rec["engine_version"] = ENGINE_VERSION
-        head = {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline")}
-        if origin is not None:
-            head["origin"] = origin
+        head = {k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")}
+        if rec.get("asset_class"):
+            head["asset_class"] = rec["asset_class"]  # V13: a futures result is listed as one
         head["engine_version"] = ENGINE_VERSION
-        self.results.save(rec["result_id"], rec, head)
+        rid, n = rec["result_id"], 1
+        while True:
+            if origin is not None:
+                if again and again != rid:  # a result never names itself as the one it was run again from
+                    origin["run_again_from"] = again
+                else:
+                    origin.pop("run_again_from", None)
+                rec["origin"] = head["origin"] = origin
+            rec["result_id"] = rid
+            head_now = {"result_id": rid, "kind": rec.get("kind"), **head}
+            if self.results.create(rid, rec, head_now):
+                return rec
+            if again is None and not _reuse_off():
+                old = self._reusable(rid)
+                if old is not None:
+                    return self._reused(old, question, uses, batch)
+            n += 1
+            if node is None or n > 1000:
+                raise ToolError("internal", "A result of this id is already stored and no other id could be given to this one; nothing was replaced.")
+            rid = _nth_id(node, key, n)
+
+    def _stored_identical(self, node, key: str) -> dict | None:
+        """A stored record of this very calculation that may be reused: under the plan's id, or under the ids given when that one
+        was taken (a withheld record, a run with reuse off), in the order they were given; None at the first id not stored."""
+        if _reuse_off():
+            return None
+        for n in range(1, 51):
+            rid = _nth_id(node, key, n)
+            try:
+                if not self.results._path(rid).is_file():
+                    return None
+            except ToolError:
+                return None
+            old = self._reusable(rid)
+            if old is not None:
+                return old
+        return None
+
+    def _identity(self, node) -> str:
+        """What a result is a calculation of, besides its plan: the data it reads (uncommitted writes included: dataset_version
+        commits them first), the engine version, and in a development tree the calculation sources (`code_fingerprint`)."""
+        from strata.config import ENGINE_VERSION
+        code = code_fingerprint()
+        return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+
+    def _reusable(self, rid: str) -> dict | None:
+        """The stored record of this id when it may be returned instead of calculating again: confirmed (or a backtest that made
+        no trade), by this engine and this code. A withheld record is never reused (it is calculated again)."""
+        from strata.config import ENGINE_VERSION
+        if _reuse_off():
+            return None
+        try:
+            rec = self.results.load(rid)
+        except (ToolError, OSError, ValueError):
+            return None
+        if not isinstance(rec, dict) or rec.get("status") not in ("confirmed", "empty") or rec.get("engine_version") != ENGINE_VERSION:
+            return None
+        if rec.get("code_fingerprint", "") != code_fingerprint():
+            return None
+        return rec
+
+    def _reused(self, rec: dict, question: Any, uses: list[str], batch: dict | None) -> dict:
+        """Hand back a stored record for an identical request. Nothing of it is changed: the repeat is noted beside it."""
+        entry = {"created": _now(), "question": _text(question, self.limits.text_chars)}
+        if self.origin is not None:
+            with self._lock:
+                entry["origin"] = {**self.origin, "session": self.session, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
+        with contextlib.suppress(OSError):
+            self.results.note_asked_again(rec["result_id"], entry)
+        return {**rec, "_reused": True}
 
     # ------------------------------------------------------------------ what is stored
     def _fingerprint(self, *symbols: str) -> str:
@@ -535,7 +749,7 @@ class Toolkit:
         import polars as pl
         st = self.store
         symbols = sorted(st.stored_symbols())
-        mark = self._fingerprint(*symbols)
+        mark = self._fingerprint(*symbols) + self._futures_mark()
         with self._lock:
             if self._described and self._described[0] == mark:
                 return self._described[1]
@@ -583,11 +797,12 @@ class Toolkit:
             if item["volatility_index"] not in vol:
                 del item["volatility_index"]
         instruments.sort(key=lambda i: (bool(i.get("synthetic")), i["symbol"]))
+        futures = self._futures_described()
         out = {
             "instruments": instruments,
             "volatility_indexes": list(vol.values()),
             "not_stored": [
-                "any other ticker, index, future, currency or crypto",
+                "any other ticker, index, currency or crypto" if futures else "any other ticker, index, future, currency or crypto",
                 "prices before 09:30 or after 16:00 New York time (no premarket, no after-hours)",
                 "one-minute bars before the first date shown above (only daily bars exist before it)",
                 "the VIX during the day (one value a day)",
@@ -607,9 +822,39 @@ class Toolkit:
                                          "run_backtests are refused until results are deleted or the limit is raised "
                                          "(1 MB is 1,048,576 bytes; the size is checked when a run starts, so runs already in progress still store their results)"},
         }
+        if futures:
+            out["futures"] = futures
+            out["what_can_be_asked"].append("futures (the `futures` block): studies and backtests of index futures on the stored bars; plan_guide topic \"futures\"")
         with self._lock:
             self._described = (mark, out)
         return out
+
+    def _futures_symbol(self, sym: str) -> bool:
+        try:
+            from strata.futures import specs as _fsp
+            return _fsp.asset_class(sym, self.store) in ("future", "crypto")
+        except Exception:  # noqa: BLE001  (not a futures symbol)
+            return False
+
+    def _futures_mark(self) -> str:
+        """The futures and spot datasets' versions (hook P8): stored_symbols no longer sees them, and describe_data's cache must."""
+        try:
+            return _ft().mark(self.store)
+        except Exception:  # noqa: BLE001  (no futures package data, or a store without futures: the option tools go on)
+            return ""
+
+    def _futures_described(self) -> dict | None:
+        try:
+            got = _ft().describe(self.store)
+        except Exception:  # noqa: BLE001
+            import logging
+            logging.getLogger("strata.plan").exception("describing the stored futures failed")
+            return None
+        if not got.get("instruments"):
+            return None
+        for inst in got["instruments"]:  # one short line per series: describe_data is read before most questions, so it is kept small
+            inst["series"] = _ft().series_lines(inst.get("series") or [])
+        return got
 
     def stored_options(self) -> str:
         """Which option prices are stored, for which instrument, in one sentence for the guide: from the store, never from
@@ -626,8 +871,8 @@ class Toolkit:
         return "; ".join(each) + ". Nothing else."
 
     def tool_plan_guide(self, topic: str | None = None) -> dict:
-        topic = _choice(topic, "topic", ("study", "backtest", "all"), "all")
-        return {"topic": topic, "guide": G.guide(topic, self.stored_options() if topic != "study" else None)}
+        topic = _choice(topic, "topic", ("study", "backtest", "all", "futures", "account"), "all")
+        return {"topic": topic, "guide": G.guide(topic, self.stored_options() if topic in ("backtest", "all") else None)}
 
     # ------------------------------------------------------------------ a plan, checked
     def _scope(self, plan) -> list[dict]:
@@ -748,8 +993,16 @@ class Toolkit:
             plan = plan["plan"]
         if not isinstance(plan, dict):
             raise ToolError("invalid_plan", "`plan` must be a JSON object.", hint=NOTHING_RAN)
+        if plan.get("kind") in FUTURES_KINDS:
+            from strata.futures import plan as _fp
+            try:
+                return _fp.parse(plan, self.store)
+            except V.PlanError as e:
+                raise ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path or "(the plan)", "message": p.message} for p in e.problems],
+                                NOTHING_RAN) from None
         if plan.get("kind") not in ("study", "backtest"):
-            raise ToolError("invalid_plan", "The plan does not say what kind it is.", [{"path": "kind", "message": 'Write "kind": "study" for a question about what the price did, or "kind": "backtest" for an options trade tested on history.'}], NOTHING_RAN)
+            raise ToolError("invalid_plan", "The plan does not say what kind it is.", [{"path": "kind", "message": 'Write "kind": "study" for a question about what the price did, or "kind": "backtest" for an options trade tested on history '
+                                                                                                                     '("futures_study" / "futures_backtest" for futures: plan_guide topic "futures").'}], NOTHING_RAN)
         if isinstance(plan.get("symbol"), str):
             plan = {**plan, "symbol": plan["symbol"].strip().upper()}
         plan = self._prepare(plan)
@@ -782,6 +1035,8 @@ class Toolkit:
         return out
 
     def describe_plan(self, node) -> dict:
+        if _futures_node(node):
+            return _ft().describe_plan(node, self.store)
         cov = self.coverage(node.symbol)
         if isinstance(node, S.Backtest):
             # the price source as this toolkit's own store decides it (an "auto" plan at the close reads the store), never the
@@ -800,7 +1055,7 @@ class Toolkit:
             return {"valid": False, "message": e.message, "problems": e.problems, "hint": e.hint}
         out = {"valid": True, **self.describe_plan(node)}
         out["next"] = ("Compare `reading` with the request word for word: every condition, time, number and unit the user gave must be in it, and nothing else. "
-                       + ("Then run it with run_study." if node.kind == "study" else "Then run it with run_backtest."))
+                       + ("Then run it with run_study." if node.kind in ("study", "futures_study") else "Then run it with run_backtest."))
         return out
 
     def _fetch_here(self) -> bool:
@@ -818,6 +1073,8 @@ class Toolkit:
     def _brief(self, rec: dict) -> dict:
         """What a model is shown of a result: everything it may quote, none of the per-session or per-trade lists. A withheld
         result is not an answer, and is handed over as `_withheld_brief` says."""
+        if _is_future(rec):
+            return _ft().brief(rec)
         if rec.get("status") == "withheld":
             return _withheld_brief(rec, fetch_here=self._fetch_here())
         study = rec.get("kind") == "study"
@@ -836,6 +1093,11 @@ class Toolkit:
             out["check"]["coverage"] = _coverage_of(rec)
         if rec.get("status") == "confirmed":
             out["analysis"] = _analysis(rec)
+            if not study:
+                from strata.plan import insight as IN
+                tb = IN.trigger_basis_words(rec)  # engine 7.2.3: what targets and stops were checked on (lead's decision on rank 1)
+                if tb:
+                    out["trigger_basis"] = tb
         if study:
             out["next"] = ("Check `reading` against the request before answering: it is what was calculated. Report only figures that appear here. "
                            "`get_rows` lists the sessions behind them; `chart_data` gives one chart.")
@@ -843,6 +1105,22 @@ class Toolkit:
             out["next"] = ("Check `reading` against the request before answering: it is what was tested. Report only figures that appear here, with the period tested "
                            "and the number of trades. `get_trades` lists the trades; `chart_data` gives the running profit or loss.")
         return out
+
+    def _answer(self, rec: dict) -> dict:
+        """The brief of a run's result, saying so when it is a stored result returned for an identical request (V13)."""
+        out = _with_page(self._brief(rec), rec)
+        if rec.get("_reused"):
+            out["reused"] = REUSED_NOTE.format(created=rec.get("created"))
+        return out
+
+    def _stale(self, rec: dict) -> dict | None:
+        """The staleness contract (plan/affected.py), worked out now; the stored record is not changed."""
+        from strata.plan import affected as AF
+        try:
+            p = self.results._path(str(rec.get("result_id") or ""))
+        except ToolError:
+            p = None
+        return AF.stale_at(p, self.store, rec) if p is not None and p.is_file() else AF.stale(rec, self.store)
 
     def _room_for_a_result(self) -> None:
         """Refuse, before anything is calculated, when the folder of results already holds its limit. Nothing is deleted.
@@ -863,21 +1141,46 @@ class Toolkit:
                                      "started again with a larger `--results-mb`. Results already stored can still be read.")
 
     def _run(self, node, kind: str, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict:
-        """Run one checked plan, store its result with its provenance, and return the stored record."""
+        """Run one checked plan, store its result with its provenance, and return the stored record.
+
+        V13 (saved-results-1): the id is the plan's, the data's and the code's (`_identity`). When a record of that id is stored
+        and may be reused (`_reusable`), it is returned at once and nothing is calculated; run_again always calculates."""
+        key = self._identity(node)
+        rid = RS.plan_id(node, key)
+        if again is None:
+            old = self._stored_identical(node, key)
+            if old is not None:
+                return self._reused(old, question, uses, batch)
         self._room_for_a_result()
         seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
-        # the id is the plan's, the data's and the calculation's: a result calculated by an older engine is never written over
-        # by the same plan run again after the engine changed (it stays readable, under its own id and engine_version)
-        from strata.config import ENGINE_VERSION
-        rid = RS.plan_id(node, self._mark(node.symbol) + "|engine " + ENGINE_VERSION)
+        after = self._identity(node)
+        if after != key:  # data was stored while it ran: it is filed under the data as it is now, never under the identity it started from
+            key, rid = after, RS.plan_id(node, after)
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
-        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw}
-        self._store(rec, uses, batch, again)
-        return rec
+        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
+               "data_fingerprint": self._mark(node.symbol), "code_fingerprint": code_fingerprint()}
+        return self._store(rec, uses, batch, again, node=node, key=key, question=question)
+
+    def _run_futures(self, node, question: Any, uses: list[str], batch: dict | None = None) -> dict:
+        """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is
+        the plan's (the series choice included), the bars' fingerprint and the engine version."""
+        from strata.config import ENGINE_VERSION
+        from strata.futures import plan as _fp
+        self._room_for_a_result()
+        seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
+        raw = self.runner.run(node.kind, {"plan": _fp.plan_json(node)}, seconds)
+        code = code_fingerprint()
+        key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+        rid = RS.plan_id(node, key)
+        # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
+        # one already stored is returned in place of the new calculation (never written over)
+        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
+               "code_fingerprint": code}
+        return self._store(rec, uses, batch, node=node, key=key, question=question)
 
     def run_again(self, record: dict) -> dict:
         """Run a stored backtest's plan again with its stored question, as run_backtest would (used after the prices it was
@@ -897,15 +1200,23 @@ class Toolkit:
 
     def tool_run_study(self, plan: Any, question: str | None = None) -> dict:
         node = self.parse(plan)
+        if _futures_node(node):
+            if node.kind != "futures_study":
+                raise ToolError("invalid_arguments", 'This is a futures backtest plan ("kind": "futures_backtest"): run it with run_backtest.')
+            return self._answer(self._run_futures(node, question, _uses_of(plan)))
         if not isinstance(node, S.Study):
             raise ToolError("invalid_arguments", 'This is a backtest plan ("kind": "backtest"): run it with run_backtest.')
-        return self._brief(self._run(node, "study", question, _uses_of(plan)))
+        return self._answer(self._run(node, "study", question, _uses_of(plan)))
 
     def tool_run_backtest(self, plan: Any, question: str | None = None) -> dict:
         node = self.parse(plan)
+        if _futures_node(node):
+            if node.kind != "futures_backtest":
+                raise ToolError("invalid_arguments", 'This is a futures study plan ("kind": "futures_study"): run it with run_study.')
+            return self._answer(self._run_futures(node, question, _uses_of(plan)))
         if not isinstance(node, S.Backtest):
             raise ToolError("invalid_arguments", 'This is a study plan ("kind": "study"): run it with run_study.')
-        return self._brief(self._run(node, "backtest", question, _uses_of(plan)))
+        return self._answer(self._run(node, "backtest", question, _uses_of(plan)))
 
     def tool_run_backtests(self, plans: Any, labels: Any = None, question: str | None = None) -> dict:
         """Several backtests in one call (V12): each plan checked and run exactly as run_backtest does and stored as an
@@ -923,17 +1234,21 @@ class Toolkit:
         for i, plan in enumerate(plans):
             try:
                 node = self.parse(plan)
-                if not isinstance(node, S.Backtest):
+                if getattr(node, "kind", None) == "futures_study":
+                    raise ToolError("invalid_arguments", 'This is a futures study plan ("kind": "futures_study"): run_backtests runs backtest plans only; run it with run_study.')
+                if not isinstance(node, S.Backtest) and not _futures_node(node):
                     raise ToolError("invalid_arguments", 'This is a study plan ("kind": "study"): run_backtests runs backtest plans only; run it with run_study.')
             except ToolError as e:
                 items[i]["error"] = e.body()["error"]
                 continue
-            key = json.dumps(RS.plan_json(node), sort_keys=True, default=str)
+            key = json.dumps(_ft_plan_json(node) if _futures_node(node) else RS.plan_json(node), sort_keys=True, default=str)
             same[i] = key
             todo.setdefault(key, (i, node))
 
         def one(i: int, node) -> dict:
             batch = {"id": batch_id, "index": i, "of": len(plans), "label": names[i]}
+            if _futures_node(node):
+                return self._safely(lambda: self._run_futures(node, question, _uses_of(plans[i]), batch))
             return self._safely(lambda: self._run(node, "backtest", question, _uses_of(plans[i]), batch))
 
         runs = list(todo.values())
@@ -958,11 +1273,18 @@ class Toolkit:
             if first_of[key] == i:
                 recs.append(rec)
             items[i].update(_batch_item(rec))
+            if rec.get("_reused"):
+                items[i]["reused"] = REUSED_NOTE.format(created=rec.get("created"))
             if first_of[key] != i:
                 items[i]["same_as"] = names[first_of[key]]
         out: dict = {"batch": batch_id, "results": items}
         confirmed = [r for r in recs if r.get("status") == "confirmed"]
-        if len(confirmed) >= 2:
+        futures_n = sum(1 for r in confirmed if _is_future(r))
+        if len(confirmed) >= 2 and futures_n == len(confirmed):
+            out["comparison"] = _ft().compare(confirmed)
+        elif len(confirmed) >= 2 and futures_n:
+            out["comparison"] = {"note": "Futures and options backtests are not set side by side: compare each kind on its own with compare_results."}
+        elif len(confirmed) >= 2:
             label_of: dict[str, str] = {}
             for x in items:
                 if x["result_id"]:
@@ -1005,7 +1327,7 @@ class Toolkit:
         scopes = {k: {"sessions": s["sessions"], "first": s["first"], "last": s["last"], "what": s["what"],
                       "results": {i: {f: _round(x) for f, x in fig.items() if f not in ("equity", "monthly", "histogram")} for i, fig in s["items"].items()}}
                   for k, s in v["scopes"].items()}
-        pairs = [{k: _round(p.get(k)) for k in ("a", "b", "n", "mean_difference", "interval_95", "t", "p_value", "p_adjusted", "a_better", "b_better", "ties", "sign_p_value", "verdict")}
+        pairs = [{k: _round(p.get(k)) for k in ("a", "b", "n", "mean_difference", "interval_95", "t", "p_value", "p_adjusted", "a_better", "b_better", "ties", "sign_p_value", "lag", "method", "withheld", "verdict")}
                  for p in v["pairs"]]
         grid = v.get("cost_grid")
         out = {"results": [{"result_id": it["id"], "label": it["label"], "costs": it["costs_setting"], "costs_can_be_recalculated": it["recost"]["ok"],
@@ -1019,8 +1341,16 @@ class Toolkit:
 
     def tool_get_result(self, result_id: str) -> dict:
         rec = self.results.load(result_id)
-        out = self._brief(rec)
+        out = _with_page(self._brief(rec), rec)
         out["plan"], out["question"], out["created"] = rec.get("plan"), rec.get("question"), rec.get("created")
+        # the stated conventions (how stops are checked, prices chosen, exits labelled), as the result's page shows them: without
+        # them the assistant guessed the mechanics and called a stated rule undocumented (users_r1 quant, ALL_ISSUES 57)
+        if rec.get("conventions"):
+            out["conventions"] = rec.get("conventions")
+        # V13 staleness contract: null when this engine on the data as it is now would calculate it; otherwise why not
+        out["stale"] = self._stale(rec)
+        if out["stale"]:
+            out["stale_next"] = STALE_NEXT
         return out
 
     def tool_compare_results(self, result_ids: Any) -> dict:
@@ -1032,6 +1362,13 @@ class Toolkit:
             raise ToolError("unconfirmed", f"{', '.join(bad)} {'is' if len(bad) == 1 else 'are'} withheld (unconfirmed), so there is nothing reliable to compare.")
         if len({r.get("kind") for r in recs}) > 1:
             raise ToolError("invalid_arguments", "A study and a backtest cannot be set side by side figure by figure: compare results of the same kind.")
+        futures_n = sum(1 for r in recs if _is_future(r))
+        if futures_n and futures_n != len(recs):
+            raise ToolError("invalid_arguments", "A futures result and an options or shares result cannot be set side by side figure by figure: compare futures results with futures results.")
+        if futures_n:
+            if recs[0].get("kind") != "backtest":
+                raise ToolError("unsupported", "Futures studies are not compared figure by figure here: get_result gives each one; report them one by one.")
+            return {"kind": "backtest", "asset_class": "future", **_ft().compare(recs)}
         texts = [{p["path"]: p["text"] for p in r.get("parts") or [] if not str(p.get("path", "")).startswith("assumptions")} for r in recs]
         paths = list(dict.fromkeys(k for tx in texts for k in tx))
         out: dict = {"kind": recs[0].get("kind"),
@@ -1052,20 +1389,44 @@ class Toolkit:
             if types == {"frequency"}:
                 out["figures"] = {"happened": [m.get("k") for m in ms], "out_of": [m.get("n") for m in ms], "percent": [m.get("percent") for m in ms]}
                 if len(ms) == 2 and (tp := ST.two_proportions(ms[0]["k"], ms[0]["n"], ms[1]["k"], ms[1]["n"])):
-                    out["difference"] = {"percentage_points": tp["difference_points"], "p_value": tp["p_value"]}
+                    out["difference"] = {"percentage_points": tp["difference_points"], "p_value": tp["p_value"], "method": tp["method"]}
             elif types == {"statistics"}:
                 out["figures"] = {k: [m.get(k) for m in ms] for k in ("n", "mean", "median", "std")}
                 if len(ms) == 2 and (tm := ST.two_means([v for _, v in ms[0].get("values") or []], [v for _, v in ms[1].get("values") or []])):
-                    out["difference"] = {"of_means": tm["difference"], "p_value": tm["p_value"]}
+                    out["difference"] = {"of_means": tm["difference"], "p_value": tm["p_value"], "method": "welch"}
             elif types == {"count"}:
                 out["figures"] = {k: [m.get(k) for m in ms] for k in ("selected", "evaluable", "percent")}
             else:
                 out["figures"] = None
                 out["note_on_figures"] = "These results measure different kinds of thing, so there is no figure to set side by side; their headlines are above."
+            if isinstance(out.get("difference"), dict):
+                # V13 (statistics-review S5): the same rule as run_study: no independent-samples test for an outcome several sessions
+                # long, nor for two results that share sessions (one result's sessions inside the other's are not an independent sample)
+                ST.withhold_difference(out["difference"], max(ST.horizon((r.get("plan") or {}).get("measure")) for r in recs))
+                days = [set((m.get("hits") or []) + (m.get("misses") or [])) | {str(v[0]) for v in m.get("values") or []} for m in ms]
+                shared = len(days[0] & days[1]) if len(days) == 2 else 0
+                if shared and out["difference"].get("p_value") is not None:
+                    out["difference"]["p_value"] = None
+                    out["difference"]["p_value_withheld"] = f"the two results share {shared:,} sessions, so they are not independent samples"
             if any((r.get("plan") or {}).get("groups") or (r.get("plan") or {}).get("split_by") for r in recs):
                 out["note_on_groups"] = "A result with groups or a split is compared here on its measure over all its selected sessions; its own groups are in get_result."
-        out["note"] = ("`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them, "
-                       "and overlapping sessions make the results dependent: a p-value here treats them as independent samples.")
+        # the note says what is true of the p-values actually given: a general "treats them as independent" beside a withheld
+        # p-value (or beside the backtests' paired tests, which pair the shared sessions) said something false (w4-INT-B NOT done)
+        diff = out.get("difference") if isinstance(out.get("difference"), dict) else None
+        if diff and diff.get("p_value") is not None:
+            how = " Its p-value treats the two results as independent samples: they share no session."
+        elif diff:
+            how = " No p-value is given for the difference: `p_value_withheld` says why."
+        elif out.get("comparison"):
+            how = " The tests in `comparison` pair the results session by session, over the sessions all of them traded."
+        else:
+            how = ""
+        out["note"] = ("`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them." + how)
+        # the comparison page of exactly these results (frontend Compare.tsx reads /compare?ids=a,b,...; it sets backtests side by
+        # side): the figures quoted from here must be on a page the answer links; studies have no comparison page, so each one's own
+        out["page"] = ("/compare?ids=" + ",".join(str(r["result_id"]) for r in recs) if out["kind"] == "backtest" else None)
+        if out["page"] is None:
+            out["pages"] = [f"/r/{r['result_id']}" for r in recs]
         return out
 
     def _measure_of(self, rec: dict, plan: S.Study, measure: Any) -> tuple[dict, S.Study]:
@@ -1123,6 +1484,10 @@ class Toolkit:
         rec = self.results.load(result_id)
         if rec.get("kind") != "study":
             raise ToolError("invalid_arguments", "This is a backtest result: its trades are listed by get_trades.")
+        if _is_future(rec):
+            if rec.get("status") == "withheld":
+                raise ToolError("unconfirmed", "This result is withheld: its two calculations do not agree, so there is no confirmed list of rows to show.")
+            return _ft().rows(rec, which or "all", "time", _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50))
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: the two calculations do not agree on it, so there is no confirmed list of sessions to show.")
         rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
@@ -1169,6 +1534,12 @@ class Toolkit:
         import polars as pl
         sym = str(symbol).strip().upper()
         inst = self.instruments()
+        if sym not in inst and self._futures_symbol(sym):
+            # V13 (hook P7): a futures root, a dated contract or BTC: its bars of one trade date, from strata.futures
+            got = _ft().bars(self.store, sym, str(date).strip()[:10], start, end, _int(step_minutes, "step_minutes", 1, 60, 5))
+            if "error" in got:
+                raise ToolError(got["error"]["kind"], got["error"]["message"])
+            return got
         if sym not in inst:
             raise ToolError("invalid_arguments", f"{sym} is not stored. The stored instruments are {', '.join(inst)}.")
         try:
@@ -1217,6 +1588,8 @@ class Toolkit:
         rec = self.results.load(result_id)
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: there is no confirmed figure to draw.")
+        if _is_future(rec):
+            return _ft().chart(rec)
         if rec.get("kind") != "study":
             return {"result_id": result_id, **{k: v for k, v in _backtest().chart(rec).items() if k != "result_id"}}
         rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
@@ -1244,11 +1617,13 @@ class Toolkit:
         needle = _text(search, 200).strip().lower()
         items: list[dict] = []
         if kind in ("all", "result"):
-            for h in self.results.heads(500):
-                items.append({"ref": f"result:{h.get('result_id')}", "kind": "study result" if h.get("kind") == "study" else "backtest result", "when": h.get("created"),
-                              "title": h.get("question") or h.get("reading"), "status": h.get("status"),
-                              # a withheld result's stored headline may hold values (one stored by older code did): never listed
-                              "summary": WITHHELD_SUMMARY if h.get("status") == "withheld" else h.get("headline")})
+            for h in self.results.heads(None):  # every stored result (V13: not only the 500 most recent)
+                word = ("futures " if h.get("asset_class") == "future" else "") + ("study result" if h.get("kind") == "study" else "backtest result")
+                item = {"ref": f"result:{h.get('result_id')}", "kind": word, "when": h.get("created"),
+                        "title": h.get("question") or h.get("reading"), "status": h.get("status"),
+                        # a withheld result's stored headline may hold values (one stored by older code did): never listed
+                        "summary": WITHHELD_SUMMARY if h.get("status") == "withheld" else h.get("headline")}
+                items.append(item)
         con = self._db()
         if con is not None:
             try:
@@ -1269,7 +1644,20 @@ class Toolkit:
         items.sort(key=lambda i: str(i.get("when") or ""), reverse=True)
         for i in items:
             i["title"], i["summary"] = _text(i.get("title"), 200), _text(i.get("summary"), 400)
-        return {"total": len(items), "returned": min(limit, len(items)), "items": items[:limit], "next": "get_research with a `ref` shows one of these in full."}
+        shown = items[:limit]
+        for i in shown:  # staleness only for the results returned: worked out from each record once per process (plan/affected.py)
+            if str(i.get("ref") or "").startswith("result:"):
+                try:
+                    i["stale"] = self._stale_of_id(i["ref"][7:])
+                except Exception:  # noqa: BLE001  (a record that cannot be read is listed without it, never hidden)
+                    i["stale"] = None
+        return {"total": len(items), "returned": len(shown), "items": shown, "next": "get_research with a `ref` shows one of these in full."
+                + (" An item whose `stale` is not null was calculated by an older engine or before data was added: `stale.reasons` says "
+                   "why; running its plan again stores a new result beside it." if any(i.get("stale") for i in shown) else "")}
+
+    def _stale_of_id(self, rid: str) -> dict | None:
+        from strata.plan import affected as AF
+        return AF.stale_at(self.results._path(rid), self.store)
 
     def tool_get_research(self, ref: str) -> dict:
         kind, _, rid = str(ref).strip().partition(":")
@@ -1326,6 +1714,19 @@ class Toolkit:
 
     def tool_get_trades(self, result_id: str, which: str | None = None, sort: str | None = None, offset: int | None = None, limit: int | None = None) -> dict:
         trades, rec = self._trades(result_id)
+        if _is_future(rec):
+            if rec.get("status") == "withheld":
+                raise ToolError("unconfirmed", "This futures backtest is withheld: its two calculations do not agree, so its trades are not an answer. get_result says why.")
+            which = _choice(which, "which", ("all", "winners", "losers", "ambiguous"), "all")
+            sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
+            out = _ft().trades(rec, which, {"best": "-pnl", "worst": "pnl"}.get(sort, "entry"), _int(offset, "offset", 0, 1_000_000, 0),
+                               _int(limit, "limit", 1, self.limits.rows_per_call, 50))
+            if sort == "date_desc":
+                out = {**_ft().trades(rec, which, "entry", 0, 1_000_000)}
+                items = out["items"][::-1]
+                o, n = _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)
+                out.update(offset=o, items=items[o:o + n])
+            return {**out, "which": which, "sort": sort, "columns": "pnl, costs, mfe and mae are dollars for the whole position after costs; times are UTC."}
         which = _choice(which, "which", ("all", "winners", "losers"), "all")
         sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
         offset = _int(offset, "offset", 0, 1_000_000, 0)
@@ -1348,6 +1749,13 @@ class Toolkit:
     def tool_get_trade(self, result_id: str, trade: int) -> dict:
         trades, rec = self._trades(result_id)
         n = _int(trade, "trade", 1, 10_000_000, 1)
+        if _is_future(rec):
+            if rec.get("status") == "withheld":
+                raise ToolError("unconfirmed", "This futures backtest is withheld: its two calculations do not agree, so its trades are not an answer. get_result says why.")
+            got = _ft().trade(rec, n)
+            if "error" in got:
+                raise ToolError("not_found", f"This futures backtest has no trade number {n}; get_trades lists its trades.")
+            return got
         t = next((x for x in trades if x.get("id") == n), None)
         withheld = rec.get("status") == "withheld"
         if withheld:
@@ -1361,6 +1769,32 @@ class Toolkit:
             raise ToolError("not_found", f"This backtest has no trade number {n}; its trades are numbered 1 to {len(trades)}.")
         return {"result_id": result_id, "trade": _trade_full(t)}
 
+    # V13: accounts with rules over a trade path or a stored backtest's trades (strata.account); they read stored results only
+    def tool_account_simulate(self, **kw) -> dict:
+        from strata.account import tools as AT
+        return AT.account_simulate(self, **kw)
+
+    def tool_account_pass_rate(self, **kw) -> dict:
+        from strata.account import tools as AT
+        return AT.account_pass_rate(self, **kw)
+
+    def tool_account_monte_carlo(self, **kw) -> dict:
+        from strata.account import tools as AT
+        return AT.account_monte_carlo(self, **kw)
+
+    # V13: the research lab (strata.lab.tools) as ONE tool with an `action`, so that its seven functions cost the tool list one
+    # entry; each action's arguments are checked against that function's own schema (lab.tools.LAB_TOOLS). The holdout is not an action.
+    def tool_lab(self, action: str, **kw) -> dict:
+        from strata.lab import tools as LT
+        if action not in LAB_ACTIONS:
+            raise ToolError("invalid_arguments", f"`action` is one of: {', '.join(LAB_ACTIONS)}.")
+        out = LT.call(LT.lab_for(self), f"lab_{action}", kw)
+        if isinstance(out, dict) and "error" in out:
+            e = out["error"]
+            said = str(e.get("message", "the lab refused")).replace(f"`lab_{action}`", f'`lab` (action "{action}")')
+            raise ToolError(e.get("kind", "invalid_arguments"), said, e.get("problems"), e.get("hint", ""))
+        return out
+
 
 # ----------------------------------------------------------------------------- what is handed over of a WITHHELD result
 # V11, after the evaluation. A withheld result is not an answer. Its top level holds only what is free of the values that
@@ -1369,6 +1803,9 @@ class Toolkit:
 # same words), why it is withheld in words, and what to do next. Every value (counts of sessions or trades, figures of
 # either calculation, the differences with their values, the failed checks' details and examples, notes that hold a
 # number) is under ONE key, `unconfirmed`, whose first field says what it is. The stored record is unchanged.
+STALE_NEXT = ("`stale` is not null: this result was calculated by an older engine or before data was added (`stale.reasons` says which, "
+              "and what of it may differ). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
+              "beside this one, which is never changed.")
 WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
 UNCONFIRMED = ("Values of a result that failed its checks. They are not an answer: do not report them as one. They are here only to look "
                "into the failure.")
@@ -1487,6 +1924,15 @@ def _moments_withheld(rec: dict) -> bool:
     return rec.get("status") == "withheld" and any(c.get("name") == RS.MOMENTS_CHECK for c in RS.failed_checks(rec))
 
 
+def _with_page(out: dict, rec: dict) -> dict:
+    """A result's answer with `page`: the address of its result page, the page every figure quoted from it must be on. A withheld
+    result gives no figure to quote and keeps its fixed shape (`_withheld_brief`)."""
+    rid = rec.get("result_id")
+    if not isinstance(out, dict) or not isinstance(rid, str) or not rid or rec.get("status") == "withheld":
+        return out
+    return {**out, "page": f"/r/{rid}"}
+
+
 def _unconfirmed(asked: dict, values: dict, rec: dict) -> dict:
     """The trades of a withheld backtest can be looked at (that is how a failed check is understood), but never as a result
     (V11, after the evaluation): the top level holds only what holds no value (the result's id, its status, the warning and
@@ -1522,6 +1968,11 @@ def _method_of(rec: dict) -> Any:
         return B.METHOD_MOMENTS
     names = {c.get("name") for c in chk.get("checks") or [] if isinstance(c, dict)}
     return B.METHOD_EMPTY if RS.MOMENTS_CHECK in names and CONFIG_CHECK not in names else B.METHOD
+
+
+def _ft_plan_json(node) -> dict:
+    from strata.futures import plan as _fp
+    return _fp.plan_json(node)
 
 
 def _backtest():
@@ -1567,7 +2018,9 @@ EXIT_KINDS = ("`exit_kind`: on_time = closed at the planned time at {on_time}; o
               "because the contract had not traded in that minute: at the planned time, or, where `exit_later_than_planned` is true, at "
               "the session's close because no recent trade was recorded at the planned time or after it; delayed = closed later than "
               "planned, at the first recent trade; settlement = settled at expiration, not at a trade; unavailable = no exit price (in "
-              "none of the figures). Never describe a delayed, settled or older_trade exit as made at the planned time at that minute's price")
+              "none of the figures); `exit_late` = a target or stop carried out after the minute its level was reached because a leg had "
+              "not traded: say when it was reached and how much later it was carried out (`exit_words`). Never describe a delayed, "
+              "settled or older_trade exit as made at the planned time at that minute's price")
 ON_TIME_RECORDED = "a trade recorded in that minute"
 # a record made before engine 7.1.0 does not hold how old each price was: its on-time exits are within five minutes, no nearer
 ON_TIME_OLDER_RECORD = ("the contract's last trade of the five minutes before (this result was made before each price's age was "
@@ -1585,9 +2038,12 @@ def _trade_row(t: dict) -> dict:
     """One trade of get_trades: the brief, how its exit was made, and a mark on an exit that was closed at the session's close
     later than planned (an "older_trade" exit that was not at the planned time)."""
     from strata.plan import insight as IN
-    row = {**_trade_brief(t), "exit_kind": _exit_kind(t)}
+    row = {**_trade_brief(t), "exit_kind": _exit_kind(t), "exit_words": IN.exit_words(t)}
     if IN.closed_late(t):
         row["exit_later_than_planned"] = True
+    late = IN.late_exit(t)
+    if late:  # a target or stop that waited for a leg (engine 7.2.3): when it was reached and which leg had not traded (users r1 A2)
+        row["exit_late"] = late
     return row
 
 
@@ -1692,43 +2148,51 @@ WITHHELD_SAID = ("A result whose status is `withheld` is not an answer. Its top 
                  "of sessions or trades, the figures of either calculation, the differences, the failed checks' details and examples, notes "
                  "with a number) is under the one key `unconfirmed`: those are not an answer, so do not report them as one. get_trades "
                  "and get_trade hand over the trades of a withheld backtest the same way, under `unconfirmed`.")
+WITHHELD_SHORT = ("A result with status `withheld` is unconfirmed and not an answer: it has no figures, every value of it is under the one key `unconfirmed` "
+                  "(not an answer: do not report any of it), and `check` says why in words.")
 _PLAN_ARG = {"type": "object", "description": "A research plan: one JSON object, written as `plan_guide` describes."}
 _RID = {"type": "string", "description": "The `result_id` a run_study or run_backtest call returned."}
 
 TOOLS: list[dict] = [
     {"name": "describe_data",
-     "description": "What Strata has stored and can calculate from: the instruments, the first and last date of their daily bars, one-minute bars and option prices, and what is NOT stored. Call it when unsure whether a request can be answered at all.",
+     "description": "What Strata has stored and can calculate from: the instruments, the dates of their daily bars, one-minute bars and option prices, the futures "
+                    "(`futures`: series, provider, dates, limits), and what is NOT stored. Call it when unsure whether a request can be answered at all.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "plan_guide",
-     "description": "How to write a research plan: every field, the rules, and worked examples. Read it before writing your first plan of that kind. topic: \"study\" (a question about what the price did) or \"backtest\" (an options strategy tested on history); \"all\" gives both and is twice as long, so name the one you need.",
-     "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["study", "backtest", "all"]}}}},
+     "description": "How to write a research plan: every field, the rules, worked examples. Read it before your first plan of that kind. topic: \"study\" (what the price "
+                    "did), \"backtest\" (an options strategy on history), \"futures\" (futures studies and backtests), \"account\" (the rules of the account_* tools); "
+                    "\"all\" is study + backtest and twice as long.",
+     "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["study", "backtest", "futures", "account", "all"]}}}},
     {"name": "check_plan",
-     "description": "Check a plan without running it. Returns the plain-English sentence that says exactly what would be calculated (`reading`), or the list of what is wrong and how to write it. Use it to show the user how a request was read before a long or uncertain run.",
+     "description": "Check a plan (any kind) without running it: the sentence that says exactly what would be calculated (`reading`), or what is wrong and how to write it. "
+                    "Use it to show the user how a request was read before a long or uncertain run.",
      "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words. Optional; the check does not use it."}}, "required": ["plan"]}},
     {"name": "run_study",
      "description": "Run a study plan: which sessions meet the conditions and what is measured on them (how often, how much on average, the distribution, the typical path, the time of day, which of two levels is reached first, the list of days, a comparison between groups). "
-                    "It is calculated twice by two independent programs; the figures are returned only if both agree session for session, else the result is `withheld`. Returns `result_id`, `reading` (what was calculated, in words), `headline`, `figures`, the count of each condition, and notes. Report only figures this returns. "
-                    + WITHHELD_SAID,
+                    "Also a futures_study plan. Calculated twice by independent programs; figures are returned only if both agree, else the result is `withheld`. "
+                    "Returns `result_id`, `reading` (what was calculated), `headline`, `figures`, the count of each condition, and notes. Report only figures this returns. "
+                    + WITHHELD_SHORT,
      "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words; kept with the result."}}, "required": ["plan"]}},
     {"name": "run_backtest",
-     "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by the plan's exit rules, on the recorded option prices, after costs. "
-                    "The entry moments are worked out twice from the plan's own conditions (when the two disagree nothing is run); the compiled settings are read back against the plan, and every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). "
-                    "The stored option prices, and the strikes that need the listed chain, are read for a sample of at most 200 trades spread over the period, and for none when the prices are theoretical; a delta strike on recorded intraday prices cannot be checked (no delta is stored), "
-                    "and a strike set in dollars from another leg is checked on every trade. The listed expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). "
-                    "`check.coverage` says how many trades there are, for how many the prices were read (`prices_read_for`), and on how many trades every leg's strike and every leg's expiration were checked (`strikes_checked`, `expirations_checked`). "
-                    "If a check fails the result is `withheld`. Returns `result_id`, `reading` (what was tested, in words), `headline`, `figures`, the period actually tested, how many entry moments became trades and why the others did not, and notes. Report only figures this returns. "
-                    + WITHHELD_SAID + " "
-                    "In `figures`, money is dollars for whole trades after costs. `average_entry_cash_per_unit` and `average_exit_cash_per_unit` are the cash to open, and to close or settle, ONE unit of the position (all legs together, at the fills, before commissions): "
-                    "positive is received, negative is paid, so an average debit of 1.25 a share is -125 and an average payout at expiration of 0.80 a share is 80. "
-                    "`underlying_change_per_100_shares` is what 100 shares held from the first to the last close of the tested period gained or lost (price alone, no dividends), for a comparison with holding the shares.",
+     "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by its exit rules, on the recorded "
+                    "option prices, after costs; also a futures_backtest plan. Entry moments are worked out twice (if they disagree nothing is run); the compiled settings "
+                    "are read back; every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). Stored option prices and listed-chain strikes "
+                    "are re-read for a sample of at most 200 trades (none on theoretical prices; a delta strike on recorded intraday prices cannot be checked: no delta is "
+                    "stored; a strike set in dollars from another leg is checked on every trade). The listed expirations are read for every trade on recorded intraday "
+                    "prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). `check.coverage` says how "
+                    "many trades there are, for how many the prices were read (`prices_read_for`), and on how many every leg's strike and expiration were checked "
+                    "(`strikes_checked`, `expirations_checked`). If a check fails the result is `withheld`. Returns "
+                    "`result_id`, `reading` (what was tested), `headline`, `figures`, the period tested, how many entry moments became trades and why not, and notes. "
+                    "Report only figures this returns. " + WITHHELD_SHORT + " "
+                    "Money is dollars for whole trades after costs. `average_entry_cash_per_unit` / `average_exit_cash_per_unit`: cash to open / to close or settle ONE "
+                    "unit (all legs, before commissions), positive received, negative paid (a 1.25 debit is -125). `underlying_change_per_100_shares`: 100 shares held "
+                    "over the tested period (price only).",
      "parameters": {"type": "object", "properties": {"plan": _PLAN_ARG, "question": {"type": "string", "description": "The user's request in their own words; kept with the result."}}, "required": ["plan"]}},
     {"name": "run_backtests",
      "description": "Run 2 to 24 backtest plans in one call: strategies to compare, or one strategy under several assumptions (costs, exit times, periods). "
-                    "Each plan is checked, run and audited exactly as run_backtest does and stored as its own result; several run at once (as many as there are calculation workers), "
-                    "and identical plans are run once. A plan that is refused or fails gets its `error` and does not stop the others. "
-                    "Returns, for each plan in order, its `label`, `result_id`, `status`, `headline` and a few `figures` (trades, net_pnl, win_rate_percent, total_costs, max_drawdown_dollars; none for a withheld result), "
-                    "and `comparison` (as compare_results gives it) when two or more confirmed results came out. get_result gives one result in full with its `analysis`. "
-                    "Prefer this to several run_backtest calls.",
+                    "Each plan is checked, run and audited as run_backtest does and stored as its own result; identical plans run once; a refused or failed plan gets its "
+                    "`error` and does not stop the others. Returns per plan its `label`, `result_id`, `status`, `headline` and a few `figures` (none for a withheld result), "
+                    "and `comparison` (as compare_results) when two or more confirmed results came out. Prefer this to several run_backtest calls.",
      "parameters": {"type": "object", "properties": {"plans": {"type": "array", "items": _PLAN_ARG, "description": "The backtest plans, 2 to 24."},
                                                      "labels": {"type": "array", "items": {"type": "string"}, "description": "A short name for each plan, in the same order (optional)."},
                                                      "question": {"type": "string", "description": "The user's request in their own words; kept with every result."}}, "required": ["plans"]}},
@@ -1736,8 +2200,8 @@ TOOLS: list[dict] = [
      "description": "Set 2 to 12 stored results of the same kind side by side: their figures, the difference between two studies with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both. "
                     "For confirmed backtests `comparison` adds, without new runs: each result's figures over every session it traded (`scopes.full`) and over only the sessions all of them traded (`scopes.common`, the like-for-like one); "
                     "for each pair, the average difference a session with its 95% range, a paired t-test and a sign test; and a `cost_grid`: the net result at other commissions and slippage. "
-                    "Other costs are recalculated from the recorded prices only for a backtest whose trades costs cannot change (a fixed number of contracts, no profit target, stop or daily loss limit, prices from recorded trades, never near the account's limit); "
-                    "for any other backtest other costs need a new run.",
+                    "Other costs are recalculated only for a backtest whose trades costs cannot change (fixed contracts, no target, stop or daily limit, recorded prices); "
+                    "others need a new run. Futures backtests are compared with futures backtests only (over the trade dates all of them traded; no cost grid).",
      "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
     {"name": "get_rows",
      "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable. `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
@@ -1753,7 +2217,7 @@ TOOLS: list[dict] = [
      "parameters": {"type": "object", "properties": {"result_id": _RID, "group": {"type": "string"},
                                                      "measure": {"type": "integer", "description": "For a study with several measures: which one (1 = the first)."}}, "required": ["result_id"]}},
     {"name": "get_result",
-     "description": "A stored result again: its plan, what was calculated, and its figures. " + WITHHELD_SAID,
+     "description": "A stored result again (options or futures): its plan, what was calculated, and its figures. " + WITHHELD_SAID,
      "parameters": {"type": "object", "properties": {"result_id": _RID}, "required": ["result_id"]}},
     {"name": "list_research",
      "description": "What has already been researched here: results of earlier plans, the application's saved strategies, finished backtests and studies, and recorded findings. `kind`: all | result | strategy | backtest | study | finding. `search`: words to look for.",
@@ -1773,13 +2237,34 @@ TOOLS: list[dict] = [
                     "\"partly_expiration_value\" (part of the leg was closed earlier at the prices the run used, the rest at its expiration at the contract's value there: the exit price is the average over the contracts), "
                     "\"assignment_value\" (the whole leg was closed by early assignment, at its intrinsic value against the session's close; not a trade), "
                     "\"partly_assignment_value\" (part of the leg was closed earlier at the prices the run used, the rest by early assignment at its intrinsic value: the exit price is the average over the contracts). "
-                    "Of a withheld backtest the top level holds only `result_id`, `status` \"withheld\", a `warning` and `trade_number` (the number asked for), whether or not it has a trade of that number; the trade is under `unconfirmed` (null when there is none), as for get_trades.",
+                    "Of a withheld backtest the trade is under `unconfirmed` (null when there is none), as for get_trades.",
      "parameters": {"type": "object", "properties": {"result_id": _RID, "trade": {"type": "integer", "description": "The trade's number in get_trades."}}, "required": ["result_id", "trade"]}},
 ]
 
+# V13: the account simulator's three tools (strata.account.tools; no circular import: it imports this module lazily)
+from strata.account.tools import ACCOUNT_TOOLS as _ACCOUNT_TOOLS  # noqa: E402
+TOOLS.extend(_ACCOUNT_TOOLS)
+
+# V13: the research lab (strata.lab.tools) as one tool; `tool_lab` checks each action's arguments against lab.tools.LAB_TOOLS.
+# The holdout is not a tool: only the user spends it, from the findings page.
+LAB_ACTIONS = ("guide", "start", "run_family", "validate", "conclude", "findings", "finding")
+_S = {"type": "string"}
+TOOLS.append(
+    {"name": "lab",
+     "description": "The research lab: bounded investigations that find and test intraday strategies on SPY, QQQ or IWM shares under a fixed protocol "
+                    "(development 2016-2021, validation 2022-2024, every configuration counted; the holdout is not available to you). `action`: guide (read it first: "
+                    "the spec language, the protocol, the arguments of each action), start (question, title, symbols?, limits?), run_family (investigation, name, "
+                    "hypothesis, mechanism, refutation, base, grid), validate (investigation, family, spec), conclude (investigation: classifies every family; the "
+                    "tool decides the classes), findings (class?, search?), finding (id).",
+     "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": list(LAB_ACTIONS)}, "question": _S, "title": _S,
+                                                     "symbols": {"type": "array", "items": _S}, "limits": {"type": "object"}, "investigation": _S, "name": _S,
+                                                     "hypothesis": _S, "mechanism": _S, "refutation": _S, "base": {"type": "object"}, "grid": {"type": "object"},
+                                                     "family": _S, "spec": {"type": "object"}, "class": _S, "search": _S, "id": _S},
+                    "required": ["action"]}})
+
 INSTRUCTIONS = """\
-Strata is a historical market research engine for SPY, QQQ and IWM: recorded prices and option prices, and tools that
-calculate from them. It answers two kinds of request. A STUDY is a question about what the price did (how often, how
+Strata is a historical market research engine for SPY, QQQ and IWM (and a short sample of index futures): recorded prices
+and option prices, and tools that calculate from them. It answers two kinds of request. A STUDY is a question about what the price did (how often, how
 much, when, one group against another): `run_study`. A BACKTEST is an options strategy tested on history as simulated
 trades (the legs, when it is entered and closed, its size, an account and costs): `run_backtest`. You do the
 understanding; the tools do every calculation. Everything is a simulation on recorded history. Nothing here can place an
@@ -1795,9 +2280,13 @@ How to work:
    question and wait. If one reading is clearly the natural one, use it and state it in the plan's `assumptions`.
 4. Write the plan and run it. Then read the `reading` that comes back: it is exactly what was calculated. If it does not say
    what the user asked, the plan is wrong: fix it and run again before you answer.
-5. Answer first, in one or two sentences, with the figures the tool returned and no others. Then: how the request was read
-   (the reading and any assumptions), what supports it (counts, the sessions or trades), and what limits it (sample size,
-   period covered, anything left out). Never state a number that a tool did not return.
+5. Answer first, in one or two sentences, with the figures the tool returned and no others, a count beside each share
+   ("29 of 64 days"). Then: how the request was read (the reading and any assumptions), what supports it (counts, the
+   sessions or trades), and what limits it (sample size, period covered, anything left out). Asked for just the number,
+   give it, its main limit and its page, in three lines. Never state a number that a tool did not return. Every figure you
+   quote must be on a page you link: a result's `page`, or compare_results' `page` for a comparison. Talk in plain market
+   words, never of plans, tools, checkers, field names or error text. You cannot see Strata's pages: describe one only as a
+   tool or the guide describes it.
 6. A result with status `withheld` is unconfirmed: two independent calculations disagreed, or a check of a backtest failed.
    Say that, and why (its `check` says it in words). It has no figures: its values are under `unconfirmed`, which are not
    an answer; do not present any of them, or anything worked out from them, as the answer.
@@ -1809,4 +2298,15 @@ How to work:
 9. A confirmed result carries `analysis`: what to be careful about (costs, single trades that decide the result, the
    years, the size of the sample, the market's own drift, chance, late exits). Report what matters of it in plain words.
    A profitable past result is not an edge and not proof that a rule works: say what happened in the tested period.
+10. FUTURES (NQ, ES, RTY, YM and micros): plans of kind "futures_study" / "futures_backtest" go through the same tools; read
+   plan_guide topic "futures" first. What is stored is in describe_data's `futures` block: a CNBC sample collected once on
+   2026-12-11 (delay unknown, the front contract only, about three months; micros priced from the minis' bars). Never use
+   QQQ, SPY or any ETF in place of NQ, ES or another future. Futures history that is not stored cannot be answered: say so
+   and that it would need a file import (the Import form on the Futures page). A futures result on this sample is a short
+   sample: report it as one.
+11. ACCOUNTS (funded or evaluation accounts, daily loss limits, trailing drawdowns, pass rates): run the backtest, then
+   account_simulate, account_pass_rate or account_monte_carlo on its result_id (rules: plan_guide topic "account"). The rules
+   are the user's own numbers, never a named firm's: ask for any that are missing.
+12. When the user asks Strata to find or test trading ideas on its own, use the `lab` tool: action "guide" first. The
+   classes of its findings are decided by the tool, never by you.
 """

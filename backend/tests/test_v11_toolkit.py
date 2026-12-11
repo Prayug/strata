@@ -232,9 +232,11 @@ def test_no_tool_takes_a_file_a_folder_a_url_or_a_command():
     for spec in T.TOOLS:
         for name in spec["parameters"].get("properties", {}):
             assert not any(w in name.lower() for w in forbidden), (spec["name"], name)
-    assert not [t["name"] for t in T.TOOLS if any(w in t["name"] for w in ("order", "trade_now", "buy", "sell", "broker", "account", "download", "write", "delete"))]
+    assert not [t["name"] for t in T.TOOLS if any(w in t["name"] for w in ("order", "trade_now", "buy", "sell", "broker", "download", "write", "delete"))]
+    # V13: three tools simulate account rules over stored backtest trades; no other tool may carry the word (it guarded against brokerage tools)
+    assert {t["name"] for t in T.TOOLS if "account" in t["name"]} <= {"account_simulate", "account_pass_rate", "account_monte_carlo"}
     names = [t["name"] for t in T.TOOLS]
-    assert len(names) == len(set(names)) <= 16 and all(callable(getattr(T.Toolkit, f"tool_{n}", None)) for n in names)
+    assert len(names) == len(set(names)) <= 20 and all(callable(getattr(T.Toolkit, f"tool_{n}", None)) for n in names)
     assert "Nothing here can place an\norder or reach a broker" in T.INSTRUCTIONS and "simulation on recorded history" in T.INSTRUCTIONS
 
 
@@ -292,7 +294,12 @@ def test_at_the_size_limit_nothing_is_calculated_and_stored_results_stay_readabl
     assert str(tk.results.root) not in err["message"] and str(Path(tk.results.root).parent) not in err["message"]
     assert "the results folder (--results-dir; by default plan_results in the data folder)" in err["message"]
     # the same plan again is refused too: nothing is replaced, nothing is deleted
-    assert tk.call("run_study", {"plan": F.NOON})["error"]["kind"] == "limit" and asked == [] and held(tk) == before
+    # V13 (saved-results-1): the same plan on the same data and code is answered from its stored record, so nothing is
+    # calculated even at the limit; the record and its listing entry are unchanged, the repeat is only noted beside them
+    again = tk.call("run_study", {"plan": F.NOON})
+    assert again["result_id"] == rid and "reused" in again and asked == []
+    assert {k: v for k, v in held(tk).items() if not k.endswith(".asked.jsonl")} == before
+    before = held(tk)
     assert tk.call("get_result", {"result_id": rid})["status"] == "confirmed"
     assert tk.call("get_rows", {"result_id": rid, "which": "hits"})["total"] == 7 and asked == ["rows"]
     assert tk.call("chart_data", {"result_id": rid})["chart"] == "bars"

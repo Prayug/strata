@@ -8,7 +8,8 @@ file. Every figure comes from the records' own trades.
   recost(record, commission_per_contract, slippage_percent, slippage_dollars)   each trade again at those costs, filled the way
                        the engine fills (strata.engine.engine.fill_price with `slippage_percent_first`)
   per_session(...)     net profit by entry date
-  paired(a, b)         a paired t-test and an exact sign test over the sessions two strategies share
+  paired(a, b, lag)    a paired t-test and an exact sign test over the sessions two strategies share; with positions open
+                       across later shared sessions (`pair_lag`), a Hansen-Hodrick test and no sign test
   view(records, costs) the comparison page (CONTRACT C CompareView): every session each traded, and the sessions all traded
   plan_line(record)    what a strategy does, in a few plain words built from its plan's positions (their own labels) or legs
   common_limit(...)    which strategy limits the sessions all of them traded, and how many the others share without it
@@ -64,8 +65,14 @@ def recostable(record: dict) -> tuple[bool, str]:
     if size != "contracts":
         return False, "The size of each trade is worked out from a budget, so other costs would change how many contracts each trade takes."
     ex = plan.get("exits") or {}
-    if any(ex.get(k) is not None for k in ("profit_target", "stop_loss")):
-        return False, "The plan closes positions at a profit target or a stop, and other fill prices would change when those are reached."
+    has = [w for k, w in (("profit_target", "a profit target"), ("stop_loss", "a stop")) if ex.get(k) is not None]
+    # engine 7.2.3 checks targets and stops on recorded prices (each trade's `trigger_basis` "recorded"): other costs cannot move them.
+    # A record made before it checked them on prices after slippage, so other costs would change when they are reached
+    if has and not (_trades(record) and all(t.get("trigger_basis") == "recorded" for t in _trades(record))):
+        # name what the plan has: "a profit target or a stop" on a plan with no target read as false (users_r1 A18)
+        return False, (f"The plan closes positions at {' and '.join(has)}, and this result was made before targets and stops were checked on "
+                       f"recorded prices (engine 7.2.3): other fill prices would change when {'those are' if len(has) > 1 else 'it is'} "
+                       "reached. Run it again to recalculate its costs.")
     if any(ex.get(k) is not None for k in ("underlying_up", "underlying_down")):
         return False, "The plan closes positions on a move of the underlying; such exits are not recalculated."
     if (plan.get("account") or {}).get("daily_loss_limit") is not None:
@@ -99,7 +106,7 @@ def recostable(record: dict) -> tuple[bool, str]:
     ok, why, used = _account_use(record, [float(t.get("pnl") or 0) for t in trades])
     if not ok:
         return False, why
-    return True, (f"Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions "
+    return True, (f"Every trade is a fixed number of contracts priced from recorded trades, closed by time{', at expiration, or at a target or stop checked on the recorded prices, which other costs do not move' if has else ' or at expiration'}, and the positions "
                   f"open at any entry never used more than {pct(used)} of the account, so the costs can be recalculated from the recorded "
                   "prices without a new run.")
 
@@ -274,25 +281,51 @@ def sign_test(wins: int, losses: int) -> float | None:
         return min(1.0, 2 * tail)
 
 
-def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None) -> dict:
-    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used."""
+def pair_lag(trades_a: list[dict], trades_b: list[dict]) -> int:
+    """How many later shared sessions a position of either strategy, entered on a session both traded, was still open on: the
+    per-session differences of `paired` share market moves over that many lags (each trade's whole profit is booked on its
+    entry date, so a position held five sessions ties five neighbouring differences together)."""
+    common = {d for d in (stats._day(t.get("entry_date")) for t in trades_a) if d} & {d for d in (stats._day(t.get("entry_date")) for t in trades_b) if d}
+    return int(stats.overlap([t for t in list(trades_a) + list(trades_b) if stats._day(t.get("entry_date")) in common])["lag"])
+
+
+def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None,
+           lag: int = 0) -> dict:
+    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used.
+    `lag` (see `pair_lag`): when positions stay open across later shared sessions, neighbouring differences are not independent
+    and the test is the Hansen-Hodrick one of `stats.session_mean_interval` (none with too few non-overlapping stretches); the
+    sign test, which needs independent sessions, is then not given."""
     common = sorted(set(a) & set(b))
     diffs = [a[d] - b[d] for d in common]
     rounded = [round(x, 2) for x in diffs]
     a_better = sum(1 for x in rounded if x > 0)
     b_better = sum(1 for x in rounded if x < 0)
     ties = len(rounded) - a_better - b_better
-    mi = stats.mean_interval(diffs)
+    lag = max(int(lag or 0), 0)
+    withheld = None
+    if lag:
+        s = stats.session_mean_interval(diffs, lag, f"positions stay open across up to {lag} later shared session{'s' if lag != 1 else ''}, "
+                                                    "so neighbouring differences share market moves,")
+        withheld = s["withheld"]
+        mi = None if len(diffs) < 2 else {"mean": s["mean"], "low": s["low"], "high": s["high"], "t": s["t"], "p_value": s["p_value"],
+                                          "standard_error": s["standard_error"]}
+    else:
+        mi = stats.mean_interval(diffs)
     na, nb = a_label or a_id, b_label or b_id
     n = len(common)
     fixed = n > 1 and len(set(rounded)) == 1 and rounded[0] != 0  # the same amount on every session: a cost, not chance
     if fixed and mi:
         mi = {**mi, "t": None, "p_value": None, "low": mi["mean"], "high": mi["mean"]}
+        withheld = None
     top = sorted(common, key=lambda d: (-abs(a[d] - b[d]), d))[:10]
+    iv = [mi["low"], mi["high"]] if mi and mi["low"] is not None else None
     out = {"a": a_id, "b": b_id, "n": n, "mean_difference": mi["mean"] if mi else (diffs[0] if n == 1 else None),
-           "interval_95": [mi["low"], mi["high"]] if mi else None, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
-           "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed else sign_test(a_better, b_better),
-           "same_every_session": fixed, "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top]}
+           "interval_95": iv, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
+           "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed or lag else sign_test(a_better, b_better),
+           "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else "t",
+           "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top]}
+    if withheld:
+        out["withheld"] = withheld
     out["verdict"] = _pair_verdict(out, na, nb)
     return out
 
@@ -309,6 +342,9 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
     if pr.get("same_every_session"):
         return (f"Over the {n:,} sessions both traded, {na} made exactly {money(abs(m))} a session {'more' if m >= 0 else 'less'} than "
                 f"{nb} on every one: a fixed difference (such as a cost), not a matter of chance, so no test is made.")
+    if iv is None and pr.get("withheld") and m is not None:
+        return (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} made {money(abs(m))} a session "
+                f"{'more' if m >= 0 else 'less'} than {nb} on average. No range or chance figure is given: {pr['withheld']}.")
     if iv is None:
         return f"{na} and {nb} share only {n} session{'s' if n != 1 else ''}, too few to compare."
     lead = (f"Over the {n:,} sessions both traded, {na} made {money(abs(m))} a session {'more' if m >= 0 else 'less'} than {nb} "
@@ -317,6 +353,14 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
     rng = f"its 95% range, {money(iv[0])} to {money(iv[1])} a session"
     if iv[0] <= 0 <= iv[1]:
         verdict = f"{lead} That could well be chance: the difference is within what chance alone gives ({rng}, includes zero)."
+        sp = pr.get("sign_p_value")
+        if sp is not None and sp < 0.05 and tests == 1:
+            # the two tests answer different questions; said side by side without that, "could be chance" and "the sign test rules out
+            # chance" read as two opposite verdicts (users_r1 impatient)
+            ahead, behind = (na, nb) if pr["a_better"] > pr["b_better"] else (nb, na)
+            verdict += (f" {ahead} was ahead on {max(pr['a_better'], pr['b_better']):,} sessions and {behind} on "
+                        f"{min(pr['a_better'], pr['b_better']):,}: that count is unlikely to be chance, but it says how often one was ahead, "
+                        "not by how much; the difference in money is what could be chance.")
     elif tests > 1 and p_adjusted is not None and p_adjusted >= 0.05:
         verdict = (f"{lead} On its own the difference looks unlikely to be chance ({rng}, does not include zero), but {tests} pairs were "
                    f"compared here, and allowing for that, one this large somewhere among them would come up {times_in_100(p_adjusted)} "
@@ -637,7 +681,8 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
                      "each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, not of the "
                      "account day by day.")
     ps = {i: per_session(rs) for i, rs in rows.items()}
-    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b]) for a, b in combinations(ids, 2)]
+    trades = {r["result_id"]: _trades(r) for r in recs}  # recalculated costs keep the same trades, so the same overlap
+    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b])) for a, b in combinations(ids, 2)]
     tested = [p for p in pairs if p["p_value"] is not None]
     if len(tested) > 1:  # several pairs on one page: each chance figure allows for all of them (Holm)
         for p, adj in zip(tested, holm([p["p_value"] for p in tested])):
@@ -656,7 +701,12 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
         notes.append("The tests were run at different costs; the cost grid shows each at the same costs where they can be recalculated.")
     if any(len(rs) < 30 for rs in rows.values()):
         notes.append("Some tests have fewer than 30 trades, too few to say much.")
-    notes.append("The paired tests treat sessions as independent; volatile days cluster, so the real uncertainty is larger.")
+    if any(p.get("lag") for p in pairs):
+        notes.append("Where positions stayed open across later shared sessions, the paired test allows for neighbouring sessions sharing "
+                     "those moves (a Hansen-Hodrick standard error) and gives no sign test; with too few separate stretches it gives no "
+                     "chance figure. Volatile days also cluster, so the real uncertainty is somewhat larger.")
+    else:
+        notes.append("The paired tests treat sessions as independent; volatile days cluster, so the real uncertainty is larger.")
     notes.append("A past difference between rules is not evidence that it will continue.")
     limit = common_limit({i: set(per_session(rs)) for i, rs in rows.items()}, names)
     return {"items": items, "scopes": {"full": full, "common": com}, "pairs": pairs, "cost_grid": cost_grid(recs, oks, common),

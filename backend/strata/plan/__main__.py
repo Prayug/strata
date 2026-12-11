@@ -49,6 +49,8 @@ def _lines(out: dict) -> list[str]:
         return lines + _withheld_lines(out)
     if out.get("headline"):
         lines += ["", f"{str(out.get('status', '')).upper()}  (result {out.get('result_id')})", f"  {out['headline']}"]
+        if out.get("sample"):  # a futures brief's short-sample note
+            lines.append(f"  sample: {out['sample']}")
         for n in out.get("notes") or []:
             lines.append(f"  note: {n}")
         chk = out.get("check") or {}
@@ -94,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="print the tool's JSON instead of plain lines")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("guide", help="how to write a plan (give this text to the assistant that writes it)")
-    p.add_argument("topic", nargs="?", default="all", choices=["study", "backtest", "all"])
+    p.add_argument("topic", nargs="?", default="all", choices=["study", "backtest", "all", "futures", "account"])
     sub.add_parser("schema", help="the plan's JSON Schema")
     sub.add_parser("tools", help="the tool definitions and the instructions a model is given")
     p = sub.add_parser("check", help="check a plan and show what would be calculated")
@@ -149,7 +151,9 @@ def main(argv: list[str] | None = None) -> int:
                     if "error" in out or any(x.get("error") for x in out.get("results") or []):
                         return 1
                     return 2 if any(x.get("status") == "withheld" for x in out.get("results") or []) else 0
-                out = tk.call("run_backtest" if kind == "backtest" else "run_study", {"plan": text, **({"question": a.question} if a.question else {})})
+                # a futures backtest goes through run_backtest too (the toolkit sends it to strata.futures)
+                out = tk.call("run_backtest" if kind in ("backtest", "futures_backtest") else "run_study",
+                              {"plan": text, **({"question": a.question} if a.question else {})})
         _emit(out, a.json)
         if "error" in out:
             return 1 if out["error"].get("kind") in ("invalid_plan", "invalid_arguments", "not_found") else 3

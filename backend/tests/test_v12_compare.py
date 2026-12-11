@@ -70,7 +70,9 @@ def test_a_fixed_size_test_closed_by_time_on_recorded_trades_can_be_recosted():
 
 @pytest.mark.parametrize("change, words", [
     ({"plan": {"size": {"type": "risk_percent", "value": 1}}}, "budget"),
-    ({"plan": {"exits": {"time": {"clock": "15:30"}, "stop_loss": {"multiple": 2}}}}, "profit target or a stop"),
+    # a plan with only a stop is said to have a stop (w4 fix 4: "a profit target or a stop" read as false to users_r1)
+    ({"plan": {"exits": {"time": {"clock": "15:30"}, "stop_loss": {"multiple": 2}}}}, "closes positions at a stop, and"),
+    ({"plan": {"exits": {"time": {"clock": "15:30"}, "stop_loss": {"multiple": 2}, "profit_target": {"percent": 50}}}}, "a profit target and a stop"),
     ({"plan": {"exits": {"time": {"clock": "15:30"}, "underlying_up": 1.0}}}, "move of the underlying"),
     ({"plan": {"account": {"capital": 100000.0, "daily_loss_limit": 500.0}}}, "daily loss limit"),
     ({"leg": {"price_source": "quote"}}, "quotes or a model"),

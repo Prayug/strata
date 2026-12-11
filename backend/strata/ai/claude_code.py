@@ -74,8 +74,9 @@ RESEARCH_PROMPT = (
     "- A result can come back withheld. It then has no figures: say that it was withheld and why, in plain words, and report "
     "no value from it. When the reason is recorded option prices that were never downloaded, say that the result's page in "
     "the application offers to fetch them and run the plan again.\n"
-    "- An exit made later than planned, or settled at expiration because the contract stopped trading, is never described as "
-    "made at the planned time. When a result's analysis counts such exits, say how many.\n"
+    "- An exit made later than planned (a target or stop carried out after its level was reached because a leg had not traded, "
+    "or one settled because the contract stopped trading) is never described as made at the planned time: say when it was "
+    "reached and when it was carried out. When a result's analysis counts such exits, say how many.\n"
     "- A result is for one setting of a rule (its entry time, exit time, thresholds). When the question is whether the rule "
     "holds up, run two or three neighbouring settings in the same `run_backtests` call and say whether the conclusion "
     "survives; otherwise say that neighbouring settings were not tested.\n"
@@ -260,8 +261,9 @@ def status() -> dict:
     else:
         cc["found"] = True
         if _offline():  # offline, the program is not started at all: not even to ask its version
-            cc["problem"] = "Strata is running offline (STRATA_OFFLINE is set), so it does not start Claude Code, which needs the internet."
-            cc["what_to_do"] = "Start Strata without STRATA_OFFLINE to ask Claude Code."
+            cc["problem"] = "The assistant is switched off in this copy of Strata: it was started in offline mode, so typed questions are not answered."
+            cc["what_to_do"] = ("The Library, Data, Futures, Account rules and the lab's findings still work. Starting Strata the usual way (from the "
+                                "Strata app, not in offline mode) turns the assistant back on.")
         else:
             cc["version"] = version(program)
             cc["signed_in"] = signed_in(program)
@@ -274,6 +276,12 @@ def status() -> dict:
                 if cc["signed_in"] is None:
                     how = WHAT_TO_DO_SIGN_IN_HERE if here else WHAT_TO_DO_SIGN_IN
                     cc["what_to_do"] = "Strata could not tell whether Claude Code is signed in. If an answer fails, " + how[0].lower() + how[1:]
+    import importlib.util  # V13 (macos-app-5): without mcp every question ends "could not start Strata's research tools"
+    if cc["found"] and importlib.util.find_spec("mcp") is None:
+        cc["ready"] = False
+        cc["problem"] = "Strata's research tools for Claude Code are not installed in Strata's Python environment (the package mcp is missing)."
+        cc["what_to_do"] = ("In the Strata application: Strata menu, Check for Updates, Install the Research Tools. In a terminal, in the Strata "
+                            "folder: uv pip install -p backend/.venv/bin/python -e 'backend[mcp,ml]'")
     # sign_in_here (V12.1): the page may offer a button that opens Claude Code's own sign-in (POST /api/ask/sign-in)
     return {"engine": eng, "claude_code": cc, "chosen": eng == ENGINE, "sign_in_here": here}
 
@@ -384,6 +392,8 @@ def write_mcp_config(data_dir: Path, sid: str) -> Path:
     cfg = {"mcpServers": {"strata": {"type": "stdio", "command": sys.executable,
                                      "args": ["-m", "strata.mcp_server", "--data-dir", str(data_dir), "--conversation", sid,
                                               "--owner-pid", str(os.getpid())]}}}
+    if os.environ.get("STRATA_ENGINE_CODE"):  # V13 (macos-app-1): the tool server compares its code with the engine's (strata.desktop.code_check)
+        cfg["mcpServers"]["strata"]["env"] = {"STRATA_ENGINE_CODE": os.environ["STRATA_ENGINE_CODE"]}
     p = work / f"strata-mcp-{sid}.json"
     tmp = work / f".strata-mcp-{sid}.{uuid.uuid4().hex[:8]}.tmp"
     tmp.write_text(json.dumps(cfg, indent=2))
@@ -1032,8 +1042,8 @@ def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
     turn, sid, data_dir = run["turn"], run["sid"], run["data_dir"]
     if _offline():
         return {"kind": "failed",
-                "message": "Strata is running offline (STRATA_OFFLINE is set), so it does not start Claude Code, which needs the internet.",
-                "what_to_do": "Start Strata without STRATA_OFFLINE to ask Claude Code."}, []
+                "message": "The assistant is switched off in this copy of Strata: it was started in offline mode, so this question was not answered.",
+                "what_to_do": "Starting Strata the usual way (from the Strata app, not in offline mode) turns the assistant back on."}, []
     program = find_program()
     if program is None:
         return _error("not_found"), []

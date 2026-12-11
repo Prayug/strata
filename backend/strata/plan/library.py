@@ -151,6 +151,9 @@ def clear_cache() -> None:
         _heads.clear()
         _plan_uses.clear()
         _cards.clear()
+    _market.clear()
+    from strata.plan import affected as AF
+    AF.clear()
 
 
 def _head(p: Path) -> dict | None:
@@ -264,7 +267,7 @@ def _result_entry(h: dict) -> dict:
         uses, consulted, seq = _uses_from_plan(rid), [], None
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
-    return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest",
+    return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
             "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
@@ -479,8 +482,140 @@ def _public(e: dict) -> dict:
     return {k: v for k, v in e.items() if not k.startswith("_")}
 
 
+# ----------------------------------------------------------------------------- subtitles: what sets a result apart from its sibling
+_facts_of_file: dict = {}   # path -> (size, mtime, the few facts of a record a subtitle needs)
+_subs: dict = {}            # "key" -> (signature of every record file, {result id: subtitle})
+SUBTITLE_MOST = 4           # phrases in one subtitle; more are counted ("and 2 more")
+MISSING_PART = {"where": "every session (no condition)", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
+                "exits.stop_loss": "no stop", "exits.profit_target": "no profit target", "exits.trailing_stop": "no trailing stop"}
+NY_TIME = re.compile(r"\b(\d{1,2}:\d{2}) New York time")
+
+
+def _record_facts(p: Path, sig) -> dict | None:
+    hit = _facts_of_file.get(str(p))
+    if hit is not None and hit[:2] == sig:
+        return hit[2]
+    try:
+        rec = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(rec, dict) or rec.get("kind") not in ("study", "backtest"):
+        return None
+    # an options or shares record names each part by "path", a futures record by "part"
+    parts = {str(x.get("path") or x.get("part")): str(x.get("text") or "") for x in rec.get("parts") or []
+             if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
+    plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
+    f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
+         "created": str(rec.get("created") or ""), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
+         "random_seed": plan.get("seed") if plan.get("direction") == "random" else None}
+    _facts_of_file[str(p)] = (*sig, f)
+    return f
+
+
+def _cents(x: float) -> str:
+    c = round(100 * x, 2)
+    return f"{c:g} cent{'s' if c != 1 else ''}"
+
+
+def _cost_phrases(me: dict, other: dict) -> list[str]:
+    a, b = me.get("costs") or {}, other.get("costs") or {}
+    out = []
+    slip = lambda c: (float(c.get("slippage_dollars") or 0), float(c.get("slippage_percent") or 0))  # noqa: E731
+    if slip(a) != slip(b):
+        d, pc = slip(a)
+        out.append(" + ".join(([f"slippage {pc:g}%"] if pc else []) + ([f"slippage {_cents(d)} a share"] if d else [])) or "no slippage")
+    ca, cb = float(a.get("commission_per_contract") or 0), float(b.get("commission_per_contract") or 0)
+    if ca != cb:
+        out.append(f"commission ${ca:.2f} a contract" if ca else "no commission")
+    return out
+
+
+def _short(text: str, most: int = 60) -> str:
+    """The first clause of a plan part's own words, cut at a word."""
+    t = re.split(r" \(|; |, (?=expiring|and only|chosen|stored)", text, maxsplit=1)[0].strip()
+    if len(t) > most:
+        t = t[:most].rsplit(" ", 1)[0] + "…"
+    return t
+
+
+def _phrase(path: str, me: dict, other: dict) -> list[str]:
+    text = me["parts"].get(path)
+    if path == "costs":
+        return _cost_phrases(me, other) or ([_short(text)] if text else [])
+    if text is None:   # a part the sibling's plan has and this one does not
+        head = path.split("[")[0]
+        return [MISSING_PART.get(head) or MISSING_PART.get(head.split(".")[-1]) or f"no {head.split('.')[-1].replace('_', ' ')}"]
+    if path == "direction" and me.get("random_seed") is not None:
+        # a long-or-short coin flip is a baseline to judge rules against, never a rule itself (users r1 #201, #224, #240)
+        return [f"random direction (seed {me['random_seed']}): a baseline, not a rule"]
+    m = NY_TIME.search(text)
+    if path.startswith("exits.time") and m:
+        return [f"exit {m.group(1)}"]
+    if path.startswith("entry.at") and m:
+        return [f"entry {m.group(1)}"]
+    sz = me.get("size") or {}
+    if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
+        v = float(sz["value"])
+        return [f"{v:g} contract{'s' if v != 1 else ''}"]
+    return [_short(text)]
+
+
+def subtitle_between(me: dict, other: dict | None) -> str:
+    """What this result's plan does that its sibling's does not, in the plan's own words: "exit 15:55 · slippage 1 cents a share".
+    "" without a sibling; "the same plan as <id>, run again" when nothing differs."""
+    if not other:
+        return ""
+    paths = list(dict.fromkeys([*me["parts"], *other["parts"]]))
+    differ = [k for k in paths if me["parts"].get(k) != other["parts"].get(k)]
+    if me.get("random_seed") is not None and "direction" not in differ and "direction" in me["parts"]:
+        differ.insert(0, "direction")   # two coin-flip runs differ in their seed alone: still said first, as a baseline
+    if not differ:
+        return f"the same plan as {other['id']}, run again"
+    phrases = list(dict.fromkeys(x for k in differ for x in _phrase(k, me, other) if x))
+    more = len(phrases) - SUBTITLE_MOST
+    return " · ".join(phrases[:SUBTITLE_MOST]) + (f" · and {more} more" if more > 0 else "")
+
+
+def _sibling(me: dict, pool: list[dict]) -> dict | None:
+    """The other stored result of the same kind and symbol with the most plan parts in common (a plan that differs in at least
+    one part preferred to an identical run; then the nearest in time)."""
+    best, key = None, None
+    for o in pool:
+        if o["id"] == me["id"] or o["kind"] != me["kind"] or o["symbol"] != me["symbol"] or o.get("asset_class") != me.get("asset_class"):
+            continue
+        same = sum(1 for k, v in me["parts"].items() if o["parts"].get(k) == v)
+        if not same or 2 * same < len(me["parts"]):   # a plan sharing under half its parts is no sibling: its subtitle would list everything
+            continue
+        differs = me["parts"] != o["parts"]
+        k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
+        if key is None or k > key:
+            best, key = o, k
+    return best
+
+
+def subtitles() -> dict[str, str]:
+    """{result id: subtitle} of every stored result, worked out again only when a record file was added, changed or removed."""
+    root = results_dir()
+    if not root.is_dir():
+        return {}
+    files = [(p, _stat(p)) for p in sorted(root.glob("*.json")) if not p.name.endswith(".head.json")]
+    files = [(p, sig) for p, sig in files if sig is not None]
+    sig_all = tuple((p.name, *sig) for p, sig in files)
+    hit = _subs.get(str(root))
+    if hit is not None and hit[0] == sig_all:
+        return hit[1]
+    facts = [f for p, sig in files if (f := _record_facts(p, sig)) is not None]
+    out = {f["id"]: subtitle_between(f, _sibling(f, facts)) for f in facts}
+    _subs[str(root)] = (sig_all, out)
+    return out
+
+
 def _all() -> tuple[list[dict], list[dict]]:
     items = [_result_entry(h) for h in heads()] + _db_entries()
+    subs = subtitles()
+    for e in items:
+        e["subtitle"] = subs.get(e["_id"], "") if e["kind"] in ("study", "backtest") else ""
     groups = _group_all(items)
     items.sort(key=lambda e: (str(e["created"]), e["_id"]), reverse=True)
     return items, groups
@@ -581,8 +716,13 @@ def _base_view(rec: dict) -> dict:
     origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else None
     source, label = _source_of(origin)
     base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "", "symbol": rec.get("symbol"),
-            "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {}}
-    if not I.confirmed(rec):
+            "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
+            "asset_class": rec.get("asset_class")}
+    if rec.get("asset_class") == "future":
+        # a futures record has its own layout (series, entries, intervals; no option trades): the futures module's view of it
+        from strata.futures import tools as FT
+        return {**base, **FT.library_view(rec)}
+    if not I.confirmed(rec) and not I.no_result(rec):
         brief = _withheld_brief(rec)
         notes = brief.get("notes") or []
         if I.missing_prices_only(rec):
@@ -593,9 +733,11 @@ def _base_view(rec: dict) -> dict:
                 "notes": notes, "check": _withheld_check(rec, brief), "answer": I.answer(rec),
                 "study": None, "backtest": None, "unconfirmed": brief.get("unconfirmed"),
                 "coverage": _contract_days_of(rec) if rec.get("kind") == "backtest" else None}
-    out = {**base, "status": "confirmed", "headline": rec.get("headline") or "", "reading": rec.get("reading") or "", "parts": rec.get("parts") or [],
-           "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [], "notes": rec.get("notes") or [],
-           "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
+    # a run in which nothing qualified (status "empty", every check passed) is a confirmed answer of "no trades" (or "no session"),
+    # shown with the reasons its entry moments were skipped, never as withheld (users r1 #297); `empty` tells the page which
+    out = {**base, "status": "confirmed", "empty": I.no_result(rec), "headline": rec.get("headline") or "", "reading": rec.get("reading") or "",
+           "parts": rec.get("parts") or [], "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [],
+           "notes": rec.get("notes") or [], "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
     if rec.get("kind") == "study":
         out["study"] = {"sessions": rec.get("sessions") or {}, "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
                         "not_evaluable": rec.get("not_evaluable"), "measures": I.study_measures(rec), "insight": I.study(rec)}
@@ -608,10 +750,36 @@ def _base_view(rec: dict) -> dict:
                            "drawdown": s.get("drawdown") or [], "histogram": s.get("histogram") or {"edges": [], "counts": []},
                            "monthly": s.get("monthly") or [], "yearly": s.get("yearly") or [],
                            "positions": (rec.get("figures") or {}).get("by_position") or [], "exit_kinds": _exit_kinds(rec, trades),
+                           "exit_reasons": exit_reasons(trades),
+                           # engine 7.2.3: the basis targets and stops were checked on, the late price exits and the slippage charged a share,
+                           # as the record holds them (lead's decisions on ranks 1, 2 and 14); null for records made before
+                           "trigger_basis": (rec.get("figures") or {}).get("trigger_basis"), "trigger_basis_words": I.trigger_basis_words(rec),
+                           "late_price_exits": (rec.get("figures") or {}).get("late_price_exits"),
+                           "slippage_per_share": I.slippage_charged(rec, trades),
                            "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
                            "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
                            "insight": I.backtest(rec), "recost": {"ok": ok, "why": why}}
     return out
+
+
+# the engine's exit reasons in a user's words (the page shows `label`; it derives nothing): the rule that closed each trade
+EXIT_REASON_LABELS = {"time_exit": "planned closing time", "dte_exit": "planned days before expiration", "max_hold": "longest planned hold",
+                      "profit_target": "profit target", "stop_loss": "stop", "trailing_stop": "trailing stop",
+                      "underlying_target": "the underlying reached the plan's target level", "underlying_stop": "the underlying reached the plan's stop level",
+                      "strike_breach": "the underlying crossed a strike", "greek_stop": "a Greek limit of the plan", "roll": "rolled",
+                      "daily_loss_limit": "daily loss limit", "expired_worthless": "expired worthless", "cash_settled": "settled at expiration",
+                      "exercised": "exercised at expiration", "assigned": "assigned at expiration", "end_of_data": "the stored prices ended"}
+
+
+def exit_reasons(trades: list[dict]) -> list[dict]:
+    """[{reason, label, count}] over the trades, most frequent first: the stored `exit_reason` of each trade counted as it is
+    (a reason with no label of its own is shown with its underscores as spaces)."""
+    n: dict = {}
+    for t in trades:
+        r = str(t.get("exit_reason") or "not recorded")
+        n[r] = n.get(r, 0) + 1
+    return [{"reason": r, "label": EXIT_REASON_LABELS.get(r, r.replace("_", " ")), "count": c}
+            for r, c in sorted(n.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
 def _exit_kinds(rec: dict, trades: list[dict]) -> list[dict]:
@@ -624,11 +792,55 @@ def _exit_kinds(rec: dict, trades: list[dict]) -> list[dict]:
 
 
 def result_view(rid: str) -> dict:
-    """GET /api/lib/results/{id}: ResultView (CONTRACT C)."""
+    """GET /api/lib/results/{id}: ResultView (CONTRACT C), with `stale` (V13 staleness contract, worked out now) and
+    `asked_again` (each later identical request answered from this stored record; the record itself is unchanged)."""
     rec, derived = _cached(rid)
     if "view" not in derived:
         derived["view"] = _base_view(rec)
-    return {**derived["view"], "neighbours": _neighbours(rid)}
+    return {**derived["view"], "neighbours": _neighbours(rid), "stale": stale_of(rid, rec), "asked_again": _asked_again(rid),
+            "subtitle": subtitles().get(rid, "")}
+
+
+# ----------------------------------------------------------------------------- staleness (V13, plan/affected.py)
+_market: dict = {}  # market folder -> its store
+
+
+def _market_store():
+    """The market store, for staleness (data added since a result's last session); None when there is no market folder (a
+    reader does not create one)."""
+    from strata.config import get_settings
+    root = get_settings().market_dir
+    key = str(root)
+    if key not in _market:
+        try:
+            _market[key] = _store() if root.is_dir() else None
+        except Exception:  # noqa: BLE001  (a store that cannot be opened: staleness says nothing about data added)
+            _market[key] = None
+    return _market[key]
+
+
+def stale_of(rid: str, rec: dict | None = None) -> dict | None:
+    """`stale` of a stored result: None when the current engine on the data as it is now would calculate it, otherwise
+    {"engine", "current", "reasons", "can_rerun"}. Each record is read for it once per process (records never change)."""
+    from strata.plan import affected as AF
+    try:
+        return AF.stale_at(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
+    except Exception:  # noqa: BLE001  (a record that cannot be judged is shown without the mark, never hidden)
+        import logging
+        logging.getLogger("strata.plan").exception("staleness of %s", rid)
+        return None
+
+
+def _asked_again(rid: str) -> list[dict]:
+    from strata.plan.toolkit import ResultStore
+    out = []
+    for e in ResultStore(results_dir()).asked_again(rid):
+        if isinstance(e, dict):
+            source, label = _source_of(e.get("origin"))
+            conv = (e.get("origin") or {}).get("conversation") if isinstance(e.get("origin"), dict) else None
+            out.append({"created": e.get("created") or "", "question": e.get("question") or "", "source": source, "source_label": label,
+                        "conversation": conv if isinstance(conv, str) else None})
+    return out
 
 
 # ----------------------------------------------------------------------------- cards: one result in a few lines
@@ -737,7 +949,7 @@ def _study_card(rec: dict, ans: dict) -> tuple[dict, dict | None]:
     elif ms and (ms[0].get("values") or {}).get("histogram", {}).get("counts"):
         h = ms[0]["values"]["histogram"]
         picture = {"type": "histogram", "caption": "How the value was spread over the sessions.", "edges": h["edges"],
-                   "counts": h["counts"]}
+                   "counts": h["counts"], "value_kind": ms[0].get("value_kind")}  # V13 (frontend-1): the card's axis in the value's unit
     if picture is None and not grouped and ms and (ms[0].get("figure") or {}).get("type") == "frequency" \
             and _num(ms[0]["figure"].get("percent")) is not None:
         # a share with nothing drawn beside it: whether it held year by year is the support a reader looks for first
@@ -870,8 +1082,9 @@ def _card_and_facts(rid: str) -> tuple[dict, dict]:
 
 
 def result_card(rid: str) -> dict:
-    """GET /api/lib/results/{id}/card: one result's card."""
-    return _card_and_facts(rid)[0]
+    """GET /api/lib/results/{id}/card: one result's card (the same as in its group's cards), with its `stale` worked out now
+    (never kept with the card: data added since and the engine version change it while the file does not)."""
+    return {**_card_and_facts(rid)[0], "stale": stale_of(rid), "subtitle": subtitles().get(rid, "")}
 
 
 def _cost_words(c: tuple[float, float, float]) -> str:
@@ -953,6 +1166,7 @@ def group_cards(gid: str) -> dict:
     comparison to offer (or null). One request for a whole investigation; each card is kept per stored file."""
     g = group(gid)
     cards, facts = {}, []
+    subs = subtitles()  # what sets each result apart from its sibling, as on its page (w5-shell PATCH 3)
     for e in g["entries"]:
         if e["kind"] in ("study", "backtest") and e["ref"].startswith("result:"):
             rid = e["ref"].split(":", 1)[1]
@@ -960,7 +1174,7 @@ def group_cards(gid: str) -> dict:
                 c, f = _card_and_facts(rid)
             except Exception:  # noqa: BLE001  (one unreadable result leaves its card out; the page says so and links to it)
                 continue
-            cards[rid] = c
+            cards[rid] = {**c, "stale": e.get("stale"), "subtitle": subs.get(rid, "")}  # the entry's own `stale`, worked out once for this request
             facts.append(f)
     return {**g, "cards": cards, "offer": comparison_offer(facts)}
 
@@ -1004,7 +1218,9 @@ def _unit_price(t: dict, key: str) -> float | None:
         v = _num(l.get(key))
         if v is None:
             return None
-        total += (1 if l.get("side") == "buy" else -1) * v * float(l.get("ratio") or 1)
+        # the engine stores `ratio` already signed (-1 on a sold leg; its `side` is derived from that sign), so the side gives
+        # the sign and the ratio only its size: multiplying by both turned a sold leg into a bought one and summed a spread
+        total += (1 if l.get("side") == "buy" else -1) * v * abs(float(l.get("ratio") or 1))
     return total
 
 
@@ -1030,6 +1246,11 @@ def trade_row(t: dict) -> dict:
             "units": int(_num(t.get("units")) or 1), "legs": _row_legs(t),
             "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + float(t.get("slippage") or 0),
             "exit_kind": d["kind"], "exit_label": d["label"], "exit_delay_seconds": d["delay_seconds"] or None,
+            # the exit in words, the rule first and then how it was carried out; a target or stop that waited for a leg says when it was
+            # reached, how much later it was carried out and which leg had not traded (engine 7.2.3; users r1 A2)
+            "exit_words": I.exit_words(t), "exit_late": d["late_price_exit"],
+            # why it closed, beside how fresh the exit price was: the price rule that fired (None for a clock exit or a settlement)
+            "exit_reason": t.get("exit_reason"), "exit_rule": d["fired_rule"],
             "exit_sessions_late": d["sessions_late"], "exit_price_age_seconds": d["price_age_seconds"],
             "exit_age_recorded": d["age_recorded"], "flags": list(t.get("flags") or []), "win": pnl > 0}
 
@@ -1403,6 +1624,22 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
         if outcome not in ("all",):
             raise LibraryError("invalid", "This measure is a value on each session, not an outcome: ask for outcome=all.")
         rows = [{"date": str(x[0]), "outcome": None, "value": _num(x[1])} for x in raw["values"] if isinstance(x, (list, tuple)) and len(x) >= 2]
+    # the group(s) each session is in, from each group's own stored lists of this measure (users r1 #275, #299); a session in no
+    # group gets an empty list, a study without groups no field
+    more = [m for m in rec.get("more") or [] if isinstance(m, dict)]
+    src = rec if int(measure) == 0 else (more[int(measure) - 1] if int(measure) - 1 < len(more) else {})
+    member: dict[str, list[str]] = {}
+    for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or []:
+        if not isinstance(g, dict):
+            continue
+        gm = g.get("measure") or {}
+        ds = [*(gm.get("hits") or []), *(gm.get("misses") or []), *(gm.get("unknown") or []),
+              *(x[0] for x in gm.get("values") or [] if isinstance(x, (list, tuple)) and x)]
+        for d in ds:
+            member.setdefault(str(d), []).append(str(g.get("label")))
+    if member:
+        for r in rows:
+            r["groups"] = member.get(r["date"], [])
     rows.sort(key=lambda r: r["date"])
     return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
 
@@ -1424,18 +1661,22 @@ def bars(symbol: Any, day: Any, store=None) -> dict:
     if not cal.is_trading_day(d):
         raise LibraryError("not_found", f"{d} is not a trading session.")
     out = _bars_list(store.read_minutes(sym, d, d), [d])
-    prev = None
+    prev = day = None
     try:
         import polars as pl
         daily = store.read_daily(sym)
         if not daily.is_empty():
             before = daily.filter(pl.col("date") < d).drop_nulls(["close"]).sort("date")
             prev = round(float(before["close"][-1]), 4) if before.height else None
+            # the session's own daily record: a session before the one-minute history still shows its open, high, low and close (#259)
+            own = daily.filter(pl.col("date") == d)
+            if own.height and all(own[c][0] is not None for c in ("open", "high", "low", "close")):
+                day = {c: round(float(own[c][0]), 4) for c in ("open", "high", "low", "close")}
     except Exception:  # noqa: BLE001  (no daily record: no previous close)
-        prev = None
-    if not out and prev is None:
+        prev = day = None
+    if not out and prev is None and day is None:
         raise LibraryError("not_found", f"No one-minute bars of {sym} are stored for {d}.")
-    return {"symbol": sym, "date": d.isoformat(), "bars": out, "previous_close": prev}
+    return {"symbol": sym, "date": d.isoformat(), "bars": out, "previous_close": prev, "day": day}
 
 
 # ----------------------------------------------------------------------------- several backtests
@@ -1452,9 +1693,14 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
     if any(r.get("kind") != "backtest" for r in recs):
         raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
     try:
-        return CP.view(recs, costs)
+        out = CP.view(recs, costs)
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
+    subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)
+    for it in out.get("items") or [] if isinstance(out, dict) else []:
+        if isinstance(it, dict) and it.get("id"):
+            it["subtitle"] = subs.get(str(it["id"]), "")
+    return out
 
 
 # ----------------------------------------------------------------------------- the live feed

@@ -7,9 +7,15 @@ return is built by `strata.plan.library` (CONTRACT C).
 
 A withheld result is shown only as the toolkit's withheld brief gives it; its trades, one trade, its sessions and a
 comparison that includes it are refused with 409 and a plain sentence.
+
+V13: a futures result (`asset_class` "future") is listed with the rest, but `strata.plan.library` lays out only option and
+share results (hook P11 is not applied yet). So its view and card carry a `futures` block from strata.futures.tools and the
+address of its own page (/api/futures/results/<id>); its trades, sessions and comparisons are refused with 422 and that
+address, rather than drawn with option fields that it does not have.
 """
 from __future__ import annotations
 
+import json
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -29,6 +35,39 @@ def _answer(fn):
         return J(fn())
     except L.LibraryError as e:
         raise HTTPException(STATUS.get(e.kind, 400), e.message) from None
+
+
+def _future(rid: str) -> Optional[dict]:
+    """The stored record of a futures result, or None for any other id (V13). Reads the listing entry first: one small file."""
+    from strata.config import get_settings
+    from strata.plan.toolkit import RESULT_ID
+    if not isinstance(rid, str) or not RESULT_ID.match(rid):
+        return None
+    folder = get_settings().data_dir / "plan_results"
+    try:
+        if json.loads((folder / f"{rid}.head.json").read_text()).get("asset_class") != "future":
+            return None
+        return json.loads((folder / f"{rid}.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _futures_view(rid: str, rec: dict, fn):
+    """The library's view of a futures result when it can make one, always with the futures block; else the futures block alone."""
+    from strata.futures import tools as FT
+    # V13 staleness contract: every result view carries `stale`, the futures ones too (worked out now, never stored)
+    extra = {"asset_class": "future", "futures": FT.library_view(rec), "futures_page": f"/api/futures/results/{rid}", "stale": L.stale_of(rid, rec)}
+    try:
+        base = fn()
+    except Exception:  # noqa: BLE001  (the library has no layout for a futures record yet: hook P11)
+        base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question"), "created": rec.get("created"), "symbol": rec.get("symbol"),
+                "status": rec.get("status")}
+    return J({**(base if isinstance(base, dict) else {}), **extra})
+
+
+def _no_futures(rid: str) -> None:
+    if _future(rid) is not None:
+        raise HTTPException(422, f"This is a futures result: its trades and rows are on its own page, /api/futures/results/{rid}.")
 
 
 def _cost(v: Optional[float], name: str) -> Optional[float]:
@@ -63,26 +102,35 @@ def lib_offer(ids: str = ""):
 
 @router.get("/api/lib/results/{rid}")
 def lib_result(rid: str):
+    rec = _future(rid)
+    if rec is not None:
+        return _futures_view(rid, rec, lambda: L.result_view(rid))
     return _answer(lambda: L.result_view(rid))
 
 
 @router.get("/api/lib/results/{rid}/card")
 def lib_result_card(rid: str):
+    rec = _future(rid)
+    if rec is not None:
+        return _futures_view(rid, rec, lambda: L.result_card(rid))
     return _answer(lambda: L.result_card(rid))
 
 
 @router.get("/api/lib/results/{rid}/trades")
 def lib_trades(rid: str):
+    _no_futures(rid)
     return _answer(lambda: L.trade_rows(rid))
 
 
 @router.get("/api/lib/results/{rid}/trades/{n}")
 def lib_trade(rid: str, n: str):
+    _no_futures(rid)
     return _answer(lambda: L.trade_view(rid, n))
 
 
 @router.get("/api/lib/results/{rid}/sessions")
 def lib_sessions(rid: str, measure: int = 0, outcome: str = "all", offset: int = 0, limit: int = 500):
+    _no_futures(rid)
     return _answer(lambda: L.session_rows(rid, measure, outcome, offset, limit))
 
 
@@ -96,6 +144,8 @@ def lib_compare(ids: str, commission: Optional[float] = None, slippage_percent: 
     costs = {"commission_per_contract": _cost(commission, "commission"), "slippage_percent": _cost(slippage_percent, "slippage_percent"),
              "slippage_dollars": _cost(slippage_dollars, "slippage_dollars")}
     given = {k: v for k, v in costs.items() if v is not None}
+    for rid in ids.split(","):
+        _no_futures(rid.strip())
     return _answer(lambda: L.compare_view(ids.split(","), given or None))
 
 
