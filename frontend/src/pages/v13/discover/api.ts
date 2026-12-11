@@ -15,6 +15,8 @@ export interface Summary {
   /** findings files in the record; `findings` counts rows after merging those that record the same configuration and figures */
   findings_recorded?: number;
   investigation_limits?: { defaults: Limits; hard_caps: Limits; max_grid: number };
+  /** why nothing can be added to this lab record (a merged program record), or null */
+  read_only?: string | null;
 }
 
 export interface FindingRow {
@@ -49,7 +51,7 @@ export interface FindingFull {
   splits: SplitFigures[];
   charts: { per_year: { year: string; split: string; trades: number | null; mean_bp: number | null }[]; cumulative: Cumulative[]; heatmap: Heatmap | null;
             heatmap_missing?: "options" | "single_configuration" | "custom_not_in_grid" | "not_in_grid" | "custom_layout" | "layout" | "no_rules" | null;
-            stability_now?: { stable: boolean | null; share_positive?: number; neighbours?: number; missing?: number; own_over_median?: number | null; reason?: string } | null;
+            stability_now?: { stable: boolean | null; share_positive?: number; neighbours?: number; missing?: number; own_over_median?: number | null; own_mean_bp?: number | null; neighbour_median_bp?: number | null; reason?: string } | null;
             cost_stress: Record<string, number | boolean | null> | null };
   holdout: { available: boolean; confirm: string | null; status: string | null; candidate?: string | null };
   /** the server's: validation's mean has the opposite sign of development's */
@@ -67,6 +69,8 @@ export interface InvestigationRow {
   classes: Record<string, string> | null; synthetic: boolean; holdouts: number; families: number; candidates: number; findings: string[];
   /** from the registry: every recorded evaluation (what the budget counts) and the distinct configurations among them */
   evaluations?: number; configurations?: number;
+  /** the reason it was refused (nothing could be evaluated), or null */
+  refused?: string | null;
 }
 export interface InvestigationFull {
   id: string; question: string; title: string; symbols: string[]; started: string; synthetic: boolean; data_fingerprint: string;
@@ -77,6 +81,9 @@ export interface InvestigationFull {
   conclusion: { summary: string; findings: string[]; classes: Record<string, string>; time: string } | null;
   holdouts: { finding: string; candidate: string; evaluation: string; class: string; time: string }[];
   record: Record<string, any>;
+  /** refused: its reason, and each family's pre-registration recorded with the refusal (users r2 A16) */
+  refused?: { reason: string | null; time: string | null; families: { name: string; hypothesis: string; mechanism: string; refutation: string; base: unknown; grid: unknown; reason: string; time: string }[] } | null;
+  read_only?: string | null;
 }
 
 export interface Rerun {

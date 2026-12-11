@@ -28,7 +28,9 @@ function Body({ d }: { d: InvestigationFull }) {
         <h1 className="display dv-h1">{d.question || d.title}</h1>
         {d.synthetic && <p className="dv-synth">This investigation ran on SYNTHETIC bars: none of its figures describe a market.</p>}
         <p className="lede mt-4" data-testid="dv-inv-answer">
-          {d.conclusion ? firstLines(d.conclusion.summary) : "Not concluded yet: its families are recorded below, but no finding has been written."}
+          {d.conclusion ? firstLines(d.conclusion.summary)
+            : d.refused ? <span data-testid="dv-inv-refused">Refused: {d.refused.reason ?? "no reason was recorded"}.{d.refused.time ? ` Recorded ${when(d.refused.time)}.` : ""} Nothing was evaluated, so there are no figures.</span>
+            : "Not concluded yet: its families are recorded below, but no finding has been written."}
         </p>
         <p className="dv-small">
           Used {plural(b.configurations_used ?? 0, "evaluation")} of the {int(d.limits?.configurations)} allowed{d.evaluated ? ` (${plural(d.evaluated.configurations, "distinct configuration")}: a configuration evaluated again, or on validation, counts once more)` : ""}, {plural(d.families.length, "family", "families")} of {int(d.limits?.families)},
@@ -38,7 +40,22 @@ function Body({ d }: { d: InvestigationFull }) {
       </Prose>
 
       <Section q="What did it try?" ruled testid="dv-inv-families">
-        {!d.families.length ? <Empty>No hypothesis family was run in this investigation.</Empty> : d.families.map((f) => {
+        {d.refused?.families.length ? (
+          <div data-testid="dv-inv-preregistered">
+            {d.refused.families.map((f, i) => (
+              <div className="dv-family" key={`${f.name}-${i}`}>
+                <h3>{f.name}<span className="mute"> · refused, not run</span></h3>
+                <Prose>
+                  <p>{f.hypothesis}</p>
+                  <p className="dv-small"><b>Why it might work:</b> {f.mechanism} <b>What would refute it:</b> {f.refutation}</p>
+                  <p className="dv-small">Pre-registered {when(f.time)}; refused because {f.reason}.</p>
+                  <details className="dv-details"><summary>The rule and grid as they were asked for</summary><pre>{JSON.stringify({ base: f.base, grid: f.grid }, null, 1)}</pre></details>
+                </Prose>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {!d.families.length ? (d.refused?.families.length ? null : <Empty>No hypothesis family was run in this investigation.</Empty>) : d.families.map((f) => {
           const fid = findingOf(f.name);
           const fp: any = f.family_p;
           const spa = typeof fp === "number" ? fp : fp?.spa_p;

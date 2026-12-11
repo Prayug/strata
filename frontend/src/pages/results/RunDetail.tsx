@@ -127,8 +127,12 @@ function RerunButton({ run }: { run: RunRow }) {
 }
 
 /** The price basis of a run as its record states it (meta.pricing): a run filled on recorded option trades has no bid/ask
-    and must not carry the "observed quotes" badge (round r1: a trade-print run was badged OBSERVED QUOTES). */
-function PriceBasisBadge({ pricing }: { pricing?: string }) {
+    and must not carry the "observed quotes" badge (round r1: a trade-print run was badged OBSERVED QUOTES). A run over
+    simulated symbols observed nothing: its option prices are generated, so it carries no historical badge at all, only
+    the SIMULATED one beside it (round r2 A7: /results/3049a2d80a9c read "HISTORICAL OPTIONS · OBSERVED QUOTES" next to
+    "SIMULATED"). */
+function PriceBasisBadge({ pricing, synthetic }: { pricing?: string; synthetic?: boolean | number | null }) {
+  if (synthetic) return null;
   if (pricing === "trades") {
     return <span className="rounded-[2px] border border-info/50 bg-info/10 px-1.5 py-px text-[10px] font-semibold tracking-wider text-info"
       title="Fills use recorded option trades (the price a trade printed at), not bid/ask quotes">HISTORICAL OPTIONS · TRADE PRINTS (NO BID/ASK)</span>;
@@ -185,7 +189,8 @@ export function KpiStrip({ m, exercises = 0 }: { m: any; exercises?: number }) {
   ];
   return (
     <div className="grid grid-cols-9 border-b border-line bg-bg-1 [&>*]:border-r [&>*]:border-line [&>*:nth-child(9n)]:border-r-0 [&>*:nth-child(-n+9)]:border-b">
-      {items.map(([l, v, t, s, h]) => <Stat key={l} label={l} value={v} tone={t} sub={s} hint={h} />)}
+      {/* a tile's small line wraps rather than being cut: at 1480 px the costs tile read "comm $1,895 · slip $3,…" (round r2 D1) */}
+      {items.map(([l, v, t, s, h]) => <Stat key={l} label={l} value={v} tone={t} sub={s ? <span className="block whitespace-normal">{s}</span> : s} hint={h} />)}
     </div>
   );
 }
@@ -207,8 +212,8 @@ function ResultView({ run }: { run: RunRow }) {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={run.name} sub={<>
-        <PriceBasisBadge pricing={meta.pricing} />
-        <SyntheticBadge on={meta.synthetic} />
+        <PriceBasisBadge pricing={meta.pricing} synthetic={meta.synthetic || run.synthetic} />
+        <SyntheticBadge on={meta.synthetic || run.synthetic} />
         <span className="num text-2xs text-muted">{res.config.start} → {res.config.end} · {meta.sessions} sessions · {meta.runtime_seconds}s</span>
         <Tip content={<div className="num text-2xs space-y-0.5"><div>config {meta.config_hash}</div>{Object.entries(meta.dataset_versions).map(([k, v]) => <div key={k}>{k} data {v as string}</div>)}<div>events {meta.events_version}</div><div>engine {meta.engine_version}</div></div>}>
           <span className="font-mono text-2xs text-faint cursor-help">#{meta.config_hash} · data {Object.values(meta.dataset_versions)[0] as string}</span>
@@ -493,7 +498,7 @@ function Diagnostics({ res }: { res: any }) {
       </Panel>
       <Panel className="border-0" title="Data quality">
         <table className="tbl"><tbody>
-          <tr><td>Option prices</td><td className="r">{meta.pricing === "modeled" ? <span className="text-warn">modeled (estimated)</span> : meta.pricing === "trades" ? "recorded option trades (no bid/ask)" : "observed historical quotes"}</td></tr>
+          <tr><td>Option prices</td><td className="r">{meta.synthetic ? <span className="text-synth">simulated (generated, not history)</span> : meta.pricing === "modeled" ? <span className="text-warn">modeled (estimated)</span> : meta.pricing === "trades" ? "recorded option trades (no bid/ask)" : "observed historical quotes"}</td></tr>
           {dataResolutionLines(meta).map((t) => <tr key={t}><td colSpan={2} className="whitespace-normal text-2xs text-fg-2">{t}</td></tr>)}
           <tr><td>Simulated sandbox data</td><td className="r">{meta.synthetic ? <SyntheticBadge on /> : "no"}</td></tr>
           <tr><td>Missing option sessions</td><td className="r num">{meta.data_quality.missing_sessions}</td></tr>

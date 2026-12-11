@@ -11,6 +11,9 @@
 .v12 .acc-input { background: transparent; border: 0; border-bottom: 1px solid var(--rule-2); color: var(--paper); font: inherit; font-size: 15px; padding: 6px 0 7px; outline: none; max-width: 100%; }
 .v12 .acc-input:focus { border-color: var(--amber); }
 .v12 .acc-input.narrow { width: 90px; }
+/* the size that was not read as a number (review 2 S2-2): said beside its box, in the page's ordinary text colour and wider than the box */
+.v12 .acc-field small.acc-size-problem { color: var(--paper-2); max-width: 360px; }
+.v12 .acc-input[aria-invalid="true"] { border-color: var(--amber); }
 .v12 select.acc-input { min-width: 260px; }
 .v12 select.acc-input option, .v12 select.acc-input optgroup { background: var(--ink-1); color: var(--paper); }
 .v12 .acc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 28px; margin-top: 12px; }

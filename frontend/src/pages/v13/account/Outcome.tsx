@@ -5,7 +5,13 @@ import { T } from "@/pages/v12/theme";
 import { date, dateRange, int, money, moneySigned, num, pct, plural } from "@/pages/v12/format";
 import { Bars } from "@/pages/v12/charts/Bars";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
-import { useMonteCarlo, type MonteCarlo, type PassRate, type Rate, type Rules, type StartRow } from "./api";
+import { useMonteCarlo, type MonteCarlo, type PassRate, type Rate, type Rules, type StartRow, type Survival } from "./api";
+
+// users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
+// pass rate, no interval on one, no "if every one had passed" and no time to pass; it leads with the server's own survival sentence
+type RateHead = Exclude<PassRate["pass_rate"], Survival | undefined>;
+const survivalOf = (d: PassRate): Survival | null => (d.answer_kind === "survival" && d.pass_rate ? (d.pass_rate as Survival) : null);
+const rateHead = (d: PassRate): RateHead | undefined => (survivalOf(d) ? undefined : (d.pass_rate as RateHead | undefined));
 
 const RULE_WORD: Record<string, string> = {
   drawdown: "the drawdown limit", daily_loss_limit: "the daily loss limit", position_limit: "the position limit", max_trading_days: "the maximum trading days",
@@ -28,10 +34,12 @@ function daysText(q: { median: number; p25: number; p75: number; min: number; ma
 
 function rateText(r: Rate) {
   // the denominator said in the sentence: every start less the ones still open at the end of the data (the server's pass_rate)
-  return r.pass_rate_percent === null ? "no start finished" : `${int(r.passed)} of the ${int(r.passed + r.failed)} starts that finished passed, ${pct(r.pass_rate_percent)}`;
+  return r.pass_rate_percent == null ? "no start finished" : `${int(r.passed)} of the ${int(r.passed + r.failed)} starts that finished passed, ${pct(r.pass_rate_percent)}`;
 }
 
 export function lead(d: PassRate): string {
+  const survival = survivalOf(d);
+  if (survival) return survival.words;
   const main = d.conservative ?? d.optimistic;
   const span = dateRange(d.path.first_day, d.path.last_day);
   const counts = `passed ${int(main.passed)} times, failed ${int(main.failed)} times and was still open when the data ended ${int(main.unresolved_censored)} times`;
@@ -40,7 +48,7 @@ export function lead(d: PassRate): string {
   }
   // users r1 #5: "between 0.0% and 0.0%" when the two readings give the same rate. The bounds are the server's (pass_rate.bounds_percent:
   // the lower and the higher of the two readings), so the order is right even where the kinder reading's rate is the lower one
-  const b = d.pass_rate?.bounds_percent ?? [d.conservative.pass_rate_percent, d.optimistic.pass_rate_percent];
+  const b = rateHead(d)?.bounds_percent ?? [d.conservative.pass_rate_percent ?? null, d.optimistic.pass_rate_percent ?? null];
   const same = b[0] === b[1];
   return `Started on each of the ${int(d.starts)} trading days from ${span}, `
     + (same ? `${rateText(d.conservative)} under both the stricter and the kinder reading of what happened inside the trades, though ${plural(d.starts - d.decided_starts, "start")} ended differently under the two. `
@@ -77,6 +85,8 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
   const q = d.trading_days_to_pass;
   const fails = Object.entries(d.failed_by_rule).sort((a, b) => b[1] - a[1]);
   const anyUndecided = d.starts_by_day.some((r) => !r.decided);
+  const head = rateHead(d);
+  const survival = survivalOf(d);
   return (
     <div data-testid="account-outcome">
       <h1 className="v12r-lead" data-testid="account-lead">{lead(d)}</h1>
@@ -102,20 +112,20 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
         </Prose>
       )}
 
-      <Section q="How often did it pass, start date by start date?" lede={<>Green passed, red failed, grey was still open when the data ended{anyUndecided ? ", amber depends on the order of unknown prices inside a trade" : ""}. {d.figures_below_are_of === "the conservative reading" ? "" : `Figures are of ${d.figures_below_are_of}.`}</>}>
+      <Section q={survival ? "How did each start end, start date by start date?" : "How often did it pass, start date by start date?"} lede={<>{survival ? "Red" : "Green passed, red"} failed, grey was still open when the data ended{anyUndecided ? ", amber depends on the order of unknown prices inside a trade" : ""}. {d.figures_below_are_of === "the conservative reading" ? "" : `Figures are of ${d.figures_below_are_of}.`}</>}>
         <Strip rows={d.starts_by_day} />
         <div className="acc-strip-axis"><span>{date(d.path.first_day)}</span><span>{date(d.path.last_day)}</span></div>
         <Table testid="account-by-year" rowKey={(r) => r.year} rows={byYear(d.starts_by_day)} columns={[
-          { key: "year", label: "Start year" }, { key: "passed", label: "Passed", right: true, render: (r) => int(r.passed) },
+          { key: "year", label: "Start year" }, ...(survival ? [] : [{ key: "passed", label: "Passed", right: true, render: (r: { passed: number }) => int(r.passed) }]),
           { key: "failed", label: "Failed", right: true, render: (r) => int(r.failed) }, { key: "open", label: "Still open", right: true, render: (r) => int(r.open) },
           ...(anyUndecided ? [{ key: "undecided", label: "Not decided", right: true, render: (r: { undecided: number }) => int(r.undecided) }] : []),
         ]} />
         {anyUndecided && <p className="v12-under"><small>Passed, failed and still open are the stricter reading and add up to the starts. Not decided counts the starts among them whose ending depends on the unknown order of prices inside a trade (amber in the strip).</small></p>}
         {main.pass_rate_range_over_censored_percent && (
           <p className="v12-under">
-            {d.pass_rate && d.pass_rate.still_running > 0 && <>The rate leaves out only the {plural(d.pass_rate.still_running, "start")} still open when the data ended
-              ({d.pass_rate.still_running <= 10 ? d.pass_rate.still_running_starts.map((s) => date(s)).join(", ")
-                : `the first started ${date(d.pass_rate.still_running_starts[0])}${d.pass_rate.still_running_starts_all_listed ? `, the last ${date(d.pass_rate.still_running_starts[d.pass_rate.still_running_starts.length - 1])}` : ""}`}); no other start is left out. </>}
+            {head && head.still_running > 0 && <>The rate leaves out only the {plural(head.still_running, "start")} still open when the data ended
+              ({head.still_running <= 10 ? head.still_running_starts.map((s) => date(s)).join(", ")
+                : `the first started ${date(head.still_running_starts[0])}${head.still_running_starts_all_listed ? `, the last ${date(head.still_running_starts[head.still_running_starts.length - 1])}` : ""}`}); no other start is left out. </>}
             If every still-open start had failed the rate would be {pct(main.pass_rate_range_over_censored_percent[0])}; if every one had passed, {pct(main.pass_rate_range_over_censored_percent[1])}.
           </p>
         )}
@@ -126,13 +136,15 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
         + (rules.daily_loss_limit && !d.failed_by_rule.daily_loss_limit && (rules.daily_loss_limit as { on_breach?: string }).on_breach === "fail" ? " The daily loss limit ended none." : "")
         + (d.trading_days_to_fail ? ` ${daysText(d.trading_days_to_fail, "failed attempts", "lasted")}` : "")
         // users r1 #12: one big day or a slow bleed? The server's summary of the day each failure ended; the allowance is the rules' own number
-        + (d.failing_day_result ? ` On the day an attempt failed, the day's trading came to ${moneySigned(d.failing_day_result.median)} at the median (the middle half ${moneySigned(d.failing_day_result.p25)} to ${moneySigned(d.failing_day_result.p75)}, the worst ${moneySigned(d.failing_day_result.worst)})`
+        // users r2 A6: the server's sentence lists each value with its starts (each start is its own account) and says when all fell on one day
+        + (d.failing_day_result?.words ? ` ${d.failing_day_result.words}` + ((rules.drawdown as { amount?: number } | undefined)?.amount ? ` The drawdown allowance is ${money((rules.drawdown as { amount: number }).amount)}.` : "")
+          : d.failing_day_result ? ` On the day an attempt failed, the day's trading came to ${moneySigned(d.failing_day_result.median)} at the median (the middle half ${moneySigned(d.failing_day_result.p25)} to ${moneySigned(d.failing_day_result.p75)}, the worst ${moneySigned(d.failing_day_result.worst)})`
             + ((rules.drawdown as { amount?: number } | undefined)?.amount ? `, against a drawdown allowance of ${money((rules.drawdown as { amount: number }).amount)}.` : ".") : "")
         + (d.starts_where_daily_limit_stopped_trading ? ` The daily loss limit stopped trading for the day at least once in ${plural(d.starts_where_daily_limit_stopped_trading, "start")} (${int(d.daily_limit_stops_total)} stops in all).` : "")}>
         {fails.length > 1 && <Bars kind="number" valueLabel="Failed attempts" items={fails.map(([k, v]) => ({ key: k, label: ruleWord(k), value: v }))} format={(v) => int(v)} testid="account-fail-rules" />}
       </Section>
 
-      <Section q="How long did passing take?" lede={q ? daysText(q, "passing starts", "took") : "No start passed, so there is no time to pass."} />
+      {!survival && <Section q="How long did passing take?" lede={q ? daysText(q, "passing starts", "took") : "No start passed, so there is no time to pass."} />}
 
       <Section q={`What did ${d.example_accounts.map((e) => e.label.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1") || "an attempt"} look like?`} lede="Each account followed day by day from its start: the closing balance, and the level at which the drawdown rule would end it.">
         {d.example_accounts.length === 0 && <Empty>No example accounts: the backtest has no start that passed or failed.</Empty>}
@@ -151,7 +163,7 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
         ))}
       </Section>
 
-      <MonteCarloSection d={d} rules={rules} size={size} />
+      <MonteCarloSection d={d} rules={rules} size={size} survival={!!survival} />
 
       <Section q="What limits this answer?" ruled testid="account-limits">
         <Prose>
@@ -159,6 +171,7 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
             <li>{d.what_this_is}</li>
             <li>{d.interval_is.replace("only `effective_blocks` independent pieces", `only about ${num(d.interval_95?.effective_blocks ?? null, 1)} independent pieces`)}</li>
             <li>{d.censoring.replace("`pass_rate_range_over_censored_percent` gives", "the range above gives")}</li>
+            {d.drawdown_basis && <li data-testid="account-drawdown-basis">{d.drawdown_basis}</li>}
             {d.not_decided && <li>{d.not_decided}</li>}
             {d.input.level_of_detail && <li>{d.input.level_of_detail}</li>}
             {d.path.trades_open_together > 0 && <li>{plural(d.path.trades_open_together, "trade")} were open together with another; accounts that met them are counted as not decided.</li>}
@@ -175,7 +188,7 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
   );
 }
 
-function MonteCarloSection({ d, rules, size }: { d: PassRate; rules: Rules; size: number }) {
+function MonteCarloSection({ d, rules, size, survival }: { d: PassRate; rules: Rules; size: number; survival: boolean }) {
   const mc = useMonteCarlo();
   const [method, setMethod] = useState<"block_days" | "iid_trades">("block_days");
   const run = () => mc.mutate({ result_id: d.backtest.result_id, rules, size, method, n_sims: 2000, horizon_days: 250, block_days: 5 });
@@ -204,24 +217,28 @@ function MonteCarloSection({ d, rules, size }: { d: PassRate; rules: Rules; size
       )}
       {r && r.status === "ok" && t && (
         <div data-testid="account-mc-result">
+          {r.few_trades && <Problem testid="account-mc-few-trades">{r.few_trades}</Problem>}
           <p className="acc-sub">
-            {r.conservative && r.optimistic && r.conservative.pass_percent !== r.optimistic.pass_percent
+            {survival
+              // users r2 A4: no profit target, so no simulated account can pass: the shares that mean something are failed and still open
+              ? `${pct(t.fail_percent)} of the simulated accounts failed and ${pct(t.censored_percent)} were still open after ${int(r.horizon_trading_days)} trading days${r.conservative && r.optimistic && r.conservative.fail_percent !== r.optimistic.fail_percent ? ` under the stricter reading (${pct(r.optimistic.fail_percent)} failed under the kinder one)` : ""}. The rules have no profit target, so no account can pass.`
+              : r.conservative && r.optimistic && r.conservative.pass_percent !== r.optimistic.pass_percent
               ? `Between ${pct(r.conservative.pass_percent)} (standard error ${num(r.conservative.pass_se, 2)} points) and ${pct(r.optimistic.pass_percent)} (${num(r.optimistic.pass_se, 2)}) of the simulated accounts passed, under the stricter and the kinder reading of the unknown intraday order. Under the stricter reading ${pct(t.fail_percent)} failed and ${pct(t.censored_percent)} were still open after ${int(r.horizon_trading_days)} trading days.`
               : `${pct(t.pass_percent)} of the simulated accounts passed (Monte Carlo standard error ${num(t.pass_se, 2)} points), ${pct(t.fail_percent)} failed and ${pct(t.censored_percent)} were still open after ${int(r.horizon_trading_days)} trading days.`}
             {" "}{pct(t.risk_of_ruin_percent)} were ended by the drawdown limit{r.conservative && r.optimistic && r.conservative.pass_percent !== r.optimistic.pass_percent ? " (stricter reading)" : ""}.
           </p>
           {/* users r1 #13, #16, #26: "a simple picture of the spread": the server's three shares (stricter reading when there are two) as bars */}
           <Bars kind="percent" min={0} max={100} valueLabel="Simulated accounts" testid="account-mc-bars" items={[
-            { key: "passed", label: r.conservative && r.optimistic && r.conservative.pass_percent !== r.optimistic.pass_percent ? "Passed (stricter reading)" : "Passed", value: t.pass_percent, color: T.gain },
+            ...(survival ? [] : [{ key: "passed", label: r.conservative && r.optimistic && r.conservative.pass_percent !== r.optimistic.pass_percent ? "Passed (stricter reading)" : "Passed", value: t.pass_percent, color: T.gain }]),
             { key: "failed", label: "Failed", value: t.fail_percent, color: T.loss },
             { key: "open", label: `Still open after ${int(r.horizon_trading_days)} days`, value: t.censored_percent, color: T.faint },
           ]} />
           {/* users r1 #13, #16, #23, #26: the simulation's own time to pass and to fail were computed but never shown */}
           {(t.trading_days_to_pass || t.trading_days_to_fail) && (
             <p className="v12-under" data-testid="account-mc-days">
-              {t.trading_days_to_pass ? `Of the simulated accounts that passed, half took ${num(t.trading_days_to_pass.p50, 0)} trading days or fewer (the middle half ${num(t.trading_days_to_pass.p25, 0)} to ${num(t.trading_days_to_pass.p75, 0)}). ` : "No simulated account passed. "}
+              {t.trading_days_to_pass ? `Of the simulated accounts that passed, half took ${num(t.trading_days_to_pass.p50, 0)} trading days or fewer (the middle half ${num(t.trading_days_to_pass.p25, 0)} to ${num(t.trading_days_to_pass.p75, 0)}). ` : survival ? "" : "No simulated account passed. "}
               {t.trading_days_to_fail ? `Of those that failed, half lasted ${num(t.trading_days_to_fail.p50, 0)} trading days or fewer (the middle half ${num(t.trading_days_to_fail.p25, 0)} to ${num(t.trading_days_to_fail.p75, 0)}).` : ""}
-              {" "}The simulation differs from the historical rate above because it strings the backtest's days together in new orders and follows each account for up to {int(r.horizon_trading_days)} trading days, while the history has one order and ends when the data ends.
+              {" "}The simulation differs from the historical {survival ? "record" : "rate"} above because it strings the backtest's days together in new orders and follows each account for up to {int(r.horizon_trading_days)} trading days, while the history has one order and ends when the data ends.
             </p>
           )}
           <p className="v12-under">Assumptions:</p>

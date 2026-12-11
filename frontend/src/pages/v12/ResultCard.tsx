@@ -18,6 +18,31 @@ import Bars, { type BarItem } from "./charts/Bars";
 import { Histogram } from "./charts/Histogram";
 import { TimeSeries, type TSSeries } from "./charts/TimeSeries";
 import { T } from "./theme";
+import { isSimulatedSymbol, staleLevelOf, staleLine } from "./format";
+import { staleOf, staleWords } from "./ui";
+import "./library.css";
+
+/** Users r2 B1 (C-3) and A7: under a card's title, one line saying how out of date the stored result is, by the server's
+    `stale.level` (absent: "May be out of date"), with the server's sentences behind "What changed"; and a SIMULATED marker
+    when it was run on the developer sandbox's symbols. The card the server sends carries `stale` (library.card). */
+function CardMarks({ c }: { c: Card }) {
+  const raw = (c as Card & { stale?: unknown }).stale;
+  const st = staleOf(raw);
+  const sim = isSimulatedSymbol(c.symbol);
+  if (!st && !sim) return null;
+  const words = st ? staleWords(st) : "";
+  return (
+    <>
+      {sim && <p><span className="card-sim" data-testid="card-simulated">SIMULATED market ({c.symbol}), not history</span></p>}
+      {st && (
+        <p className={`card-stale ${staleLevelOf(raw) ?? "unknown"}`} data-testid="card-stale" data-level={staleLevelOf(raw) ?? ""}>
+          {staleLine(raw)}.{" "}
+          {words && <details data-testid="card-stale-why"><summary>What changed</summary><p>{words}</p></details>}
+        </p>
+      )}
+    </>
+  );
+}
 
 function Picture({ p }: { p: NonNullable<Card["picture"]> }) {
   const bars = useMemo<BarItem[]>(
@@ -53,6 +78,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
       <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="empty">
         {titled && title && <p className="v12-card-title" data-testid="card-title">{title}</p>}
         {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
+        <CardMarks c={c} />
         <p className="v12-card-why" data-testid="card-empty">No trades: {c.why || "no session met the entry conditions."} {open}</p>
       </div>
     );
@@ -62,6 +88,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
       <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="withheld">
         {titled && title && <p className="v12-card-title" data-testid="card-title">{title}</p>}
         {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
+        <CardMarks c={c} />
         <p className="v12-card-why" data-testid="card-withheld">
           Withheld, so no figures are shown: {c.why || "a check of this result failed."} {open}
         </p>
@@ -74,6 +101,7 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
     <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-kind={c.kind}>
       {titled && title && <p className={c.batch?.label ? "v12-card-title named" : "v12-card-title"} data-testid="card-title">{title}</p>}
         {titled && c.subtitle && <p className="v12r-subtitle" data-testid="card-subtitle">{c.subtitle}</p>}
+      <CardMarks c={c} />
       {a.figure && (
         <p className="v12-card-hero" data-testid="card-figure">
           <span className="v">{a.figure.value}</span> <span className="c">{a.figure.caption}</span>

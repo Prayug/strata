@@ -198,3 +198,76 @@ export function moneyAxisFor(lo: number, hi: number): (x: number) => string {
   const d = span >= 5 ? 0 : 2;
   return (x: number) => (ok(x) ? `${x < 0 ? "-" : ""}$${sep(Math.abs(x), d)}` : "");
 }
+
+/** V13 round r2 (C-1, users r2 A1): one value of a study measure in its declared unit. Only value_kind "percent" is written
+    with "%"; a percent change the plan scaled (times 100, times 10,000) comes as value_kind "number" with `unit_label` ("bp",
+    "$ per $10,000"), printed after every value; without a label the bare number. A value that rounds to zero is written
+    without a minus sign ("-0.00%" read as a loss, users r2 D11). Other kinds are written as valueFormat writes them. */
+export function measureValue(kind: string | null | undefined, unitLabel?: string | null): (x: number | null | undefined) => string {
+  const unit = typeof unitLabel === "string" && unitLabel.trim() ? unitLabel.trim() : "";
+  // only a value that is zero as written loses its sign: "-0.00%" and "-0 bp", never "-0.40" (the lookahead stops at a digit or ".")
+  const unsigned0 = (s: string) => (/^-0(?:\.0+)?(?=$|[^\d.])/.test(s) ? s.slice(1) : s);
+  if (kind === "percent") return (x) => (ok(x) ? unsigned0(`${x.toFixed(2)}%`) : DASH);
+  const two = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (unit) return (x) => (ok(x) ? `${unsigned0(two(x))} ${unit}` : DASH);
+  const f = valueFormat(kind).full;
+  return (x) => unsigned0(f(x));
+}
+
+/** V13 round r2 (C-3, users r2 B1): how out of date a stored result is, in one short line. The server's `stale.level` is
+    "affected" (a named correction made since may change this result) or "older" (made with an earlier engine; no named
+    correction applies). A server that does not send the level yet gets today's one line, "May be out of date". The
+    server's own sentences (stale.reasons) are shown behind "What changed" by the caller; nothing is dropped. */
+export type StaleLevel = "affected" | "older" | null;
+export function staleLevelOf(stale: unknown): StaleLevel {
+  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
+  return l === "affected" || l === "older" ? l : null;
+}
+export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
+  affected: "May change: a correction made since applies to it",
+  older: "Made with an earlier engine; no known correction applies",
+  unknown: "May be out of date",
+};
+export const staleLine = (stale: unknown): string => STALE_LINE[staleLevelOf(stale) ?? "unknown"];
+
+/** V13 round r2 (users r2 A7): the SIMULATED symbols the developer sandbox generates (DEMO, DEMOX, DEMOVIX) are not market
+    data; anything run on them says so (the same test as lib/store.ts `usesSandbox`). */
+export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);
+
+/** V13 round r2 (users r2 B9): who made an entry, in plain words, from the server's `source` (the server's own label is
+    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made on this website: the
+    server's source does not yet tell a button on a page from the website's assistant. */
+export const MAKER_WORDS: Record<string, string> = {
+  claude_code: "made by the assistant",
+  website: "made on this website",
+  command_line: "made from the command line",
+  older_notebook: "an older notebook",
+  older_run: "an older run of this application",
+  not_recorded: "who made it was not recorded",
+};
+export const makerWords = (source: string | null | undefined): string => MAKER_WORDS[source ?? ""] ?? MAKER_WORDS.not_recorded;
+
+/** A number to d decimals by the server's own rule (Python's format: the exact binary value, an exact tie to the even digit),
+    so that a figure the page prints and the same figure in a server sentence read alike. toFixed takes a tie up: a 2025 win
+    rate of 171 of 240 (71.25%) read "71.3%" in the year table and "71.2% profitable" in the server's sentence (round r2 D3).
+    The ties are exact: toFixed(d + 60) writes a percentage's whole binary expansion, so 0.15 (stored a little below) is no tie. */
+export function fixedLikeServer(x: number, d = 1): string {
+  const a = Math.abs(x);
+  const up = a.toFixed(d);
+  const full = a.toFixed(Math.min(100, d + 60));
+  const rest = full.slice(full.indexOf(".") + 1 + d);
+  const tie = /^50*$/.test(rest);
+  let s = up;
+  if (tie && Number(up.slice(-1)) % 2 === 1) {
+    const n = BigInt(up.replace(".", "")) - 1n;
+    const digits = n.toString().padStart(d + 1, "0");
+    s = d > 0 ? `${digits.slice(0, -d)}.${digits.slice(-d)}` : digits;
+  }
+  return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}`;
+}
+
+/** pct by the server's rounding (fixedLikeServer): "71.2%" where the server's sentence says 71.2%. */
+export function pctLikeServer(x: number | null | undefined, d = 1): string {
+  if (!ok(x)) return DASH;
+  return `${fixedLikeServer(x, d)}%`;
+}

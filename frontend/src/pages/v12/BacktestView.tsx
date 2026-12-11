@@ -24,10 +24,11 @@ import { Drawdown } from "./charts/Drawdown";
 import { Histogram } from "./charts/Histogram";
 import { MonthGrid } from "./charts/MonthGrid";
 import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, useTimeLink, type TimeLink, type TipState } from "./charts/TimeSeries";
-import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
+import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pctLikeServer, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
 import { Empty, Figures, Loading, Problem, Prose, Section, StaleNote, Table, TableToggle, type FigureItem } from "./ui";
+import "./backtest.css";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? null : x > 0 ? "gain" : "loss") as "gain" | "loss" | null;
@@ -59,7 +60,8 @@ function exitShort(r: TradeRow): string {
 
 // what the record's row price is (library trade_row: one unit of the whole position, per share, after slippage, signed)
 const PRICE_TITLE = "Per share, for one unit of the whole position, after slippage. With several legs it is their net, written as the " +
-  "credit received or the debit paid, not their sum; each leg's own price is on the trade's page. With one leg it is that option's price.";
+  "credit received or the debit paid, not their sum: opening a sold spread is a credit and buying it back a debit. Each leg's own price " +
+  "is on the trade's page. With one leg it is that option's price.";
 const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 // a part of this view that throws must not blank the whole result page: the boundary says what failed and links the raw record
@@ -163,6 +165,19 @@ function moneyForms(x: number): string[] {
   ];
 }
 
+/** On what the drawdown was measured (round r2 A6: a reader compared it with an intraday rule that failed on day one). The
+    engine's daily account (portfolio.equity at each session's close: cash plus any position still open at its mid price) is
+    what plan/backtest._drawdown walks, so the fall during a day is not in it. The peak, trough and recovery dates are the
+    server's (`drawdown_dates`, worked out from the stored daily account when the record is read); the page finds none itself.
+    A peak date of null is the starting balance, before the first day. */
+function drawdownBasis(dd: BV["drawdown_dates"]): string {
+  const basis = "Measured on the account at each day's close, a position still open at its mid price: falls during a day are not in it.";
+  if (!dd || typeof dd.trough_date !== "string") return basis;
+  const from = typeof dd.peak_date === "string" ? `From the peak on ${fmtDate(dd.peak_date)}` : "From the starting balance";
+  const back = typeof dd.recovered_date === "string" ? `, back to the peak on ${fmtDate(dd.recovered_date)}` : ", not back to the peak by the end";
+  return `${from} to the low on ${fmtDate(dd.trough_date)}${back}. ${basis}`;
+}
+
 function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
   const f = bt.figures ?? {};
   const lead = view.answer?.lead ?? "";
@@ -171,16 +186,17 @@ function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
   if (ok(net) && !inLead(lead, moneyForms(net))) {
     items.push({ key: "net", value: moneySigned(net), label: "profit after costs", tone: tone(net) });
   }
-  if (ok(f.win_rate_percent) && !inLead(lead, [pct(f.win_rate_percent), `${Math.round(f.win_rate_percent)}%`], ABOUT_WINS)) {
+  if (ok(f.win_rate_percent) && !inLead(lead, [pctLikeServer(f.win_rate_percent), `${Math.round(f.win_rate_percent)}%`], ABOUT_WINS)) {
     const label = ok(f.trades) ? `of ${plural(f.trades, "trade")} made money` : "of the trades made money";
-    items.push({ key: "win", value: pct(f.win_rate_percent), label });
+    items.push({ key: "win", value: pctLikeServer(f.win_rate_percent), label });
   }
   if (ok(f.max_drawdown_dollars) && !inLead(lead, moneyForms(f.max_drawdown_dollars), ABOUT_DRAWDOWN)) {
     items.push({
       key: "dd",
       value: money(-Math.abs(f.max_drawdown_dollars)),
       label: <>
-        largest fall from a peak (max drawdown){ok(f.max_drawdown_percent) ? `, ${pct(f.max_drawdown_percent)} of the account` : ""}
+        largest fall from a peak (max drawdown){ok(f.max_drawdown_percent) ? `, ${pctLikeServer(f.max_drawdown_percent)} of the account` : ""}
+        <span className="v12-dd-basis" data-testid="dd-basis">{drawdownBasis(bt.drawdown_dates)}</span>
       </>,
     });
   }
@@ -311,7 +327,7 @@ function AccountSection({ id, bt, byDate }: { id: string; bt: BV; byDate: Map<st
         <Table rows={tableRows} rowKey={(r) => r.d} columns={[
           { key: "d", label: "Date", render: (r) => fmtDate(r.d) },
           { key: "v", label: "Account value", right: true, render: (r) => moneyTrade(r.v) },
-          { key: "dd", label: "Below the earlier peak", right: true, render: (r) => (ok(r.dd) ? pct(r.dd, 2) : "—") },
+          { key: "dd", label: "Below the earlier peak", right: true, render: (r) => (ok(r.dd) ? pctLikeServer(r.dd, 2) : "—") },
           { key: "note", label: "Trades closed that day", render: (r) => r.note ?? "" },
         ]} />
       } />
@@ -433,7 +449,7 @@ function CalendarSection({ bt }: { bt: BV }) {
             { key: "trades", label: "Trades", right: true, render: (r) => int(r.trades) },
             { key: "pnl", label: "Profit after costs", right: true,
               render: (r) => <span className={tone(r.pnl) ?? undefined}>{moneySigned(r.pnl)}</span> },
-            { key: "win", label: "Made money", right: true, render: (r) => pct(r.win_rate_percent) },
+            { key: "win", label: "Made money", right: true, render: (r) => pctLikeServer(r.win_rate_percent) },
           ]} />
         </div>
       )}
@@ -624,12 +640,18 @@ function SkippedSection({ bt }: { bt: BV }) {
 type Outcome = "all" | "win" | "loss";
 type SortKey = "date" | "pnl";
 const ROW_H = 38;
-const COLS = "100px minmax(96px, 1.2fr) 50px 50px 76px 76px 96px minmax(170px, 1.5fr)";
+// a price column holds the longest net a record writes, "credit $12.3456" (four decimals when stored so): at 76px every
+// condor's price read "credit $0...." (round r2 A13); the cell also carries the whole text as its title
+const PRICE_W = "118px";
+const COLS = `100px minmax(96px, 1.2fr) 50px 50px ${PRICE_W} ${PRICE_W} 96px minmax(170px, 1.5fr)`;
 // when any trade is closed on a later session the Out column says so ("+1d 10:00") and needs the room for it
-const COLS_HELD = "100px minmax(96px, 1.2fr) 50px 76px 76px 76px 96px minmax(170px, 1.5fr)";
+const COLS_HELD = `100px minmax(96px, 1.2fr) 50px 76px ${PRICE_W} ${PRICE_W} 96px minmax(170px, 1.5fr)`;
+// the narrowest the wide layout fits in: its fixed columns, the two minimums and seven 14px gaps (HELD: 100+96+50+76+118+118+96
+// +170 + 98 = 922)
+const WIDE_MIN = 922;
 // below this width the two price columns are left out (the inspector gives both prices) so that how each trade was
 // closed stays in view without scrolling sideways
-const NARROW = 860;
+const NARROW = WIDE_MIN + 8;
 /** The width of a box, read at once when it mounts and then on every resize (0 until it is known). */
 function useBoxWidth(): [RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
@@ -646,6 +668,33 @@ function useBoxWidth(): [RefObject<HTMLDivElement | null>, number] {
 }
 const COLS_NARROW = "96px minmax(84px, 1fr) 46px 46px 92px minmax(170px, 1.6fr)";
 const COLS_NARROW_HELD = "96px minmax(84px, 1fr) 46px 72px 92px minmax(150px, 1.6fr)";
+
+/** The total row under the trade list (round r2 B3): the server's totals, never a sum made here. With no choice made it is the
+    result's own count and net after costs; with one position chosen, that position's line of the view (bt.positions). Any
+    other choice (an outcome, an exit kind, a rule, a date) has no total from the server, so the row keeps every trade's
+    total and says that it is not the total of the rows shown. */
+function TradeTotal({ bt, cols, narrow, position, filtered }: {
+  bt: BV; cols: string; narrow: boolean; position: string | null; filtered: boolean;
+}) {
+  const f = bt.figures ?? {};
+  const all = { trades: f.trades, net: ok(bt.costs?.net) ? bt.costs.net : f.net_pnl };
+  const pos = position ? (bt.positions ?? []).find((p) => p.label === position) : undefined;
+  const own = pos && !filtered ? { trades: pos.trades, net: pos.net_pnl } : null;
+  const t = own ?? all;
+  if (!ok(t.trades) || !ok(t.net)) return null;
+  const words = own ? `${plural(t.trades, "trade")} of ${position}` : `All ${plural(t.trades, "trade")}`;
+  const note = !own && (filtered || position) ? "every trade of the result, not only the rows shown" : "the result's own total";
+  return (
+    <div className="v12-trade-total" role="table" aria-label="Total of the trades" data-testid="trades-total">
+      <div role="row" style={{ display: "grid", gridTemplateColumns: cols, columnGap: 14, minWidth: narrow ? 0 : WIDE_MIN }}>
+        <span role="rowheader">Total</span>
+        <span role="cell" className="mute" title={note} style={{ gridColumn: narrow ? "2 / 5" : "2 / 7" }}>{words}, {note}</span>
+        <span role="cell" className={`r ${tone(t.net) ?? ""}`} data-testid="trades-total-net">{moneySigned(t.net, true)}</span>
+        <span role="cell" />
+      </div>
+    </div>
+  );
+}
 
 function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilter, setReasonFilter }: {
   view: ResultView; bt: BV; query: ReturnType<typeof useTrades>; exitFilter: string | null; setExitFilter: (k: string | null) => void;
@@ -775,7 +824,7 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
             ) : (
               <div className="v12-vtable" ref={scroller} role="table" aria-label="Every trade" aria-rowcount={shown.length + 1}
                 data-testid="trades-table">
-                <div className="in" style={narrow ? { minWidth: 0 } : undefined}>
+                <div className="in" style={{ minWidth: narrow ? 0 : WIDE_MIN }}>
                   <div className="head" role="row" style={{ gridTemplateColumns: cols }}>
                     {/* a header that sorts is a column header holding a button, so that it is found and announced as a button */}
                     <span role="columnheader" aria-sort={ariaSort("date")}>
@@ -797,6 +846,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
                       const traded = tradedWords(r);
                       const exit = rowExitWords(r);
                       const onTime = r.exit_kind === "on_time";
+                      const priceIn = netPrice(r.entry_price, r.legs?.length ?? 1, "entry");
+                      const priceOut = netPrice(r.exit_price, r.legs?.length ?? 1, "exit");
                       return (
                         <div key={r.n} role="row" tabIndex={0} aria-rowindex={it.index + 2} className={`vrow${r.n === open ? " on" : ""}`}
                           style={{ gridTemplateColumns: cols, height: ROW_H, transform: `translateY(${it.start}px)` }}
@@ -809,8 +860,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
                           </span>
                           <span role="cell" className="r">{r.entry_time}</span>
                           <span role="cell" className="r" title={r.exit_time}>{exitShort(r)}</span>
-                          {!narrow && <span role="cell" className="r">{netPrice(r.entry_price, r.legs?.length ?? 1)}</span>}
-                          {!narrow && <span role="cell" className="r">{netPrice(r.exit_price, r.legs?.length ?? 1)}</span>}
+                          {!narrow && <span role="cell" className="r" title={priceIn}>{priceIn}</span>}
+                          {!narrow && <span role="cell" className="r" title={priceOut}>{priceOut}</span>}
                           <span role="cell" className={`r ${tone(r.pnl) ?? ""}`}>{moneySigned(r.pnl, true)}</span>
                           <span role="cell" className={onTime ? "k" : "k late"} title={exit}
                             style={onTime ? { color: "var(--mute)" } : { color: "var(--paper)", fontWeight: 500 }}>{exit}</span>
@@ -821,6 +872,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
                 </div>
               </div>
             )}
+            <TradeTotal bt={bt} cols={cols} narrow={narrow} position={position}
+              filtered={outcome !== "all" || !!exitFilter || !!reasonFilter || !!q.trim()} />
           </>
         )}
       </Loading>

@@ -15,7 +15,7 @@
 import { useMemo } from "react";
 import { EChart } from "@/components/charts/EChart";
 import { useWidth } from "@/pages/v8/chartkit";
-import { int, money, moneyAxis, num, pct, pctAxis, valueFormat } from "../format";
+import { int, measureValue, money, moneyAxis, num, pct, pctAxis, valueFormat } from "../format";
 import { CHART, ECHARTS_TOOLTIP, T } from "../theme";
 import { Problem, Table, TableToggle } from "../ui";
 
@@ -36,11 +36,13 @@ export function straddleNote(bins: { lo: number; hi: number; c: number }[], edge
     + "Hover a bar for its range.";
 }
 
-export function Histogram({ edges, counts, kind = "money", valueKind, one = "trade", many = "trades", signed = true, height = 240, table = true, testid }: {
+export function Histogram({ edges, counts, kind = "money", valueKind, unitLabel, one = "trade", many = "trades", signed = true, height = 240, table = true, testid }: {
   edges: number[];
   counts: number[];
   kind?: "money" | "percent" | "number";
   valueKind?: string | null;
+  /** the declared unit of a scaled percent change ("bp"), C-1: printed after every value, never "%" */
+  unitLabel?: string | null;
   one?: string;
   many?: string;
   signed?: boolean;
@@ -50,7 +52,7 @@ export function Histogram({ edges, counts, kind = "money", valueKind, one = "tra
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const ok = Array.isArray(edges) && Array.isArray(counts) && counts.length > 0 && edges.length === counts.length + 1;
-  const vf = valueKind ? valueFormat(valueKind) : null;
+  const vf = valueKind ? (unitLabel ? { full: measureValue(valueKind, unitLabel), axis: (x: number) => `${num(x, 2)} ${unitLabel}` } : valueFormat(valueKind)) : null;
   const edge = vf ? (v: number) => vf.full(v) : kind === "money" ? money : kind === "percent" ? (v: number) => pct(v) : (v: number) => num(v, 2);
   const axis = vf ? vf.axis : kind === "money" ? moneyAxis : kind === "percent" ? pctAxis : (v: number) => num(v, 2);
   const bins = useMemo(() => (ok ? counts.map((c, i) => ({ lo: edges[i], hi: edges[i + 1], c })) : []), [edges, counts, ok]);
@@ -94,7 +96,7 @@ export function Histogram({ edges, counts, kind = "money", valueKind, one = "tra
         emphasis: { disabled: true },
       }],
     };
-  }, [bins, width, signed, kind, valueKind, one, many]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bins, width, signed, kind, valueKind, unitLabel, one, many]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ok) return <Problem testid="no-histogram">There are no values to count.</Problem>;
   const note = signed ? straddleNote(bins, edge, one, many) : "";
   const chart = (

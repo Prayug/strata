@@ -107,12 +107,16 @@ export function optPrice(x: number | null | undefined): string {
   return `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 
-/** A trade row's price for the whole position: with several legs the record's net is signed (a debit positive, a credit
-    negative) and is written "credit $0.06" / "debit $1.20"; a single leg's price is the option's own and is written as such. */
-export function netPrice(x: number | null | undefined, legs: number): string {
+/** A trade row's price for the whole position: with several legs the record's net is the position's value, signed as the
+    position was opened (bought legs plus, sold legs minus: library _unit_price). Opening, a negative net is money received
+    ("credit $0.06") and a positive one money paid ("debit $1.20"). Closing reverses the money: the same negative value is
+    what a sold spread costs to buy back, a debit, and a positive one is what a bought spread is sold for, a credit (round r2
+    A13: every buy-back of a condor read "credit $4.69"). A single leg's price is the option's own and is written as such. */
+export function netPrice(x: number | null | undefined, legs: number, at: "entry" | "exit" = "entry"): string {
   if (!ok(x) || legs <= 1) return optPrice(x);
   if (x === 0) return optPrice(0);
-  return `${x < 0 ? "credit" : "debit"} ${optPrice(Math.abs(x))}`;
+  const received = at === "entry" ? x < 0 : x > 0;
+  return `${received ? "credit" : "debit"} ${optPrice(Math.abs(x))}`;
 }
 
 const rightWord = (r: unknown) => (r === "C" ? "call" : r === "P" ? "put" : "contract");

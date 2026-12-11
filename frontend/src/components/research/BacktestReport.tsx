@@ -46,7 +46,8 @@ export function BacktestReport({ run }: { run: RunRow }) {
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-bg-1 px-3 py-1.5 text-2xs text-muted">
-        <PricingBadge modeled={modeled} />
+        {/* a run over simulated symbols observed no quotes: only its SIMULATED badge (round r2 A7) */}
+        {!meta.synthetic && <PricingBadge modeled={modeled} />}
         <SyntheticBadge on={meta.synthetic} />
         <span className="num text-fg">{(meta.symbols || []).filter((x: string) => res.config.strategies.some((st: any) => st.symbol === x)).join(", ")}</span>
         <span className="num">{res.config.start} → {res.config.end} · {meta.sessions} sessions</span>

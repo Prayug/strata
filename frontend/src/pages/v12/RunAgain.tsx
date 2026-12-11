@@ -161,7 +161,8 @@ export default function RunAgain({ v }: { v: ResultView & { asset_class?: string
 
   return (
     <Section q="What if it were another symbol or period?" ruled testid="run-again"
-      lede="Change the symbol, the period, any of the plan's numbers (times, target, stop, strikes, costs, size, thresholds) or the plan itself, check what would be calculated, then run it. The engine calculates and checks it the same way and saves it as a new result; this one is not changed.">
+      // users r2 B6: a study has no strikes, target, stop, costs or size: its lede names only what a study has
+      lede={`Change the symbol, the period, any of the plan's numbers (${v.kind === "study" ? "times and thresholds" : "times, target, stop, strikes, costs, size, thresholds"}) or the plan itself, check what would be calculated, then run it. The engine calculates and checks it the same way and saves it as a new result; this one is not changed.`}>
       <Disclosure label="Change and run again" testid="run-again-open">
         <div className="v12-prose" data-testid="run-again-body">
           <div style={{ display: "flex", flexWrap: "wrap", gap: "18px 28px", alignItems: "flex-end" }}>
@@ -248,7 +249,13 @@ export default function RunAgain({ v }: { v: ResultView & { asset_class?: string
             <ul className="v12r-list" data-testid="run-again-changes">{changes.map((c) => <li key={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</li>)}</ul>
           ) : (
             <p className="v12r-note" style={{ marginTop: 0 }} data-testid="run-again-changes">
-              {plan ? "Nothing yet: the plan is the stored one, so running it would only give this result again." : "Nothing can be compared while the JSON does not read."}
+              {/* users r2 A9: on a result marked out of date the unchanged plan is calculated by the present engine, which may give
+                  other figures: never "would only give this result again" there (that contradicted the page's own note) */}
+              {!plan ? "Nothing can be compared while the JSON does not read."
+                : staleOf(v.stale) ? (rerunAsIs
+                  ? "Nothing in the plan is changed. This result is marked out of date, so running it as it is calculates it with the present engine and data, which may change its figures; the new result is saved beside this one, which stays as it is."
+                  : "Nothing in the plan is changed. This result is marked out of date, but it cannot be calculated again here.")
+                : "Nothing yet: the plan is the stored one, so running it would only give this result again."}
             </p>
           )}
           {dropped.length > 0 && plan && (plan.period?.start || plan.period?.end) && (

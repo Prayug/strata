@@ -1,7 +1,7 @@
 // V13: pieces both futures result pages share: what the sample is, and what exactly was calculated.
 import { useSyncExternalStore } from "react";
 import { Prose, Section } from "@/pages/v12/ui";
-import { dateRange, int } from "@/pages/v12/format";
+import { dateRange, int, plural } from "@/pages/v12/format";
 import type { FResult } from "./api";
 
 export const LEFT_OUT_WORD: Record<string, string> = {
@@ -88,13 +88,14 @@ export function SampleSection({ r }: { r: FResult }) {
           <li>
             {int(r.sample.in_period)} trade dates in the period{r.sample.used !== r.sample.in_period ? `, ${int(r.sample.used)} of them used` : ""}.{" "}
             {/* the threshold is the server's (strata.futures.run.SHORT_HISTORY_DATES, 250); it was written here by hand as 60 */}
-            {r.sample.short_history ? `Short history: fewer than ${int(r.sample.short_history_dates ?? 250)} trade dates (about a year), so this shows how the rule behaved in these weeks, not that it works.`
+            {r.sample.short_history ? `Short history: ${int(r.sample.in_period)} trade dates, where a year is about ${int(r.sample.short_history_dates ?? 250)}, so this shows how the rule behaved in these weeks, not that it works.`
               : "It covers only these trade dates: what happened then, not what usually happens."}
           </li>
           {s.kind === "contract" && s.front_from && <li>One dated contract ({s.contract}), used from {s.front_from}, when it became the front month.</li>}
           {s.priced_from && <li>Priced from {s.priced_from} bars, scaled by the point value: the micro contract's own bars are not stored.</li>}
           {r.finer?.used && <li>Where one bar reached both the stop and a target, the {r.finer.res} bars of the same contract were used to settle which came first.</li>}
-          {(r.quality?.short_sessions ?? 0) > 0 && <li>{int(r.quality!.short_sessions)} short sessions (early closes) are in the period.</li>}
+          {/* users r2 A14: Strata reads a short session from the bars, not from an exchange calendar, so it is not called an early close */}
+          {(r.quality?.short_sessions ?? 0) > 0 && <li>{plural(r.quality!.short_sessions, "trade date")} in the period end before 17:00 New York (an early close, a halt, the unfinished last date, or bars the file does not hold); Strata reads this from the bars, not from an exchange calendar.</li>}
           {(r.quality?.warnings ?? []).map((w) => <li key={w} className="ex">{w}</li>)}
           {lim.map((w) => <li key={w} className="ex">The source: {w}.</li>)}
         </ul>
@@ -110,12 +111,15 @@ export function CalculatedSection({ r, withheld = false }: { r: FResult; withhel
     <Section q="What exactly was calculated?" testid="futures-calculated" ruled>
       <Prose>
         {r.reading && <p className="v12-answer" style={{ fontSize: 17 }}>{r.reading}</p>}
+        {/* users r2 B5: each distance of the plan in dollars a contract, for the contract and its mini or micro (the server's words) */}
+        {(r.distance_dollars ?? []).length > 0 && <><p className="v12-under">The plan's distances in dollars:</p><ul className="v12-plainlist" data-testid="futures-distance-dollars">{r.distance_dollars!.map((d) => <li key={d.part}>{d.words}.</li>)}</ul></>}
         {(r.assumptions ?? []).length > 0 && <><p className="v12-under">Assumptions:</p><ul className="v12-plainlist">{r.assumptions!.map((a) => <li key={a}>{a}</li>)}</ul></>}
         {(r.conventions ?? []).length > 0 && <ul className="v12-plainlist" style={{ marginTop: 14 }}>{r.conventions!.map((c) => <li key={c} className="ex">{c}</li>)}</ul>}
         {notes.length > 0 && <ul className="v12-plainlist" style={{ marginTop: 14 }}>{notes.map((c) => <li key={c} className="ex">{c}</li>)}</ul>}
         <p className="v12-under" data-testid="futures-check">
           {r.check.agree ? "Confirmed: " : "Not confirmed: "}{r.check.method}
-          {r.check.agree && !withheld && r.check.trades_compared ? ` (${int(r.check.trades_compared)} trades compared, ${int(r.check.differences_total ?? 0)} differences).` : ""}
+          {/* users r2 A14: the server says "66 trades × 2 conventions, 132 compared" (an older server: the bare count) */}
+          {r.check.agree && !withheld && r.check.trades_compared ? ` (${r.check.trades_compared_words ?? `${int(r.check.trades_compared)} trades compared`}, ${int(r.check.differences_total ?? 0)} differences).` : ""}
           <small>Result {r.result_id}, engine {String(r.engine_version ?? "")}.</small>
         </p>
       </Prose>

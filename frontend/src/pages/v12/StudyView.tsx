@@ -17,12 +17,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { useSessions, useStoredGroupFigures, type StoredGroupFigures, type FrequencyFigure, type MeasureView, type MeasureViewGrouped, type Outcome, type ResultView, type StudyGroup } from "./api";
+import { useSessions, useStoredGroupFigures, type StoredGroupFigures, type FrequencyFigure, type MeasureView, type MeasureViewGrouped, type Outcome, type ResultView, type StudyGroup, unitLabelOf } from "./api";
 import { Bars } from "./charts/Bars";
 import type { CandleMark } from "./charts/Candles";
 import { Histogram } from "./charts/Histogram";
-import { date as fmtDate, int, num, pct, plural, points, price, share, valueFormat } from "./format";
+import { date as fmtDate, int, measureValue, num, pct, plural, points, share } from "./format";
 import SessionSheet from "./SessionSheet";
+import "./study.css";
 import { seriesColor, T } from "./theme";
 import { Empty, Loading, Problem, Section, StaleNote, Table, TableToggle } from "./ui";
 
@@ -44,6 +45,13 @@ export function shortWording(label: string, max = 64): string {
   const sp = cut.lastIndexOf(" ");
   return `${(sp > 24 ? cut.slice(0, sp) : cut).replace(/[,;:]$/, "")}…`;
 }
+/** A statistics measure's wording as a column name: what is measured, without "the average and median of" and the list of
+    figures the plan asked for (those are the measure's, not each session's value). */
+export function valueWording(label: string, max = 44): string {
+  return shortWording(label.trim().replace(/^the average and median of /i, "").replace(/,? with its standard deviation[\s\S]*$/i, ""), max);
+}
+const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
 /** A year or weekday holding fewer sessions than this: its share says little, and the page says how many it holds. */
 const THIN = 20;
 /** Fewer sessions than this in the group compared with: no comparison is made at all. */
@@ -85,9 +93,10 @@ export function chanceVerdict(p: number): string {
   return " Luck alone would rarely give a gap this size, though that does not show that the conditions caused it.";
 }
 
-/** One session's value of a statistics measure in its unit (MeasureView.value_kind). */
-export function valueIn(kind: string | null | undefined, x: number | null | undefined): string {
-  return valueFormat(kind).full(x);
+/** One session's value of a statistics measure in its unit (MeasureView.value_kind, and unit_label for a scaled percent
+    change: contract C-1, users r2 A1). "%" only for a percent. */
+export function valueIn(kind: string | null | undefined, x: number | null | undefined, unit?: string | null): string {
+  return measureValue(kind, unit)(x);
 }
 
 const isFrequency = (f: any): f is FrequencyFigure => f && f.type === "frequency" && ok(f.percent);
@@ -169,6 +178,14 @@ export default function StudyView({ view }: { view: ResultView }) {
         <>
           <GroupsSection groups={groups} bands={bands} spread={spreadSentence(s.insight)} first={first}
             finding={(s.insight?.findings ?? []).find((x: { id: string; text?: string }) => x.id === "groups")?.text ?? null} />
+          {/* a statistics measure's stored spread over every session, the groups together, labelled so: its description
+              promises these figures and a grouped page showed none of them (users r2 A3) */}
+          {!ownMeasures && first.type === "statistics" && (
+            <Section q="How were the values spread over all sessions?" testid="first-measure-spread"
+              lede={`All sessions, the groups together: not a group of its own.${unitSentence(first)}`}>
+              <StatisticsFigures m={first} />
+            </Section>
+          )}
           {!ownMeasures && isFrequency(first.figure) && (
             <>
               <ByYear m={first} f={first.figure} scope="All sessions, the groups together." />
@@ -178,7 +195,7 @@ export default function StudyView({ view }: { view: ResultView }) {
         </>
       ) : (
         <FirstMeasure m={first} rest={rest} rangeSaid={(view.answer?.short ?? []).some((x) => x.includes("95% range"))}
-          findings={s.insight?.findings ?? []} />
+          findings={s.insight?.findings ?? []} answered={answerText(view)} />
       )}
       {rest.length > 0 && (
         <Section q="What else was measured?" ruled testid="more-measures">
@@ -195,12 +212,21 @@ export default function StudyView({ view }: { view: ResultView }) {
 
 /* ------------------------------------------------------------------------------------------------ the first measure */
 
+/** Every sentence of the answer drawn above (Result.tsx), to tell whether a measure's own sentence is already on the page. */
+const answerText = (view: ResultView): string => {
+  const a = (view.answer ?? {}) as { lead?: unknown; points?: unknown; short?: unknown };
+  const list = (x: unknown) => (Array.isArray(x) ? x.filter((y) => typeof y === "string") : []);
+  return [typeof a.lead === "string" ? a.lead : "", ...list(a.points), ...list(a.short)].join(" ");
+};
+
 type InsightFinding = { id: string; text?: string; numbers?: Record<string, any> | null };
 
-function FirstMeasure({ m, rest, rangeSaid, findings }: { m: MeasureView; rest: MeasureView[]; rangeSaid: boolean; findings: InsightFinding[] }) {
+function FirstMeasure({ m, rest, rangeSaid, findings, answered = "" }: {
+  m: MeasureView; rest: MeasureView[]; rangeSaid: boolean; findings: InsightFinding[]; answered?: string;
+}) {
   const f = m.figure as any;
   if (m.type === "frequency" && isFrequency(f)) return <FrequencyMeasure m={m} f={f} rest={rest} rangeSaid={rangeSaid} findings={findings} />;
-  if (m.type === "statistics") return <StatisticsMeasure m={m} />;
+  if (m.type === "statistics") return <StatisticsMeasure m={m} answered={answered} />;
   return <OtherMeasure m={m} />;
 }
 
@@ -292,7 +318,7 @@ function FrequencyMeasure({ m, f, rest, rangeSaid, findings }: {
           </p>
         </Section>
       ) : null}
-      <ByYear m={m} f={f} />
+      <ByYear m={m} f={f} served={findings.find((x) => x.id === "years")?.text ?? null} />
       <ByWeekday m={m} f={f} />
     </>
   );
@@ -413,10 +439,12 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
   if (!gs.length) return null;
   const freq = m.type === "frequency";
   const kind = m.value_kind;
+  const unit = unitLabelOf(m);
   const d = gm.difference && typeof gm.difference === "object" ? gm.difference : null;
   const between = Array.isArray(d?.between) && d!.between.length === 2 ? (d!.between as string[]) : null;
   const dv: number | null = d && between ? (freq ? d.difference_points : d.difference_of_means) : null;
-  const size = (x: number) => (freq ? points(x) : kind === "percent" ? `${Math.abs(x).toFixed(2)} percentage points` : valueIn(kind, Math.abs(x)));
+  // a difference is said in the measure's own unit: "percentage points" only between two percents (C-1, users r2 A1)
+  const size = (x: number) => (freq ? points(x) : kind === "percent" ? `${Math.abs(x).toFixed(2)} percentage points` : valueIn(kind, Math.abs(x), unit));
   const way = (x: number) => (x > 0 ? "higher" : x < 0 ? "lower" : "different");
   type Row = { key: string; label: string; f: Record<string, any>; pooled?: boolean };
   const rows: Row[] = gs.map((g, i) => ({ key: `g${i}`, label: g.label, f: g.figure }));
@@ -443,9 +471,9 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
     : [
         label,
         { key: "n", label: "Sessions", right: true, render: (r: Row) => int(r.f.n) },
-        { key: "mean", label: "Average", right: true, render: (r: Row) => valueIn(kind, r.f.mean) },
-        { key: "ci", label: "95% range of the average", right: true, render: (r: Row) => rng(r.f.mean_interval_95, (x) => valueIn(kind, x)) },
-        { key: "median", label: "Median", right: true, render: (r: Row) => valueIn(kind, r.f.median) },
+        { key: "mean", label: "Average", right: true, render: (r: Row) => valueIn(kind, r.f.mean, unit) },
+        { key: "ci", label: "95% range of the average", right: true, render: (r: Row) => rng(r.f.mean_interval_95, (x) => valueIn(kind, x, unit)) },
+        { key: "median", label: "Median", right: true, render: (r: Row) => valueIn(kind, r.f.median, unit) },
         { key: "up", label: "Above zero", right: true, render: (r: Row) => share(r.f.share_positive) },
         { key: "d", label: "Difference in average", right: true, render: diffCell },
       ];
@@ -508,8 +536,9 @@ function GroupTableFromInsight({ groups, bands, first, finding }: {
       value: `${pct(pf.percent)} (${int(pf.k)} of ${int(pf.n)})`,
       ci: Array.isArray(pf.interval_95) ? `${pct(pf.interval_95[0])} to ${pct(pf.interval_95[1])}` : "—" });
     else if (first.type === "statistics" && ok(pf.mean)) rows.push({ key: "all", label: "All sessions", n: pf.n, pooled: true,
-      value: valueIn(first.value_kind, pf.mean),
-      ci: Array.isArray(pf.mean_interval_95) ? `${valueIn(first.value_kind, pf.mean_interval_95[0])} to ${valueIn(first.value_kind, pf.mean_interval_95[1])}` : "—" });
+      value: valueIn(first.value_kind, pf.mean, unitLabelOf(first)),
+      ci: Array.isArray(pf.mean_interval_95)
+        ? `${valueIn(first.value_kind, pf.mean_interval_95[0], unitLabelOf(first))} to ${valueIn(first.value_kind, pf.mean_interval_95[1], unitLabelOf(first))}` : "—" });
   }
   const freq = groups.some((g) => g.type === "frequency");
   const method = methodOf(pf);
@@ -545,13 +574,13 @@ function YearBars({ m, f, testid }: { m: MeasureView; f: FrequencyFigure; testid
   const thin = ys.some((y) => ok(y.n) && y.n < THIN);
   return (
     <Bars orientation="vertical" min={0} max={100} valueLabel="Share" testid={testid}
-      reference={{ value: f.percent, label: `all years ${pct(f.percent)}` }}
+      reference={{ value: f.percent, label: `All years ${pct(f.percent)}` }}
       items={ys.map((y) => ({ key: String(y.year), label: thin ? `${y.year}\n${int(y.n)}` : String(y.year),
         value: ok(y.percent) ? y.percent : null, color: colorOf(m), note: `${int(y.k)} of ${plural(y.n, "session")}` }))} />
   );
 }
 
-function ByYear({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?: string }) {
+function ByYear({ m, f, scope, served }: { m: MeasureView; f: FrequencyFigure; scope?: string; served?: string | null }) {
   if (!m.by_year?.length) return null;
   const ys = m.by_year.filter((y) => ok(y.percent));
   const lo = ys.reduce((a, y) => (y.percent < a.percent ? y : a), ys[0]);
@@ -567,7 +596,12 @@ function ByYear({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?: s
   const solid = ys.filter((y) => ok(y.n) && y.n >= THIN);
   const slo = solid.reduce((a, y) => (y.percent < a.percent ? y : a), solid[0]);
   const shi = solid.reduce((a, y) => (y.percent > a.percent ? y : a), solid[0]);
-  const ranSaid = !thin.length
+  // the lowest and highest year in the server's own words (insight's "years" finding, the sentence the tool and the short view
+  // give), with the server's cutoff: the page worked out a range of its own over years of 20 sessions or more, so the page,
+  // the tool and the short view named three different ranges (users r2 A3, C-2). Without that sentence, as before.
+  const ranSaid = served
+    ? ` ${stop(served)}`
+    : !thin.length
     ? ` It ran from ${pct(lo.percent)} in ${lo.year} to ${pct(hi.percent)} in ${hi.year}.`
     : solid.length > 1
       ? ` Among the years with ${THIN} or more sessions it ran from ${pct(slo.percent)} in ${slo.year} (${kn(slo)}) to `
@@ -594,7 +628,7 @@ function ByWeekday({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?
         + (thin.length ? ` Beside each day is how many of its sessions it happened on; ${thin.length === ws.length ? "every day has"
           : `${thin.length} of the days ${thin.length === 1 ? "has" : "have"}`} fewer than ${THIN} sessions, and a share from so few says little.` : "")}>
       <Bars orientation="horizontal" min={0} max={100} valueLabel="Share"
-        reference={{ value: f.percent, label: `all days ${pct(f.percent)}` }}
+        reference={{ value: f.percent, label: `All days ${pct(f.percent)}` }}
         items={ws.map((w) => ({ key: w.weekday, label: thin.length ? `${w.weekday} (${int(w.k)} of ${int(w.n)})` : w.weekday,
           value: ok(w.percent) ? w.percent : null, color: colorOf(m), note: `${int(w.k)} of ${plural(w.n, "session")}` }))} />
     </Section>
@@ -606,7 +640,7 @@ function ByWeekday({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?
     the page never showed them (users r1 #254, #323). Rows the record does not hold are left out. */
 export function StatisticsFigures({ m }: { m: MeasureView }) {
   const f = (m.figure ?? {}) as Record<string, any>;
-  const v = (x: unknown) => valueIn(m.value_kind, ok(x) ? x : null);
+  const v = (x: unknown) => valueIn(m.value_kind, ok(x) ? x : null, unitLabelOf(m));
   const pcts = f.percentiles && typeof f.percentiles === "object" ? f.percentiles as Record<string, number> : {};
   const rows: { k: string; v: string }[] = [];
   const add = (k: string, x: string | null) => { if (x !== null) rows.push({ k, v: x }); };
@@ -623,6 +657,13 @@ export function StatisticsFigures({ m }: { m: MeasureView }) {
   add("Below zero", ok(f.share_negative) ? share(f.share_negative) : null);
   add("Exactly zero", ok(f.share_zero) ? share(f.share_zero) : null);
   add("Sessions with no value (left out)", ok(f.no_value) && f.no_value > 0 ? int(f.no_value) : null);
+  // the same measure over every session with a value, the qualifying ones too (figure.baseline, the server's): the
+  // ordinary-day figure existed only in the tool's output for a further measure (users r2 A3)
+  const b = f.baseline && typeof f.baseline === "object" ? f.baseline as Record<string, any> : null;
+  if (b && ok(b.n) && b.n !== f.n) {
+    add(`Average on every session with a value, these included (${int(b.n)})`, ok(b.mean) ? v(b.mean) : null);
+    add(`Median on every session with a value, these included (${int(b.n)})`, ok(b.median) ? v(b.median) : null);
+  }
   if (rows.length < 2) return null;
   const method = methodSentence(f);
   return (
@@ -634,13 +675,27 @@ export function StatisticsFigures({ m }: { m: MeasureView }) {
   );
 }
 
-function StatisticsMeasure({ m }: { m: MeasureView }) {
+/** The server's own sentence of a measure (MeasureView.headline: its average, median, range and share above zero), less the
+    symbol it starts with; "" when it has none. */
+export function measureSentence(m: MeasureView): string {
+  const h = typeof m.headline === "string" ? m.headline.trim() : "";
+  return h.replace(/^[A-Z]{1,6}\.\s+/, "");
+}
+
+/** "Values are in bp." for a measure whose values are not percents (C-1); "" otherwise. */
+const unitSentence = (m: MeasureView) => (unitLabelOf(m) ? ` Values are in ${unitLabelOf(m)}.` : "");
+
+function StatisticsMeasure({ m, answered }: { m: MeasureView; answered: string }) {
   const h = m.values?.histogram;
   const hasHist = !!h && !!h.counts?.length;
+  // the server's sentence for this measure, unless the answer above already says it (users r2 A3)
+  const said = measureSentence(m);
+  const sentence = said && !answered.includes(said.slice(0, 60)) ? said : "";
   return (
     <Section q="How were the values spread?" testid="first-measure"
-      lede={hasHist ? "Each bar counts the sessions whose value fell in that range; the table under it gives the stored figures." : undefined}>
-      {hasHist && <Histogram edges={h!.edges} counts={h!.counts} valueKind={m.value_kind} one="session" many="sessions" signed={false} />}
+      lede={`${hasHist ? "Each bar counts the sessions whose value fell in that range; the table under it gives the stored figures." : ""}${unitSentence(m)}`.trim() || undefined}>
+      {sentence && <p className="v12r-said" data-testid="measure-headline">{cap(sentence)}</p>}
+      {hasHist && <Histogram edges={h!.edges} counts={h!.counts} valueKind={m.value_kind} unitLabel={unitLabelOf(m)} one="session" many="sessions" signed={false} />}
       <StatisticsFigures m={m} />
     </Section>
   );
@@ -722,10 +777,15 @@ function MoreMeasure({ m, grouped = false }: { m: MeasureView; grouped?: boolean
       )}
       {stats && !perGroup && (
         <p className="v12r-said" style={{ marginTop: 10 }} data-testid="more-average">
-          {grouped ? `${pooled}the average was` : "The average was"} {valueIn(m.value_kind, f.mean)}
-          {ok(f.median) ? ` and the median ${valueIn(m.value_kind, f.median)}` : ""}{ok(f.n) ? `, over ${plural(f.n, "session")}` : ""}.
+          {grouped ? `${pooled}the average was` : "The average was"} {valueIn(m.value_kind, f.mean, unitLabelOf(m))}
+          {ok(f.median) ? ` and the median ${valueIn(m.value_kind, f.median, unitLabelOf(m))}` : ""}{ok(f.n) ? `, over ${plural(f.n, "session")}` : ""}.
+          {unitSentence(m)}
         </p>
       )}
+      {/* every statistics measure shows the server's sentence and its stored figures (spread, percentiles, share above and
+          below zero, every session's average), not only the first: the description promised them (users r2 A3, C-2) */}
+      {stats && !grouped && measureSentence(m) && <p className="v12r-said" data-testid="more-headline">{cap(measureSentence(m))}</p>}
+      {stats && !perGroup && <div style={{ marginTop: 10 }}><StatisticsFigures m={m} /></div>}
       {isRows(f) && <RowsTable f={f} />}
       {!freq && !stats && !grouped && !isRows(f) && (m.headline ? <p className="v12r-said">{m.headline}</p> : <FigureFields f={f} />)}
       {freq && m.by_year?.length ? (
@@ -750,29 +810,46 @@ const OUTCOME_SAID: Record<string, string> = {
 };
 const hm = (mi: number) => `${String(Math.floor(mi / 60)).padStart(2, "0")}:${String(mi % 60).padStart(2, "0")}`;
 
-/** The times of day the plan names in New York time (minutes after midnight): "open + 5 minutes", "10:30". At most three. */
-function planMoments(plan: unknown): number[] {
+/** The times of day the plan names in New York time (minutes after midnight): "open + 5 minutes", "10:30". At most three.
+    `prices`: the moments at which the plan reads a price ({"type": "price", "at": ...}), the close of the bar that ended then. */
+function planMoments(plan: unknown, prices?: Set<number>): number[] {
   const out = new Set<number>();
   const walk = (x: unknown) => {
     if (!x || typeof x !== "object") return;
     if (Array.isArray(x)) { x.forEach(walk); return; }
     const o = x as Record<string, any>;
     const at = o.at;
+    const add = (mi: number) => { out.add(mi); if (o.type === "price") prices?.add(mi); };
     if (at && typeof at === "object" && !Array.isArray(at)) {
-      if (at.anchor === "open" && ok(at.minutes) && at.minutes > 0) out.add(570 + at.minutes);
+      if (at.anchor === "open" && ok(at.minutes) && at.minutes > 0) add(570 + at.minutes);
       const ny = !at.zone || at.zone === "America/New_York";
       if (typeof at.clock === "string" && ny && /^\d{1,2}:\d{2}$/.test(at.clock)) {
         const [h, mi] = at.clock.split(":").map(Number);
-        out.add(h * 60 + mi);
+        add(h * 60 + mi);
       }
     } else if (typeof at === "string" && /^\d{1,2}:\d{2}$/.test(at)) {
       const [h, mi] = at.split(":").map(Number);
-      out.add(h * 60 + mi);
+      add(h * 60 + mi);
     }
     Object.values(o).forEach(walk);
   };
   walk(plan);
   return [...out].filter((m) => m > 570 && m < 960).sort((a, b) => a - b).slice(0, 3);
+}
+
+/** The furthest later session the plan's measure reads (the largest "day" in it: 5 for "the close five sessions later"), 0
+    when it reads only the session itself. Read off the plan as written; nothing is worked out from prices. */
+export function laterSessions(measure: unknown): number {
+  let most = 0;
+  const walk = (x: unknown) => {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    const o = x as Record<string, unknown>;
+    if (typeof o.day === "number" && Number.isFinite(o.day) && o.day > most) most = o.day;
+    Object.values(o).forEach(walk);
+  };
+  walk(measure);
+  return most;
 }
 
 const NY_HM = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -789,29 +866,82 @@ function nyUnix(day: string, minutes: number): number | null {
   return null;
 }
 
+/** The plan's measure of index i (0: plan.measure, i: plan.more_measures[i - 1]), as written; null when not found. */
+function measurePlan(plan: unknown, i: number): unknown {
+  const p = (plan ?? {}) as Record<string, any>;
+  if (i === 0) return p.measure ?? null;
+  const more = Array.isArray(p.more_measures) ? p.more_measures : [];
+  return more[i - 1] ?? null;
+}
+
 type Pick = "all" | "counted" | Outcome;
+
+/** The further measures whose values the session list shows in columns of their own (at most three: a fixed number of
+    requests). Only measures with a value per session (statistics). */
+const MORE_COLUMNS = 3;
+type SortKey = { col: string; up: boolean } | null;
 
 function SessionsSection({ view, m, grouped, ownMeasures }: { view: ResultView; m: MeasureView; grouped: boolean; ownMeasures?: boolean }) {
   const frequency = m.type === "frequency";
   const unknownToo = frequency && ok((m.figure as any)?.outcome_unknown) && (m.figure as any).outcome_unknown > 0;
   const [outcome, setOutcome] = useState<Pick>(unknownToo ? "counted" : "all");
   const q = useSessions(view.id, { measure: m.index, outcome: frequency && outcome !== "counted" ? outcome : "all", limit: 20000 });
+  // one labelled column per further measure value (users r2 B3): each measure's own list from the server, joined by date
+  const valued = (view.study?.measures ?? []).filter((x) => x.index !== m.index && x.type === "statistics").slice(0, MORE_COLUMNS);
+  const q1 = useSessions(valued[0] ? view.id : undefined, { measure: valued[0]?.index ?? 0, outcome: "all", limit: 20000 });
+  const q2 = useSessions(valued[1] ? view.id : undefined, { measure: valued[1]?.index ?? 0, outcome: "all", limit: 20000 });
+  const q3 = useSessions(valued[2] ? view.id : undefined, { measure: valued[2]?.index ?? 0, outcome: "all", limit: 20000 });
+  const moreData = [q1.data, q2.data, q3.data];
+  const extra: ExtraColumn[] = useMemo(() => valued.map((x, i) => {
+    const byDate = new Map<string, number | null>();
+    for (const r of moreData[i]?.rows ?? []) byDate.set(r.date, r.value ?? null);
+    return { key: `m${x.index}`, label: `${measureName(x.index)}: ${valueWording(x.label)}`, full: cap(x.label), kind: x.value_kind,
+      unit: unitLabelOf(x), byDate, ready: !!moreData[i] };
+  }), [valued.map((x) => x.index).join(","), q1.data, q2.data, q3.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sort, setSort] = useState<SortKey>(null);
   const all = q.data?.rows ?? [];
-  // "counted": the sessions on which the outcome could be told (yes and no), read off the list itself
-  const rows = useMemo(() => (outcome === "counted" ? all.filter((r) => r.outcome === "hit" || r.outcome === "miss") : all),
-    [all, outcome]);
+  // "counted": the sessions on which the outcome could be told (yes and no), read off the list itself; then the order chosen
+  // by a column header (the server's order, by date, until one is chosen). "Next in list" follows the order shown.
+  const rows = useMemo(() => {
+    const base = outcome === "counted" ? all.filter((r) => r.outcome === "hit" || r.outcome === "miss") : all;
+    if (!sort) return base;
+    const valueOf = (r: SessionRow): number | string | null => {
+      if (sort.col === "date") return r.date;
+      if (sort.col === "value") return ok(r.value) ? r.value : null;
+      if (sort.col === "outcome") return OUTCOME_WORD[r.outcome] ?? null;
+      const c = extra.find((x) => x.key === sort.col);
+      const v = c?.byDate.get(r.date);
+      return ok(v) ? v : null;
+    };
+    // sessions without a value go last whichever way the column is sorted
+    return [...base].sort((a, b) => {
+      const x = valueOf(a), y = valueOf(b);
+      if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      return sort.up ? c : -c;
+    });
+  }, [all, outcome, sort, extra]);
   const hasValue = rows.some((r) => r.value !== null && r.value !== undefined);
   const [open, setOpen] = useState<number | null>(null);
   const filters: { o: Pick; label: string }[] = unknownToo
     ? [{ o: "counted", label: "Counted" }, { o: "hit", label: "Yes" }, { o: "miss", label: "No" }, { o: "unknown", label: "Not known" }]
     : [{ o: "all", label: "All" }, { o: "hit", label: "Yes" }, { o: "miss", label: "No" }];
   const pick = (o: Pick) => { setOutcome(o); setOpen(null); };
+  const sortBy = (col: string) => { setSort((s) => (s && s.col === col ? { col, up: !s.up } : { col, up: col === "date" })); setOpen(null); };
   const sel = open !== null ? rows[open] : null;
-  const moments = useMemo(() => planMoments(view.plan), [view.plan]);
+  const priceAt = useMemo(() => new Set<number>(), [view.plan]);
+  const moments = useMemo(() => planMoments(view.plan, priceAt), [view.plan, priceAt]);
+  // a price read at 15:30 is the close of the 15:29 bar (the last bar that ended by then): the mark sits on the bar whose
+  // price was used and says so; before, it sat on the 15:30 bar, which the study never read (users r2 A12)
   const marks: CandleMark[] = sel
-    ? moments.map((mi) => ({ t: nyUnix(sel.date, mi) ?? NaN, label: hm(mi), kind: "note" }))
+    ? moments.map((mi) => (priceAt.has(mi)
+      ? { t: nyUnix(sel.date, mi - 1) ?? NaN, label: `${hm(mi)} price = close of the ${hm(mi - 1)} bar`, kind: "note" as const }
+      : { t: nyUnix(sel.date, mi) ?? NaN, label: hm(mi), kind: "note" as const }))
       .filter((x) => Number.isFinite(x.t))
     : [];
+  // the measure's later sessions: the candles are of the session itself only, and the sheet says so (users r2 A12)
+  const later = useMemo(() => laterSessions(measurePlan(view.plan, m.index)), [view.plan, m.index]);
+  const what = frequency ? shortWording(m.label, 90) : valueWording(m.label, 90);
   const shown = outcome === "counted" ? rows.length : q.data?.total;
 
   return (
@@ -841,7 +971,8 @@ function SessionsSection({ view, m, grouped, ownMeasures }: { view: ResultView; 
           <>
             {rows.length
               ? <SessionList rows={rows} hasValue={hasValue} frequency={frequency} selected={open} onPick={setOpen}
-                valueKind={m.value_kind} />
+                valueKind={m.value_kind} unit={unitLabelOf(m)} valueLabel={valueWording(m.label)} valueFull={cap(m.label)}
+                extra={extra} sort={sort} onSort={sortBy} />
               : <Empty>No session is in this list.</Empty>}
             {outcome !== "counted" && q.data.total > rows.length && (
               <p className="v12r-note">Showing {int(rows.length)} of {int(q.data.total)}.</p>
@@ -854,12 +985,18 @@ function SessionsSection({ view, m, grouped, ownMeasures }: { view: ResultView; 
           note={frequency
             ? (
               <span title={cap(m.label)}>
-                Counted as <strong>{OUTCOME_WORD[sel.outcome] ?? sel.outcome}</strong>: {OUTCOME_SAID[sel.outcome] ?? ""}.
+                Counted as <strong>{OUTCOME_WORD[sel.outcome] ?? sel.outcome}</strong>: {OUTCOME_SAID[sel.outcome] ?? ""} ({lower(what)}).
               </span>
             )
             : (sel.value !== null && sel.value !== undefined
-              ? <>Value: <strong>{valueIn(m.value_kind, sel.value)}</strong></>
-              : <>No value on this session.</>)}
+              ? <>{what}: <strong>{valueIn(m.value_kind, sel.value, unitLabelOf(m))}</strong></>
+              : <>No value on this session ({lower(what)}).</>)}
+          detail={later > 0 ? (
+            <p className="v12r-note" data-testid="session-later">
+              {later === 1 ? "This measure reads the next session too" : `This measure reads sessions up to ${later} later`}; the
+              candles below are of {fmtDate(sel.date)} only, the session it is listed under.
+            </p>
+          ) : undefined}
           position={`${int(open! + 1)} of ${int(rows.length)}`}
           onPrev={open! > 0 ? () => setOpen(open! - 1) : undefined}
           onNext={open! < rows.length - 1 ? () => setOpen(open! + 1) : undefined} />
@@ -869,11 +1006,35 @@ function SessionsSection({ view, m, grouped, ownMeasures }: { view: ResultView; 
 }
 
 const ROW_H = 34;
+type SessionRow = { date: string; outcome: Outcome; value: number | null };
+interface ExtraColumn { key: string; label: string; full: string; kind?: string | null; unit: string | null; byDate: Map<string, number | null>; ready: boolean }
 
-function SessionList({ rows, hasValue, frequency, selected, onPick, valueKind }: {
-  rows: { date: string; outcome: Outcome; value: number | null }[]; hasValue: boolean; frequency: boolean; selected: number | null;
+/** A column header that sorts the list (aria-sort says the order). */
+function SortHead({ col, label, title, sort, onSort, right }: {
+  col: string; label: string; title?: string; sort?: SortKey; onSort?: (c: string) => void; right?: boolean;
+}) {
+  const on = sort?.col === col;
+  if (!onSort) return <span className={right ? "r" : undefined} title={title}>{label}</span>;
+  return (
+    <span className={right ? "r" : undefined} role="columnheader" aria-sort={on ? (sort!.up ? "ascending" : "descending") : "none"}>
+      <button type="button" className="v12r-sort" onClick={() => onSort(col)} title={title ? `${title}\nClick to sort` : "Click to sort"}
+        data-testid={`sessions-sort-${col}`}>
+        {label}{on ? (sort!.up ? " ▲" : " ▼") : ""}
+      </button>
+    </span>
+  );
+}
+
+function SessionList({ rows, hasValue, frequency, selected, onPick, valueKind, unit, valueLabel = "Value", valueFull, extra = [], sort, onSort }: {
+  rows: SessionRow[]; hasValue: boolean; frequency: boolean; selected: number | null;
   onPick: (i: number) => void;
   valueKind?: string | null;
+  unit?: string | null;
+  valueLabel?: string;
+  valueFull?: string;
+  extra?: ExtraColumn[];
+  sort?: SortKey;
+  onSort?: (col: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => box.current, estimateSize: () => ROW_H, overscan: 14 });
@@ -882,11 +1043,14 @@ function SessionList({ rows, hasValue, frequency, selected, onPick, valueKind }:
   const groupsOf = (r: unknown): string[] | null => (Array.isArray((r as { groups?: unknown }).groups) ? (r as { groups: string[] }).groups : null);
   const hasGroups = rows.some((r) => groupsOf(r) !== null);
   const cols = useMemo(() => ["minmax(120px, 1.2fr)", "70px", ...(hasGroups ? ["minmax(120px, 1.4fr)"] : []), ...(frequency ? ["minmax(90px, 1fr)"] : []),
-    ...(hasValue ? ["minmax(100px, 1fr)"] : [])].join(" "), [frequency, hasValue, hasGroups]);
+    ...(hasValue ? ["minmax(120px, 1.2fr)"] : []), ...extra.map(() => "minmax(120px, 1.2fr)")].join(" "), [frequency, hasValue, hasGroups, extra]);
   return (
     <div ref={box} className="v12-tbox v12r-vbox" style={{ maxHeight: 440 }} data-testid="session-list">
       <div className="v12r-vrow head" style={{ gridTemplateColumns: cols }}>
-        <span>Date</span><span>Day</span>{hasGroups && <span>Group</span>}{frequency && <span>Happened</span>}{hasValue && <span className="r">Value</span>}
+        <SortHead col="date" label="Date" sort={sort} onSort={onSort} /><span>Day</span>{hasGroups && <span>Group</span>}
+        {frequency && <SortHead col="outcome" label="Happened" title={valueFull} sort={sort} onSort={onSort} />}
+        {hasValue && <SortHead col="value" label={valueLabel} title={valueFull} sort={sort} onSort={onSort} right />}
+        {extra.map((c) => <SortHead key={c.key} col={c.key} label={c.label} title={c.full} sort={sort} onSort={onSort} right />)}
       </div>
       <div style={{ height: v.getTotalSize(), position: "relative" }}>
         {v.getVirtualItems().map((it) => {
@@ -900,7 +1064,11 @@ function SessionList({ rows, hasValue, frequency, selected, onPick, valueKind }:
               <span className="mute">{weekday(r.date)}</span>
               {hasGroups && <span className="v12r-wrap" data-testid="session-group">{groupsOf(r)?.length ? groupsOf(r)!.join(", ") : "none"}</span>}
               {frequency && <span>{OUTCOME_WORD[r.outcome] ?? r.outcome ?? "—"}</span>}
-              {hasValue && <span className="r">{r.value === null || r.value === undefined ? "—" : valueIn(valueKind, r.value)}</span>}
+              {hasValue && <span className="r">{r.value === null || r.value === undefined ? "—" : valueIn(valueKind, r.value, unit)}</span>}
+              {extra.map((c) => {
+                const x = c.byDate.get(r.date);
+                return <span key={c.key} className="r" data-testid="session-more-value">{c.ready ? (ok(x) ? valueIn(c.kind, x, c.unit) : "—") : "…"}</span>;
+              })}
             </button>
           );
         })}

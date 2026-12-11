@@ -1,0 +1,18 @@
+/* The Library and the result cards (V13 round r2, users r2 B1, B9, A7). The shared rules are in v12.css; these are this
+   page's own. */
+
+/* B9: a title in the Library is shown whole: the shared row clamps it at two lines, which cut it mid-word ("expires that da") */
+.v12.v12-lib .v12-row .q { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.v12 .lib-row .m .lib-maker { color: var(--faint); }
+/* B1: one line by the server's level; "affected" (a correction made since applies) is the one that asks to be read */
+.v12 .lib-stale { white-space: normal; max-width: 230px; margin-left: auto; }
+.v12 .v12-row .m .lib-stale.affected, .v12 .card-stale.affected { color: var(--amber-2); font-style: normal; }
+/* A7: a run over the developer sandbox's symbols is not market history */
+.v12 .lib-sim, .v12 .card-sim { display: inline-block; margin-top: 4px; font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--amber-2); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; }
+.v12 .lib-filters label { color: var(--mute); }
+.v12 .lib-filters select { background: transparent; color: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 2px 4px; font: inherit; }
+.v12 .card-stale { margin: 6px 0 0; font-size: 12.5px; color: var(--mute); font-style: italic; }
+.v12 .card-stale details { display: inline; margin-left: 6px; font-style: normal; }
+.v12 .card-stale summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.v12 .card-stale details[open] p { margin: 4px 0 0; }

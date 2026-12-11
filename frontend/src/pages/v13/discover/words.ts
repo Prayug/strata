@@ -36,6 +36,23 @@ function level(x: any): string {
   return `${num(x.value, 2)}${x.kind === "pct" ? "" : " "}${KIND[x.kind] ?? x.kind}${x.kind === "or" ? ` of ${x.minutes ?? "?"} minutes` : x.kind === "atr" ? ` of ${x.days ?? "?"} days` : ""}`;
 }
 
+/** A research team's registered signal (entry type "custom"). The signal function returns each session's entry minute AND the side
+ * of the trade (strata.lab.strategy.signals), so the spec's `direction` is not what is traded: users r2 A15 read "Buy SPY on a custom
+ * signal" for a rule that went long or short, and was long QQQ against SPY in 192 of 194 trades. Described from the registered
+ * configuration: the signal's name, the symbol, the symbol it is compared with, follow or fade, the threshold and the other settings. */
+function customWords(s: any): string {
+  const e = s.entry ?? {};
+  const p: Record<string, unknown> = { ...(e.params ?? {}) };
+  const mode = p.mode === "follow" ? "following the move (mode follow)" : p.mode === "fade" ? "trading against the move (mode fade)" : null;
+  const other = typeof p.other === "string" ? p.other : null;
+  const thr = p.thr ?? p.threshold;
+  delete p.mode; delete p.other; delete p.thr; delete p.threshold;
+  const rest = Object.entries(p).map(([k, v]) => `${k} ${typeof v === "number" ? num(v, 2) : String(v)}`);
+  const bits = [other ? `compared with ${other}` : "", mode ?? "", thr != null ? `threshold ${typeof thr === "number" ? num(thr, 2) : String(thr)}` : "",
+    rest.length ? `other settings ${rest.join(", ")}` : ""].filter(Boolean);
+  return `A research team's own signal (“${e.name ?? "unnamed"}”) on ${s.symbol}${bits.length ? `, ${bits.join("; ")}` : ""}. The signal decides each session's entry minute and the side of the trade (long or short), between ${specTime(e.from ?? 1)} and ${specTime(e.until ?? 360)}`;
+}
+
 /** The exact rule in one or two plain sentences, from the spec the registry stores. The JSON is shown beside it. */
 export function ruleWords(s: any): string {
   if (!s || typeof s !== "object") return "";
@@ -48,7 +65,8 @@ export function ruleWords(s: any): string {
   else if (e.type === "or_break") entry = `${verb} ${dir === "follow" || dir === "fade" ? "the break" : s.symbol} when ${s.symbol} closes beyond its first ${e.minutes} minutes' range (${SIDE[e.side] ?? "either way"}), between ${specTime(e.from ?? 1)} and ${specTime(e.until ?? 360)}`;
   else if (e.type === "prev_day_break") entry = `${verb} ${dir === "follow" || dir === "fade" ? "the break" : s.symbol} when ${s.symbol} closes beyond yesterday's high or low (${SIDE[e.side] ?? "either way"}), between ${specTime(e.from ?? 1)} and ${specTime(e.until ?? 360)}`;
   else if (e.type === "vwap_dev") entry = `${verb} ${dir === "follow" || dir === "fade" ? "the move" : s.symbol} when ${s.symbol} closes more than ${e.bp} bp from its running VWAP, between ${specTime(e.from ?? 1)} and ${specTime(e.until ?? 360)}`;
-  else entry = `${verb} ${s.symbol} on a ${e.type ?? "custom"} signal`;
+  else if (e.type === "custom") entry = customWords(s);
+  else entry = `${verb} ${s.symbol} on a ${e.type ?? "unnamed"} signal`;
   const f = (s.filters ?? []).map((x: any) => {
     const name = FEATURE[x.feature] ?? x.feature;
     const lim = [ok(x.min) ? `at least ${num(x.min, 2)}` : "", ok(x.max) ? `at most ${num(x.max, 2)}` : ""].filter(Boolean).join(" and ");

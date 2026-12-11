@@ -50,7 +50,8 @@ export function Bars({ items, orientation = "horizontal", kind = "percent", form
     const cat = {
       type: "category", data: list.map((x) => x.label),
       axisLine: { lineStyle: { color: T.grid } }, axisTick: { show: false },
-      axisLabel: { color: T.paper2, fontSize: 12, fontFamily: CHART.font, width: horizontal ? 200 : 110, overflow: "truncate", interval: 0, hideOverlap: !horizontal },
+      // every year is labelled (users r2 B7): many upright bars turn their labels 45 degrees instead of hiding every other one
+      axisLabel: { color: T.paper2, fontSize: horizontal || items.length <= 12 ? 12 : 11, fontFamily: CHART.font, width: horizontal ? 200 : 110, overflow: "truncate", interval: 0, rotate: !horizontal && items.length > 12 ? 45 : 0, hideOverlap: false },
     };
     const val = {
       type: "value", min, max, scale: false,

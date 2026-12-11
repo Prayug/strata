@@ -38,10 +38,23 @@ export default function DataPage() {
   const sandbox = rows.filter((r) => r.synthetic);
   const cur = sel && rows.some((r) => r.symbol === sel) ? sel : real.find((r) => r.options)?.symbol || real[0]?.symbol || rows[0]?.symbol;
   useEffect(() => { if (cov.isSuccess && real.length === 0) setTab("free"); }, [cov.isSuccess]); // eslint-disable-line
-  const market = Object.values(storage.data?.market || {}).reduce((a: number, b: any) => a + b, 0) as number;
+  // V13 (users r2 C3): while the sizes are being measured nothing is printed as a size ("market 0 B" was shown for a store of
+  // gigabytes); a market total is only added up from what the server returned
+  const market = storage.isSuccess ? Object.values(storage.data?.market || {}).reduce((a: number, b: any) => a + b, 0) as number : null;
+  const sizes = storage.isSuccess ? (
+    <span className="num text-2xs text-muted" title={storage.data?.data_dir ? `Data folder on this computer: ${storage.data.data_dir}` : undefined} data-testid="data-sizes">
+      market {bytes(market)} · results {bytes(storage.data?.results)} · download cache {bytes(storage.data?.cache)}
+    </span>
+  ) : storage.isError ? (
+    <span className="text-2xs text-muted" data-testid="data-sizes">sizes on disk could not be read</span>
+  ) : (
+    <span className="inline-flex items-center gap-2 text-2xs text-muted" role="status" data-testid="data-sizes-loading">
+      <span className="inline-block h-2.5 w-44 animate-pulse rounded-sm bg-bg-3" aria-hidden />measuring the space used…
+    </span>
+  );
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Data" sub={<span className="num text-2xs text-muted" title={storage.data?.data_dir ? `Data folder on this computer: ${storage.data.data_dir}` : undefined}>market {bytes(market)} · results {bytes(storage.data?.results)} · download cache {bytes(storage.data?.cache)}</span>}>
+      <PageHeader title="Data" sub={sizes}>
         <JobBar job={job} />
         <Button variant="ghost" onClick={() => { api.get("/api/data/catalog?refresh=true").then(refreshData); }}><RefreshCw /> Rescan</Button>
       </PageHeader>

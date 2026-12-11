@@ -96,7 +96,10 @@ export function Bar({ parts, height = 10 }: { parts: { value: number; className:
   );
 }
 
-export const Skeleton = ({ className }: { className?: string }) => <div className={cn("rounded-md bg-bg-3 pulse", className)} />;
+// a loading box says so to a screen reader, so it is not an empty box while it loads (w7-shell C3)
+export const Skeleton = ({ className }: { className?: string }) => (
+  <div role="status" aria-label="Loading" className={cn("rounded-md bg-bg-3 pulse", className)}><span className="sr-only">Loading…</span></div>
+);
 
 export function Empty({ title, children, icon: Icon }: { title: string; children?: React.ReactNode; icon?: any }) {
   return (

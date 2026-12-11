@@ -127,6 +127,9 @@
 .v12-sheet > header h2 { font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--paper); flex: 1; min-width: 0; }
 .v12-sheet > .v12-sheet-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 48px; }
 @media (max-width: 760px) { .v12-sheet { width: 100vw; border-left: 0; } }
+/* a keyboard user sees where the focus is in the sheet (users r2 B4: Previous, Next and close showed no ring) */
+.v12-sheet a:focus-visible, .v12-sheet button:focus-visible, .v12-sheet summary:focus-visible, .v12-sheet [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--amber); outline-offset: 2px; }
 
 /* the home page */
 .v12.v12-page.v12-home { padding-top: 9vh; }

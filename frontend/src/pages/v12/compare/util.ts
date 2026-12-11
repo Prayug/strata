@@ -8,7 +8,14 @@ import { timeNY } from "../format";
 /** What the comparison route returns beyond CONTRACT C (all optional, so an older server still draws the page): each item's
     short name, its plan in a few words and the number of sessions it traded; the cost grid over the common sessions; and
     which strategy limits the sessions all of them traded. */
-export type CmpItem = CompareView["items"][number] & { name?: string; what?: string; sessions?: number };
+export type CmpItem = CompareView["items"][number] & {
+  name?: string; what?: string; sessions?: number;
+  /** where the result comes from, when the server gives it: when it was made, the engine that made it, and the id of the
+      earlier result it is a run-again of (absent on an older server: the page then says nothing about origin) */
+  created?: string | null; engine_version?: string | null; run_again_from?: string | null;
+};
+/** CONTRACT C-4: the sessions only one compared result traded, per result (id, label, how many, their net in dollars) */
+export interface Uncommon { id: string; label: string; sessions: number; net: number }
 export interface CommonLimit { id: string; own_sessions: number; common: number; others: number; others_count: number; text: string }
 export type CmpView = Omit<CompareView, "items" | "cost_grid"> & {
   items: CmpItem[];
@@ -16,7 +23,38 @@ export type CmpView = Omit<CompareView, "items" | "cost_grid"> & {
   common_limit?: CommonLimit | null;
   /** strategies whose result is the same on every common session, so that their curves lie on one another there */
   same_on_common?: SameOn[];
+  /** C-4: what each result made on the sessions only it traded, and the server's one sentence about it (absent on an older server) */
+  uncommon?: Uncommon[] | null;
+  uncommon_words?: string | null;
 };
+
+/** The colour index of each result: the switched-on ones take the palette's colours in the order of the ids, so that the
+    first eight switched on are always drawn whatever their place in the address; a switched-off result has none (-1). */
+export function colourSlots(ids: string[], off: ReadonlySet<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  let k = 0;
+  for (const id of ids) out.set(id, off.has(id) ? -1 : k++);
+  return out;
+}
+
+/** The switched-off results as kept in the address (?off=a,b): only ids that are compared, in the order of the ids. */
+export function readOff(ids: string[], param: string | null): Set<string> {
+  const named = new Set((param || "").split(",").map((s) => s.trim()).filter(Boolean));
+  return new Set(ids.filter((i) => named.has(i)));
+}
+
+/** Where a compared result comes from, in a few words, from the fields the server gives: "run again of B", "original
+    (run again as B)", the engine and the day it was made. "" when the server gives none of them. */
+export function originWords(it: CmpItem, items: CmpItem[], names: Record<string, string>, day: (s: string) => string): string {
+  const bits: string[] = [];
+  const from = it.run_again_from || null;
+  const again = items.filter((o) => o.id !== it.id && o.run_again_from === it.id).map((o) => names[o.id] || o.id);
+  if (from) bits.push(items.some((o) => o.id === from) ? `run again of ${names[from] || from}` : "run again of an earlier result");
+  else if (again.length) bits.push(`original (run again as ${again.join(", ")})`);
+  if (it.engine_version) bits.push(`engine ${it.engine_version}`);
+  if (it.created) bits.push(`made ${day(it.created)}`);
+  return bits.join(", ");
+}
 
 /** Strategies whose result is the same on every common session: the server's sentence, and (from a newer server) the
     members' names and the number of sessions, so that a page that draws only some of them can name only those. */

@@ -36,7 +36,8 @@ function lead(o: Overview): string {
   const n = best.front_trade_dates ?? best.trade_dates;
   return `Strata holds intraday bars of ${roots.join(", ")}: at most ${int(n)} front-month trade dates (${dateRange(best.front_from ?? best.first_trade_date, best.last_trade_date)}). `
     // the threshold is the server's (strata.futures.run.SHORT_HISTORY_DATES), the count is the store's: nothing here is written by hand
-    + (n < o.short_history_dates ? `That is a short history (under ${int(o.short_history_dates)} trade dates, about a year): enough to look at how a rule behaved in these weeks, not to show that it works.` : "Each answer still covers only the dates stored.");
+    // users r2 B8: "(under 250 trade dates, about a year)" read as if a year were stored; the count stored is said, the year is the yardstick
+    + (n < o.short_history_dates ? `That is a short history: ${int(n)} trade dates, where a year is about ${int(o.short_history_dates)}. It is enough to look at how a rule behaved in these weeks, not to show that it works.` : "Each answer still covers only the dates stored.");
 }
 
 type LoadSample = ReturnType<typeof useLoadSample>;

@@ -80,6 +80,11 @@
 [data-separator][aria-orientation="horizontal"] { height: 1px; }
 
 .cmdk-overlay { position: fixed; inset: 0; background: rgba(4, 6, 9, 0.6); z-index: 60; }
+/* the command palette's chosen line and its buttons show where the keyboard is (users r2 B4) */
+.cmdk-overlay [cmdk-input]:focus-visible { box-shadow: inset 0 -2px 0 var(--color-accent); }
+/* the skip link: off screen until a keyboard user reaches it with the first Tab */
+.skip-link { position: fixed; left: 8px; top: -60px; z-index: 80; padding: 6px 12px; border-radius: 2px; background: var(--color-accent); color: #0b0d10; font-size: 13px; text-decoration: none; }
+.skip-link:focus, .skip-link:focus-visible { top: 8px; outline: 2px solid #fff; outline-offset: 1px; }
 @keyframes stripes { from { background-position: 0 0; } to { background-position: 24px 0; } }
 .progress-indeterminate { background-image: linear-gradient(90deg, transparent 0, rgba(232,163,61,.5) 50%, transparent 100%); background-size: 24px 100%; animation: stripes 0.8s linear infinite; }
 

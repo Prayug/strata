@@ -12,7 +12,7 @@ import { int, plural, when, duration } from "@/pages/v12/format";
 import { CLASSES, useFindings, useInvestigations, useSummary, type FindingRow, type Summary, type LabClass } from "./discover/api";
 import { FindingView } from "./discover/FindingView";
 import { InvestigationView } from "./discover/InvestigationView";
-import { bp, bpRange, ruleWords } from "./discover/words";
+import { bp, bpRange, pval, ruleWords } from "./discover/words";
 import "./discover/discover.css";
 
 /** What the assistant is told before the user's question, so that it works in the lab's bounded discovery mode. */
@@ -43,7 +43,7 @@ function Overview() {
       </Prose>
 
       <Section q="Which ideas were tested, and how did each end?" testid="dv-findings" ruled
-        lede="Grouped by class, the strongest class first (the protocol's order: an Inconclusive idea lacks evidence, a Rejected one failed a test). An idea whose validation went the other way from development is listed after every idea that did not, whatever its class; within a class, one with fewer than 100 development trades comes after the rest. A rejected idea is kept: it is something learned. Open one for its full record.">
+        lede="Grouped by class, the strongest class first (the protocol's order: an Inconclusive idea lacks evidence, a Rejected one failed a test). The tests come in a fixed order and an idea stops at the first one it fails: an idea is Rejected when it lost money on development after costs, or its own result could not be told from zero, from the market's drift or from random entries (an idea that made money over fewer than 100 development trades is Inconclusive before those tests, and so is one whose random-entry test was not run); only an idea that passed them reaches the family-wise correction for the search, and failing that makes it Inconclusive. So an Inconclusive idea with a large adjusted p passed tests that a Rejected idea with a small p did not. An idea whose validation went the other way from development is listed after every idea that did not, whatever its class; within a class, one with fewer than 100 development trades comes after the rest. A rejected idea is kept: it is something learned. Open one for its full record.">
         {findings.isError ? <Problem error={findings.error} what="Reload the page; if it persists, the lab's folder may be unreadable." />
           : <Loading loading={findings.isLoading} text="Reading the findings…">{findings.data && <FindingList rows={findings.data.findings} />}</Loading>}
       </Section>
@@ -157,7 +157,7 @@ function rowWords(r: FindingRow): string {
   const ho = r.holdout_mean_bp != null ? `holdout ${bp(r.holdout_mean_bp)}` : "";
   const leg = r.one_leg ? `figures shown are one leg of a market-neutral pair${r.pair_dev_mean_bp != null ? `; the pair itself: development ${bp(r.pair_dev_mean_bp)} per trade over ${int(r.pair_dev_trades)} trades` : ""}` : "";
   const fig = [dev, val, ho].filter(Boolean).join("; ");
-  return [why ? why.replace(/(p\s*=\s*)(\d\.\d{3})\d+/g, "$1$2") : "", leg, leg ? `one leg: ${fig}` : fig, `family ${r.family}, ${plural(r.trials_family ?? 0, "configuration")}${r.team && !r.investigation ? `, ${r.team}` : ""}`]
+  return [why ? why.replace(/(p\s*=\s*)(\d\.\d{4,})/g, (_, a: string, b: string) => `${a}${pval(Number(b))}`) : "", leg, leg ? `one leg: ${fig}` : fig, `family ${r.family}, ${plural(r.trials_family ?? 0, "configuration")}${r.team && !r.investigation ? `, ${r.team}` : ""}`]
     .filter(Boolean).join(" · ");
 }
 
@@ -170,7 +170,10 @@ function Investigate({ s }: { s?: Summary }) {
   const [err, setErr] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const cc = status.data?.claude_code;
-  const blocked = !!status.data?.chosen && !cc?.ready;
+  // users r2 A16: on a record that cannot be added to (the server's `read_only` reason) every evaluation is refused, so the box is
+  // disabled and says why instead of starting an investigation that can never run
+  const readOnly = s?.read_only ?? null;
+  const blocked = (!!status.data?.chosen && !cc?.ready) || !!readOnly;
   const lim = s?.investigation_limits?.defaults;
   const ask = async () => {
     const t = text.trim();
@@ -190,12 +193,13 @@ function Investigate({ s }: { s?: Summary }) {
         {lim ? <>, within {plural(lim.families, "family", "families")}, {int(lim.configurations)} configurations and {duration(lim.seconds)} of calculation</> : null}. It cannot spend a holdout; you decide that here, per finding.</>}>
       <Prose>
         <div className="ask">
-          <textarea ref={box} rows={2} value={text} onChange={(e) => setText(e.target.value)} aria-label="What should the lab investigate?" data-testid="dv-ask"
+          <textarea ref={box} rows={2} value={text} disabled={!!readOnly} onChange={(e) => setText(e.target.value)} aria-label="What should the lab investigate?" data-testid="dv-ask"
             placeholder="Do SPY's opening-range breaks hold better after a quiet previous day?"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } }} />
           <button className="send" onClick={ask} disabled={!text.trim() || busy || blocked} aria-label="Start the investigation">{busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}</button>
         </div>
-        {blocked && <Problem>{[cc?.problem || "The assistant chosen to answer is not ready.", cc?.what_to_do].filter(Boolean).join(" ")}</Problem>}
+        {readOnly ? <p className="dv-small" data-testid="dv-ask-read-only" role="note"><b>Nothing can be investigated here:</b> {readOnly}. The findings and investigations below can be read.</p>
+          : blocked && <Problem>{[cc?.problem || "The assistant chosen to answer is not ready.", cc?.what_to_do].filter(Boolean).join(" ")}</Problem>}
         {err && <Problem error={err} what="Nothing was started. Try again, or ask from the home page." />}
         <p className="dv-small mt-2">Every configuration it tries is recorded and counted, including the ones that fail. An investigation can end with nothing above Inconclusive; that is an answer.</p>
       </Prose>
@@ -217,7 +221,7 @@ function Investigations({ anyFindings }: { anyFindings: boolean }) {
                   <span className="c">{when(i.started)}{i.synthetic ? " · synthetic data" : ""}</span>
                   <span className="t">
                     <Link to={`/discover?investigation=${encodeURIComponent(i.id)}`}>{i.question || i.title}</Link>
-                    <small>{plural(i.families, "family", "families")}, {i.configurations != null ? `${plural(i.configurations, "configuration")} (${plural(i.evaluations ?? i.configurations_used, "evaluation")})` : plural(i.configurations_used, "evaluation")}, {duration(i.seconds_used)} of calculation · {conclusionWords(i.classes, i.concluded)}</small>
+                    <small>{plural(i.families, "family", "families")}, {i.configurations != null ? `${plural(i.configurations, "configuration")} (${plural(i.evaluations ?? i.configurations_used, "evaluation")})` : plural(i.configurations_used, "evaluation")}, {duration(i.seconds_used)} of calculation · {i.refused && !i.concluded ? <span data-testid="dv-investigation-refused">refused: {i.refused}</span> : conclusionWords(i.classes, i.concluded)}</small>
                   </span>
                 </li>
               ))}

@@ -2,8 +2,9 @@
 
    The owner's usual case is a handful of strategies, each perhaps under several cost settings. The page reads top down:
    a title sentence; when one strategy traded on far fewer sessions than the others and so limits the sessions all of
-   them share, one line that says so with a button to leave it out; the strategies as toggles (a colour key fixed to each
-   by its place in the ids, its name and what it does in a few words). Switching a strategy off asks the server again for
+   them share, one line that says so with a button to leave it out; the strategies as toggles (a colour key, its name, what it
+   does in a few words and, when the server says, where it comes from: original or run again, engine, day). The colours go to
+   the switched-on strategies in the order of the ids, and the ones switched off are kept in the address (?off=). Switching a strategy off asks the server again for
    the ones left (each set once; answers are cached), so the common sessions, the table, the pairs and every chart are
    worked out again for them. One switch between "only the sessions all of them traded" and "each strategy's own full
    history" that every figure below follows; then the cumulative profit, a plain table, the effect of costs, the paired
@@ -19,11 +20,12 @@ import type { CandleMark } from "./charts/Candles";
 import { Costs } from "./compare/Costs";
 import { Name, Pairs, type Strat } from "./compare/Pairs";
 import { SharedHistogram } from "./compare/SharedHistogram";
-import { nyUnix, orient, sameOnText, shortNames, type CmpView } from "./compare/util";
+import { colourSlots, nyUnix, orient, originWords, readOff, sameOnText, shortNames, type CmpView } from "./compare/util";
 import { date as fmtDate, dateRange, int, month as fmtMonth, money, moneySigned, moneyTrade, pct } from "./format";
 import SessionSheet from "./SessionSheet";
 import { seriesColor } from "./theme";
 import { Empty, Loading, Page, Problem, Prose, Section, Table, TableToggle, type Column } from "./ui";
+import "./compare.css";
 
 /** The server's subtitle of a compared result ("" when it has none). */
 const subOf = (it: { subtitle?: string } | undefined) => (it?.subtitle ?? "").trim();
@@ -32,12 +34,13 @@ type ScopeKey = "common" | "full";
 const MIN_COMMON = 20;
 
 export default function Compare() {
-  const [sp] = useSearchParams();
+  const [sp, setSp] = useSearchParams();
   const key = sp.get("ids") || "";
   const ids = useMemo(() => key.split(",").map((s) => s.trim()).filter(Boolean), [key]);
   const [costs, setCosts] = useState<CostQuery | null>(null);
-  const [off, setOff] = useState<Set<string>>(() => new Set());
-  useEffect(() => { setOff(new Set()); }, [key]);
+  // the strategies switched off are kept in the address (?off=a,b), so a link or a reload shows the same comparison
+  const offKey = sp.get("off");
+  const off = useMemo(() => readOff(ids, offKey), [ids, offKey]);
   const activeIds = useMemo(() => ids.filter((i) => !off.has(i)), [ids, off]);
   // every strategy named, at the costs it was run at: its name, its plan in words and what limits the common sessions
   const base = useCompare(ids, null);
@@ -45,7 +48,14 @@ export default function Compare() {
   const c = useCompare(activeIds, costs);
   const bv = base.data as CmpView | undefined;
   const v = (activeIds.length >= 2 ? c.data : undefined) as CmpView | undefined;
-  const toggle = (id: string) => setOff((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = (id: string) => setSp((prev) => {
+    const p = new URLSearchParams(prev);
+    const n = readOff(ids, p.get("off"));
+    if (n.has(id)) n.delete(id); else n.add(id);
+    const list = ids.filter((i) => n.has(i));
+    if (list.length) p.set("off", list.join(",")); else p.delete("off");
+    return p;
+  }, { replace: true });
 
   const back = <Link to="/library" className="v12-action">Open the library</Link>;
   if (ids.length < 2 || ids.length > 12) {
@@ -80,14 +90,14 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
   bv: CmpView; v: CmpView | undefined; busy: boolean; ids: string[]; off: Set<string>; toggle: (id: string) => void;
   costs: CostQuery | null; setCosts: (c: CostQuery | null) => void;
 }) {
-  // a colour and a name fixed to each result by its place in the ids (from the answer for all of them), never reassigned
+  // a name fixed to each result (from the answer for all of them); the colours go to the switched-on results in the order of
+  // the ids, so that whichever eight are on are drawn (a colour fixed to the place in the ids left 9-12 undrawn even when
+  // only four were on); a switched-off result has no colour
   const all: Strat[] = useMemo(() => {
     const fallback = shortNames(bv.items.map((i) => i.label || i.id));
-    return bv.items.map((it, k) => {
-      const at = ids.indexOf(it.id);
-      return { id: it.id, name: it.name || fallback[k], color: seriesColor(at >= 0 ? at : k), what: it.what };
-    });
-  }, [bv.items, ids]);
+    const slots = colourSlots(ids, off);
+    return bv.items.map((it, k) => ({ id: it.id, name: it.name || fallback[k], color: seriesColor(slots.get(it.id) ?? -1), what: it.what }));
+  }, [bv.items, ids, off]);
   const byId = useMemo(() => new Map(all.map((s) => [s.id, s])), [all]);
   const names = useMemo(() => Object.fromEntries(all.map((s) => [s.id, s.name])), [all]);
   // the strategies of the answer on screen (while a new set loads, the previous one stays, dimmed)
@@ -101,7 +111,10 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
 
   const [pick, setPick] = useState<[string, string] | null>(null);
   const word = bv.sets?.strategies?.length === 0 && bv.sets?.costs?.length > 0 ? "backtests" : "strategies";
-  const beyond = all.length - all.filter((s) => s.color).length;
+  // the switched-on results past the last colour (a switched-off one is not drawn because it is off, not for want of a colour)
+  const beyond = all.filter((s) => !off.has(s.id) && !s.color).length;
+  const origin = useMemo(() => Object.fromEntries(bv.items.map((it) => [it.id, originWords(it, bv.items, names, fmtDate)])), [bv.items, names]);
+  const uncommon = (v?.uncommon ?? []).filter((u) => u && u.sessions > 0);
   const over = scope === "common" ? "over the sessions all of them traded" : "over each strategy's own sessions";
 
   // the strategy that limits the common sessions: of the ones switched on, else the one left out of all of them
@@ -130,6 +143,24 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
             </>
           : <>{int(all.length - off.size)} of {int(all.length)} {word} switched on</>}
       </h1>
+      {/* C-4: what the sessions only one of them traded made, in the server's words, directly under the headline */}
+      {v && (v.uncommon_words || uncommon.length > 0) && (
+        <div className="cmp-uncommon" data-testid="cmp-uncommon">
+          {v.uncommon_words && <p className="cmp-uncommon-words" data-testid="cmp-uncommon-words">{v.uncommon_words}</p>}
+          {uncommon.length > 0 && (
+            <ul data-testid="cmp-uncommon-list">
+              {uncommon.map((u) => (
+                <li key={u.id}>
+                  {byId.get(u.id) ? <Name s={byId.get(u.id)!} /> : <span>{u.label}</span>}
+                  {/* with more than two compared, the server's sessions are those not all the others traded, not ones only it traded */}
+                  <span className="mute"> on {int(u.sessions)} session{u.sessions === 1 ? "" : "s"} {(v.items?.length ?? 0) > 2 ? "not all the others traded" : "only it traded"}: </span>
+                  <span className="tab">{moneySigned(u.net, true)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {limitLine}
       <div className="cmp-strats mt-6" role="group" aria-label="Strategies compared" data-testid="strategy-toggles">
         {all.map((s) => {
@@ -146,15 +177,17 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
                 <span className="n">{s.name}</span>
               </span>
               {s.what && <span className="w">{s.what}</span>}
+              {origin[s.id] && <span className="w cmp-origin" data-testid="strategy-origin">{origin[s.id]}</span>}
             </button>
           );
         })}
-        <Link to="/library" className="v12-action cmp-addremove">Add or remove</Link>
+        {/* the library ticks these again (?pick=) and its Compare button comes back here with the new set */}
+        <Link to={`/library?pick=${encodeURIComponent(ids.join(","))}`} className="v12-action cmp-addremove" data-testid="add-or-remove">Add or remove</Link>
       </div>
       <p className="v12-chart-note">
         Click a strategy to leave it out or put it back; everything below is worked out again for the ones switched on.
       </p>
-      {beyond > 0 && <p className="v12-chart-note">Only eight lines can be told apart: the last {int(beyond)} appear in the tables, not in the charts. Compare fewer to draw them.</p>}
+      {beyond > 0 && <p className="v12-chart-note" data-testid="cmp-beyond">Only eight lines can be told apart: the last {int(beyond)} switched on appear in the tables, not in the charts. Switch some off to draw them.</p>}
 
       {ids.length - off.size < 2 ? (
         <div className="mt-8"><Empty>Switch on at least two strategies to compare them.</Empty></div>
@@ -212,7 +245,7 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
           </Section>
 
           {/* 7. sessions */}
-          <SessionsThatMattered v={v} strats={strats} pick={pick} setPick={setPick} />
+          <SessionsThatMattered v={v} strats={strats} pick={pick} setPick={setPick} uncommonShown={!!v.uncommon_words || uncommon.length > 0} />
 
           {/* 8. single trades, then month by month */}
           <Section q="What did single trades make?" lede={`How many trades made or lost each amount, one chart a strategy on the same range of amounts (each with its own count scale), ${over}.`} testid="cmp-hist">
@@ -237,7 +270,8 @@ function CompareBody({ bv, v, busy, ids, off, toggle, costs, setCosts }: {
           {bv.items.map((it) => (
             <li key={it.id}><Name s={byId.get(it.id)!} /> <Link to={`/r/${it.id}`} className="v12-action">{it.label}</Link>
               {/* what tells this result from its closest sibling, in the server's words (two strategies can share a label) */}
-              {subOf(it) && <span className="v12r-subtitle" style={{ display: "block" }} data-testid="compare-subtitle">{subOf(it)}</span>}</li>
+              {subOf(it) && <span className="v12r-subtitle" style={{ display: "block" }} data-testid="compare-subtitle">{subOf(it)}</span>}
+              {origin[it.id] && <span className="v12r-subtitle cmp-origin" style={{ display: "block" }} data-testid="compare-origin">{origin[it.id]}</span>}</li>
           ))}
         </ul>
       </Section>
@@ -293,7 +327,9 @@ function SideBySide({ strats, fig }: { strats: Strat[]; fig: (id: string) => Sco
 }
 
 /* ------------------------------------------------------------------------------------------------ 7. the sessions */
-function SessionsThatMattered({ v, strats, pick, setPick }: { v: CmpView; strats: Strat[]; pick: [string, string] | null; setPick: (p: [string, string]) => void }) {
+function SessionsThatMattered({ v, strats, pick, setPick, uncommonShown }: {
+  v: CmpView; strats: Strat[]; pick: [string, string] | null; setPick: (p: [string, string]) => void; uncommonShown: boolean;
+}) {
   const ok = (id: string | undefined) => !!id && strats.some((s) => s.id === id);
   const x = pick && ok(pick[0]) ? pick[0] : strats[0]?.id;
   const y = pick && ok(pick[1]) && pick[1] !== x ? pick[1] : strats.find((s) => s.id !== x)?.id;
@@ -321,7 +357,9 @@ function SessionsThatMattered({ v, strats, pick, setPick }: { v: CmpView; strats
       </div>
       {!o ? <Empty>These two have no comparison.</Empty> : !o.top.length ? <Empty>These two have no session in common.</Empty>
         : !o.xBetter && !o.yBetter ? (
-          <Empty>These two made exactly the same on every session they both traded: no session made a difference.</Empty>
+          // the same on every shared session is not the same result: when their full histories' totals (the server's) differ,
+          // the difference lies on sessions only one of them traded, and "no session made a difference" would hide it
+          <Empty>{sameShared(v, sx, sy, uncommonShown)}</Empty>
         ) : (
         <div className="v12-tbox mt-4" data-testid="top-sessions">
           <table className="v12-table cmp-clickable">
@@ -352,6 +390,18 @@ function SessionsThatMattered({ v, strats, pick, setPick }: { v: CmpView; strats
       {open && <SessionFor date={open} x={sx} y={sy} onClose={() => setOpen(null)} />}
     </Section>
   );
+}
+
+/** The sentence for two results that made the same on every session both traded: whether that is all there is to it
+    depends on their full histories, whose totals the server gave (v.scopes.full); this page only says which applies. */
+function sameShared(v: CmpView, x: Strat, y: Strat, uncommonShown: boolean): string {
+  const fx = v.scopes.full.items[x.id]?.net, fy = v.scopes.full.items[y.id]?.net;
+  if (typeof fx !== "number" || typeof fy !== "number" || fx === fy) {
+    return "These two made exactly the same on every session they both traded: no session made a difference.";
+  }
+  return `These two made exactly the same on every session they both traded, but not over each one's full history: ${x.name} made `
+    + `${moneySigned(fx, true)} and ${y.name} ${moneySigned(fy, true)} after costs. The difference lies on sessions only one of them `
+    + `traded${uncommonShown ? " (said under the title)" : ""}; switch to "Each strategy's own full history" to see them.`;
 }
 
 /** The session sheet for one date, with the entries and exits of the two strategies on it as marks. */

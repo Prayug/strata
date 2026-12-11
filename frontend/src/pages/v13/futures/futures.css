@@ -27,3 +27,7 @@
 .v12 .fut-findings { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--paper-2); white-space: normal; }
 .v12 table.v12-table td.wrap { white-space: normal; min-width: 260px; }
 @media (max-width: 760px) { .v12 .fut-side { grid-template-columns: 1fr; } .v12 .fut-strip .lane, .v12 .fut-strip .axis { grid-template-columns: 110px 1fr; } }
+
+/* C-5 (users r2 A2): a wipe-out said beside the account, and the trades entered after it marked in the list */
+.v12 .fut-wiped { color: var(--loss, #c0392b); font-weight: 600; }
+.v12 .fut-after-wipe { font-size: 11px; color: var(--loss, #c0392b); white-space: nowrap; }

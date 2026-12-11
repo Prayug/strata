@@ -24,6 +24,17 @@ export function linkedQuestion(params: URLSearchParams): { rules: Rules | null; 
   return { rules: null, size, problem: "The link's rules could not be read (they are not a rules object), so nothing was run. Write the rules below, or ask the assistant for the link again." };
 }
 
+// The size the page runs: the box read as a number above zero, or null and nothing is run (review 2 S2-2: "1,5" once ran size 1 by
+// a fallback, answered a question nobody asked, and put "1,5" in the address, which then refused to run). The server checks the upper bound.
+export function readSize(text: string): number | null {
+  const t = text.trim();
+  if (t === "") return null;
+  const k = Number(t);
+  return Number.isFinite(k) && k > 0 ? k : null;
+}
+
+const SIZE_PROBLEM = "The size is not a number above zero, so nothing was run. Write it as a plain number with a point for decimals, for example 1.5.";
+
 // true when the form cannot hold some value of the link's rules: a key missing from what the form gives back, or a different value
 function dropped(a: unknown, b: unknown): boolean {
   if (a === null || a === undefined) return false;
@@ -32,6 +43,15 @@ function dropped(a: unknown, b: unknown): boolean {
   if (!b || typeof b !== "object") return true;
   return Object.entries(a as Record<string, unknown>).some(([k, v]) => dropped(v, (b as Record<string, unknown>)[k]));
 }
+
+// users r2 D5: "Some of them have no box in this form" did not say which. The link's fields the form would drop, by name
+// ("drawdown: stops rising at"); a field inside an object is named under the object's own name
+function droppedNames(a: unknown, b: unknown, at = ""): string[] {
+  if (a === null || a === undefined || typeof a !== "object" || Array.isArray(a)) return dropped(a, b) ? [at] : [];
+  if (!b || typeof b !== "object") return [at];
+  return Object.entries(a as Record<string, unknown>).flatMap(([k, v]) => droppedNames(v, (b as Record<string, unknown>)[k], at ? `${at}: ${k}` : k));
+}
+const fieldWords = (names: string[]) => names.filter(Boolean).map((n) => n.replace(/_/g, " ")).join("; ");
 
 // the library's server-written phrase saying what differs from the closest sibling result (plan/library.py subtitles); may be empty
 const subtitleOf = (e: Entry) => ((e as Entry & { subtitle?: string }).subtitle ?? "").trim();
@@ -55,6 +75,7 @@ export default function Account() {
   const linked = useMemo(() => linkedQuestion(params), []); // eslint-disable-line react-hooks/exhaustive-deps -- read once, on opening
   const linkedRan = useRef(false);
   const [linkNote, setLinkNote] = useState<string | null>(null);
+  const [sizeProblem, setSizeProblem] = useState<string | null>(null);
 
   const backtests = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.ref.startsWith("result:") && e.status !== "withheld"), [entries.data]);
   const all = [...(sets.data?.saved ?? []), ...(sets.data?.examples ?? [])];
@@ -65,13 +86,15 @@ export default function Account() {
     if (linkedRan.current || !linked.rules || !resultId) return;
     linkedRan.current = true;
     const rules = linked.rules;
-    const k = linked.size !== null && linked.size.trim() !== "" ? Number(linked.size) : 1;
+    // a link without a size runs the backtest's own size (1); a size that is there but not a number above zero runs nothing
+    const k = linked.size !== null && linked.size.trim() !== "" ? readSize(linked.size) : 1;
     setForm(fromRules(rules));
     setChosen("");
     setSize(linked.size ?? "1");
+    if (k === null) { setSizeProblem(SIZE_PROBLEM); return; }
     setLinkNote(!dropped(rules, toRules(fromRules(rules)))
       ? "Opened from a link: the rules and the size below are the link's, and the answer under them is for exactly those."
-      : "Opened from a link: the answer below is for the link's rules. Some of them have no box in this form, so running it again from the form would leave them out.");
+      : `Opened from a link: the answer below is for the link's rules. Some of them have no box in this form (${fieldWords(droppedNames(rules, toRules(fromRules(rules)))) || "a field inside the rules"}), so running it again from the form would leave them out.`);
     setRan({ rules, size: k });
     run.mutate({ result_id: resultId, rules, size: k });
   }, [linked, resultId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -92,13 +115,22 @@ export default function Account() {
   };
   const go = () => {
     const rules = toRules(form);
-    const k = Number(size);
-    setRan({ rules, size: k });
+    const k = readSize(size);
     setLinkNote(null);
-    run.mutate({ result_id: resultId, rules, size: Number.isFinite(k) ? k : 1 }, {
+    if (k === null) {
+      // nothing is run, and no earlier answer stays under a question that was refused (a refusal by the server clears it the same way)
+      setSizeProblem(SIZE_PROBLEM);
+      setRan(null);
+      run.reset();
+      return;
+    }
+    setSizeProblem(null);
+    setRan({ rules, size: k });
+    run.mutate({ result_id: resultId, rules, size: k }, {
       // users r1 #3, #18: the address now names the question that was answered (the backtest, these rules, this size), so reopening
       // or sharing it runs the same question again (the run is deterministic). Only after a run that answered: a refused one keeps the old address.
-      onSuccess: () => setParams({ backtest: resultId, rules: JSON.stringify(rules), size: String(size).trim() || "1" }, { replace: true }),
+      // The size written is the number that was run, never the box's text (review 2 S2-2).
+      onSuccess: () => setParams({ backtest: resultId, rules: JSON.stringify(rules), size: String(k) }, { replace: true }),
     });
   };
   const chosenSet = all.find((x) => x.name === chosen);
@@ -154,6 +186,8 @@ export default function Account() {
           </div>
         </div>
         {sets.error && <Problem error={sets.error} what="Saved rule sets could not be read; you can still type the rules below." />}
+        {/* review 2 S2-1: the file exists but cannot be read; the server names it and refuses to write over it */}
+        {sets.data?.unreadable && <Problem testid="account-rulesets-unreadable" what="You can still type the rules below and run them.">{sets.data.unreadable}</Problem>}
         <RulesForm form={form} set={setForm} />
         <div className="acc-row">
           <div className="acc-field">
@@ -167,7 +201,10 @@ export default function Account() {
             <button className="acc-button quiet" disabled={del.isPending} onClick={() => del.mutate(chosenSet.name, { onSuccess: () => setChosen("") })}>Delete “{chosenSet.name}”</button>
           )}
         </div>
-        {save.error && <Problem error={save.error} what="Correct the fields named here and save again." />}
+        {/* a 409 is the unreadable rule sets file (review 2 S2-1): the server's sentence says what to do; there is no field to correct */}
+        {save.error && <Problem error={save.error} testid="account-save-error"
+          what={save.error instanceof ApiError && save.error.status === 409 ? undefined : "Correct the fields named here and save again."} />}
+        {del.error && <Problem error={del.error} testid="account-delete-error" />}
         {save.isSuccess && !save.isPending && <p className="v12-under" role="status">Saved as “{save.data.name}”. Next time, pick it under “Start from”.</p>}
       </Section>
 
@@ -175,7 +212,9 @@ export default function Account() {
         <div className="acc-row">
           <div className="acc-field">
             <label htmlFor="acc-size">Size: multiply every trade by</label>
-            <input id="acc-size" className="acc-input narrow" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} />
+            <input id="acc-size" className="acc-input narrow" inputMode="decimal" value={size} aria-invalid={sizeProblem ? true : undefined}
+              aria-describedby={sizeProblem ? "acc-size-problem" : undefined} onChange={(e) => { setSize(e.target.value); setSizeProblem(null); }} />
+            {sizeProblem && <small id="acc-size-problem" className="acc-size-problem" role="alert" data-testid="account-size-problem">{sizeProblem}</small>}
           </div>
           <button className="acc-button" data-testid="account-run" disabled={!resultId || run.isPending} onClick={go}>
             {run.isPending ? "Following every start date…" : "Follow an account from every start date"}

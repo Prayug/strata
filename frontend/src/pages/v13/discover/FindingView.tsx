@@ -10,7 +10,7 @@ import { int, share, num, dateRange, when, plural } from "@/pages/v12/format";
 import { useFinding, useRerun, useSpendHoldout, type FindingFull, type SplitFigures, type Heatmap } from "./api";
 import { bp, bpRange, pval, per10k, ruleWords, axisWords, axisValue, SPLIT_WORD, trades } from "./words";
 
-const LEG = "Figures shown are one leg: everything in this section is the leg the team's finding names, not the market-neutral pair (the harness cannot evaluate the pair; its own figures are at the top and in the reasons). ";
+const LEG = "Figures shown are one leg: everything in this section is the leg the team's finding names, not the market-neutral pair (the harness cannot evaluate the pair; its own figures are in the first table of “How did it do on each part of the history?” and in the reasons). ";
 
 /** What would move a finding of each class, in the protocol's own terms (LAB_PROTOCOL.md, "Classes"). */
 const NEXT: Record<string, string> = {
@@ -50,6 +50,7 @@ function Body({ f }: { f: FindingFull }) {
         {f.pair && <PairNote f={f} />}
         <p className="lede mt-4" data-testid="dv-answer">
           {r.classification}{reasons.length ? `, because ${reasons.map(tidyReason).join("; ")}` : ""}.{" "}
+          {f.pair?.development && <>On development the pair{f.pair.pair ? ` (${f.pair.pair})` : ""} made {bp(f.pair.development.mean_bp)} per trade after costs over {trades(f.pair.development.trades)}, 95% interval {bpRange(f.pair.development.ci)}; the leg whose figures follow:{" "}</>}
           {dev && <>On development{dev.first && dev.last ? ` (${dateRange(dev.first, dev.last)}${dev.period_basis === "protocol_split" ? ", the split's bounds" : ""})` : ""} {f.pair ? "the one leg" : "the rule"} made {bp(dev.mean_bp)} per trade after costs over {trades(dev.trades)}, 95% interval {bpRange(dev.ci_bp)}.</>}{" "}
           {val ? <>On validation it made {bp(val.mean_bp)} over {trades(val.trades)} (interval {bpRange(val.ci_bp)}).</> : <>It was not taken to validation.</>}{" "}
           {ho ? <>On its one holdout evaluation: {bp(ho.mean_bp)} over {trades(ho.trades)}.</> : null}
@@ -63,13 +64,17 @@ function Body({ f }: { f: FindingFull }) {
         <Prose>
           <p><b>Why it might work.</b> {r.mechanism || "No mechanism was recorded."}</p>
           {r.refutation && <p><b>What would refute it</b> (written before the test). {r.refutation}</p>}
-          <p><b>The rule.</b> {ruleWords(r.rules)}</p>
+          {f.pair ? <p data-testid="dv-pair-rule"><b>The rule.</b> A market-neutral pair{f.pair.pair ? ` of ${f.pair.pair.split("-").join(" and ")}` : ""}: two registered legs traded as one strategy{f.pair.leg_ids?.length ? ` (the legs' evaluations ${f.pair.leg_ids.join(" and ")})` : ""}.
+            The leg whose figures are in the sections below: {ruleWords(r.rules)}</p>
+            : <p><b>The rule.</b> {ruleWords(r.rules)}</p>}
           <details className="dv-details"><summary>The rule as the lab stores it</summary><pre>{JSON.stringify(r.rules, null, 1)}</pre></details>
           {r.investigation && <p className="dv-small">From the investigation <Link className="v12-action" to={`/discover?investigation=${encodeURIComponent(r.investigation)}`}>{r.investigation_title || r.investigation}</Link>.</p>}
         </Prose>
       </Section>
 
-      <Section q="How did it do on each part of the history?" lede={`${f.pair ? LEG : ""}Development is where the rule was chosen; validation was seen once, after it was registered; the holdout is evaluated at most once, by your decision.`} testid="dv-splits">
+      <Section q="How did it do on each part of the history?" lede="Development is where the rule was chosen; validation was seen once, after it was registered; the holdout is evaluated at most once, by your decision." testid="dv-splits">
+        {f.pair && <PairTable f={f} />}
+        {f.pair && <Prose><p className="dv-small" data-testid="dv-leg-caption"><b>One leg, not the pair.</b> {LEG}</p></Prose>}
         <SplitTable splits={f.splits} />
         <Prose><p className="dv-small">{drift(dev, val)}</p></Prose>
       </Section>
@@ -82,10 +87,17 @@ function Body({ f }: { f: FindingFull }) {
       )}
 
       {f.charts.cumulative.length > 0 && (
-        <Section q="How did the result build up?" lede={`${f.pair ? LEG : ""}The running total of net basis points over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing). Each part of the history starts from zero.`}>
-          <TimeSeries kind="number" format={(v) => bp(v, 0)} axisFormat={(v) => num(v, 0)} zeroLine xLabel="Session"
-            series={f.charts.cumulative.map((c, i) => ({ id: c.split, name: SPLIT_WORD[c.split] ?? c.split, color: seriesColor(i) ?? T.neutral,
-                                                          points: c.x.map((x, j) => [x, c.y_bp[j]] as [string | number, number]) }))} />
+        <Section q="How did the result build up?" lede={`${f.pair ? LEG : ""}The running total of net basis points over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing). Each part of the history starts from zero.`} testid="dv-cumulative">
+          {/* users r2 A15: a series without a session calendar carries session numbers, which a time axis reads as seconds after
+              1 January 1970 ("31 Dec 1969, 19:08"); only dated series are drawn, and the others are said in words */}
+          {f.charts.cumulative.some((c) => c.x_kind === "date") && (
+            <TimeSeries kind="number" format={(v) => bp(v, 0)} axisFormat={(v) => num(v, 0)} zeroLine xLabel="Session date"
+              series={f.charts.cumulative.map((c, i) => ({ c, i })).filter(({ c }) => c.x_kind === "date").map(({ c, i }) => ({ id: c.split, name: SPLIT_WORD[c.split] ?? c.split, color: seriesColor(i) ?? T.neutral,
+                                                            points: c.x.map((x, j) => [x, c.y_bp[j]] as [string | number, number]) }))} />
+          )}
+          {f.charts.cumulative.filter((c) => c.x_kind !== "date").map((c) => (
+            <Prose key={c.split}><p className="dv-small" data-testid="dv-cumulative-undated">{SPLIT_WORD[c.split] ?? c.split}: no session calendar is stored with this record, so its running total is not drawn against dates; over its {int(c.sessions)} sessions it ended at {bp(c.y_bp[c.y_bp.length - 1], 0)}.</p></Prose>
+          ))}
         </Section>
       )}
 
@@ -146,9 +158,38 @@ function PairNote({ f }: { f: FindingFull }) {
         as a directional rule and cannot classify the pair, so the class above was applied by hand from the legs' recorded results. The development and validation figures on this page are
         the leg the team's finding names, not the pair's.</p>
       {d ? <p data-testid="dv-pair-figures">The pair itself, from the record: on development {bp(d.mean_bp)} per trade over {trades(d.trades)}{d.ci ? `, 95% interval ${bpRange(d.ci)}` : ""}{d.p != null ? `, p ${pval(d.p)}` : ""};
-        at doubled costs {bp(p.mean_bp_2x)}, at four times {bp(p.mean_bp_4x)}{p.placebo ? `; random-entry placebo p ${pval(p.placebo.p)}` : ""}. The record holds no validation figure of the pair in this form; the reasons above give it in words.</p>
-        : <p>The record holds no figures of the pair in a form this page can show; the reasons above give them in words.</p>}
+        at doubled costs {bp(p.mean_bp_2x)}, at four times {bp(p.mean_bp_4x)}{p.placebo ? `; random-entry placebo p ${pval(p.placebo.p)}` : ""}. The record holds no validation figure of the pair in this form; the reasons below give it in words.</p>
+        : <p>The record holds no figures of the pair in a form this page can show; the reasons below give them in words.</p>}
     </div>
+  );
+}
+
+/** users r2 A15: the pair is the finding, so its own figures (the record's `sensitivity.pair_*`, served as `pair`) are the first table;
+ * the leg's figures follow, labelled as one leg. Only what the record holds: it has no validation figure of the pair in this form. */
+function PairTable({ f }: { f: FindingFull }) {
+  const p = f.pair!;
+  const d = p.development;
+  if (!d) return <Prose><p data-testid="dv-pair-table-none">The record holds no figures of the pair in a form this page can show; the reasons below give them in words.</p></Prose>;
+  type Row = { what: string; development: string };
+  const rows: Row[] = [
+    { what: "Trades", development: int(d.trades) },
+    { what: "Net per trade, after costs", development: bp(d.mean_bp, 2) },
+    { what: "95% interval", development: bpRange(d.ci, 2) },
+    { what: "Chance of a mean this high if the true mean were zero", development: pval(d.p) },
+    { what: "Share of random-entry draws at least as good", development: p.placebo ? pval(p.placebo.p) : "not run" },
+    { what: "Random entries at the same times: their mean", development: p.placebo ? bp(p.placebo.mean_bp, 2) : "not run" },
+    { what: "At doubled costs", development: bp(p.mean_bp_2x, 2) },
+    { what: "At four times the costs", development: bp(p.mean_bp_4x, 2) },
+    { what: "Winning trades", development: share(d.win) },
+    { what: "Worst day (bp of the amount traded)", development: bp(d.worst_day_bp, 0) },
+    { what: "Deepest fall from a peak (sum of per-trade bp)", development: d.max_dd_bp == null ? "—" : `${num(d.max_dd_bp, 0)} bp` },
+  ];
+  const cols: Column<Row>[] = [{ key: "what", label: "" }, { key: "development", label: "The pair · development", right: true }];
+  return (
+    <>
+      <Prose><p className="dv-small"><b>The pair{p.pair ? ` (${p.pair})` : ""}, as the record holds it.</b> Its development figures only: the record holds no validation figure of the pair in this form (the reasons below give it in words).</p></Prose>
+      <Table columns={cols} rows={rows} maxHeight={null} rowKey={(r) => r.what} testid="dv-pair-table" />
+    </>
   );
 }
 
@@ -215,7 +256,14 @@ export function stabLede(r: Record<string, any>, f?: Pick<FindingFull, "charts">
   const corr = r.sensitivity?.stability_corrected;
   const now = f?.charts.stability_now;
   const map = f?.charts.heatmap ? " The table is development's net per trade across two axes of the family's grid, the other settings held at this configuration's; the outlined cell is this configuration." : "";
-  const rule = (st: any, whose: string) => `${st.stable ? `A plateau by ${whose}` : `Not a plateau by ${whose}`}: ${typeof st.share_positive === "number" ? share(st.share_positive, 0) : "—"} of its ${int(st.neighbours)} one-step neighbours were positive after costs (the rule asks 60%), and its own result is ${typeof st.own_over_median === "number" ? num(st.own_over_median, 2) : "—"} times their median (the rule allows 2).`;
+  // users r2 D10: "— times their median" when the server could not form the ratio, and "2 times ... the rule allows 2" called not a
+  // plateau (a ratio just above 2 rounded to 2, or a losing configuration). The ratio is written to three decimals, a missing one is
+  // said in words, and the rule is stated whole: own result above zero, at least two neighbours, 60% positive, at most 2 times
+  // a median at or below zero has no meaningful multiple (−9.94 over −4.14 is "2.401 times"): the rule's ratio test fails there
+  const ratio = (st: any) => typeof st.own_over_median === "number" && !(typeof st.neighbour_median_bp === "number" && st.neighbour_median_bp <= 0)
+    ? `its own result${typeof st.own_mean_bp === "number" ? ` (${bp(st.own_mean_bp, 2)})` : ""} is ${num(st.own_over_median, 3)} times their median${typeof st.neighbour_median_bp === "number" ? ` (${bp(st.neighbour_median_bp, 2)})` : ""}`
+    : `its own result${typeof st.own_mean_bp === "number" ? ` (${bp(st.own_mean_bp, 2)})` : ""} cannot be written as a multiple of their median${typeof st.neighbour_median_bp === "number" ? ` (${bp(st.neighbour_median_bp, 2)}), which is not above zero` : ""}`;
+  const rule = (st: any, whose: string) => `${st.stable ? `A plateau by ${whose}` : `Not a plateau by ${whose}`}: ${typeof st.share_positive === "number" ? share(st.share_positive, 0) : "—"} of its ${int(st.neighbours)} one-step neighbours were positive after costs, and ${ratio(st)}. The rule asks for all of: its own result above zero, at least 2 neighbours, at least 60% of them positive, and its own result at most 2 times their median.`;
   const nowOk = !!now && now.stable != null;
   let head: string;
   if (rec && typeof rec.share_positive === "number") head = rule(rec, "the protocol's rule");
@@ -230,7 +278,7 @@ export function stabLede(r: Record<string, any>, f?: Pick<FindingFull, "charts">
   let fix = "";
   if (corr && corr.stable == null && (rec || nowOk)) {  // without either, the sentence above already says the rule cannot be applied
     fix = nowOk && head.indexOf("applied by this server") < 0
-      ? ` The record's corrected check says “${corr.reason ?? "not applied"}”; applied here to the same recorded rows, the protocol's rule gives ${now!.stable ? "a plateau" : "not a plateau"}: ${typeof now!.share_positive === "number" ? share(now!.share_positive, 0) : "—"} of ${int(now!.neighbours ?? 0)} neighbours positive, ${typeof now!.own_over_median === "number" ? num(now!.own_over_median, 2) : "—"} times their median.`
+      ? ` The record's corrected check says “${corr.reason ?? "not applied"}”; applied here to the same recorded rows, the protocol's rule gives ${now!.stable ? "a plateau" : "not a plateau"}: ${typeof now!.share_positive === "number" ? share(now!.share_positive, 0) : "—"} of ${int(now!.neighbours ?? 0)} neighbours positive, and ${ratio(now)}.`
       : nowOk ? "" : ` The protocol's own rule was not applied to it (“${corr.reason ?? "not applied"}”), and this server cannot apply it either: ${now?.reason ?? "the configuration is not part of a recorded grid"}.`;
   }
   return head + fix + map;

@@ -5,14 +5,23 @@ import { api } from "@/lib/api";
 export type Rules = Record<string, unknown>;
 
 export interface RuleSet { name: string; example: boolean; rules: Rules; saved?: string }
-export interface RuleSetsResponse { saved: RuleSet[]; examples: RuleSet[]; stored_in: string }
+// unreadable: the server's sentence when the saved rule sets file exists but cannot be read (review 2 S2-1); `saved` is then empty
+// because it could not be read, and saving or deleting is refused so the file is never written over
+export interface RuleSetsResponse { saved: RuleSet[]; examples: RuleSet[]; stored_in: string; unreadable?: string | null }
 
-export interface Rate { passed: number; failed: number; unresolved_censored: number; pass_rate_percent: number | null; pass_rate_range_over_censored_percent: [number, number] | null }
+// with no profit target (answer_kind "survival") the server gives no rate at all: both keys are then absent (users r2 A4)
+export interface Rate { passed: number; failed: number; unresolved_censored: number; pass_rate_percent?: number | null; pass_rate_range_over_censored_percent?: [number, number] | null }
 export interface Interval { low_percent: number; high_percent: number; block_days: number; effective_blocks: number; resamples: number; seed: number; method: string }
 export interface Quantiles { median: number; p10: number; p25: number; p75: number; p90: number; min: number; max: number; counts: Record<string, number> }
 export interface StartRow { start: string; decided: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; optimistic_status: string }
 export interface DailyRow { day: string; trades_taken: number; day_result: number; closing_balance: number; threshold: number | null; stopped_by_daily_limit: boolean }
 export interface ExampleAccount { label: string; start_day: string; trading_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
+
+export interface Survival {
+  answer_kind: "survival"; reading: "conservative" | "optimistic"; starts: number; failed: number; survived_to_end_of_data: number; still_running: number;
+  still_running_starts: string[]; still_running_starts_all_listed: boolean; failed_by_rule: Record<string, number>; all_failed_on: string | null;
+  kinder_reading_failed: number | null; words: string;
+}
 
 export interface PassRate {
   status?: "no_trades";
@@ -30,7 +39,9 @@ export interface PassRate {
   // the one pass rate to lead with: every start less those still running at the end of the data (named); inside its bounds by construction
   pass_rate?: { reading: "conservative" | "optimistic"; starts: number; passed: number; failed: number; still_running: number; still_running_starts: string[];
                 still_running_starts_all_listed: boolean; denominator: number; pass_rate_percent: number | null; denominator_is: string;
-                bounds_percent: [number, number] | null; bounds_are: string; if_still_running_all_failed_or_all_passed_percent: [number, number] | null };
+                bounds_percent: [number, number] | null; bounds_are: string; if_still_running_all_failed_or_all_passed_percent: [number, number] | null } | Survival;
+  // users r2 A4: "survival" when the rules have no profit target (no start can pass): the page leads with `pass_rate.words` and shows no rate
+  answer_kind?: "survival" | "pass_rate";
   conservative: Rate | null;
   optimistic: Rate;
   figures_below_are_of: string;
@@ -38,11 +49,15 @@ export interface PassRate {
   trading_days_to_fail?: { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> };
   failed_by_rule: Record<string, number>;
   // the trading result of the day each failed attempt ended (the drawdown or the daily loss limit), in dollars (users r1 #12)
-  failing_day_result?: { median: number; p25: number; p75: number; worst: number; best: number; failures: number; is: string };
+  // users r2 A6: `words` lists the values with their starts (each start is its own account) and says when every failure fell on one day
+  failing_day_result?: { median: number; p25: number; p75: number; worst: number; best: number; failures: number; is: string; words?: string;
+                         values?: { result: number; starts: number; start_days: string[] }[]; all_on_one_day?: string | null };
   starts_where_daily_limit_stopped_trading: number;
   daily_limit_stops_total: number;
   interval_95: Interval | null;
   interval_is: string;
+  // users r2 A6: what this page's drawdown follows, against the backtest page's largest fall from a peak (closed trades, end of day)
+  drawdown_basis?: string;
   censoring: string;
   not_decided?: string;
   starts_by_day: StartRow[];
@@ -62,6 +77,8 @@ export interface MonteCarlo {
   simulated_accounts: number;
   horizon_trading_days: number;
   assumptions: string[];
+  // users r2 A4: set when fewer than 30 trades are resampled; the page shows it above the figures
+  few_trades?: string;
   dependence?: { material?: boolean | null; findings?: string[]; note?: string; daily_pnl_autocorrelation?: number[]; daily_band_95?: number };
   iid_appropriate?: boolean;
   iid_warning?: string;

@@ -26,15 +26,24 @@ function cell(v: unknown): string {
   return String(v);
 }
 
+// the measure each baseline the server gives belongs to (its figure key); a key not listed here is drawn across every bar, as before
+const BASELINE_OF: Record<string, string> = { driftless_continuation_percent: "continuation_percent", break_even_percent: "target_first_percent" };
+
 function IntervalSection({ r }: { r: FResult }) {
   const iv = Object.entries(r.intervals ?? {}).filter(([, v]) => Array.isArray(v)) as [string, [number, number]][];
   const base = r.baseline ? Object.entries(r.baseline).find(([k, v]) => k !== "words" && typeof v === "number") : undefined;
   if (!iv.length && !base) return null;
   const isPct = iv.every(([k]) => k.includes("percent"));
+  // users r2 A14: a baseline belongs to one measure (the driftless continuation share is not a baseline for "broken" or "reversal"):
+  // the hairline is drawn only when every bar is that measure; otherwise the bars of that measure carry it in their note and the
+  // others none. A baseline whose measure is not named here keeps the hairline (as before)
+  const owner = base ? BASELINE_OF[base[0]] : undefined;
+  const ownsAll = !owner || iv.every(([k]) => k.split(":")[0] === owner);
   const items = iv.map(([k, [lo, hi]]) => {
     const [a, b] = k.split(":");
+    const mine = base && owner && !ownsAll && a === owner ? `; baseline ${pct(base[1] as number)}` : "";
     return { key: k, label: b !== undefined ? `${groupWord(b)}: ${words(a)}` : words(a), value: estimate(r.figures ?? {}, k),
-             note: `95% interval ${isPct ? pct(lo) : num(lo, 1)} to ${isPct ? pct(hi) : num(hi, 1)}` };
+             note: `95% interval ${isPct ? pct(lo) : num(lo, 1)} to ${isPct ? pct(hi) : num(hi, 1)}${mine}` };
   });
   return (
     <Section q="How sure is it, and against what?" testid="futures-interval"
@@ -44,7 +53,7 @@ function IntervalSection({ r }: { r: FResult }) {
         : "No baseline applies to this measure. Each interval comes from resampling whole blocks of trade dates."}>
       {items.length > 0 && (
         <Bars items={items} kind={isPct ? "percent" : "number"} signed={!isPct && items.some((i) => (i.value ?? 0) < 0)}
-          reference={base && isPct ? { value: base[1] as number, label: "baseline" } : null} valueLabel="Measured" testid="futures-interval-bars" />
+          reference={base && isPct && ownsAll ? { value: base[1] as number, label: "baseline" } : null} valueLabel="Measured" testid="futures-interval-bars" />
       )}
       {items.length > 0 && (
         <ul className="v12-plainlist" style={{ marginTop: 12 }} data-testid="futures-intervals">

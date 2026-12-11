@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import {
-  Activity, BarChart3, Bell, Blocks, BookOpenText, BrainCircuit, Briefcase, ChartCandlestick, Code2, Compass, Database, FlaskConical, Grid3x3, Library, Microscope, PlayCircle, Scale, Settings as SettingsIcon, ShieldCheck, Sigma, Snowflake,
+  Activity, BarChart3, Bell, Blocks, BookOpenText, BrainCircuit, Briefcase, ChartCandlestick, Code2, Compass, Database, FlaskConical, FolderOpen, Grid3x3, Library, Microscope, PlayCircle, Scale, Settings as SettingsIcon, ShieldCheck, Sigma, Snowflake,
   Sparkles, Waves,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { Kbd, Popover, PopoverContent, PopoverTrigger, Tip } from "@/components/
 import { StatusDot } from "@/components/common";
 import { api, queryClient } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
+import { trapTab } from "@/lib/focus";
 import { useUi } from "@/lib/store";
 
 /* The application is organised around three things people come to do. Everything else supports them.
@@ -34,7 +35,7 @@ export const GROUPS: { id: string; label: string; hint: string; tone: string; it
     { to: "/findings", label: "Knowledge base", icon: Library, key: "k" },
     { to: "/encyclopedia", label: "Market behaviour", icon: BookOpenText, key: "e", adv: true },
     { to: "/sensitivity", label: "Sensitivity", icon: Grid3x3, key: "n", adv: true },
-    { to: "/ml", label: "ML research", icon: BrainCircuit, key: "l", adv: true },
+    { to: "/ml", label: "ML research", icon: BrainCircuit, key: "j", adv: true },
   ] },
   { id: "build", label: "Build", hint: "Describe, assemble or code a strategy", tone: "var(--color-info)", items: [
     { to: "/ide", label: "Strategy IDE", icon: Code2, key: "i" },
@@ -54,7 +55,10 @@ export const GROUPS: { id: string; label: string; hint: string; tone: string; it
     { to: "/settings", label: "Settings", icon: SettingsIcon, key: "s" },
   ] },
 ];
-const NAV: Item[] = GROUPS.flatMap((g) => g.items);
+/* V13 (users r2 B4): the Library is in the top bar, so it is not in the Tools menu; it is in the palette and "g l" opens it
+   (before, "lib" in ⌘K found nothing to open and "g l" opened the hidden ML research page). */
+const LIBRARY: Item = { to: "/library", label: "Library", icon: FolderOpen, key: "l", desc: "Saved research: every study, backtest and comparison" };
+const NAV: Item[] = [LIBRARY, ...GROUPS.flatMap((g) => g.items)];
 
 function Notifications() {
   const q = useQuery({ queryKey: ["notifications"], queryFn: () => api.get<{ notifications: any[]; unread: number }>("/api/notifications?limit=30"), refetchInterval: 30_000 });
@@ -63,12 +67,15 @@ function Notifications() {
   return (
     <Popover onOpenChange={(o) => { if (!o) read(); }}>
       <PopoverTrigger asChild>
-        <button className="relative flex items-center gap-1 hover:text-fg" aria-label={`Notifications${n ? `, ${n} unread` : ""}`} data-testid="notifications">
+        <button className="relative flex items-center gap-1 hover:text-fg" aria-label={`Notes from data collection and forward checks${n ? `: ${n} unread` : ""}`}
+          title={`Notes from data collection and forward checks: ${n ? `${n} not read yet` : "nothing unread"}. Changes of the engine are shown on each result, not here.`} data-testid="notifications">
           <Bell className={cn("size-3", n > 0 && "text-accent")} />{n > 0 && <span className="num text-accent">{n}</span>}
         </button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="w-[380px] !p-0">
-        <div className="border-b border-line px-3 py-2 text-xs font-medium">What happened while you were away</div>
+        <div className="border-b border-line px-3 py-2 text-xs font-medium">What happened while you were away
+          <div className="mt-0.5 text-2xs font-normal text-muted" data-testid="notifications-what">Data collection cycles, sessions that could not be recovered and forward checks. A result made with an earlier engine says so on its own card and page.</div>
+        </div>
         <div className="max-h-[340px] overflow-auto">
           {(q.data?.notifications || []).length === 0 && <div className="px-3 py-5 text-xs text-muted">Nothing yet. Collection cycles and forward evaluations leave a note here. Strata sends nothing to any outside service.</div>}
           {(q.data?.notifications || []).map((x) => (
@@ -83,11 +90,100 @@ function Notifications() {
   );
 }
 
+/** "m:ss" (or "h:mm:ss") from a number of seconds: the time a job has been going, counted on this page's clock. */
+export function elapsedWords(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
+}
+
+/** V13 (users r2 C2): the running-job row of the top bar. Twelve backtests took three minutes with nothing on screen saying
+    that anything was running, and nothing could stop them. It shows how many jobs the server is running or has queued, how long
+    the oldest has been going (from the server's start time of each run), and opens a list where each can be cancelled through
+    POST /api/jobs/{id}/cancel (the server's own cancel: a queued job is dropped, a running one is asked to stop and then ended). */
+function Jobs({ active, recent }: { active: any[]; recent: any[] }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [asked, setAsked] = useState<Record<string, "asking" | "refused">>({});
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const byId = useMemo(() => new Map(recent.map((r) => [r.id, r])), [recent]);
+  const rows = active.map((j) => {
+    const r = byId.get(j.id) || {};
+    const since = Date.parse(r.started_at || r.created_at || "");
+    return { ...j, name: r.name || j.kind, since: Number.isFinite(since) ? since : null };
+  });
+  const starts = rows.map((r) => r.since).filter((x): x is number => x != null);
+  const oldest = starts.length ? Math.min(...starts) : null;
+  const cancel = async (id: string) => {
+    setAsked((a) => ({ ...a, [id]: "asking" }));
+    try {
+      const r = await api.post<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(id)}/cancel`, {});
+      if (!r?.ok) setAsked((a) => ({ ...a, [id]: "refused" }));
+    } catch {
+      setAsked((a) => ({ ...a, [id]: "refused" }));
+    }
+    queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  };
+  const n = rows.length;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button className="tiny mute flex items-center gap-1.5 hover:text-fg" data-testid="jobs-row" aria-label={`${n} job${n > 1 ? "s" : ""} running or waiting. Show them, to cancel one`}>
+          <Activity className="size-3" style={{ color: "var(--amber)" }} />
+          <span>working on {n} job{n > 1 ? "s" : ""}</span>
+          {oldest != null && <span className="num" data-testid="jobs-elapsed">{elapsedWords((now - oldest) / 1000)}</span>}
+          <span className="underline decoration-dotted underline-offset-2">Cancel…</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="end" className="w-[400px] max-w-[calc(100vw-24px)] !p-0" data-testid="jobs-list">
+        <div className="border-b border-line px-3 py-2 text-xs font-medium">Running or waiting on this computer</div>
+        <div className="max-h-[320px] overflow-auto">
+          {rows.map((j) => (
+            <div key={j.id} className="flex items-center gap-2 border-b border-line/60 px-3 py-2 text-xs" data-testid="job">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-fg" title={j.name}>{j.name}</div>
+                <div className="text-muted">
+                  {j.status === "queued" ? "waiting to start" : `running${typeof j.progress === "number" && j.progress > 0 ? `, ${Math.round(j.progress * 100)}% done` : ""}`}
+                  {j.since != null && <> · {elapsedWords((now - j.since) / 1000)}</>}
+                  {j.message && j.message !== "queued" && j.message !== j.status && <> · {j.message}</>}
+                </div>
+                {asked[j.id] === "refused" && <div className="text-warn">The server did not cancel it: it may have just finished.</div>}
+              </div>
+              <button className="shrink-0 rounded-sm border border-line-2 px-2 py-0.5 text-fg-2 hover:text-fg disabled:opacity-50" disabled={asked[j.id] === "asking"}
+                onClick={() => cancel(j.id)} data-testid="job-cancel">{asked[j.id] === "asking" ? "Cancelling…" : "Cancel"}</button>
+            </div>
+          ))}
+        </div>
+        <div className="px-3 py-2 text-2xs text-muted">The server records a cancelled job as cancelled.</div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function Shell() {
   const nav = useNavigate();
   const loc = useLocation();
   const { navCollapsed, mode, set } = useUi();
   const [palette, setPalette] = useState(false);
+  const [tools, setTools] = useState(false);
+  // what had the focus when the palette opened: it gets it back when the palette closes (users r2 B4: Escape dropped it)
+  const opener = useRef<HTMLElement | null>(null);
+  const openPalette = (on: boolean | ((p: boolean) => boolean)) => setPalette((p) => {
+    const next = typeof on === "function" ? on(p) : on;
+    if (next && !p) opener.current = document.activeElement as HTMLElement | null;
+    return next;
+  });
+  const closePalette = (navigated: boolean) => {
+    setPalette(false);
+    const back = opener.current;
+    opener.current = null;
+    // after a jump to another page the page heading takes the focus (below); otherwise the opener gets it back
+    if (!navigated && back && back.isConnected) setTimeout(() => back.focus?.(), 0);
+  };
   const cov = useQuery({ queryKey: ["coverage"], queryFn: () => api.get<any[]>("/api/data/coverage"), staleTime: 60_000 });
   const real = (cov.data || []).filter((r) => !r.synthetic);
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api.get<{ active: any[]; recent: any[] }>("/api/jobs"), refetchInterval: 3000 });
@@ -113,7 +209,7 @@ export function Shell() {
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement)?.isContentEditable;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPalette((p) => !p);
+        openPalette((p) => !p);
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
@@ -135,11 +231,37 @@ export function Shell() {
           g = false;
         }
       }
-      if (e.key === "?") setPalette(true);
+      if (e.key === "?") openPalette(true);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [nav, set]);
+
+  // V13 (users r2 B4): after a move to another page the focus goes to its heading, so a keyboard or screen-reader user starts
+  // there and not on the top bar. Only when nothing on the new page took the focus itself (a question box that focuses on
+  // open keeps it), and only once the heading is drawn (a page that loads its data draws it a moment later).
+  const firstPath = useRef(loc.pathname);
+  useEffect(() => {
+    setTools(false);
+    if (loc.pathname === firstPath.current) return;
+    firstPath.current = "";
+    let tries = 0;
+    let timer: any;
+    const look = () => {
+      const scroll = document.getElementById("main");
+      const at = document.activeElement as HTMLElement | null;
+      const free = !at || at === document.body || !!at.closest("[data-testid=frame]") || !document.contains(at);
+      if (!scroll || !free) return;
+      const h = scroll.querySelector<HTMLElement>("h1") || scroll.querySelector<HTMLElement>("h2");
+      if (h) {
+        if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1");
+        h.focus({ preventScroll: true });
+      } else if (++tries < 30) timer = setTimeout(look, 100);
+      else scroll.focus({ preventScroll: true });
+    };
+    timer = setTimeout(look, 30);
+    return () => clearTimeout(timer);
+  }, [loc.pathname]);
 
   const active = jobs.data?.active || [];
   if (standby) return <Standby s={standby} />;
@@ -153,12 +275,15 @@ export function Shell() {
   const setMode = (m: "simple" | "advanced") => { set({ mode: m }); api.put("/api/settings", { settings: { "ui.mode": m } }).catch(() => {}); };
   return (
     <div className="flex h-full flex-col">
-      <header className="v8 flex h-12 shrink-0 items-center gap-6 border-b px-5 md:px-8" style={{ borderColor: "var(--rule)", minHeight: 0 }} data-testid="frame">
+      {/* the first Tab stop: past the top bar to the page (users r2 B4) */}
+      <a href="#main" className="skip-link" data-testid="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the page</a>
+      {/* wraps onto a second line when the window is narrow or zoomed (users r2 B4: at 200% zoom it was cut to "S" and "Setti") */}
+      <header className="v8 flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-b px-5 py-2 md:px-8" style={{ borderColor: "var(--rule)", minHeight: 48 }} data-testid="frame">
         <NavLink to="/" className="flex items-center gap-2.5" style={{ textDecoration: "none" }} data-testid="wordmark">
           <svg viewBox="0 0 32 32" className="size-[15px] shrink-0"><path d="M4 24h24M4 16h16M4 8h8" stroke="#e8a33d" strokeWidth="3.5" /></svg>
           <span className="text-[13px] font-semibold tracking-[0.14em]" style={{ color: "var(--paper)" }}>STRATA</span>
         </NavLink>
-        <nav className="flex min-w-0 items-center gap-5 overflow-x-auto text-[13.5px]" aria-label="Main">
+        <nav className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-[13.5px]" aria-label="Main">
           <NavLink to="/" end className="link" style={({ isActive }) => top({ isActive: isActive || loc.pathname.startsWith("/c/") || loc.pathname.startsWith("/ask") })}>Ask</NavLink>
           <NavLink to="/library" className="link" style={({ isActive }) => top({ isActive: isActive || ["/r/", "/i/", "/compare"].some((p) => loc.pathname.startsWith(p)) })} data-testid="nav-library">Library</NavLink>
           {RESEARCH.map((n) => (
@@ -166,11 +291,16 @@ export function Shell() {
               {n.to === "/discover" ? "Discover" : n.label}
             </NavLink>
           ))}
-          <Popover>
+          <Popover open={tools} onOpenChange={setTools}>
             <PopoverTrigger asChild>
               <button className="link text-[13.5px]" style={{ textDecoration: "none", color: onTool ? "var(--paper)" : undefined }} aria-current={onTool ? "page" : undefined} data-testid="all-tools">Tools</button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-24px)] !p-4">
+            {/* a page that puts the focus in its own box when it re-renders (the lab's question box on /lab) closed this menu
+                under the pointer: focus moved by the page is not a reason to close it. A click outside, Escape or a choice is. */}
+            {/* never taller than the room below the top bar: it scrolls inside itself (in advanced mode, or in a small or zoomed
+                window, its last lines and the Simple/Advanced switch were below the window's edge, out of reach) */}
+            <PopoverContent align="start" className="max-h-[var(--radix-popover-content-available-height)] w-[520px] max-w-[calc(100vw-24px)] overflow-auto !p-4"
+              collisionPadding={8} onFocusOutside={(e) => e.preventDefault()}>
               <nav aria-label="Research" className="mb-3 border-b border-line pb-3" data-testid="tools-research">
                 {RESEARCH.map((n) => (
                   <NavLink key={n.to} to={n.to} className="flex items-start gap-2.5 rounded-sm px-1 py-1.5 text-fg-2 hover:bg-bg-2 hover:text-fg" data-testid={`tools-${n.to.slice(1)}`}>
@@ -208,48 +338,48 @@ export function Shell() {
           <NavLink to="/settings" className="link hidden sm:inline" style={top}>Settings</NavLink>
         </nav>
         <span className="flex-1" />
-        {active.length > 0 && (
-          <span className="tiny mute hidden items-center gap-1.5 md:flex" title={active.map((j) => `${j.kind} ${j.status === "running" ? `${Math.round((j.progress || 0) * 100)}%` : j.status}`).join("\n")}>
-            <Activity className="size-3" style={{ color: "var(--amber)" }} />working on {active.length} run{active.length > 1 ? "s" : ""}
-          </span>
-        )}
+        {active.length > 0 && <Jobs active={active} recent={jobs.data?.recent || []} />}
         {cov.isSuccess && !real.length && <NavLink to="/data" className="tiny hidden items-center gap-1 md:flex" style={{ color: "var(--amber)" }}><Database className="size-3" /> no market data stored</NavLink>}
         {health.isError && <span className="tiny flex items-center gap-1" style={{ color: "var(--down)" }} data-testid="api-offline">engine not reachable</span>}
         <span className="tiny mute flex items-center gap-4">
           <Notifications />
-          <button onClick={() => setPalette(true)} className="hidden items-center gap-1 hover:text-fg sm:flex" aria-label="Search and commands"><Kbd>⌘K</Kbd></button>
+          <button onClick={() => openPalette(true)} className="hidden items-center gap-1 hover:text-fg sm:flex" aria-label="Search and commands"><Kbd>⌘K</Kbd></button>
         </span>
       </header>
       {quiet ? (
         /* relative: an absolutely placed element inside a page (a screen-reader-only label, a tooltip) is placed within this
            scrolling area; without it, it is placed on the whole window, which then scrolls the top bar away (End key) */
-        <div className="v8 relative min-h-0 flex-1 overflow-auto" data-testid="page-scroll"><Outlet /></div>
+        <div className="v8 relative min-h-0 flex-1 overflow-auto outline-none" id="main" tabIndex={-1} data-testid="page-scroll"><Outlet /></div>
       ) : (
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg-0" data-testid="page-scroll"><Outlet /></main>
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg-0 outline-none" id="main" tabIndex={-1} data-testid="page-scroll"><Outlet /></main>
       )}
-      {palette && <Palette onClose={() => setPalette(false)} />}
+      {palette && <Palette onClose={closePalette} />}
     </div>
   );
 }
 
-function Palette({ onClose }: { onClose: () => void }) {
+function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
   const nav = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
   // every run and every research notebook is searchable here: by name, symbol, id, pricing basis, or a question that was asked
   const runs = useQuery({ queryKey: ["runs", "palette"], queryFn: () => api.get<any[]>("/api/runs/search?limit=300") });
   const sessions = useQuery({ queryKey: ["notebooks", ""], queryFn: () => api.get<any[]>("/api/ai/search?q=&limit=200") });
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: () => api.get<any[]>("/api/strategies") });
   const go = (to: string) => {
     nav(to);
-    onClose();
+    onClose(true);
   };
   const shortcuts = useMemo(() => [
     ["⌘K", "Command palette"], ["↵", "Send a request (AI Lab)"], ["⌘↵", "Run backtest (builder)"], ["⌘S", "Save strategy (builder)"], ["⌘\\", "Collapse sidebar"], ["g + key", "Go to page"],
     ["space / ← →", "Play / step (trade replay)"],
   ], []);
   return (
-    <div className="cmdk-overlay" onClick={onClose}>
-      <Command className="mx-auto mt-[14vh] w-[560px] overflow-hidden rounded-md border border-line-2 bg-bg-1 shadow-2xl" onClick={(e) => e.stopPropagation()}
-        filter={paletteMatch} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <div className="cmdk-overlay" onClick={() => onClose(false)}>
+      {/* a dialog: Tab stays inside it (users r2 B4: Tab reached the page behind it); Escape gives the focus back to the opener */}
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Search and commands" className="contents"
+        onKeyDown={(e) => { if (e.key === "Tab") trapTab(box.current, e.nativeEvent); }}>
+      <Command className="mx-auto mt-[14vh] w-[560px] max-w-[calc(100vw-24px)] overflow-hidden rounded-md border border-line-2 bg-bg-1 shadow-2xl" onClick={(e) => e.stopPropagation()}
+        filter={paletteMatch} onKeyDown={(e) => e.key === "Escape" && onClose(false)}>
         <Command.Input autoFocus placeholder="Search research, runs and strategies, or jump to a page…" className="h-10 w-full border-b border-line bg-transparent px-3 text-sm outline-none placeholder:text-faint" />
         <Command.List className="max-h-[52vh] overflow-auto p-1 text-xs">
           <Command.Empty className="p-3 text-muted" data-testid="palette-empty">
@@ -294,6 +424,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           </Command.Group>
         </Command.List>
       </Command>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,12 @@
+/* Rules of the backtest result page (BacktestView, TradeSheet) that v12.css does not have. */
+
+/* the drawdown tile's basis: under its label, smaller, so the figure stays the first thing read (round r2 A6) */
+.v12 .v12-dd-basis { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--mute); }
+
+/* the total row under the trade list (round r2 B3): the server's totals, set apart from the scrolling rows */
+.v12 .v12-trade-total { overflow-x: auto; padding: 8px 0; border-top: 1px solid var(--rule-2);
+  font-size: 13px; font-variant-numeric: tabular-nums; color: var(--paper); white-space: nowrap; }
+.v12 .v12-trade-total [role="row"] { align-items: center; }
+.v12 .v12-trade-total [role="row"] > span { overflow: hidden; text-overflow: ellipsis; }
+.v12 .v12-trade-total .r { text-align: right; }
+.v12 .v12-trade-total .mute { color: var(--mute); }

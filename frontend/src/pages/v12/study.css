@@ -1,0 +1,10 @@
+/* The study page's own rules (StudyView.tsx, SessionSheet.tsx). V13 round r2. */
+
+/* a session list header that sorts its column (users r2 B3): looks like the header text, with a focus ring */
+.v12 .v12r-sort { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; width: 100%; }
+.v12 .v12r-sort:hover { color: var(--paper); }
+.v12 .v12r-sort:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+.v12 .v12r-vrow.head > .r .v12r-sort { text-align: right; }
+
+/* the session list's header grows to hold a measure's name on two lines instead of running into the first row */
+.v12 .v12r-vbox > .v12r-vrow.head { height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; align-items: end; line-height: 1.3; }

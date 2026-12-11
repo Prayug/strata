@@ -13,8 +13,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
+import { trapTab } from "@/lib/focus";
 import type { Entry, Stale } from "./api";
-import { KIND_WORD, when } from "./format";
+import { isSimulatedSymbol, KIND_WORD, staleLevelOf, staleLine, when } from "./format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -85,11 +86,14 @@ export function Sheet({ title, onClose, children, testid, aside }: { title: Reac
         e.stopPropagation();
         close.current();
       }
+      // Tab stays inside the sheet while it is open (users r2 B4: it went on to the hidden page behind it)
+      trapTab(ref.current, e);
     };
     window.addEventListener("keydown", h);
     return () => {
       window.removeEventListener("keydown", h);
-      before?.focus?.();
+      // back to what opened the sheet, if it is still on the page (a row of a list that re-rendered may have gone)
+      if (before && before.isConnected) before.focus?.();
     };
   }, []);
   return createPortal(
@@ -229,10 +233,12 @@ export function StaleNote({ stale, testid }: { stale: unknown; testid?: string }
   // "an older version" only when that is so: an engine that differs, or one that was not recorded (before engines were stamped)
   const older = !st.engine || (!!st.current && st.engine !== st.current);
   const words = staleWords(st);
+  const level = staleLevelOf(stale);
   return (
     <div className="v12-stale" role="note" data-testid={testid ?? "stale-note"}>
-      This result may be out of date.{" "}
-      {older ? "It was calculated by an older version of Strata, so its figures may differ now." : "What it was calculated from has changed since, so its figures may differ now."}{" "}
+      {/* one line by the server's stale.level (C-3, users r2 B1); the general sentence only when the server sent no level */}
+      {level === "affected" ? "This result may change: a correction made since applies to it." : level === "older" ? "This result was made with an earlier engine; no known correction applies to it." : "This result may be out of date."}{" "}
+      {level ? null : older ? "It was calculated by an older version of Strata, so its figures may differ now. " : "What it was calculated from has changed since, so its figures may differ now. "}
       {st.can_rerun ? (
         <>
           Running it again calculates it with the current version and data and saves the new result beside this one, which is kept as it is.{" "}
@@ -264,7 +270,8 @@ export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolea
       </span>
       <span className="m">
         {when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span>
-        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale">out of date<span className="sr-only">: {staleWords(st)}</span></span>}
+        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale" data-level={staleLevelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span></span>}
+        {isSimulatedSymbol(e.symbol) && <span className="k" data-testid="entry-simulated">SIMULATED market, not history</span>}
       </span>
     </>
   );

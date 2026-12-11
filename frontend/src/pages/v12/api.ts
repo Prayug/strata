@@ -190,6 +190,8 @@ export interface BacktestView {
   unresolved?: Record<string, any>[];
   insight: Insight;
   recost: { ok: boolean; why: string };
+  /** the largest fall's dates, worked out by the server when the record is read (users r2 A6); null when it gives none */
+  drawdown_dates?: { peak_date: string | null; trough_date: string; recovered_date: string | null } | null;
   /** engine 7.2.3 (w6-FIELDS): on what prices targets and stops were checked, and the server's sentence saying it (null for an older
       record: say nothing then) */
   trigger_basis?: "recorded" | "mixed" | null;
@@ -657,3 +659,11 @@ export function useStoredGroupFigures(id: string | undefined, enabled: boolean) 
     retry: false,
   });
 }
+
+/** V13 round r2 (C-1): the unit a study measure's values are in when it is not a percent (`unit_label`: "bp", "$ per $10,000",
+    "points"), with value_kind "number". Older servers send neither; the page then prints what it printed before. */
+export type MeasureUnit = { unit_label?: string | null };
+export const unitLabelOf = (m: unknown): string | null => {
+  const u = (m as MeasureUnit | null | undefined)?.unit_label;
+  return typeof u === "string" && u.trim() ? u.trim() : null;
+};

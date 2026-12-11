@@ -2,12 +2,13 @@
    (CompareView.pairs). Up to six pairs as a list (each with its verdict sentence), more as a matrix (row minus column;
    a click on a cell shows that pair's verdict under the matrix). For each pair: the average difference a session with
    its 95% range drawn as a thin line around zero (all on one scale), and on how many sessions each did better. */
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Pair } from "../api";
 import { int, moneySigned, moneyTrade } from "../format";
 import { T } from "../theme";
 import { orient, type Oriented } from "./util";
 
-/** One compared strategy: its colour is fixed by its place in the page's ids; `what` is its plan in a few words. */
+/** One compared strategy: its colour is its place among the switched-on ones (null when off or past the last colour); `what` is its plan in a few words. */
 export interface Strat { id: string; name: string; color: string | null; what?: string }
 
 /** The thin range: a hairline at zero, the 95% range as a line, the average as a dot. `scale` is the largest absolute value drawn. */
@@ -77,7 +78,7 @@ export function Pairs({ pairs, strats, picked, onPick }: {
         around zero (the upright hairline), and the sessions on which the row did better and the column did better. Choose a
         cell to read that pair's result in words.
       </p>
-      <div className="v12-tbox" style={{ borderTop: 0 }}>
+      <ScrollBox columns={cols.length}>
         <table className="cmp-matrix">
           <thead>
             <tr><th />{cols.map((c) => <th key={c.id}><Name s={c} /></th>)}</tr>
@@ -106,7 +107,7 @@ export function Pairs({ pairs, strats, picked, onPick }: {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {sel && selShown && (
         <div className="cmp-pair" style={{ marginTop: 18 }} data-testid="pair-chosen">
           <div className="who"><Name s={by.get(sel.x)!} /><span className="mute"> against </span><Name s={by.get(sel.y)!} /></div>
@@ -115,6 +116,36 @@ export function Pairs({ pairs, strats, picked, onPick }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** A box that scrolls sideways with a scroll bar that is always drawn, and that says so in words (with the number of columns)
+    while its content is wider than it: a matrix of twelve strategies ran off the page with nothing to show it went on. */
+export function ScrollBox({ columns, children }: { columns: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const look = () => setWide(el.scrollWidth > el.clientWidth + 1);
+    look();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(look) : null;
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => ro?.disconnect();
+  }, []);
+  return (
+    <>
+      {wide && (
+        <p className="v12-chart-note cmp-scrollhint" data-testid="pair-matrix-scroll">
+          The table is wider than the page: scroll it sideways to see all {int(columns)} columns.
+        </p>
+      )}
+      <div ref={ref} className={`v12-tbox cmp-scrollbox${wide ? " wide" : ""}`} style={{ borderTop: 0 }} tabIndex={wide ? 0 : undefined}
+        role={wide ? "region" : undefined} aria-label={wide ? "Pair table, scrolls sideways" : undefined}>
+        {children}
+      </div>
+    </>
   );
 }
 

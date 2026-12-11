@@ -54,7 +54,8 @@ function MoneySection({ r }: { r: FResult }) {
         <dt className="gap total">After costs</dt><dd className={`gap total ${(f.net_pnl ?? 0) >= 0 ? "gain" : "loss"}`}>{moneySigned(f.net_pnl, true)}</dd>
         <dt className="gap">Average trade</dt><dd className="gap">{moneySigned(f.average_trade, true)}</dd>
         <dt>Average winner / loser</dt><dd>{moneySigned(f.average_winner, true)} / {moneySigned(f.average_loser, true)}</dd>
-        <dt>Largest fall from a peak</dt><dd>{moneyTrade(f.max_drawdown_dollars)}</dd>
+        {/* C-5: the server gives the fall as a share of the starting account (106% says an account went through zero; users r2 A2) */}
+        <dt>Largest fall from a peak</dt><dd>{moneyTrade(f.max_drawdown_dollars)}{r.account?.drawdown_percent != null ? `, ${pct(r.account.drawdown_percent)} of the starting account` : ""}</dd>
       </dl>
       {r.sizing && <p className="v12-chart-note">One point of {r.symbol} is {moneyTrade(r.sizing.multiplier)} a contract and one tick {moneyTrade(r.sizing.tick_value)}; trades held {r.sizing.contracts_min === r.sizing.contracts_max ? plural(r.sizing.contracts_min, "contract") : `${int(r.sizing.contracts_min)} to ${int(r.sizing.contracts_max)} contracts`}.</p>}
     </Section>
@@ -64,11 +65,25 @@ function MoneySection({ r }: { r: FResult }) {
 function AccountSection({ r }: { r: FResult }) {
   const eq = r.equity ?? [];
   if (!eq.length) return null;
-  const start = (r.plan?.account?.equity as number | undefined) ?? null;
+  const a = r.account ?? null;
+  const start = a?.start ?? (r.plan?.account?.equity as number | undefined) ?? null;
+  // C-5 (users r2 A2): the starting balance says whether it was the plan's or Strata's default, a wipe-out is said where the account is
+  // drawn, and margin not being modelled is said on every backtest; all of it is the server's (an older server sends no `account`)
+  // a record stored before the server noted whether the plan gave it (`start_known` false) cannot say "not given in the plan"
+  const from = start === null ? "" : !a?.start_is_default ? `From ${moneyTrade(start)}, `
+    : a.start_known === false ? `From ${moneyTrade(start)} (Strata's default), ` : `From ${moneyTrade(start)} (Strata's default, not given in the plan), `;
   return (
     <Section q="How did the account move?" testid="futures-account"
-      lede={`${start !== null ? `From ${moneyTrade(start)}, ` : ""}the account ended at ${moneyTrade(eq[eq.length - 1].equity)} after ${int(eq.length)} trade dates (the conservative convention).`}>
+      lede={`${from}the account ended at ${moneyTrade(eq[eq.length - 1].equity)} after ${int(eq.length)} trade dates (the conservative convention).`}>
+      {a?.wiped_out && a.wiped_words && <p className="v12-under fut-wiped" data-testid="futures-wiped-out" role="note">{a.wiped_words}</p>}
       <TimeSeries series={[{ id: "equity", name: "Account", points: eq.map((e) => [e.trade_date, e.equity]) }]} kind="money" wash washTo={start ?? undefined} height={260} xLabel="Trade date" testid="futures-equity" />
+      {a && (
+        <p className="v12-chart-note" data-testid="futures-account-basis">
+          Starting balance: {a.start_words}.
+          {a.drawdown_percent != null ? ` Largest fall from a peak: ${moneyTrade(a.drawdown_dollars)}, ${pct(a.drawdown_percent)} of the starting account (${a.drawdown_basis.replace(/^the largest fall from a peak of the account /, "")}).` : ""}
+          {" "}{a.margin_note}
+        </p>
+      )}
     </Section>
   );
 }
@@ -109,7 +124,11 @@ function TradesSection({ r, open }: { r: FResult; open: (t: FTrade) => void }) {
   // your clock (a display setting) is added unless it is one of the two zones already written
   const third = mine !== r.exchange_zone && mine !== "America/New_York" ? zoneWord(mine) : null;
   const cols: Column<FTrade>[] = [
-    { key: "id", label: "#", render: (t) => <button className="fut-link" onClick={() => open(t)} aria-label={`Open the bars of trade ${t.id}, ${fmtDate(t.trade_date)}`}>{t.id}</button> },
+    { key: "id", label: "#", render: (t) => <>
+      <button className="fut-link" onClick={() => open(t)} aria-label={`Open the bars of trade ${t.id}, ${fmtDate(t.trade_date)}`}>{t.id}</button>
+      {/* C-5: entered after the account reached zero (the server's mark); it stays in the figures */}
+      {t.after_wiped_out && <span className="fut-after-wipe" data-testid="futures-after-wiped-out" title="Entered after the account reached zero: it could not have been placed"> after zero</span>}
+    </> },
     { key: "trade_date", label: "Trade date", render: (t) => <button className="fut-link" onClick={() => open(t)}>{fmtDate(t.trade_date)}</button> },
     { key: "contract", label: "Contract" },
     { key: "side", label: "Side" },
@@ -119,13 +138,14 @@ function TradesSection({ r, open }: { r: FResult; open: (t: FTrade) => void }) {
     { key: "points", label: "Points", right: true, render: (t) => num(t.points, 2) },
     { key: "ticks", label: "Ticks", right: true, render: (t) => num(t.ticks, 0) },
     { key: "pnl", label: "Net", right: true, render: (t) => <span style={{ color: t.pnl > 0 ? T.gain : T.loss }}>{moneySigned(t.pnl, true)}</span> },
-    { key: "costs", label: "Costs", right: true, render: (t) => moneyTrade(t.costs) },
+    // users r2 D2: the column is commission and slippage together, and the slippage is already inside the fill prices: said in its label
+    { key: "costs", label: "Costs (commission + slippage in the fills)", right: true, render: (t) => moneyTrade(t.costs) },
     { key: "mfe", label: "Best / worst while open", right: true, render: (t) => `${moneySigned(t.mfe, true)} / ${moneySigned(t.mae, true)}` },
     { key: "exit_reason", label: "Closed by", render: (t) => `${EXIT_WORD[t.exit_reason ?? ""] ?? t.exit_reason ?? "—"}${t.ambiguous ? " (order in the bar unknown)" : ""}` },
   ];
   return (
     <Section q="Which trades made the result?" testid="futures-trades"
-      lede={`Every trade, in order. Choose a trade to see the bars of its trade date with the entry, exit, stop and target. Best and worst while open are the trade's running result in dollars at the best and worst prices it reached, less the commission paid so far: the exit's commission is not in them, so a best a tick short of the target can read a few dollars above a target win.`}>
+      lede={`Every trade, in order. Choose a trade to see the bars of its trade date with the entry, exit, stop and target. Best and worst while open are the trade's running result in dollars at the best and worst prices it reached, less the commission paid so far: the exit's commission is not in them, so a best a tick short of the target can read a few dollars above a target win.${r.account?.later_trades ? ` The ${int(r.account.later_trades)} trades marked "after zero" were entered after the account reached zero: they could not have been placed, and they are still in the figures.` : ""}`}>
       <div className="v12-toggles" role="group" aria-label="Which trades to list" style={{ display: "flex", gap: 16, marginBottom: 10 }}>
         {(["all", "winners", "losers", "ambiguous"] as const).map((k) => (
           <button key={k} className="v12-quiet" aria-pressed={which === k} style={which === k ? { color: "var(--paper)" } : undefined} onClick={() => setWhich(k)}>
@@ -175,7 +195,7 @@ export function BacktestPage({ r }: { r: FResult }) {
           <Prose>
             <p className="v12-under">
               {t.side === "long" ? "Bought" : "Sold"} {plural(t.contracts, "contract")} at {level(t.entry_price)} at {clockOf(t.entry_ny)} New York ({clockOf(t.entry_exchange)} {ZONE_WORD[r.exchange_zone] ?? r.exchange_zone}{mine !== r.exchange_zone && mine !== "America/New_York" ? `, ${zoneClock(t.entry_time, mine)} ${zoneWord(mine)}` : ""});
-              closed at {level(t.exit_price)} at {clockOf(t.exit_ny)} New York{mine !== "America/New_York" ? ` (${zoneClock(t.exit_time, mine)} ${zoneWord(mine)})` : ""} by {EXIT_WORD[t.exit_reason ?? ""] ?? t.exit_reason}: {num(t.points, 2)} points, {num(t.ticks, 0)} ticks,
+              closed at {level(t.exit_price)} at {clockOf(t.exit_ny)} New York{mine !== "America/New_York" ? ` (${zoneClock(t.exit_time, mine)} ${zoneWord(mine)})` : ""} by {EXIT_WORD[t.exit_reason ?? ""] ?? t.exit_reason}: {num(t.points, 2)} points, {num(t.ticks, 0)} ticks at the fill prices,
               {" "}{moneySigned(t.before_costs ?? t.gross, true)} at the market's prices before {moneyTrade(t.costs)} of costs, {moneySigned(t.pnl, true)} after
               (the prices shown are the fills, slippage included).
               {t.ambiguous ? " One bar reached both the stop and the target; this is the conservative outcome." : ""}

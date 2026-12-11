@@ -24,7 +24,7 @@ import AskAbout from "./AskAbout";
 import BacktestView from "./BacktestView";
 import MissingPrices from "./MissingPrices";
 import RunAgain from "./RunAgain";
-import { when } from "./format";
+import { makerWords, when } from "./format";
 import StudyView, { Disclosure } from "./StudyView";
 import { Hero, Loading, Page, Problem, Prose, Section, StaleNote } from "./ui";
 
@@ -294,7 +294,9 @@ function Lineage({ v }: { v: ResultView }) {
       {as.length > 0 && (
         <p data-testid="lineage-newer">
           {as.length === 1 ? "This was run again: " : `This was run again ${as.length} times; the latest: `}
-          <EntryLink e={as[0]} />{as[0].created ? <span className="mute"> ({when(as[0].created)})</span> : null}
+          <EntryLink e={as[0]} />
+          {/* users r2 A9: who ran it again, from the entry's own source */}
+          <span className="mute" data-testid="lineage-newer-who"> ({[makerWords(as[0].source), as[0].created ? when(as[0].created) : ""].filter(Boolean).join(", ")})</span>
         </p>
       )}
       {from && (
@@ -324,7 +326,10 @@ function Provenance({ v }: { v: ResultView }) {
     <Section q="Where did this come from?" ruled testid="provenance">
       <div className="v12r-prov v12-prose">
         <p>
-          {cap(v.source_label || "Where this came from was not recorded")}. Made {when(v.created)}
+          {/* users r2 B9: who made it in plain words first; the server's own label (which names the programs) after it */}
+          {v.source && v.source !== "not_recorded"
+            ? <>{cap(makerWords(v.source))}{v.source_label ? ` (${v.source_label})` : ""}, {when(v.created)}</>
+            : <>{cap(v.source_label || "Where this came from was not recorded")}. Made {when(v.created)}</>}
           {v.engine_version ? `, engine ${v.engine_version}` : ""}.
         </p>
         {nb.group && (
