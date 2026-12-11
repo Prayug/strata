@@ -171,7 +171,16 @@ class FuturesStore:
             else:
                 tds = df.select(sessions.trade_date_expr("ts"))["ts"] if df.height else pl.Series([], dtype=pl.Date)
                 first, last = (df["ts"].min(), df["ts"].max()) if df.height else (None, None)
-            out.append({"provider": k.provider, "series_id": k.symbol, "root": d.get("root"), "kind": d.get("series_kind"), "res": k.res,
+            # V13 integration: a dated contract is used from the day it became the front month; say from when, and on how many trade dates
+            ff = None
+            if d.get("series_kind") == "contract" and df.height:
+                try:
+                    spec = specs.get(specs.parse_series(k.symbol)["root"], self.m)
+                    ff = specs.front_span(spec, k.symbol)[0] if spec.expiration != "none" else None
+                except Exception:  # noqa: BLE001  (a contract whose calendar is unknown: no front date is claimed)
+                    ff = None
+            out.append({"front_from": str(ff) if ff else None, "front_trade_dates": int(tds.filter(tds >= ff).n_unique()) if ff else None,
+                        "provider": k.provider, "series_id": k.symbol, "root": d.get("root"), "kind": d.get("series_kind"), "res": k.res,
                         "first": first.isoformat() if first else None, "last": last.isoformat() if last else None, "bars": df.height,
                         "trade_dates": tds.n_unique(), "first_trade_date": str(tds.min()) if df.height else None,
                         "last_trade_date": str(tds.max()) if df.height else None, "contract": d.get("contract"),
@@ -273,10 +282,13 @@ class FuturesStore:
             c = max(cands, key=lambda c: (c["stored_size"], T.BAR_SIZES[c["res"]]))
             return {"provider": c["provider"], "id": c["series_id"], "res": c["res"], "kind": c["kind"], "priced_from": p["root"] if p["root"] != root else None,
                     "first": c["first_trade_date"], "last": c["last_trade_date"], "why": "the plan names this series"}
+        # A8 / item 36: a plan that names a provider without a series id reads only that provider's series; before, the provider was
+        # honoured only beside an id, and a plan asking for the user's imported file quietly read the CNBC sample instead
+        want = series.provider if series is not None and series.provider else None
         for r, priced_from in ((root, None), (spec.mini, spec.mini)):
             if not r:
                 continue
-            cands = self._candidates(r, secs)
+            cands = [c for c in self._candidates(r, secs) if want is None or c["provider"] == want]
             dated = {}
             for c in cands:
                 if c["kind"] == "contract":
@@ -293,6 +305,11 @@ class FuturesStore:
                     why += f"; {root} has no bars of its own, so it is priced from {r} bars with {root}'s multiplier"
                 return {"provider": c["provider"], "id": c["series_id"], "res": c["res"], "kind": c["kind"], "priced_from": priced_from,
                         "first": c["first_trade_date"], "last": c["last_trade_date"], "why": why}
+        if want is not None:
+            have = sorted({f"{c['series_id']} ({c['res']})" for r in (root, spec.mini) if r for c in self._candidates(r, secs)})
+            raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root} from provider {want!r} are stored"
+                              + (f"; stored from other providers: {', '.join(have)}" if have else "")
+                              + ("; daily bars are refused by futures plans" if any(s_["res"] == "1d" and s_["provider"] == want for s_ in self.series(root)) else ""))
         raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root}{' or ' + spec.mini if spec.mini else ''} are stored")
 
     def load_plan(self, symbol: str, series: T.Series, bar_minutes: int, period) -> tuple[pl.DataFrame, T.SeriesInfo, T.InstrumentSpec]:

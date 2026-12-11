@@ -504,7 +504,7 @@ ENTRY_REASONS = ("at_time", "every", "on_move", "on_break", "roll_reopen", "add"
 SKIP_REASONS = ("no_bar", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
                 "distance_unavailable", "segment_end", "end_of_data")
 LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar",
-            "distance_unavailable")
+            "distance_unavailable", "path_incomplete")  # path_incomplete: the stored bars do not finish the path (review F4)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",
             "max_contracts", "max_open_trades", "max_trades_per_day", "on_move", "on_break", "roll_flat", "roll_reopen", "adds", "finer_bars")

@@ -21,6 +21,8 @@ NEW_YORK = ZoneInfo("America/New_York")
 UTC = timezone.utc
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 NAMED_FOR_RELATIONSHIP = ("asia", "london", "ny_morning", "ny_afternoon", "rth")
+# Design section 6: the driftless baseline is given only when at most this percent of the paths reached neither level.
+NEITHER_LIMIT_FOR_BASELINE = 2.0
 
 
 # ============================================================================ small arithmetic, written out
@@ -166,6 +168,7 @@ class Data:
         for b in self.bars:
             self.days.setdefault(b["td"], Day(b["td"])).bars.append(b)
         self.dates = sorted(self.days)
+        self.last_ts = max((b["ts"] for b in self.bars), default=None)
         start = getattr(plan_period, "start", None) if plan_period is not None else None
         end = getattr(plan_period, "end", None) if plan_period is not None else None
         self.in_period = [d for d in self.dates if (start is None or d >= start) and (end is None or d <= end)
@@ -314,6 +317,11 @@ class Ctx:
                 if not p:
                     self.leave("no_bar", d)
                     continue
+                last = self.data.last_ts  # the last stored bar of the whole frame
+                close = datetime(d.year, d.month, d.day, 17, 0, tzinfo=NEW_YORK).astimezone(UTC)  # the trade date's normal close
+                if p[-1]["ts"] == last and min(end, close) - (last + self.bar) > self.bar:
+                    self.leave("path_incomplete", d)  # section 6: the bars stop before this path's horizon, so how it ended is not known
+                    continue
                 items.append((d, b, p, end))
         return items
 
@@ -384,8 +392,14 @@ def _first_passage(c: Ctx, m: T.FirstPassage):
                       "median_minutes_to_target": _median([r["minutes"] for r in rs if r["outcome"] == "target"]),
                       "median_minutes_to_stop": _median([r["minutes"] for r in rs if r["outcome"] == "stop"]),
                       "break_even_percent": _mean([100.0 * r["stop_points"] / (r["stop_points"] + r["target_points"]) for r in rs])}
-    baseline = {"break_even_percent": figures["all"]["break_even_percent"],
-                "words": "the share of decided entries a path without drift reaches the target first: stop / (stop + target)"}
+    undecided = sum(1 for r in rows if r["outcome"] == "neither")
+    if not rows or 100.0 * undecided / len(rows) <= NEITHER_LIMIT_FOR_BASELINE:
+        baseline = {"break_even_percent": figures["all"]["break_even_percent"],
+                    "words": "the share of decided entries a path without drift reaches the target first: stop / (stop + target)"}
+    else:
+        baseline = {"break_even_percent": None,
+                    "words": f"not given: stop / (stop + target) holds only when every entry is decided, and more than "
+                             f"{NEITHER_LIMIT_FOR_BASELINE:g}% of the entries reached neither level within the horizon"}
     return rows, figures, baseline
 
 
@@ -486,6 +500,8 @@ def _sessions(c: Ctx, m: T.SessionStats):
         figures[lab] = f
     ranked = sorted(labels, key=lambda lab: (figures[lab]["mean_up_points"] is None, -(figures[lab]["mean_up_points"] or 0.0), lab))
     figures["ranked_by_mean_up_points"] = ranked
+    by_range = sorted(labels, key=lambda lab: (figures[lab]["mean_range_points"] is None, -(figures[lab]["mean_range_points"] or 0.0), lab))
+    figures["ranked_by_mean_range_points"] = by_range
     return rows, figures, None
 
 
@@ -593,10 +609,28 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                     c.leave("distance_unavailable", d)
                     continue
                 cont = level + dc if side == "high" else level - dc
+                # The break bar (design section 6): if it opened past the level the break was at its open and the whole bar is after it.
+                # If not, its low (high, for a low break) may have come before the break, so it cannot decide a reversal.
                 if side == "high":
-                    out, hit = _race(wbars[brk:], cont, rev, "continuation", "reversal")
+                    opened_past = bb["open"] > level
+                    reached_cont, reached_rev = bb["high"] >= cont, bb["low"] <= rev
                 else:
-                    out, hit = _race(wbars[brk:], rev, cont, "reversal", "continuation")
+                    opened_past = bb["open"] < level
+                    reached_cont, reached_rev = bb["low"] <= cont, bb["high"] >= rev
+                if opened_past:
+                    rest = wbars[brk:]
+                elif reached_rev:
+                    rest = None
+                    out, hit = "undecided_in_break_bar", None
+                elif reached_cont:
+                    rest = None
+                    out, hit = "continuation", bb
+                else:
+                    rest = wbars[brk + 1:]
+                if rest is not None and side == "high":
+                    out, hit = _race(rest, cont, rev, "continuation", "reversal")
+                elif rest is not None:
+                    out, hit = _race(rest, rev, cont, "reversal", "continuation")
                 last = wbars[-1]["close"]
                 row.update({"other_level": rev, "continuation_level": cont, "break_time": _iso(bb["ts"]), "outcome": out,
                             "minutes": _minutes(bb["ts"], hit["ts"] + c.bar) if hit is not None else None,
@@ -612,15 +646,22 @@ def _level_break(c: Ctx, m: T.LevelBreak):
         rv = sum(1 for r in br if r["outcome"] == "reversal")
         bo = sum(1 for r in br if r["outcome"] == "both_in_one_bar")
         ne = sum(1 for r in br if r["outcome"] == "neither")
-        dec = co + rv + bo
+        un = sum(1 for r in br if r["outcome"] == "undecided_in_break_bar")
+        dec = co + rv + bo + un  # bounds: every unknown order counted as the one outcome, then as the other
         figures[g] = {"dates": len(rs), "broken": len(br), "broken_percent": _pct(len(br), len(rs)),
-                      "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "neither": ne,
-                      "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo, dec),
-                      "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo, dec),
+                      "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "undecided_in_break_bar": un, "neither": ne,
+                      "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo + un, dec),
+                      "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo + un, dec),
                       "closed_back_inside_percent": _pct(sum(1 for r in br if r["closed_back_inside"]), len(br)),
                       "median_minutes_to_decision": _median([r["minutes"] for r in br if r["minutes"] is not None])}
-    baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in rows if r["broken"]]),
-                "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"}
+    broken = [r for r in rows if r["broken"]]
+    if not broken or 100.0 * sum(1 for r in broken if r["outcome"] == "neither") / len(broken) <= NEITHER_LIMIT_FOR_BASELINE:
+        baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in broken]),
+                    "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"}
+    else:
+        baseline = {"driftless_continuation_percent": None,
+                    "words": f"not given: reversal distance / (both distances) holds only when every break is decided, and more than "
+                             f"{NEITHER_LIMIT_FOR_BASELINE:g}% of the breaks reached neither level before the watch window ended"}
     return rows, figures, baseline
 
 
@@ -689,6 +730,7 @@ def _time_profile(c: Ctx, m: T.TimeProfile):
     if (m.bucket_minutes * 60) % c.data.bar_seconds:
         raise ValueError("bucket_minutes must be a whole number of bars")
     per = m.bucket_minutes * 60 // c.data.bar_seconds
+    zone = ZoneInfo(_window_ends(m.window)[1])  # the zone the window is written in: its stretches are named and grouped in it
     rows = []
     incomplete = 0
     for d in c.data.in_period:
@@ -704,7 +746,8 @@ def _time_profile(c: Ctx, m: T.TimeProfile):
             if len(bb) == per:
                 ch = bb[-1]["close"] - bb[0]["open"]
                 vs = [b["volume"] for b in bb]
-                rows.append({"trade_date": str(d), "bucket": k, "start": a.astimezone(NEW_YORK).strftime("%H:%M"), "change": ch, "abs_change": abs(ch),
+                rows.append({"trade_date": str(d), "bucket": k, "start": a.astimezone(NEW_YORK).strftime("%H:%M"),
+                             "start_window_zone": a.astimezone(zone).strftime("%H:%M"), "change": ch, "abs_change": abs(ch),
                              "range": max(b["high"] for b in bb) - min(b["low"] for b in bb), "volume": None if any(v is None for v in vs) else sum(vs)})
                 c.used.add(d)
             else:
@@ -714,8 +757,8 @@ def _time_profile(c: Ctx, m: T.TimeProfile):
     for r in rows:
         by[(r["trade_date"], r["bucket"])] = r
     buckets = []
-    for start in sorted({r["start"] for r in rows}):
-        rs = [r for r in rows if r["start"] == start]
+    for k in sorted({r["bucket"] for r in rows}):  # the k-th stretch of the window on every date
+        rs = [r for r in rows if r["bucket"] == k]
         xs, ys = [], []
         for r in rs:
             nx = by.get((r["trade_date"], r["bucket"] + 1))
@@ -725,9 +768,12 @@ def _time_profile(c: Ctx, m: T.TimeProfile):
         rev = [1 for x, y in zip(xs, ys) if x * y < 0]
         nz = [1 for x, y in zip(xs, ys) if x != 0 and y != 0]
         vols = [r["volume"] for r in rs if r["volume"] is not None]
-        buckets.append({"start": start, "dates": len(rs), "mean_abs_change": _mean([r["abs_change"] for r in rs]), "mean_range": _mean([r["range"] for r in rs]),
+        local = sorted(set(r["start_window_zone"] for r in rs))
+        ny = sorted(set(r["start"] for r in rs))
+        buckets.append({"bucket": k, "start": " / ".join(local) + " " + str(zone.key), "start_new_york": " / ".join(ny), "dates": len(rs),
+                        "mean_abs_change": _mean([r["abs_change"] for r in rs]), "mean_range": _mean([r["range"] for r in rs]),
                         "mean_volume": _mean(vols), "pairs": len(xs), "next_bucket_correlation": _corr(xs, ys), "reversal_percent": _pct(len(rev), len(nz))})
-    buckets.sort(key=lambda b: (b["next_bucket_correlation"] is None, b["next_bucket_correlation"] or 0.0, b["start"]))
+    buckets.sort(key=lambda b: (b["next_bucket_correlation"] is None, b["next_bucket_correlation"] or 0.0, b["bucket"]))
     return rows, {"buckets": buckets, "buckets_looked_at": len(buckets), "buckets_incomplete": incomplete}, None
 
 

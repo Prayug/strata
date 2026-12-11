@@ -36,6 +36,9 @@ US = 1_000_000  # microseconds a second
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 NAMED_FOR_RELATIONSHIP = ("asia", "london", "ny_morning", "ny_afternoon", "rth")
 TOLERANCE = 1e-9
+# A driftless path's chance of reaching one level before another (stop / (stop + target), reversal / (both distances)) is the share
+# among paths that reach either; it holds only when (almost) every path is decided. Above this share of undecided paths no baseline.
+DRIFTLESS_MAX_NEITHER_PERCENT = 2.0
 
 
 # ============================================================================ helpers
@@ -279,6 +282,11 @@ class Calc:
                 if np.any(A.seg[i:j] != A.seg[i]):
                     self.leave("spans_roll", d)
                     continue
+                due = min(end, _us(datetime(d.year, d.month, d.day, 17, tzinfo=NEW_YORK)))  # no later than the session's 17:00 close
+                if j == A.n and due - (int(A.ts[-1]) + A.bar) > A.bar:
+                    # the stored bars stop inside this path's horizon (an unfinished last session): its outcome is unknown (review F4)
+                    self.leave("path_incomplete", d)
+                    continue
                 out.append((d, i, j, end))
         return out
 
@@ -337,8 +345,14 @@ def _first_passage(C: Calc, m: T.FirstPassage):
                       "neither_percent": _pct(cnt["neither"], n),
                       "median_minutes_to_target": _q(mins[sel & (out == "target")], 0.5), "median_minutes_to_stop": _q(mins[sel & (out == "stop")], 0.5),
                       "break_even_percent": _mean(be[sel])}
-    baseline = {"break_even_percent": figures["all"]["break_even_percent"],
-                "words": "the share of decided entries a path without drift reaches the target first: stop / (stop + target)"}
+    neither = figures["all"]["neither_percent"]
+    if neither is None or neither <= DRIFTLESS_MAX_NEITHER_PERCENT:
+        baseline = {"break_even_percent": figures["all"]["break_even_percent"],
+                    "words": "the share of decided entries a path without drift reaches the target first: stop / (stop + target)"}
+    else:  # with a horizon most paths can end undecided, and a driftless path decided by the horizon reaches the nearer level more often
+        baseline = {"break_even_percent": None,
+                    "words": f"not given: stop / (stop + target) holds only when every entry is decided, and more than "
+                             f"{DRIFTLESS_MAX_NEITHER_PERCENT:g}% of the entries reached neither level within the horizon"}
     return rows, figures, baseline
 
 
@@ -433,6 +447,9 @@ def _sessions(C: Calc, m: T.SessionStats):
         f["mean_share_of_day_volume"] = _mean([r["share_of_day_volume"] for r in rs if r["share_of_day_volume"] is not None])
         figures[lab] = f
     figures["ranked_by_mean_up_points"] = sorted(labels, key=lambda x: (figures[x]["mean_up_points"] is None, -(figures[x]["mean_up_points"] or 0.0), x))
+    # the size of a session is its range (high minus low): a question about which session moves most is answered by this ranking,
+    # not by the high above the open alone (users r1, triage A17: "ranked by mean up points" answered a range question)
+    figures["ranked_by_mean_range_points"] = sorted(labels, key=lambda x: (figures[x]["mean_range_points"] is None, -(figures[x]["mean_range_points"] or 0.0), x))
     return rows, figures, None
 
 
@@ -536,12 +553,24 @@ def _level_break(C: Calc, m: T.LevelBreak):
                     C.leave("distance_unavailable", d)
                     continue
                 cont = level + dc if side == "high" else level - dc
-                if side == "high":
-                    code, k = C.race(b, w1, cont, rev)
-                    out = {"up": "continuation", "down": "reversal"}.get(code, code)
+                s = 1.0 if side == "high" else -1.0
+                # Design section 6, the break bar: only what came after the break may decide. A bar that opens beyond the level broke it
+                # at its open, so the whole bar counts. Otherwise the bar's far extreme on the other side may have come before the break.
+                gapped = (float(A.o[b]) - level) * s > 0
+                far = float(A.h[b]) if s > 0 else float(A.l[b])  # the bar's extreme in the direction of the break
+                back = float(A.l[b]) if s > 0 else float(A.h[b])  # its extreme the other way
+                if not gapped and (back - rev) * s <= 0:
+                    out, k = "undecided_in_break_bar", None
+                elif not gapped and (far - cont) * s >= 0:
+                    out, k = "continuation", b
                 else:
-                    code, k = C.race(b, w1, rev, cont)
-                    out = {"up": "reversal", "down": "continuation"}.get(code, code)
+                    start = b if gapped else b + 1  # nothing was reached in the break bar after the break: race from the next bar
+                    if side == "high":
+                        code, k = C.race(start, w1, cont, rev)
+                        out = {"up": "continuation", "down": "reversal"}.get(code, code)
+                    else:
+                        code, k = C.race(start, w1, rev, cont)
+                        out = {"up": "reversal", "down": "continuation"}.get(code, code)
                 last = float(A.c[w1 - 1])
                 row.update({"other_level": rev, "continuation_level": cont, "break_time": _iso_us(A.ts[b]),
                             "outcome": "both_in_one_bar" if out == "both" else out, "minutes": C.minutes(b, k) if k is not None else None,
@@ -553,17 +582,24 @@ def _level_break(C: Calc, m: T.LevelBreak):
     for g in sides + ["all"]:
         rs = [r for r in rows if g == "all" or r["side"] == g]
         br = [r for r in rs if r["broken"]]
-        cnt = {k: sum(r["outcome"] == k for r in br) for k in ("continuation", "reversal", "both_in_one_bar", "neither")}
-        co, rv, bo = cnt["continuation"], cnt["reversal"], cnt["both_in_one_bar"]
-        dec = co + rv + bo
+        cnt = {k: sum(r["outcome"] == k for r in br) for k in ("continuation", "reversal", "both_in_one_bar", "undecided_in_break_bar", "neither")}
+        co, rv, bo, ud = cnt["continuation"], cnt["reversal"], cnt["both_in_one_bar"], cnt["undecided_in_break_bar"]
+        dec = co + rv + bo + ud  # an undecided break bar may be either outcome: it widens both bounds
         figures[g] = {"dates": len(rs), "broken": len(br), "broken_percent": _pct(len(br), len(rs)),
-                      "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "neither": cnt["neither"],
-                      "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo, dec),
-                      "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo, dec),
+                      "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "undecided_in_break_bar": ud, "neither": cnt["neither"],
+                      "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo + ud, dec),
+                      "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo + ud, dec),
                       "closed_back_inside_percent": _pct(sum(bool(r["closed_back_inside"]) for r in br), len(br)),
                       "median_minutes_to_decision": _q([r["minutes"] for r in br if r["minutes"] is not None], 0.5)}
-    baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in rows if r["broken"]]),
-                "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"}
+    allb = [r for r in rows if r["broken"]]
+    neither_share = _pct(sum(r["outcome"] == "neither" for r in allb), len(allb))
+    if neither_share is None or neither_share <= DRIFTLESS_MAX_NEITHER_PERCENT:
+        baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in allb]),
+                    "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"}
+    else:
+        baseline = {"driftless_continuation_percent": None,
+                    "words": f"not given: reversal distance / (both distances) holds only when every break is decided, and more than "
+                             f"{DRIFTLESS_MAX_NEITHER_PERCENT:g}% of the breaks reached neither level before the watch window ended"}
     return rows, figures, baseline
 
 
@@ -632,6 +668,7 @@ def _time_profile(C: Calc, m: T.TimeProfile):
     per, b_us = m.bucket_minutes * 60 // A.bar_seconds, m.bucket_minutes * 60 * US
     rows = []
     incomplete = 0
+    wz = ZoneInfo(_ends(m.window)[1])  # buckets are named on the clock of the window's own zone (F6): its k-th stretch, every date
     for d in A.in_period:
         st, i0, i1, s, e = C.window(m.window, d)
         if st != "ok":
@@ -649,21 +686,23 @@ def _time_profile(C: Calc, m: T.TimeProfile):
             sel = np.flatnonzero(fits & (k == kk)) + i0
             a, z = int(sel[0]), int(sel[-1])
             ch = float(A.c[z] - A.o[a])
-            rows.append({"trade_date": str(d), "bucket": kk, "start": _dt(s + kk * b_us).astimezone(NEW_YORK).strftime("%H:%M"), "change": ch,
+            rows.append({"trade_date": str(d), "bucket": kk, "start": _dt(s + kk * b_us).astimezone(NEW_YORK).strftime("%H:%M"),
+                         "start_window_zone": _dt(s + kk * b_us).astimezone(wz).strftime("%H:%M"), "change": ch,
                          "abs_change": abs(ch), "range": float(A.h[a:z + 1].max() - A.l[a:z + 1].min()),
                          "volume": None if A.vol_null[a:z + 1].any() else float(A.v[a:z + 1].sum())})
             C.used.add(d)
     by = {(r["trade_date"], r["bucket"]): r for r in rows}
     buckets = []
-    for start in sorted({r["start"] for r in rows}):
-        rs = [r for r in rows if r["start"] == start]
+    for kk in sorted({r["bucket"] for r in rows}):  # by position in the window, never by New York clock (it moves at a clock change)
+        rs = [r for r in rows if r["bucket"] == kk]
         pairs = [(r["change"], by[(r["trade_date"], r["bucket"] + 1)]["change"]) for r in rs if (r["trade_date"], r["bucket"] + 1) in by]
         x = np.array([p[0] for p in pairs], float)
         y = np.array([p[1] for p in pairs], float)
-        buckets.append({"start": start, "dates": len(rs), "mean_abs_change": _mean([r["abs_change"] for r in rs]), "mean_range": _mean([r["range"] for r in rs]),
+        buckets.append({"bucket": kk, "start": " / ".join(sorted({r["start_window_zone"] for r in rs})) + f" {wz.key}",
+                        "start_new_york": " / ".join(sorted({r["start"] for r in rs})), "dates": len(rs), "mean_abs_change": _mean([r["abs_change"] for r in rs]), "mean_range": _mean([r["range"] for r in rs]),
                         "mean_volume": _mean([r["volume"] for r in rs if r["volume"] is not None]), "pairs": len(pairs),
                         "next_bucket_correlation": _corr(x, y), "reversal_percent": _pct(int(np.sum(x * y < 0)), int(np.sum((x != 0) & (y != 0))))})
-    buckets.sort(key=lambda b: (b["next_bucket_correlation"] is None, b["next_bucket_correlation"] or 0.0, b["start"]))
+    buckets.sort(key=lambda b: (b["next_bucket_correlation"] is None, b["next_bucket_correlation"] or 0.0, b["bucket"]))
     return rows, {"buckets": buckets, "buckets_looked_at": len(buckets), "buckets_incomplete": incomplete}, None
 
 
@@ -877,9 +916,13 @@ def interval(rows: list[dict], figure: str, plan) -> list[float] | None:
     return [float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))]
 
 
-HEADLINE_INTERVALS = {"first_passage": lambda m: ["target_first_percent"], "excursion": lambda m: ["up_mean", "down_mean"],
+# a first-passage study of both sides gives each side its own interval (a long and a short are different questions; the pooled figure
+# mixes them), and a sessions study gives the range of each window its interval first (users r1, triage A17)
+HEADLINE_INTERVALS = {"first_passage": lambda m: ["target_first_percent"] + (["target_first_percent:long", "target_first_percent:short"] if m.side == "both" else []),
+                      "excursion": lambda m: ["up_mean", "down_mean"],
                       "time_to_move": lambda m: [f"reached_percent:{float(x):g}" for x in m.moves],
-                      "sessions": lambda m: [f"mean_up_points:{window_label(w)}" for w in m.windows] + [f"mean_change_points:{window_label(w)}" for w in m.windows],
+                      "sessions": lambda m: ([f"mean_range_points:{window_label(w)}" for w in m.windows] + [f"mean_up_points:{window_label(w)}" for w in m.windows]
+                                             + [f"mean_change_points:{window_label(w)}" for w in m.windows]),
                       "session_conditional": lambda m: ["then_mean_change", "then_up_percent"],
                       "level_break": lambda m: ["broken_percent", "reversal_percent"], "opening_range": lambda m: ["both_percent"],
                       "time_profile": lambda m: [], "relationship": lambda m: ["correlation"]}

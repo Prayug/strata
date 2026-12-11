@@ -1,8 +1,10 @@
-"""Fetching futures and spot bars from free sources, in the style of strata/data/providers (design section 2.2).
+"""Futures and spot bars from files, and the one live fetch Strata makes for them (BTC-USD from Coinbase's public market data).
 
-CNBC's chart back-end is the only free source of CME intraday bars that answered on 2026-12-11 (docs/v13_evidence/
-futures_data_sources.md). It is undocumented, its terms forbid scraping and commercial use, and whether it is delayed is not
-known: research use only, fragile. STRATA_OFFLINE=1 stops every request. Not wired into the application's shared files.
+CNBC's chart back-end was the only free source of CME intraday bars found on 2026-12-11 (docs/v13_evidence/
+futures_data_sources.md). Its terms forbid automated collection, so Strata never requests it: no command, route or tool of the
+product fetches from CNBC (V13 integration). What is stored from it is one sample, collected once on 2026-12-11 and imported
+from files (`ingest_scout_files`); parsing such files stays. Whether CNBC's bars were delayed is not known. Any other futures
+history comes in as a file (`strata futures import`). STRATA_OFFLINE=1 stops the Coinbase request too.
 """
 from __future__ import annotations
 
@@ -17,10 +19,12 @@ import polars as pl
 from strata.futures import specs
 from strata.futures import types as T
 
-CNBC_URL = "https://ts-api.cnbc.com/harmony/app/bars/{sym}/{iv}/{start}/{end}/adjusted/EST5EDT.json"
 CNBC_ALIAS = {"NQ": "@ND.1", "ES": "@SP.1", "RTY": "@TFS.1", "YM": "@DJ.1"}
-CNBC_IV = {"1m": ("1M", 5), "5m": ("5M", 20), "10m": ("10M", 40), "30m": ("30M", 90), "60m": ("1H", 120), "1d": ("1D", 3650)}  # res -> (interval, days a request)
-CNBC_LIMITS = ("research use only: CNBC's terms forbid scraping and commercial use", "delay unknown", "an undocumented source that can change without notice")
+CNBC_SAMPLE = "sample collected once on 2026-12-11"
+CNBC_LIMITS = (f"CNBC chart data, a {CNBC_SAMPLE}: Strata does not fetch CNBC (its terms forbid automated collection), so this history is not extended",
+               "delay unknown", "intraday bars are the front contract's own, from the date it became the front month; micro contracts are priced from the minis' bars")
+CNBC_NOT_FETCHED = ("Strata does not fetch from CNBC: its terms forbid automated collection. The stored CNBC data is a sample collected once on "
+                    "2026-12-11. More futures history comes in as a file of intraday bars, imported with the import form on the Futures page.")
 COINBASE_URL = "https://api.exchange.coinbase.com/products/BTC-USD/candles"
 COINBASE_G = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600, "1d": 86400}
 
@@ -84,11 +88,9 @@ class _Http:
 
 
 class CnbcFutures:
+    """Reads CNBC chart answers already saved to files. It fetches nothing: `fetch` and `ingest` refuse (see the module text)."""
     name = "cnbc"
-    label = "CNBC chart data (research use, delay unknown)"
-
-    def __init__(self):
-        self.http = _Http()
+    label = "CNBC chart data (a sample collected once on 2026-12-11, delay unknown; never fetched by Strata)"
 
     @staticmethod
     def contract_named(bd: dict, root: str) -> str | None:
@@ -113,47 +115,12 @@ class CnbcFutures:
                            "volume": [float(x["volume"]) if x.get("volume") is not None else None for x in bars]})
         return df.with_columns(pl.from_epoch("ts", "ms").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")))
 
-    def _bars(self, sym: str, iv: str, a: datetime, b: datetime, root: str = "") -> tuple[pl.DataFrame, str | None]:
-        url = CNBC_URL.format(sym=sym, iv=iv, start=a.strftime("%Y%m%d%H%M%S"), end=b.strftime("%Y%m%d%H%M%S"))
-        js = self.http.get(url)
-        df = self.parse(js)
-        return df, (self.contract_named((js or {}).get("barData") or {}, root) if df.height else None)
-
     def fetch(self, root: str, res: str, start: date, end: date) -> list[tuple[str, pl.DataFrame, dict]]:
-        """(series_id, bars, descriptor): intraday -> the dated contract CNBC names for its front alias; 1d -> "<ROOT>.c"."""
-        root = root.upper()
-        if root not in CNBC_ALIAS:
-            raise ProviderError(f"CNBC has no front alias for {root}: it has {', '.join(CNBC_ALIAS)}")
-        if res not in CNBC_IV:
-            raise ProviderError(f"CNBC gives {', '.join(CNBC_IV)} bars, not {res}")
-        from zoneinfo import ZoneInfo
-        ny = ZoneInfo(T.NY)
-        iv, days = CNBC_IV[res]
-        frames, names = [], set()
-        hi = end + timedelta(days=1)
-        while hi > start:
-            lo = max(start, hi - timedelta(days=days))
-            df, name = self._bars(CNBC_ALIAS[root], iv, datetime(lo.year, lo.month, lo.day, tzinfo=ny), datetime(hi.year, hi.month, hi.day, tzinfo=ny), root)
-            if name:
-                names.add(name)
-            frames.append(df)
-            hi = lo
-        df = pl.concat(frames).unique("ts", keep="last").sort("ts") if frames else pl.DataFrame()
-        df, dropped = normalise_cme(df, res)
-        if res == "1d":
-            sid = f"{root}.c"
-            desc = {"series_kind": "provider_continuous", "daily_basis": "unknown", "rolls": "detected", "adjustment": "unknown"}
-        else:
-            if len(names) != 1:
-                raise ProviderError(f"CNBC named {sorted(names) or 'no'} contracts for {root} {res}: one dated contract was expected")
-            sid = specs.from_two_digit(names.pop(), end)
-            desc = {"series_kind": "contract", "adjustment": "none"}
-        desc.update(dropped, source_symbol=CNBC_ALIAS[root], source_tz="UTC (tradeTimeinMills)", source_stamp="start", delayed="unknown",
-                    license="CNBC terms: personal, non-commercial; scraping forbidden", url="https://www.cnbc.com", limitations=list(CNBC_LIMITS))
-        return [(sid, df, desc)]
+        """Disabled (V13 integration): CNBC's terms forbid automated collection, so no request is ever made to it."""
+        raise ProviderError(CNBC_NOT_FETCHED)
 
     def ingest(self, store, root: str, res: str, start: date, end: date) -> list:
-        return [store.write_bars(self.name, sid, res, df, **desc) for sid, df, desc in self.fetch(root, res, start, end) if df.height]
+        raise ProviderError(CNBC_NOT_FETCHED)
 
 
 class CoinbaseSpot:
@@ -241,8 +208,8 @@ def ingest_scout_files(store, folder: Path) -> list:
 
 
 def cli(argv: list[str]) -> int:
-    """`strata futures fetch|import|import-scout|quality|list` (the orchestrator wires it into strata/cli.py). Fetching extends the
-    stored history (a later fetch merges; the last copy of a bar wins) and makes no request under STRATA_OFFLINE."""
+    """`strata futures import|import-scout|quality|list|fetch`. `fetch` is BTC-USD from Coinbase's public market data only (a later
+    fetch merges; the last copy of a bar wins) and makes no request under STRATA_OFFLINE. CNBC is never fetched."""
     import argparse
     import json
 
@@ -250,9 +217,9 @@ def cli(argv: list[str]) -> int:
     from strata.futures.store import FuturesStore
     ap = argparse.ArgumentParser(prog="strata futures")
     sub = ap.add_subparsers(dest="what", required=True)
-    p = sub.add_parser("fetch", help="NQ, ES, RTY, YM from CNBC (research use, delay unknown); BTC from Coinbase")
-    p.add_argument("root")
-    p.add_argument("--res", default="5m", choices=sorted(set(CNBC_IV) | set(COINBASE_G)))
+    p = sub.add_parser("fetch", help="BTC-USD bars from Coinbase's public market data (futures are never fetched: import a file)")
+    p.add_argument("root", help="BTC")
+    p.add_argument("--res", default="5m", choices=sorted(COINBASE_G))
     p.add_argument("--days", type=int, default=7, help="how far back from today (ignored with --start)")
     p.add_argument("--start", type=date.fromisoformat)
     p.add_argument("--end", type=date.fromisoformat)
@@ -276,9 +243,11 @@ def cli(argv: list[str]) -> int:
     if a.what == "fetch":
         end = a.end or date.today()
         start = a.start or end - timedelta(days=a.days)
-        src = CoinbaseSpot() if a.root.upper() == "BTC" else CnbcFutures()
+        if a.root.upper() != "BTC":
+            print(f"not fetched: only BTC is fetched (from Coinbase). {CNBC_NOT_FETCHED}")
+            return 2
         try:
-            keys = src.ingest(fs, a.root, a.res, start, end)
+            keys = CoinbaseSpot().ingest(fs, a.root, a.res, start, end)
         except ProviderError as e:
             print(f"not fetched: {e}")
             return 2

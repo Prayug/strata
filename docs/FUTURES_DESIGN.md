@@ -129,11 +129,18 @@ The choice when a plan names no series (written into the plan before it is read 
 dated contracts of the root, built by the plan's `roll` rule, when two or more cover the period; (2) else the single stored series
 (dated or continuous) with the most trade dates at the plan's bar size, a stored size before a resampled one, `import` before any
 other provider on a tie; (3) for a micro with nothing stored, the same for its mini (`priced_from`); (4) else `LookupError`. For a
-dated contract and no `period.start`, the period starts at `info.front_from`.
+dated contract and no `period.start`, the period starts at `info.front_from`. A plan that names `series.provider` without an id
+(fix round 4) has every step restricted to that provider's series, and is refused in words (naming what other providers hold) when
+it has none; before, the provider was honoured only beside an id. The page import of a continuous file stores it as
+`<root>.c.import` unless a label is given, so it never shares an id with a provider's `<root>.c`.
+
+Data sources, as built: the CNBC-derived bars are a sample collected once on 2026-12-11 and copied in from files; Strata never
+fetches them. Micro contracts are priced from their mini's bars where the micro has none of its own stored. Deep (multi-year)
+history is the owner's own purchase, imported from files.
 
 F1 `providers.py` (in the style of `strata/data/providers/`, honours `STRATA_OFFLINE`; not wired into shared files):
 ```python
-class CnbcFutures:  # source of the scout's files; research use only, delay unknown, fragile
+class CnbcFutures:  # source of the scout's files (collected once on 2026-12-11); fetch and ingest are disabled: CNBC's terms forbid automated collection
     def fetch(self, root: str, res: str, start: date, end: date) -> list[tuple[str, pl.DataFrame, dict]]   # (series_id, bars, descriptor): intraday -> the dated contract it names, 1d -> "<ROOT>.c"
     def ingest(self, store: FuturesStore, root: str, res: str, start: date, end: date) -> list[DatasetKey]
 class CoinbaseSpot:  # BTC.spot
@@ -303,8 +310,10 @@ Conventions (both implementations follow these words; they are the specification
    beyond it, with `slippage_ticks` against the trade. Target (limit): filled when high >= target (long); at the target, or at the
    open when the bar opens beyond it, with `slippage_ticks_target` against the trade. Every fill price is on the tick grid. The
    entry bar counts: a stop or target can fill in the bar that opened the trade.
-5. Size. `contracts` as given. `risk_dollars` R: floor(R / (stop points * multiplier + (2 * slippage_ticks) * tick value +
-   2 * commission)); 0: skipped `risk_too_small`. `risk_percent`: R = that share of equity (starting equity + realised) at the entry.
+5. Size. `contracts` as given. `risk_dollars` R: floor(R / (stop points * multiplier + slippage_ticks * tick value +
+   2 * commission)); 0: skipped `risk_too_small`. (Corrected after the review, F8: the stop is placed from the entry price that already
+   includes the entry's slippage, so a contract's risk is exactly what a full stop costs: the distance, one stop fill's slippage and two
+   commissions; it was counting the entry's slippage twice.) `risk_percent`: R = that share of equity (starting equity + realised) at the entry.
 6. Moving stops change at a bar's CLOSE and act from the next bar: `trail`: stop = best price since entry (bar highs for a long,
    through that bar) - distance, never loosened, from the bar after `after` was reached; `break_even`: once a bar's high has reached
    entry + after, stop = entry + offset. So a moved stop is never hit in the bar that moved it, and that order is not a guess.
@@ -318,9 +327,15 @@ Conventions (both implementations follow these words; they are the specification
    stops stay where they are; `entry_price` becomes the average.
 9. Time exits, at the CLOSE of the last bar that ends at or before the moment: `max_minutes`, `flat_at`, the trade date's last bar
    when `overnight` is false (`session_end`), the segment's last bar (`roll`), the frame's last bar (`end_of_data`, flagged).
+   A time exit (`max_minutes`, `flat_at`, `session_end`) whose bar is the frame's last bar and whose moment (the limit, the flat time,
+   17:00 New York on the trade date) is more than one bar after that bar's end is named `end_of_data`: the bars stop there (an unfinished
+   last session), so the plan's exit did not happen (review F4).
 10. Account. `max_open_trades` and `max_contracts`: an entry that would pass them is skipped by that name. `max_trades_per_day`: by
     entry trade date. `daily_loss_limit` L: at each bar's close, when the trade date's realised result plus the open result at that
-    close <= -L, everything is closed at that close (`daily_loss_limit`) and entries are skipped until the next trade date. (A limit
+    close <= -L, everything is closed at that close (`daily_loss_limit`) and entries are skipped until the next trade date. Each trade
+    counts what it made or lost DURING the trade date: its running result (rule 12, at a close, or its final `pnl` once closed) minus
+    its running result at the close of the last bar before the trade date's first bar when it was opened on an earlier trade date
+    (zero when opened on this one) (review F1: a carried trade was counted from its entry, so earlier dates' open profit hid a loss). (A limit
     passed and recovered inside one bar is not seen here; the account simulator works on the marks and gives bounds.)
 11. Money. gross = sum over exit fills of (exit - entry average) * side * multiplier * contracts; commission = per side * contracts
     for every fill; slippage dollars = ticks * tick value * contracts for every fill (already inside the prices); `pnl` = gross -
@@ -329,7 +344,10 @@ Conventions (both implementations follow these words; they are the specification
     paid so far. A mark for every bar the trade was open in: `low` = the running result with every contract open at the bar's start
     valued at the bar's worst price for the trade, `high` = at its best, where a contract is never valued beyond the price it was
     filled at in that bar, nor beyond a stop or target standing at the bar's start; `close` = at the bar's close, or the final `pnl`
-    in the bar where the trade ends. `mae` = min(0, lowest `low`), `mfe` = max(0, highest `high`).
+    in the bar where the trade ends. `mae` = min(0, lowest `low`). `mfe` = the largest of 0, the `high` of every bar before the exit
+    bar, the exit bar's `high` when the trade's last exit was at that bar's close (a time exit or the daily loss limit: it was open for
+    the whole bar), and the final `pnl`; `mfe_upper` = max(0, highest `high` including the exit bar), whose best price may come after a
+    stop or target filled inside it (review F5). The exit bar's mark is unchanged and is still an upper bound.
 
 THE TRADE-PATH CONTRACT (fixed; every trade of `T.Trade` carries these keys with these meanings; plain JSON-able dicts):
 ```
@@ -342,8 +360,9 @@ The order of low and high inside one bar is unknown. Three levels of detail exis
 The engine always emits the first level (marks). `trade_date` is the exchange trade date of the EXIT (where the result is realised);
 `entry_trade_date` is beside it. `contracts` is the most held at once. Times are `T.ISO_FORMAT`. Futures trades add the fields of `T.Trade` (id, root, series, contract, segment,
 side, prices, reasons, fills, stop and target prices, risk, r, gross, commission, slippage, points, bars, minutes, ambiguous,
-linked_to). `T.Skipped` and `T.EngineResult` are the other two outputs; `entries_due` = trades + skipped always.
-`summarise` figures: `trades, winners, losers, win_rate_percent, net_pnl, gross_pnl, total_costs, commission, slippage, average_trade,
+linked_to, mfe_upper). `T.Skipped` and `T.EngineResult` are the other two outputs; `entries_due` = trades + skipped always.
+`summarise` figures: `trades, winners, losers, win_rate_percent, net_pnl, gross_pnl` (after slippage, which is inside the prices),
+`gross_pnl_before_slippage` (= net_pnl + total_costs), `total_costs, commission, slippage, average_trade,
 average_winner, average_loser, profit_factor, average_r, max_drawdown_dollars` (closed-trade equity), `largest_winner, largest_loser,
 average_minutes, long_trades, short_trades, by_exit_reason, by_weekday, by_year, entries_due, skipped, ambiguous_trades,
 resolved_with_finer_bars`, and from the optimistic run `net_pnl_optimistic, win_rate_percent_optimistic`. The headline is the
@@ -359,6 +378,8 @@ F3 `studies.py` (polars/numpy) and `studies_ref.py` (plain loops, own clock arit
 def calculate(frame, info, spec, plan: T.FuturesStudy, other=None) -> dict   # studies.calculate and studies_ref.calculate: same signature; other = (frame, info, spec) of `relationship.other`, loaded by F4's run.job at the same bar size (a study never opens a store)
 def compare(a: dict, b: dict) -> dict                                   # {"agree", "differences": [...], "differences_total"}: counts identical, rows identical in key and to 1e-9 in value
 def interval(rows: list[dict], figure: str, plan) -> list[float] | None # T.INTERVAL; computed ONCE, after the two calculations agree, from the agreed rows
+# HEADLINE_INTERVALS (fix 4): first_passage of side "both" also gives target_first_percent:long and :short; sessions gives
+# mean_range_points:<window> first, then mean_up_points and mean_change_points
 def run(frame, info, spec, plan, other=None) -> dict                    # {"status", "result": a, "intervals": {...}, "check": {...}, "seconds": {...}}; withheld when they differ
 ```
 Every `calculate` returns the same envelope:
@@ -368,14 +389,14 @@ holds everywhere: a path or window that reaches a segment end is `spans_roll`. N
 
 | Measure (`T`) | Answers | One row is | Figures |
 |---|---|---|---|
-| `first_passage` | "+50 before -25?", 1:1 against 1:2, random control | an entry moment and side: `time, trade_date, side, entry, outcome` (target, stop, both_in_one_bar, neither), `minutes` | per side and pooled: `entries, target_first, stop_first, both_in_one_bar, neither`; `target_first_percent` with `_low`/`_high` bounds (both-in-one-bar counted as stop / as target); `median_minutes_to_target`, `..._to_stop`; `break_even_percent` = stop / (stop + target), the share a driftless path gives |
+| `first_passage` | "+50 before -25?", 1:1 against 1:2, random control | an entry moment and side: `time, trade_date, side, entry, outcome` (target, stop, both_in_one_bar, neither), `minutes` | per side and pooled: `entries, target_first, stop_first, both_in_one_bar, neither`; `target_first_percent` (of the entries that reached target or stop) with `_low`/`_high` bounds (both-in-one-bar counted as stop / as target); `median_minutes_to_target`, `..._to_stop`; `break_even_percent` = stop / (stop + target), the target-first share at which target and stop break even; `baseline.break_even_percent` the same as a driftless path's share, given only under the rule below |
 | `excursion` | "largest favourable excursion by entry time" | an entry moment: `up_points, down_points, end_points, minutes` | mean, median, 75th, 90th percentile of up and down; share ending above the entry |
 | `time_to_move` | "how long to move 20, 50, 100 points" | an entry moment and move: `minutes` or censored | per move: `reached_percent`, `median_minutes`, quartiles among those reached, `censored` (horizon or session ended first: said, never dropped) |
-| `sessions` | session against session, MFE and MAE by session | a trade date and window: `open, close, high, low, change_points, change_percent, range_points, up_points, down_points, volume` | per window: `dates`, mean and median of each, `up_days_percent`, share of the trade date's range and volume |
+| `sessions` | session against session, MFE and MAE by session | a trade date and window: `open, close, high, low, change_points, change_percent, range_points, up_points, down_points, volume` | per window: `dates`, mean and median of each, `up_days_percent`, share of the trade date's range and volume; `ranked_by_mean_range_points` (the size of a session, which the headline leads with and gives an interval for) and `ranked_by_mean_up_points` |
 | `session_conditional` | "after London rises strongly, New York?" | a trade date: `given_change`, `threshold`, `qualifies`, `then_change_points/percent`, `then_range`, `then_up` | qualifying dates: `dates, then_up_percent, then_mean_change, then_median_change, then_mean_range`; `baseline`: the same over every date with both windows; the difference with `strata.plan.stats` |
-| `level_break` | "Asia high taken: reversal or continuation", "Asia low before another 50 up" | a trade date and side: `level, other_level, broken, break_time, outcome` (continuation, reversal, both_in_one_bar, neither), `minutes` | `dates, broken, broken_percent`; of the broken: `continuation_first, reversal_first, both_in_one_bar, neither`, percents with bounds; `closed_back_inside_percent` (the watch window's last close back inside the level) |
+| `level_break` | "Asia high taken: reversal or continuation", "Asia low before another 50 up" | a trade date and side: `level, other_level, broken, break_time, outcome` (continuation, reversal, both_in_one_bar, undecided_in_break_bar, neither), `minutes` | `dates, broken, broken_percent`; of the broken: `continuation_first, reversal_first, both_in_one_bar, undecided_in_break_bar, neither`, percents of the decided (continuation + reversal) with bounds that count both_in_one_bar and undecided_in_break_bar as the one, then the other; `closed_back_inside_percent` (the watch window's last close back inside the level) |
 | `opening_range` | "both sides of the opening range" | a trade date: `high, low, range_points, up_break_time, down_break_time, first, close_vs_range` | `dates, neither, only_high, only_low, both, both_percent, first_high_percent`; median minutes between the two breaks |
-| `time_profile` | "best windows for mean-reversion research" | a bucket of the window: `start` (New York clock), `dates, mean_abs_change, mean_range, mean_volume, next_bucket_correlation, reversal_percent` | the buckets ranked by `next_bucket_correlation` (most negative first), each with its count; a note that 20 or more buckets were looked at and the best of many is not a finding |
+| `time_profile` | "best windows for mean-reversion research" | a trade date and bucket: `bucket` (its position in the window), `start` (New York clock), `start_window_zone` | per position in the window (review F6: never by New York clock, which moves at a clock change): `bucket`, `start` (its clock in the window's zone, e.g. "09:00 Europe/London"), `start_new_york` (every New York clock it had), `dates, mean_abs_change, mean_range, mean_volume, next_bucket_correlation, reversal_percent`, ranked by `next_bucket_correlation` (most negative first); a note that 20 or more buckets were looked at and the best of many is not a finding |
 | `relationship` | NQ and BTC, NQ and ES | a pair of bars with the same start: both changes (percent) | `bars_aligned, bars_only_first, bars_only_second` (left out as `not_aligned`, never filled), `correlation`, `beta` (change of the first for 1% of the other), the same at each lag both ways, by window, and the minimum, median and maximum over runs of `rolling_dates` trade dates |
 
 Definitions F3 fixes in code and words: an entry moment's price is the OPEN of its bar (rule 1 of section 5 for which bar); a level is
@@ -383,7 +404,15 @@ reached when a bar's high >= it (or low <= it); the entry bar counts; target and
 apart and carried as bounds, never assigned; `finer` bars are not used by studies tonight. `level_break`: the level is the high (low)
 of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it); from that bar,
 `continuation` = level + distance (high side) and the reversal level = `opposite_extreme` (the window's low), `midpoint`, or
-level - `reversal`. `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
+level - `reversal`. The break bar (review F2): if it opened beyond the level the break was at its open and the race starts at that
+bar as for any path; otherwise its extreme on the other side may have come before the break, so if that extreme reaches the reversal
+level the outcome is `undecided_in_break_bar`, else if its extreme beyond the level reaches the continuation level the outcome is
+`continuation` (in that bar), else the race starts at the next bar. The driftless baseline (`first_passage`: stop / (stop + target);
+`level_break`: reversal distance / both distances) is the share of DECIDED paths only when every path is decided, so it is given only
+when at most 2% of the paths (entries, or broken dates) reached neither level, and is otherwise null with the reason in its words
+(review F3). An entry path (`first_passage`, `excursion`, `time_to_move`) that holds the frame's last bar, when its horizon end, at
+the latest 17:00 New York on its trade date, is more than one bar after that bar's end, is left out as `path_incomplete`: the stored
+bars stop before its horizon (an unfinished last session), so how it ended is not known (review F4). `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
 `windows_overlap`); `sigma`: the given window's change over the standard deviation of its change on the 60 trade dates before
 (fewer than 20: `not_enough_history`). `opening_range`: breaks counted from the range's end until `until`. `relationship`: both
 frames at the same bar size, joined on `ts`; changes are close-to-close of consecutive ALIGNED bars inside one segment and one

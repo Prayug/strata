@@ -42,7 +42,10 @@ def _parse_dt(s: pl.Series) -> pl.Series:
             return out
     out = s.str.to_datetime(strict=False, time_unit="us")
     if out.null_count() > s.null_count():
-        raise ValueError(f"cannot read the times in the file (first value {s[0]!r})")
+        # F-159: name the first value that could not be read and its row, not the first value of the file
+        bad = (out.is_null() & s.is_not_null()).arg_true()
+        row = int(bad[0]) if bad.len() else 0
+        raise ValueError(f"cannot read the time on data row {row + 1} of the file ({s[row]!r}); a time is written like 2026-12-01 09:30")
     return out
 
 
@@ -86,7 +89,9 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
     ZoneInfo(tz)
     if kind == "contract":
         if not contract:
-            raise ValueError("a dated contract needs `contract` (NQZ2026 or NQZ26)")
+            # F-148: say which box to fill, in words, with the chosen instrument's own example
+            raise ValueError(f"the file was described as one dated contract, so the Contract box must name it (for example {root}Z2026 or {root}Z26); "
+                             "if the file is a continuous price history instead, choose that under 'What the file holds'")
         sid = contract.upper()
         if not T.SERIES_ID.match(sid) and re.fullmatch(r"[A-Z0-9]+[FGHJKMNQUVXZ]\d{1,2}", sid):
             sid = specs.from_two_digit(sid, date.today())  # NQZ26: the year nearest to today; the file's own dates refine it below

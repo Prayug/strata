@@ -155,7 +155,7 @@ def problems(node, store) -> list[Problem]:
         stored = sorted({(s["series_id"], s["res"]) for s in fs.series(node.symbol)} | {(s["series_id"], s["res"]) for s in (fs.series(spec.mini) if spec.mini else [])})
         what = ", ".join(f"{i} {r}" for i, r in stored[:12]) or "nothing"
         return [Problem("bar_minutes" if stored else "symbol", f"{e}; stored for {node.symbol}: {what}. Write a bar size that is stored (or a whole multiple of one), "
-                                                               "or import bars with `strata futures import`")]
+                                                               "or import intraday bars with the import form at the bottom of the Futures page")]
     p = node.period
     if ch.get("first") and ch.get("last"):
         if (p.start and str(p.start) > ch["last"]) or (p.end and str(p.end) < ch["first"]):

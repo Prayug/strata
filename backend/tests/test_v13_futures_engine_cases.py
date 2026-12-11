@@ -115,13 +115,14 @@ def test_commission_and_slippage_as_planned():
 
 
 # ----------------------------------------------------------------------------- sizing
-@pytest.mark.parametrize("spec,risk,expected", [(NQ, 1000, 4), (MNQ, 1000, 45), (NQ, 214.5, 1)])
+@pytest.mark.parametrize("spec,risk,expected", [(NQ, 1000, 4), (MNQ, 1000, 46), (NQ, 209.5, 1)])
 def test_dollar_risk_sizing_mini_and_micro(spec, risk, expected):
-    # one contract at a 10-point stop: NQ 10*20 + 2*5 + 2*2.25 = 214.50; MNQ 10*2 + 2*0.5 + 2*0.60 = 22.20
+    # one contract at a 10-point stop (rule 5 corrected, review F8: one stop fill's slippage): NQ 10*20 + 5 + 2*2.25 = 209.50;
+    # MNQ 10*2 + 0.5 + 2*0.60 = 21.70 -> floor(1000 / 21.70) = 46
     f = bars([(100, 101, 99, 100), (100, 101, 99, 100)])
     t = only_trade(confirmed(f, plan(symbol=spec.root, exits={"stop": 10}, size={"risk_dollars": risk}), spec=spec))
     assert t["contracts"] == expected
-    per = 10 * spec.multiplier + 2 * spec.tick_value + 2 * spec.commission_per_side
+    per = 10 * spec.multiplier + spec.tick_value + 2 * spec.commission_per_side  # one stop fill's slippage (review F8)
     assert t["risk"] == pytest.approx(per * expected)
 
 
@@ -197,7 +198,9 @@ def test_flat_at_and_session_end():
     f = bars([(100, 101, 99, 100), (100, 101, 99, 101), (101, 102, 100, 102)])
     t = only_trade(confirmed(f, plan(exits={"flat_at": "09:40"})))
     assert t["exit_reason"] == "flat_at" and t["exit_time"] == "2026-03-03T14:40:00Z"
-    t = only_trade(confirmed(f, plan()))
+    assert only_trade(confirmed(f, plan()))["exit_reason"] == "end_of_data"  # the bars stop at 09:45, long before 17:00 (review F4)
+    f2 = bars([(100, 101, 99, 100), (100, 101, 99, 101), (101, 102, 100, 102)], day2=[(102, 102, 102, 102)])
+    t = only_trade(confirmed(f2, plan(weekdays=["tue"])))
     assert t["exit_reason"] == "session_end" and t["exit_price"] == 101.75
 
 
@@ -351,15 +354,15 @@ def test_run_figures_and_equity_from_the_confirmed_trades():
     assert fg["net_pnl"] == pytest.approx(186.0) and fg["commission"] == pytest.approx(9.0) and fg["slippage"] == pytest.approx(15.0)  # the target fill has none
     assert fg["profit_factor"] == pytest.approx(395.5 / 209.5) and fg["max_drawdown_dollars"] == pytest.approx(209.5)
     assert fg["by_exit_reason"] == {"target": {"trades": 1, "net_pnl": pytest.approx(395.5)}, "stop": {"trades": 1, "net_pnl": pytest.approx(-209.5)}}
-    assert fg["average_r"] == pytest.approx((395.5 / 214.5 - 209.5 / 214.5) / 2)
+    assert fg["average_r"] == pytest.approx((395.5 / 209.5 - 209.5 / 209.5) / 2)  # risk 209.50 a contract (rule 5, review F8)
     assert [e["equity"] for e in out["conservative"]["equity"]] == pytest.approx([10395.5, 10186.0])
     assert out["check"]["agree"] and out["check"]["trades_compared"] == 4
     assert any("assumption" in n for n in out["conservative"]["notes"])
 
 
 def test_scaling_in_adds_at_the_next_open_and_the_entry_price_becomes_the_average():
-    f = bars([(100, 106, 99, 105), (105, 106, 104, 105), (105, 106, 104, 105)])
-    t = only_trade(confirmed(f, plan(exits={"stop": 10}, adds=[{"after": 5, "when": "favourable", "contracts": 1}])))
+    f = bars([(100, 106, 99, 105), (105, 106, 104, 105), (105, 106, 104, 105)], day2=[(105, 105, 105, 105)])  # not the data's last date (F4)
+    t = only_trade(confirmed(f, plan(exits={"stop": 10}, adds=[{"after": 5, "when": "favourable", "contracts": 1}], weekdays=["tue"])))
     # 106 is 5.75 above the entry of 100.25: seen at 09:35's close, one more contract at 09:35's open of 105 + 1 tick
     assert [(x["reason"], x["contracts"], x["price"]) for x in t["fills"]] == [("at_time", 1, 100.25), ("add", 1, 105.25), ("session_end", 2, 104.75)]
     assert t["entry_price"] == pytest.approx(102.75) and t["contracts"] == 2 and t["stop_price"] == 90.25

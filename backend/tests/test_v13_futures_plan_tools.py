@@ -104,7 +104,7 @@ def test_study_brief_carries_counts_baseline_and_interval(store, tmp_path):
     b = tools.run(ST, store, tmp_path / "r")["brief"]
     assert b["status"] == "confirmed" and b["kind"] == "study"
     assert b["trade_dates"]["used"] > 0 and b["baseline"]["break_even_percent"] == pytest.approx(100 / 3)
-    assert "Target first on" in b["headline"]
+    assert "target first on" in b["headline"].lower()  # the wording of studies.py (per side, since fix4 futures)
 
 
 def test_a_study_whose_reference_disagrees_is_withheld_without_figures(store, tmp_path, monkeypatch):

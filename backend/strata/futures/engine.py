@@ -24,6 +24,7 @@ __all__ = ["SUPPORTED", "features_of", "refusals", "simulate", "compare", "summa
 UTC = timezone.utc
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _TIME_EXITS = ("max_minutes", "flat_at", "session_end", "roll", "end_of_data")
+_AT_CLOSE = frozenset(_TIME_EXITS) | {"daily_loss_limit"}  # exits filled at the bar's close: the trade was open for the whole bar
 
 
 def round_to_tick(price: float, tick: float) -> float:
@@ -352,23 +353,32 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
 
     def time_exit(i0: int) -> tuple[int, str]:
         cands = []
+        due = {}  # the moment each time exit is for, to tell an exit the plan made from one forced by the data stopping
         if ex.max_minutes is not None:
             lim = b.ts[i0] + ex.max_minutes * 60_000_000
             j = int(np.searchsorted(b.end, lim, side="right")) - 1
             cands.append((max(j, i0), "max_minutes"))
+            due["max_minutes"] = lim
         if ex.flat_at is not None:
             for di in range(b.day_of[i0], len(b.days) if ex.overnight else b.day_of[i0] + 1):
                 j = flat_by_day[di]
                 if j >= i0:
                     cands.append((j, "flat_at"))
+                    due["flat_at"] = _resolve(ex.flat_at.clock, ex.flat_at.zone, b.days[di])
                     break
         if not ex.overnight:
             cands.append((int(b.day_end[b.day_of[i0]]), "session_end"))
+            due["session_end"] = _resolve(T.BREAK_NY[0], "America/New_York", b.days[b.day_of[i0]])
         if b.seg_last[i0] < b.n - 1:  # the frame's last bar is the end of the data, not a roll
             cands.append((int(b.seg_last[i0]), "roll"))
         cands.append((b.n - 1, "end_of_data"))
         j = min(x[0] for x in cands)
-        return j, next(r for r in _TIME_EXITS if (j, r) in cands)
+        why = next(r for r in _TIME_EXITS if (j, r) in cands)
+        # Design rule 9: at the data's last bar, a time exit whose moment is more than one bar after that bar's end did not happen:
+        # the bars stop there (an unfinished last session), so the trade is cut by the end of the data and named so.
+        if j == b.n - 1 and why in due and due[why] - b.end[j] > b.bar:
+            why = "end_of_data"
+        return j, why
 
     ctx = {"tick": tick, "mult": mult, "comm": comm, "slip": slip, "slip_t": costs.slippage_ticks_target, "conv": convention,
            "entry_type": plan.entry.type, "time_exit": time_exit, "adds": plan.adds, "trail": ex.trail, "be": ex.break_even, "finer": fb}
@@ -472,7 +482,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         t.stop0 = round_to_tick(t.avg - side * dist["stop"], tick) if "stop" in dist else None
         tg = [(round_to_tick(t.avg + side * p, tick), x.fraction) for x, p in zip(ex.targets, tp)]
         t.targets0 = sorted(tg, key=lambda x: x[0] * side)
-        t.risk = (dist["stop"] * mult + 2 * slip * tv + 2 * comm) * q if "stop" in dist else None
+        # rule 5: what a full stop costs. The stop is placed from the entry price that already includes the entry's slippage, so only the
+        # stop fill's own slippage is added to the distance, with the two commissions.
+        t.risk = (dist["stop"] * mult + slip * tv + 2 * comm) * q if "stop" in dist else None
         return (t, _path(b, t, ctx))
 
     def admit_day(di: int, cutoff: int | None, active: list) -> tuple[list, list]:
@@ -509,7 +521,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             if bad or any(x is None for x in tp):
                 skip("distance_unavailable", "not enough bars before the entry, inside its segment, for the average true range")
                 continue
-            per = dist["stop"] * mult + 2 * slip * tv + 2 * comm if "stop" in dist else None
+            per = dist["stop"] * mult + slip * tv + 2 * comm if "stop" in dist else None  # rule 5, as in make()
             if plan.size.contracts is not None:
                 q = plan.size.contracts
             else:
@@ -552,12 +564,15 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         if acct.daily_loss_limit is not None:
             tot = np.zeros(z - a + 1)
             for t, r in carried + new:
+                # Rule 10 counts what a trade made or lost during THIS trade date: a trade carried in from an earlier date starts the
+                # date at its running result at the last bar before the date's first bar, not at zero.
+                base = r["close_series"][a - 1 - t.i0] if t.i0 < a else 0.0
                 lo, hi = max(t.i0, a), min(r["exit_i"], z)
                 if hi >= lo:
                     cs = np.asarray(r["close_series"][lo - t.i0: hi - t.i0 + 1])
-                    tot[lo - a: hi - a + 1] += cs
+                    tot[lo - a: hi - a + 1] += cs - base
                 if a <= r["exit_i"] < z:
-                    tot[r["exit_i"] - a + 1:] += r["pnl"]
+                    tot[r["exit_i"] - a + 1:] += r["pnl"] - base
             hit = np.flatnonzero(tot <= -acct.daily_loss_limit + 1e-9)
             if hit.size:
                 k = a + int(hit[0])
@@ -591,7 +606,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         out_trades.append({
             "entry_time": _iso_us(b.ts[t.i0]), "exit_time": _iso_us(b.end[e]), "trade_date": b.days[b.day_of[e]].isoformat(),
             "pnl": r["pnl"], "costs": r["commission"] + r["slippage"], "contracts": r["max_q"],
-            "mfe": max(0.0, max(m["high"] for m in marks)), "mae": min(0.0, min(m["low"] for m in marks)), "marks": marks,
+            # mfe: only prices known to come while the trade was open. An exit at the exit bar's close (a time exit, the loss limit) held
+            # through the whole bar; a stop or target inside the bar may come before the bar's best price, so then that bar is in
+            # mfe_upper only and mfe has the bars before it and the result the trade left with (rule 12)
+            "mfe": max(0.0, max(m["high"] for m in marks)) if r["exit_reason"] in _AT_CLOSE else max([0.0, r["pnl"]] + [m["high"] for m in marks[:-1]]),
+            "mfe_upper": max(0.0, max(m["high"] for m in marks)),
+            "mae": min(0.0, min(m["low"] for m in marks)), "marks": marks,
             "id": t.id, "root": spec.root, "series": b.series, "contract": b.contract[t.i0], "segment": int(b.seg[t.i0]),
             "side": "long" if t.side > 0 else "short", "entry_trade_date": b.days[b.day_of[t.i0]].isoformat(),
             "entry_price": r["entry_price"], "exit_price": r["exit_price"], "entry_reason": t.reason, "exit_reason": r["exit_reason"],
@@ -625,7 +645,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
 # ----------------------------------------------------------------------------- the check and the figures
 _EXACT = ("entry_time", "exit_time", "trade_date", "side", "contracts", "contract", "segment", "entry_reason", "exit_reason", "linked_to")
 _PRICES = ("entry_price", "exit_price", "stop_price")
-_MONEY = ("pnl", "costs", "gross", "commission", "slippage", "mfe", "mae", "risk")
+_MONEY = ("pnl", "costs", "gross", "commission", "slippage", "mfe", "mfe_upper", "mae", "risk")
 
 
 def compare(a: T.EngineResult, b: T.EngineResult) -> dict:
@@ -691,7 +711,9 @@ def summarise(result: T.EngineResult, plan, spec) -> dict:
     return {
         "trades": len(tr), "winners": len(win), "losers": len(loss),
         "win_rate_percent": 100.0 * len(win) / len(tr) if tr else None,
+        # gross_pnl is after slippage (slippage is inside the fill prices); gross_pnl_before_slippage - total_costs = net_pnl (F9)
         "net_pnl": sum(pnl), "gross_pnl": sum(t["gross"] for t in tr), "total_costs": sum(t["costs"] for t in tr),
+        "gross_pnl_before_slippage": sum(t["gross"] + t["slippage"] for t in tr),
         "commission": sum(t["commission"] for t in tr), "slippage": sum(t["slippage"] for t in tr),
         "average_trade": sum(pnl) / len(tr) if tr else None, "average_winner": sum(win) / len(win) if win else None,
         "average_loser": sum(loss) / len(loss) if loss else None,

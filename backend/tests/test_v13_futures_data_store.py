@@ -105,7 +105,7 @@ def test_provider_continuous_series_is_stored_as_such_and_its_roll_jump_is_flagg
     assert frame.filter(pl.col("trade_date") < jump)["segment"].max() < frame.filter(pl.col("trade_date") >= jump)["segment"].min()
     rep = quality.report_dataset(fs, key)
     assert [r["how"] for r in rep["rolls"] if r["trade_date"] == "2026-09-14"] == ["detected"]
-    assert any("located by their size" in w for w in rep["warnings"])
+    assert any("located by the size of the price jump" in w for w in rep["warnings"])  # fix4: the roll warning in plain words
     # the jump is in the stored prices, not smoothed
     assert frame.filter(pl.col("trade_date") == jump)["open"][0] - frame.filter(pl.col("trade_date") < jump)["close"][-1] > 290
 
@@ -178,7 +178,7 @@ def test_import_refuses_what_it_cannot_honour(fs, tmp_path):
     pl.DataFrame({"Timestamp": ["2026-10-05 13:00:00"], "Open": [1.0]}).write_csv(p)
     with pytest.raises(ValueError, match="built series"):
         importers.import_file(fs, str(p), "NQ", "built_continuous")
-    with pytest.raises(ValueError, match="needs `contract`"):
+    with pytest.raises(ValueError, match="the Contract box must name it"):  # fix4 F-148: the box is named in words
         importers.import_file(fs, str(p), "NQ", "contract")
     with pytest.raises(ValueError, match="no high, low, close"):
         importers.import_file(fs, str(p), "NQ", "contract", contract="NQZ2026")
@@ -220,13 +220,14 @@ def test_scout_style_files_are_normalised_strays_dropped_and_sentinels_removed(f
 
 def test_providers_make_no_request_when_offline(monkeypatch):
     monkeypatch.setenv("STRATA_OFFLINE", "1")
-    with pytest.raises(providers.ProviderError, match="OFFLINE"):
+    # V13 integration: CNBC is never fetched, offline or not (its terms forbid automated collection); see the test below
+    with pytest.raises(providers.ProviderError, match="terms forbid automated collection"):
         providers.CnbcFutures().fetch("NQ", "5m", date(2026, 12, 1), date(2026, 12, 2))
     with pytest.raises(providers.ProviderError, match="OFFLINE"):
         providers.CoinbaseSpot().fetch("BTC", "1m", date(2026, 12, 1), date(2026, 12, 1))
 
 
-def test_cnbc_answer_is_parsed_and_its_contract_read_from_the_company_name(monkeypatch, tmp_path):
+def test_cnbc_answer_is_parsed_and_its_contract_read_from_the_company_name_but_cnbc_is_never_fetched(monkeypatch, tmp_path):
     # SYNTHETIC answer in the shape CNBC gave on 2026-12-11: the front alias carries a numeric symbol, the month is in companyName
     def bar(ms, p):
         return {"open": f"{p:.4f}", "high": f"{p + 1:.4f}", "low": f"{p - 1:.4f}", "close": f"{p:.4f}", "volume": 5, "tradeTime": "x", "tradeTimeinMills": ms}
@@ -235,10 +236,17 @@ def test_cnbc_answer_is_parsed_and_its_contract_read_from_the_company_name(monke
     assert providers.CnbcFutures.contract_named(answer["barData"], "NQ") == "NQZ26"
     df = providers.CnbcFutures.parse(answer)
     assert df["ts"].to_list() == [datetime(2026, 12, 1, 14, 30, tzinfo=timezone.utc), datetime(2026, 12, 1, 14, 35, tzinfo=timezone.utc)] and df["open"][1] == 20001.0
+    # V13 integration: the product does not fetch from CNBC's chart back end by itself (its terms forbid automated collection); the
+    # stored sample came in once as files. Neither fetch nor ingest may open a connection, even with STRATA_OFFLINE unset.
     monkeypatch.delenv("STRATA_OFFLINE", raising=False)
+    import socket
+
+    def no_network(*a, **k):
+        raise AssertionError("a network connection was attempted")
+    monkeypatch.setattr(socket.socket, "connect", no_network)
     src = providers.CnbcFutures()
-    monkeypatch.setattr(src.http, "get", lambda url, params=None: answer if "20261202" in url else {"barData": {"priceBars": []}})
-    [(sid, bars, desc)] = src.fetch("NQ", "5m", date(2026, 12, 1), date(2026, 12, 1))
-    assert sid == "NQZ2026" and bars.height == 2 and desc["series_kind"] == "contract" and desc["delayed"] == "unknown"
+    with pytest.raises(providers.ProviderError, match="does not fetch from CNBC"):
+        src.fetch("NQ", "5m", date(2026, 12, 1), date(2026, 12, 1))
     fs = FuturesStore(MarketStore(tmp_path / "market"))
-    assert [k.id for k in src.ingest(fs, "NQ", "5m", date(2026, 12, 1), date(2026, 12, 1))] == ["cnbc/NQZ2026/futures/trade/5m/v1"]
+    with pytest.raises(providers.ProviderError, match="does not fetch from CNBC"):
+        src.ingest(fs, "NQ", "5m", date(2026, 12, 1), date(2026, 12, 1))

@@ -81,7 +81,8 @@ def test_first_passage_counts_target_stop_both_in_one_bar_and_neither_apart():
     assert f["target_first_percent_high"] == pytest.approx(200 / 3)  # ... and as the target
     assert f["median_minutes_to_target"] == pytest.approx(10.0)
     assert f["median_minutes_to_stop"] == pytest.approx(5.0)
-    assert r["baseline"]["break_even_percent"] == pytest.approx(100 * 5 / 15)
+    assert f["break_even_percent"] == pytest.approx(100 * 5 / 15)
+    assert r["baseline"]["break_even_percent"] is None  # 1 of 4 reached neither (25% > 2%): no driftless baseline (review F3)
     assert [x["outcome"] for x in r["rows"]] == ["target", "stop", "both_in_one_bar", "neither"]
     assert r["rows"][0]["time"] == "2026-01-05T14:30:00Z"            # each moment can be opened
 
@@ -240,7 +241,7 @@ def test_asia_high_break_reaching_the_asia_low_before_another_50_points():
     day1 = _asia_then_watch(6, asia, [(100, 111, 100, 111), (111, 161, 110, 160), 160, 160])        # broken at 01:00; 160 = 110 + 50 next -> continuation
     day2 = _asia_then_watch(7, asia, [(100, 112, 100, 101), (101, 102, 89, 90), 90, 90])            # broken; then the Asia low 90 -> reversal
     day3 = _asia_then_watch(8, asia, [(100, 109, 95, 100)] * 4)                                    # never broken
-    day4 = _asia_then_watch(9, asia, [(100, 165, 85, 100), 100, 100, 100])                          # broken and both levels in one bar
+    day4 = _asia_then_watch(9, asia, [(111, 165, 85, 100), 100, 100, 100])                          # opens beyond 110 (the break at its open), then both levels in one bar (review F2)
     p = plan({"type": "level_break", "of": "asia", "side": "high", "watch": {"start": {"clock": "15:00", "zone": "Asia/Tokyo"}, "end": "05:00"},
               "continuation": 50, "reversal_to": "opposite_extreme"}, bar_minutes=60)
     r = confirmed(frame(day1 + day2 + day3 + day4, minutes=60), p, minutes=60)
@@ -355,7 +356,8 @@ def test_level_break_low_side_with_a_midpoint_reversal_and_the_period_and_weekda
 
 def test_time_to_move_in_one_direction_ignores_the_other():
     rows = bars(datetime(2026, 1, 5, 9, 30), [(100, 101, 70, 75), (75, 121, 75, 120)])
-    p = lambda direction: plan({"type": "time_to_move", "entries": {"type": "at_time", "at": "09:30"}, "moves": [20], "direction": direction})
+    p = lambda direction: plan({"type": "time_to_move", "entries": {"type": "at_time", "at": "09:30"}, "moves": [20], "direction": direction,
+                                "horizon": {"minutes": 10}})  # the two bars are the whole horizon (without one the path is incomplete, review F4)
     assert confirmed(frame(rows), p("up"))["figures"]["20"]["median_minutes"] == 10.0
     assert confirmed(frame(rows), p("down"))["figures"]["20"]["median_minutes"] == 5.0
     assert confirmed(frame(rows), p("either"))["figures"]["20"]["median_minutes"] == 5.0

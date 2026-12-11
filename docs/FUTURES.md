@@ -7,16 +7,42 @@ reference) and gives figures only when the two agree. The language is in `plan_g
 (`backend/strata/futures/guide.py`); the design is `docs/FUTURES_DESIGN.md`.
 
 ## What data there is, and what it can and cannot answer
-- Intraday bars of the current dated contracts from CNBC (research use, delay unknown): NQZ2026, ESZ2026, RTYZ2026, YMZ2026,
+- Intraday bars of the current dated contracts from CNBC (a sample collected once on 2026-12-11; delay unknown; Strata does not fetch
+  CNBC: its terms forbid automated collection): NQZ2026, ESZ2026, RTYZ2026, YMZ2026,
   MYMZ2026 at 1, 5, 10, 30 and 60 minutes. A plan uses a dated contract from the date it became the front month
   (2026-09-10), so **every intraday answer below rests on 67 trade dates, 2026-09-10 to 2026-12-11**: one contract, one quarter,
   one market regime. That is what happened then, not what usually happens.
 - CNBC daily continuous series (NQ.c from 2005 and the others) and BTC spot (Coinbase 5-minute from 2026-09-02). Daily bars are
   refused by every futures plan, because a daily bar cannot place a moment, a window or a stop inside a trade date.
-- Micros (MNQ, MES, M2K) have no bars of their own: they are priced from the mini's bars with the micro's multiplier, and the
-  reading says so.
-- Multi-year intraday history is not stored. Import your own files with `strata futures import` (see `importers.import_file`).
-- Every result's `notes` say this (the series, the dates, "Short history" under 60 trade dates, "Only N trades" under 30).
+- The CNBC-derived bars are a sample collected once, on 2026-12-11. Strata never fetches them (the CNBC provider refuses every fetch
+  and ingest); loading the sample on the Futures page copies the collected files into the store and changes nothing else.
+- Micro contracts are priced from their mini contract's bars, with the micro's multiplier, where the micro has no bars of its own
+  stored: MNQ (from NQ), MES (from ES) and M2K (from RTY) in the sample, and the reading says so. MYM has bars of its own in the
+  sample (MYMZ2026), and a plan for MYM reads them. The Futures page works this out from the store, not from a fixed list.
+- Deep history is the owner's own purchase: multi-year intraday bars are not part of the sample. Bars you buy or export are
+  imported from files on the Futures page ("How do I add bars of my own?": a preview with its quality check first, nothing stored
+  until you confirm) or with `strata futures import` (see `importers.import_file`). An imported continuous file is stored under an
+  id of its own (`ES.c.import`), never over a provider's series. A daily file is stored and listed, but futures studies and
+  backtests refuse daily bars, and the preview says so before anything is stored.
+- Every statement on the Futures page about how much history is stored (the headline, "what this data can and cannot support",
+  each series' "Can a question use it?") is computed from the store when the page is read; the short-history threshold (250 trade
+  dates) is the server's (`strata.futures.run.SHORT_HISTORY_DATES`).
+- A plan that names a provider (`"series": {"provider": "import"}`) reads only that provider's bars, or is refused in words.
+- On a backtest's page, "before costs" is at the market's prices: the fill prices hold the slippage, so it is added back once and
+  before costs - commissions - slippage = after costs (per trade and in total).
+- Every result's `notes` say this (the series, the dates, "Short history" under 250 trade dates (about a year), "Only N trades"
+  under 30). A backtest's headline carries a 95% interval of its net result (a moving-block bootstrap over its trade dates), and
+  the notes say when that interval includes zero and when the sides were drawn at random. A run whose direction (or side) is a
+  seeded draw starts its headline "Random direction (seed N), a baseline, not a rule:" (also on the page of an older record).
+- A `first_passage` study of `side: "both"` gives each side its own headline figure and 95% interval
+  (`target_first_percent:long`, `target_first_percent:short`), then the pooled figure; a long and a short are two questions.
+- A `sessions` study leads with each window's range (high minus low) and its interval (`mean_range_points:<window>`), and ranks
+  the windows by it (`ranked_by_mean_range_points`; `ranked_by_mean_up_points` is kept). The high above the open is an excursion.
+- Times on the pages name their zone (the exchange's, New York's). "Your clock" on the Futures page and on a result adds one more
+  zone beside them (Pacific by default on a west-coast Mac; kept in the browser). It changes how a moment is written, never a
+  window, an entry time or a figure: those are calculated in the zone the plan names. Pacific is 3 hours behind New York all year
+  (both change their clocks on the same dates). A trade's chart opens on the hour before its entry to the hour after its exit,
+  with a link to the whole trade date.
 
 ## Sessions
 Times are in their own zone; a trade date runs 18:00 New York the evening before to 17:00. `asia` 09:00-15:00 Tokyo (the evening
@@ -24,38 +50,49 @@ before in New York), `london` 08:00-13:00 London, `ny_morning` 09:30-12:00, `ny_
 `eth` 18:00-17:00, or your own window. Daylight saving is handled per zone. A window is used only on dates it is complete;
 the others are counted in `left_out`.
 
-## Demonstration on the stored bars (run 2026-12-11)
-Run in an isolated copy of the data (sandbox `futures-f4`), through `strata.futures.tools.run`, which checks the plan, runs
+## Demonstration on the stored bars (run 2026-12-11, re-run after the review's corrections)
+Run in an isolated copy of the data (sandbox `futures-f4`, re-run in `fx3-futures`), through `strata.futures.tools.run`, which checks the plan, runs
 it, and stores the result in the plan result store so that it appears in the library. All results are confirmed: the
 two calculations agreed. Backtests use 1 tick of slippage and $2.25 a contract a side (Strata's assumption; set your own).
 Every one of them is a simulation on recorded 5-minute (or 1-minute) bars of NQZ2026 or ESZ2026 from CNBC, 2026-09-10 to 2026-12-11.
 
 1. **Random NQ entries at 06:30 Pacific, 20-point stop, 40-point target** (seed 1, closed at 16:00 New York; result `cfa217793b02`).
-   "66 trades, net $-8,952 after $882 of costs, 22.7% winners, average $-136 a trade (with the 5 ambiguous bars taken the other
-   way: net $-2,927)." 1 entry skipped (no bar); 18 bars that reached both levels were settled with 1-minute bars. Average holding
+   "66 trades, net $-8,952 (95% interval $-15,386 to $-3,336) after $297 of commission and $585 of slippage (inside the fill
+   prices), 22.7% winners, average $-136 a trade (with the 5 ambiguous bars taken the other way: net $-2,927)." 1 entry skipped (no bar); 18 bars that reached both levels were settled with 1-minute bars. Average holding
    time 5 minutes: at the 09:30 New York open a 20-point stop is narrow.
 2. **1:1 against 1:2 in the London session** (one random entry every 60 minutes, stop 20, closed 09:30 New York).
-   1:1 (`34d0ef853ed4`): "333 trades, net $-2,478 after $3,998 of costs, 49.8% winners, average $-7 a trade."
-   1:2 (`66d3ee1795c0`): "315 trades, net $8,042 after $4,002 of costs, 36.2% winners, average $26 a trade."
-   Costs are about half the 1:1 result's size. With random sides this is a control, not a strategy, and one quarter is short.
+   1:1 (`34d0ef853ed4`): "333 trades, net $-2,478 (95% interval $-20,439 to $12,576) after $1,498 of commission and $2,500 of
+   slippage (inside the fill prices), 49.8% winners, average $-7 a trade."
+   1:2 (`66d3ee1795c0`): "315 trades, net $8,042 (95% interval $-14,085 to $25,178) after $1,418 of commission and $2,585 of
+   slippage (inside the fill prices), 36.2% winners, average $26 a trade."
+   Both intervals include zero, so neither sign is established. With random sides this is a control, not a strategy, and one quarter is short.
 3. **Share of NQ entries reaching +50 before -25** (every 30 minutes in London, both sides, until 16:00; `706def326abb`).
-   "Target first on 34.6% of 1338 entries (95% interval 32.6 to 36.0), against 33.3% for a driftless path, over 67 trade dates."
-   Long 32.8%, short 36.4%; 4 entries had both levels in one bar (bounds 34.5% to 34.8%). The interval includes 33.3%.
+   "Target first on 34.6% of the 1316 entries decided by one level first (95% interval 32.6 to 35.9) (1320 entries, 0 reached
+   neither, 4 reached both in one bar), against 33.3% for a driftless path, over 66 trade dates."
+   Long 32.5%, short 36.7%; bounds 34.5% to 34.8%. The interval includes 33.3%. 9 entries of the unfinished last date (its bars stop
+   at 12:00 UTC) are left out as `path_incomplete` (before the review they were counted, 1 of them as neither: 1338 entries). The
+   driftless share stop / (stop + target) is given because every entry was decided (it is withheld when more than 2% reach neither
+   level, as with a short horizon).
 4. **Asia high taken: how often it reverses** (to the Asia low before 50 more points, watched 15:00 Tokyo to 16:00 New York; `db2e6d807f69`).
-   "Broken on 64.1% of 64 trade dates; of the breaks, reversal first 17.1% (95% interval 5.4 to 26.8) and continuation first 82.9%."
-   That is 7 reversals in 41 breaks; 3 dates left out (Asia window incomplete).
-5. **New York open against Asia open** (`d1990869e9eb`): mean rise from the window's open / mean fall, in points:
-   Asia 122.1 / 152.6 (67 dates), London 112.3 / 114.8 (66), New York morning 179.5 / 200.7 (66), New York afternoon 112.0 / 161.0 (64).
-   The New York morning has the largest favourable excursion from its open (interval for its mean rise 137.2 to 216.4).
+   "Broken on 64.1% of 64 trade dates; of the breaks, reversal first 17.1% (95% interval 5.4 to 26.8) and continuation first 82.9%
+   of the 41 decided." That is 7 reversals in 41 breaks; 3 dates left out (Asia window incomplete). The break bar decides only what
+   came after the break: here no break bar reached the Asia low, so no break was undecided. With a reversal level close to the
+   level (for example 20 points back) many 5-minute break bars reach both, and the headline then gives the range.
+5. **New York open against Asia open** (`d1990869e9eb`): on average how far the window's high was above its open / its low below,
+   and the mean change, in points: Asia 122.1 / 152.6, change -26.7 (67 dates); London 112.3 / 114.8, -5.6 (66); New York morning
+   179.5 / 200.7, -11.8 (66); New York afternoon 112.0 / 161.0, -32.4 (64). The New York morning has the largest excursions from its
+   open both ways (interval for its mean high above the open 137.2 to 216.4); these are excursions, not changes.
 6. **How long NQ takes to move 20, 50, 100 points** (1-minute bars, from each hour of regular hours, either way; `dbe017d6fffe`):
    20 points: reached on 100% of 456 entries, median 2 minutes; 50: 95.8%, median 12 minutes (19 censored at the session end);
    100: 76.3%, median 30 minutes among those reached (108 censored). The median of the reached understates the typical time when many are censored.
 7. **Both sides of the opening range** (09:30, 30 minutes, until 16:00; `7f6ec0572604`):
    "Both sides of the opening range were passed on 29.7% of 64 trade dates (95% interval 21.9 to 37.5)." The high was passed first on 58.7%.
 8. **NQ against ES at the same dollar risk** (09:30 New York, random side seed 1 (the same draws for both), stop 0.1%, target 0.2%,
-   $1,000 risk a trade): NQ (`f64d3cf9f423`) 1 contract a trade, $593 mean risk: "66 trades, net $-12,797 after $882 of costs, 22.7% winners";
-   ES (`b557c438a149`) 2 contracts a trade, $819 mean risk: "66 trades, net $-15,594 after $3,494 of costs, 24.2% winners".
-   Whole contracts make the dollars risked differ (NQ's single contract uses about $593 of the $1,000); ES pays four times NQ's costs here.
+   $1,000 risk a trade): NQ (`f64d3cf9f423`) 1 contract a trade, $588 mean risk: "66 trades, net $-12,797 (95% interval $-23,942 to
+   $-1,090) after $297 of commission and $585 of slippage"; ES (`b557c438a149`) 2 contracts a trade, $794 mean risk: "66 trades, net
+   $-15,594 (95% interval $-30,353 to $-1,868) after $594 of commission and $2,900 of slippage". A contract's risk is what a full stop
+   costs (the distance, one tick of slippage on the stop fill, two commissions). Whole contracts make the dollars risked differ (NQ's
+   single contract uses about $588 of the $1,000); ES pays four times NQ's costs here.
 9. **NQ and BTC** (5-minute bars, regular hours, from 2026-09-10; BTC spot from Coinbase; `581ad8d8420d`):
    "Correlation of bar-to-bar changes 0.525 (95% interval 0.451 to 0.623) over 5079 aligned bars; beta 0.322" (NQ moves 0.32% for
    1% of BTC). 69 BTC bars without an NQ bar were left out, never filled; lags of 1 to 3 bars show correlations near 0.
@@ -63,6 +100,25 @@ Every one of them is a simulation on recorded 5-minute (or 1-minute) bars of NQZ
 Refusals the tools gave, in words: a daily plan ("daily bars cannot place a moment, a window or a stop inside a trade date"),
 09:30 on 60-minute bars ("not on the 60-minute bar grid"), a bar size not stored (it lists what is stored), a relationship whose
 other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from NQ bars".
+
+## Conventions corrected after the review (2026-12-11)
+- A daily loss limit counts what the trades made or lost during the trade date: a trade carried from an earlier date counts from its
+  result at the start of that date, not from its entry.
+- A trade still open when the stored bars stop is closed there as `end_of_data`, even when a flat time, a time limit or the session's
+  end was due later. A record made before this correction that named such a last exit `flat_at` or `max_minutes` (its exit more than
+  one bar before the planned moment) is shown on its page as end of the data, with a note; its figures are unchanged. The assistant's
+  tools say the same (V13 fix 6): `get_result`'s brief counts such a trade under `end_of_data` and adds the notice to its notes,
+  `get_trades` / `get_trade` name it `end_of_data` with `exit_reason_stored`, and the library view adds the notice. The stored record
+  is never rewritten.
+- A run in which nothing qualified and every check passed (status "empty") is a confirmed "none", not a withheld result: the brief
+  carries `empty` and an `answer` that says why ("No trade date qualified: of the 67 trade dates in the period, none could be used
+  (67 because the condition's window and the window measured overlap ...)"); the result page reads `empty` / `empty_lead`.
+- `mfe` counts only prices known to come while the trade was open; `mfe_upper` also counts the exit bar's best price.
+- `level_break`: the break bar cannot decide a reversal with an extreme that may have come before the break (`undecided_in_break_bar`,
+  carried in the bounds). `time_profile` groups a window's stretches by their place in the window, named on the window's own clock.
+- `first_passage`: the percent is of the entries decided by one level first, and the driftless baseline is given only when at most 2%
+  of the entries reached neither level. A path of `first_passage`, `excursion` or `time_to_move` whose horizon the stored bars do not
+  reach (the unfinished last date) is left out as `path_incomplete`.
 
 ## Limits, plainly
 - Three months of one contract: none of these figures is evidence about other years. Intervals are block bootstraps over trade

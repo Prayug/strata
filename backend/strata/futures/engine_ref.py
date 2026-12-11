@@ -308,6 +308,11 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     last_side = None
     amb_bars = resolved = 0
 
+    def full_stop_loss(stop_points: float) -> float:
+        """Rule 5, a contract's risk: entered at p.avg (its slippage is in that price), stopped stop_points away from p.avg with one stop
+        fill's slippage, and a commission each way."""
+        return stop_points * mult + slip * tick * mult + comm + comm
+
     def running(p: _Pos, price: float) -> float:
         return p.realised + p.qty * (price - p.avg) * p.side * mult - p.comm_paid
 
@@ -386,6 +391,17 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     def entries_of(p: _Pos) -> list[dict]:
         return [p.fills[0]] + [f for f in p.fills[1:] if f["reason"] == "add"]
 
+    def best_while_open(p: _Pos, pnl: float) -> float:
+        """Rule 12, mfe: the best result the trade is known to have had while open. Every bar before the exit bar was wholly inside the
+        trade, and so was the exit bar when the trade left at its close (time exits and the loss limit); after a stop or target inside
+        the exit bar only the result the trade left with is known to come before the exit. Never below zero."""
+        best = max(0.0, pnl)
+        whole_last_bar = p.last_reason in ("max_minutes", "flat_at", "session_end", "roll", "end_of_data", "daily_loss_limit")
+        for m in (p.marks if whole_last_bar else p.marks[:len(p.marks) - 1]):
+            if m["high"] > best:
+                best = m["high"]
+        return best
+
     def close_trade(p: _Pos, i: int) -> None:
         nonlocal realised_total
         gross = p.realised
@@ -396,7 +412,8 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         t: dict = {
             "entry_time": p.fills[0]["time"], "exit_time": _iso(rows[i]["ts"] + bar), "trade_date": rows[i]["trade_date"].isoformat(),
             "pnl": pnl, "costs": p.comm_paid + p.slip_paid, "contracts": p.max_q,
-            "mfe": max(0.0, max(m["high"] for m in p.marks)), "mae": min(0.0, min(m["low"] for m in p.marks)), "marks": p.marks,
+            "mfe": best_while_open(p, pnl), "mfe_upper": max(0.0, max(m["high"] for m in p.marks)),
+            "mae": min(0.0, min(m["low"] for m in p.marks)), "marks": p.marks,
             "id": p.id, "root": spec.root, "series": rows[p.i0]["series"], "contract": rows[p.i0]["contract"], "segment": rows[p.i0]["segment"],
             "side": "long" if p.side > 0 else "short", "entry_trade_date": rows[p.i0]["trade_date"].isoformat(),
             "entry_price": sum(f["price"] * f["contracts"] for f in entries_of(p)) / sum(f["contracts"] for f in entries_of(p)), "exit_price": sum(f["price"] * f["contracts"] for f in exits) / xq,
@@ -411,7 +428,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         trades.append(t)
         realised_total += pnl
         d = rows[i]["trade_date"]
-        day_closed[d] = day_closed.get(d, 0.0) + pnl
+        day_closed[d] = day_closed.get(d, 0.0) + pnl - p.day_base  # only what the trade made or lost during this trade date
         open_pos.remove(p)
 
     next_id = 1
@@ -437,18 +454,23 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         p.trail_on = ex.trail is not None and ex.trail.after is None
         p.be_after = dists.get("be")
         p.best = None
-        p.risk = (dists["stop"] * mult + 2 * slip * tv + 2 * comm) * q if "stop" in dists else None
+        p.risk = full_stop_loss(dists["stop"]) * q if "stop" in dists else None
         p.marks, p.ambiguous, p.last_reason = [], False, ""
         p.added, p.max_q, p.first_price, p.pending = 0, q, p.avg, []
         p.adds = [[dists[f"add{k}"], a.when, a.contracts, False] for k, a in enumerate(plan.adds)] if with_adds else []
         entry_ts = rows[i]["ts"]
         p.max_end = entry_ts + timedelta(minutes=ex.max_minutes) if ex.max_minutes else None
         p.dists, p.tpts, p.reason, p.link = dists, tpts, reason, link
+        p.day_base = 0.0  # its running result when the current trade date began (zero: it was opened during this date)
         open_pos.append(p)
 
     for i, r in enumerate(rows):
         d, ts = r["trade_date"], r["ts"]
         o, h, l, c = r["open"], r["high"], r["low"], r["close"]
+        # ---- rule 10: a position carried into a new trade date counts for this date from its result at the previous bar's close
+        if i > 0 and i == first_of[d]:
+            for p in open_pos:
+                p.day_base = running(p, rows[i - 1]["close"])
         # ---- a position closed at the roll is opened again on the new contract, before anything else at this open
         for old, q_old in reopen_at.get(i, []):
             make(i, old.side, q_old, {k: v for k, v in old.dists.items() if not k.startswith("add")}, old.tpts, "roll_reopen", False, old.id)
@@ -484,7 +506,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             else:
                 R = plan.size.risk_dollars if plan.size.risk_dollars is not None else plan.size.risk_percent / 100.0 * (acct.equity + sum(
                     t["pnl"] for t in trades if t["exit_time"] <= _iso(ts)))
-                per = dists["stop"] * mult + 2 * slip * tv + 2 * comm
+                per = full_stop_loss(dists["stop"])
                 q = int(math.floor(R / per + 1e-9))
                 if q < 1:
                     skip("risk_too_small", f"one contract risks {per:.2f} dollars, more than {R:.2f}")
@@ -565,6 +587,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                     reasons.append("end_of_data")
                 if reasons:
                     why = next(x for x in TIME_EXIT_ORDER if x in reasons)
+                    if i == n - 1 and why != "end_of_data":
+                        # rule 9: the data's last bar; if the time this exit was for is still more than a bar away, the bars simply stop
+                        meant = {"max_minutes": p.max_end, "session_end": _moment_on("17:00", "America/New_York", d),
+                                 "flat_at": _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) if ex.flat_at is not None else None}.get(why)
+                        if meant is not None and meant - end > bar:
+                            why = "end_of_data"
                     exit_fill(p, i, c - p.side * slip * tick, p.qty, why, slip)
             p.stand = (stand_stop, stand_tmin)
             p.marks.append(mark_for(p, i))
@@ -572,7 +600,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 close_trade(p, i)
         # ---- the daily loss limit at this close
         if acct.daily_loss_limit is not None and d not in day_hit:
-            total = day_closed.get(d, 0.0) + sum(running(p, c) for p in open_pos)
+            total = day_closed.get(d, 0.0) + sum(running(p, c) - p.day_base for p in open_pos)
             if total <= -acct.daily_loss_limit + 1e-9:
                 day_hit.add(d)
                 for p in list(open_pos):

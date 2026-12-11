@@ -4,10 +4,17 @@ GUIDE = r"""FUTURES PLANS (NQ, MNQ, ES, MES, RTY, M2K, YM, MYM; BTC only as the 
 Two kinds. "futures_study": what the price did along paths or sessions (run_study). "futures_backtest": a rule tested as simulated
 trades with stops, targets, size and costs (run_backtest; several at once with run_backtests). Call describe_data first: its
 `futures` block lists what is stored. A micro with no bars of its own is priced from its mini (said in the reading). Never answer a
-futures question with an ETF.
+futures question with an ETF (QQQ is not NQ, SPY is not ES).
+WHAT IS STORED (V13): CNBC chart data, a sample collected once on 2026-12-11, delay unknown: each index future's front contract
+from the day it became the front month (describe_data gives the dates; about three months); a micro with no bars of its own (MNQ, MES, M2K) is priced from its mini's bars, MYM has its own.
+Strata does not fetch futures. History that is not stored cannot be answered: say so, and that it needs the user's own file of
+intraday bars, imported with the form at the bottom of the Futures page (a daily file can be stored but not studied). A plan that
+names a "series" provider or id reads that series or is refused: never rerun it on the built-in sample without the user's consent.
+Every result on this sample is a short sample of one market period: say so with its trade dates (the brief's `sample`).
 
 COMMON FIELDS: "symbol" (root), "bar_minutes" (1,2,3,5,10,15,30,60; must be stored or a whole multiple of a stored size; daily bars are
-refused), "period" {"start","end"} (trade dates, optional), "weekdays" ["mon",...], "series" (leave out: the tools choose and the
+refused; the examples use 5 for brevity: when the user names no size and the stops or targets are a few points, use the finest stored
+size and say so in "assumptions", since coarse bars leave more bars that reach both), "period" {"start","end"} (trade dates, optional), "weekdays" ["mon",...], "series" (leave out: the tools choose and the
 reading says which), "seed", "assumptions".
 TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_Angeles"}; it must sit on the bar grid. A trade date
 runs 18:00 New York the evening before to 17:00. Windows: "asia" (09:00-15:00 Tokyo, the evening before), "london" (08:00-13:00
@@ -29,7 +36,9 @@ horizon}; time_to_move {entries, moves:[...], direction: either|up|down, horizon
 {given, move:{"op":">=","points"|"percent"|"sigma":x}, then}; level_break {of, side, watch, continuation:D,
 reversal_to: opposite_extreme|midpoint|distance, reversal:D}; opening_range {start, minutes, until}; time_profile {bucket_minutes,
 window}; relationship {other, window, lags, rolling_dates}. "entries" is an at_time or every entry. "horizon": {"minutes":n} or
-{"until":M}; neither: the trade date's last bar. Studies include no costs.
+{"until":M}; neither: the trade date's last bar. Studies include no costs. side "both" gives each side its own figure and interval
+(intervals "target_first_percent:long" and ":short"): report each side first. sessions ranks windows by their range
+("ranked_by_mean_range_points", intervals "mean_range_points:<window>"): a question about which session moves most is the range.
 
 WORKED EXAMPLES (one per kind of question)
 1 Random NQ entries at 06:30 Pacific, 20-point stop, 40-point target:
@@ -69,7 +78,11 @@ Uses only bars both have with the same start; set "period" to the overlap.
 READING THE RESULT: `reading` is what was calculated (series, provider, bar size, trade dates). `notes` say what limits it: say the
 data period and that it is short when a note says so. A both-in-one-bar case is counted apart with bounds. `withheld` means the two
 calculations disagreed: no figure may be reported. A backtest's headline is conservative (stop first when a bar holds both), with
-the optimistic figure beside it when any bar was ambiguous. These are simulations on recorded bars, not evidence of an edge.
+the optimistic figure beside it when any bar was ambiguous. `exits` counts how the trades were closed; a trade in
+`closed_by_end_of_data` was cut off by the end of the stored bars, not closed by the plan: say so. These are simulations on recorded
+bars, not evidence of an edge.
 NOT AVAILABLE: indicators (VWAP, moving averages, RSI), combined conditions, order books, margin, options on futures, years of
-intraday history beyond what describe_data lists. Say so and stop rather than running something close.
+intraday history beyond what describe_data lists. Say so and stop rather than running something close. Say a refusal in plain
+trading words (for example "Strata can enter long, short or at random at a set time, but cannot pick the side from the first
+candle's colour"), never by quoting the checker's field messages.
 """
