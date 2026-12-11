@@ -7,7 +7,13 @@ as is known: `marks` (one per bar while it was open: the worst, the best and the
 
 THE EVENT ORDER
   1. Days in date order; inside a day, trades in the order they were entered; inside a trade, its marks in time order, then
-     its exit. A trade belongs wholly to its `trade_date`.
+     its exit. A trade belongs wholly to its `trade_date`. A trade whose `entry_trade_date` (optional; the trading day of
+     its entry under the account's own definition of a day) is an earlier day, or that was held more than 24 hours, spans
+     days: its unrealised path is not split between the days, so the daily loss limit of the day it was entered never sees
+     the part of that path before the day ended, and an end-of-day trailing threshold that moved when that day ended is
+     applied to the whole path. Under a daily loss limit or an end-of-day trailing drawdown an account that took such a
+     trade is therefore reported as not decided. (A static or intraday trailing threshold does not depend on the day, and
+     trades open together are reported apart, below.)
   2. Before a trade is taken: no trade is taken on a day the daily loss limit has stopped, and a trade that would put more
      contracts on than the position limit allows is not taken (or ends the account, as the rule says).
   3. While a trade is open, at every mark: equity = closed balance + unrealised. An INTRADAY trailing threshold follows the
@@ -72,6 +78,7 @@ class Trade:
     hi: float         # the best, never below 0 or its own result
     bars: tuple | None  # ((low, high, close), ...) when marks were given
     level: str        # marks | mae_mfe | exit_only
+    spans: bool = False  # entered on an earlier trading day than its trade_date (or held more than 24 hours)
 
 
 @dataclass(frozen=True)
@@ -81,6 +88,7 @@ class Path:
     levels: dict        # how many trades came at each level of detail
     overlapping: int    # trades entered before an earlier trade was closed
     longer_than_a_day: int  # trades held more than 24 hours (counted wholly on their trade_date)
+    spanning_days: int = 0  # trades entered on an earlier trading day than their trade_date, or held more than 24 hours
 
     def level(self) -> str:
         """The level every trade reaches: the coarsest one present."""
@@ -106,6 +114,9 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
     is a round-turn cost the trades do not already include: it is taken off the result and off every unrealised value."""
     if not isinstance(trades, (list, tuple)):
         raise PathError([{"path": "trades", "message": "the trades are a list of objects"}])
+    # the multiplier is checked once, as itself: a negative size used to be reported once per trade, as if each trade were wrong (users r1 #15)
+    if isinstance(size, bool) or not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0:
+        raise PathError([{"path": "size", "message": "the size multiplies every trade's contracts, so it must be a number more than 0"}])
     problems: list[dict] = []
     out: list[Trade] = []
     levels = dict.fromkeys(LEVELS, 0)
@@ -117,9 +128,13 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
             if exit_ < entry:
                 raise ValueError("`exit_time` is before `entry_time`")
             day = date.fromisoformat(str(t.get("trade_date")))
+            entry_day = t.get("entry_trade_date")
+            entry_day = None if entry_day is None else date.fromisoformat(str(entry_day))
+            if entry_day is not None and entry_day > day:
+                raise ValueError("`entry_trade_date` is after `trade_date` (the trading day of the exit)")
             contracts = _number(t.get("contracts", 1), "contracts") * size
             if contracts <= 0:
-                raise ValueError("`contracts` is above zero")
+                raise ValueError("`contracts` must be more than zero")
             fee = commission_per_contract * contracts
             pnl = _number(t.get("pnl"), "pnl") * size - fee
             marks, mae, mfe = t.get("marks"), t.get("mae"), t.get("mfe")
@@ -138,7 +153,9 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
                 lo, hi, level = 0.0, 0.0, "exit_only"
             levels[level] += 1
             # a trade starts at zero and ends at its result, so its range holds both whatever the marks said
-            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level))
+            # a trade spans days when its entry is on an earlier trading day, or when it was open longer than any day is long
+            spans = (entry_day is not None and entry_day < day) or exit_ - entry > 86400
+            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level, spans))
         except (ValueError, TypeError, AttributeError) as e:
             if len(problems) < 20:
                 problems.append({"path": f"trades[{n}]", "message": str(e)})
@@ -146,7 +163,7 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
         raise PathError(problems)
     out.sort(key=lambda x: (x.day, x.entry, x.exit))
     days: list = []
-    overlapping = long = 0
+    overlapping = long = spanning = 0
     last_exit = -math.inf
     for t in out:
         if not days or days[-1][0] != t.day:
@@ -154,8 +171,9 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
         days[-1][2].append(t)
         overlapping += t.entry < last_exit - 1e-6
         long += t.exit - t.entry > 86400
+        spanning += t.spans
         last_exit = max(last_exit, t.exit)
-    return Path([(d, o, tuple(ts)) for d, o, ts in days], len(out), levels, overlapping, long)
+    return Path([(d, o, tuple(ts)) for d, o, ts in days], len(out), levels, overlapping, long, spanning)
 
 
 class _R:
@@ -186,7 +204,7 @@ def _run(days: list, i0: int, R: _R, worst: bool, log: list | None = None, daily
     kind, dd, cap, target = R.kind, R.dd, R.cap, R.target
     floor = start - dd if kind else -math.inf
     best_day = 0.0
-    days_traded = taken = stops = skipped = rejected = unknown = overlapped = blocked = since_payout = 0
+    days_traded = taken = stops = skipped = rejected = unknown = overlapped = blocked = since_payout = spanned = 0
     held: list = []          # (exit, contracts) of the trades taken, for the position limit
     last_exit = -math.inf
     closest = math.inf       # the smallest distance between equity and the threshold
@@ -194,6 +212,7 @@ def _run(days: list, i0: int, R: _R, worst: bool, log: list | None = None, daily
     status = rule = None
     end_day = days[i0][0]
     ord0 = days[i0][1]
+    last_result = 0.0        # the trading result of the last day followed (before any payout that day): the failing day's, for a failure
     for i in range(i0, len(days)):
         day, ordinal, trades = days[i]
         if R.max_cal is not None and ordinal - ord0 >= R.max_cal:
@@ -219,6 +238,7 @@ def _run(days: list, i0: int, R: _R, worst: bool, log: list | None = None, daily
                     continue
             overlapped += overlap > 0 and t.entry < last_exit - 1e-6
             unknown += t.level == "exit_only"
+            spanned += t.spans
             taken += 1
             if not traded:
                 traded, days_traded = True, days_traded + 1
@@ -284,6 +304,7 @@ def _run(days: list, i0: int, R: _R, worst: bool, log: list | None = None, daily
         if traded:
             best_day = max(best_day, day_real)
             since_payout += 1
+        last_result = bal - day_start
         if daily is not None:
             daily.append({"day": day.isoformat(), "trades_taken": taken - taken0, "day_result": round(bal - day_start, 2),
                           "closing_balance": round(bal, 2), "threshold": None if not kind else round(floor, 2), "stopped_by_daily_limit": halted})
@@ -313,7 +334,9 @@ def _run(days: list, i0: int, R: _R, worst: bool, log: list | None = None, daily
            "trades_taken": taken, "balance": round(bal, 2), "threshold": round(floor, 2) if kind else None,
            "closest_to_threshold": round(closest, 2) if kind and closest < math.inf else None,
            "daily_limit_stops": stops, "trades_not_taken_after_a_stop": skipped, "trades_over_position_limit": rejected,
-           "target_reached_but_not_counted": blocked, "_unknown": unknown, "_overlapped": overlapped}
+           "target_reached_but_not_counted": blocked,
+           # users r1 #12: was it one big day or a slow bleed? Only for the rules a day's trading ends (not the day or calendar limits)
+           "failing_day_result": round(last_result, 2) if status == "failed" and rule in ("drawdown", "daily_loss_limit") else None, "_unknown": unknown, "_overlapped": overlapped, "_spanned": spanned}
     if R.payout is not None:
         out["payouts"] = payouts
         out["paid_to_trader"] = round(sum(x["to_trader"] for x in payouts), 2)
@@ -356,8 +379,21 @@ def judge(days: list, i0: int, R: _R, overlap: int = 2) -> tuple[dict | None, di
     if max(con["_overlapped"], opt["_overlapped"]):
         why.append(f"{max(con['_overlapped'], opt['_overlapped'])} of the trades taken were open at the same time as another: they were followed one after another, "
                    "so their unrealised results were never added together.")
+    if (R.dll is not None or R.kind == 2) and max(con["_spanned"], opt["_spanned"]):
+        # the path inside each day is not recorded per day: where the unrealised loss fell (before or after the day ended) is not
+        # known, so the entry day's daily limit, and the balance the trade started from, are not settled by either run
+        why.append(f"{max(con['_spanned'], opt['_spanned'])} of the trades taken were entered on an earlier trading day than the one they count toward "
+                   "(held overnight, or longer than 24 hours): both runs put the whole trade on its exit day, so the daily loss limit of the day it was "
+                   "entered never saw its unrealised result, and an end-of-day trailing threshold that moved when that day ended was applied to its "
+                   "whole path. Where its unrealised result stood when the day ended is not recorded, so the two runs do not bound this.")
     if (con["status"], con["rule"], con["day"]) != (opt["status"], opt["rule"], opt["day"]):
-        why.append("The order of the best and worst unrealised values inside a bar (or, with mae/mfe only, inside a trade) is not known, and the two orders end differently.")
+        if R.dll is not None and not R.dll_fail and max(con["daily_limit_stops"], opt["daily_limit_stops"]):
+            # users r1 #5: the page said "the order of prices" when what differs is where the daily limit's forced close was filled; with a
+            # large size the best fill (at the limit) and the worst (the bar's worst value) can be very far apart
+            why.append("The daily loss limit closed a trade, and where that forced close was filled is not known: anywhere from the limit itself (the kinder "
+                       "reading) to the worst value of its bar (the stricter one). The two fills end differently.")
+        else:
+            why.append("The order of the best and worst unrealised values inside a bar (or, with mae/mfe only, inside a trade) is not known, and the two orders end differently.")
     return con, opt, why
 
 
@@ -403,8 +439,10 @@ def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float 
     out["events"] = log
     out["daily_is_of"] = "the conservative run" if has_con else "the optimistic run (the only one that can be given)" if R.path_rules else "the run"
     notes = []
-    if path.longer_than_a_day:
-        notes.append(f"{path.longer_than_a_day} trades were held longer than a day: each is counted wholly on its trade_date, so the daily rules see its whole life on that one day.")
+    if path.spanning_days:
+        notes.append(f"{path.spanning_days} trades span trading days (entered on an earlier trading day than their trade_date, or held longer than 24 hours): "
+                     "each is counted wholly on its trade_date, so the daily rules see its whole life on that one day."
+                     + (" Under a daily loss limit or an end-of-day trailing drawdown an account that took one is not decided." if R.dll is not None or R.kind == 2 else ""))
     if path.levels["mae_mfe"]:
         notes.append("Trades with mae/mfe only: whether the best or the worst unrealised value came first is not known, so two orders are followed.")
     out["notes"] = notes

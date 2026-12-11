@@ -1,0 +1,324 @@
+"""V13: routes for the account pages (/account): would a stored backtest's trades have survived a set of account rules?
+
+Every figure comes from strata.account, through the same functions the assistant's tools call (strata.account.tools), so the
+page and the assistant can never disagree. The rules are read by the rules module's own validation (strata.account.rules); its
+refusals are returned in its words, as one sentence in `detail` (HTTP 422). Nothing here places, routes or prepares an order.
+
+Rule sets the user saves are kept under the data folder, in account/rule_sets.json, under the user's own names. No firm's name
+or rules are built in: the few examples offered are labelled examples with round numbers, to be edited into the account's own.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+router = APIRouter(prefix="/api/account")
+
+_LOCK = threading.Lock()
+NAME = re.compile(r"^[^\x00-\x1f/\\]{1,80}$")
+
+# Labelled examples: round numbers to start from, not any firm's terms. `example: true` travels with each so the page says so.
+EXAMPLES: list[dict] = [
+    {"name": "Example: 50K evaluation, end-of-day trailing", "example": True,
+     "rules": {"starting_balance": 50000, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000},
+               "min_trading_days": 5, "source": "Strata example (not any firm's terms): replace with your account's own numbers"}},
+    {"name": "Example: 50K evaluation, intraday trailing with a daily limit", "example": True,
+     "rules": {"starting_balance": 50000, "profit_target": 3000, "drawdown": {"kind": "trailing_intraday", "amount": 2500},
+               "daily_loss_limit": {"amount": 1000, "on_breach": "stop_for_day"},
+               "source": "Strata example (not any firm's terms): replace with your account's own numbers"}},
+    {"name": "Example: 100K evaluation, static drawdown and a consistency rule", "example": True,
+     "rules": {"starting_balance": 100000, "profit_target": 6000, "drawdown": {"kind": "static", "amount": 3000},
+               "consistency": {"max_day_percent": 50}, "min_trading_days": 5,
+               "source": "Strata example (not any firm's terms): replace with your account's own numbers"}},
+]
+
+
+EXAMPLE_SOURCE = "Strata example (not any firm's terms): replace with your account's own numbers"
+
+
+def _own(name: str, rules: dict | None) -> dict | None:
+    """A saved rule set that began as an example no longer says it IS the example: its source names the user's rule set, and
+    still says where it started, since its numbers may be the example's (users r1 #14, #30, #33, #34)."""
+    if isinstance(rules, dict) and str(rules.get("source") or "").startswith("Strata example"):
+        return {**rules, "source": f"your saved rule set \u201c{name}\u201d, started from a Strata example (not any firm's terms)"}
+    return rules
+
+
+def _toolkit():
+    """A toolkit that only reads stored results (the account tools never run a backtest)."""
+    from strata.config import get_settings
+    from strata.plan.toolkit import Toolkit
+    s = get_settings()
+    return Toolkit(results=s.data_dir / "plan_results", runs_dir=s.results_dir)
+
+
+def _refuse(e: Exception, status: int = 422) -> HTTPException:
+    """A ToolError or RulesError as one plain sentence: each problem named by the field it is in, in the rules module's words."""
+    problems = getattr(e, "problems", None) or []
+    if problems:
+        what = "The trades cannot be read" if str(getattr(e, "message", "")).startswith("The trades") else "The rules cannot be read"
+        return HTTPException(status, f"{what}: " + "; ".join(f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in problems) + ".")
+    return HTTPException(status, getattr(e, "message", None) or str(e))
+
+
+def _words(message: str) -> str:
+    # pydantic's words for a field the rules do not have; the rule is refused, never dropped
+    return "not a rule Strata can simulate, so nothing was run" if message == "Extra inputs are not permitted" else message
+
+
+def _where(path: str) -> str:
+    """`rules.drawdown.amount` as "drawdown amount": the field as the page names it."""
+    return str(path).removeprefix("rules.").removeprefix("rules").strip(".").replace(".", " ").replace("_", " ") or "the rules"
+
+
+def _call(fn, *a, **k) -> dict:
+    from strata.account.rules import RulesError
+    from strata.plan.toolkit import ToolError
+    try:
+        return fn(*a, **k)
+    except ToolError as e:
+        if e.kind == "not_found":
+            # the toolkit's own sentence names an assistant tool (`list_research`); on the page it says what to do instead (users r1 #29)
+            raise HTTPException(404, "There is no stored backtest with that id: it may have been deleted, or the link is mistyped. "
+                                     "Choose a backtest from the list, or open the Library to see what is stored.") from None
+        raise _refuse(e, 422) from None
+    except RulesError as e:
+        raise _refuse(e) from None
+
+
+# ----------------------------------------------------------------------------- rule sets
+def _store() -> Path:
+    from strata.config import get_settings
+    return get_settings().data_dir / "account" / "rule_sets.json"
+
+
+def _load() -> dict[str, dict]:
+    p = _store()
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save(sets: dict[str, dict]) -> None:
+    p = _store()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".rule_sets.", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        json.dump(sets, f, indent=1, sort_keys=True)
+    os.replace(tmp, p)  # replaced whole: a reader never sees half a file
+
+
+class RulesBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rules: dict[str, Any]
+
+
+@router.get("/rule-sets")
+def list_rule_sets() -> dict:
+    """The user's saved rule sets (newest name order) and the labelled examples."""
+    mine = [{"name": k, "example": False, "rules": _own(k, v.get("rules")), "saved": v.get("saved")} for k, v in sorted(_load().items(), key=lambda kv: kv[0].lower())]
+    return {"saved": mine, "examples": EXAMPLES, "stored_in": "account/rule_sets.json in the data folder"}
+
+
+@router.put("/rule-sets/{name}")
+def save_rule_set(name: str, body: RulesBody) -> dict:
+    from datetime import datetime, timezone
+
+    from strata.account.rules import RulesError, parse_rules, reading
+    name = name.strip()
+    if not NAME.match(name):
+        raise HTTPException(422, "A rule set's name is 1 to 80 characters, without slashes or control characters.")
+    if name.lower().startswith("example:"):
+        raise HTTPException(422, "Names starting with \"Example:\" are kept for the built-in examples: give your rule set a name of your own.")
+    try:
+        r = parse_rules(_own(name, body.rules))
+    except RulesError as e:
+        raise _refuse(e) from None
+    clean = r.model_dump(mode="json", exclude_none=True)
+    with _LOCK:
+        sets = _load()
+        sets[name] = {"rules": clean, "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        _save(sets)
+    return {"name": name, "rules": clean, "reading": reading(r)}
+
+
+@router.delete("/rule-sets/{name}")
+def delete_rule_set(name: str) -> dict:
+    with _LOCK:
+        sets = _load()
+        if name not in sets:
+            raise HTTPException(404, f"No saved rule set is called {name!r}.")
+        del sets[name]
+        _save(sets)
+    return {"deleted": name}
+
+
+@router.post("/check")
+def check_rules(body: RulesBody) -> dict:
+    """The rules read back in plain English, or every problem with them, in the rules module's own words."""
+    from strata.account.rules import RulesError, parse_rules, reading
+    try:
+        r = parse_rules(body.rules)
+    except RulesError as e:
+        raise _refuse(e) from None
+    return {"reading": reading(r), "rules": r.model_dump(mode="json", exclude_none=True)}
+
+
+# ----------------------------------------------------------------------------- the historical pass rate
+# The most a size multiplier may be. A stored backtest already holds its own contracts; a thousand times them is far beyond any
+# account these rules describe, and beyond it the dollar figures stop being meaningful (users r1 #5: a size of 1,000,000).
+MAX_SIZE = 1000.0
+SIZE_RULE = f"must be a number more than 0 and at most {MAX_SIZE:,.0f} (it multiplies every trade's contracts; 1 keeps the backtest's own size)"
+
+
+def _finite(v: Any) -> float | None:
+    import math
+    if isinstance(v, bool):
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _whole(v: Any, lo: int, hi: int) -> int | None:
+    x = _finite(v)
+    return int(x) if x is not None and x.is_integer() and lo <= x <= hi else None
+
+
+def _check_inputs(rules: Any, numbers: list[tuple[str, Any, Any]]) -> None:
+    """Every problem with the request at once, each named as the page names the field and saying what is allowed, before anything
+    is calculated (users r1 #8, #15, #20: one error at a time, in validator words, or none at all for 1e400). `numbers` are
+    (label, value, check) where check returns None for a value that is refused."""
+    from strata.account.rules import RulesError, parse_rules
+    problems: list[str] = []
+    try:
+        parse_rules(rules)
+    except RulesError as e:
+        problems += [f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in e.problems]
+    for label, value, check in numbers:
+        if check(value) is None:
+            problems.append(label)
+    if problems:
+        raise HTTPException(422, "Nothing was run. " + "; ".join(problems) + ".")
+
+
+def _size_ok(v: Any) -> float | None:
+    x = _finite(v)
+    return x if x is not None and 0 < x <= MAX_SIZE else None
+
+
+def _list_ok(v: Any, each) -> Any:
+    if v is None:
+        return True
+    return True if isinstance(v, list) and len(v) <= 6 and all(each(x) is not None for x in v) else None
+
+
+class PassRateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result_id: str = Field(min_length=1, max_length=64)
+    rules: Any = None
+    size: Any = 1.0
+    commissions: Any = None
+    sizes: Any = None
+
+    def check(self) -> None:
+        _check_inputs(self.rules, [
+            (f"size {SIZE_RULE}", self.size, _size_ok),
+            ("commissions to compare: at most 6 numbers of dollars, each from 0 to 1,000,000", self.commissions,
+             lambda v: _list_ok(v, lambda x: (y := _finite(x)) is not None and 0 <= y <= 1_000_000 or None)),
+            (f"sizes to compare: at most 6 numbers, each {SIZE_RULE}", self.sizes, lambda v: _list_ok(v, _size_ok)),
+        ])
+
+
+def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[dict]) -> list[dict]:
+    """Three accounts followed day by day, picked from the pass rate's own per-start outcomes (`starts`): a typical pass (the
+    pass whose trading days are nearest the median), a typical failure (likewise) and the quickest failure."""
+    from strata.account import tools as AT
+    trades, _src = AT._path_of(tk, None, result_id)
+    if not starts:
+        return []
+
+    # examples are taken from the starts both readings agree on, when there are any: an example that is "not decided" shows little
+    decided = [s for s in starts if s["decided"]]
+    pool = lambda status: [s for s in decided if s["status"] == status] or [s for s in starts if s["status"] == status]
+
+    def nearest_median(status: str) -> dict | None:
+        group = pool(status)
+        if not group:
+            return None
+        med = sorted(s["trading_days"] for s in group)[len(group) // 2]
+        return min(group, key=lambda s: (abs(s["trading_days"] - med), s["start"]))
+
+    picks = []
+    for label, s in (("A typical pass", nearest_median("passed")), ("A typical failure", nearest_median("failed")),
+                     ("The quickest failure", min(pool("failed"), key=lambda s: (s["trading_days"], s["start"]), default=None))):
+        if s is None or any(p["start_day"] == s["start"] for p in picks):
+            continue
+        sim = AT.account_simulate(tk, rules=rules, trades=trades, start_day=s["start"], size=size)
+        picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "status": sim.get("status"), "rule": sim.get("rule"),
+                      "decided": sim.get("decided"), "daily": sim.get("daily", []), "daily_is_of": sim.get("daily_is_of"),
+                      "why_not_decided": sim.get("why_not_decided")})
+    return picks
+
+
+@router.post("/pass-rate")
+def pass_rate(body: PassRateBody) -> dict:
+    from strata.account import tools as AT
+    from strata.account.passrate import pass_rate as compute
+    body.check()  # every problem with the rules and the numbers, before any trade is read
+    tk = _toolkit()
+    trades, src = _call(AT._path_of, tk, None, body.result_id)
+    # the same function the assistant's tool calls, asked also for every start's outcome, so the headline, the strip, the table by
+    # year and the failure reasons are all read from ONE computation (users r1 #1: they once came from two and disagreed)
+    size = float(body.size)
+    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True)}
+    if out.get("status") == "no_trades":
+        return out
+    picks = _call(_example_paths, tk, body.rules, body.result_id, size, out["starts_by_day"])
+    out["example_accounts"] = picks
+    rec = tk.results.load(body.result_id)
+    out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),
+                       "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status")}
+    return out
+
+
+# ----------------------------------------------------------------------------- Monte Carlo
+class MonteCarloBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result_id: str = Field(min_length=1, max_length=64)
+    rules: Any = None
+    method: str = "block_days"
+    n_sims: Any = 2000
+    horizon_days: Any = 250
+    block_days: Any = 5
+    size: Any = 1.0
+    allow_iid_with_dependence: bool = False
+
+
+@router.post("/monte-carlo")
+def monte_carlo(body: MonteCarloBody) -> dict:
+    """Resampled accounts from the backtest's own trades. The parametric method (made-up win rates) is the assistant's, not
+    this page's: the page is about a stored backtest."""
+    from strata.account import tools as AT
+    if body.method not in ("block_days", "iid_trades"):
+        raise HTTPException(422, "On this page the Monte Carlo view resamples the backtest's own history in blocks of days or as single trades.")
+    _check_inputs(body.rules, [(f"size {SIZE_RULE}", body.size, _size_ok),
+                               ("simulated accounts: a whole number from 100 to 20,000", body.n_sims, lambda v: _whole(v, 100, 20000)),
+                               ("trading days followed: a whole number from 1 to 2,520 (ten years)", body.horizon_days, lambda v: _whole(v, 1, 2520)),
+                               ("days in a block: a whole number from 1 to 250", body.block_days, lambda v: _whole(v, 1, 250))])
+    return _call(AT.account_monte_carlo, _toolkit(), rules=body.rules, result_id=body.result_id, method=body.method, n_sims=int(float(body.n_sims)),
+                 horizon_days=int(float(body.horizon_days)), block_days=int(float(body.block_days)), size=float(body.size), allow_iid_with_dependence=body.allow_iid_with_dependence)

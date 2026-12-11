@@ -14,11 +14,19 @@ days; one still running then is censored (counted apart, never as a pass or a fa
                of `payoff_sd`, never changing sign), independent, `trades_per_day` a day. A trade is assumed to go straight
                to its result: it never goes beyond it while open, so intraday rules see only the exit.
 
+With `max_calendar_days` in the rules the simulated days must keep calendar time, so the resampling methods draw from every
+session of the history, the ones without trades included (weekdays from the first day of the history to the last stand for
+the sessions, a holiday being a weekday without trades; when the path has trades on weekend dates, every calendar day), and
+the simulated calendar is consecutive weekdays (or calendar days); `horizon_days` then counts those days, traded or not.
+Without that rule the days without trades are left out, which changes nothing the other rules look at. The parametric method,
+and `trades_per_day`, assume trades on every simulated day: under a calendar limit that assumption is stated with the figures.
+
 All are seeded: the same arguments give the same figures.
 """
 from __future__ import annotations
 
 import math
+from datetime import timedelta
 from typing import Any
 
 import numpy as np
@@ -53,8 +61,11 @@ def _acf(x: np.ndarray, lags: int) -> list[float]:
 
 def dependence(path: Path, lags: int = 5) -> dict:
     """How far the historical trades are from independent: the autocorrelation of daily P&L (over the days that traded) and
-    of trade P&L, a Ljung-Box statistic on the daily series, and a runs test on wins and losses. `material` is true when any
-    of them is beyond its 95% band (the bands are approximate for a series this short)."""
+    of trade P&L, a Ljung-Box statistic on the daily series, and a runs test on wins and losses; and, because independent
+    signs do not make independent trades when large results come in spells, the same for the SIZE of the results: the lag-1
+    autocorrelation of |daily P&L| and of |trade P&L|, a Ljung-Box statistic on |daily P&L|, and the lag-1 autocorrelation of
+    the number of trades a day. `material` is true when any of them is beyond its 95% band (the bands are approximate for a
+    series this short, and with this many measurements an independent history is flagged more often than 1 time in 20)."""
     daily = np.array([sum(t.pnl for t in ts) for _, _, ts in path.days])
     pnl = np.array([t.pnl for _, _, ts in path.days for t in ts])
     out: dict[str, Any] = {"trading_days": len(daily), "trades": len(pnl)}
@@ -80,8 +91,24 @@ def dependence(path: Path, lags: int = 5) -> dict:
     if runs and runs["p_value"] < 0.05:
         flags.append(f"runs test on wins and losses: z = {runs['z']}, p = {runs['p_value']}")
     counts = np.array([len(ts) for _, _, ts in path.days])
+    # dependence in the size of results (volatility clustering): signs may be independent while big days follow big days
+    acf_ad = _acf(np.abs(daily), lags)
+    acf_at = _acf(np.abs(pnl), 1)
+    q_a = len(daily) * (len(daily) + 2) * sum(a * a / (len(daily) - k) for k, a in enumerate(acf_ad, start=1))
+    lb_pa = float(chi2.sf(q_a, lags))
+    acf_c = _acf(counts.astype(float), 1)
+    if abs(acf_ad[0]) > band:
+        flags.append(f"|daily P&L| lag-1 autocorrelation {acf_ad[0]} is outside +/-{band:.3f} (large days come in spells)")
+    if lb_pa < 0.05:
+        flags.append(f"Ljung-Box on |daily P&L| over {lags} lags: p = {lb_pa:.4f}")
+    if abs(acf_at[0]) > tband:
+        flags.append(f"|trade P&L| lag-1 autocorrelation {acf_at[0]} is outside +/-{tband:.3f} (large trades come in spells)")
+    if abs(acf_c[0]) > band:
+        flags.append(f"trades-per-day lag-1 autocorrelation {acf_c[0]} is outside +/-{band:.3f}")
     out.update({"daily_pnl_autocorrelation": acf_d, "daily_band_95": round(band, 4), "ljung_box": {"lags": lags, "q": round(q, 3), "p_value": round(lb_p, 4)},
                 "trade_pnl_autocorrelation": acf_t, "trade_band_95": round(tband, 4), "runs_test": runs,
+                "abs_daily_pnl_autocorrelation": acf_ad, "abs_daily_ljung_box": {"lags": lags, "q": round(q_a, 3), "p_value": round(lb_pa, 4)},
+                "abs_trade_pnl_autocorrelation_lag1": acf_at[0], "trades_per_day_autocorrelation_lag1": acf_c[0],
                 "trades_per_day": {"mean": round(float(counts.mean()), 3), "max": int(counts.max())},
                 "material": bool(flags), "findings": flags})
     return out
@@ -171,6 +198,8 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
                            "what_this_is": "A Monte Carlo simulation: simulated trade sequences, not the historical order of trades. It describes the spread of "
                                            "outcomes under its stated assumptions; it is not a forecast and promises no payout."}
     overlap = 0
+    calendar_rule = r.max_calendar_days is not None
+    every_day = False  # the simulated calendar: consecutive weekdays, or every calendar day when the history trades on weekend dates
     if method == "parametric":
         if win_rate is None or avg_win is None or avg_loss is None:
             raise ValueError("the parametric method needs `win_rate`, `avg_win` and `avg_loss`")
@@ -194,13 +223,27 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         out["history"] = {"first_day": path.days[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days),
                           "trades": path.trades, "level_of_detail": path.level()}
         hist_days = [list(ts) for _, _, ts in path.days]
+        if calendar_rule:
+            # the calendar limit counts days whether or not anything was traded: the days without trades are part of what is drawn,
+            # or a strategy that trades once a week would cover in 10 simulated days what took 10 weeks
+            every_day = any(d.weekday() >= 5 for d, _, _ in path.days)
+            by_day = {d: list(ts) for d, _, ts in path.days}
+            first, last = path.days[0][0], path.days[-1][0]
+            hist_days = [by_day.get(first + timedelta(days=i), []) for i in range((last - first).days + 1)
+                         if every_day or (first + timedelta(days=i)).weekday() < 5]
+            out["history"]["sessions_drawn_from"] = len(hist_days)
+            out["history"]["sessions_without_trades"] = len(hist_days) - len(path.days)
         if method == "block_days":
             b = max(1, min(block_days, len(hist_days)))
             overlap = 1
             out["assumptions"] = [f"whole historical trading days are drawn in blocks of {b} consecutive days, with replacement (a block may wrap from the last day to the first)",
                                   "dependence inside a day and between days less than a block apart is kept; dependence longer than a block is not",
-                                  "the days without trades in the history are left out: the simulated calendar is the sequence of trading days",
-                                  "the trades keep their own recorded unrealised paths (marks or mae/mfe) and their order inside the day"]
+                                  (f"max_calendar_days is in the rules, so every {'calendar day' if every_day else 'weekday'} from the first day of the history to the last "
+                                   f"is drawn, the {len(hist_days) - len(path.days)} without trades included: the simulated calendar keeps calendar time"
+                                   + ("" if every_day else " (a holiday inside the history is a weekday without trades)")) if calendar_rule else
+                                  "the days without trades in the history are left out: the simulated calendar is the sequence of trading days (no rule here counts calendar days)",
+                                  "the trades keep their own recorded ups and downs while open (bar by bar where a trade carries its bars, otherwise only its largest unrealised "
+                                  "gain and loss) and their order inside the day"]
             n = len(hist_days)
 
             queue: list = []
@@ -223,15 +266,24 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
             flat = [t for d in hist_days for t in d]
             counts = np.array([len(d) for d in hist_days])
             out["assumptions"] = ["single historical trades are drawn independently with replacement (IID)",
-                                  f"{trades_per_day} trade(s) every trading day" if trades_per_day else "the number of trades each day is drawn from the historical counts",
+                                  f"{trades_per_day} trade(s) every trading day" if trades_per_day else
+                                  ("the number of trades each day is drawn from the historical counts of every session, the days without trades (0) included"
+                                   if calendar_rule else "the number of trades each day is drawn from the historical counts"),
                                   "the trades keep their own recorded unrealised paths; no two are open together"]
 
             def draw():
                 k = trades_per_day or int(counts[rng.integers(0, len(counts))])
                 return [flat[int(i)] for i in rng.integers(0, len(flat), size=k)]
-    out["assumptions"].append(f"each simulated account is followed for at most {horizon_days} trading days; one still running then is censored")
+    if calendar_rule and (method == "parametric" or trades_per_day):
+        out["assumptions"].append(f"max_calendar_days is simulated on the assumption above that there are trades on every weekday; a strategy that trades "
+                                  "less often reaches the target later in calendar time than this says")
+    out["assumptions"].append(f"each simulated account is followed for at most {horizon_days} "
+                              + (("calendar days" if every_day else "weekdays, traded or not") if calendar_rule and method != "parametric" else "trading days")
+                              + "; one still running then is reported as still open (counted apart, never as a pass or a failure)")
     cons, opts, mixed = [], [], 0
     calendar = weekdays(horizon_days)
+    if every_day:  # the history trades on weekend dates: simulated days are consecutive calendar days
+        calendar = [calendar[0] + timedelta(days=i) for i in range(horizon_days)]
     for _ in range(n_sims):
         if method == "block_days":
             queue.clear()  # a block is never carried from one account to the next

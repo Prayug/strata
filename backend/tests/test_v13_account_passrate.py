@@ -41,8 +41,11 @@ def test_every_start_is_followed_and_unresolved_starts_are_censored_not_counted(
     trades = path_of([(0, 100, 50, 100)] * 30)
     out = pass_rate({"starting_balance": 10000, "profit_target": 500, "drawdown": {"kind": "static", "amount": 1000}}, trades, n_boot=200)
     assert out["starts"] == 30
-    assert out["decided"] == {"passed": 26, "failed": 0, "unresolved_censored": 4, "pass_rate_percent": 100.0,
-                              "pass_rate_range_over_censored_percent": [86.67, 100.0]}  # every censored start failed / passed
+    assert out["conservative"] == {"passed": 26, "failed": 0, "unresolved_censored": 4, "pass_rate_percent": 100.0,
+                                   "pass_rate_range_over_censored_percent": [86.67, 100.0]}  # every censored start failed / passed
+    # `decided` is counts only since V13 fix5: a rate over part of the starts once lay outside both readings' rates
+    assert {k: out["decided"][k] for k in ("passed", "failed", "unresolved_censored", "not_decided")} == {"passed": 26, "failed": 0, "unresolved_censored": 4, "not_decided": 0}
+    assert out["pass_rate"]["denominator"] == 26 and out["pass_rate"]["still_running"] == 4
     assert out["trading_days_to_pass"]["median"] == 5
     assert "censored" in out["censoring"] and "4 starts" in out["censoring"]
     assert "not a binomial interval" in out["interval_is"]

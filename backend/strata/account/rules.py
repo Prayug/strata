@@ -19,8 +19,14 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
+# The largest dollar amount a rule may hold. Far above any real account, and small enough that sums of trades stay exact in
+# floating point; a number beyond it (1e400 reads as infinity) is refused before anything is calculated (users r1 #7, #8).
+MAX_DOLLARS = 1_000_000_000.0
+MAX_DAYS = 100_000
+
+
 class Node(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class Drawdown(Node):
@@ -31,8 +37,8 @@ class Drawdown(Node):
     profit included, minus `amount`; it moves the moment a new high is made. In all three the account ends the moment equity
     (balance plus unrealised) touches the threshold."""
     kind: Literal["static", "trailing_end_of_day", "trailing_intraday"]
-    amount: float = Field(gt=0, description="Dollars below the reference at which the account ends.")
-    stops_rising_at: Optional[float] = Field(None, description="For a trailing drawdown: the threshold stops rising once it reaches the starting balance plus this many dollars "
+    amount: float = Field(gt=0, le=MAX_DOLLARS, description="Dollars below the reference at which the account ends.")
+    stops_rising_at: Optional[float] = Field(None, le=MAX_DOLLARS, description="For a trailing drawdown: the threshold stops rising once it reaches the starting balance plus this many dollars "
                                                                "(0 = it locks at the starting balance, 100 = at the starting balance plus $100). Omit for a threshold that trails without limit.")
 
     @model_validator(mode="after")
@@ -48,12 +54,12 @@ class Drawdown(Node):
 class DailyLossLimit(Node):
     """The most the account may lose in one trading day, measured on the day's closed result plus the unrealised result of the
     open trade, from the balance the day started with. `on_breach` has no default: what a breach does differs between accounts."""
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, le=MAX_DOLLARS)
     on_breach: Literal["stop_for_day", "fail"] = Field(description="stop_for_day: the open trade is closed and no more trades are taken that day. fail: the account ends.")
 
 
 class PositionLimit(Node):
-    contracts: float = Field(gt=0, description="The most contracts that may be open at one time.")
+    contracts: float = Field(gt=0, le=MAX_DOLLARS, description="The most contracts that may be open at one time.")
     over_limit: Literal["reject_trade", "fail"] = Field("reject_trade", description="reject_trade: a trade that would go over the limit is not taken (and is counted). fail: it ends the account.")
 
 
@@ -64,16 +70,16 @@ class Consistency(Node):
 
 
 class EvaluationFee(Node):
-    amount: float = Field(ge=0)
+    amount: float = Field(ge=0, le=MAX_DOLLARS)
     billing: Literal["one_time", "monthly"] = Field(description="one_time: paid once at the start. monthly: paid at the start and again every 30 calendar days the account is still running.")
 
 
 class Fees(Node):
-    commission_per_contract: float = Field(0.0, ge=0, description="Dollars per contract for a round turn (in and out), taken off every trade. ONLY for costs the trades do not already include: "
+    commission_per_contract: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="Dollars per contract for a round turn (in and out), taken off every trade. ONLY for costs the trades do not already include: "
                                                                   "a trade's `pnl` is taken as net of its own `costs`.")
     evaluation: Optional[EvaluationFee] = None
-    reset: float = Field(0.0, ge=0, description="What starting again after a failed account costs. Reported with a failure; never taken off the balance.")
-    activation: float = Field(0.0, ge=0, description="Paid once when the account passes.")
+    reset: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="What starting again after a failed account costs. Reported with a failure; never taken off the balance.")
+    activation: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="Paid once when the account passes.")
 
 
 class Payout(Node):
@@ -83,24 +89,24 @@ class Payout(Node):
     of it. A trailing threshold is not lowered by a withdrawal, so a payout that leaves the balance at or under the drawdown
     threshold ends the account that day (a `buffer` of at least the drawdown distance keeps it above)."""
     profit_split_percent: float = Field(gt=0, le=100)
-    threshold: float = Field(0.0, ge=0, description="The least that can be withdrawn at one time, in dollars.")
-    min_trading_days_between: int = Field(0, ge=0, description="Trading days that must pass between two payouts (and before the first).")
-    buffer: float = Field(0.0, ge=0, description="Dollars above the starting balance that must stay in the account.")
+    threshold: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="The least that can be withdrawn at one time, in dollars.")
+    min_trading_days_between: int = Field(0, ge=0, le=MAX_DAYS, description="Trading days that must pass between two payouts (and before the first).")
+    buffer: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="Dollars above the starting balance that must stay in the account.")
 
 
 class Rules(Node):
     name: Optional[str] = Field(None, max_length=120, description="The user's own label for this rule set.")
     source: Optional[str] = Field(None, max_length=400, description="Where the user read these rules (for the user's record; nothing is fetched or checked).")
     checked_on: Optional[date] = Field(None, description="The date the user last checked these rules against the account's current terms.")
-    starting_balance: float = Field(gt=0)
-    profit_target: Optional[float] = Field(None, gt=0, description="Dollars of profit on the closed balance at which the account passes, once every condition of passing holds.")
+    starting_balance: float = Field(gt=0, le=MAX_DOLLARS)
+    profit_target: Optional[float] = Field(None, gt=0, le=MAX_DOLLARS, description="Dollars of profit on the closed balance at which the account passes, once every condition of passing holds.")
     drawdown: Optional[Drawdown] = None
     daily_loss_limit: Optional[DailyLossLimit] = None
     position_limit: Optional[PositionLimit] = None
     consistency: Optional[Consistency] = None
-    min_trading_days: int = Field(0, ge=0, description="Trading days the account must have before the target counts.")
-    max_trading_days: Optional[int] = Field(None, ge=1, description="The account fails if it has not passed by the end of this many trading days.")
-    max_calendar_days: Optional[int] = Field(None, ge=1, description="The account fails if it has not passed within this many calendar days, the start day being day 1.")
+    min_trading_days: int = Field(0, ge=0, le=MAX_DAYS, description="Trading days the account must have before the target counts.")
+    max_trading_days: Optional[int] = Field(None, ge=1, le=MAX_DAYS, description="The account fails if it has not passed by the end of this many trading days.")
+    max_calendar_days: Optional[int] = Field(None, ge=1, le=MAX_DAYS, description="The account fails if it has not passed within this many calendar days, the start day being day 1.")
     fees: Fees = Field(default_factory=Fees)
     payout: Optional[Payout] = None
 
@@ -132,7 +138,33 @@ def parse_rules(data: Any) -> Rules:
     try:
         return Rules.model_validate(data)
     except ValidationError as e:
-        raise RulesError([{"path": "rules" + "".join(f".{x}" for x in err["loc"]), "message": err["msg"].removeprefix("Value error, ")} for err in e.errors()]) from None
+        raise RulesError([{"path": "rules" + "".join(f".{x}" for x in err["loc"]), "message": plain_message(err)} for err in e.errors()]) from None
+
+
+def _n(v: Any) -> str:
+    return f"{v:,.0f}" if isinstance(v, (int, float)) and float(v).is_integer() else f"{v:g}"
+
+
+def plain_message(err: dict) -> str:
+    """pydantic's words for a refused field, as a sentence a beginner can act on: what is allowed (users r1 #8, #15, #20)."""
+    t, ctx = err.get("type", ""), err.get("ctx") or {}
+    if t == "greater_than":
+        return f"must be more than {_n(ctx.get('gt'))}"
+    if t == "greater_than_equal":
+        return f"must be {_n(ctx.get('ge'))} or more"
+    if t == "less_than_equal":
+        return f"must be at most {_n(ctx.get('le'))}"
+    if t == "finite_number":
+        return "must be an ordinary number (this one is too large to calculate with)"
+    if t in ("float_parsing", "float_type", "int_parsing", "int_type", "int_from_float"):
+        return "must be a number" + (" of whole days" if t.startswith("int") else "")
+    if t == "missing":
+        return "is needed"
+    if t == "extra_forbidden":
+        return "not a rule Strata can simulate, so nothing was run"
+    if t == "literal_error":
+        return f"must be one of {ctx.get('expected', 'the listed choices')}"
+    return str(err.get("msg", "")).removeprefix("Value error, ")
 
 
 def _money(x: float) -> str:
