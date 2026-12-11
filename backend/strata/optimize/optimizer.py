@@ -177,11 +177,14 @@ def unbounded_note(r: dict, objective: str) -> str | None:
 
 
 def objective_value(r: dict, objective: str, min_trades: int) -> float:
+    """The score the search and the ranking use. An objective with no value because it is as good as it gets (no losing trade,
+    no drawdown) scores UNBOUNDED_SCORE only with at least `min_trades` trades: one winning trade has no loser and no drawdown,
+    and scoring it 1000 steered the search to it and let a walk-forward fold with no configuration of enough trades pick it."""
     if not r.get("ok"):
         return -math.inf
     v = r["metrics"].get(objective)
     if v is None and unbounded_note(r, objective):
-        return UNBOUNDED_SCORE
+        return UNBOUNDED_SCORE if (r["metrics"].get("trades") or 0) >= max(int(min_trades or 0), 1) else -math.inf
     if v is None or not math.isfinite(v):
         return -math.inf
     return float(v)
@@ -424,8 +427,8 @@ def run_optimization(oc: OptimizationConfig, data_dir: str, progress=None, shoul
             p2, s2 = search(space, oc.method, n_search, oc.seed + fi + 1, make_eval(trs, tre, f"wf_train_{fi}"), ev.workers)
             fr = all_rows[fold_rows_start:]
             tr_scores = np.array([objective_value(r["result"], oc.objective, oc.min_trades) if ((r["result"].get("metrics") or {}).get("trades") or 0) >= oc.min_trades else -np.inf for r in fr])
-            if not np.isfinite(tr_scores).any():
-                tr_scores = np.array([objective_value(r["result"], oc.objective, 0) for r in fr])
+            if not np.isfinite(tr_scores).any():  # no configuration has enough trades: the best finite score, never the cap
+                tr_scores = np.array([objective_value(r["result"], oc.objective, oc.min_trades) for r in fr])
             bi = int(np.argmax(tr_scores))
             test = ev.run([_with_dates(apply_params(base, fr[bi]["params"]), tes, tee)], f"wf_test_{fi}")[0]
             wf.append({"fold": fi, "train": [trs.isoformat(), tre.isoformat()], "test": [tes.isoformat(), tee.isoformat()], "best_params": fr[bi]["params"],

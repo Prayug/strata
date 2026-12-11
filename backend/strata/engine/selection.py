@@ -102,7 +102,7 @@ def _filters(ch: DayChain, idx: np.ndarray, leg: LegSpec, t: int, max_age: int) 
     bid, ask, mid = ch.bid[idx], ch.ask[idx], ch.mid[idx]
     apply(np.isfinite(bid) & np.isfinite(ask) & (ask >= bid) & (ask > 0), "invalid_quote")
     apply(ch.quote_ts[idx] <= t, "future_quote")
-    apply((t - ch.quote_ts[idx]) <= max_age, "stale_quote")
+    apply((t - ch.print_start[idx]) <= max_age, "stale_quote")  # a trade print: by the start of its bar, the oldest it can be
     if leg.side == "sell":
         apply(bid > max(leg.min_bid, 0.0), "no_bid")
     elif leg.min_bid > 0:
@@ -125,19 +125,71 @@ def _filters(ch: DayChain, idx: np.ndarray, leg: LegSpec, t: int, max_age: int) 
 
 NOT_TRADED = "had not traded in the five minutes before the entry"  # the words of a skipped entry under the listed-strike rule
 
+# The words that mark a refusal whose contract is not in the stored data at all (an expiration, a strike or a contract outside what
+# the store holds for the session), as against one that is stored but had no usable recent print. rules.py counts the first kind as
+# "contract_not_stored" and the second as "no_recent_trade" through refusal_is_not_stored, the one place the decision is made (V13
+# fix 6: two copies of it had drifted apart). tests/test_v13_fix6_engine_refusal_kind.py pins every refusal this module and
+# engine._inexact_offset can give, and fails when a refusal is added or reworded without being classified there.
+NOT_STORED_WORDS = ("in the stored chain", "contracts for", "stored strike range")
+
+
+def refusal_is_not_stored(why: str | None) -> bool:
+    """True when a selection's refusal says the contract asked for is not in the stored data (see NOT_STORED_WORDS)."""
+    return bool(why) and any(w in why for w in NOT_STORED_WORDS)
+
+
+def _ladder_step(lk: np.ndarray) -> float:
+    """The usual spacing of a listed ladder: the median distance between neighbouring listed strikes (1.0 for a single strike)."""
+    return float(np.median(np.diff(lk))) if lk.size > 1 else 1.0
+
+
+def _in_hole(lk: np.ndarray, want: float, step: float) -> tuple[float, float] | None:
+    """(stored strike below, stored strike above) when `want` lies inside the listed range but no listed strike is within half the
+    usual spacing of it: the ladder has a hole there (a second download band, $5 wing strikes beyond a $1 band), so the strike
+    asked for is not stored and the nearest stored one is a different contract (review E1: SPY 2025-04-10 calls 490-496 then
+    524-566). None when a listed strike is that near, or when `want` is beyond either end (the callers' range check says so)."""
+    if not float(lk[0]) <= want <= float(lk[-1]):
+        return None
+    i = int(np.searchsorted(lk, want))
+    lo, hi = float(lk[max(i - 1, 0)]), float(lk[min(i, lk.size - 1)])
+    if min(abs(want - lo), abs(hi - want)) <= step / 2 + 1e-9:
+        return None
+    return lo, hi
+
+
+def _gap_between(lk: np.ndarray, i: int, j: int, step: float) -> tuple[float, float] | None:
+    """The first pair of neighbouring listed strikes between positions i and j (both included) that lie further apart than the
+    usual spacing: counting "N strikes" across it would count only the strikes that happen to be stored. None when there is none."""
+    a, b = min(i, j), max(i, j)
+    seg = lk[a:b + 1]
+    if seg.size < 2:
+        return None
+    wide = np.flatnonzero(np.diff(seg) > step + 1e-9)
+    return (float(seg[wide[0]]), float(seg[wide[0] + 1])) if wide.size else None
+
 
 def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, chosen: dict) -> tuple[float | None, str]:
     """Engine 7.1.0, the listed-strike rule: the strike an "at the money" or offset leg asks for, counted over `lk`, the strikes
     LISTED in the store's index for the session, this expiration and right (whatever their status). (strike, "") or (None, why).
     At the money is the listed strike nearest the underlying (on an exact tie the lower one); "strikes" count listed strikes
-    from it (or from the referenced leg's strike); "points" must land exactly on a listed strike."""
+    from it (or from the referenced leg's strike); "points" must land exactly on a listed strike. A hole in the ladder is never
+    filled (review E1): the money more than half the usual spacing from every listed strike, or a count of strikes across a gap
+    wider than the usual spacing, is not stored, with the words "stored strike range" so that the record counts it as such."""
     sm = leg.strike
     if lk is None or lk.size == 0:
         return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
+    step = _ladder_step(lk)
     if sm.method == "atm_offset":
-        half = (float(np.median(np.diff(lk))) if lk.size > 1 else 1.0) / 2 + 1e-9
+        half = step / 2 + 1e-9
         if not (float(lk[0]) - half <= spot <= float(lk[-1]) + half):
             return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+        hole = _in_hole(lk, spot, step)
+        if hole is not None:
+            # V13 fix 4 (the lead's ruling): a hole is judged by the median spacing, which can be wrong on a ladder that mixes spacings,
+            # so the words say what is known (no stored strike is near enough) and not that a nearer strike exists or was never downloaded
+            return None, (f"leg {leg.id}: the underlying ({spot:.2f}) lies in a gap of the stored strike range, between the stored strikes "
+                          f"{hole[0]:g} and {hole[1]:g}, each more than half the usual spacing ({step:g}) away: a nearer strike may exist that "
+                          "is not stored, so no other contract is taken in its place")
         base_i = int(np.argmin(np.abs(lk - spot)))
         what = "the money"
     else:
@@ -159,6 +211,11 @@ def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, cho
         ti = base_i + int(round(sm.value))
         if not 0 <= ti < lk.size:
             return None, f"leg {leg.id}: the strike {sm.value:+g} strikes from {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+        gap = _gap_between(lk, base_i, ti, step)
+        if gap is not None:
+            return None, (f"leg {leg.id}: between {what} ({float(lk[base_i]):g}) and the strike {sm.value:+g} strikes from it the stored strike range "
+                          f"has a gap, {gap[0]:g} to {gap[1]:g}, wider than the usual spacing ({step:g}): strikes may exist in it that are not "
+                          "stored, so the count cannot be made and no other contract is taken in its place")
         return float(lk[ti]), ""
     want = float(lk[base_i]) + sm.value
     hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
@@ -170,7 +227,8 @@ def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, cho
 def _listed_nearest(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float) -> tuple[float | None, str]:
     """The listed-strike rule for a percentage out of the money and a fixed strike: the strike LISTED in the store's index for the
     session, this expiration and right, nearest the target (on an exact tie the lower one; the audit accepts either). (strike, "")
-    or (None, why). A target beyond the listed band by more than half a strike spacing is not stored: no neighbour is taken."""
+    or (None, why). A target beyond the listed band by more than half a strike spacing is not stored: no neighbour is taken. Nor
+    is one taken across a hole inside the band (review E1): the nearest listed strike must lie within half the usual spacing."""
     sm = leg.strike
     if lk is None or lk.size == 0:
         return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
@@ -179,9 +237,15 @@ def _listed_nearest(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float) ->
         what = f"{sm.value:g}% out of the money is strike {want:.2f}, which"
     else:
         want, what = float(sm.value), f"strike {sm.value:g}"
-    half = (float(np.median(np.diff(lk))) if lk.size > 1 else 1.0) / 2 + 1e-9
+    step = _ladder_step(lk)
+    half = step / 2 + 1e-9
     if not (float(lk[0]) - half <= want <= float(lk[-1]) + half):
         return None, f"leg {leg.id}: {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+    hole = _in_hole(lk, want, step)
+    if hole is not None:
+        return None, (f"leg {leg.id}: {what} lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and "
+                      f"{hole[1]:g}, each more than half the usual spacing ({step:g}) away: a nearer strike may exist that is not stored, "
+                      "so no other contract is taken in its place")
     return float(lk[int(np.argmin(np.abs(lk - want)))]), ""
 
 
@@ -218,7 +282,7 @@ def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec],
         if target is None:
             return None
         mine = rows[(ch.exp[rows] == e) & (ch.is_call[rows] == (leg.right == "C")) & (np.abs(ch.strike[rows] - target) <= 1e-6)] if rows.size else rows
-        recent = mine[(ch.quote_ts[mine] <= t) & ((t - ch.quote_ts[mine]) <= max_quote_age)] if mine.size else mine
+        recent = mine[(ch.quote_ts[mine] <= t) & ((t - ch.print_start[mine]) <= max_quote_age)] if mine.size else mine
         if recent.size == 0:
             what = f"the {target:g} {'call' if leg.right == 'C' else 'put'} expiring {from_day_num(e)}"
             return f"leg {leg.id}: the chosen contract, {what}, {NOT_TRADED}"
@@ -274,7 +338,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             if target is None:
                 return None, why, details
             rows = idx_all[np.abs(ch.strike[idx_all] - target) <= 1e-6]
-            recent = rows[(ch.quote_ts[rows] <= t) & ((t - ch.quote_ts[rows]) <= max_quote_age)]
+            recent = rows[(ch.quote_ts[rows] <= t) & ((t - ch.print_start[rows]) <= max_quote_age)]
             what = f"the {target:g} {'call' if leg.right == 'C' else 'put'} expiring {from_day_num(e)}"
             if recent.size == 0:
                 return None, f"leg {leg.id}: the chosen contract, {what}, {NOT_TRADED}", details
@@ -296,6 +360,14 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         if rej:
             details[leg.id] = {"filtered": rej}
         if idx.size == 0:
+            if selective:
+                # a contract beyond the stored band is not stored at all, which is the reason whatever the age of the prints of its
+                # neighbours. Since prints are aged by their bar's start (V13 fix 2), an order expiring 5 min after a print in the
+                # minute before its signal finds them all stale at its last minute, and "all candidates filtered" would hide that the
+                # contract asked for is not stored (V13 fix 6: until then only an at-the-money leg kept the band's reason)
+                out = _beyond_band_when_all_filtered(ch, idx_all, leg, spot, t, max_quote_age, chosen)
+                if out:
+                    return None, f"leg {leg.id}: {out}", details
             return None, f"leg {leg.id}: all {idx_all.size} candidates filtered ({', '.join(f'{k}={v}' for k, v in rej.items())})", details
         K = ch.strike[idx]
         sm = leg.strike
@@ -421,6 +493,77 @@ def _next_to(strikes: np.ndarray, target: float, chosen_k: float, what: str) -> 
     if abs(chosen_k - a) < 1e-9 or abs(chosen_k - b) < 1e-9:
         return ""
     return f"neither stored strike next to {what} ({a:g}{'' if a == b else f' and {b:g}'}) has a usable trade print at this time (the nearest with one is {chosen_k:g})"
+
+
+def _beyond_band_when_all_filtered(ch: DayChain, idx_all: np.ndarray, leg: LegSpec, spot: float, t: int, max_age: int, chosen: dict) -> str:
+    """select_contracts on selectively stored data when every candidate of a leg was filtered out: the words "... lies beyond / is
+    outside the stored strike range ..." (without "leg x: ") when the contract the leg asks for is outside the band of strikes stored
+    for the session, else ''. The same tests, in the same order and with the same words, as select_contracts makes when some
+    candidate is usable, so that the reason of a contract that is not stored does not depend on how old its neighbours' prints are.
+    Strikes, the money and percentages need no price. A delta or a premium does: it is read, for these words only (nothing is filled
+    from it), from the prints that may still be within the age limit (their bar ENDED at most `max_age` before), the prints that
+    were usable before V13 fix 2 aged them by their bar's start; with none of those it is not judged ('')."""
+    sm = leg.strike
+    all_k = np.unique(ch.strike[idx_all])
+    if all_k.size == 0:
+        return ""
+    half = (float(np.median(np.diff(all_k))) if all_k.size > 1 else 1.0) / 2 + 1e-9
+    k_lo, k_hi = float(all_k.min()), float(all_k.max())
+    beyond = lambda what: f"{what} lies beyond the stored strike range {k_lo:g}-{k_hi:g} for this session"  # noqa: E731
+    is_call = leg.right == "C"
+    if sm.method == "pct_otm":
+        target = spot * (1 + sm.value / 100.0) if is_call else spot * (1 - sm.value / 100.0)
+        return "" if k_lo - half <= target <= k_hi + half else beyond(f"{sm.value:g}% out of the money is strike {target:.2f}, which")
+    if sm.method == "fixed":
+        return "" if k_lo - half <= sm.value <= k_hi + half else beyond(f"strike {sm.value:g}")
+    if sm.method == "atm_offset":
+        if not (k_lo - half <= spot <= k_hi + half):
+            return f"the underlying ({spot:.2f}) is outside the stored strike range {k_lo:g}-{k_hi:g} for this session"
+        atm = all_k[np.argmin(np.abs(all_k - spot))]
+        if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
+            return beyond(f"the strike {sm.value:+g} strikes from the money")
+        if sm.unit == "pct":
+            target = _offset(atm, sm.value, sm.unit, all_k)
+            if not (k_lo - half <= target <= k_hi + half):
+                return beyond(f"the money {sm.value:+g}% is strike {target:.2f}, which")
+        return ""
+    if sm.method == "leg_offset":
+        ref = chosen.get(sm.ref_leg)
+        if ref is not None and ref.row >= 0 and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
+            return beyond(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
+        return ""
+    if sm.method not in ("delta", "premium"):
+        return ""
+    # the prints whose bar ended within the age limit, through the same filters (the start-of-bar age widened by the bar's length,
+    # then the bar-end age itself, so that a quote row keeps its own limit)
+    rows, _ = _filters(ch, idx_all, leg, t, max_age + int(np.max(ch.quote_ts[idx_all] - ch.print_start[idx_all])))
+    rows = rows[(t - ch.quote_ts[rows]) <= max_age]
+    if rows.size == 0:
+        return ""
+    if sm.method == "delta":
+        target = abs(sm.value) if abs(sm.value) <= 1 else abs(sm.value) / 100.0
+        val = np.abs(ch.delta[rows])
+        label, fmt = f"|delta| {target:g}", (lambda x: f"|delta| {x:.2f}")
+    else:
+        target = float(sm.value)
+        val = ch.mid[rows].astype(float)
+        label, fmt = f"a premium near {target:g}", (lambda x: f"a last trade at {x:.2f}")
+    ok = np.isfinite(val)
+    if not ok.any():
+        return ""
+    cand, v = rows[ok], val[ok]
+    p = int(np.argmin(np.abs(v - target)))
+    err = abs(float(v[p]) - target)
+    near = err <= 0.10 if sm.method == "delta" else (target > 0 and err / target <= 0.25)
+    above, below = v >= target, v <= target
+    if near or (above.any() and below.any()):
+        return ""  # inside what the band can show: the contract may be stored, and its prints are only too old
+    outward = bool(above.all()) == is_call
+    ks_c = ch.strike[cand]
+    if (outward and float(ks_c.max()) >= k_hi - 1e-9) or (not outward and float(ks_c.min()) <= k_lo + 1e-9):
+        return beyond(f"{label} (the outermost stored strike {float(ks_c.max()) if outward else float(ks_c.min()):g} has "
+                      f"{fmt(float(v[np.argmax(ks_c)] if outward else v[np.argmin(ks_c)]))})")
+    return ""
 
 
 def _tol(offset: float) -> float:

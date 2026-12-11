@@ -121,10 +121,14 @@ def eval_leaf(node: CondNode, ctx, pos=None, lazy: bool = False) -> tuple[bool, 
     if t == "entry_times":
         times = resolve_times(p.get("times", "10:00"), ctx.close_minute)
         hit = m in times  # exact: the engine schedules a tick at each requested time when the data can observe it
+        if lazy and not hit:
+            return False, ""  # the lazy pass of `evaluate` reads only the verdict (V13 performance: the words were made at every minute)
         return hit, f"time {fmt_hhmm(m)} {'matches' if hit else 'not in'} entry times {','.join(fmt_hhmm(x) for x in times)}"
     if t == "plan_moments":
         times = (p.get("moments") or {}).get(ctx.today.isoformat()) or ()
         hit = m in times
+        if lazy and not hit:
+            return False, ""  # as for entry_times: the lazy pass reads only the verdict
         if not times:
             return False, "not one of the plan's entry sessions"
         return hit, f"time {fmt_hhmm(m)} {'is' if hit else 'is not'} the plan's entry moment for this session ({', '.join(fmt_hhmm(int(x)) for x in times)})"

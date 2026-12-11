@@ -1089,6 +1089,13 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None,
 UNKNOWN_SKIP = "not taken, for a reason the engine did not keep (its record of skipped entries was full)"
 STRIKE_NOT_STORED = ("the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known "
                      "whether it traded)")
+# V13 fix 4 (the lead's ruling on review E1): a strike inside the stored range with no stored strike within half the ladder's usual
+# (median) spacing, or a count of strikes across a wider gap. The median can call a strike missing on a ladder that mixes spacings
+# (IWM 2024-03-01: the 204 put at 204.43 among $0.50 rungs), so these words do not say a nearer strike exists or was never downloaded.
+STRIKE_IN_GAP = ("the strike the plan asks for falls in a gap of the strikes stored for this session (no stored strike within half their "
+                 "usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken "
+                 "rather than a different contract")
+STRIKE_SKIPS = (STRIKE_NOT_STORED, STRIKE_IN_GAP)  # both are counted as entries whose strike is not stored (coverage, headline, notes)
 
 
 def plain_reason(kind: str, why: str, max_open: int) -> str:
@@ -1115,6 +1122,8 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return "no recorded price within five minutes"
     if "expiration" in w:
         return "no contract with that expiration"
+    if "lies in a gap of the stored strike range" in w or "stored strike range has a gap" in w:
+        return STRIKE_IN_GAP
     if "stored strike range" in w:
         # the strike asked for lies beyond the strikes downloaded for that session: a gap in the store, not a fact of the market
         # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix.
@@ -1324,6 +1333,21 @@ def _underlying_change(store, sym: str, start: date, end: date) -> dict | None:
     return {"change_percent": (b / a - 1) * 100, "first_close": a, "last_close": b, "change_per_100_shares": round(100 * (b - a), 2)}
 
 
+def _strike_skip_words(skipped: list[dict], verb: str) -> str:
+    """The moments skipped for a strike that is not stored, in words: beyond the strikes downloaded (never downloaded, a fact of the
+    store) apart from a gap inside them (a nearer strike MAY exist that is not stored: the median-spacing rule cannot tell). '' if none."""
+    out_n = sum(s["count"] for s in skipped if s["reason"] == STRIKE_NOT_STORED)
+    gap_n = sum(s["count"] for s in skipped if s["reason"] == STRIKE_IN_GAP)
+    parts = []
+    if out_n:
+        parts.append(f"{out_n:,} entry moment{'s' if out_n != 1 else ''} {verb.replace('left out', 'were left out' if out_n != 1 else 'was left out')} "
+                     "because the strike asked for was never downloaded for that session")
+    if gap_n:
+        parts.append(f"{gap_n:,} entry moment{'s' if gap_n != 1 else ''} {verb.replace('left out', 'were left out' if gap_n != 1 else 'was left out')} "
+                     "because the strike asked for falls in a gap of the strikes stored for that session (a nearer strike may exist that is not stored)")
+    return "; ".join(parts)
+
+
 def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, skipped: list[dict], n_moments: int) -> str:
     head = f"{plan.symbol}, {cov['start']} to {cov['end']}"
     if cov.get("shorter"):
@@ -1335,14 +1359,19 @@ def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, sk
         if not n_moments:
             return f"{head}: no trade, because no session met the entry conditions."
         top = max(skipped, key=lambda s: s["count"]) if skipped else None
+        if n_moments == 1:  # "all 1 entry moments were skipped" (users r1, polish)
+            return f"{head}: no trade: its only entry moment was skipped" + (f", because {top['reason']}." if top else ".")
         return f"{head}: no trade: all {n_moments} entry moments were skipped" + (f", most often because {top['reason']} ({top['count']})." if top else ".")
     net = f["net_pnl"]
     word = "net profit" if net > 0 else "net loss" if net < 0 else "net result"
-    gap = sum(s["count"] for s in skipped if s["reason"] == STRIKE_NOT_STORED)
-    gap_words = (f" {gap:,} entry moment{'s were' if gap != 1 else ' was'} left out because the strike asked for was never downloaded for that "
-                 "session (see the notes).") if gap else ""
+    gap_words = _strike_skip_words(skipped, "left out")
+    gap_words = f" {gap_words[0].upper()}{gap_words[1:]} (see the notes)." if gap_words else ""
+    # a run without costs says so: "after $0.00 of costs" reads as if costs had been counted (V13 fix 4, w2-R2 patch 3)
     return (f"{head}: {f['trades']:,} trade{'s' if f['trades'] != 1 else ''}, {f['win_rate_percent']:.1f}% profitable, {word} of {money(abs(net)) if net else '$0.00'} "
-            f"after {money(f['total_costs'])} of costs (average {money(f['average_pnl'])} a trade).{gap_words}")
+            + (f"after {money(f['total_costs'])} of costs" if f['total_costs'] else
+               "with no costs assumed (commissions and slippage would lower it; the analysis gives the costs at which it would break even "
+               "where they can be worked out)" if net >= 0 else "with no costs assumed (commissions and slippage would only add to the loss)")
+            + f" (average {money(f['average_pnl'])} a trade).{gap_words}")
 
 
 def early_closes(plan: S.Backtest, cov: dict, pre: list[tuple[dict, str]], absent: list[dict], opened: list[dict]) -> dict:
@@ -1685,9 +1714,9 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         m = c["pairs_missing"]
         # the moments that gave no trade because their strike was never downloaded are a gap of the store too: counted here, so that the
         # statement about the trades' contract-days is not read as "the store held everything the plan needed"
-        c["entries_strike_not_stored"] = n_unstrike = sum(x["count"] for x in skipped if x["reason"] == STRIKE_NOT_STORED)
-        unstrike_words = (f"; {n_unstrike:,} entry moment{'s' if n_unstrike != 1 else ''} gave no trade because the strike asked for was never downloaded "
-                          "for that session (see the skipped entries)") if n_unstrike else ""
+        c["entries_strike_not_stored"] = n_unstrike = sum(x["count"] for x in skipped if x["reason"] in STRIKE_SKIPS)
+        unstrike_words = _strike_skip_words(skipped, "gave no trade")
+        unstrike_words = f"; {unstrike_words} (see the skipped entries)" if unstrike_words else ""
         checks.append(_check("coverage", m == 0, c["pairs_needed"], m,
                              (f"{m:,} contract-day{'s' if m != 1 else ''} that these trades were held through {'are' if m != 1 else 'is'} not stored, so their exits "
                               "cannot be judged: fetch them and run again" if m else
@@ -1721,6 +1750,9 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         rec["seconds"]["audit"] = round(time.time() - t3, 3)
     f = figures(plan, trades, equity, _underlying_change(store, plan.symbol, cov["start"], cov["end"]))
     f["exit_kinds"] = _exit_kinds(trades, unresolved)
+    f["late_price_exits"] = late_price_exits(trades)
+    f["fill_slippage_per_share"] = fill_slippage_per_share(trades)
+    f["trigger_basis"] = "recorded" if trades and all(t.get("trigger_basis") == "recorded" for t in trades) else (None if not trades else "mixed")
     if audit_out is not None:
         checks += [_check(c.get("name", "audit"), bool(c.get("ok")), c.get("checked") or 0, c.get("failed") or 0, c.get("detail", ""), c.get("examples")) for c in audit_out.get("checks") or []]
         per = audit_out.get("trades") or {}
@@ -1765,6 +1797,13 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                      "(never downloaded), so no trade was taken: those sessions are left out because of what was downloaded, not because of the "
                      "plan or the market. They are often the sessions on which the price moved most, since the band of strikes was downloaded "
                      "around an earlier price; fetch those contracts and run again to include them.")
+    in_gap = sum(x["count"] for x in skipped if x["reason"] == STRIKE_IN_GAP)
+    if in_gap:  # V13 fix 4: inside the stored range, but no stored strike near enough; the rule may refuse a strike that exists
+        notes.append(f"On {in_gap} of the {len(mlist)} entry moments the strike the plan asks for falls in a gap of the strikes stored for that "
+                     "session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes), "
+                     "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
+                     "than a different contract. On a ladder that mixes spacings (for example $0.50 and $1 strikes) this rule can also refuse a "
+                     "strike that is in fact the listed one; those moments are left out, never traded at another strike.")
     dv = rec.get("dividends_left_out") or {}
     if dv.get("trades"):
         notes.append(f"Dividends are not counted: {dv['trades']} trade{'s' if dv['trades'] != 1 else ''} held shares over an ex-dividend date "
@@ -1803,6 +1842,34 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
 
 
 EXIT_KINDS = ("on_time", "older_trade", "delayed", "settlement", "unavailable")
+
+
+def late_price_exits(trades: list[dict]) -> dict:
+    """The price exits (target, stop, trailing stop) carried out later than their condition was met (engine 7.2.3, each trade's
+    `price_exit`): the condition was met on the legs' last known prices of the session at `condition_ts`, but a leg had no recent
+    trade, and a price exit is carried out only when every leg has one. `count` of `price_exits`; the median and the longest wait in
+    minutes; `loss_beyond_stop_dollars`, the sum over the late stops of how far past the stop's level they were carried out (at
+    recorded prices, whole positions); an example trade. Records made before 7.2.3 hold no `price_exit`: `recorded` is then False
+    and every count is 0, which means "not known", not "none"."""
+    pes = [t["price_exit"] for t in trades if isinstance(t.get("price_exit"), dict)]
+    late = [(t, t["price_exit"]) for t in trades if isinstance(t.get("price_exit"), dict) and t["price_exit"].get("late")]
+    waits = sorted(float(pe.get("late_seconds") or 0) / 60 for _, pe in late)
+    beyond = sum(float(pe.get("beyond_level_dollars") or 0) for _, pe in late if pe.get("reason") == "stop_loss")
+    ex = max(late, key=lambda x: float(x[1].get("late_seconds") or 0)) if late else None
+    return {"recorded": any(t.get("trigger_basis") == "recorded" for t in trades), "price_exits": len(pes), "count": len(late),
+            "stops": sum(1 for _, pe in late if pe.get("reason") == "stop_loss"),
+            "median_wait_minutes": round(float(statistics.median(waits)), 2) if waits else None, "longest_wait_minutes": round(waits[-1], 2) if waits else None,
+            "loss_beyond_stop_dollars": round(beyond, 2),
+            "example": {"trade": ex[0].get("id"), "entry_date": ex[0].get("entry_date"), "reason": ex[1].get("reason"),
+                        "waited_for": ex[1].get("waited_for")} if ex else None}
+
+
+def fill_slippage_per_share(trades: list[dict]) -> float | None:
+    """The average slippage charged per option share on the fills, in dollars (engine 7.2.3: each trade's `fill_slippage` over its
+    `fill_shares`, entry and exit fills; a settlement is no fill). None when no trade records it (made before 7.2.3) or none filled."""
+    rec = [t for t in trades if t.get("fill_shares") is not None]
+    sh = sum(float(t.get("fill_shares") or 0) for t in rec)
+    return round(sum(float(t.get("fill_slippage") or 0) for t in rec) / sh, 6) if rec and sh > 0 else None
 
 
 def _exit_kinds(trades: list[dict], unresolved: list[dict]) -> dict:

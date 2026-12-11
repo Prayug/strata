@@ -220,9 +220,14 @@ class _Data:
         return ks or None
 
     def partial_sessions(self) -> set[date]:
-        """Sessions whose option record the store marks as stored only in part."""
+        """Sessions whose option record the store marks as stored only in part. Only the intraday trade record has such sessions
+        for a plan: the engine marks a session partial (no entry on it; flag held_through_partial_session) only when it reads the
+        intraday trade bars, so an end-of-day or modeled plan, which reads other prices, has none (V13 fix 4, users r1 A15: a
+        six-year end-of-day backtest was withheld because three trades lacked a flag the engine never sets for its prices)."""
         if self._partial is None:
             self._partial = set()
+            if self.prices != "intraday":
+                return self._partial
             try:
                 key = self.store.option_dataset(self.sym, "trade") if self.store is not None else None
                 states = self.store.session_states(key) if key is not None else {}
@@ -270,7 +275,10 @@ class _Data:
             if self.store is not None:
                 df = self.store.official_closes(self.sym)
                 if df is not None:
-                    self._daily = {r[0]: float(r[1]) for r in df.iter_rows()}
+                    # cent prices stored as float32 (218.00999450683594 for 218.01): snapped to the cent, as a settlement uses them.
+                    # Only a value within float32's rounding of a cent (2e-7 of the price) is moved: a close with real fractions of
+                    # a cent is kept (the engine's rule, written again here: nothing is imported from the engine)
+                    self._daily = {r[0]: (lambda v: round(v, 2) if abs(v - round(v, 2)) <= abs(v) * 2e-7 + 1e-12 else v)(float(r[1])) for r in df.iter_rows()}
         return self._daily.get(d)
 
     # options ----------------------------------------------------------------
@@ -333,11 +341,13 @@ class _Data:
         return out
 
     def price(self, d: date, exp: date, strike: float, right: str, minute: int) -> float | None:
-        """The contract's recorded trade price at a minute: the last bar that ended by then, at most 300 seconds old."""
+        """The contract's recorded trade price at a minute: the last bar that ended by then, its trade at most 300 seconds old."""
         s = self.series(d, exp, strike, right)
         if not s:
             return None
-        for m in range(minute - 1, minute - 2 - MAX_AGE // 60, -1):  # a bar ENDING up to 300 seconds before the minute
+        # a bar STARTING up to 300 seconds before the minute: its trade printed somewhere in that minute, so a bar that started
+        # earlier (and ended 300 s before) holds a trade 301-360 s old (V13 fix 2)
+        for m in range(minute - 1, minute - 1 - MAX_AGE // 60, -1):
             if m in s:
                 return s[m]
         return None
@@ -690,15 +700,17 @@ def _entry_prints(t: dict, sig: int, fill: int, prices: str = "intraday") -> str
             return f"leg {l.get('id')} carries no entry_print_ts / entry_print_age_seconds"
         if int(age) != fill - int(ts):
             return f"leg {l.get('id')}: entry_print_age_seconds {age} is not entry_ts minus entry_print_ts ({fill - int(ts)})"
-        if not 0 <= int(age) <= MAX_AGE or int(age) % 60:
-            return f"leg {l.get('id')}: its entry price is {age} seconds old; a recent price is 0 to {MAX_AGE} seconds old, in whole minutes"
+        if not 0 <= int(age) <= MAX_AGE - 60 or int(age) % 60:
+            # the age is counted from the END of the one-minute bar; its trade is up to 60 s older than that
+            return (f"leg {l.get('id')}: its entry print's bar ended {age} seconds before the entry; a recent price's bar ends 0 to "
+                    f"{MAX_AGE - 60} seconds before (its trade at most {MAX_AGE} seconds old), in whole minutes")
     return ""
 
 
 def _entry_bars(t: dict, data: "_Data", fill: int) -> tuple[str, str]:
     """('' or the problem, '' or why not checkable) of a 7.1.0 record's entry prints against the stored bars (ruling R11), for
     every option leg: the stored bar that ENDS at entry_print_ts exists, it is the contract's last bar ending at or before the
-    entry minute and ends at most 300 seconds before it, its close is the record's entry_print, and entry_print_age_seconds is
+    entry minute and started at most 300 seconds before it, its close is the record's entry_print, and entry_print_age_seconds is
     the entry time minus entry_print_ts."""
     d0, m0 = _ny(fill).date(), _minute(fill)
     for l in _opt_legs(t):
@@ -723,8 +735,8 @@ def _entry_bars(t: dict, data: "_Data", fill: int) -> tuple[str, str]:
         if last != b:
             return (f"leg {l.get('id')}: the bar ending at entry_print_ts {_ny(pts):%H:%M} is not its last by the entry {_hhmm(m0)} "
                     f"(one ends {_hhmm(last + 1)}) (ruling R11)"), ""
-        if (m0 - (b + 1)) * 60 > MAX_AGE:
-            return (f"leg {l.get('id')}: its entry print, the bar ending {_ny(pts):%H:%M}, is {(m0 - b - 1) * 60} seconds old at the "
+        if (m0 - b) * 60 > MAX_AGE:
+            return (f"leg {l.get('id')}: its entry print, the bar {_hhmm(b)}-{_ny(pts):%H:%M}, is up to {(m0 - b) * 60} seconds old at the "
                     f"entry {_hhmm(m0)}, more than {MAX_AGE} (ruling R11)"), ""
         ep = _num(l.get("entry_print"))
         if ep is None:
@@ -967,6 +979,12 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             if isinstance(sk, S.AtmStrike) and sk.strikes == 0 and sk.points == 0 and spot is None:
                 unchecked.append(f"leg {pl_.id}: no underlying price at {_hhmm(m)}")
                 continue
+            if _is_new(t) and data.prices == "intraday" and data.index_full():
+                # review E1, on EVERY trade (it needs the index and the underlying only): no strike taken across a hole of the ladder
+                hole = _ladder_hole(sk, k, spot, data.listed(d, exp, right) or [], legs, i["position"], pl_.right)
+                if hole:
+                    probs.append(f"leg {pl_.id}: {hole}")
+                    continue
             if _tid(t) not in sampled or data.prices == "modeled":
                 unchecked.append(f"leg {pl_.id}: option data not read for this trade")
                 continue
@@ -1008,6 +1026,67 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
     return c.out("each strike must follow its rule: dollars or listed strikes from another leg; the listed strike nearest the "
                  "underlying's price at the entry, moved as written; the listed strike nearest a fixed number or a percentage out of the "
                  "money; the contract with the recorded price (or delta) nearest the plan's.")
+
+
+def _ladder_hole(sk, k: float, spot: float | None, listed: list[float], legs: dict, pos, right: str) -> str:
+    """Review E1 (engine 7.2.2): a strike is chosen over the LISTED ladder only where the ladder can show it. The ladder's usual
+    spacing is the median of the distances between neighbouring listed strikes (1 when one strike is listed). The money, a fixed
+    strike and a percentage out of the money each need a listed strike within half that spacing; a count of listed strikes may not
+    pass two neighbours further apart than that spacing. Otherwise the strike asked for is not stored (a hole: a second download
+    band, $5 wings beyond a $1 band, or a strike that does not exist on a ladder that mixes spacings) and the rule takes no trade: a
+    nearer strike may exist that is not stored, so the words never say it was never downloaded (V13 fix 4, the lead's ruling). The problem in words, or '' (also when the rule does not concern
+    the leg: dollars from another leg, premium, delta, or nothing listed, which the strike rule itself reports)."""
+    ks = sorted(set(float(x) for x in listed))
+    if not ks:
+        return ""
+    gaps = [b - a for a, b in zip(ks, ks[1:])]
+    step = statistics.median(gaps) if gaps else 1.0
+
+    def uncovered(x: float) -> str:
+        if min(abs(s - x) for s in ks) <= step / 2 + EPS:
+            return ""
+        below, above = [s for s in ks if s < x], [s for s in ks if s > x]
+        where = (f"between the listed strikes {below[-1]:g} and {above[0]:g}" if below and above
+                 else f"beyond the listed strikes {ks[0]:g}-{ks[-1]:g}")
+        return f"{where}, more than half the usual spacing ({step:g}) from each"
+
+    def crossed(a: float, b: float) -> str:
+        span = [s for s in ks if min(a, b) - EPS <= s <= max(a, b) + EPS]
+        for x, y in zip(span, span[1:]):
+            if y - x > step + EPS:
+                return f"the listed strikes {x:g} and {y:g} are further apart than the usual spacing ({step:g})"
+        return ""
+
+    if isinstance(sk, S.AtmStrike):
+        if spot is None:
+            return ""
+        if w := uncovered(spot):
+            return (f"the underlying ({spot:.3f}) lies {w}: the strike at the money is not stored (a nearer strike may exist that is not stored), "
+                    "so the rule takes no trade there rather than a different contract (review E1)")
+        if sk.strikes:
+            atm = min(ks, key=lambda x: abs(x - spot))
+            if w := crossed(atm, k):
+                return f"strike {k:g} is counted {sk.strikes:+d} listed strikes from the money ({atm:g}) across a hole: {w} (review E1)"
+        return ""
+    if isinstance(sk, S.FixedStrike):
+        if w := uncovered(float(sk.strike)):
+            return (f"strike {sk.strike:g} lies {w}: it is not stored (a nearer strike may exist that is not stored), so the rule takes no "
+                    f"trade there rather than a different contract (traded {k:g}) (review E1)")
+        return ""
+    if isinstance(sk, S.OtmStrike):
+        if spot is None:
+            return ""
+        target = spot * (1 + sk.percent / 100) if right == "call" else spot * (1 - sk.percent / 100)
+        if w := uncovered(target):
+            return (f"{sk.percent:g}% out of the money from {spot:.2f} is {target:.2f}, which lies {w}: it is not stored (a nearer strike may "
+                    f"exist that is not stored), so the rule takes no trade there rather than a different contract (traded {k:g}) (review E1)")
+        return ""
+    if isinstance(sk, S.LegStrike) and sk.points is None and sk.strikes:
+        ref_id = [x.id for x in pos.legs if x.id.lower() == sk.leg.lower()]
+        ref = _num((legs.get(ref_id[0]) or {}).get("strike")) if ref_id else None
+        if ref is not None and (w := crossed(ref, k)):
+            return f"strike {k:g} is counted {sk.strikes:+d} listed strikes from leg {sk.leg} ({ref:g}) across a hole: {w} (review E1)"
+    return ""
 
 
 def _nearest_ok(k: float, target: float, strikes: list[float]) -> bool:
@@ -1095,6 +1174,147 @@ def _rule_level(rule: S.PremiumRule, basis_u: float, kind: str, credit: bool) ->
         return abs(m - 1) * basis_u, (f"a {kind} at {m:g} times the entry price is on the wrong side for a position "
                                       f"{'sold for a credit' if credit else 'bought for a debit'}")
     return abs(m - 1) * basis_u, ""
+
+
+# ----------------------------------------------------------------------------- recorded prices for targets and stops (engine 7.2.3)
+def _recorded(t: dict) -> bool:
+    """Whether the record says its targets and stops were checked on recorded prices (engine 7.2.3, `trigger_basis` "recorded"). An
+    older record checked them on the prices after slippage and is judged by that rule, unguessed."""
+    return t.get("trigger_basis") == "recorded"
+
+
+def _rec_in(l: dict) -> float | None:
+    """The recorded price a leg's entry fill started from, before slippage, from the record's own recorded prices (never from the
+    engine's `entry_rec_price`): the print on trade-print data, the ask of a bought and the bid of a sold leg on quotes (the plan's
+    fills take the far side), the middle of a model price. The prices check compares these with the store for the sample."""
+    if l.get("kind") == "stock":
+        return _num(l.get("entry_mid"))
+    if l.get("price_source") == "trade_print":
+        return _num(l.get("entry_print"))
+    if l.get("price_source") == "quote":
+        return _num(l.get("entry_ask") if _signed(l) > 0 else l.get("entry_bid"))
+    return _num(l.get("entry_mid"))
+
+
+def _rec_out(l: dict) -> float | None:
+    """The recorded price a leg's exit fill started from, before slippage (a settled leg: its settlement value)."""
+    if l.get("exit_reason") in SETTLED or l.get("kind") == "stock":
+        return _num(l.get("exit_price")) if l.get("exit_reason") in SETTLED else _num(l.get("exit_mid"))
+    if l.get("price_source") == "trade_print":
+        return _num(l.get("exit_print"))
+    if l.get("price_source") == "quote":
+        return _num(l.get("exit_bid") if _signed(l) > 0 else l.get("exit_ask"))
+    return _num(l.get("exit_mid"))
+
+
+def _trigger(t: dict) -> tuple[float, bool]:
+    """(premium of one unit, sold for a credit) that the trade's targets and stops are measured against: at the recorded prices of its
+    entry for a 7.2.3 record (worked out here from its legs), from its entry cash (after slippage) for an older one."""
+    units = max(int(t.get("units") or 0), 1)
+    if _recorded(t):
+        cash = 0.0
+        for l in t.get("legs") or []:
+            p = _rec_in(l)
+            if p is None:
+                return abs(_num(t.get("entry_cash")) or 0.0) / units, (_num(t.get("entry_cash")) or 0) > 0
+            cash -= _signed(l) * _mult(l) * p
+        return (abs(cash) if abs(cash) > 1e-9 else max(_num(t.get("max_risk")) or 0.0, 1.0) / units), cash > 0
+    credit = bool(t.get("credit")) if t.get("credit") is not None else (_num(t.get("entry_cash")) or 0) > 0
+    return abs(_num(t.get("entry_cash")) or 0.0) / units, credit
+
+
+def _unit_gain_rec(t: dict) -> float | None:
+    """Gain of one unit at the exit at recorded prices against the entry at recorded prices: no slippage, no commissions (7.2.3)."""
+    units = int(t.get("units") or 0)
+    if units < 1:
+        return None
+    g = 0.0
+    for l in t.get("legs") or []:
+        e, x = _rec_in(l), _rec_out(l)
+        if e is None or x is None:
+            return None
+        g += _qty(l, units) * _mult(l) * (x - e)
+    return g / units
+
+
+def _met(kind: str, g: float, lvl: float) -> bool:
+    """A target (stop) is met when the gain (loss) of a unit at recorded prices is at or beyond its level (a hair of float noise)."""
+    v = g if kind == "target" else -g
+    return v >= lvl - EPS * max(1.0, abs(lvl))
+
+
+def _price_exit_timing(plan: S.Backtest, t: dict, data: "_Data", sample: bool) -> tuple[list[str], str]:
+    """(problems, why not checked) of what a 7.2.3 record says of a price exit's timing (`price_exit`), recomputed from the stored
+    bars: the minute its condition was first met on the legs' LAST KNOWN prices of the session (each leg's last trade printed before
+    that minute, never a later one), which legs had no recent trade then, and that the minute before it did not meet it. The record's
+    own fields are checked on every trade; the bars for the sample on intraday prices."""
+    pe = t.get("price_exit")
+    reason = str(t.get("exit_reason") or "")
+    if not isinstance(pe, dict):
+        if _recorded(t) and reason in ("profit_target", "stop_loss", "trailing_stop") and t.get("exit_ts"):
+            return [f"closed by {reason} with no price_exit in the record"], ""
+        return [], ""
+    probs: list[str] = []
+    C, D = int(pe.get("condition_ts") or 0), int(pe.get("decided_ts") or 0)
+    T = t.get("exit_requested_ts")
+    if T is not None and int(T) != min(C, D):  # a late price exit is reported as decided when its condition was met (exit_kind "delayed")
+        probs.append(f"price_exit condition at {_ny(C):%H:%M} and decision at {_ny(D):%H:%M}, the exit requested at {_ny(int(T)):%H:%M}")
+    if _ny(C).date() != _ny(D).date():
+        probs.append(f"price_exit condition on {_ny(C).date()}, a session before its decision on {_ny(D).date()}")
+    if C > D:
+        probs.append(f"price_exit condition at {_ny(C):%H:%M}, after its decision at {_ny(D):%H:%M}")
+    late = bool(pe.get("late"))
+    exit_ts = int(t.get("exit_ts") or 0)
+    if late != (exit_ts > C):
+        probs.append(f"price_exit late {late!r} with its condition at {_ny(C):%H:%M} and its fill at {_ny(exit_ts):%H:%M}")
+    if C < D and not pe.get("waited_for"):
+        probs.append("a price exit carried out after its condition was met names no leg it waited for")
+    if probs or C >= D or not sample:
+        return probs, ""
+    if data.prices != "intraday":
+        return probs, "a late price exit on end-of-day prices: the minute its condition was met is not recomputed"
+    kind = {"profit_target": "target", "stop_loss": "stop"}.get(str(pe.get("reason")))
+    rule = plan.exits.profit_target if kind == "target" else plan.exits.stop_loss if kind == "stop" else None
+    if rule is None:
+        return probs, "a late trailing stop: its minute is not recomputed"
+    units = int(t.get("units") or 0)
+    basis_u, credit = _trigger(t)
+    lvl = _rule_level(rule, basis_u, kind, credit)[0]
+    d = _ny(C).date()
+    opts = _opt_legs(t)
+
+    def gain(minute: int) -> tuple[float | None, list[str]]:
+        g, stale = 0.0, []
+        for l in opts:
+            exp, k, right = _d(l["expiration"]), float(l["strike"]), l["right"]
+            p = data.last_price(d, exp, k, right, minute)
+            if p is None:
+                return None, []
+            if data.price(d, exp, k, right, minute) is None:
+                stale.append(f"{k:g} {'call' if right == 'C' else 'put'}")
+            e = _rec_in(l)
+            if e is None:
+                return None, []
+            g += _qty(l, units) * _mult(l) * (p - e)
+        return g / max(units, 1), stale
+
+    m = _minute(C)
+    g, stale = gain(m)
+    if g is None:
+        return probs, "a leg had not traded on that session by the minute the record names"
+    if not _met(kind, g, lvl):
+        probs.append(f"the record says the {kind} was met at {d} {_hhmm(m)}, but at the legs' last known prices then the "
+                     f"{'gain' if kind == 'target' else 'loss'} was {g if kind == 'target' else -g:.2f} a unit, short of {lvl:.2f}")
+    if not stale:
+        probs.append(f"the record says the {kind} at {d} {_hhmm(m)} waited for a leg, but every leg had traded in the five minutes before")
+    elif sorted(stale) != sorted(pe.get("waited_for") or []):
+        probs.append(f"the legs without a recent trade at {_hhmm(m)} were {', '.join(stale)}; the record names {', '.join(pe.get('waited_for') or [])}")
+    e_d, e_m = _ny(int(t["entry_ts"])).date(), _minute(int(t["entry_ts"]))
+    if (d, m - 1) > (e_d, e_m) and m - 1 > 570:
+        g0, _ = gain(m - 1)
+        if g0 is not None and _met(kind, g0, lvl):
+            probs.append(f"the {kind} was already met at {d} {_hhmm(m - 1)} on the legs' last known prices, before the minute the record names")
+    return probs, ""
 
 
 def _time_rule(plan: S.Backtest, t: dict) -> tuple[date, int] | None:
@@ -1185,6 +1405,11 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep
                 new_timed[0] += 1
                 new_timed[1] += int(t.get("exit_ts") or 0) > int(T_)
             probs, unchecked, late_prob = _exit_new(plan, t, data, policy, _tid(t) in sampled)
+            p2, u2 = _price_exit_timing(plan, t, data, _tid(t) in sampled)  # engine 7.2.3: when a price exit's condition was met
+            pe = t.get("price_exit") if isinstance(t.get("price_exit"), dict) else {}
+            if pe.get("late") and _tid(t) in sampled and not p2 and not u2 and data.prices == "intraday" and pe.get("reason") in ("profit_target", "stop_loss"):
+                unchecked = ""  # the minute its condition was met is recomputed from the bars above: the late fill is checked by kind below
+            probs, unchecked = probs + p2, unchecked or u2
             if probs:
                 c.fail(f"trade {_tid(t)} ({t.get('exit_reason')}, {t.get('exit_kind')}): " + "; ".join(dict.fromkeys(probs)))
                 per[_tid(t)]["problems"] += probs
@@ -1199,8 +1424,7 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep
             continue
         reason = str(t.get("exit_reason") or "")
         units = int(t.get("units") or 0)
-        credit = bool(t.get("credit")) if t.get("credit") is not None else (_num(t.get("entry_cash")) or 0) > 0
-        basis_u = abs(_num(t.get("entry_cash")) or 0.0) / max(units, 1)
+        basis_u, credit = _trigger(t)
         dec_ts = int(t.get("exit_signal_ts") or t.get("exit_ts") or 0)
         exit_ts = int(t.get("exit_ts") or 0)
         dd, dm = _ny(dec_ts).date(), _minute(dec_ts)
@@ -1362,9 +1586,11 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep
         lout = _late_new_detail(lout, n_new, kinds, new_timed)
     return c.out("each exit must be one the plan contains and happen when the plan says: a time exit decided at the plan's time on the "
                  "right session, neither before nor after it (whatever the engine calls the rule); a target or stop only when the position's gain or loss had reached the "
-                 "plan's level at the exit (recomputed from the entry cash: percent of the premium, multiple of the entry price, "
-                 "dollars a unit; the commissions of one unit are allowed as tolerance because the plan does not say whether the level "
-                 "counts them); an exit on the underlying only when it had moved that far from its price at the entry; expiration "
+                 "plan's level at the exit (engine 7.2.3 records: at the recorded prices of the exit against the recorded prices of the entry, "
+                 "before slippage and commissions, with no tolerance; and the minute a late one's condition was first met on the legs' last "
+                 "known prices recomputed from the bars for the sample. Older records: recomputed from the entry cash: percent of the premium, "
+                 "multiple of the entry price, dollars a unit; the commissions of one unit are allowed as tolerance because the plan does not "
+                 "say whether the level counts them); an exit on the underlying only when it had moved that far from its price at the entry; expiration "
                  "settlement only when the plan holds to expiration, closes at the close of the expiration day, or has its time exit "
                  "after the options have expired (a trade recorded as an expiration after an exit decided earlier on that session, its other "
                  "legs filled at the close, is judged by the rule that decided it); and nothing after "
@@ -1377,8 +1603,9 @@ def _opt_legs(t: dict) -> list[dict]:
 
 
 def _recent(s: dict[int, float], m: int) -> tuple[float, int] | None:
-    """(close, end minute) of the last bar that ended by minute m, when it is at most 300 seconds old."""
-    for b in range(m - 1, m - 2 - MAX_AGE // 60, -1):
+    """(close, end minute) of the last bar that ended by minute m, when its trade is at most 300 seconds old (the bar started at
+    most 300 seconds before m)."""
+    for b in range(m - 1, m - 1 - MAX_AGE // 60, -1):
         if b in s:
             return s[b], b + 1
     return None
@@ -1427,7 +1654,11 @@ def _scan_exit(data: _Data, legs: list[dict], d0: date, m0: int) -> dict:
                     return {"how": "unread", "d": d}
             ser[i] = s
         close_m = _close_minute(d)
-        for m in range(max(m_start, 570), close_m + 1):
+        # on a leg's LAST session its close is the leg's settlement (ruling R1, amendment A1), never a fill from the bars that ended
+        # by then: the scan for a minute with a recent price for every leg stops before that close (review E2: a waiting exit
+        # that reached 16:00 of the expiration with fresh 15:59 prints was expected "delayed" at 16:00, and a correct run withheld)
+        last_m = close_m - 1 if any(spec[i][3] == d for i in live) else close_m
+        for m in range(max(m_start, 570), last_m + 1):
             got = []
             for i in live:
                 p = _recent(ser[i], m)
@@ -1534,14 +1765,15 @@ def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int, prices: str = 
         at_close = T is not None and exit_ts == close_x and dX == _ny(T).date()
         if not (at_t or at_close):
             probs.append("recorded as an older trade, but it was neither closed at its decision nor at the close of that session")
-        elif at_t and not at_close and not any(60 <= a <= MAX_AGE for a in ages):
-            probs.append("recorded as an older trade at its decision, but no leg's price was 60 to 300 seconds old")
-        if at_t and any(a > MAX_AGE for a in ages) and not at_close:
-            probs.append(f"closed at its decision with a leg's price {max(ages)} seconds old, more than {MAX_AGE}")
+        elif at_t and not at_close and not any(60 <= a <= MAX_AGE - 60 for a in ages):
+            probs.append(f"recorded as an older trade at its decision, but no leg's print bar ended 60 to {MAX_AGE - 60} seconds before it")
+        # ages count from the end of the one-minute bar: its trade is up to 60 s older (V13 fix 2)
+        if at_t and any(a + 60 > MAX_AGE for a in ages) and not at_close:
+            probs.append(f"closed at its decision with a leg's price up to {max(ages) + 60} seconds old, more than {MAX_AGE}")
     elif kind == "delayed":
         if T is None or exit_ts <= T:
             probs.append("recorded as delayed, but it was not closed later than its decision")
-        elif dX == _ny(T).date() and any(a > MAX_AGE for a in ages):
+        elif dX == _ny(T).date() and any(a + 60 > MAX_AGE for a in ages):
             probs.append("recorded as delayed on the session of its decision with a leg's price more than 300 seconds old: that is the "
                          "session's close at the last trades, an older trade")
     elif kind == "settlement":
@@ -1595,8 +1827,7 @@ def _exit_new(plan: S.Backtest, t: dict, data: _Data, policy: str, in_sample: bo
     kind = t.get("exit_kind")
     reason = str(t.get("exit_reason") or "")
     units = int(t.get("units") or 0)
-    credit = bool(t.get("credit")) if t.get("credit") is not None else (_num(t.get("entry_cash")) or 0) > 0
-    basis_u = abs(_num(t.get("entry_cash")) or 0.0) / max(units, 1)
+    basis_u, credit = _trigger(t)
     T = int(t["exit_requested_ts"]) if t.get("exit_requested_ts") is not None else None
     exit_ts = int(t.get("exit_ts") or 0)
     e_ts = int(t["entry_ts"])
@@ -1655,6 +1886,17 @@ def _exit_new(plan: S.Backtest, t: dict, data: _Data, policy: str, in_sample: bo
                 probs.append(f"closed by a {'profit target' if rule == 'profit_target' else 'stop'}, which the plan does not have")
             elif exit_ts != T or kind not in ("on_time", "older_trade") or any(l.get("exit_reason") in SETTLED for l in opts):
                 unchecked = unchecked or "a target or stop whose fill came after its decision: the prices at the decision are not in the record"
+            elif _recorded(t):
+                # engine 7.2.3: both at recorded prices, before slippage and commissions, so no tolerance beyond float noise: the
+                # exit's own recorded prices must show the level reached (a stop that fired on slipped prices fails here)
+                k_ = "target" if rule == "profit_target" else "stop"
+                lvl = _rule_level(r_, basis_u, k_, credit)[0]
+                g = _unit_gain_rec(t)
+                if g is None:
+                    unchecked = "a leg has no recorded exit price"
+                elif not _met(k_, g, lvl):
+                    probs.append(f"closed at the {k_} with a {'gain' if k_ == 'target' else 'loss'} of {g if k_ == 'target' else -g:.2f} a unit at the "
+                                 f"recorded prices (entry and exit, before slippage), short of the plan's {k_} of {lvl:.2f} a unit")
             else:
                 lvl = _rule_level(r_, basis_u, "target" if rule == "profit_target" else "stop", credit)[0]
                 tol = CENT + costs_per_unit(plan, t)
@@ -1871,17 +2113,18 @@ def costs_per_unit(plan: S.Backtest, t: dict) -> float:
 
 # ----------------------------------------------------------------------------- 6. missed exits
 def _close_side(data: _Data, d: date, m: int, l: dict, units: int, costs: S.Costs) -> tuple[float, float] | None:
-    """(recorded price, closing fill) of a leg at a minute: the trade print, or the end-of-day quote's middle and its bid or ask."""
+    """(recorded price, closing fill, recorded price the closing fill starts from) of a leg at a minute: the trade print (all three from
+    it), or the end-of-day quote's middle, its bid or ask made worse by the slippage, and that bid or ask."""
     exp, k, right = _d(l["expiration"]), float(l["strike"]), l["right"]
     side = -1 if _qty(l, units) > 0 else 1  # closing: a bought leg is sold
     if data.prices == "intraday":
         p = data.price(d, exp, k, right, m)
-        return None if p is None else (p, _worse(p, side, costs))
+        return None if p is None else (p, _worse(p, side, costs), p)
     q = data.quote(d, exp, k, right)
     b, a = (_num(q.get("bid")), _num(q.get("ask"))) if q else (None, None)
     if b is None or a is None or a < b:
         return None
-    return (a + b) / 2, _worse(a if side > 0 else b, side, costs)
+    return (a + b) / 2, _worse(a if side > 0 else b, side, costs), (a if side > 0 else b)
 
 
 def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
@@ -1905,9 +2148,9 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
         dec_d, dec_m = _ny(dec_ts).date(), _minute(dec_ts)
         d0, m0 = _ny(e_ts).date(), _minute(e_ts)
         e_spot = data.spot(d0, m0)
-        credit = bool(t.get("credit")) if t.get("credit") is not None else (_num(t.get("entry_cash")) or 0) > 0
-        basis_u = abs(_num(t.get("entry_cash")) or 0.0) / max(units, 1)
-        tol = CENT + costs_per_unit(plan, t)
+        basis_u, credit = _trigger(t)
+        recd = _recorded(t)
+        tol = EPS * max(1.0, basis_u) if recd else CENT + costs_per_unit(plan, t)
         stop_l = _rule_level(x.stop_loss, basis_u, "stop", credit)[0] if x.stop_loss else None
         tgt_l = _rule_level(x.profit_target, basis_u, "target", credit)[0] if x.profit_target else None
         opt = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
@@ -1943,16 +2186,19 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                     unread = True
                 minutes = range(lo, hi + 1) if data.prices == "intraday" else ([close_m] if lo <= close_m <= hi else [])
                 for m in minutes:
-                    g_print = g_fill = 0.0
+                    g_print = g_fill = g_rec = 0.0
                     ok = True
                     for l in opt:
                         px = _close_side(data, d, m, l, units, plan.costs)
-                        if px is None:
+                        e_rec = _rec_in(l) if recd else None
+                        if px is None or (recd and e_rec is None):
                             ok = False
                             break
                         q, mult, e = _qty(l, units), _mult(l), float(l["entry_price"])
                         g_print += q * mult * (px[0] - e)
                         g_fill += q * mult * (px[1] - e)
+                        if recd:
+                            g_rec += q * mult * (px[2] - e_rec)
                     s = data.spot(d, m) if stock else None
                     if not ok or (stock and s is None):
                         continue
@@ -1960,9 +2206,17 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                         q = _qty(l, units)
                         g_print += q * (s - float(l["entry_price"]))
                         g_fill += q * (s - float(l["entry_price"]))
-                    g_print, g_fill = g_print / units, g_fill / units
-                    # what the recorded prices show beyond doubt: a loss past the stop even before slippage, a gain past the target even after it
-                    if stop_l is not None and -g_print >= stop_l + tol:
+                        g_rec += q * (s - (_rec_in(l) or float(l["entry_price"])))
+                    g_print, g_fill, g_rec = g_print / units, g_fill / units, g_rec / units
+                    if recd:
+                        # engine 7.2.3: the rule is on recorded prices from the recorded entry, so a minute before the exit at which they
+                        # had reached a level is a missed exit (no tolerance for slippage or commissions, which never move a trigger)
+                        if stop_l is not None and -g_rec >= stop_l + tol:
+                            found = f"at {d} {_hhmm(m)} the position had lost {-g_rec:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
+                        elif tgt_l is not None and g_rec >= tgt_l + tol:
+                            found = f"at {d} {_hhmm(m)} the position had gained {g_rec:.2f} a unit at the recorded prices, past the plan's target of {tgt_l:.2f}"
+                    # older records: what the recorded prices show beyond doubt: a loss past the stop even before slippage, a gain past the target even after it
+                    elif stop_l is not None and -g_print >= stop_l + tol:
                         found = f"at {d} {_hhmm(m)} the position had lost {-g_print:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
                     elif tgt_l is not None and g_fill >= tgt_l + tol:
                         found = (f"at {d} {_hhmm(m)} the position had gained {g_fill:.2f} a unit even at the closing fills, "
@@ -1980,9 +2234,13 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
             c.ok_item()
     what = " and ".join({"underlying": "the underlying's move", "premium": "the position's recorded prices against the target and stop"}[r] for r in rules)
     every = "minute by minute" if data.prices == "intraday" else "at every session's close"
+    recd = bool(trades) and all(_recorded(t) for t in trades)
     return c.out(f"for {len(sample)} sampled trades (of {len(trades)}) {what} were followed {every} from the entry to the exit: none "
-                 f"may have passed one of the plan's levels before the trade was closed (a stop counts when the loss at the recorded "
-                 f"prices, before slippage, was past it by more than the commissions of a unit; a target when the gain after slippage was).")
+                 + ("may have reached one of the plan's levels before the minute the trade's exit was decided (targets and stops are checked "
+                    "on recorded prices against the entry at recorded prices, before slippage and commissions, as engine 7.2.3 records them: "
+                    "so the exit's minute is the first at which every leg had a recent trade and the level was reached)." if recd else
+                    f"may have passed one of the plan's levels before the trade was closed (a stop counts when the loss at the recorded "
+                    f"prices, before slippage, was past it by more than the commissions of a unit; a target when the gain after slippage was)."))
 
 
 def _worse(p: float, side: int, costs: S.Costs) -> float:

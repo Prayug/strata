@@ -572,10 +572,11 @@ class Evaluator:
             if a == "avg_underlying_entry":
                 w = sum(x.units for x in lots)
                 return float(sum(x.entry_spot * x.units for x in lots) / w) if w else None
-            pnl = sum(x.gross_pnl(False) for x in open_lots) + sum(x.entry_cash + x.exit_cash for x in lots if not x.is_open)
+            # engine 7.2.3: at recorded prices, before slippage and commissions (Position.trigger_pnl), as every price-based exit
+            pnl = sum(x.trigger_pnl(False) for x in open_lots) + sum(x.trigger_pnl(False, 0.0) for x in lots if not x.is_open)
             if a == "pnl":
                 return float(pnl)
-            basis = sum(x.basis for x in lots)
+            basis = sum(x.trigger_basis for x in lots)
             return float(pnl / basis * 100) if basis else None
         if obj == "entry":
             if a == "signal_price":
@@ -592,7 +593,7 @@ class Evaluator:
                 v = _num(p.meta.get("entry_atr"))
                 return v if v is not None else self._na("ATR at entry")
             if a == "premium":
-                return float(abs(p.entry_cash) / max(p.units, 1) / max((p.legs[0].multiplier if p.legs else 100), 1))
+                return float(abs(p.trigger_entry_cash()) / max(p.units, 1) / max((p.legs[0].multiplier if p.legs else 100), 1))  # recorded (7.2.3)
             if a == "time":
                 return float(cal.minute_of_day_et(p.entry_ts * 1_000_000_000))
             if a == "minutes_ago":
@@ -601,7 +602,7 @@ class Evaluator:
         if a == "pnl_pct":
             return float(c.position_pnl_pct(p))
         if a == "pnl":
-            return float(p.gross_pnl(False))
+            return float(p.trigger_pnl(False))  # at recorded prices (7.2.3)
         if a == "dte":
             return float(p.front_dte(c.today_num))
         if a == "minutes_held":
@@ -612,7 +613,8 @@ class Evaluator:
         if a == "delta":
             return float(p.greeks()[0] / max(p.units, 1))
         if a in ("max_gain_pct", "max_loss_pct"):
-            return float((p.mfe if a == "max_gain_pct" else p.mae) / p.basis * 100) if p.basis else None
+            # the best and worst profit at recorded prices since the entry, against the entry at recorded prices (7.2.3)
+            return float((p.rec_peak if a == "max_gain_pct" else p.rec_trough) / p.trigger_basis * 100) if p.trigger_basis else None
         if a in ("underlying_high", "underlying_low", "underlying_move_pct"):
             s = self.ser(p.symbol)
             if s is None:

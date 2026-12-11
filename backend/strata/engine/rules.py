@@ -15,9 +15,10 @@ import math
 from strata.core import calendar as cal
 from strata.engine import expr as X
 from strata.engine.conditions import evaluate, explicit_minutes, walk_leaves
-from strata.engine.engine import Context, Strategy
+from strata.engine.engine import Context, Strategy, recorded_price
 from strata.engine.sequence import SequenceTracker
 from strata.engine.margin import MLeg, max_profit_loss, requirement
+from strata.engine.selection import refusal_is_not_stored
 from strata.engine.models import StrategyConfig
 from strata.engine.portfolio import Position
 
@@ -51,6 +52,14 @@ def position_direction(pos: Position) -> tuple[float, bool]:
     return net, False
 
 
+PRICE_EXITS = ("profit_target", "stop_loss", "trailing_stop")  # the price exits of a whole position whose timing the record reports (7.2.3)
+
+
+def _leg_words(l) -> str:
+    """A leg in a reason: "575 put"."""
+    return f"{l.strike:g} {'call' if l.is_call else 'put'}"
+
+
 LOSS_REASONS = {"stop_loss", "trailing_stop", "underlying_stop", "greek_stop", "strike_breach"}
 PROFIT_REASONS = {"profit_target", "underlying_target"}
 
@@ -70,6 +79,11 @@ SEQUENCE_MAX_BAR_SECONDS = 300  # the same threshold the data planner uses for s
 
 def _res_label(sec: int) -> str:
     return "daily" if sec >= 86400 else f"{sec // 60}-minute"
+
+
+def _said(pnl: float, open_pnl: float, units: int) -> str:
+    """How a target or stop names the profit it compared (check_exits)."""
+    return f"P&L {pnl:+,.2f}" if open_pnl == pnl else f"P&L of the {units} units open {open_pnl:+,.2f} (whole position {pnl:+,.2f})"
 
 
 class RuleStrategy(Strategy):
@@ -142,6 +156,160 @@ class RuleStrategy(Strategy):
         self.exit_today = True
 
     # ------------------------------------------------------------------ exits
+    def _open_pnl(self, pos: Position, pnl: float, use_mid: bool, value: float | None) -> float:
+        """The profit of the units still open at recorded prices: their share of the entry plus their value now. A dollar target or stop
+        is so many dollars a unit OPEN: after an exit stage closed some units it is compared with this, not with the whole position's
+        profit, which holds the cash the stage already realised (V13 fix: a profitable stage loosened the stop and tightened the
+        target by that cash over the units left). Without a stage both are the same number."""
+        orig = int(pos.meta.get("original_units") or pos.units)
+        if pos.units >= orig:
+            return pnl
+        if value is None:
+            value = pos.mark_value if use_mid else pos.rec_close_value
+        return pos.trigger_entry_cash(use_mid) * pos.units / orig + value
+
+    def _price_rules(self, pos: Position, pnl: float, open_pnl: float, commit: bool) -> tuple[list, float | None, float | None, float]:
+        """(hits, target level, stop level, percent of premium) of the target, the stop and the trailing stop of a position whose profit
+        AT RECORDED PRICES is `pnl` (`open_pnl` for the units still open). Engine 7.2.3: the profit and the premium a percent or
+        multiple rule is measured against are both at the recorded prices the fills start from, before slippage
+        (Position.trigger_pnl, trigger_basis); slippage and commissions are charged on the fills only and never move a trigger, so the
+        same plan at other costs has the same exits. (Until 7.2.2 both were after slippage: one cent a leg turned a 0.08 to 0.10 move
+        of a spread sold for 0.06 at the fills into "twice the credit".) The levels are whole-position profits. `commit` False: a look
+        on the legs' last known prices for the record only (check_exits), which moves no peak."""
+        ex = self.cfg.exits
+        u = max(pos.units, 1)
+        basis = pos.trigger_basis
+        pct = pnl / basis * 100
+        peak = max(pos.peak_pnl, pnl)
+        if commit:
+            pos.peak_pnl = peak
+        orig = int(pos.meta.get("original_units") or pos.units)
+        hits: list[tuple[str, str]] = []
+        tgt_thr = stop_thr = None
+        said = _said  # the words are made only for a rule that is hit (V13 performance: they were formatted at every minute)
+        if ex.profit_target.enabled:
+            thr = ex.profit_target.value if ex.profit_target.mode == "pct" else ex.profit_target.value * u
+            val = pct if ex.profit_target.mode == "pct" else open_pnl
+            tgt_thr = thr / 100 * basis if ex.profit_target.mode == "pct" else thr + (pnl - open_pnl)  # in whole-position terms
+            if reached(val, thr):
+                hits.append(("profit_target", f"{said(pnl, open_pnl, pos.units)} ({pct:+.1f}% of premium) >= target {ex.profit_target.value:g}{'%' if ex.profit_target.mode == 'pct' else ' $/unit'}"))
+        tight = pos.meta.get("stop_pct_after_stage")
+        if tight is not None:  # an exit stage tightened the premium stop for what is left of the position
+            stop_thr = -tight / 100 * basis
+            if reached(-pct, tight):
+                hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{tight:g}% (set by exit stage {pos.meta.get('stop_stage', '')})"))
+        elif ex.stop_loss.enabled:
+            thr = ex.stop_loss.value if ex.stop_loss.mode == "pct" else ex.stop_loss.value * u
+            val = pct if ex.stop_loss.mode == "pct" else open_pnl
+            stop_thr = -thr / 100 * basis if ex.stop_loss.mode == "pct" else -thr + (pnl - open_pnl)
+            if reached(-val, thr):
+                hits.append(("stop_loss", f"{said(pnl, open_pnl, pos.units)} ({pct:+.1f}% of premium) <= stop -{ex.stop_loss.value:g}{'%' if ex.stop_loss.mode == 'pct' else ' $/unit'}"))
+        if pos.meta.get("breakeven_after_stage") and pnl <= 0 and not any(r == "stop_loss" for r, _ in hits):
+            stop_thr = 0.0 if stop_thr is None else max(stop_thr, 0.0)
+            hits.append(("stop_loss", f"total P&L {pnl:+,.2f} is back at or below zero (breakeven stop set by exit stage {pos.meta.get('stop_stage', '')})"))
+        ts = ex.trailing_stop
+        if ts.enabled and ts.mode != "pct":
+            # dollars a unit OPEN, as the dollar target and stop above (review E4): the peak is the best profit of ONE unit (all units
+            # of the entry lot are alike, so it carries over an exit stage), never the whole position's peak, which holds the cash a
+            # stage realised: that armed the stop at `activate` times the fewer units left though no unit had gained `activate`.
+            # Only an exit stage closes part of a position, so the peak a unit is kept only where stages exist (records without
+            # stages are unchanged)
+            per_unit = open_pnl / u
+            peak_u = per_unit
+            if ex.stages:
+                peak_u = max(float(pos.meta.get("trail_peak_unit", per_unit)), per_unit)
+                if commit:
+                    pos.meta["trail_peak_unit"] = peak_u
+            if pos.units >= orig:  # no stage has closed units: the same comparison as always, in whole-position dollars
+                act, trail = ts.activate * u, ts.trail * u
+                if peak >= act and peak - pnl >= trail:
+                    hits.append(("trailing_stop", f"peak P&L {peak:,.2f} gave back {peak - pnl:,.2f} >= trail {trail:,.2f}"))
+            elif peak_u >= ts.activate and peak_u - per_unit >= ts.trail:
+                hits.append(("trailing_stop", f"peak P&L of one unit {peak_u:,.2f} gave back {peak_u - per_unit:,.2f} >= trail {ts.trail:,.2f} a unit "
+                                              f"({pos.units} units open)"))
+        elif ts.enabled:
+            scale = basis / 100
+            act, trail = ts.activate * scale, ts.trail * scale
+            if peak >= act and peak - pnl >= trail:
+                hits.append(("trailing_stop", f"peak P&L {peak:,.2f} gave back {peak - pnl:,.2f} >= trail {trail:,.2f}"))
+        return hits, tgt_thr, stop_thr, pct
+
+    def _has_price_rules(self) -> bool:
+        ex = self.cfg.exits
+        return bool(ex.profit_target.enabled or ex.stop_loss.enabled or ex.trailing_stop.enabled or ex.stages)
+
+    def _note_cross(self, ctx: Context, pos: Position, use_mid: bool) -> None:
+        """While a leg has no recent trade the price rules are not carried out (no price is invented for a fill). For the record only:
+        were they met on the legs' last known prices of this session? Each stale leg is valued at its last price recorded at or before
+        this minute (LegState.lk_*, never a later print); a leg that has not traded yet this session leaves the question open. The
+        first minute it was met in the current wait is kept (Position.price_cross) and cleared as soon as it is not met."""
+        if pos.price_cross is not None and pos.price_cross.get("day") != ctx.today_num:
+            pos.price_cross = None  # "the first minute of THAT session": a wait never reaches back into an earlier session
+        t_open = getattr(ctx.bt, "_t_open", None)
+        val = 0.0
+        waited: list[str] = []
+        for l in pos.legs:
+            if not l.is_open:
+                continue
+            if l.kind == "stock":
+                if not math.isfinite(l.mid):
+                    return
+                val += l.qty * l.mid
+                continue
+            if l.stale:
+                if not (math.isfinite(l.lk_bid) and math.isfinite(l.lk_ask)) or l.lk_ts > ctx.t or (t_open is not None and l.lk_ts <= t_open):
+                    return
+                b, a = l.lk_bid, l.lk_ask
+                waited.append(_leg_words(l))
+            else:
+                b, a = l.bid, l.ask
+                if not (math.isfinite(b) and math.isfinite(a)):
+                    return
+            val += l.qty * l.multiplier * (0.5 * (b + a) if use_mid else recorded_price(b, a, -1 if l.qty > 0 else 1, ctx.bt.ex))
+        if pos.shares:
+            s = ctx.price(pos.symbol)
+            if not math.isfinite(s):
+                return
+            val += pos.shares * s
+        pnl = pos.trigger_pnl(use_mid, val)
+        hits = self._price_rules(pos, pnl, self._open_pnl(pos, pnl, use_mid, val), commit=False)[0]
+        if not hits:
+            pos.price_cross = None
+            return
+        if pos.price_cross is None:  # the legs named are the ones without a recent trade at that first minute
+            reasons = {r for r, _ in hits}
+            pos.price_cross = {"ts": int(ctx.t), "day": ctx.today_num, "reason": next(r for r in PRIORITY if r in reasons), "waited_for": waited, "pnl": pnl}
+
+    def _record_price_exit(self, ctx: Context, pos: Position, chosen: str, hits: list, pnl: float, tgt_thr, stop_thr) -> list:
+        """Write what the record says of a price exit decided now (Position.price_exit), and, when its condition had been met earlier on
+        the legs' last known prices, say so in its reason: never the words of an exit made on time."""
+        cross = pos.price_cross
+        if cross is not None and cross.get("day") != ctx.today_num:
+            cross = None
+        first = int(cross["ts"]) if cross and int(cross["ts"]) < ctx.t else int(ctx.t)
+        level = stop_thr if chosen == "stop_loss" else tgt_thr if chosen == "profit_target" else None
+        pe = {"reason": chosen, "condition_ts": first, "decided_ts": int(ctx.t), "waited_for": list(cross["waited_for"]) if first < ctx.t else [],
+              "level_pnl": level, "pnl_carried_out": pnl}
+        if chosen == "stop_loss" and level is not None:
+            pe["beyond_level_dollars"] = max(0.0, level - pnl)
+        pos.price_exit = pe
+        pos.price_cross = None
+        if first >= ctx.t:
+            return hits
+        # the exit is reported as decided when its condition was met and carried out later ("delayed", strata.engine.engine.exit_kind),
+        # as a time exit that waits for a price is; the fill itself is unchanged: it is made now, when every leg has a recent trade
+        if pos.exit_requested_ts is None:
+            pos.exit_requested_ts = first
+        word = {"profit_target": "target", "stop_loss": "stop", "trailing_stop": "trailing stop"}[chosen]
+        f_et, n_et = cal.to_et(first * 1_000_000_000), cal.to_et(int(ctx.t) * 1_000_000_000)
+        mins = (int(ctx.t) - first) // 60
+        later = (f"{mins} minute{'s' if mins != 1 else ''} later" if f_et.date() == n_et.date()
+                 else f"on {n_et.date().isoformat()} at {n_et:%H:%M}")
+        legs = pe["waited_for"]
+        who = (" and ".join(legs) if legs else "a leg") + " had"
+        lead = f"{word} reached at {f_et:%H:%M}{'' if f_et.date() == n_et.date() else ' on ' + f_et.date().isoformat()} on the legs' last known prices, carried out {later}: the {who} not traded"
+        return [(r, f"{lead}; when carried out: {txt}" if r == chosen else txt) for r, txt in hits]
+
     def check_exits(self, ctx: Context, pos: Position):
         ex = self.cfg.exits
         if pos.pending_exit:
@@ -153,44 +321,15 @@ class RuleStrategy(Strategy):
         hits: list[tuple[str, str]] = []
         tgt_thr = stop_thr = None
         pnl = pct = float("nan")
+        use_mid = ex.trigger_price == "mid"
         if fresh:
-            pnl = pos.gross_pnl(use_mid=ex.trigger_price == "mid")
-            pct = pnl / pos.basis * 100
-            pos.peak_pnl = max(pos.peak_pnl, pnl)
-            # A dollar target or stop is so many dollars a unit OPEN: after an exit stage closed some units it is compared with the
-            # profit of the units still open (their share of the entry cash plus their value now), not with the whole position's,
-            # which holds the cash the stage already realised (V13 fix: a profitable stage loosened the stop and tightened the
-            # target by that cash over the units left). Without a stage both are the same number.
-            orig = int(pos.meta.get("original_units") or pos.units)
-            open_pnl = pnl if pos.units >= orig else (pos.entry_cash * pos.units / orig
-                                                       + (pos.mark_value if ex.trigger_price == "mid" else pos.close_value))
-            said = f"P&L {pnl:+,.2f}" if open_pnl == pnl else f"P&L of the {pos.units} units open {open_pnl:+,.2f} (whole position {pnl:+,.2f})"
-            if ex.profit_target.enabled:
-                thr = ex.profit_target.value if ex.profit_target.mode == "pct" else ex.profit_target.value * u
-                val = pct if ex.profit_target.mode == "pct" else open_pnl
-                tgt_thr = thr / 100 * pos.basis if ex.profit_target.mode == "pct" else thr + (pnl - open_pnl)  # in whole-position terms
-                if reached(val, thr):
-                    hits.append(("profit_target", f"{said} ({pct:+.1f}% of premium) >= target {ex.profit_target.value:g}{'%' if ex.profit_target.mode == 'pct' else ' $/unit'}"))
-            tight = pos.meta.get("stop_pct_after_stage")
-            if tight is not None:  # an exit stage tightened the premium stop for what is left of the position
-                stop_thr = -tight / 100 * pos.basis
-                if reached(-pct, tight):
-                    hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{tight:g}% (set by exit stage {pos.meta.get('stop_stage', '')})"))
-            elif ex.stop_loss.enabled:
-                thr = ex.stop_loss.value if ex.stop_loss.mode == "pct" else ex.stop_loss.value * u
-                val = pct if ex.stop_loss.mode == "pct" else open_pnl
-                stop_thr = -thr / 100 * pos.basis if ex.stop_loss.mode == "pct" else -thr + (pnl - open_pnl)
-                if reached(-val, thr):
-                    hits.append(("stop_loss", f"{said} ({pct:+.1f}% of premium) <= stop -{ex.stop_loss.value:g}{'%' if ex.stop_loss.mode == 'pct' else ' $/unit'}"))
-            if pos.meta.get("breakeven_after_stage") and pnl <= 0 and not any(r == "stop_loss" for r, _ in hits):
-                stop_thr = 0.0 if stop_thr is None else max(stop_thr, 0.0)
-                hits.append(("stop_loss", f"total P&L {pnl:+,.2f} is back at or below zero (breakeven stop set by exit stage {pos.meta.get('stop_stage', '')})"))
-            ts = ex.trailing_stop
-            if ts.enabled:
-                scale = pos.basis / 100 if ts.mode == "pct" else u
-                act, trail = ts.activate * scale, ts.trail * scale
-                if pos.peak_pnl >= act and pos.peak_pnl - pnl >= trail:
-                    hits.append(("trailing_stop", f"peak P&L {pos.peak_pnl:,.2f} gave back {pos.peak_pnl - pnl:,.2f} >= trail {trail:,.2f}"))
+            # engine 7.2.3: at recorded prices (see _price_rules)
+            pnl = pos.trigger_pnl(use_mid)
+            hits, tgt_thr, stop_thr, pct = self._price_rules(pos, pnl, self._open_pnl(pos, pnl, use_mid, None), commit=True)
+            if not hits:
+                pos.price_cross = None
+        elif self._has_price_rules():
+            self._note_cross(ctx, pos, use_mid)
         front = pos.front_dte(ctx.today_num)
         # a time exit later than an early close fires at that session's close. The session's last snapshot can fall a minute
         # before the closing minute itself, so the last tick counts as the close: until V9 the clamp never fired there and a
@@ -305,6 +444,8 @@ class RuleStrategy(Strategy):
                 pos.flags.add("ambiguous_exit")
                 ctx.bt.diag.ambiguous_exits += 1
             chosen = next(r for r in PRIORITY if r in reasons)
+            if chosen in PRICE_EXITS and fresh:
+                hits = self._record_price_exit(ctx, pos, chosen, hits, pnl, tgt_thr, stop_thr)
             explain = [{"text": txt, "passed": True, "reason": r} for r, txt in hits]
             if chosen == "roll":
                 self._roll(ctx, pos, explain)
@@ -321,15 +462,19 @@ class RuleStrategy(Strategy):
             for i in list(idxs):
                 l = pos.legs[i]
                 px = l.mid if ex.trigger_price == "mid" else (l.ask if l.qty < 0 else l.bid)
-                if not math.isfinite(px) or l.entry_price <= 0:
+                # engine 7.2.3: against the recorded price the entry fill started from (the mid with trigger_price "mid"), not the fill
+                e0 = l.entry_mid if ex.trigger_price == "mid" else l.entry_rec_price
+                if not math.isfinite(e0):
+                    e0 = l.entry_price
+                if not math.isfinite(px) or e0 <= 0:
                     continue
                 short = l.qty < 0
-                chg = (px / l.entry_price - 1) * 100
+                chg = (px / e0 - 1) * 100
                 if rule.stop_pct is not None and ((short and chg >= rule.stop_pct) or (not short and -chg >= rule.stop_pct)):
-                    ctx.close(pos, "leg_stop", legs=idxs, explain=[{"text": f"{l.label()} price {px:.2f} vs entry {l.entry_price:.2f} ({chg:+.0f}%) hit leg stop {rule.stop_pct:g}% on {rule.target}", "passed": True}])
+                    ctx.close(pos, "leg_stop", legs=idxs, explain=[{"text": f"{l.label()} price {px:.2f} vs entry {e0:.2f} ({chg:+.0f}%) hit leg stop {rule.stop_pct:g}% on {rule.target}", "passed": True}])
                     break
                 if rule.target_pct is not None and ((short and -chg >= rule.target_pct) or (not short and chg >= rule.target_pct)):
-                    ctx.close(pos, "leg_target", legs=idxs, explain=[{"text": f"{l.label()} price {px:.2f} vs entry {l.entry_price:.2f} ({chg:+.0f}%) hit leg target {rule.target_pct:g}% on {rule.target}", "passed": True}])
+                    ctx.close(pos, "leg_target", legs=idxs, explain=[{"text": f"{l.label()} price {px:.2f} vs entry {e0:.2f} ({chg:+.0f}%) hit leg target {rule.target_pct:g}% on {rule.target}", "passed": True}])
                     break
             if not pos.is_open:
                 return
@@ -405,6 +550,16 @@ class RuleStrategy(Strategy):
     def _roll(self, ctx: Context, pos: Position, explain):
         if not ctx.close(pos, "roll", explain=explain):
             return
+        if self.phases() is not None:
+            # review E5: the new position is opened in this strategy's ENTRY phase of the same minute, after every strategy's exits,
+            # so that whether it fits the account (positions, buying power) does not depend on whether a strategy that frees room at
+            # this minute comes before or after this one. A subclass that runs on_snapshot its own way keeps the immediate re-entry
+            self.__dict__.setdefault("_rolls_due", []).append(pos)
+            return
+        self._reopen_roll(ctx, pos)
+
+    def _reopen_roll(self, ctx: Context, pos: Position):
+        """Open the position a roll closed `pos` for: the same legs chosen again now, the same units."""
         sel, why, _ = ctx.select(self.cfg.legs_for(pos.meta.get("system")))
         if sel is None:
             ctx.log("roll_failed", f"roll could not reselect contracts: {why}", pos)
@@ -560,7 +715,9 @@ class RuleStrategy(Strategy):
                     # engine 7.1.0: under the listed-strike rule the reason names the chosen contract, as when other contracts of
                     # the chain had traded (convention section 2); the older words stay where that rule does not apply
                     why = ctx.listed_not_traded(self.cfg.legs_for(pd.get("system")))
-                    if why and "in the stored chain" in why:  # the expiration asked for is not listed on this session: the index's reason
+                    # the expiration asked for is not listed on this session: the index's reason. The same decision as for a refusal of
+                    # the selection below (selection.refusal_is_not_stored; this reason never holds the strike-range words)
+                    if refusal_is_not_stored(why):
                         self._expire(ctx, f"{why} - the required contract is not in the stored trade data for this session", "contract_not_stored")
                     elif why:
                         self._expire(ctx, f"{why} (no contract of the expirations in play had traded in the {max_age // 60:g} min before it either)", "no_recent_trade")
@@ -581,7 +738,7 @@ class RuleStrategy(Strategy):
             if trades:
                 ctx.bt.diag.expired_orders += 1
                 # distinguish "the contract is not in the stored data" from "it is stored but did not print recently"
-                absent = "in the stored chain" in why or "contracts for" in why or "stored strike range" in why
+                absent = refusal_is_not_stored(why)
                 kind = "contract_not_stored" if absent else "no_recent_trade"
                 tail = "the required contract is not in the stored trade data for this session" if absent else f"no usable trade print for the required contract within {ex.max_fill_delay_minutes:g} min of the signal"
                 self._reject(ctx, pd, kind, f"{why} - {tail}", "order_expired")
@@ -607,7 +764,7 @@ class RuleStrategy(Strategy):
             sm = x.leg.strike
             target = {"delta": f"|delta| ~ {sm.value:g}", "premium": f"premium ~ {sm.value:g}", "pct_otm": f"{sm.value:g}% OTM",
                       "atm_offset": f"ATM {sm.value:+g} {sm.unit}", "fixed": f"strike {sm.value:g}", "leg_offset": f"{sm.ref_leg} {sm.value:+g} {sm.unit}"}[sm.method]
-            sel_expl.append({"text": f"{x.leg.id}: {x.leg.side} {x.leg.right} {x.leg.dte}DTE target {target} -> {x.strike:g}{x.leg.right} exp {x.expiration - ctx.today_num}d, delta {ch.delta[x.row]:+.3f}, " + (f"last trade {ch.mid[x.row]:.2f} printed {int(ctx.t - ch.quote_ts[x.row])}s earlier (no bid/ask exists in trade data)" if ch.trade_based[x.row] else f"bid/ask {ch.bid[x.row]:.2f}/{ch.ask[x.row]:.2f}"), "passed": True, "selection": True})
+            sel_expl.append({"text": f"{x.leg.id}: {x.leg.side} {x.leg.right} {x.leg.dte}DTE target {target} -> {x.strike:g}{x.leg.right} exp {x.expiration - ctx.today_num}d, delta {ch.delta[x.row]:+.3f}, " + (f"last trade {ch.mid[x.row]:.2f} printed {int(ctx.t - ch.quote_ts[x.row])}-{int(ctx.t - ch.print_start[x.row])}s earlier, in the one-minute bar ending {int(ctx.t - ch.quote_ts[x.row])}s before (no bid/ask exists in trade data)" if ch.trade_based[x.row] else f"bid/ask {ch.bid[x.row]:.2f}/{ch.ask[x.row]:.2f}"), "passed": True, "selection": True})
         delay = ctx.t - pd["signal_t"]
         timing = [{"text": f"signal {cal.fmt_hhmm(pd['minute'])} ET -> filled {cal.fmt_hhmm(ctx.minute)} ET ({delay / 60:.0f} min later, first eligible option quote)", "passed": True, "selection": True}] if delay else []
         pos, why = ctx.open(sel, units, explain=pd["explain"] + timing + sel_expl, meta={"signal_ts": pd["signal_t"], "signal_price": pd.get("signal_price"), "lot": 1, **self._entry_state(ctx), **(pd.get("state") or {}),
@@ -702,7 +859,7 @@ class RuleStrategy(Strategy):
             i = ch.find(si, l.key)
             if i < 0:
                 return None, f"{l.label()} has no {'trade print' if ctx.bt.trades else 'quote'} at this time"
-            if ctx.t - int(ch.quote_ts[i]) > ctx.bt.max_age or not (math.isfinite(ch.bid[i]) and math.isfinite(ch.ask[i])):
+            if ctx.t - int(ch.print_start[i]) > ctx.bt.max_age or not (math.isfinite(ch.bid[i]) and math.isfinite(ch.ask[i])):
                 return None, f"{l.label()} has no recent {'trade print' if ctx.bt.trades else 'quote'}"
             out.append(Selected(spec, int(i), float(ch.strike[i]), int(l.exp), int(l.exp - ctx.today_num)))
         return out, ""
@@ -759,6 +916,9 @@ class RuleStrategy(Strategy):
 
     def entry_phase(self, ctx: Context):
         ctx.seq = self.tracker
+        due = self.__dict__.pop("_rolls_due", None)
+        for pos in due or ():  # rolls closed in the exit phase of this minute (review E5), before any new entry
+            self._reopen_roll(ctx, pos)
         self.check_adds(ctx)
         self.check_entry(ctx)
         if self.cfg.hedge.enabled:

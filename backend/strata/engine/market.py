@@ -24,6 +24,10 @@ from strata.data.derived import constant_maturity_iv
 from strata.data.store import MarketStore
 
 EPOCH = date(1970, 1, 1)
+# a chain built from one-minute trade bars knows each print only to its minute: `quote_ts` is the END of the bar, and the trade
+# whose close prices the row may have printed anywhere in the 60 s before it. An age limit ("a trade at most 300 s old") is
+# applied to the bar's START, the oldest the print can be (V13 fix 2: the bar end let 301-360 s old trades through)
+TRADE_BAR_SECONDS = 60
 
 
 def day_num(d: date) -> int:
@@ -88,6 +92,8 @@ class DayChain:
         self.volume = df["volume"].fill_null(-1).to_numpy()[order].astype(np.int64)
         self.oi = df["open_interest"].fill_null(-1).to_numpy()[order].astype(np.int64)
         self.quote_ts = df["_q"].to_numpy()[order].astype(np.int64)
+        # the oldest moment the price can be from: the quote time for a quote, the start of the bar for a trade print
+        self.print_start = self.quote_ts - np.where(self.trade_based, TRADE_BAR_SECONDS, 0)
         self.under = df["underlying_price"].to_numpy()[order].astype(float) if "underlying_price" in df.columns else np.full(len(order), np.nan)
         self.mid = (self.bid + self.ask) / 2
         # implied volatility and greeks: what the provider gave, and for the rest a column that works itself out for the rows
@@ -104,11 +110,68 @@ class DayChain:
         self.multipliers: dict = {}  # contract key -> multiplier from the provider's contract definition
         self.snap_ts, self.snap_start = np.unique(self.ts, return_index=True)
         self.snap_end = np.r_[self.snap_start[1:], len(self.ts)]
+        # the same bounds as plain ints: `find` runs for every open leg at every minute, and reading a numpy scalar and converting
+        # it costs more than the search itself (V13 performance; the values are identical)
+        self._ss, self._se = self.snap_start.tolist(), self.snap_end.tolist()
         self.greeks_computed = False
         # rows whose implied volatility and delta the provider supplied need nothing; the others are worked out when read
         self._filled = np.isfinite(self._iv) & np.isfinite(self._delta)
         self._unfilled = int(self._filled.size - self._filled.sum())  # rows still to work out: read on every access, so it is a count and not a scan
         self._exp_close: dict[int, int] = {}
+
+    @classmethod
+    def from_trade_arrays(cls, a: dict, r: float = 0.04) -> "DayChain":
+        """The chain __init__ builds from expand_trade_bars' data frame, built from its arrays (`_expand_trade_core`) without the
+        data frame: trade-bar rows carry a print and nothing else (no bid/ask, sizes, open interest or provider greeks), so each of
+        those columns is what __init__ reads from the frame's null column. V13 performance: the frame's construction and its
+        conversion back to arrays were ~40% of a chain's build. tests/test_v13_perf_identity.py holds the two equal."""
+        self = cls.__new__(cls)
+        t_raw = np.asarray(a["ts"], np.int64)
+        e = np.asarray(a["expiration"])
+        strike_raw = np.asarray(a["strike"])
+        is_call = np.asarray(a["right"] == "C", bool)
+        key = contract_key(e, is_call, strike_raw)
+        dt, dk = np.diff(t_raw), np.diff(key)
+        if np.all((dt > 0) | ((dt == 0) & (dk > 0))):
+            order = np.arange(len(key))
+        else:
+            order = np.lexsort((key, t_raw))
+        n = len(order)
+        self.ts = t_raw[order].astype(np.int64)
+        self.exp = e[order].astype(np.int64)
+        self.strike = strike_raw[order].astype(float)
+        self.is_call = is_call[order]
+        self.key = key[order]
+        nan = np.full(n, np.nan)
+        last = np.asarray(a["last"]).astype(float)[order]
+        self.trade_based = (~np.isfinite(nan) | ~np.isfinite(nan)) & np.isfinite(last)
+        self.bid, self.ask = nan, nan.copy()
+        if self.trade_based.any():
+            self.bid = np.where(self.trade_based, last, self.bid)
+            self.ask = np.where(self.trade_based, last, self.ask)
+        self.bid_size = np.full(n, -1, np.int64)
+        self.ask_size = np.full(n, -1, np.int64)
+        self.volume = np.asarray(a["volume"])[order].astype(np.int64)
+        self.oi = np.full(n, -1, np.int64)
+        self.quote_ts = np.asarray(a["quote_ts"], np.int64)[order].astype(np.int64)
+        self.print_start = self.quote_ts - np.where(self.trade_based, TRADE_BAR_SECONDS, 0)
+        self.under = np.asarray(a["underlying_price"])[order].astype(float)
+        self.mid = (self.bid + self.ask) / 2
+        self._iv, self._delta, self._gamma, self._theta, self._vega = (np.full(n, np.nan) for _ in range(5))
+        self.r = r
+        self.kind = "quotes"
+        self.contract_stats = {}
+        self.multipliers = {}
+        # np.unique(ts, return_index=True) of a column that is in time order: the first row of each run of equal times
+        self.snap_start = np.flatnonzero(np.r_[True, self.ts[1:] != self.ts[:-1]]) if n else np.zeros(0, np.intp)
+        self.snap_ts = self.ts[self.snap_start]
+        self.snap_end = np.r_[self.snap_start[1:], len(self.ts)]
+        self._ss, self._se = self.snap_start.tolist(), self.snap_end.tolist()
+        self.greeks_computed = False
+        self._filled = np.isfinite(self._iv) & np.isfinite(self._delta)
+        self._unfilled = int(self._filled.size - self._filled.sum())
+        self._exp_close = {}
+        return self
 
     # The lazy columns are made on each read and never stored on the chain: stored, each pointed back at the chain that held it,
     # and a chain in such a cycle (several hundred MB of arrays for a session of trade bars) was not freed when the engine moved
@@ -184,16 +247,16 @@ class DayChain:
 
     def snapshot_at(self, t: int) -> int:
         """Index of the latest snapshot with ts <= t, or -1."""
-        return int(np.searchsorted(self.snap_ts, t, side="right")) - 1
+        return int(self.snap_ts.searchsorted(t, side="right")) - 1
 
     def rows(self, si: int) -> slice:
         return slice(int(self.snap_start[si]), int(self.snap_end[si]))
 
     def find(self, si: int, key: int) -> int:
-        s = self.rows(si)
-        j = int(np.searchsorted(self.key[s], key))
-        if j < s.stop - s.start and self.key[s.start + j] == key:
-            return s.start + j
+        a, b = self._ss[si], self._se[si]
+        j = int(self.key[a:b].searchsorted(key))
+        if j < b - a and self.key[a + j] == key:
+            return a + j
         return -1
 
     def row_dict(self, i: int) -> dict:
@@ -250,15 +313,38 @@ def expand_trade_bars(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeri
 
     At tick T a contract appears only if it has printed today in a bar that ENDED at or
     before T, and it is priced at that bar's close; `quote_ts` is the end of that bar, so the
-    age of the print is always known and stale prints can be refused. Nothing is carried
+    age of the print is known to its minute (from `t - quote_ts` to 60 s more) and stale prints are refused by the bar's
+    start (DayChain.print_start). Nothing is carried
     over from earlier sessions, no bid/ask is created (rows carry `last` only) and a
     contract that has not traded yet does not exist in the chain. The underlying price
     attached to each row is the one at the print, not at the tick.
 
     Returns the snapshot frame and per-contract statistics for the whole session (used for
     reporting only, never for decisions)."""
+    cols, stats = _expand_trade_core(bars, ticks, ser, d)
+    if cols is None:
+        return pl.DataFrame(), stats
+    df = pl.DataFrame({
+        "ts": pl.from_epoch(pl.Series(cols["ts"]), time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")),
+        "expiration": pl.Series(cols["expiration"]).cast(pl.Date),
+        "strike": cols["strike"],
+        "right": cols["right"],
+        "last": cols["last"],
+        "volume": cols["volume"],
+        "underlying_price": cols["underlying_price"],
+        "quote_ts": pl.from_epoch(pl.Series(cols["quote_ts"]), time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")),
+    })
+    null = lambda t: pl.lit(None, dtype=t)
+    df = df.with_columns(null(pl.Float64).alias("bid"), null(pl.Float64).alias("ask"), null(pl.Int32).alias("bid_size"), null(pl.Int32).alias("ask_size"), null(pl.Int64).alias("open_interest"),
+                         null(pl.Float32).alias("iv"), null(pl.Float32).alias("delta"), null(pl.Float32).alias("gamma"), null(pl.Float32).alias("theta"), null(pl.Float32).alias("vega"))
+    return df, stats
+
+
+def _expand_trade_core(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeries", d: date) -> tuple[dict | None, dict]:
+    """expand_trade_bars' calculation: the snapshot rows as numpy arrays (None when there are none) and the per-contract statistics.
+    The engine builds its chain from these arrays directly (DayChain.from_trade_arrays); expand_trade_bars makes the data frame."""
     if bars is None or bars.is_empty() or not ticks:
-        return pl.DataFrame(), {}
+        return None, {}
     T = np.asarray(sorted(ticks), np.int64)
     open_dt, close_dt = cal.session_bounds(d)
     open_t, close_t = int(open_dt.timestamp()), int(close_dt.timestamp())
@@ -268,7 +354,7 @@ def expand_trade_bars(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeri
     t0 = bars["ts"].dt.epoch("s")
     b = bars.filter((t0 >= open_t) & (t0 < close_t)).sort(["occ", "ts"])
     if b.is_empty():
-        return pl.DataFrame(), {}
+        return None, {}
     # every column once, as arrays in (contract, time) order: the per-contract work below is then a handful of array
     # operations for the whole session instead of a data-frame slice per contract (measured on SPY: 0.21 s -> 0.02 s a session)
     occ = b["occ"].to_numpy()
@@ -300,21 +386,20 @@ def expand_trade_bars(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeri
     tot = cum_all[stop - 1] - base
     stats: dict[int, dict] = {int(keys[j]): {"occ": occ[start[j]], "bars": int(stop[j] - start[j]), "volume": int(tot[j]), "first_print": int(end[start[j]]), "last_print": int(end[stop[j] - 1])} for j in range(C)}
     if not cols["ts"]:
-        return pl.DataFrame(), stats
-    df = pl.DataFrame({
-        "ts": pl.from_epoch(pl.Series(np.concatenate(cols["ts"])), time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")),
-        "expiration": pl.Series(np.concatenate(cols["expiration"])).cast(pl.Date),
-        "strike": np.concatenate(cols["strike"]),
-        "right": np.concatenate(cols["right"]),
-        "last": np.concatenate(cols["last"]),
-        "volume": np.concatenate(cols["volume"]),
-        "underlying_price": np.concatenate(cols["underlying_price"]),
-        "quote_ts": pl.from_epoch(pl.Series(np.concatenate(cols["quote_ts"])), time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")),
-    })
-    null = lambda t: pl.lit(None, dtype=t)
-    df = df.with_columns(null(pl.Float64).alias("bid"), null(pl.Float64).alias("ask"), null(pl.Int32).alias("bid_size"), null(pl.Int32).alias("ask_size"), null(pl.Int64).alias("open_interest"),
-                         null(pl.Float32).alias("iv"), null(pl.Float32).alias("delta"), null(pl.Float32).alias("gamma"), null(pl.Float32).alias("theta"), null(pl.Float32).alias("vega"))
-    return df, stats
+        return None, stats
+    return {k: np.concatenate(v) for k, v in cols.items()}, stats
+
+
+def cent_close(x):
+    """A close stored as float32 snapped to the cent it stands for (218.00999450683594 -> 218.01): only a value within float32's
+    rounding of a cent (2e-7 of the price, three times its resolution) is moved. A close that really has fractions of a cent (an
+    adjusted or a synthetic series) is a price of its own and is kept as it is: V13 fix 6, the rounding of every close by fix 2
+    moved such closes by up to half a cent, and the study engine no longer agreed with the session features that read them
+    unrounded (tests/test_v4_research.py). Works on a number or an array; plan/audit.py applies the same rule independently."""
+    a = np.asarray(x, dtype=float)
+    c = np.round(a, 2)
+    out = np.where(np.abs(a - c) <= np.abs(a) * 2e-7 + 1e-12, c, a)
+    return float(out) if out.ndim == 0 else out
 
 
 SCALE_BAND = 0.2  # an official close more than 20% from the last intraday bar means different price scales (an unadjusted split), not a late print
@@ -383,7 +468,9 @@ class UnderlyingSeries:
             # (SPY, 2025-04-09: last hourly bar 542.84, official close 548.62). The official close wins unless the two are
             # on different price scales (an unadjusted split), which only a large ratio can indicate. Intraday bars are untouched.
             od = official["date"].cast(pl.Int32).to_numpy().astype(np.int64)
-            oc = official["close"].to_numpy().astype(float)
+            # official closes are cent prices, but the daily file stores them as float32 (IWM 2025-07-01 is 218.00999450683594):
+            # snapped to the cent here, or a $0.01 settlement against X.01 comes out below the cent and is paid as worthless
+            oc = cent_close(official["close"].to_numpy().astype(float))
             idx = np.searchsorted(od, self.days)
             ok = (idx < len(od)) & (self.d_res < 86400)
             ok[ok] &= od[idx[ok]] == self.days[ok]
@@ -422,9 +509,17 @@ class UnderlyingSeries:
 
     # ----- index helpers
     def day_index(self, d: date) -> int:
-        n = day_num(d)
-        i = int(np.searchsorted(self.days, n))
-        return i if i < len(self.days) and self.days[i] == n else -1
+        # asked several times at every minute of a run (each price lookup): remembered per date. The sessions never change after
+        # the series is built; the memo is tied to the array it was computed from all the same (V13 performance)
+        m = self.__dict__.get("_di")
+        if m is None or m[0] is not self.days:
+            m = self._di = (self.days, {})
+        i = m[1].get(d)
+        if i is None:
+            n = day_num(d)
+            i = int(self.days.searchsorted(n))
+            i = m[1][d] = i if i < len(self.days) and self.days[i] == n else -1
+        return i
 
     def prev_day_index(self, d: date) -> int:
         """Index of the last session strictly before d."""
@@ -439,17 +534,26 @@ class UnderlyingSeries:
         return int(self.d_res[di]) if di >= 0 else 0
 
     def last_bar(self, t: int) -> int:
-        return int(np.searchsorted(self.end, t, side="right")) - 1
+        return int(self.end.searchsorted(t, side="right")) - 1
 
     def price_at(self, t: int, d: date | None = None) -> float:
+        # the same (t, d) is asked several times at each minute (marks, exits, the entry rule): the last answer is kept, tied to the
+        # price arrays it was read from (`rescale` replaces them) (V13 performance)
+        m = self.__dict__.get("_pa")
+        if m is not None and m[0] == t and m[1] == d and m[2] is self.c and m[3] is self.o:
+            return m[4]
         i = self.last_bar(t)
+        v = None
         if d is not None:
             di = self.day_index(d)
             if di >= 0:
                 s = self.day_start[di]
                 if i < s and self.ts[s] <= t:
-                    return float(self.o[s])  # first trade of the session is known at the open
-        return float(self.c[i]) if i >= 0 else float("nan")
+                    v = float(self.o[s])  # first trade of the session is known at the open
+        if v is None:
+            v = float(self.c[i]) if i >= 0 else float("nan")
+        self._pa = (t, d, self.c, self.o, v)
+        return v
 
     def session_open(self, d: date) -> float:
         di = self.day_index(d)

@@ -16,6 +16,7 @@ The engine is deterministic: no randomness, ordered iteration, inputs fingerprin
 from __future__ import annotations
 
 import math
+import os
 import re
 import time as _time
 from array import array
@@ -29,8 +30,8 @@ from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
-from strata.engine.margin import MLeg, max_profit_loss, requirement
-from strata.engine.market import (DayChain, Events, IvHistory, UnderlyingSeries, atm_iv_from_chain, day_num,
+from strata.engine.margin import MLeg, max_profit_loss, requirement, spot_independent
+from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, atm_iv_from_chain, day_num,
                                   expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
@@ -42,8 +43,32 @@ def fill_price(bid: float, ask: float, side: int, ex) -> float:
     is taken from and the dollars are added after it (a research plan's wording), instead of scaling the dollars too."""
     if not ex.slippage_percent_first:
         return X.fill_price(bid, ask, side, ex)
-    base = X.fill_price(bid, ask, side, ex.model_copy(update={"slippage_per_contract": 0.0, "extra_slippage_pct": 0.0}))
+    # execution.fill_price with no slippage of either kind, step for step (it used to be called on a copy of the settings made
+    # for every mark of every minute; the arithmetic, the zero slippage added included, is unchanged)
+    mid = 0.5 * (bid + ask)
+    if ex.fill_model == "conservative":
+        p = ask if side > 0 else bid
+    elif ex.fill_model == "midpoint":
+        p = mid
+    else:
+        p = mid + side * ex.custom_fraction * 0.5 * (ask - bid)
+    p += side * 0.0
+    base = max(0.0, p)
     return max(0.0, base * (1 + side * ex.extra_slippage_pct / 100.0) + side * ex.slippage_per_contract)
+
+
+def recorded_price(bid: float, ask: float, side: int, ex) -> float:
+    """The recorded price a fill starts from, before any slippage (side +1 buy, -1 sell): the fill model's price on the recorded bid
+    and ask (the ask or the bid under "conservative", the middle under "midpoint"), the print itself on trade-print data where both
+    are the print. Engine 7.2.3: every price-based exit compares values at these prices; slippage of every kind (per share, percent,
+    multi-leg, auction, expiration day, trade print) is charged on the fills only and never moves a trigger."""
+    if ex.fill_model == "conservative":
+        p = ask if side > 0 else bid
+    elif ex.fill_model == "midpoint":
+        p = 0.5 * (bid + ask)
+    else:
+        p = 0.5 * (bid + ask) + side * ex.custom_fraction * 0.5 * (ask - bid)
+    return max(0.0, p)
 
 
 def _inexact_offset(ch, si: int, sel: list, spot: float, listed_done: bool = False) -> str:
@@ -302,8 +327,11 @@ class Context:
                 return float(ser.d_c[j]) if j < len(ser.days) and ser.days[j] == s.days[i] else nan
             if ser.day_index(self.today) >= 0:
                 return ser.price_at(t, self.today)
+            # no VIX row today: its last close, but only when it is dated on or after the instrument's previous session. A VIX record
+            # that stopped being updated otherwise answered every later session with its last row, of any age (data-time-2)
             i = ser.prev_day_index(self.today)
-            return float(ser.d_c[i]) if i >= 0 else nan
+            pi = s.prev_day_index(self.today) if s is not None and not s.empty() else -1
+            return float(ser.d_c[i]) if i >= 0 and pi >= 0 and ser.days[i] >= s.days[pi] else nan
         if name == "iv":
             ch = self.bt.chains.get(sym)
             if ch is None:
@@ -405,7 +433,8 @@ class Context:
         return self.bt.close_position(pos, reason, self, legs, explain or [])
 
     def position_pnl_pct(self, pos: Position, use_mid: bool = False) -> float:
-        return pos.gross_pnl(use_mid) / pos.basis * 100
+        # engine 7.2.3: at recorded prices against the entry at recorded prices (Position.trigger_pnl), never after slippage
+        return pos.trigger_pnl(use_mid) / pos.trigger_basis * 100
 
     def log(self, kind: str, msg: str, pos: Position | None = None, data: dict | None = None):
         self.bt.log(self.t, kind, msg, pos, data)
@@ -497,6 +526,9 @@ class Backtester:
         self.leave_unresolved = bool(cfg.execution.pending_exits_end_with_session) and not keep_open
         self._contrib: list[dict] = []
         self.unresolved: list[Position] = []
+        # STRATA_ENGINE_PLAIN_LOOP=1: none of the V13 fast paths (chains built through the data frame, no reuse of built chains, every
+        # minute evaluated). They must give the same result to the last digit; tests/test_v13_perf_identity.py compares the two
+        self.plain = os.environ.get("STRATA_ENGINE_PLAIN_LOOP") == "1"
 
     # ------------------------------------------------------------------ setup
     def _load(self):
@@ -636,12 +668,24 @@ class Backtester:
             l.stale = True
             return
         l.bid, l.ask, l.mid = float(b), float(a), float(ch.mid[i])
-        l.iv = float(ch.iv[i])
-        l.greeks = (float(ch.delta[i]), float(ch.gamma[i]), float(ch.theta[i]), float(ch.vega[i]))
+        if type(ch) is DayChain:
+            # what reading the lazy columns does for one row (market._LazyGreek), without making five column objects per leg and
+            # minute: work the row out once if the provider did not supply it, then read the stored values
+            if ch._unfilled and not ch._filled[i]:
+                ch._fill_row(i)
+            l.iv = float(ch._iv[i])
+            l.greeks = (float(ch._delta[i]), float(ch._gamma[i]), float(ch._theta[i]), float(ch._vega[i]))
+        else:
+            l.iv = float(ch.iv[i])
+            l.greeks = (float(ch.delta[i]), float(ch.gamma[i]), float(ch.theta[i]), float(ch.vega[i]))
         l.quote_ts = int(ch.quote_ts[i])
+        if l.quote_ts <= t:  # engine 7.2.3: the last price known AT this minute (a later print is never kept here)
+            l.lk_bid, l.lk_ask, l.lk_ts = l.bid, l.ask, l.quote_ts
         l.bid_size, l.ask_size, l.volume = int(ch.bid_size[i]), int(ch.ask_size[i]), int(ch.volume[i])
         l.trade_based = bool(ch.trade_based[i])
-        l.stale = (t - l.quote_ts) > self.max_age or l.quote_ts > t
+        # a trade print is as old as the start of its one-minute bar at most: the limit applies to that (V13 fix 2)
+        oldest = l.quote_ts - (TRADE_BAR_SECONDS if l.trade_based else 0)
+        l.stale = (t - oldest) > self.max_age or l.quote_ts > t
         if l.stale:
             if l.quote_ts == getattr(l, "_stale_seen", None):
                 return  # same old quote seen again between option snapshots: count once
@@ -659,21 +703,28 @@ class Backtester:
         return s if math.isfinite(s) else ser.price_at(t, self.ctx.today)
 
     def _update_position_values(self, p: Position):
-        mv = cv = 0.0
+        mv = cv = rv = 0.0
         for l in p.legs:
             if not l.is_open or not math.isfinite(l.mid):
                 continue
             if l.kind == "stock":
                 mv += l.qty * l.mid
                 cv += l.qty * X.stock_fill_price(l.mid, -np.sign(l.qty), self.ex)
+                rv += l.qty * l.mid
                 continue
             mv += l.qty * l.multiplier * l.mid
-            cv += l.qty * l.multiplier * fill_price(l.bid, l.ask, -int(np.sign(l.qty)), self.ex)
+            q = l.qty
+            side = -1 if q > 0 else (1 if q < 0 else 0)  # -sign(qty), as an int
+            cv += q * l.multiplier * fill_price(l.bid, l.ask, side, self.ex)
+            rv += q * l.multiplier * recorded_price(l.bid, l.ask, side, self.ex)
         if p.shares:
             s = self.series[p.symbol].price_at(self.ctx.t, self.ctx.today)
             mv += p.shares * s
             cv += p.shares * X.stock_fill_price(s, -np.sign(p.shares), self.ex)
-        p.mark_value, p.close_value = mv, cv
+            rv += p.shares * s
+        # close_value (after slippage) is what the account could liquidate at; rec_close_value (recorded prices) is what targets
+        # and stops compare (engine 7.2.3)
+        p.mark_value, p.close_value, p.rec_close_value = mv, cv, rv
 
     def mark_all(self, t: int):
         for p in self.account.positions:
@@ -687,6 +738,9 @@ class Backtester:
             pnl = p.pnl_mark()
             p.mfe = max(p.mfe, pnl)
             p.mae = min(p.mae, pnl)
+            rp = p.trigger_pnl(True)  # the best and worst profit at recorded prices (position.max_gain_pct / max_loss_pct)
+            p.rec_peak = max(p.rec_peak, rp)
+            p.rec_trough = min(p.rec_trough, rp)
             if self.record_paths:
                 d, g, th, v = p.greeks()
                 for k, val in zip(self.path_cols, (p.id, t, p.last_spot, pnl, p.pnl_close(), d, g, th, v)):
@@ -737,6 +791,7 @@ class Backtester:
             units, partial = max_units, True
         legs: list[LegState] = []
         cash = slip = comm = 0.0
+        rec_cash = mid_cash = opt_slip = opt_shares = 0.0  # engine 7.2.3: the entry at recorded prices and at the mids
         trade_based = False
         print_ages: list[int] = []
         trade_freq: list[float] = []
@@ -746,6 +801,8 @@ class Backtester:
                 shares = sign * s.leg.quantity * units
                 px = X.stock_fill_price(spot, sign, ex)
                 cash -= shares * px
+                rec_cash -= shares * spot
+                mid_cash -= shares * spot
                 slip += abs(px - spot) * abs(shares)
                 comm += X.stock_commission(shares, ex)
                 ls = LegState(s.leg.id, "stock", False, 0.0, -1, -1, sign * s.leg.quantity, 1.0, s.leg.group, qty=shares,
@@ -769,6 +826,11 @@ class Backtester:
                 if st_:
                     trade_freq.append(st_["bars"] / max(1, (ctx.close_minute - 570)))
             cash -= q * lmult * px
+            base = recorded_price(float(ch.bid[i]), float(ch.ask[i]), sign, ex)
+            rec_cash -= q * lmult * base
+            mid_cash -= q * lmult * float(ch.mid[i])
+            opt_slip += abs(px - base) * abs(q) * lmult
+            opt_shares += abs(q) * lmult
             slip += abs(px - float(ch.mid[i])) * abs(q) * lmult
             comm += X.option_commission(q, ex)
             g = (float(ch.delta[i]), float(ch.gamma[i]), float(ch.theta[i]), float(ch.vega[i]))
@@ -777,6 +839,8 @@ class Backtester:
                           entry_ask=float(ch.ask[i]), entry_mid=float(ch.mid[i]), entry_iv=float(ch.iv[i]), entry_greeks=g)
             ls.bid, ls.ask, ls.mid, ls.iv, ls.greeks, ls.quote_ts = ls.entry_bid, ls.entry_ask, ls.entry_mid, ls.entry_iv, g, int(ch.quote_ts[i])
             ls.trade_based = ls.entry_trade_based = tb
+            ls.entry_rec_price = base
+            ls.lk_bid, ls.lk_ask, ls.lk_ts = ls.entry_bid, ls.entry_ask, ls.quote_ts
             ls.entry_print_ts = int(ch.quote_ts[i]) if tb else None  # the end of the bar whose close was used
             ls.entry_volume, ls.entry_size = int(ch.volume[i]), int(ch.ask_size[i] if sign > 0 else ch.bid_size[i])
             ls.exp_close = int(cal.session_bounds(from_day_num(ls.exp))[1].timestamp())
@@ -789,10 +853,13 @@ class Backtester:
                 return None, f"credit {per_unit_credit:.2f} below minimum {sc.entry.min_credit:.2f}"
             if sc.entry.max_debit is not None and -per_unit_credit > sc.entry.max_debit:
                 return None, f"debit {-per_unit_credit:.2f} above maximum {sc.entry.max_debit:.2f}"
-            if sc.entry.cash_side == "credit" and per_unit_credit <= 0:
-                return None, f"opens for {'no credit' if per_unit_credit == 0 else 'a debit'} ({per_unit_credit:.4f} a share) where the exits are written for a credit"
-            if sc.entry.cash_side == "debit" and per_unit_credit >= 0:
-                return None, f"opens for {'no debit' if per_unit_credit == 0 else 'a credit'} ({per_unit_credit:.4f} a share) where the exits are written for a debit"
+            # engine 7.2.3: which way the position opens is judged at the recorded prices, where its exits are measured (a target or
+            # stop written as a multiple of the entry price presumes a credit or a debit there); slippage never decides it
+            rec_unit = rec_cash / (units * mult)
+            if sc.entry.cash_side == "credit" and rec_unit <= 0:
+                return None, f"opens for {'no credit' if rec_unit == 0 else 'a debit'} ({rec_unit:.4f} a share at the recorded prices) where the exits are written for a credit"
+            if sc.entry.cash_side == "debit" and rec_unit >= 0:
+                return None, f"opens for {'no debit' if rec_unit == 0 else 'a credit'} ({rec_unit:.4f} a share at the recorded prices) where the exits are written for a debit"
         mlegs = [MLeg(l.is_call, l.strike, l.qty, l.multiplier, l.mid) for l in legs if l.kind == "option"]
         shares = sum(l.qty for l in legs if l.kind == "stock")
         R = requirement(mlegs, shares, spot, self.cfg.capital.margin_model)
@@ -806,7 +873,8 @@ class Backtester:
         if self.account.bp_used() + bpr > cap_limit + 1e-6:
             return None, f"max buying-power usage {self.cfg.capital.max_bp_usage_pct:g}% would be exceeded"
         pos = Position(self.next_pos_id, strat.idx, strat.name, strat.symbol, units, legs, ctx.t, ctx.today_num, spot,
-                       entry_cash=cash, commissions=comm, slippage=slip, max_risk=bpr, requirement=R, tag=tag)
+                       entry_cash=cash, commissions=comm, slippage=slip, max_risk=bpr, requirement=R, tag=tag,
+                       entry_rec_cash=rec_cash, entry_mid_cash=mid_cash, opt_fill_slip=opt_slip, opt_fill_shares=opt_shares)
         self.next_pos_id += 1
         pos.entry_explain = explain
         pos.meta = meta
@@ -842,6 +910,7 @@ class Backtester:
             q = int(np.sign(l.qty)) * n
             px = X.stock_fill_price(l.mid, -int(np.sign(q)), self.ex)
             flow = q * px
+            rec_flow = q * l.mid
             comm = X.stock_commission(q, self.ex)
             slip = abs(px - l.mid) * abs(q)
         else:
@@ -853,6 +922,10 @@ class Backtester:
             if getattr(l, "trade_based", False):
                 px = max(0.0, px * (1 - int(np.sign(q)) * self.ex.trade_bar_slippage_pct / 100.0))
             flow = q * l.multiplier * px
+            base = recorded_price(l.bid, l.ask, -int(np.sign(q)), self.ex)
+            rec_flow = q * l.multiplier * base
+            pos.opt_fill_slip += abs(px - base) * abs(q) * l.multiplier
+            pos.opt_fill_shares += abs(q) * l.multiplier
             comm = X.option_commission(q, self.ex)
             slip = abs(px - l.mid) * abs(q) * l.multiplier
         if l.leg_id == "_hedge":
@@ -883,6 +956,7 @@ class Backtester:
         l.exit_cash += flow
         l.qty -= q
         pos.exit_cash += flow
+        pos.exit_slip += rec_flow - flow  # what this fill's slippage cost, so that the triggers see its recorded price (7.2.3)
         pos.commissions += comm
         pos.slippage += slip
         self.account.cash += flow - comm
@@ -1041,6 +1115,7 @@ class Backtester:
         leg.stale = False
         flow = -d * px
         pos.exit_cash += flow  # hedge cash flows are part of the position's realised result
+        pos.exit_slip += -d * spot - flow
         pos.commissions += comm
         pos.slippage += abs(px - spot) * abs(d)
         self.account.cash += flow - comm
@@ -1174,13 +1249,19 @@ class Backtester:
             # expiration was missing instead of this looking like a session with no option data at all
         if bars is None:
             bars = self.store.read_option_bars(sym, d, dataset=ds, columns=cols)
-        df, cstats = expand_trade_bars(bars, ticks, self.series.get(sym), d) if bars is not None else (pl.DataFrame(), {})
-        if df.is_empty():
+        if not self.plain and bars is not None and not bars.is_empty() and bars["right"].null_count() == 0:
+            # the same rows and arrays without the intermediate data frame (DayChain.from_trade_arrays); a right that is missing would be
+            # compared differently by the frame, so such a file takes the plain path
+            arrs, cstats = _expand_trade_core(bars, ticks, self.series.get(sym), d)
+            ch = DayChain.from_trade_arrays(arrs, self.cfg.capital.risk_free_rate) if arrs is not None else None
+        else:
+            df, cstats = expand_trade_bars(bars, ticks, self.series.get(sym), d) if bars is not None else (pl.DataFrame(), {})
+            ch = DayChain(df, self.cfg.capital.risk_free_rate) if not df.is_empty() else None
+        if ch is None:
             lst = self.diag.no_option_data.setdefault(sym, [])
             if d.isoformat() not in lst:
                 lst.append(d.isoformat())
             return None
-        ch = DayChain(df, self.cfg.capital.risk_free_rate)
         ch.kind, ch.contract_stats, ch.multipliers = "trades", cstats, getattr(self, "_mults", {}).get(sym, {})
         ch.complete = self._complete_chain(ds)
         return ch
@@ -1272,7 +1353,9 @@ class Backtester:
                 self.diag.warnings.append(f"{d}: no settlement price for {pos.symbol}; legs settled at last stored price")
                 S = pos.last_spot
             for l in legs:
-                intr = max(S - l.strike, 0.0) if l.is_call else max(l.strike - S, 0.0)
+                # a settlement is a cent amount: 218.01 - 218 is 0.00999... in floating point, and without the rounding a $0.01
+                # settlement fell under the worthless threshold below (V13 fix 2)
+                intr = round(max(S - l.strike, 0.0) if l.is_call else max(l.strike - S, 0.0), 2)
                 q = l.qty
                 l.exit_bid = l.exit_ask = l.exit_mid = intr
                 l.exit_ts = close_t
@@ -1385,6 +1468,7 @@ class Backtester:
             self.account.cash += flow - comm
             self.account.commissions += comm
             pos.exit_cash += flow
+            pos.exit_slip += sh * px_raw - flow
             pos.commissions += comm
             pos.slippage += abs(px - px_raw) * abs(sh)
             pos.shares = 0.0
@@ -1426,8 +1510,23 @@ class Backtester:
 
     # ------------------------------------------------------------------ margin
     def margin_check(self, t: int):
+        model = self.cfg.capital.margin_model
+        memo = self.__dict__.setdefault("_req_memo", {})
         for p in self.account.positions:
-            p.requirement = requirement(p.margin_legs(), p.stock_qty(), p.last_spot, self.cfg.capital.margin_model)
+            legs, sq = p.margin_legs(), p.stock_qty()
+            # a covered structure's requirement is its worst value at expiration: it depends on the contracts and quantities, not on
+            # the price of the underlying or of the options. It is worked out again only when those change (V13 performance; the
+            # value is the one `requirement` returns, see margin.spot_independent)
+            key = (tuple((m.is_call, m.strike, m.qty, m.multiplier) for m in legs), sq, model)
+            hit = memo.get(p.id)
+            if hit is not None and hit[0] == key:
+                p.requirement = hit[1]
+                continue
+            p.requirement = requirement(legs, sq, p.last_spot, model)
+            if spot_independent(legs, sq, model):
+                memo[p.id] = (key, p.requirement)
+            else:
+                memo.pop(p.id, None)
         if not self.cfg.capital.liquidate_on_margin_call:
             return
         guard = 0
@@ -1488,7 +1587,11 @@ class Backtester:
             vix = float("nan")
             if vser is not None and not vser.empty():
                 pi = vser.prev_day_index(d)
-                vix = vser.price_at(t, d) if vser.day_index(d) >= 0 and (vser.resolution(d) < 86400 or t >= int(vser.d_end[vser.day_index(d)])) else (float(vser.d_c[pi]) if pi >= 0 else float("nan"))
+                # the previous VIX close only when it is dated on or after the instrument's previous session, not a row of any age
+                # (data-time-2: a VIX record that stopped being updated set the modeled volatility of every later session)
+                spi = ser.prev_day_index(d)
+                fresh = pi >= 0 and spi >= 0 and vser.days[pi] >= ser.days[spi]
+                vix = vser.price_at(t, d) if vser.day_index(d) >= 0 and (vser.resolution(d) < 86400 or t >= int(vser.d_end[vser.day_index(d)])) else (float(vser.d_c[pi]) if fresh else float("nan"))
             v, self.model_vol_note = base_vol(pr, vix, rv)
             vols.append(v)
         max_dte = max((max(l.dte, l.dte_max or 0, (l.expiration - d).days if l.expiration else 0) for c in self.cfg.strategies if c.symbol == sym for l in c.legs if l.kind == "option"), default=7)
@@ -1607,11 +1710,12 @@ class Backtester:
                     else:
                         ph[1](ctx)
                 self.margin_check(t)
-                self._peak_equity = max(self._peak_equity, self.account.equity())
+                eq = self.account.equity()  # once a minute: nothing between its two uses changes the account
+                self._peak_equity = max(self._peak_equity, eq)
                 self._day_max_bp = max(self._day_max_bp, self.account.bp_used())
                 self._day_max_pos = max(self._day_max_pos, len(self.account.positions))
                 self.intraday_equity["t"].append(t)
-                self.intraday_equity["equity"].append(self.account.equity())
+                self.intraday_equity["equity"].append(eq)
                 last_t = t
             for s in self.strategies:
                 ctx.strategy = s
@@ -1785,11 +1889,21 @@ class Backtester:
             "open_positions": len(acct.positions), "bp_used_max": max(getattr(self, "_day_max_bp", 0.0), acct.bp_used()),
             "positions_max": max(getattr(self, "_day_max_pos", 0), len(acct.positions)), "delta": d_, "gamma": g, "theta": th, "vega": v,
             "benchmark": bser.session_close(d) if bser else math.nan,
+            # the benchmark's close of the session before: the base of its return over the test, so that the first session's move
+            # counts for the benchmark as it does for the strategy's equity (statistics-12; read by analytics.metrics)
+            "benchmark_prev_close": self._bench_prev_close(bser, d),
             "vix": vser.session_close(d) if vser else math.nan,
             "commissions": acct.commissions, "interest": getattr(acct, "interest", 0.0),
         })
         if self.leave_unresolved:
             self._contrib.append(self._position_contrib() if acct.positions else {})
+
+    @staticmethod
+    def _bench_prev_close(bser, d: date) -> float:
+        if bser is None or bser.empty():
+            return math.nan
+        i = bser.prev_day_index(d)
+        return float(bser.d_c[i]) if i >= 0 else math.nan
 
     def _contract_selection(self) -> dict:
         """How contracts were chosen, and whether the choice was limited by what is stored.
@@ -1988,6 +2102,23 @@ def exit_kind(p: Position) -> tuple[str, int | None]:
     return kind, late
 
 
+def _price_exit(p: Position) -> dict | None:
+    """What the record says of a price exit (engine 7.2.3; target, stop or trailing stop of the whole position): `condition_ts`, the
+    first minute its condition was met on the legs' last known prices of that session (prices printed at or before that minute
+    only); `carried_out_ts`, when it was carried out (the exit fill); `late_seconds` between the two; `waited_for`, the legs that
+    had no recent trade in between (a price exit is carried out only when every leg has one); `level_pnl` and `pnl_carried_out`,
+    the rule's level and the profit at the minute it was carried out, both at recorded prices for the whole position; for a stop,
+    `beyond_level_dollars`, how far past its level it was carried out. None for a position no price rule closed."""
+    pe = p.price_exit
+    if not pe or not p.exit_ts or p.unresolved:
+        return None
+    out = dict(pe)
+    out["carried_out_ts"] = int(p.exit_ts)
+    out["late_seconds"] = max(0, int(p.exit_ts) - int(pe["condition_ts"]))
+    out["late"] = out["late_seconds"] > 0
+    return out
+
+
 def trade_record(p: Position, bt: Backtester) -> dict:
     pnl = p.entry_cash + p.exit_cash - p.commissions
     kind, late = exit_kind(p)
@@ -2000,7 +2131,7 @@ def trade_record(p: Position, bt: Backtester) -> dict:
             "price_source": "stock" if l.kind == "stock" else "model" if bt.modeled else "trade_print" if getattr(l, "entry_trade_based", False) else "quote",
             # trade-print data has no bid/ask: the observed print is reported as such, never as a quote
             "entry_print": _num(l.entry_mid) if getattr(l, "entry_trade_based", False) else None, "exit_print": _num(l.exit_mid) if getattr(l, "entry_trade_based", False) else None,
-            "entry_price": _num(l.entry_price), "entry_bid": None if getattr(l, "entry_trade_based", False) else _num(l.entry_bid),
+            "entry_price": _num(l.entry_price), "entry_rec_price": _num(l.entry_rec_price), "entry_bid": None if getattr(l, "entry_trade_based", False) else _num(l.entry_bid),
             "entry_ask": None if getattr(l, "entry_trade_based", False) else _num(l.entry_ask), "entry_mid": _num(l.entry_mid),
             "entry_volume": getattr(l, "entry_volume", None) if getattr(l, "entry_volume", -1) is not None and getattr(l, "entry_volume", -1) >= 0 else None,
             "entry_displayed_size": getattr(l, "entry_size", None) if getattr(l, "entry_size", -1) is not None and getattr(l, "entry_size", -1) >= 0 else None,
@@ -2066,6 +2197,12 @@ def trade_record(p: Position, bt: Backtester) -> dict:
         "legs": legs, "entry_explain": p.entry_explain, "exit_explain": p.exit_explain, "meta": p.meta,
         # engine 7.1.0 (see exit_kind): how the position was closed, T, and how many sessions after T's the fill or settlement came
         "exit_kind": kind, "exit_requested_ts": p.exit_requested_ts, "exit_sessions_late": late,
+        # engine 7.2.3: targets and stops are checked on recorded prices ("recorded"; a record without the field checked them on the
+        # prices after slippage); the entry at those prices, the premium a percent rule is measured against, and the slippage charged
+        # on this position's option fills over the option shares filled (entry and exits)
+        "trigger_basis": "recorded", "entry_rec_cash": _num(p.entry_rec_cash), "trigger_premium": p.trigger_basis,
+        "fill_slippage": p.opt_fill_slip, "fill_shares": p.opt_fill_shares,
+        "price_exit": _price_exit(p),
     }
     if p.unresolved:
         # no exit price exists: every value that would need one is null (no old mark stands in for it)

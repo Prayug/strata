@@ -326,7 +326,7 @@ def _occ(sym: str, leg: dict) -> str:
 
 
 def _targets(cfg_strategy, entry_px: float, long: bool) -> tuple[float | None, float | None]:
-    """(limit price of the profit target, trigger price of the stop) for a single option leg, from the entry fill."""
+    """(limit price of the profit target, trigger price of the stop) for a single option leg, from the entry's recorded print (7.2.3)."""
     ex = cfg_strategy.exits
     tp = ex.profit_target.value if ex.profit_target.enabled and ex.profit_target.mode == "pct" else None
     sl = ex.stop_loss.value if ex.stop_loss.enabled and ex.stop_loss.mode == "pct" else None
@@ -453,7 +453,9 @@ def _resting_exit(t, cfg, strat, source, s, fill, entry_ns, t_open, t_close) -> 
     which was touched first. Falls back to the backtest's own exit decision when neither is touched before it."""
     l, side, qty, f, row = fill
     ex = cfg.execution
-    entry_px = row["entry"]["price"]
+    # engine 7.2.3: the target and the stop rest at levels measured from the recorded print the entry fill started from, not from the
+    # fill after slippage (as the bar run checks them); the stop is still triggered by a print and filled after slippage
+    entry_px = row["entry"].get("print", row["entry"]["price"])
     limit, stop = _targets(strat, entry_px, side > 0)
     if limit is None and stop is None:
         return None

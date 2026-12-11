@@ -363,12 +363,13 @@ def test_a1_a_settlement_where_a_minute_from_the_decision_qualified_fails():
     c = _check(_run(A1_PLAN, [t], later), "exits")
     assert not c["ok"] and "recorded as settlement, but the stored bars make it delayed" in c["examples"][0], c
     assert "2025-09-05 15:31" in c["examples"][0], c
-    last_minute = Store(holes={(FRI, FRI, 640.0, "C"): set(range(840, 959))})  # only the bar 15:59 to 16:00: case b at the close
-    c = _check(_run(A1_PLAN, [t], last_minute), "exits")
-    assert not c["ok"] and "the stored bars make it delayed" in c["examples"][0], c
-    # and that delayed exit at the close, from the bar ending at the close, passes
-    ok = _rec(last_minute, legs=WEEK, T=(FRI, 900), fill=(FRI, 960), kind="delayed")
-    assert _run(A1_PLAN, [ok], last_minute)["ok"]
+    last_minute = Store(holes={(FRI, FRI, 640.0, "C"): set(range(840, 959))})  # only the bar 15:59 to 16:00, which ends AT the close
+    # of the leg's last session: reaching that close is the leg's settlement (ruling R1, amendment A1; V13 fix 3, review E2), never a
+    # delayed sale from the bar that ends at the close
+    assert _run(A1_PLAN, [t], last_minute)["ok"]
+    bad = _rec(last_minute, legs=WEEK, T=(FRI, 900), fill=(FRI, 960), kind="delayed")
+    c = _check(_run(A1_PLAN, [bad], last_minute), "exits")
+    assert not c["ok"] and "recorded as delayed, but the stored bars make it settlement" in c["examples"][0], c
 
 
 def test_a1_rule_c_still_holds_on_a_session_that_is_not_the_legs_last():
@@ -595,9 +596,11 @@ def test_an_exit_at_the_close_of_a_legs_last_session_is_its_settlement_and_never
         assert "(ruling R1), so the kind is settlement, not on_time" in c["examples"][0], c
         assert "was not settled against the official close" in c["examples"][0], c
         assert [n for n, _ in _bad(res)] == ["exits"], _bad(res)
-        with monkeypatch.context() as mp:  # without the R1 check the forgery passes every check: R1 is what catches it
+        with monkeypatch.context() as mp:  # without the R1 check the scan of the stored bars still rejects it: reaching the close of
+            # the leg's last session is its settlement there too (V13 fix 3, review E2), so two independent rules catch the forgery
             mp.setattr(A, "_close_of_expiration", lambda *a, **k: [])
-            assert _run(plan, [forged], st, m)["ok"]
+            c = _check(_run(plan, [forged], st, m), "exits")
+            assert not c["ok"] and "recorded as on_time, but the stored bars make it settlement" in c["examples"][0], c
         # relabelled a settlement but still priced from the bar: no leg was settled
         half = copy.deepcopy(forged)
         half.update(exit_kind="settlement", exit_reason="expiration")

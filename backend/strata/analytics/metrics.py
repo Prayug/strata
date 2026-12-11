@@ -125,6 +125,8 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
         tm = trade_mean_interval(trades) if all("entry_date" in t for t in trades) else None
         if tm is not None:
             m["t_stat"], m["t_stat_method"] = tm["t"], tm["method"]
+            if tm["method"] == "sessions":  # the standard error beside the t-stat is the same per-session one (None when withheld)
+                m["expectancy_std_err"] = tm["standard_error"]
         else:
             m["t_stat"] = (pnls.mean() / (pnls.std(ddof=1) / math.sqrt(n))) if n > 1 and pnls.std(ddof=1) > 0 else None
     bp = (daily["bp_used_max"] if "bp_used_max" in daily.columns else daily["bp_used"]).to_numpy().astype(float)
@@ -138,8 +140,10 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
     m["sessions"] = len(days)
     m["years"] = years
     b = daily["benchmark"].to_numpy().astype(float)
+    b0 = _bench_base(daily, b)
     if np.isfinite(b).sum() > 1:
-        m["benchmark_return"] = b[-1] / b[np.isfinite(b)][0] - 1
+        # from the close before the first session, as the strategy's equity starts from `initial` (statistics-12); else the first close
+        m["benchmark_return"] = b[-1] / b0 - 1
         br = np.diff(b) / b[:-1]
         if br.size > 2 and rets.size > 2:
             c = np.corrcoef(rets[1:], br)[0, 1]
@@ -159,6 +163,16 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
     return {k: (_f(v) if isinstance(v, (int, float, np.floating, np.integer)) and not isinstance(v, bool) else v) for k, v in m.items()}
 
 
+def _bench_base(daily: pl.DataFrame, b: np.ndarray) -> float:
+    """The benchmark's close of the session before the first (the engine stores it as `benchmark_prev_close`), else its first
+    finite close (older daily frames, or no session before the first)."""
+    if "benchmark_prev_close" in daily.columns and len(daily) and daily["benchmark_prev_close"][0] is not None:
+        b0 = float(daily["benchmark_prev_close"][0])
+        if math.isfinite(b0) and b0 > 0:
+            return b0
+    return float(b[np.isfinite(b)][0]) if np.isfinite(b).any() else math.nan
+
+
 def series_payload(trades: list[dict], daily: pl.DataFrame, initial: float, rf: float = 0.04, risk_free: float = 0.0) -> dict:
     """Chart-ready series for the results dashboard. `rf` is the rate of the cash line; `risk_free` the rate the headline Sharpe
     ratio subtracts (compute_metrics' `rf`), which the rolling Sharpe ratio subtracts too, so that the two agree."""
@@ -168,7 +182,7 @@ def series_payload(trades: list[dict], daily: pl.DataFrame, initial: float, rf: 
     dates = [d.isoformat() for d in daily["date"].to_list()]
     dd, _, _ = drawdown(eq, initial)
     b = daily["benchmark"].to_numpy().astype(float)
-    first = b[np.isfinite(b)][0] if np.isfinite(b).any() else np.nan
+    first = _bench_base(daily, b)  # the same base as compute_metrics' benchmark_return (statistics-12)
     bench_eq = initial * b / first
     years = np.array([(d - daily["date"][0]).days / 365.25 for d in daily["date"].to_list()])
     cash_eq = initial * (1 + rf) ** years

@@ -392,8 +392,8 @@ def test_a_same_day_call_from_the_print_at_the_moment_to_the_exit_time(store):
     assert t["entry_time"].startswith("2024-03-25T10:00") and t["exit_time"].startswith("2024-03-25T15:55") and t["fill_delay_seconds"] == 0
     assert leg["entry_print"] == option_price(DAYS[0], 600, 500, "C", DAYS[0]) == 0.96 and leg["exit_print"] == 0.51
     assert t["pnl"] == pytest.approx(-45.0) and rec["figures"]["exit_reasons"] == {"the plan's time of day": 1}
-    assert rec["status"] == "confirmed" and rec["headline"] == ("SPY, 2024-03-25 to 2024-03-25: 1 trade, 0.0% profitable, net loss of $45.00 after $0.00 of costs "
-                                                                "(average -$45.00 a trade).")
+    assert rec["status"] == "confirmed" and rec["headline"] == ("SPY, 2024-03-25 to 2024-03-25: 1 trade, 0.0% profitable, net loss of $45.00 with no costs "
+                                                                "assumed (commissions and slippage would only add to the loss) (average -$45.00 a trade).")
 
 
 @pytest.mark.parametrize("exits,legs,exit_at,reason", [
@@ -580,7 +580,7 @@ def test_every_size(store, size, units):
 def test_a_budget_below_one_unit_is_a_counted_skip(store):
     rec = run(store, plan(size={"type": "premium_dollars", "value": 50}, period={"start": "2024-03-25", "end": "2024-03-25"}))
     assert rec["status"] == "empty" and skipped(rec)["the size came to less than one unit"]["count"] == 1
-    assert rec["headline"].endswith("most often because the size came to less than one unit (1).")
+    assert rec["headline"].endswith("its only entry moment was skipped, because the size came to less than one unit.")
 
 
 def test_a_risk_size_needs_a_defined_maximum_loss():

@@ -119,6 +119,27 @@ def requirement(legs: list[MLeg], shares: float, spot: float, model: str = "regt
     return r_rest + r_naked
 
 
+def spot_independent(legs: list[MLeg], shares: float, model: str = "regt") -> bool:
+    """Whether `requirement(legs, shares, spot, model)` takes the branch that reads neither the spot nor the options' premiums
+    (a covered structure, its worst value at expiration; or a cash account's refusal of an uncovered call). The engine keeps that
+    value while the contracts and quantities stay the same. The tests below are `requirement`'s own, in its order."""
+    legs = [l for l in legs if l.qty != 0]
+    mult = legs[0].multiplier if legs else 100.0
+    short_calls = sum(-l.qty for l in legs if l.is_call and l.qty < 0)
+    long_calls = sum(l.qty for l in legs if l.is_call and l.qty > 0)
+    if shares < -1e-9:
+        uncovered = -shares - min(-shares, max(long_calls - short_calls, 0.0) * mult)
+        if uncovered > 1e-9:
+            return False  # a short sale: margined on the spot
+    short_puts = sum(-l.qty for l in legs if not l.is_call and l.qty < 0)
+    long_puts = sum(l.qty for l in legs if not l.is_call and l.qty > 0)
+    unc_calls = max(0.0, short_calls - long_calls - max(shares, 0.0) / mult)
+    unc_puts = max(0.0, short_puts - long_puts)
+    if unc_calls <= 1e-9 and unc_puts <= 1e-9:
+        return True
+    return model == "cash"  # inf for an uncovered call, else the covered value; Reg-T's naked formula reads the spot
+
+
 def max_profit_loss(legs: list[MLeg], shares: float, entry_cash: float) -> tuple[float, float]:
     """Expiration max profit / max loss (both in $, loss positive) for single-expiration
     structures; inf when unbounded."""

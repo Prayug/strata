@@ -178,9 +178,10 @@ each reason with its count and up to five example dates, and a check fails when 
 | the position would still be open when the stored option prices end (date) | |
 | two of the plan's entry times fall on the same minute of that session | |
 | no contract with that expiration | an `exact` pick whose day is not a trading day (a weekend, a holiday Friday), on either source: the calendar decided it, not what was downloaded, so the note about sessions the store does not hold leaves it out; also any other moment for which the engine finds no contract of the expiration and the index does not say why |
-| the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded) | intraday trades: the strike the rule asks for (at the money, or so many strikes from it) lies beyond the band of strikes in the store's index for that session and expiration. A gap of the store, not a fact of the market: the band is downloaded around one price, so these are often the sessions that moved most. Counted in `coverage.entries_strike_not_stored`, said in the coverage check, a note and the headline (V13) |
+| the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded) | intraday trades: the strike the rule asks for (at the money, or so many strikes from it) lies beyond the band of strikes in the store's index for that session and expiration (section 5, strikes). A gap of the store, not a fact of the market: the band is downloaded around one price, so these are often the sessions that moved most. Counted in `coverage.entries_strike_not_stored`, said in the coverage check, a note and the headline (V13) |
+| the strike the plan asks for falls in a gap of the strikes stored for this session (no stored strike within half their usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken rather than a different contract | intraday trades: the strike lies INSIDE the band of stored strikes, in a hole of the ladder (section 5, strikes). Whether a nearer strike exists is not known from the store: it may never have been downloaded, or it may not exist on a ladder that mixes spacings, so the words say "may". Counted with the row above in `coverage.entries_strike_not_stored`, and said apart from it in the coverage check, a note and the headline (V13, fix 4) |
 | no strike near enough | a dollar offset to a strike that is not listed (section 5) |
-| no recorded price within five minutes | a leg had no usable price at the moment |
+| no recorded price within five minutes | a leg had no usable price at the moment. A strike beyond the stored strikes is never counted here: it is "lies outside the strikes stored" even when, at the last minute of the order, no stored contract had a recent price (V13, fix 6) |
 | no usable recorded price for the contract (no bid, or a crossed quote) | |
 | the session has no option data | |
 | a position was already open (the plan allows N at a time) | `max_open` reached |
@@ -247,6 +248,26 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   whatever their status. When the contract so chosen has not traded in the five minutes before the entry, no trade is
   taken and the moment is counted as "the chosen contract had not traded in the five minutes before the entry", in the
   same words whether or not other contracts of that expiration had traded then.
+- A hole in the listed strikes is never filled (V13, review E1). The index of a session can skip strikes inside its range
+  (a second download band, $5 strikes beyond a $1 band: SPY 2025-04-10 lists the calls 490 to 496, then 524 to 566).
+  The usual spacing of a ladder is the median distance between its neighbouring listed strikes. The underlying's price
+  for `atm`, the target of a `percent_otm`, and a `fixed` strike each need a listed strike within half that spacing, and
+  `strikes` n (from the money or from another leg) may not count across two neighbours further apart than that spacing.
+  Otherwise the moment gives no trade, with the reason "falls in a gap of the strikes stored for this session ... a nearer
+  strike may exist that is not stored" (section 4). Before, the nearest listed strike was taken however far away it was
+  (the 524 call as "at the money" with SPY at 514.61), and the audit, which shares the written rule but not the code,
+  confirmed it; it now checks the hole on every trade.
+- Why the rule refuses when in doubt (V13, fix 4, the lead's ruling): the store's index lists the strikes that were asked
+  for and fetched, not every strike the exchange listed, so a hole can be a strike that was never downloaded or a strike
+  that does not exist. The engine cannot tell the two apart, and trading the neighbour would put a different contract in
+  the result under the plan's name; skipping the moment leaves it out and says so. So the reason says that a nearer
+  strike MAY exist that is not stored, never that it was never downloaded.
+- Its known false refusal: on a ladder that mixes spacings the median can call a strike missing that is in fact the
+  listed one. IWM on 2024-03-01 (0DTE puts) lists 197 to 200 by $0.50, then 201, 202, 202.5, 203, 204, 205 and on to
+  207.5: the median spacing is $0.50, so at IWM 204.43 the 204 put (0.43 away, more than 0.25) is refused although the
+  pattern above 200 ($1 strikes and $2.50 multiples) suggests that no 204.5 exists. That moment is skipped, never traded
+  at another strike. A rule that also looks at the neighbouring gaps would accept this case but would again accept a
+  wrong one ("fixed 688" traded at 690 on SPY 2026-11-20, whose $5 rungs are 685/690/695), so the median rule stays.
 
 ## 6. The price of a fill
 
@@ -271,9 +292,17 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
 Whichever rule is met first closes the whole position. Exactly one of `time`, `after_minutes` and `hold_to_expiration`
 must be given, so that the plan says how the position ends when no target or stop is hit.
 
-**Targets and stops** (`profit_target`, `stop_loss`) are measured per unit against the **premium**: the cash paid or
-received to open one unit, at the entry fills (after slippage, before commissions). The position's gain or loss is what
-closing it would give at the closing fills (the recorded prices made worse by the slippage), before commissions.
+**Targets and stops are checked on recorded prices** (engine 7.2.3). `profit_target` and `stop_loss` are measured per unit
+against the **premium**: the cash paid or received to open one unit at the RECORDED prices its entry fills started from (the
+print; on quotes the ask when buying and the bid when selling), before slippage and commissions. The position's gain or loss is
+what closing it would give at the recorded prices a closing fill would start from, again before slippage and commissions.
+Slippage and commissions are charged on the fills only and never move a trigger, so the same plan at other costs has the same
+exits (and its result can be recalculated at other costs where nothing else depends on them). Before 7.2.3 both sides were
+taken after slippage: with one cent a leg, a put spread sold at 0.09 / 0.01 (a 0.08 credit, 0.06 at the fills) whose short leg
+went to 0.11 counted as down 100% (6 in, 12 to buy back) and a stop at twice the credit fired; on the recorded prices it is down
+25% (8 in, 10 to buy back). Stored results made before 7.2.3 with a target or stop and slippage are marked as affected. Account
+limits (the daily loss limit, buying power, sizing) still use money after costs. The record says `trigger_basis: "recorded"` and
+keeps each trade's premium at recorded prices (`entry_rec_cash`, `trigger_premium`).
 
 - `percent` p: a target is met when the gain reaches p% of the premium; a stop when the loss does. Reaching includes
   equality: a gain of exactly p% meets the target (compared to within a billionth, since prices like 1.9982 are not exact in
@@ -283,19 +312,30 @@ closing it would give at the closing fills (the recorded prices made worse by th
 - On intraday prices they are looked at once a minute, and only at a minute when every open leg has a usable recorded
   price. On end-of-day quotes, once a session at the close. A price can pass through a stop between two looks, and the
   loss is then larger than the stop.
+- **A target or stop that waits for a leg with no recent trade is reported as late.** A target or stop is carried out only at
+  a minute when every leg has a recorded trade at most five minutes old: no price is invented for a fill. But while a leg has
+  none, the rule is still worked out on each leg's last known price of that session (a print made at or before that minute,
+  never a later one). When the condition was met that way before the exit could be made, the trade records the first such
+  minute (`price_exit.condition_ts`, also its `exit_requested_ts`), the minute it was carried out, how many seconds later, the
+  legs without a recent trade then (`waited_for`), and, for a stop, how far past its level it was carried out
+  (`beyond_level_dollars`). Its exit kind is "delayed" and its reason says so ("stop reached at 13:43 on the legs' last known
+  prices, carried out 11 minutes later: the 575 put had not traded"), never "at the planned time". The result counts them
+  (`figures.late_price_exits`: how many, the median and the longest wait, the total loss beyond the stop levels). A wait never
+  reaches back into an earlier session. Whether such a leg should instead be valued at its last price, or the short leg closed
+  alone, would change how trades are executed; it is not done.
 
-A position BOUGHT with an entry fill of $1.00 a share ($100 a unit):
+A position BOUGHT at a recorded entry price of $1.00 a share ($100 a unit), whatever its fill after slippage:
 
-| rule | closes when the position can be sold for |
+| rule | closes when the position's recorded price (before slippage) is |
 |---|---|
 | target `percent` 50 | $1.50 (a gain of $50) |
 | target `multiple` 2 | $2.00 (the same as `percent` 100) |
 | stop `percent` 50 | $0.50 (the same as `multiple` 0.5) |
 | target `dollars` 100 | $2.00 (a gain of $100 a unit) |
 
-A position SOLD with an entry fill of $1.00 a share ($100 a unit of credit):
+A position SOLD at a recorded entry price of $1.00 a share ($100 a unit of credit):
 
-| rule | closes when buying it back costs |
+| rule | closes when its recorded price to buy back (before slippage) is |
 |---|---|
 | target `percent` 50 | $0.50 (the same as `multiple` 0.5) |
 | stop `multiple` 2 | $2.00 (a loss of $100, the same as `percent` 100) |
@@ -306,8 +346,8 @@ leg is bought, a stop of 100 percent or more, a stop multiple above 1 or a targe
 sold, a target above 100 percent, a target multiple above 1 or a stop multiple below 1.
 
 **A `multiple` fixes the side.** A target below 1 or a stop above 1 is written for a position opened for a credit; a
-target above 1 or a stop below 1 for one opened for a debit. A moment at which the entry fills would open the position
-the other way, or for nothing, is not traded, and is counted ("the recorded prices at that moment gave no credit").
+target above 1 or a stop below 1 for one opened for a debit. A moment at which the recorded entry prices (before slippage,
+since 7.2.3) would open the position the other way, or for nothing, is not traded, and is counted ("the recorded prices at that moment gave no credit").
 Every trade is checked again after the run.
 
 **The underlying** (`underlying_up`, `underlying_down`): the position is closed when the underlying has risen (fallen) by
@@ -359,7 +399,10 @@ never closed at different minutes.
   session and found no recent trade from then to the close, even when the contract had traded earlier that day: a print
   that may be hours old is an acceptable price for a position that could otherwise only be carried to tomorrow, not a
   substitute for a contract's value at its own expiration. (A same-day option that is nearly worthless and has stopped
-  trading before the exit time expires; it is not sold at its last print.) When the legs of a position have different
+  trading before the exit time expires; it is not sold at its last print.) The close itself is not a minute at which a
+  waiting exit can still be sold: when every leg printed in the session's last minute (the bar that ends at the close),
+  the position is still settled at that close, as an exit decided at the close is. Until V13 (review E2) the audit
+  expected a delayed sale from that last bar there and withheld such a run, though the engine had settled it. When the legs of a position have different
   last sessions, the leg on its last session is settled and the others follow the rules above on their own.
   A limit of the checks: a position whose legs have different last sessions, with an exit waiting at the close of the
   earlier leg's last session while a later-expiring leg did not trade at all that session. The engine settles the
@@ -540,7 +583,9 @@ is listed in its detail as "not checkable", never counted as passed.
 **Statuses:**
 
 - **confirmed**: every check passed and there is at least one trade. The headline reads, for example, "SPY, 2024-03-25
-  to 2024-03-25: 1 trade, 0.0% profitable, net loss of $45.00 after $0.00 of costs (average -$45.00 a trade)." The
+  to 2024-03-25: 1 trade, 0.0% profitable, net loss of $45.00 with no costs assumed (commissions and slippage would only
+  add to the loss) (average -$45.00 a trade)." A plan with costs says "after $X of costs" there instead (V13, fix 4: "after
+  $0.00 of costs" read as if costs had been counted). The
   tool result says under `check.coverage` what the audit looked at, for example
   `{"trades": 274, "prices_read_for": 200, "prices": "recorded", "strikes_checked": 200, "expirations_checked": 200}`:
   for how many of the trades the stored option prices were read (`"theoretical"`, and none read, when the prices are
@@ -647,3 +692,24 @@ the close on end-of-day quotes. A record made before engine 7.1.0 keeps its olde
 - Displayed size and partial fills, early assignment, delivery of shares at expiration, margin calls.
 - A risk-based size for a position with uncovered sold calls, or with legs of different expirations.
 - An entry at 09:30 itself on intraday prices.
+
+## 13. What is added when a stored record is read (V13)
+
+These fields are worked out by the server each time a record is read (the result page, `get_result`, `get_trades`,
+`get_trade`); they are not stored in the record and a page derives nothing from them. A record made before engine 7.2.3
+has no exit bookkeeping, so the fields that need it are `null` there: `null` means "not known", never "none".
+
+| field | where | meaning |
+|---|---|---|
+| `subtitle` | library entries, result views, cards, comparison items | a short phrase saying what differs between this result's plan and its closest stored sibling ("exit 15:30", "random direction (seed 5): a baseline, not a rule"); an empty string when there is no sibling |
+| `empty` | result view | true when no moment qualified and every check passed: a confirmed answer of "no trades", shown with the reasons the moments were skipped and with no statistics |
+| `backtest.exit_reasons` | result view | a list of `{reason, label, count}` over every trade, in the order to show; `reason` equals the trade rows' `exit_reason` |
+| `backtest.trigger_basis`, `backtest.trigger_basis_words` | result view | `"recorded"` when every trade's targets and stops were checked on recorded prices (engine 7.2.3), `"mixed"` when only some were, `null` for an older record; the words are the sentence to show |
+| `backtest.late_price_exits` | result view | the record's `figures.late_price_exits`: how many price exits were carried out later than the minute their condition was met, how many of them stops, the median and the longest wait in minutes, the dollars lost beyond the stop levels at recorded prices, and one example; `recorded: false` on an older record |
+| `backtest.slippage_per_share` | result view | `{dollars, cents, dollars_a_contract, basis}`: the average slippage charged per option share on the fills |
+| `exit_words` | each trade row | the rule that closed the trade and how: "profit target, on time", "stop, reached 13:43, carried out 11 minutes later: the 575 put had not traded", "settled at expiration" |
+| `exit_late` | each trade row; the trade view's `exit.late_price_exit` | `null`, or for a price exit carried out late: the rule, the minute its condition was reached (New York), the minute it was carried out, the minutes between, the legs that were waited for, the dollars beyond the stop level (stops only), and whether the position was settled because the leg never traded again |
+
+"What to be careful about" gains three findings from the same fields: `late_price_exits` (only when there is at least one),
+`slippage_under_a_tick` (the average slippage in cents a share with the break-even cost beside it, when it is under one cent)
+and `trigger_basis` (when the plan has a price exit and the record says "recorded").

@@ -101,7 +101,11 @@ def test_a_fixed_strike_is_that_strike_or_no_trade(store):
     put_chain(store, DAYS[3], DAYS[3], [503], times=("09:35", "15:29"))  # 503 trades early and late, never near 10:00
     trades, meta, rd = outcome(store, cfg(DAYS[3], {"method": "fixed", "value": 503}))
     assert trades == [] and meta["executability"]["not_executed_by_reason"] == {"no_recent_trade": 1}
-    assert rd["status"] == "stale" and "strike 503 has no usable trade print at this time" in rd["detail"]
+    # V13 fix 2 (print age from the bar's START, w2-ED-engine-defects item 2) corrected this expectation: the neighbours print in the
+    # 09:59 bar, so at 10:05, the order's last minute, those prints may be 360 s old and none of the stored strikes has a usable one.
+    # The old words named a neighbour "with a usable print", which the corrected age rule refuses; the count stays no_recent_trade
+    # (the contract is stored, it did not trade), and the neighbour is still not bought in its place at any minute of the window
+    assert rd["status"] == "stale" and "no usable trade print between 10:00 and 10:05 (leg lc: all 11 candidates filtered (stale_quote=11))" in rd["detail"]
 
 
 def test_a_delta_or_premium_target_the_band_cannot_reach_is_not_filled_at_its_edge(store):
@@ -135,11 +139,16 @@ def test_a_strike_whose_neighbours_have_not_traded_is_not_filled_somewhere_else(
     # 0.6% in the money is strike 497: stored on both sides (497 exactly), none of them fresh; the nearest fresh strike is 499
     trades, meta, rd = outcome(store, cfg(d, {"method": "pct_otm", "value": -0.6}))
     assert trades == [] and meta["executability"]["not_executed_by_reason"] == {"no_recent_trade": 1}
-    assert rd["status"] == "stale" and "neither stored strike next to -0.6% out of the money (strike 497.00) (497) has a usable trade print at this time (the nearest with one is 499)" in rd["detail"]
+    # V13 fix 2 (print age from the bar's START, w2-ED-engine-defects item 2) corrected this expectation: the neighbours print in the
+    # 09:59 bar, so at 10:05, the order's last minute, those prints may be 360 s old and none of the stored strikes has a usable one.
+    # The old words named a neighbour "with a usable print", which the corrected age rule refuses; the count stays no_recent_trade
+    # (the contract is stored, it did not trade), and the neighbour is still not bought in its place at any minute of the window
+    assert rd["status"] == "stale" and "no usable trade print between 10:00 and 10:05 (leg lc: all 11 candidates filtered (stale_quote=11))" in rd["detail"]
     assert rd["downloadable"] is None, "the contract is stored: there is nothing to download, it simply did not trade"
     # a delta the fresh strikes cannot show: 80 delta is around strike 497, the nearest fresh call is the 499 at about 62
     trades, meta, rd = outcome(store, cfg(d, {"method": "delta", "value": 0.85}))
-    assert trades == [] and rd["status"] == "stale" and "no contract near |delta| 0.85 has a usable trade print at this time" in rd["detail"]
+    # V13 fix 2, as above: at 10:05 no stored strike has a usable print, so no "nearest with one" can be named
+    assert trades == [] and rd["status"] == "stale" and "no usable trade print between 10:00 and 10:05 (leg lc: all 11 candidates filtered (stale_quote=11))" in rd["detail"]
     # a target that falls between two adjacent stored strikes is the nearer of them even when the miss is large: nothing closer exists
     wide = DAYS[5]
     put_chain(store, wide, wide, [490, 500, 510])  # a ten-point grid: deltas of roughly 1.0, 0.5 and 0.0

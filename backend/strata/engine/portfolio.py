@@ -54,6 +54,14 @@ class LegState:
     entry_print_ts: int | None = None
     exit_print_ts: int | None = None
     exit_age: int | None = None
+    # engine 7.2.3: the recorded price the entry fill started from, before any slippage (the fill model's price on the recorded bid
+    # and ask, the print itself on trade-print data). Targets and stops are measured from it, never from the slipped fill
+    entry_rec_price: float = math.nan
+    # engine 7.2.3: the leg's last price recorded AT OR BEFORE the current minute (bid, ask, and the end of its bar), kept while the
+    # leg is stale so that the minute a price exit's condition was first met can be reported. Never a later print
+    lk_bid: float = math.nan
+    lk_ask: float = math.nan
+    lk_ts: int = 0
 
     @property
     def is_open(self) -> bool:
@@ -109,6 +117,25 @@ class Position:
     # is left without an exit price when the stored data ends (research plans: it is reported apart, never closed at an old mark)
     exit_requested_ts: int | None = None
     unresolved: bool = False
+    # engine 7.2.3: targets and stops are checked on RECORDED prices. entry_rec_cash is the entry cash at the recorded prices the entry
+    # fills started from (before slippage; NaN in a position restored from an older state, which then falls back to entry_cash);
+    # exit_slip the slippage charged on every fill after the entry (exits, hedges, sales of delivered shares; >= 0), so that
+    # exit_cash + exit_slip is what those fills would have brought at their recorded prices; rec_close_value the open legs' value at
+    # the recorded prices a closing fill would start from. Commissions and slippage never move a trigger.
+    entry_rec_cash: float = math.nan
+    entry_mid_cash: float = math.nan
+    exit_slip: float = 0.0
+    rec_close_value: float = 0.0
+    rec_peak: float = 0.0
+    rec_trough: float = 0.0
+    # the slippage charged on option fills (dollars) and the option shares filled (contracts x multiplier), entry and exits
+    opt_fill_slip: float = 0.0
+    opt_fill_shares: float = 0.0
+    # engine 7.2.3 (reporting only, no fill depends on it): while a leg has no recent trade the price rules cannot be carried out,
+    # but whether their condition was met on the legs' last known prices of the session is still worked out. price_cross is the
+    # first minute it was met in the current wait (cleared when it no longer is); price_exit what the record says of the exit
+    price_cross: dict | None = None
+    price_exit: dict | None = None
 
     @property
     def is_open(self) -> bool:
@@ -131,6 +158,26 @@ class Position:
 
     def gross_pnl(self, use_mid: bool) -> float:
         return self.entry_cash + self.exit_cash + (self.mark_value if use_mid else self.close_value)
+
+    # ---- engine 7.2.3: what every price-based exit compares (targets, stops, trailing stops, stages, premium thresholds)
+    def trigger_entry_cash(self, use_mid: bool = False) -> float:
+        """The entry cash at recorded prices (at the mids with `trigger_price` "mid"); entry_cash for a position restored from a state
+        written before engine 7.2.3."""
+        v = self.entry_mid_cash if use_mid else self.entry_rec_cash
+        return v if math.isfinite(v) else self.entry_cash
+
+    @property
+    def trigger_basis(self) -> float:
+        """The premium a percent or multiple target or stop is measured against: the entry at recorded prices, before slippage."""
+        b = abs(self.trigger_entry_cash())
+        return b if b > 1e-9 else max(self.max_risk, 1.0)
+
+    def trigger_pnl(self, use_mid: bool, value: float | None = None) -> float:
+        """Profit of the whole position at recorded prices, before slippage and commissions: entry and earlier exits at the recorded
+        prices their fills started from, the open legs at `value` (default: the recorded prices a closing fill would start from now)."""
+        if value is None:
+            value = self.mark_value if use_mid else self.rec_close_value
+        return self.trigger_entry_cash(use_mid) + self.exit_cash + self.exit_slip + value
 
     def greeks(self) -> tuple[float, float, float, float]:
         d = g = th = v = 0.0

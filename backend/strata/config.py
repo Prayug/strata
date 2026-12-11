@@ -5,6 +5,36 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.2.3: targets and stops on recorded prices (users r1 A1, fixes/w5-ENG-exits.md). Every price-based exit of a position (profit
+#        target, stop, trailing stop, exit stage, leg rule, a custom exit on the position's profit, the side a multiple presumes) compares
+#        the position's value at the recorded prices a fill starts from with its entry at the recorded prices its entry fills started
+#        from, before slippage and commissions; until 7.2.2 both were after slippage, so stops fired early and targets late (one cent a
+#        leg: a put spread sold at 0.09 / 0.01 whose short leg went to 0.11 was stopped as down 100%; it was down 25%). The same plan at
+#        other costs now has the same exits. Account limits (daily loss limit, buying power, sizing) still use money after costs. A price
+#        exit that waited for a leg with no recent trade (A2) is no longer reported as made on time: the record names the minute its
+#        condition was first met on the legs' last known prices of that session, the minute it was carried out, and the leg it waited
+#        for (exit kind "delayed"); its fills are unchanged. The trade record gains trigger_basis, entry_rec_cash, trigger_premium,
+#        fill_slippage, fill_shares and price_exit.
+# 7.2.2: the third fix wave's engine review (docs/V13_AUDIT.md and plan/affected.py name each correction). A strike in a hole
+#        of the stored strike ladder (the money, a percent target or a fixed strike with no stored strike within half the
+#        ladder's median spacing, or a count of strikes across a wider gap) gives no trade, with words saying a nearer strike may
+#        exist that is not stored; before, the nearest stored strike was traded however far away (SPY 2025-03-31 09:35, asked
+#        549, traded 550). The audit treats a waiting exit that reaches the close of a leg's last session as its settlement
+#        (before, it withheld such a correct run). A dollar trailing stop after an exit stage is armed by the profit of one
+#        unit still open, not by the stage's realised cash. A roll reopens after every strategy's exits of that minute (before,
+#        the order of the strategies decided whether the re-entry had the buying power).
+# 7.2.1: the second wave of V13 and the statistics review (docs/V13_AUDIT.md and plan/affected.py name each correction). The
+#        engine: a position settled at expiration settles against the official close, snapped to the cent when the stored
+#        value is within float noise of one (closes are stored as float32; a half-cent or fractional close stays as recorded); a recorded price's
+#        age counts from the start of its bar; a VIX value is used only when it is dated on or after the previous session (before,
+#        a record of any age); the benchmark's return starts from the close before the first session. Studies: a run of three or
+#        more minutes with no bar inside a whole session makes an outcome that needs those minutes unknown (before, "did not
+#        happen" or the last price before the hole); three or more frequency groups get one chi-square test. Statistics: an
+#        outcome read over several sessions (rolling, a period's close, a streak, an open to a later close) gets ranges from
+#        blocks three times its window and no z-test; a session chosen through one part of an `any` while another part is unknown
+#        is not evaluable; an expected count under 10 gets the exact test; overlapping backtests are compared on session sums;
+#        a backtest's standard error of the average trade is the one its t-statistic uses; the optimizer scores a run with fewer
+#        trades than its minimum as unusable.
 # 7.2.0: the corrections of the V13 audit (docs/V13_AUDIT.md names each one and the stored results it can change).
 #        A backtest: at one minute every group's exits come before any group's entries (before, the order of the groups
 #        decided whether an entry was taken); a percent-out-of-the-money or fixed strike is the listed strike nearest it
@@ -25,7 +55,7 @@ from pathlib import Path
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.2.0"
+ENGINE_VERSION = "7.2.3"
 
 
 def _load_dotenv() -> None:

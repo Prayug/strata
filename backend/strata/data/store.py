@@ -408,7 +408,9 @@ class MarketStore:
             _atomic_text(f, json.dumps(cur, indent=2, sort_keys=True, default=str))
 
     def stored_symbols(self) -> set[str]:
-        return set(self.symbols()) | {k.symbol for k in self.datasets()}
+        # V13 (futures hook P1): futures and around-the-clock spot datasets (NQ.c, NQZ2026, BTC.spot) are read through
+        # strata.futures.store, never as instruments of the share and option tools, which would take them for ETFs
+        return set(self.symbols()) | {k.symbol for k in self.datasets() if k.dtype not in ("futures", "spot")}
 
     def remove_symbol(self, sym: str) -> None:
         with self._lock:
