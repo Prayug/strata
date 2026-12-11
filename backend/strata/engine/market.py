@@ -129,14 +129,15 @@ class DayChain:
         t_raw = np.asarray(a["ts"], np.int64)
         e = np.asarray(a["expiration"])
         strike_raw = np.asarray(a["strike"])
-        is_call = np.asarray(a["right"] == "C", bool)
+        # `_trade_chain_arrays` gives the calls as booleans (one comparison a contract); `_expand_trade_core` gives the letters
+        is_call = np.asarray(a["is_call"], bool) if "is_call" in a else np.asarray(a["right"] == "C", bool)
         key = contract_key(e, is_call, strike_raw)
         dt, dk = np.diff(t_raw), np.diff(key)
         if np.all((dt > 0) | ((dt == 0) & (dk > 0))):
-            order = np.arange(len(key))
+            order = slice(None)  # already in the chain's order: every row is taken as it is (the same values as indexing by 0..n-1)
         else:
             order = np.lexsort((key, t_raw))
-        n = len(order)
+        n = len(key)
         self.ts = t_raw[order].astype(np.int64)
         self.exp = e[order].astype(np.int64)
         self.strike = strike_raw[order].astype(float)
@@ -388,6 +389,81 @@ def _expand_trade_core(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSer
     if not cols["ts"]:
         return None, stats
     return {k: np.concatenate(v) for k, v in cols.items()}, stats
+
+
+def _trade_chain_arrays(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeries", d: date) -> tuple[dict | None, dict] | None:
+    """What `_expand_trade_core` gives, for DayChain.from_trade_arrays alone, without sorting the session's rows by their contract
+    symbols and without the lexical sort of the expanded rows: the rows are grouped by the contract's numbers (expiration, right,
+    strike: `contract_key`) and the snapshot rows come out in the chain's own order (time, then key). V13 performance: the two
+    sorts were about half of a session's chain build.
+
+    The rows of the result are the rows of `_expand_trade_core`, each with the same values; only their order differs, and
+    from_trade_arrays puts either into the same order (time, then key: no two rows share both here). The statistics are the same
+    dict, contracts in the order of their symbols. Returns None, and the caller takes `_expand_trade_core`, for any file this
+    reading cannot be shown to treat the same: a missing time, symbol, expiration, strike or right; two bars of one contract at
+    one time; a symbol that is not one contract's numbers or numbers that are not one symbol's."""
+    if bars is None or bars.is_empty() or not ticks:
+        return None, {}
+    T = np.asarray(sorted(ticks), np.int64)
+    open_dt, close_dt = cal.session_bounds(d)
+    open_t, close_t = int(open_dt.timestamp()), int(close_dt.timestamp())
+    t0 = bars["ts"].dt.epoch("s")
+    inside = (t0 >= open_t) & (t0 < close_t)  # as _expand_trade_core: only bars that start inside the regular session
+    b = bars if inside.all(ignore_nulls=False) is True else bars.filter(inside)
+    if b.is_empty():
+        return None, {}
+    if any(b[c].null_count() for c in ("ts", "occ", "expiration", "strike", "right")):
+        return None
+    t_exact = b["ts"].to_physical().to_numpy()  # the stored time in its own unit: what the sort by ["occ", "ts"] compares
+    e_raw = b["expiration"].cast(pl.Int32).to_numpy().astype(np.int32)
+    k_raw = b["strike"].to_numpy().astype(float)
+    c_raw = (b["right"] == "C").to_numpy()
+    key_raw = contract_key(e_raw, c_raw, k_raw)
+    # contract by contract, each in time order. A file is stored in time order, and then keeping the rows of a contract as they
+    # come is that order; any other file is sorted by both
+    perm = np.argsort(key_raw, kind="stable") if np.all(t_exact[1:] >= t_exact[:-1]) else np.lexsort((t_exact, key_raw))
+    key_s, t_s = key_raw[perm], t_exact[perm]
+    same = key_s[1:] == key_s[:-1]
+    if np.any(same & (t_s[1:] == t_s[:-1])):
+        return None  # which of two bars at one time comes last is the other sort's to say
+    n = key_s.size
+    start = np.flatnonzero(np.r_[True, ~same])  # first row of each contract
+    stop = np.r_[start[1:], n]
+    C, nt = start.size, T.size
+    occ_s = b["occ"].gather(perm)
+    if not np.array_equal(np.flatnonzero((occ_s.slice(1) != occ_s.slice(0, n - 1)).to_numpy()) + 1, start[1:]):
+        return None  # the symbols do not change exactly where the numbers do
+    occ_c = occ_s.gather(start).to_list()
+    if len(set(occ_c)) != C:
+        return None  # one symbol under two sets of numbers
+    end = np.minimum(b["ts"].dt.epoch("s").to_numpy().astype(np.int64)[perm] + 60, close_t)
+    px = b["close"].to_numpy().astype(float)[perm]
+    vol = b["volume"].fill_null(0).to_numpy().astype(np.int64)[perm]
+    # the last bar of contract c that ended at or before tick t (what _expand_trade_core finds with one search over (contract,
+    # end) keys): a bar is first seen at the first tick at or after its end, so the number of the contract's bars seen by tick t
+    # is a running count over the ticks, and the last one seen is the contract's first row plus that count less one
+    cid = np.repeat(np.arange(C, dtype=np.int64), stop - start)
+    seen_at = np.searchsorted(T, end, side="left")  # nt for a bar that ends after the last tick: counted nowhere
+    seen = np.cumsum(np.bincount(seen_at * C + cid, minlength=(nt + 1) * C)[:nt * C].reshape(nt, C), axis=0)  # [tick, contract]
+    cum_all = np.cumsum(vol)
+    base = np.r_[0, cum_all][start]  # volume before the contract's first row
+    ti, ci = np.nonzero(seen)  # tick by tick, the contracts of a tick in key order: the chain's order (a contract not yet printed is not there)
+    ii = start[ci] + seen[ti, ci] - 1
+    # the underlying at each print: the last underlying bar that ended at or before the option bar's end. Searched once a bar, in
+    # the stretch of the series the session's bar ends fall in (every bar before it ended earlier, every bar after it later)
+    lo, hi = (int(x) for x in np.searchsorted(ser.end, [end.min(), end.max()], side="right"))
+    lo = max(lo - 1, 0)
+    ui_bar = lo + np.searchsorted(ser.end[lo:hi], end, side="right") - 1
+    und = np.where(ui_bar >= 0, ser.c[np.maximum(ui_bar, 0)], np.nan)[ii]
+    keys = key_s[start]
+    tot = cum_all[stop - 1] - base
+    stats: dict[int, dict] = {int(keys[j]): {"occ": occ_c[j], "bars": int(stop[j] - start[j]), "volume": int(tot[j]), "first_print": int(end[start[j]]), "last_print": int(end[stop[j] - 1])}
+                              for j in sorted(range(C), key=occ_c.__getitem__)}  # in the order of the symbols, as the sort by symbol gave them
+    if ci.size == 0:
+        return None, stats
+    first = perm[start]  # each contract's first bar: where _expand_trade_core reads its expiration, strike and right
+    return {"ts": T[ti], "expiration": e_raw[first][ci], "strike": k_raw[first][ci], "is_call": c_raw[first][ci], "last": px[ii], "volume": cum_all[ii] - base[ci],
+            "underlying_price": und, "quote_ts": end[ii]}, stats
 
 
 def cent_close(x):

@@ -31,7 +31,7 @@ from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
 from strata.engine.margin import MLeg, max_profit_loss, requirement, spot_independent
-from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, atm_iv_from_chain, day_num,
+from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain, day_num,
                                   expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
@@ -529,6 +529,7 @@ class Backtester:
         # STRATA_ENGINE_PLAIN_LOOP=1: none of the V13 fast paths (chains built through the data frame, no reuse of built chains, every
         # minute evaluated). They must give the same result to the last digit; tests/test_v13_perf_identity.py compares the two
         self.plain = os.environ.get("STRATA_ENGINE_PLAIN_LOOP") == "1"
+        self.quiet_minutes = [0, 0]  # minutes that took the quiet path (see _quiet_shape), and those of them with a position open: for tests
 
     # ------------------------------------------------------------------ setup
     def _load(self):
@@ -639,7 +640,7 @@ class Backtester:
         self.events_log.append({"t": t, "kind": kind, "msg": msg, "pos": pos.id if pos else None, **({"data": data} if data else {})})
 
     # ------------------------------------------------------------------ marks
-    def _mark_leg(self, l: LegState, ch: DayChain | None, si: int, t: int, pos: Position):
+    def _mark_leg(self, l: LegState, ch: DayChain | None, si: int, t: int, pos: Position, later: dict | None = None):
         if l.kind == "stock":
             s = self.series[pos.symbol].price_at(t, self.ctx.today)
             l.bid = l.ask = l.mid = s
@@ -669,12 +670,20 @@ class Backtester:
             return
         l.bid, l.ask, l.mid = float(b), float(a), float(ch.mid[i])
         if type(ch) is DayChain:
-            # what reading the lazy columns does for one row (market._LazyGreek), without making five column objects per leg and
-            # minute: work the row out once if the provider did not supply it, then read the stored values
-            if ch._unfilled and not ch._filled[i]:
-                ch._fill_row(i)
-            l.iv = float(ch._iv[i])
-            l.greeks = (float(ch._delta[i]), float(ch._gamma[i]), float(ch._theta[i]), float(ch._vega[i]))
+            if later is not None:
+                # a quiet minute (see _quiet_shape): nothing reads the leg's implied volatility or greeks before the next minute
+                # that is not quiet, so only the row is remembered; _read_later works it out and reads it then, as below. The
+                # chain says that greeks were computed at the moment the plain loop would have computed this row
+                if ch._unfilled and not ch._filled[i]:
+                    ch.greeks_computed = True
+                later[id(l)] = (l, ch, i)
+            else:
+                # what reading the lazy columns does for one row (market._LazyGreek), without making five column objects per leg
+                # and minute: work the row out once if the provider did not supply it, then read the stored values
+                if ch._unfilled and not ch._filled[i]:
+                    ch._fill_row(i)
+                l.iv = float(ch._iv[i])
+                l.greeks = (float(ch._delta[i]), float(ch._gamma[i]), float(ch._theta[i]), float(ch._vega[i]))
         else:
             l.iv = float(ch.iv[i])
             l.greeks = (float(ch.delta[i]), float(ch.gamma[i]), float(ch.theta[i]), float(ch.vega[i]))
@@ -726,13 +735,23 @@ class Backtester:
         # and stops compare (engine 7.2.3)
         p.mark_value, p.close_value, p.rec_close_value = mv, cv, rv
 
-    def mark_all(self, t: int):
+    def _read_later(self, later: dict) -> None:
+        """Give each leg the implied volatility and greeks of the last row it was marked at in a quiet minute: what _mark_leg
+        does at once in the plain loop (a row's values depend on nothing but the row, so reading them later reads the same)."""
+        for l, ch, i in later.values():
+            if ch._unfilled and not ch._filled[i]:
+                ch._fill_row(i)
+            l.iv = float(ch._iv[i])
+            l.greeks = (float(ch._delta[i]), float(ch._gamma[i]), float(ch._theta[i]), float(ch._vega[i]))
+        later.clear()
+
+    def mark_all(self, t: int, later: dict | None = None):
         for p in self.account.positions:
             ch = self.chains.get(p.symbol)
             si = ch.snapshot_at(t) if ch is not None else -1
             for l in p.legs:
                 if l.is_open:
-                    self._mark_leg(l, ch, si, t, p)
+                    self._mark_leg(l, ch, si, t, p, later)
             p.last_spot = self.series[p.symbol].price_at(t, self.ctx.today)
             self._update_position_values(p)
             pnl = p.pnl_mark()
@@ -1252,7 +1271,8 @@ class Backtester:
         if not self.plain and bars is not None and not bars.is_empty() and bars["right"].null_count() == 0:
             # the same rows and arrays without the intermediate data frame (DayChain.from_trade_arrays); a right that is missing would be
             # compared differently by the frame, so such a file takes the plain path
-            arrs, cstats = _expand_trade_core(bars, ticks, self.series.get(sym), d)
+            got = _trade_chain_arrays(bars, ticks, self.series.get(sym), d)
+            arrs, cstats = got if got is not None else _expand_trade_core(bars, ticks, self.series.get(sym), d)
             ch = DayChain.from_trade_arrays(arrs, self.cfg.capital.risk_free_rate) if arrs is not None else None
         else:
             df, cstats = expand_trade_bars(bars, ticks, self.series.get(sym), d) if bars is not None else (pl.DataFrame(), {})
@@ -1598,6 +1618,45 @@ class Backtester:
         df = modeled_chain(d, use, spots, vols, pr, max_dte)
         return DayChain(df, pr.rate) if not df.is_empty() else None
 
+    def _quiet_shape(self):
+        """Decided once, before the run, from the configuration alone: can a minute be known to be QUIET, i.e. a minute at which
+        no strategy's entry rule can fire and no exit rule can act, without evaluating them? None: no (every minute takes the
+        plain body of the loop). Otherwise ([(strategy, {session: minutes})], {strategy index: exits}).
+
+        The shape understood is the one a research plan compiles to (strata.plan.backtest.compile) and nothing wider:
+          - every strategy is a RuleStrategy itself (not a subclass), not explained at every tick, without a hedge;
+          - its entry rule is ONE condition, the plan's entry moments (`plan_moments`), with no sequence, adds or systems: at a
+            minute that is not one of the session's moments, with no order working, RuleStrategy.check_entry changes nothing;
+          - the account is not liquidated on a margin call, and the run does not continue another run's state.
+        A strategy's exits are skipped at a quiet minute only when they are a clock time (`time_exit`) and/or a holding time in
+        minutes (`max_hold.minutes`), or nothing (held to expiration): then, before that time, RuleStrategy.check_exits does one
+        thing, it keeps the position's best profit (`peak_pnl`), which the quiet minute does too. With any other exit rule the
+        strategy's exits entry is None and a minute with one of its positions open is never quiet."""
+        from strata.engine.rules import RuleStrategy
+        if self.plain or self.cfg.capital.liquidate_on_margin_call or self._resume is not None or self.signals_only:
+            return None
+        moments, exits = [], {}
+        for s in self.strategies:
+            if type(s) is not RuleStrategy or getattr(s, "explain_every_tick", False):
+                return None
+            e, x = s.cfg.entry, s.cfg.exits
+            root = e.conditions
+            if s.cfg.hedge.enabled or e.sequence or e.adds or e.systems or root is None or root.kind != "group" or root.op != "and" or root.negate \
+                    or not root.enabled or len(root.children) != 1:
+                return None
+            leaf = root.children[0]
+            mom = (leaf.params or {}).get("moments") or {}
+            if leaf.kind != "cond" or leaf.type != "plan_moments" or leaf.negate or not leaf.enabled or not isinstance(mom, dict) \
+                    or not all(isinstance(v, (list, tuple)) for v in mom.values()):
+                return None
+            moments.append((s, mom))
+            plain_exits = x.profit_target.enabled or x.stop_loss.enabled or x.trailing_stop.enabled or x.dte_exit.enabled or x.underlying.enabled \
+                or x.greeks.enabled or x.roll.enabled or x.stages or x.leg_rules or (x.custom is not None and x.custom.children) \
+                or (x.max_hold.enabled and x.max_hold.days)
+            exits[s.idx] = None if plain_exits else (cal.parse_hhmm(x.time_exit.time) if x.time_exit.enabled else None,
+                                                     (x.max_hold.minutes or None) if x.max_hold.enabled else None, x.trigger_price == "mid")
+        return moments, exits
+
     # ------------------------------------------------------------------ main loop
     def run(self) -> "BacktestResult":
         t0 = _time.time()
@@ -1611,6 +1670,12 @@ class Backtester:
         if self._resume is not None:
             self.restore(self._resume)
         last_t = 0
+        # V13 performance: minutes at which nothing can happen are not evaluated rule by rule (see _quiet_shape). The positions are
+        # still marked at every minute and the account is still recorded at every minute; STRATA_ENGINE_PLAIN_LOOP=1 switches it off
+        quiet = self._quiet_shape()
+        q_exits = quiet[1] if quiet is not None else {}
+        later: dict = {}  # legs marked in quiet minutes whose implied volatility and greeks are still to be read (_read_later)
+        memo = self.__dict__.setdefault("_req_memo", {})
         for di, d in enumerate(days):
             if self.should_cancel and self.should_cancel():
                 raise BacktestCancelled()
@@ -1689,13 +1754,64 @@ class Backtester:
                 ctx.strategy = s
                 s.on_day_start(ctx)
             prev = None
+            if quiet is not None:
+                iso = d.isoformat()
+                day_q = [(s, mom.get(iso) or ()) for s, mom in quiet[0]]  # the expression of conditions.eval_leaf for `plan_moments`
+            margin_same = False  # within this session: every open position's requirement is the one worked out at the minute before
+            n_clock = len(clock)
             for ti, t in enumerate(clock):
                 ctx.prev_t = prev if prev is not None else t
                 prev = t
                 ctx.t = t
-                ctx.minute = 570 + (t - t_open) // 60
-                ctx.is_last_tick = ti == len(clock) - 1
+                ctx.minute = minute = 570 + (t - t_open) // 60
+                ctx.is_last_tick = is_last = ti == n_clock - 1
                 ctx._feat.clear()
+                is_quiet = False
+                if quiet is not None:
+                    # no order working and not one of the session's entry moments: every strategy's entry phase would change nothing
+                    is_quiet = True
+                    for s, times in day_q:
+                        if s.pending or minute in times or "_rolls_due" in s.__dict__:
+                            is_quiet = False
+                            break
+                    if is_quiet:
+                        # and no position's exit can act: its strategy has clock exits only, and neither clock has been reached
+                        cm = ctx.close_minute
+                        for p in self.account.positions:
+                            if p.entry_ts == t:
+                                continue  # opened at this minute: its exits are not looked at (RuleStrategy.exit_phase)
+                            xq = q_exits.get(p.strategy_idx)
+                            if xq is None or p.pending_exit or (xq[0] is not None and (is_last or minute >= min(xq[0], cm))) \
+                                    or (xq[1] and (t - p.entry_ts) / 60 >= xq[1]):
+                                is_quiet = False
+                                break
+                if is_quiet:
+                    self.quiet_minutes[0] += 1
+                    if self.account.positions:
+                        self.quiet_minutes[1] += 1
+                    self.mark_all(t, None if self.record_paths else later)
+                    for p in self.account.positions:
+                        # what RuleStrategy.check_exits does for a strategy with no price rule when no exit rule holds: from fresh
+                        # prices only, the best profit so far at recorded prices (RuleStrategy._price_rules), and no wait for a price
+                        if p.entry_ts != t and not any(l.stale for l in p.legs if l.is_open):
+                            p.peak_pnl = max(p.peak_pnl, p.trigger_pnl(q_exits[p.strategy_idx][2]))
+                            p.price_cross = None
+                    if not margin_same:
+                        self.margin_check(t)
+                        margin_same = all(p.id in memo for p in self.account.positions)
+                        self._day_max_bp = max(self._day_max_bp, self.account.bp_used())
+                        self._day_max_pos = max(self._day_max_pos, len(self.account.positions))
+                    # else: no position was opened, closed or changed since the minute before and each one's requirement does not
+                    # depend on prices (margin_check's memo holds it), so margin_check would set the same requirements, and the
+                    # buying power used and the number of positions are the ones already counted at the minute before
+                    eq = self.account.equity()
+                    self._peak_equity = max(self._peak_equity, eq)
+                    self.intraday_equity["t"].append(t)
+                    self.intraday_equity["equity"].append(eq)
+                    last_t = t
+                    continue
+                if later:
+                    self._read_later(later)
                 self.mark_all(t)
                 # every strategy's exits first, then every strategy's entries (see Strategy.phases): an entry must not depend
                 # on whether the strategy that closes a position at this same minute comes before or after it in the list
@@ -1710,6 +1826,7 @@ class Backtester:
                     else:
                         ph[1](ctx)
                 self.margin_check(t)
+                margin_same = quiet is not None and all(p.id in memo for p in self.account.positions)
                 eq = self.account.equity()  # once a minute: nothing between its two uses changes the account
                 self._peak_equity = max(self._peak_equity, eq)
                 self._day_max_bp = max(self._day_max_bp, self.account.bp_used())
@@ -1717,6 +1834,8 @@ class Backtester:
                 self.intraday_equity["t"].append(t)
                 self.intraday_equity["equity"].append(eq)
                 last_t = t
+            if later:
+                self._read_later(later)
             for s in self.strategies:
                 ctx.strategy = s
                 s.on_day_end(ctx)
