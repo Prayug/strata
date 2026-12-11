@@ -1,0 +1,3 @@
+first ask : 9d17d06145fa confirmed calculated
+  record data_fingerprint: b69815d66ff2fcb3   identity now (after the write): b69815d66ff2fcb3
+second ask on the corrected data: 9d17d06145fa same id: True | returned without calculating: True | error: None

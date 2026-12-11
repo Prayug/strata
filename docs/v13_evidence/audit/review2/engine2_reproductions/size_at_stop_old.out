@@ -1,0 +1,3 @@
+slippage 0.0: units 75 exit stop_loss 11:00 entry_cash/unit 8.00 pnl -600.00 = -1.00 x the $600 risk budget
+slippage 0.01: units 100 exit stop_loss 10:04 entry_cash/unit 6.00 pnl -600.00 = -1.00 x the $600 risk budget
+slippage 0.03: units 300 exit stop_loss 10:04 entry_cash/unit 2.00 pnl -3600.00 = -6.00 x the $600 risk budget

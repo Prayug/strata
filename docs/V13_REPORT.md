@@ -1,7 +1,9 @@
 # Strata V13: report to the owner
 
 Written 2026-12-11 from the night's records: the lead's log, the engineers' reports, docs/V13_AUDIT.md and docs/v13_evidence/.
-The work ran from 03:34 PST. Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
+The work ran from 03:34 PST. First written at about 07:25; brought up to date at about 09:20 with what happened after: engine 7.2.4,
+the second adversarial review, eleven held-out simulated users, the last fix passes, the speed change of commit 31281de and a live
+test of the assistant. Five lines addressed to the lead mark the few facts that did not exist yet when this was written. Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
 here is a forecast, and nothing in Strata can place an order.
 
 Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its order. Section 15 lists what went wrong during the night.
@@ -9,7 +11,7 @@ Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its 
 Where the evidence lives: docs/V13_AUDIT.md (every defect, its correction, its test, its effect on stored results) and
 docs/v13_evidence/ (see its README.md: recalculation tables, audit findings, engineers' accounts, statistics calibrations, speed
 measurements, the simulated users, the research record). A name like fixes/w5-ENG-exits.md is an engineer's account; those
-accounts are kept in docs/v13_evidence/corrections/ (the ones written after 06:45 once docs/v13_evidence/archive.py is re-run).
+accounts are kept in docs/v13_evidence/corrections/ (copied again at about 09:00, with every account written up to then).
 
 ## 1. What was built
 
@@ -22,7 +24,8 @@ Five pieces are new. Each is a simulation on recorded history and each states wh
   futures result page. Data: a small sample only (section 11).
 - **Account-rule simulator** (`backend/strata/account/`, docs/ACCOUNT.md): would a backtest's trades have survived a set of account
   rules (balance, profit target, static / end-of-day / intraday trailing drawdown, daily loss limit)? One account, the historical pass
-  rate over every start day, and Monte Carlo accounts. Page: /account. Assistant tools: account_simulate, account_pass_rate,
+  rate over every start day, and Monte Carlo accounts; with no profit target the answer is survival ("survived to the end of the
+  data: X of N"), never a pass rate. Page: /account. Assistant tools: account_simulate, account_pass_rate,
   account_monte_carlo.
 - **Research laboratory** (`backend/strata/lab/`, docs/LAB.md): runs strategy ideas on SPY, QQQ and IWM shares under a fixed protocol
   (development 2016-2021, validation 2022-2024, a holdout 2025-01-02 to 2026-12-10 that can be spent once), records every
@@ -35,20 +38,27 @@ Five pieces are new. Each is a simulation on recorded history and each states wh
   change its figures (`stale`: one plain sentence per correction, "out of date" in the library, "Run it again" on the page).
 - **The assistant's tools grew from 15 to 19** (docs/MCP.md): futures plans go through run_study / run_backtest / run_backtests, plus the
   three account tools and `lab`. Every answer carries the page address of its result.
-- **Pages and the Mac application**: one navigation frame; a home page that states what this data folder holds; "Change and run again"
+- **Pages and the Mac application**: one navigation frame (8 items); a home page that states what this data folder holds; "Change and run again"
   shows every number of the plan as a field; an "Ask about this" follow-up from a result page; per-group tables on grouped studies; a
   not-found page instead of the router's error screen. Strata.app: the engine and its workers refuse to calculate when the code on disk
   changed after they started (they would otherwise run half-edited code under an old version label), a failed update puts the copy
   back, a missing data disk is said in words, "Install the Research Tools" adds the MCP package. App version 13.0 (macos/build.sh).
 
-Engine version: 7.1.0 at the start of the night, 7.2.3 now (backend/strata/config.py: its history comment lists every correction that
-changes a result).
+Engine version: 7.1.0 at the start of the night, **7.2.4** now (backend/strata/config.py: its history comment lists every correction that
+changes a result, 7.2.0 to 7.2.4). 7.2.3 checks targets and stops on recorded prices instead of prices after slippage, and reports a
+price exit that waited for a leg with no fresh trade as late; 7.2.4 (the second review) sizes a position by the loss at the stop with
+the slippage counted, keeps the first minute each rule was met, and records a stop that was met but never carried out. Stored results
+these change are marked when read (backend/strata/plan/affected.py): for 7.2.3, a backtest with a target or stop and slippage
+("running it again gives the corrected result"), a price exit with no record of when its level was reached ("may be affected"), and
+how some skipped entries are counted (no figure changes); for 7.2.4, a backtest sized by the loss at the stop with slippage ("every
+dollar figure changes").
 
 ## 2. The defects found and corrected
 
-Three passes found 144 defects; 134 are corrected, 9 are not, 1 was judged designed behaviour (docs/V13_AUDIT.md section 1). After
-that document was written, the simulated users and the independent recalculation found more; those corrections are rows 4.13 of
-docs/V13_AUDIT.md.
+Six sources found 230 defects: 210 are corrected (some only in part; docs/V13_AUDIT.md section 5 names them), 19 are not, and 1 was judged designed behaviour
+(docs/V13_AUDIT.md sections 1 and 4.12). The first three passes found 144 (134 corrected, 9 not, 1 designed; table below by area); then
+the first simulated users and the recalculation of their answers 22 (20 corrected, 2 not; section 4.13), the second adversarial review
+21 (18 corrected, 3 not; section 4.14), and eleven held-out simulated users 43 items (38 corrected, 5 not; section 4.15).
 
 | area (docs/V13_AUDIT.md section 4) | found | not corrected |
 |---|---|---|
@@ -63,6 +73,12 @@ docs/V13_AUDIT.md.
 | futures (new code) | 12 | 1 (a note instead of a refusal) |
 | research harness (new code) | 11, plus 1 found later | 1 (options findings cannot be classified) |
 | account simulator (new code) | 4 | 0 |
+
+| later source (docs/V13_AUDIT.md) | found | not corrected |
+|---|---|---|
+| first simulated users and the recalculation (4.13) | 22 | 2 (the default slippage; no drawdown-from-record-high study) |
+| second adversarial review (4.14) | 21 (4 high) | 3 (E2-7 a range slightly too narrow; E2-8 the ladder rule, yours; E2-9 wrong words "never downloaded") |
+| held-out users (4.15) | 43 (3 blockers) | 5 (titles, a folder path on the futures page, two sentences of the backtest page, futures details, and the analysis features of D12, your backlog) |
 
 The ones that matter most:
 
@@ -88,6 +104,17 @@ The ones that matter most:
   still running when the data ended and are named). Now the headline is that rate and lies inside its bounds by construction.
 - **Every end-of-day or modeled backtest was withheld**, and settlement used float32 closes (687.01001), so a $0.01 settlement was paid
   as worthless. Both corrected.
+- **Sizing by the loss at the stop grew with slippage** (review 2, E2-1). For a credit position, more slippage bought more units: a $600
+  budget bought 75, 100 and 300 units at 0, 1 and 3 cents of slippage; now 75, 50 and 30. Engine 7.2.4; such stored backtests are marked.
+- **A result could be filed under data or code that did not calculate it** (R2-1, R2-2). A data write during a run filed the record
+  under the new data's identity; the code fingerprint was worked out lazily and pool workers never checked it. Now the run is repeated
+  until the data is the same before and after (or the record is marked and never reused), and workers refuse a job on changed code.
+- **Saving a rule set could wipe every saved rule set** when the file could not be read (S2-1). Now saving and deleting refuse and name
+  the file.
+- **Values in basis points or dollars were printed with "%"** (held-out users, blocker A1): "+14.79%" for an average of $14.79 per
+  $10,000. Now each measure carries its unit and a stored record is restated when read ("+14.79 $ per $10,000", "-0.40 bp").
+- **A $50,000 futures account went to -$1,147 with no warning** (blocker A2). The result now says when it was wiped out ("wiped out on
+  10 Dec 2026"), marks the trades after it, and says that the $50,000 was the default and that margin is not modelled.
 
 ## 3. What remains broken, unverified or deliberately not done
 
@@ -99,7 +126,11 @@ Not corrected (docs/V13_AUDIT.md section 5):
 - A strike asked for at a later signal on the same session can make it "listed" for an earlier entry (review E3): it can decide traded
   versus skipped, never which contract or price.
 - The ladder-gap rule refuses some strikes that were listed: on ladders mixing $0.50 and $1 rungs (IWM 2024-03-01 10:10, the 204 put at
-  204.43) the moment is skipped. A better rule needs ladder knowledge across sessions (yours to decide, section 13).
+  204.43) the moment is skipped; the second review measured such false refusals on real 0DTE ladders, and a ladder sparse everywhere
+  is not seen as a hole (E2-8). Left unchanged on purpose (yours to decide, section 13).
+- The block range of a short multi-session outcome is slightly too narrow (E2-7): for a 5-session outcome the 95% range misses about
+  7 times in 100 instead of 5. Measured, unchanged (longer blocks did not reach 5%), and said here.
+- "Never downloaded" can be said of a strike that is stored and trades later that session (E2-9): words and counts only, never a trade.
 - Very small resampled p-values on clustered data are not supported by the resampling (statistics-10, deliberate).
 - Studies over years before and after 2016 mix the minute and the daily record for open/high/low (disclosed in the result).
 - IWM's 2018-04-02 high is 158.78 from one off-market print.
@@ -110,11 +141,17 @@ Not corrected (docs/V13_AUDIT.md section 5):
 
 Done in part:
 - Late price exits: the record tells the truth, but the execution model is unchanged (an exit still waits until every leg has a trade
-  at most five minutes old). A condition met and never carried out (the leg never traded again) records nothing. The audit recomputes a
-  late exit's first minute only for sampled intraday targets and stops. Sizing by the stop and min_credit / max_debit filters still use
-  fills after slippage (engine-configuration runs only; plans do not set them).
+  at most five minutes old). Since 7.2.4 a condition met and never carried out is recorded; that was checked on synthetic records, not
+  end to end on a real 7.2.4 record (fixes/w7a-words.md). The audit recomputes a late exit's first minute only for sampled intraday
+  targets and stops. The min_credit / max_debit filters still use fills after slippage (engine-configuration runs only; plans do not
+  set them). The trade filter's exit-kind counts still put old stops under "On time" (only the words were corrected).
+- The table that marks older results has no entry for E2-2 (the words of a 7.2.3 record can name the wrong minute for a late exit)
+  or E2-5 (withheld runs that can now be confirmed).
+- Result identity (R2-2): the in-process runner (tests, and the account, laboratory and held-out toolkits inside API workers) has no
+  per-job code check, and a file saved during a job and imported later in that same job is not caught.
 - Futures level breaks: the break bar is undecided, but finer bars are not used to settle it; no horizon-correct driftless baseline.
-- The futures import warns about junk rows but still offers to store them.
+- The futures import warns about junk rows but still offers to store them; the command line `strata futures import` still merges into a
+  stored dataset without asking (the page now asks).
 - The table that marks older results (plan/affected.py) has no entry for data-hole, data-layer, API or bridge corrections, for the 5 of
   19 sandbox study plans the data-hole correction changed, or for a count of strikes across a gap ("may be affected" only).
 - Older futures records that call an end-of-data close `flat_at` are shown as end of data on the page; their stored figures are unchanged.
@@ -129,15 +166,38 @@ Not built or not checked:
   intervals of futures nets and pass rates, or compare_results' paired p-values (docs/v13_evidence/users/verification/VERIFICATION.md, "Not verified").
 - The options research teams ran on engine 7.1.0, before tonight's corrections; their figures are provisional and were not re-run.
 - Pages are tested only by browser tests and by engineers driving sandbox builds; there is no frontend unit test runner.
-- Nothing was tested against real Claude Code turns except where section 14 says so.
+- Real Claude Code was tested on four turns only (section 6).
 
-LEAD TO FILL: the final state of the regression in tests/test_v7_expansion.py (5 older engine tests, section 15) after ENG-regress, and anything W6-backend / W6-frontend / review 2 left open.
+From the held-out users' round (docs/V13_AUDIT.md section 4.15; reasons in its section 5):
+- Not corrected: titles that do not say what was computed (A18); a raw folder path and technical words on the futures page (D4); two
+  sentences of the backtest page (D6) and futures details (D9).
+- Corrected only in part: chart_data and get_rows give a scaled measure no unit at all (no "%", but no "bp" either), and older stored
+  texts still print a year as "2,020"; get_trades does not mark futures trades after a wipe-out; the account simulator counts traded
+  days, not exchange trading days; no exchange early-close calendar for futures; a re-run's title is built on the page and unchanged;
+  the session panel does not show every later day a measure reads; the running-job row lists /api/jobs only, not the assistant's
+  batches or /api/plan/run (they run in another process; it needs a design); a PUT to an existing rule set name replaces it without
+  asking; the trade table prints entry prices as stored ("credit $0.231" beside "credit $0.3959").
+- Not tonight, on purpose (your backlog, users/round2/LEAD.md): capping a spread's exit at its width and rounding fills to the tick (a
+  change of the fill model; tonight such exits are flagged and counted, section 13); a futures study that starts after the breakout
+  bar; a CSV download of session and trade lists; regression and joint tests, a walk-forward page, an entry filter on credit, more than
+  four measures; the overnight futures session.
+- The page integrator (fixes/w8-frontend.md, done 09:06) applied every page patch of the two passes and read the blocker pages in
+  Chrome on a copy of the users' sandbox: the "%" on non-percent values, the silent wipe-out, the hidden figures, the comparison's
+  hidden session, the twelve-way chart, the spread exits and the one-line out-of-date notice are gone from the pages it read, with no
+  console errors. Not checked by it: the Account page through its form (only the server's answer), the twelve-way chart after a toggle
+  in a screenshot, the year-chart labels in a browser. It edited no browser test; it lists the specs whose expected texts change.
+LEAD TO FILL: what fixes/w8-e2e.md says (the final browser run: passed / failed, specs added or changed, anything left).
+
+The regression of five older engine tests (section 15) is corrected (docs/V13_AUDIT.md section 6, item 2).
 
 ## 4. Speed before and after
 
-Two targets are met by a wide margin (identical requests, studies after the first); the options backtest targets are not met. Before
-= the profile at 04:20 (docs/v13_evidence/performance/table.md, PROFILE.md, median of 7 unless noted); after = the engineers' measurements
-on the same workload (fixes/w2-PERF-engine.md, fixes/w2-RS-results.md, fixes/w4-INT-B.md).
+Identical requests and studies after the first meet their targets by a wide margin; the two options backtest targets are still not
+met, after two speed changes. A single backtest now takes about 6 to 8 s against 3 to 5 s, and 100 configurations about 7.5 minutes
+against 30 to 60 s. Before = the profile at 04:20 (docs/v13_evidence/performance/table.md, PROFILE.md, median of 7 unless noted); after
+= the engineers' measurements on the same workload (fixes/w2-PERF-engine.md, fixes/w2-RS-results.md, fixes/w4-INT-B.md), then the change
+of commit 31281de (docs/v13_evidence/performance/stage2/STAGE_B.md and timing_batch100.log). Timings were taken on a machine other
+engineers were loading; the load is given where the source gives it.
 
 | operation | your target | before | after | met? |
 |---|---|---|---|---|
@@ -147,8 +207,9 @@ on the same workload (fixes/w2-PERF-engine.md, fixes/w2-RS-results.md, fixes/w4-
 | simple study, first call in a fresh process | < 1 s | 1.25-1.68 s | not re-measured | not met |
 | simple study, data already read | < 1 s | 63-68 ms | - | met |
 | complex (intraday) study | < 3 s | 1.29-1.78 s first call; 180-251 ms after | - | met |
-| single 0DTE options backtest, 713 sessions | 3-5 s | 14.1 s (n=3) | 10.6 s (n=3), output identical on 22 plans | **not met** |
-| 20 related configurations, 2 workers | (100 in 30-60 s) | 119.8 s (n=1) | 91.1 s (n=1); 100 would take about 7.6 min (scaled, not run) | **not met** |
+| single 0DTE options backtest, 713 sessions | 3-5 s | 14.1 s (n=3) | 10.6 s (n=3), output identical on 22 plans; after 31281de: 7.4-8.3 s the first in a fresh process, 5.7-6.1 s in a warm process (load 4-8), against 10.1-12.1 s and 8.5-10.3 s just before it | **not met** |
+| 20 related configurations, 2 workers | (100 in 30-60 s) | 119.8 s (n=1) | 91.1 s (n=1); after 31281de: 83.3 s against 98.6 s just before it (n=3, load 9-17) | **not met** |
+| 100 related configurations, 2 workers | 30-60 s | not measured at 04:20 | 479.5 s just before 31281de, 453.3 s after (n=1, load 8-15; all 100 confirmed both times) | **not met** |
 | identical options backtest again | near instant | 10.35-12.17 s (n=2) | 0.062-0.070 s (n=2) | met |
 | identical study again | near instant | 0.107-0.117 s (n=3) | 0.0185-0.0188 s (n=3) | met |
 | opening a conversation (stand-in program) | immediate | 2 ms | - | met |
@@ -157,11 +218,21 @@ on the same workload (fixes/w2-PERF-engine.md, fixes/w2-RS-results.md, fixes/w4-
 Why the backtest is still slow: a time-exit position is still marked at every minute of every session (for excursions, stale counts and
 intraday equity); the real gain needs that marking vectorised with every side effect reproduced, which the engineer did not judge safe
 to land in one night. Caching prepared option chains per worker was measured and rejected: a SPY same-day chain is 4.6 MB per session,
-3.3 GB for one symbol's 728 sessions (fixes/w2-PERF-engine.md). A second attempt on a private copy (stages A and B: event-driven
-minutes, shared chains) measured 32 of 32 plans identical and about 0.70 of the time (e.g. 10.5 s to 7.7 s), on the engine before the
-7.2.3 exit correction.
+3.3 GB for one symbol's 728 sessions (fixes/w2-PERF-engine.md).
 
-LEAD TO FILL: whether the second speed attempt (PERF-2/PERF-3) landed, and the final measurement of the single backtest and the batch (perf/measure.py after numbers).
+The second speed change landed as commit 31281de (08:03, not yet pushed when this was written). It does two things: minutes on which no
+entry or exit rule can act skip the rule phases (positions, equity and margin are still marked every minute), and a session's option
+chain is built without its two sorts. The engine version did not change, because no result changes: 32 real plans compared whole, 32
+of 32 identical (30 confirmed and 2 withheld on both sides); 1,165 chains compared array by array, equal; a new test file
+(tests/test_v13_perf2_identity.py, 51 tests) runs every plan both ways; 12 deliberate faults were each caught; a switch
+(STRATA_ENGINE_PLAIN_LOOP=1) turns the fast path off. The live engine files were the proven copy byte for byte when it landed.
+Measured on one backtest (0DTE at-the-money SPY call, 712 trades, n=3, load 5.1-8.5): first in a process 10.78 s to 7.78 s, a related
+plan 9.07 s to 6.01 s, the engine's own share 7.53 s to 4.45 s; the audit is unchanged at about 1.5 s. On 100 configurations the gain
+is lost in the noise: 479.5 s to 453.3 s, with the engine inside the jobs 706.0 s to 582.9 s and the audit (the same code on both
+sides) 208.2 s to 257.1 s, so the difference in wall time is the machine's load (STAGE_B.md says so). Not done: chains shared between
+related configurations, more than 2 workers (each peaks at 0.9-1.1 GB), vectorised marking of a held position. Cancellation was not
+re-measured.
+LEAD TO FILL: the final speed measurements on the installed build (a single backtest, the batch, and the cells above that say "not re-measured").
 
 ## 5. What the simulated users found and what was done
 
@@ -186,7 +257,29 @@ leg; sibling results with identical titles (now a subtitle); "Change and run aga
 repeated in engine words. Not changed: the default slippage of 3% (less than a cent a share on cheap options: now stated in cents on the
 result; the default is yours, section 13). Not done: storing comparison and account answers as results of their own (they are linked, not stored).
 
-LEAD TO FILL: the held-out second round (r2, fresh personas on the final build): issues found, blockers, what was done.
+**The held-out round.** Eleven new simulated users who had not seen the first round (swing trader, thesis student, premium seller, ES
+scalper, risk manager, Discover skeptic, a trader writing in a second language, funded-account trader, keyboard user, returning user,
+strategy comparer) used the build of 07:31 (engine 7.2.3) on a sandbox copy. A separate agent read all their notes and checked the
+three most serious claims on the pages (docs/v13_evidence/users/round2/TRIAGE.md): 43 items in four groups.
+
+What they confirmed: the arithmetic held every time a user checked it by hand (costs, year sums, ledgers, trade rows, Welch p-values,
+intervals; 14 re-run headlines matched the assistant's table; every comparison figure agreed). The assistant's first sentence answered
+the question in every user's run, it refused to run stand-ins, and nothing was silently replaced.
+
+What they found, and what became of it by 09:06 (docs/V13_AUDIT.md section 4.15 has each item with its test):
+- Blockers, all three corrected, two of them in part. A1: values in basis points or dollars printed with "%" (now each measure carries
+  its unit; chart_data and get_rows still give such a measure no unit). A2: a futures account through zero with no warning (now the
+  headline says when it was wiped out; get_trades does not yet mark the trades after it). A3: the tool returned figures no page showed,
+  with three different year cutoffs (now one cutoff of 20 sessions, and the page shows each measure's spread and sentence).
+- Wrong or misleading statements (A4-A18): 14 of 15 corrected, 5 of them in part; A18 (titles) not reached. Among them: an account with
+  no profit target now gets a survival answer, not a pass rate; the comparison names the session where two results differ; two
+  results no longer each claim to be the other's re-run; exits priced past a spread's width are flagged and counted, never changed.
+- What stops a beginner (B1-B10): all 10 corrected, 3 of them in part. Older results show one line ("affected" or "older") instead
+  of a changelog paragraph.
+- Speed (C1-C3): all three corrected, one in part (the running-job row does not list the assistant's batches). A Discover finding
+  page first measured 14.6 s cold on a busy machine; the page integrator measured 2.56 s for it in Chrome on a fresh server.
+- Polish (D1-D12): 8 corrected, 3 of them in part; 4 not (D4, D6, D9, and D12, which is your backlog).
+What was not done is listed in section 3.
 
 ## 6. What the independent recalculation found
 
@@ -206,6 +299,21 @@ discrepancies, both now resolved.
   failed, 2 running = 20.28%. Corrected: the headline now reads 20.28% (fixes/w5-account.md, test_v13_fix4_account_denominator.py).
 - Smaller: the assistant mislabelled one cost case (corrected itself), described a page it cannot see, and did not give day counts asked
   for (29 of 64); a futures target fill carried no slippage because the plan set none (disclosed).
+- **Live test of the real assistant** (07:46; docs/v13_evidence/bridge/LIVE_TEST.md): four real Claude Code turns through the
+  application's own ask route, on a sandbox server running the code of commit cb69adb, the assistant restricted to Strata's tools. They
+  took 17, 14, 23 and 51 seconds. Every figure was recomputed by the lead from the raw files with separate code and matched exactly: SPY
+  closed higher the day after a fall of 1% or more 167 of 307 times (54.4%, under the reading Strata stated; counting only falls dated
+  2016 or later gives 167 of 306); the follow-up "And the same for QQQ?" 247 of 448 (55.1%);
+  NQ reached +40 points before -20 from 09:30 New York on 17 of 62 clear days (27.4%), with the sample's limits stated; an options
+  backtest with a stop (235 trades, net $360.00) and two neighbouring settings equalled their result pages. One figure the assistant
+  added itself ("15" = 12 + 3) was flagged by its own check as not found in the tools' output. Four turns are a spot check, not a
+  measure of how often the assistant is right.
+- **Checks of the second review that held** (docs/v13_evidence/audit/review2/_result.json, "sound"): the fast engine paths against
+  the plain loop on 500 random synthetic plans (201 valid, 573 trades, every field identical); the cent rule for official closes
+  identical to the audit's own on all 31,509 stored closes; late-exit records correct on real SPY data (421 trades, 14 late targets);
+  the corrected chance figures hold 4.2-6.5% false alarms where 5% is right; two identical requests at once give one id and one file; a
+  withheld record is never reused; 152 older runs: no drawdown notice wrong or missed; the new routes refuse foreign origins and
+  absurd inputs; no order or broker code.
 
 ## 7. The most interesting market findings
 
@@ -224,7 +332,8 @@ All on recorded history, development 2016-2021 unless stated; none is an edge (d
 
 ## 8. The ideas that failed
 
-148 of 190 findings are Rejected and 40 Inconclusive. By team (RESEARCH_REPORT.md section 6):
+148 of the registry's 190 findings are Rejected and 40 Inconclusive (the Discover page lists 177 after merging repeats: 143 Rejected,
+33 Inconclusive, 1 Exploratory). By team (RESEARCH_REPORT.md section 6):
 
 - Opening-range, previous-day, compression, volume and late breakouts (A1, 14 families): no continuation even before costs; held to
   the close, 10 of 12 symbol x range cells negative before costs.
@@ -243,9 +352,10 @@ All on recorded history, development 2016-2021 unless stated; none is an edge (d
 
 ## 9. What survived, and exactly how far
 
-Nothing is validated. Final classes over 190 findings: 2 Exploratory, 40 Inconclusive, 148 Rejected; 168 hypothesis families, 18,944
-distinct configurations (20,230 registry rows), 24 distinct candidates, 0 holdouts spent (RESEARCH_REPORT.md sections 1-2; lead's log
-06:10).
+Nothing is validated, and no convincing edge was found. Final classes over the registry's 190 findings: 2 Exploratory, 40 Inconclusive,
+148 Rejected; 168 hypothesis families, 18,944 distinct configurations (20,230 registry rows), 24 distinct candidates, 0 holdouts spent
+(RESEARCH_REPORT.md sections 1-2; lead's log 06:10). The Discover page merges repeats of one finding and lists 177: 1 Exploratory, 33
+Inconclusive, 143 Rejected (lead's log 07:31); the two Exploratory findings of the registry are one strategy, listed once.
 
 - **Exploratory (2 findings, one strategy):** the SPY/QQQ relative-volume pair, as a candidate and as its family. The rules applied by
   hand give "Promising but unvalidated"; the officer lowered it because hedged for beta its validation is indistinguishable from zero,
@@ -295,7 +405,8 @@ fetches it: the source's terms forbid automated collection, and the provider in 
 - Your data folder: the sample is not imported into your market store automatically. The files go to `data/imports/futures_sample/` and
   the Futures page offers "Load the sample" with its caveat; you decide.
 
-LEAD TO FILL: whether the sample files were copied into data/imports/futures_sample/ at install, and whether the sample was loaded.
+Whether the sample files were copied into `data/imports/futures_sample/` at installation is in section 14; nothing tonight loads the
+sample into your market store (that is your choice on the Futures page).
 
 What deep history would need: your own purchase (for example Databento's CME feed GLBX.MDP3; a new-user credit of $125 is advertised and
 was not checked) and an import. The import path: the Futures page, "How do I add bars of my own?" (a preview with a quality check,
@@ -305,16 +416,19 @@ Yahoo answered 429, Stooq showed a bot check, CME was blocked, and no free sourc
 
 ## 12. What you can do right now
 
-LEAD TO FILL: confirm the installed Strata.app runs engine 7.2.3 (/api/health on port 8765) before relying on anything below.
+First check that your Strata.app runs tonight's code: http://127.0.0.1:8765/api/health should report engine 7.2.4 (section 14 says
+whether the installation was done). If it reports 7.1.0, the application has not been restarted on the new code and what follows does
+not apply yet.
 
 - Open **Library**: rows marked "out of date" say why on their page; "Run it again" stores a new result beside the old one. Start with
   the 21 backtests holding the SPY 2025-03-31 ladder-gap trade (docs/V13_AUDIT.md section 2.3 lists their ids).
-- Open **Discover** (/discover): the research record, 190 findings in class order with their reasons, development and validation
-  figures, and holdout status. Open "SPY/QQQ relative-volume pair" and "QQQ noise band" first.
+- Open **Discover** (/discover): the research record, 177 findings after merging repeats (the registry holds 190), in class order
+  with their reasons, development and validation figures, and holdout status. Open "SPY/QQQ relative-volume pair" and "QQQ noise band" first.
 - Open **Futures** (/futures): read what the sample can and cannot support, "Load the sample", then ask, for example: "On NQ, how often
   did price go up 40 points before down 20 after 06:30 Pacific?" or "Which session moves NQ the most?". Expect "Short history" on every
   answer.
-- Open **Account rules** (/account): pick a stored backtest and a set of rules; the pass rate over every start day, with its bounds.
+- Open **Account rules** (/account): pick a stored backtest and a set of rules; the pass rate over every start day, with its bounds
+  (with no profit target, how many starts survived to the end of the data).
   Ask: "What is the pass rate of result <id> under a $2,000 trailing drawdown and a $1,000 daily limit at 5 contracts?"
 - Ask the assistant for a backtest with a target and a stop: its result now says "Targets and stops are checked on recorded prices;
   slippage is charged on the fills", and counts late exits under "What to be careful about".
@@ -322,54 +436,105 @@ LEAD TO FILL: confirm the installed Strata.app runs engine 7.2.3 (/api/health on
 
 ## 13. What needs your decision or authorization
 
-1. **How a stop waits for a leg with no recent trade.** Today it waits until every leg has a trade at most five minutes old (in one
-   condor result: 10 of 622 trades late, median 2.5 min, longest 82 min, $378 beyond the stop levels at recorded prices). Option a:
-   value the stale leg at its last price (exits at the condition minute; uses a price nobody traded at that minute; needs an age cap and a
-   penalty). Option b: close the legs that traded and leave the wing to settle (removes the risk at the minute; the wing's last value is
-   lost when it expires worthless, often $1-$4 a unit). Both change only late exits.
-2. **Default option slippage.** 3% is under a cent a share on cheap options. Proposed: the larger of 3% and $0.01 a share. Each result now
-   shows its slippage per share in cents.
-3. **The ladder-gap rule's false refusals** on ladders mixing $0.50, $1 and $2.50 rungs (IWM 2024-03-01). A rule using ladder knowledge
-   across sessions and sides would fix it; a local rule would accept it but again accept SPY "fixed 688 -> 690".
-4. **Old test rows in your data/app.db**: table llm_usage holds 143 rows each for gemini-x, gpt-x, m and x/y, dated 2026-11-25 to
-   2026-12-04, written by an earlier version's tests (checked read-only). Delete them or keep them; they were left untouched.
-5. **Buying deep futures history** (section 11): a paid purchase; nothing was bought.
-6. **Spending a holdout**: none qualifies tonight; when one does, it is one click on the Discover page, once.
-7. **Review E3** (a strike asked for at a later signal counted as listed earlier): a data-layer change.
-8. **Dividends on shares in backtests**: not paid, stated; paying them needs a cash flow through positions, the account, the audit and
-   the replay.
-9. **Studies spanning 2016** (data-time-7): answering open/high/low on minute sessions only would restructure every pre-2016 gap or range
-   study; today the result discloses the mix.
+Nothing below was decided for you. Each item says what each choice would change.
+
+1. **How a stop is carried out when a leg has no fresh trade.** Three models: (a) wait until every leg has a trade at most five minutes
+   old, then close at those prices: tonight's model, unchanged; since 7.2.3 the record says when the level was reached, when it was
+   carried out and which leg it waited for (in one condor result: 10 of 622 trades late, median 2.5 min, longest 82 min, $378 beyond the
+   stop levels at recorded prices). (b) Value the stale leg at its last price and exit at the minute the condition is met: no wait, but
+   it uses a price nobody traded at that minute and needs an age cap and a penalty. (c) Close the legs that traded and leave the stale
+   wing to settle: removes the risk at that minute; the wing's last value is lost when it expires worthless (often $1-$4 a unit). Each
+   changes only late exits.
+2. **Default option slippage.** The default is 3% of the price, which is under a cent a share on cheap options. A floor of one cent
+   (the larger of 3% and $0.01 a share) would raise the cost of cheap-option strategies; keeping 3% leaves it as now. Each result shows
+   its slippage per share in cents and warns when it is under a cent.
+3. **The ladder-hole rule** (E2-8). It refuses some listed strikes on ladders mixing $0.50, $1 and $2.50 rungs (IWM 2024-03-01) and does
+   not see a ladder that is sparse everywhere as a hole. A rule using ladder knowledge across sessions and sides would cut both errors
+   but is new work; a looser local rule would accept IWM but again accept SPY "asked 688, traded 690". Tonight's rule refuses rather
+   than trades a wrong strike.
+4. **A spread exit priced beyond the spread's width or the maximum loss.** The legs' recorded trades were not simultaneous, so such a
+   fill could not happen as one order. Tonight these exits are flagged in the trade's words and counted with their dollars (one stored
+   result: 4 of 672 trades, $200.65 past the maximum loss), never changed. Capping the exit at the width, or rounding fills to the tick,
+   would change the fill model and every result that holds such a trade.
+5. **Buying deep futures history** (section 11): a paid purchase; nothing was bought. Without it every futures answer rests on 67 trade
+   dates of one contract.
+6. **Spending a laboratory holdout**: none was spent and none qualifies tonight; when one does, it is one click on the Discover page,
+   once, and cannot be undone.
+7. **Old test rows in your data/app.db**: table llm_usage holds 143 rows each for gemini-x, gpt-x, m and x/y, dated 2026-11-25 to
+   2026-12-04, written by an earlier version's tests (checked read-only). Deleting them changes only the usage figures; they were left
+   untouched.
+8. **The held-out users' backlog** (docs/v13_evidence/users/round2/LEAD.md, "Not tonight"): a futures study that starts after the
+   breakout bar, a CSV download of session and trade lists, regression and joint tests, a walk-forward page, an entry filter on credit,
+   more than four measures, the overnight futures session; plus the items not reached (section 3).
+9. **Review E3** (a strike asked for at a later signal counted as listed earlier): a data-layer change.
+10. **Dividends on shares in backtests**: not paid, stated; paying them needs a cash flow through positions, the account, the audit and
+    the replay.
+11. **Studies spanning 2016** (data-time-7): answering open/high/low on minute sessions only would restructure every pre-2016 gap or
+    range study; today the result discloses the mix.
 
 ## 14. Commits and the build server
 
-- Pushed to main (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the CI failure you knew of, now green on GitHub),
-  45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
-- The build server on e526ec0 (run 48787714061): backend tests, benchmarks, look-ahead and frontend build passed; browser tests failed,
-  2 of 61 (zz_v11_states: its helper used the result-id formula from before ids carried the engine version, and relied on a record being
-  overwritten; zz_v121: it set the Claude Code path to a missing file, which the server now refuses).
-- When this was written about 214 paths were changed or new and not yet committed (`git status --short | wc -l`), plus the
-  docs/v13_evidence folder.
+All of tonight's work up to 06badb3 is pushed and the build server passed on it; one later commit (the speed change) was local when this
+was written.
 
-LEAD TO FILL: the commits made after e526ec0 (hashes and one line each), and the build server's result on the last pushed commit.
-LEAD TO FILL: final backend suite count (passed / skipped), type check, production build, browser tests (passed / failed), macOS lifecycle test, look-ahead tests.
-LEAD TO FILL: the second review (review 2): findings and what was done.
-LEAD TO FILL: the installation: Strata.app rebuilt and installed, engine version reported, data and research still present, Claude Code connectivity, the live-bridge test (real turns), lab record copied to data/lab.
+- Pushed at 05:02 (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the build failure you knew of, then green),
+  45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
+  The build server on e526ec0 (run 48787714061): backend tests, benchmarks, look-ahead and frontend build passed; browser tests failed,
+  2 of 61 (zz_v11_states and zz_v121, both pinned to behaviour corrected on purpose; docs/V13_AUDIT.md section 6).
+- Committed at 07:42 and 07:55, pushed at 08:03 (e526ec0..06badb3): ea907f8 (options engine corrections, engine 7.2.3), 36ac6f2 (stored
+  results reused and never rewritten, staleness), 0fd8d2c (futures after the review and the users), 4b5a12e (account simulator: one
+  computation, the pass rate inside its bounds), 136da7b (research laboratory), 5bb4a8b (Mac application 13.0), 5e1a638 (pages), cb69adb
+  (the audit, the report and the evidence), 06badb3 (browser tests; the two build-server failures repaired).
+- Before that push: the full backend suite on 06badb3 with nothing edited during the run: 4,723 passed, 273 skipped, 0 failed (466 s;
+  suite_0750.log). Browser tests the build server's way on a copy of the 07:48 tree: 132 passed, 0 failed, 0 skipped
+  (fixes/w6-e2e.md).
+- The build server on 06badb3 (run 48820534100): passed.
+- Committed locally at about 08:03, not pushed when this was written: 31281de (options engine speed, section 4).
+- After 06badb3 the tree changed again: engine 7.2.4 and the second review's corrections, the held-out users' corrections and the
+  integration (fixes/w7a-*, w7c-*, w7-*, w8-backend.md, w8-frontend.md). Those changes were tested file by file by their engineers
+  (w8-backend: 280 and 969 tests passed, 0 failed; w8-frontend: its test files passed and the type check was clean); no full suite had
+  run on them when this was written.
+- The second review (21 findings; 4 high): docs/V13_AUDIT.md section 4.14; 18 corrected, 3 not (section 3).
+- The live test of the assistant (four real turns, every figure exact): section 6.
+LEAD TO FILL: the commits made after 31281de (hashes and one line each) and the build server's result on the last push.
+LEAD TO FILL: the final full backend run's counts (passed / skipped / failed), the type check, the production build, the final browser run's counts, the macOS lifecycle test, the look-ahead tests.
+LEAD TO FILL: the installation: Strata.app rebuilt and installed, the version /api/health reports, data and research still present (and whether the laboratory record was copied to data/lab), whether the futures sample files were copied to data/imports/futures_sample/.
 
 ## 15. Incidents
 
-- **frontend/dist was rebuilt in the repository at 05:26-05:30**, against the rule, by an engineer exercising the Mac application's
-  interface build. Your running Strata.app (engine 7.1.0) served that mid-night build until the install. The rule was then written into
-  every engineer's instructions.
+- **frontend/dist was rebuilt in the repository at 05:26-05:30**, against the night's own rule, by an engineer exercising the Mac
+  application's interface build. Your running Strata.app (engine 7.1.0) served that mid-night build until the install. The rule was then
+  written into every engineer's instructions, and it did not happen again in the reports.
 - **Your running Strata.app ran on the working tree** while engineers edited it (the defect macos-app-1). Had you used it during the
   night it could have run half-edited code under the old version label. The refusal on changed code is the correction.
-- **Old test rows in data/app.db** (section 13, item 4) were found while checking that nothing tonight wrote to your data: they predate
+- **Old test rows in data/app.db** (section 13, item 7) were found while checking that nothing tonight wrote to your data: they predate
   tonight and were left untouched.
 - **The message of commit 45f7cd7 says "76 defects corrected"**; the true count is 75 corrected and 1 (ai-bridge-10) judged designed
-  behaviour.
-- **A regression in an older engine test was found late.** tests/test_v7_expansion.py expects a skip reason "contract_not_stored" and
-  gets "no_recent_trade" (5 such failures). Engineers called it pre-existing; the build server was green at e526ec0, so it is not. An
-  engineer was assigned at 07:12.
+  behaviour. A commit message cannot be changed without rewriting pushed history, so this document corrects it.
+- **Five older engine tests failed, and engineers called it "pre-existing".** It was not: the build server was green at e526ec0, so a
+  change of this night caused it. The lead found this at 07:10 (tests/test_v7_expansion.py expected the skip reason "contract_not_stored"
+  and got "no_recent_trade"). Cause: wave 2's correction of a price's age made every fixture print stale at the order's last minute, and
+  contract selection said "all candidates filtered" before checking the stored strike band. Corrected by 07:31 (the band is checked
+  first) with tests/test_v13_fix6_engine_refusal_kind.py (42 refusal texts pinned); it changes how some skipped entries are counted, no
+  trade or figure (docs/V13_AUDIT.md section 6, item 2).
+- **Official closes were rounded to the cent even when they are not cent prices.** Found by the lead through four failing older
+  research tests (test_v4_research). Wave 2 had rounded every official close to the cent; that is right for float32 noise (218.00999
+  becomes 218.01) but it invented prices for the fractional closes before 2001 (for example 43.9375). Now a close is snapped to the cent
+  only when it lies within float noise of one; the audit applies the same rule; tests/test_v13_fix6_engine_cent_close.py. The second
+  review found the two rules identical on all 31,509 stored closes. No result with intraday bars changed (since 2010 every close of the
+  three symbols is a cent price).
+- **A full run showed five failures that the lead caused.** At 07:33 the lead edited a comment in backend/strata/config.py while the
+  full suite was running (07:31-07:40: 4,718 passed, 273 skipped, 5 failed). The application refuses to calculate on code that changed
+  after it started, so the tests that start an engine failed. The same files passed on the unchanged tree, and the next full run, with
+  nothing edited, was clean (4,723 passed, 273 skipped). An earlier full run at 07:20 had 15 failures on a tree engineers were editing:
+  the nine of the two regressions above, one out-of-date wording assertion (updated), and five that passed alone (load and mid-edit).
+- **The second speed attempt was stopped by the lead** at 08:22 once its patch had landed (31281de): it had begun re-basing onto a
+  fifth snapshot of a tree other engineers were editing. Its last measurement (100 configurations) was kept (section 4).
+- **Report files overwritten by a later pass reusing their names.** The held-out users' backend pass wrote its reports under the review
+  pass's names (w7-assistant.md, w7-words.md, w7-futures.md, w7-account.md). The lead had copied the review-pass reports to
+  w7a-*.md first; all four copies exist, w7a-futures.md included (R2-5, S2-3), although the later w7-futures.md says its earlier content
+  is not kept in that file. Nothing was lost that this document relies on; the review pass's work is also in the lead's log and in the
+  code.
 - **The audit was cut short at 04:17** to save the model allowance: 7 of 13 first-audit areas completed with verifiers; five areas were
   continued without verifiers in the second audit; the "legacy reachability" area was not continued.
 - **The research protocol was breached in three ways** (RESEARCH_REPORT.md section 10): skeptics computed three validation figures before

@@ -2,8 +2,10 @@
 import fnmatch, json, os, re, sys
 from pathlib import Path
 
-S = Path("<scratch>")
-REPO = "<repo>"
+# The scratch folder is given at run time (argument or STRATA_V13_SCRATCH) so that no machine path is written into this file;
+# the repository is the folder two levels above this script.
+S = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("STRATA_V13_SCRATCH", "<scratch>")).resolve()
+REPO = str(Path(__file__).resolve().parents[2])
 OUT = Path(REPO) / "docs/v13_evidence"
 MAXB = 400 * 1024
 TEXT = {".md", ".json", ".py", ".csv", ".log", ".txt", ".out", ".err", ".sh", ".mjs", ".cjs", ".mts"}
@@ -15,6 +17,8 @@ log = {"copied": [], "too_big": [], "credential": [], "skipped_pattern": []}
 
 def anon(t: str) -> str:
     t = t.replace(REPO, "<repo>").replace(str(S), "<scratch>")
+    if str(S).startswith("/private/"):  # macOS: /tmp is /private/tmp, and texts use both spellings
+        t = t.replace(str(S)[len("/private"):], "<scratch>")
     return re.sub(r"/Users/[^/\s\"'`]+/", "~/", t)
 
 
@@ -74,6 +78,40 @@ put(U / "TRIAGE.md", "users/TRIAGE.md"); put(U / "ALL_ISSUES.md", "users/ALL_ISS
 for f in sorted(U.glob("*/notes.md")):
     put(f, f"users/personas/{f.parent.name}.notes.md")
 tree(S / "verify_r1", "users/verification")
+# Added at 09:00-09:20 (second documentation pass): the second review, the held-out users' round, the last fix passes (their
+# accounts are already copied by the fixes/*.md line above), the speed change that landed, and the live test of the assistant.
+put(S / "review2/_result.json", "audit/review2/_result.json")
+put(S / "review2/SUMMARY.txt", "audit/review2/SUMMARY.txt")
+put(S / "review2/LEAD.md", "audit/review2/LEAD.md")
+for n in ("engine2", "results", "surface"):
+    put(S / "review2" / n / "REVIEW.md", f"audit/review2/{n}.REVIEW.md")
+    tree(S / "review2" / n, f"audit/review2/{n}_reproductions", skip=("REVIEW.md", "*.log", "env.sh"))
+for f in sorted((S / "fixes").glob("_wave7*_result.json")):
+    put(f, f"corrections/{f.name}")
+U2 = S / "users_r2"
+put(U2 / "TRIAGE.md", "users/round2/TRIAGE.md"); put(U2 / "LEAD.md", "users/round2/LEAD.md")
+for f in sorted(U2.glob("*/notes.md")):
+    put(f, f"users/round2/personas/{f.parent.name}.notes.md")
+P2 = S / "perf2"
+for g in ("STAGE_A.md", "STAGE_B.md", "timing_batch100.log", "cmp_*.log", "mutations*.log", "diff2.py", "chain_eq2.py", "mutate.py",
+          "expand_bench.py", "fta_bench.py"):
+    for f in sorted(P2.glob(g)):
+        put(f, f"performance/stage2/{f.name}")
+for f in sorted((S / "bridge").glob("*.json")):
+    put(f, f"bridge/conversations/{f.name}")
+put(S / "bridge_turn.py", "bridge/bridge_turn.py")
+# The live test's entry in the lead's log (the rest of the log is working notes and is not copied)
+orch = S / "ORCHESTRATION.md"
+if orch.is_file():
+    lines = orch.read_text(errors="replace").splitlines()
+    start = next((i for i, l in enumerate(lines) if "LIVE-BRIDGE TEST DONE" in l), None)
+    if start is not None:
+        end = next((j for j in range(start + 1, len(lines)) if lines[j].startswith(("## ", "- 07:47"))), len(lines))
+        entry = "\n".join(lines[start:end]) + "\n"
+        tmp = S / "archivist/LIVE_TEST.md"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text("# Live test of the assistant (the lead's log entry of 07:46 PST, 2026-12-11, copied as written)\n\n" + entry)
+        put(tmp, "bridge/LIVE_TEST.md")
 (S / "archivist/log.json").write_text(json.dumps(log, indent=1))
 tot = sum(s for _, s in log["copied"])
 print(len(log["copied"]), "files", tot, "bytes;", len(log["too_big"]), "too big;", len(log["credential"]), "credential;",

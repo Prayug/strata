@@ -1,0 +1,6 @@
+all even strikes 490..510, want 501 (a $1 strike that is not stored): usual spacing 2; TAKEN at 500.0
+all $5 strikes 480..520, want 497.6: usual spacing 5; TAKEN at 500.0
+10 $1 strikes 495..504 inside 24 $5 strikes (wings dominate), 499-503 missing -> want 501: usual spacing 5; TAKEN at 500.0
+two neighbouring holes: 490-496 $1, then 500, 505, 510; want 498: usual spacing 1; REFUSED as a gap (496.0, 500.0)
+same, want 500.4 (500 is stored): usual spacing 1; TAKEN at 500.0
+same, want 502.4: usual spacing 1; REFUSED as a gap (500.0, 505.0)

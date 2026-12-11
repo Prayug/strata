@@ -1,0 +1,10 @@
+=== wide ('2024-01-02', '2024-12-31'): status confirmed trades 174 late price exits 14 (stops 0) in 6s
+   late_price_exits: {'recorded': True, 'price_exits': 174, 'count': 14, 'stops': 0, 'median_wait_minutes': 4.0, 'longest_wait_minutes': 180.0, 'loss_beyond_stop_dollars': 0, 'example': {'trade': 52, 'entry_date': '2024-05-28', 'reason': 'profit_target', 'waited_for': ['516 put']}}
+   late: 2024-01-30 10:00 profit_target condition 11:36 carried out 11:49 waited ['478 put'] level 6.0 pnl then 9.0
+   late: 2024-02-01 10:00 profit_target condition 10:09 carried out 10:11 waited ['472 put'] level 11.4 pnl then 15.0
+   late: 2024-02-14 10:00 profit_target condition 10:20 carried out 10:31 waited ['484 put'] level 6.0 pnl then 9.0
+   late: 2024-04-29 10:00 profit_target condition 10:10 carried out 10:11 waited ['497 put'] level 9.299999999999999 pnl then 12.0
+   late: 2024-05-20 10:00 profit_target condition 10:41 carried out 11:15 waited ['518 put'] level 3.3 pnl then 4.999999999999999
+   late: 2024-05-28 10:00 profit_target condition 10:18 carried out 13:18 waited ['516 put'] level 3.9000000000000004 pnl then 11.000000000000002
+=== 5 wide ('2025-01-02', '2025-12-31'): status confirmed trades 247 late price exits 0 (stops 0) in 5s
+   late_price_exits: {'recorded': True, 'price_exits': 247, 'count': 0, 'stops': 0, 'median_wait_minutes': None, 'longest_wait_minutes': None, 'loss_beyond_stop_dollars': 0, 'example': None}

@@ -1,0 +1,7 @@
+tool_ methods not in TOOLS: []
+TOOLS without a method    : []
+futures_study to run_backtest: {"error": {"kind": "invalid_plan", "message": "The plan cannot be calculated as written.", "problems": [{"path": "bar_minutes", "message": "`bar_minutes` is required here"}, {"path": "measure", "message": "`measure` is r
+plan as a number             : {"error": {"kind": "invalid_plan", "message": "`plan` must be a JSON object.", "hint": "Nothing was calculated. Correct the plan and send it again (`plan_guide` describes every field). If the request needs something the 
+question as a list           : {"error": {"kind": "invalid_plan", "message": "The plan is not written correctly.", "problems": [{"path": "measure", "message": "`measure` is required here."}], "hint": "Nothing was calculated. Correct the plan and send 
+result_ids as a string       : {"error": {"kind": "invalid_arguments", "message": "`result_ids` is a list of 2 to 12 different result ids."}}
+get_result id a dict         : {"error": {"kind": "not_found", "message": "{'a': 1} is not a result id. A result id is the 12-character `result_id` a run_study, run_backtest or run_backtests call returned."}}

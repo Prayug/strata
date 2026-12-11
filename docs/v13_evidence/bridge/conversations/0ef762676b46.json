@@ -1,0 +1,78 @@
+{
+ "id": "0ef762676b46",
+ "title": "Backtest this on SPY for 2025: at 10:00 sell a put spread that expires the same ",
+ "created": "2026-12-11T15:45:30+00:00",
+ "running": false,
+ "turns": [
+  {
+   "n": 1,
+   "question": "Backtest this on SPY for 2025: at 10:00 sell a put spread that expires the same day, short strike about 1% below the price, 5 points wide, one contract. Close it at 15:45, or earlier if the loss reaches 200% of the credit received.",
+   "status": "done",
+   "text": "In 2025, selling this spread every morning roughly broke even. It made **$360 over 235 trades** after costs, about **$1.53 a trade**. It won 175 times (74.5%), but the average loss ($45) was much larger than the average win ($18). The result can't be told apart from zero: the 95% range for the average trade runs from \u2212$3.81 to $6.87.\n\n### How it was tested\n- **Trade:** at 10:00 New York time, sell the 0DTE put at the listed strike nearest 1% below SPY and buy the put $5 below it. One contract.\n- **Exits:** close at 15:45. Close earlier if buying the spread back costs 3\u00d7 the credit, which is a loss of 200% of the credit. If you meant buying back at 2\u00d7 the credit instead, I can rerun it that way.\n- **Fills:** recorded one-minute option trades, $0.70 per contract per side, and fills 3% worse than the recorded price.\n- **Credit:** about $20 per spread on average.\n- **Days not traded:** 15 of the 250 sessions. On 12 no listed strike was near enough. The other 3 were 13:00 early closes, where 15:45 doesn't exist.\n- **How trades ended:** 51 hit the stop and 184 closed at 15:45. The largest single loss was $285 and the largest drawdown was $425.\n\n### What to be careful about\n- **Costs:** before costs it made $1,554, and costs took $1,194 of that. The 3% slippage works out to less than one cent a share, which is lower than real fills usually are. At about 5% slippage, or about $1.09 commission a contract, the profit is gone.\n- **A few trades decide it:** without its best three trades, the year is a loss of $10.\n- **Late exits:** 112 of the 235 exits weren't made at the planned minute from a trade in that minute, because a leg hadn't traded.\n  - 52 used the planned time but an older trade price, from 1 to 5 minutes earlier.\n  - 52 were carried out later than planned, at the first minute both legs had traded.\n  - 8 couldn't be closed after the planned time and were settled at expiration.\n  - No stop was carried out late. Stops are checked once a minute, so a fast move could jump past one.\n- **The market:** SPY rose 16.6% in 2025, which favoured selling puts. The year's result also depends on that.\n\n### Neighbouring settings\nI also ran the same trade with the short strike at 0.75% and 1.25% below the price. The conclusion holds: none of the three clearly made money.\n\n| Short strike | Trades | Win rate | Net after costs |\n|---|---|---|---|\n| 0.75% below | 241 | 74.3% | \u2212$72.52 |\n| 1% below (as asked) | 235 | 74.5% | $360.00 |\n| 1.25% below | 232 | 62.9% | $247.92 |\n\nThe paired tests found no difference between the three that stands out from chance. This is what happened in 2025, not evidence that the trade will work in future. The full result, with the trades and the running profit, is on page `/r/0a61951162c6`.",
+   "steps": [
+    {
+     "id": "toolu_01HoY43zjj43cK3JT4Q8rF8H",
+     "tool": "plan_guide",
+     "label": "Reading how to write a research plan",
+     "status": "done",
+     "seconds": 1.0,
+     "result_id": null
+    },
+    {
+     "id": "toolu_01AFGT6zCsoydtsjQGZx2XQF",
+     "tool": "run_backtests",
+     "label": "Running 3 backtests",
+     "status": "done",
+     "seconds": 0.0,
+     "result_id": null,
+     "done": 0,
+     "total": 3
+    },
+    {
+     "id": "toolu_019h9DyJ26jFWs4M4yWJjT69",
+     "tool": "run_backtests",
+     "label": "Running 3 backtests",
+     "status": "done",
+     "seconds": 12.4,
+     "result_id": "0a61951162c6",
+     "done": 3,
+     "total": 3
+    },
+    {
+     "id": "toolu_01N7zLLB2wcQrRDesxvGaVBf",
+     "tool": "get_result",
+     "label": "Reading a saved result 0a61951162c6",
+     "status": "done",
+     "seconds": 0.1,
+     "result_id": null
+    }
+   ],
+   "results": [
+    "0a61951162c6",
+    "70ca4c5cb785",
+    "b5e8707f1d11"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 42,
+    "not_found": [
+     "15"
+    ]
+   },
+   "seconds": 51.3,
+   "started": "2026-12-11T15:45:30+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 65,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  }
+ ]
+}

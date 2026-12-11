@@ -1,0 +1,3 @@
+lab finding -> holdout: {'id': 'e3', 'trades': 40, 'mean_bp': -7.25, 'mean_bp_2x': None, 'mean_bp_4x': None, 'win_rate': 0.41, 'excess_mean_bp': None} | status: spent | error: None
+lab findings -> keys of the list: ['findings', 'merged', 'rows_program', 'total', 'total_recorded', 'trials_program'] | first row holdout_mean_bp: -7.25
+guide says: The research lab: bounded investigations that find and test intraday strategies on SPY, QQQ or IWM shares under a fixed protocol (development 2016-2021, validation 2022-2024, every configuration counted; the holdout is not available to you). `action`: guide (read it first: the spec language, the protocol, the arguments of each action), start (question, title, symbols?, limits?), run_family (invest

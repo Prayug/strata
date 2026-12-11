@@ -1,0 +1,4 @@
+exit_words      : stop, on time
+exit_detail     : {'kind': 'on_time', 'label': 'on time', 'note': "Closed when the plan's stop fired, 14:13, at a trade recorded in that minute.", 'late_price_exit': None}
+late_exit       : None
+stale reasons   : ['It was calculated by engine 7.2.2; the current engine is 7.2.3.']

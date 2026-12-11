@@ -1,0 +1,16 @@
+--- S1 target met on last known prices, then a stop when the leg trades: exit_reason=stop_loss exit=11:21 pnl=-50.0 kind=delayed requested=11:00
+   price_exit: {'reason': 'stop_loss', 'condition_ts': '11:00', 'decided_ts': '11:21', 'waited_for': ['95 put'], 'level_pnl': -40.0, 'pnl_carried_out': -50.0, 'beyond_level_dollars': 10.0, 'carried_out_ts': '11:21', 'late_seconds': 1260, 'late': True}
+   why: ["stop reached at 11:00 on the legs' last known prices, carried out 21 minutes later: the 95 put had not traded; when carried out: P&L -50.00 (-125.0% of premium) <= stop -100%"]
+--- S2 stop met on last known prices, leg never trades again, time exit 15:00: exit_reason=time_exit exit=16:00 pnl=40.0 kind=settlement requested=15:00
+   why: ['time 15:00 >= 15:00 with front DTE 0']
+--- S2b same, no time exit (held to expiration): exit_reason=expiration exit=16:00 pnl=40.0 kind=settlement requested=None
+   why: []
+--- S3 two legs stale at different times: exit_reason=stop_loss exit=11:30 pnl=-45.0 kind=delayed requested=11:00
+   price_exit: {'reason': 'stop_loss', 'condition_ts': '11:00', 'decided_ts': '11:30', 'waited_for': ['95 put'], 'level_pnl': -40.0, 'pnl_carried_out': -45.0, 'beyond_level_dollars': 5.0, 'carried_out_ts': '11:30', 'late_seconds': 1800, 'late': True}
+   why: ["stop reached at 11:00 on the legs' last known prices, carried out 30 minutes later: the 95 put had not traded; when carried out: P&L -45.00 (-112.5% of premium) <= stop -100%"]
+--- S4 met 11:00, unmet 11:05, met 11:10, carried out 11:20 (right: condition 11:10): exit_reason=stop_loss exit=11:20 pnl=-45.0 kind=delayed requested=11:10
+   price_exit: {'reason': 'stop_loss', 'condition_ts': '11:10', 'decided_ts': '11:20', 'waited_for': ['95 put'], 'level_pnl': -40.0, 'pnl_carried_out': -45.0, 'beyond_level_dollars': 5.0, 'carried_out_ts': '11:20', 'late_seconds': 600, 'late': True}
+   why: ["stop reached at 11:10 on the legs' last known prices, carried out 10 minutes later: the 95 put had not traded; when carried out: P&L -45.00 (-112.5% of premium) <= stop -100%"]
+--- S5 carried out at 15:59/16:00: exit_reason=stop_loss exit=15:59 pnl=-45.0 kind=delayed requested=15:50
+   price_exit: {'reason': 'stop_loss', 'condition_ts': '15:50', 'decided_ts': '15:59', 'waited_for': ['95 put'], 'level_pnl': -40.0, 'pnl_carried_out': -45.0, 'beyond_level_dollars': 5.0, 'carried_out_ts': '15:59', 'late_seconds': 540, 'late': True}
+   why: ["stop reached at 15:50 on the legs' last known prices, carried out 9 minutes later: the 95 put had not traded; when carried out: P&L -45.00 (-112.5% of premium) <= stop -100%"]

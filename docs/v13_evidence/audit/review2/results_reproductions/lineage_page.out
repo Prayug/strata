@@ -1,0 +1,6 @@
+(1) new 931e54d38ae8 stored run_again_from: abcdefabcdef | that record exists: False
+    same plan again from 931e54d38ae8 -> new id edbc41a4c690 status confirmed | records now: 4
+(2) size 1.0 -> 1
+(2) size 0.3333333 -> 0.333333
+(2) size 1.2345678 -> 1.23457
+(2) size 2500000.0 -> 2.5e+06

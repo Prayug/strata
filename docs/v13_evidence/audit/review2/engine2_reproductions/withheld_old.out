@@ -1,0 +1,4 @@
+plans compared 0: identical 0, different 0; invalid plans skipped 0; errors 0; withheld 0; trades in all 0; exits {}; 0s
+code: <scratch>/review2/engine2/old_e526/backend/strata/__init__.py
+plan 96: status withheld trades 3 kinds [('stop_loss', 'on_time'), ('stop_loss', 'settlement'), ('expiration', 'settlement')] fails [('exits', ['trade 2 (stop_loss, settlement): recorded as settlement, but the stored bars make it on_time: every leg had a recorded price at most 300 seconds old at the decision 2024-11-27 14:09'])]
+plan 140: status withheld trades 4 kinds [('custom_exit', 'older_trade'), ('custom_exit', 'older_trade'), ('stop_loss', 'settlement'), ('custom_exit', 'older_trade')] fails [('exits', ['trade 3 (stop_loss, settlement): recorded as settlement, but the stored bars make it on_time: every leg had a recorded price at most 300 seconds old at the decision 2024-11-29 09:40'])]

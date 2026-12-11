@@ -1,0 +1,4 @@
+end_of_day dataset github_eod/SPY/options/quote/EOD/v1 sessions 1495 last 2025-12-12
+intraday dataset alpaca/SPY/options/trade/1m/v1 sessions 727 last 2026-12-10
+EOD backtest tested to the last EOD quote 2025-12-12 -> {'engine': '7.2.3', 'current': '7.2.3', 'reasons': ['Its period has no end date, and 249 sessions were stored after its last one (2025-12-12).'], 'can_rerun': True}
+modeled backtest tested to the last daily bar 2026-12-10 -> None

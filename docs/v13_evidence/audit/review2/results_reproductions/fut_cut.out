@@ -1,0 +1,2 @@
+(a) data ends 07:05, flat 09:30 next morning -> marked end_of_data: {1}
+(b) data ends 23:30, flat 09:30 next morning -> marked end_of_data: set() (expected {2})

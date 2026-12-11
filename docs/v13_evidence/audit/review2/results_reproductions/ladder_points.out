@@ -1,0 +1,2 @@
+spot 509.90, rule wants 514.90, traded 515 (listed, 0.10 away): It holds 1 trade taken inside a gap of the stored strikes, where the current engine takes no trade (a nearer strike may exist that is not stored, so it does not trade a different one): trade 1 (SPY 2025-03-03 10:00, leg c: the money (509.90) lies between the stored strikes 505 and 515, each more than half their usual spacing (1) away; it traded 515). Its trades and every figure would change.
+spot 505.00, rule wants 510.00 (inside the 505-515 gap), traded 505: False

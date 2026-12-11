@@ -1,0 +1,2 @@
+[{"goto":"http://127.0.0.1:8861/account?backtest=12c8f11b3093"},{"wait":2500},
+ {"fill_css":["#acc-size","1,5"]},{"click":"Follow an account from every start date"},{"wait":6000},{"text":true},{"url":true}]

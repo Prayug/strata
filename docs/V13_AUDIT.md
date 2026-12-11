@@ -8,9 +8,16 @@ Completed at about 07:25 PST (engine `ENGINE_VERSION = "7.2.3"`) with what happe
 simulated users and from an independent recalculation of their answers (section 4.13, and 2.17-2.18 for stored results), and an
 updated section 6. The report to the owner is docs/V13_REPORT.md.
 
+Completed again at about 09:20 PST (engine `ENGINE_VERSION = "7.2.4"`) with the second adversarial review (21 findings, section
+4.14), what eleven held-out simulated users found on the build of 07:31 (43 items, section 4.15), the corrections made for both
+by 09:06 (the page integrator's report, fixes/w8-frontend.md, included), and an updated section 6. Sources: the review's own files (docs/v13_evidence/audit/review2/), the users' triage and the
+lead's decisions (docs/v13_evidence/users/round2/), the engineers' accounts w7a-*, w7c-*, w7-{studypage,comparepage,backtestpage,
+shell,library,lab}, w8-backend and w8-frontend (docs/v13_evidence/corrections/), and the code.
+
 ## 1. In short
 
-Three passes examined the repository:
+Three passes examined the repository, and three later sources added to them (230 defects in all; 210 corrected, some in part;
+19 not corrected; 1 judged designed behaviour):
 
 | pass | what it examined | defects found | corrected | not corrected |
 |---|---|---|---|---|
@@ -18,10 +25,12 @@ Three passes examined the repository:
 | Second audit | the Mac application, the pages, the saved results, and an independent recalculation of 26 studies and 9 options backtests (about 7,800 trades) from the raw files with code that does not import Strata | 22 (3 high) | 22 (two of them in part) | 0 |
 | Adversarial review | the code written during V13 (futures, research laboratory, account simulator) and, again, the options engine and the statistics | 40 (11 high) | 37 (six of them in part) | 3 |
 | After this document (section 4.13) | what ten simulated users found on a sandbox copy of the application (350 issues, users/TRIAGE.md in docs/v13_evidence) and an independent recalculation of 32 of their answers from the raw files | 22 (8 high) | 20 (three of them in part) | 2 |
-| total | | 166 | 154 | 11, plus 1 designed |
+| Second review (section 4.14) | the night's code as committed at cb69adb: the options engine and its audit, the result store and its reuse, the pages and the API surface | 21 (4 high, 8 medium, 9 low) | 18 (two of them in part) | 3 |
+| Held-out users (section 4.15) | eleven new simulated users on the build of 07:31 (engine 7.2.3), on a sandbox copy | 43 items (3 blockers) | 38 (14 of them in part) | 5 |
+| total | | 230 | 210 | 19, plus 1 designed |
 
 A further defect in the research harness, found during the final adjudication of the research programme, is corrected too
-(section 4, research harness table, last row; it is outside the 144).
+(section 4, research harness table, last row; it is outside the 144 of the first three passes and the 230 in all).
 
 The three things to know first:
 
@@ -234,8 +243,7 @@ change a figure:
   short put spread entered at 0.08 credit (recorded 0.09/0.01) read -100% at 10:04 when the recorded spread was -25%.
 - Measured: the user's plan ae700de28a4e: net -3,790.20 becomes -4,314.20 (trade 2 now closes at the 10:29 target, not the 10:04
   stop); 3b9f44c8130f: -17.33 becomes +234.56. On 32 plans plus 5 at zero slippage: the 23 without a price exit and the 5 at zero
-  slippage are identical in every trade; 9 change, all still confirmed (fixes/w5-ENG-exits.md, in docs/v13_evidence/corrections once
-  archive.py is re-run).
+  slippage are identical in every trade; 9 change, all still confirmed (fixes/w5-ENG-exits.md, copied to docs/v13_evidence/corrections).
 - Affected: plan backtests with profit_target or stop_loss and non-zero slippage. On a copy of your library: 0 of 28 (all exit by time).
 - Shown as (entry `users-r1-A1`): "It has a profit target and a stop and slippage of ... Before engine 7.2.3 targets and stops were
   checked on the prices after slippage, measured from the entry after slippage, so stops fired early and targets late ... They are
@@ -248,6 +256,28 @@ change a figure:
   withheld because 3 of 71 trades lacked it. Run again it is confirmed: 71 trades, $7,335.41 after $735.59 of costs.
 - Shown as (entry `users-r1-A15`): a withheld end-of-day or modeled record "may be affected ... running it again can confirm it".
 - Run again: yes; it can become confirmed.
+
+### 2.19 Position size by the loss at the stop left the slippage out (review2-E2-1; engine 7.2.4)
+- Wrong: from 7.2.3 the stop fired at its level on recorded prices while the sizing still took the percentage of the premium after
+  slippage, leaving out the slippage of the entry and of the closing fills; for a credit position more slippage bought more units. A
+  $600 budget bought 75, 100 and 300 units at 0, 1 and 3 cents a share (it lost $1,200 at $0.01); it now buys 75, 50 and 30.
+- Measured: the engineer's harness of 39 plans: 38 identical; the one plan sized by the stop with slippage went from 215 to 286 trades
+  and from -$87,070.10 to -$90,189.98, confirmed both times (fixes/w7a-eng.md).
+- Affected: plan backtests whose size is risk-based on the stop with slippage above zero, made before 7.2.4.
+- Shown as (entry `review2-E2-1`): "It is sized by the loss at the stop and has slippage: its position sizes were too large (the loss
+  at the stop left the slippage out); every dollar figure changes."
+- Run again: yes.
+
+### 2.20 Other marks added after 07:25
+- `users-r1-A2` (7.2.3, "may be"): a backtest with a trade closed by a price rule and no record of when its level was reached: "Before
+  engine 7.2.3 a target or stop was held while a leg had no fresh trade, and the record does not say when its level was reached." No
+  figure is known to be wrong; the timing words of such records are now "carried out HH:MM (whether its level was reached earlier is not
+  recorded before engine 7.2.3)" (R2-3).
+- `v13-fix6-not-stored-kind` (7.2.3, "may be"): how some skipped entries are counted (section 6, item 2); no trade or figure changes.
+- R2-4: staleness now counts the sessions of the source the record was tested on, so end-of-day and modeled backtests are no longer
+  marked for intraday option sessions.
+- `stale.level`: every mark is now "affected" (a named correction may change the result) or "older" (made by an earlier engine, no
+  named correction applies); on the held-out users' sandbox, 134 "older" and 35 "affected" (fixes/w8-backend.md).
 
 ## 3. What the independent recalculation found
 
@@ -507,7 +537,7 @@ Tests: test_v13_fix3_lab_protocol.py (H1, H2, H4, H5, M2, M5, L3, L4, L5) and te
 
 Ids: `users-r1-<rank>` is the ranked item of the users' triage (docs/v13_evidence/users/TRIAGE.md); `verify-r1-*` is a finding of
 the independent recalculation (docs/v13_evidence/users/verification/VERIFICATION.md); `R2-3` came from the studies engineer's
-pending list. Engineers' accounts: fixes/w4-*.md, w5-*.md (docs/v13_evidence/corrections once archive.py is re-run). Every test file
+pending list. Engineers' accounts: fixes/w4-*.md, w5-*.md (copied to docs/v13_evidence/corrections). Every test file
 named here exists (checked with ls); test files are in backend/tests/ unless they name frontend/e2e.
 
 | id | sev | what was wrong | root cause | correction | test | stored |
@@ -535,6 +565,97 @@ named here exists (checked with ls); test files are in backend/tests/ unless the
 | users-r1-A14 | medium | the default "realistic" 3% slippage is less than one cent a share on cheap options | cost model | NOT corrected (the default is the owner's decision); `figures.fill_slippage_per_share` and a "careful about" line in cents | test_v13_fix5_engine_exits_audit.py | section 5 |
 | users-r1-B5 | high | the investor's worst peak-to-trough fall and recovery time cannot be asked | no drawdown-from-record-high measure in the study language | NOT built: the assistant refuses plainly and names the nearest measure (fall from the one-year high) | test_v13_fix4_assistant_r1.py | section 5 |
 
+### 4.14 The second adversarial review (21)
+
+Three reviewers read the code as committed at cb69adb (engine 7.2.3) on a frozen copy, each with scripts that reproduce what they
+found (docs/v13_evidence/audit/review2/). Ids: `E2-*` engine and audit, `R2-*` result store and reuse, `S2-*` pages and API surface.
+19 were reproduced, 2 suspected (S2-3, R2-9). Corrections from fixes/w7a-*.md; tests in backend/tests/ unless they name frontend/e2e.
+
+| id | sev | what was wrong | correction | test | stored |
+|---|---|---|---|---|---|
+| E2-1 | high | sizing by the loss at the stop used the premium after slippage while the stop fired on recorded prices: for a credit position, more slippage bought more units ($600 of budget lost $1,200 at $0.01 a share) | the loss per unit at the stop = the stop's level at recorded prices + the entry and exit slippage at the stop; the audit uses the same formula and refuses the old size (engine 7.2.4). A $600 budget now buys 75/50/30 units at 0/1/3 cents (was 75/100/300) | test_v13_fix7_engine_sizing_at_stop.py | marked: review2-E2-1 (a backtest sized by the loss at the stop with slippage, engine before 7.2.4: "every dollar figure changes") |
+| E2-2 | medium | a late price exit was recorded with the minute a different rule was met (a target met while a leg waited, recorded as a stop reached then) | the first minute each rule was met is kept per rule (7.2.4); the audit uses the same definition | test_v13_fix7_engine_late_exits.py | not marked (no affected.py entry: the words of 7.2.3 records can name the wrong minute) |
+| E2-3 | medium | the audit's recomputation of a late exit's minute left the position's shares out | shares included | test_v13_fix7_engine_audit_late_exit.py | none (audit only) |
+| E2-4 | medium | a stop met on the legs' last known prices that was never carried out (another rule or settlement ended the trade) left no trace | recorded as `price_exit_unfilled` and counted in `late_price_exits.never_carried_out*` (7.2.4); a record made before 7.2.4 has none of these keys (absent means not recorded, never zero); the finding and the trade words say it. Found on the way: an expiring leg valued at settlement had been clearing the met stop | test_v13_fix7_engine_late_exits.py, test_v13_fix7_words_exits.py | none (older records lack the fields) |
+| E2-5 | medium | a stop on the far leg after the near leg expired: the engine said settlement, the audit said on time, and the result was withheld (older defect) | one stated rule, engine and audit the same, written in docs/PLAN_BACKTEST.md; the reviewer's three withheld plans are now confirmed | test_v13_fix7_engine_exit_kind.py | not marked (no entry: such withheld runs can now confirm) |
+| E2-6 | low | `waited_for` named only the legs stale at the first minute of the wait | every leg stale at any minute of the wait (with E2-2) | test_v13_fix7_engine_late_exits.py | none |
+| E2-7 | low | the block range of a 5-session outcome misses about 7 times in 100, not 5 | NOT changed: measured; blocks of four times the window do not bring it to 5% | (calibration in fixes/w7a-words.md) | section 5 |
+| E2-8 | low | the ladder-hole rule: measured cost on real 0DTE ladders (false refusals), and a ladder sparse everywhere is not seen as a hole | NOT changed tonight: the owner's decision (lead's ruling) | none | section 5 |
+| E2-9 | medium | "never downloaded" is said of a strike that is stored and trades later that session | NOT corrected: not reached (words and counts only) | none | section 5 |
+| R2-1 | high | a record calculated before a mid-run data write was filed under the new data's identity and reused for it | the run is repeated (at most twice more) until the data identity is the same before and after; otherwise the record is marked `data_changed_during_run`, stored under an id of its own, said in words and never reused | test_v13_fix7_assistant_identity.py | none |
+| R2-2 | high | a result's code fingerprint could name code that did not calculate it (worked out lazily; pool workers never checked) | fixed when the process starts and handed to the workers; each worker refuses a job when its code is not the server's (in part: the in-process runner used by tests and three API toolkits has no per-job check, and a file saved during a job and imported later in that job is not caught) | test_v13_fix7_assistant_identity.py | none |
+| R2-3 | medium | records from engines before 7.2.3 worded every stop and target "on time", fired at the fill minute | "carried out HH:MM (whether its level was reached earlier is not recorded before engine 7.2.3)"; affected.py entry users-r1-A2 (7.2.3, "may be") | test_v13_fix7_words_exits.py | marked "may be affected" (users-r1-A2) |
+| R2-4 | medium | staleness counted intraday option sessions for end-of-day and modeled backtests, accusing records that are fine | the sessions of the source the record was tested on | test_v13_fix7_engine_affected.py | fewer false marks |
+| R2-5 | low | an older futures trade cut by an evening end of data stayed `flat_at` | the due time of flat_at is the first such clock time at or after the entry | test_v13_fix7_futures_cut_and_import.py | none (display) |
+| R2-6 | low | the assistant received the figures of spent holdouts while its lab tool said the holdout was not available to it | holdout figures withheld from the assistant (holdout_status kept) | test_v13_fix7_tools13_review2.py | none |
+| R2-7 | low | `run_again_from` accepted any 12-hex id, so a record could link to a missing or unrelated record | must name a stored plan record of the same kind, else the run is stored without the link and says so | test_v13_fix7_assistant_identity.py | none |
+| R2-8 | low | the Account page address rounded the size to 6 significant digits | the size exactly as computed | test_v13_fix7_tools13_review2.py | none |
+| R2-9 | low | futures `store_record` returned a stored record of any status without engine or code checks (a path used only by tests) | follows the toolkit's reuse rule | test_v13_fix7_tools13_review2.py, test_v13_int_b.py | none |
+| S2-1 | high | saving or deleting a rule set wiped every saved rule set when rule_sets.json could not be read | an unreadable file is never overwritten: saving and deleting refuse and name the file; the list says it cannot be read | test_v13_fix7_account_rulesets.py, frontend/e2e/zz_v13_account.spec.ts | none |
+| S2-2 | medium | the Account page ran size 1 when the Size box was not a number, and wrote the text into the address | nothing runs and the box says why; the address carries only a size read as a number | frontend/e2e/zz_v13_account.spec.ts | none |
+| S2-3 | low | the futures import merged into an existing stored dataset without saying so | the preview says a dataset of that id is stored and how many bars would be replaced; replacing needs an explicit confirmation (in part: the command line `strata futures import` still merges without asking, documented) | test_v13_fix7_futures_cut_and_import.py | none |
+
+### 4.15 The held-out users (43 items)
+
+Eleven new simulated users (swing trader, thesis student, premium seller, ES scalper, risk manager, Discover skeptic, a trader
+writing in a second language, funded-account trader, keyboard user, returning user, strategy comparer) used the build of 07:31
+(engine 7.2.3) on a sandbox copy (docs/v13_evidence/users/round2/TRIAGE.md). Ids `users-r2-<id>` are the triage's. The triage's
+summary: the arithmetic held every time a user checked it by hand; several labels and framings around those numbers were wrong.
+The lead accepted what is listed under an engineer in users/round2/LEAD.md and sent the rest to the owner ("Not tonight").
+Corrections: fixes/w7c-*.md (server), w7-{studypage,comparepage,backtestpage,shell,library,lab}.md (pages, checked on sandbox
+builds by their engineers; no browser test covered them when this was written), w8-backend.md (every agreed field checked through a
+real server on a copy of the users' sandbox), w8-frontend.md (the page patches applied, and the blocker pages read in Chrome on a copy
+of the users' sandbox at 09:06: A1, A2, A3, A5, A11, A12, A13, A15 and B1 as corrected, no console errors). "In part" is counted as corrected.
+
+| id | group | what was wrong | outcome | test |
+|---|---|---|---|---|
+| A1 | blocker | values in basis points or dollars printed with "%" (100 times off) and their differences called "percentage points" | corrected in part: `value_kind`/`unit_label`; a stored record is restated when read, nothing rewritten (1d81bf227a57 reads "average +14.79 $ per $10,000", b3b3a8886d45 "-0.40 bp"); the Library list's heads too. Not done: chart_data and get_rows give such a measure the unit "" (no "%"), not "bp" | test_v13_fix7_studyback_units.py, test_v13_fix8_backend_heads.py |
+| A2 | blocker | a $50,000 futures account went to -$1,147 with no warning; the default $50,000 unlabelled | corrected in part: `account.wiped_out` (5d035b108081: "wiped out on 10 Dec 2026 ... $50,000 to -$1,147", 106.2%), trades after zero marked, default balance and "margin is not modelled" said. Not done: get_trades does not mark the trades after the wipe-out | test_v13_fix7_futures2_account.py |
+| A3 | blocker | the tool returned figures no page showed (the assistant quoted them); three different year cutoffs (5, 20, 30 sessions) | corrected: one cutoff, 20 sessions, everywhere (the short view's 30 too); the page shows each measure's spread block and the server's sentence | test_v13_fix7_words2_r2.py, test_v13_fix8_backend_heads.py |
+| A4 | serious | account pages headlined a pass rate for an account with no profit target, and 100% on 12 trades | corrected in part: answer kind "survival" (no pass rate, no interval), a warning under 30 trades. Not done: time counted in exchange trading days rather than traded days | test_v13_fix7_account2_survival.py |
+| A5 | serious | the comparison hid the one session that differed and said "no session made a difference" | corrected: `uncommon` and its sentence (155f0c393fc0 against ecba5283709e: 1 session, 31 Mar 2025, $535.00) | test_v13_fix7_assistant2_r2.py |
+| A6 | serious | two figures for one account moment (-$239.51, -$222.76); drawdown basis unstated | corrected: both figures are right (different starts, checked by hand on the 713 trades); each value is listed with its starts and its basis is said; the backtest page's drawdown tile gives its peak and trough dates, worked out when the record is read | test_v13_fix7_account2_survival.py, test_v13_fix8_frontend_views.py |
+| A7 | serious | a simulated-market result carried an "observed quotes" badge | corrected (result page and Library card) | none (page; sandbox build) |
+| A8 | serious | old results said "on time" for exits whose timing was never recorded | corrected: the same defect as R2-3 (4.14) | test_v13_fix7_words_exits.py |
+| A9 | serious | two results each claimed to be the other's re-run; re-run provenance wrong | corrected in part: only an earlier identical run can be "the same plan as X" (10 mutual claims became 5, none mutual); who ran it is recorded. Not done: a re-run's title (built on the page) | test_v13_fix7_assistant2_r2.py |
+| A10 | serious | a setting picked from twelve run together read "neighbouring settings were not run" | corrected: `batch` with the comparison's address | test_v13_fix7_assistant2_r2.py |
+| A11 | serious | the comparison chart could not draw strategies 9-12 even with others switched off | corrected (colours follow the switched-on strategies; the toggles are in the address) | none (page) |
+| A12 | serious | the session panel showed the wrong day and unlabelled values | corrected in part (labels, "Next in list", official close). Not done: every later day the measure reads | none (page) |
+| A13 | serious | spread exits priced past the spread's width or the position's maximum loss; credits cut off or misnamed | corrected in part: flagged in the trade's words and counted with its dollars (1e1507d6e0e5: 4 of 672 trades, $200.65 past the maximum loss); cells and debit wording fixed; no fill changed. Capping or tick rounding: the owner's decision | test_v13_fix7_words2_r2.py |
+| A14 | serious | opening-range futures study: wrong counts and labels | corrected in part ("128 side-days (64 trade dates)", "66 trades x 2 conventions"). Not done: an exchange early-close calendar; "start after the breakout bar" is in the owner's backlog | test_v13_fix7_futures2_words.py |
+| A15 | serious | Discover findings described with the wrong rule; chart dated "31 Dec 1969" | corrected (rule from the registered configuration, a pair's own figures, session dates) | test_v13_fix7_lab_r2.py |
+| A16 | serious | the user's refused investigation showed as "not concluded yet" | corrected (refused, with its reason; the box disabled and says why) | test_v13_fix7_lab_r2.py |
+| A17 | annoying | sentence-level errors ("from 57.1% in 2008 to 57.1% in 2008", a year printed "2,020", differences not from the shown figures) | corrected on the server (the subject's own baseline, rounded differences, a single-year sentence). Older stored texts still print "2,020" | test_v13_fix7_words2_r2.py |
+| A18 | annoying | titles did not say what the page computed | NOT corrected (not reached) | none |
+| B1 | annoying | an engine-changelog paragraph on every older card (10 of 11 users) | corrected: `stale.level` ("affected" or "older"), one line on cards, in the Library (with an "Out of date" filter) and on the result page, the reasons behind "What changed" (read in Chrome by W8-frontend) | test_v13_fix7_assistant2_r2.py |
+| B2 | annoying | statistics jargon in the largest sentence; long chat answers | corrected (plain lead sentence; short answers at most three sentences) | test_v13_fix7_words2_r2.py |
+| B3 | annoying | session and trade lists hid values, no sort | corrected in part (a column per measure, sort, a total row). CSV download: owner's backlog | none (page) |
+| B4 | serious | focus not held in the day sheet and the command palette; Library missing from the palette | corrected (focus trap, skip link, Library and "g l") | none (page) |
+| B5 | annoying | numbers asked for existed but the tool did not return them | corrected (left-out dates with reasons; dollar value of each futures distance) | test_v13_fix7_studyback_not_evaluable.py, test_v13_fix7_futures2_words.py |
+| B6 | annoying | "Change and run again" used programmer labels | corrected in part | none (page) |
+| B7 | annoying | year charts left out labels the text names | corrected: the shared bar chart rotates its labels above 12 bars and never hides one (applied by W8-frontend; its report does not say it looked at a year chart) | none |
+| B8 | annoying | the Futures page for a futures trader | corrected in part (wording). The overnight session: owner's backlog | none |
+| B9 | annoying | own work hard to find in the Library | corrected (filters by symbol, kind and maker; provenance in words) | none (page) |
+| B10 | cosmetic | an unexplained bell | corrected (says what it counts) | none (page) |
+| C1 | annoying | Discover took about 4 s on a quiet server | corrected: summary and findings cached by the registry's modification time (repeat 0.002 s). A finding page measured 14.6 s cold before the cache, on a busy machine; W8-frontend did not reproduce it (1.55 s for the request on a fresh server, 2.56 s for the page in Chrome; every one of the 177 findings opens in at most 4.1 s) | test_v13_fix7_lab_r2.py |
+| C2 | annoying | long batches had no progress and no cancel | corrected in part: a running-job row with Cancel for /api/jobs. The assistant's batches and /api/plan/run are not listed there | none (page) |
+| C3 | annoying | the Data page showed "market 0 B" while loading | corrected (skeleton) | none (page) |
+| D1 | polish | tables cut off (pair matrix, credit column, coverage) | corrected in part | none (page) |
+| D2 | polish | futures labels | corrected | test_v13_fix7_futures2_words.py |
+| D3 | polish | rounding differed between page and server (71.2%) | corrected (rounded once, like the server) | none (page) |
+| D4 | polish | "MCP server", a raw folder path and "JSON" in places a beginner meets first | NOT corrected (not in the files of the engineer assigned; the futures page still shows a folder path) | none |
+| D5 | polish | account page details | corrected in part (the form names fields it has no box for) | none |
+| D6 | polish | the unassigned-session sentence of the backtest page | NOT corrected (page text; not reached) | none |
+| D7 | polish | a withheld backtest's credit/debit sentence | corrected (patch applied by W8-backend) | none |
+| D8 | polish | "Add or remove" did not return to the comparison | corrected | none (page) |
+| D9 | polish | futures details | NOT corrected (not reached) | none |
+| D10 | polish | one p-value everywhere on Discover; class order explained | corrected in part | test_v13_fix7_lab_r2.py |
+| D11 | polish | "-0.00%" and chart labels on the study page | corrected | none (page) |
+| D12 | polish | regression and joint tests, a walk-forward page, an entry filter on credit, more than four measures | NOT corrected: owner's backlog | none |
+
+"none (page)" means the engineer checked it on a sandbox build of the pages and no automated test pins it; the final browser run is
+in docs/V13_REPORT.md section 14.
+
 ### 4.12 Row counts
 
 | source | rows | corrected | corrected in part (counted as corrected) | not corrected | designed |
@@ -543,9 +664,13 @@ named here exists (checked with ls); test files are in backend/tests/ unless the
 | second audit | 22 (4.1: 3, 4.2: 1, 4.4: 4, 4.7: 7, 4.8: 7) | 22 | recompute-studies-1, macos-app-5 | 0 | 0 |
 | review | 40 (4.1: 5, 4.2: 8, 4.9: 12, 4.10: 11, 4.11: 4) | 37 | F2, F3, F4, F5, M5 | 3: E3, F10, M1 | 0 |
 | after this document (4.13) | 22 | 20 | users-r1-A2, users-r1-A8, users-r1-A10 | 2: users-r1-A14, users-r1-B5 | 0 |
-| total | 166 | 154 | | 11 | 1 |
+| second review (4.14) | 21 | 18 | R2-2, S2-3 | 3: E2-7, E2-8, E2-9 | 0 |
+| held-out users (4.15) | 43 | 38 | A1, A2, A4, A9, A12, A13, A14, B3, B6, B8, C2, D1, D5, D10 | 5: A18, D4, D6, D9, D12 | 0 |
+| total | 230 | 210 | | 19 | 1 |
 
-Every finding of the four sources is placed exactly once. ai-bridge-6, corrected in part when this document was first written, is now
+Every finding of the six sources is placed exactly once. One defect was found twice: users-r2-A8 is review 2's R2-3 (corrected
+once, counted in both sources). The two regressions of older tests found during the night (section 6, item 2) are not counted: they
+were made and corrected tonight. ai-bridge-6, corrected in part when this document was first written, is now
 corrected in full (users-r1-A11); its row stays in the first audit's count. The research harness's custom-signal row (4.10, last row)
 is outside these counts. The commit message of the first round of corrections (45f7cd7) says "76 corrected"; that count
 includes ai-bridge-10, which its engineer judged designed behaviour.
@@ -566,13 +691,18 @@ includes ai-bridge-10, which its engineer judged designed behaviour.
 | M1 | correcting it changes what options rows are written while a team was still writing them | options findings in the laboratory keep the class they were written with |
 | users-r1-A14 | the cost model's default is the owner's decision (proposed: the larger of 3% and $0.01 a share) | each result reports its average slippage per option share in cents and warns when it is under a cent |
 | users-r1-B5 | the study language has no running all-history maximum or recovery time; building one tonight was decided against | the assistant refuses and names the nearest measure (the fall from the one-year high) |
-| Partial corrections | F2 (no finer bars), F3 (no horizon-correct baseline), F4 (store.load_plan), F5 (mark high), M5 (validation figures still returned), L3 (page regions vs stability), recompute-studies-1 (window measures over a partly overlapping hole), users-r1-A2 (execution model unchanged; a condition met and never carried out records nothing), users-r1-A8 (junk rows can still be stored), users-r1-A10 (compare and account answers have no page of their own) | as stated in the inventory |
+| E2-7 | measured, not changed: blocks of four times the window do not bring the miss rate to 5% | the 95% range of a multi-session outcome shorter than 10 sessions misses about 7 times in 100 instead of 5 (5-session outcome); read it as slightly too narrow |
+| E2-8 | the ladder-hole rule is the owner's decision (lead's ruling) | false refusals on real 0DTE ladders, and a ladder that is sparse everywhere is not seen as a hole |
+| E2-9 | not reached | "never downloaded" can be said of a strike that is stored and trades later that session; words and counts only, never a trade |
+| users-r2-A18, D4, D6, D9 | not reached tonight | titles that do not say what was computed; a folder path and technical words on the futures page; two page sentences; futures details |
+| users-r2-D12 and the "Not tonight" list | owner's backlog (docs/v13_evidence/users/round2/LEAD.md): A13's cap at the width and tick rounding (a change of the fill model), A14's "start after the breakout bar", B3's CSV download, D12, the overnight futures session of B8 | as stated |
+| Partial corrections | R2-2 (no per-job code check in the in-process runner), S2-3 (the command line still merges), the fourteen held-out users' items marked "in part" in 4.15, F2 (no finer bars), F3 (no horizon-correct baseline), F4 (store.load_plan), F5 (mark high), M5 (validation figures still returned), L3 (page regions vs stability), recompute-studies-1 (window measures over a partly overlapping hole), users-r1-A2 (execution model unchanged; a condition met and never carried out records nothing), users-r1-A8 (junk rows can still be stored), users-r1-A10 (compare and account answers have no page of their own) | as stated in the inventory |
 | Account M4 | cautious, not wrong: a failure that could only have moved to the entry day is reported as not decided | some starts read "not decided" where only the day is unknown |
 
 ## 6. Open when this was written, and what became of it
 
 First written at about 06:20 with eight open items; brought up to date at about 07:25 from the later engineers' accounts
-(fixes/w4-*.md, w5-*.md) and the code.
+(fixes/w4-*.md, w5-*.md) and the code, and again at about 09:20 (fixes/w6-*, w7*, w8-backend.md).
 
 Closed since:
 1. **Ladder-gap correction (E1) in the version and the stale table**: ENGINE_VERSION 7.2.2 with a history line; an affected.py
@@ -586,9 +716,14 @@ Closed since:
    true `stale`; the tool server refuses on a different code fingerprint, exit 4). Test: test_v13_int_b.py.
 5. **Merging and reclassifying the laboratory's registries**: done by the final adjudication (H3 row; docs/v13_evidence/lab/).
 6. **ai-bridge-6 on the result page**: corrected (users-r1-A11; test_v13_fix4_assistant_w5.py).
-7. **Engine version**: now 7.2.3 (targets and stops on recorded prices, late exits reported: 2.17, 4.13).
+7. **Engine version**: 7.2.3 (targets and stops on recorded prices, late exits reported: 2.17, 4.13), then 7.2.4 at about 08:24
+   (the second review: sizing by the loss at the stop counts slippage, a late exit keeps each rule's own first minute and names
+   every leg it waited for, a stop met and never carried out is recorded: 4.14). plan/affected.py marks, for 7.2.3, users-r1-A1
+   (a target or stop with slippage: "running it again gives the corrected result"), users-r1-A2 ("may be": a price exit with no
+   record of when its level was reached) and v13-fix6-not-stored-kind (how skipped entries are counted; no figure changes); for
+   7.2.4, review2-E2-1 (sized by the loss at the stop with slippage: "every dollar figure changes").
 
-Still open:
+Still open at 07:25 (items 1, 2, 3 and 6 are closed since, and each says so; 4, 5 and 7 are still open; 8 was added at 09:20):
 1. **Browser tests failing on CI for commit e526ec0 (run 48787714061)**, both pinned to behaviour corrected on purpose:
    - e2e/zz_v11_states: its helper backend/tests/e2e_v11_states.py works out a result id with the formula from before the
      engine version (and data/code identity) became part of every id, and relies on a stored record being written over, which
@@ -597,12 +732,26 @@ Still open:
      now refuses any path that is not an executable file called claude (ai-bridge-4).
    (The earlier CI failure, run 48659254685 at 3789fa7, was corrected in commit 6411a65 and went green.) A browser-test engineer
    was to correct both specs after the last engine change.
-LEAD TO FILL: whether zz_v11_states and zz_v121 were corrected and the browser suite's final result.
+   Closed: both specs were corrected in commit 06badb3 (the helper takes the result id from the toolkit; the test uses a real
+   executable called claude in a temporary folder), no product file edited. The browser-test engineer's full run the build server's
+   way, on a copy of the 07:48 tree with Chrome: 132 passed, 0 failed, 0 skipped (fixes/w6-e2e.md). The build server then passed on
+   06badb3 (run 48820534100). Not run that time: the build server's own downloaded chromium. The final browser run after the last fix
+   passes is in docs/V13_REPORT.md section 14.
 2. **A regression in an older engine test**, found at 07:10: tests/test_v7_expansion.py (a percent out-of-the-money strike beyond
    the band) expects the skip reason `contract_not_stored` and gets `no_recent_trade`; five such failures (4 in test_v7_expansion,
    1 in test_v7_experiment). The build server was green at e526ec0, so a change of this night caused it. An engineer was assigned
    at 07:12 (fixes/w6-ENG-regress.md).
-LEAD TO FILL: cause and correction of the test_v7_expansion regression, with its test.
+   Closed at 07:31 (fixes/w6-ENG-regress.md): 9 failures, 2 causes. (a) The five test_v7_* failures: wave 2's correction of a price's
+   age (measured from the start of its bar) made every fixture print stale at the order's last minute, and contract selection said
+   "all N candidates filtered" before checking the stored strike band. Now the band is checked first
+   (`selection._beyond_band_when_all_filtered`), both refusal branches share one rule, three readiness-word expectations in
+   test_v7_expansion.py were updated with comments, and test_v13_fix6_engine_refusal_kind.py pins 42 refusal texts; plan/affected.py
+   marks it as v13-fix6-not-stored-kind (7.2.3: how skipped entries are counted, no trade or figure changes). (b) Four
+   test_v4_research failures: wave 2 rounded every official close to the cent, which also moved closes that are not cent prices
+   (the fractional prices before 2001). Now a close is snapped to the cent only when it lies within float noise of one
+   (`market.cent_close`; the audit applies the same rule in its own code); test_v13_fix6_engine_cent_close.py. The engineer's
+   harness: 37 plans identical before and after. Review 2 later found `cent_close` identical to the audit's copy on all 31,509
+   stored official closes of SPY, QQQ, IWM and VIX.
 3. **Labels in plan/affected.py** (closed at 07:31): the two 7.2.0 study entries were keyed `statistics-5` and `statistics-6` although
    the corrections they describe are the first audit's statistics-3 (multi-session outcomes) and statistics-4 (small counts). The
    keys now read `statistics-3` and `statistics-4`; the sentences shown to you were right throughout and are unchanged.
@@ -614,7 +763,16 @@ LEAD TO FILL: cause and correction of the test_v7_expansion regression, with its
 6. **Exit fields on the pages**: the trigger basis, late exits and slippage per share were being wired into the library, the
    insight and the backtest page when this was written (fixes/w6-FIELDS.md), with the recost rule for 7.2.3 records (a backtest
    whose every trade was checked on recorded prices can be recalculated at other costs).
-LEAD TO FILL: what W6-backend and W6-frontend landed of item 6 (and the recost rule), with their tests.
+   Closed at 07:28 (fixes/w6-backend.md, w6-frontend.md): trade rows carry `exit_words` and `exit_late`; the view carries the
+   trigger basis, `late_price_exits` and the slippage per share; "what to be careful about" gains late price exits, slippage under a
+   tick (in cents, with the break-even) and the trigger basis; the pages show the exit words, the trigger basis and the slippage per
+   share under the costs. Recost rule: a backtest whose every trade has trigger_basis "recorded" can be recalculated at other costs
+   (plan/compare.py `recostable`). Tests: test_v13_fix6_reporting.py, test_v12_library.py, test_v13_r2_break_even.py (updated),
+   frontend/e2e/zz_w6_frontend.spec.ts (5 of 5). Not done: "cents a contract beside the percent" on the page; futures candles in
+   points not seen (no bars in that sandbox).
+8. **Since 07:42** (sections 4.14, 4.15): the second review and the held-out users' round; what was not corrected is in section 5.
+   The table that marks older results still has no entry for E2-2 (the words of 7.2.3 records can name the wrong minute) or E2-5
+   (withheld runs that can now confirm).
 7. **Not applied by choice or by time**: a README paragraph on Check for Updates; removing "lab" from the assistant's offered list
    (rejected: a dispatch-level refusal is the real fix).
 
@@ -631,7 +789,9 @@ cd backend
 .venv/bin/python -m pytest -p no:warnings -q tests/test_v13_fix5_*.py   # targets and stops on recorded prices, late exits
 ```
 
-(The project's rule is to run these files rather than the whole suite, which held 4,209 passing tests at commit 45f7cd7 and more since.)
+(The project's rule is to run these files rather than the whole suite, which held 4,209 passing tests at commit 45f7cd7 and 4,723
+passing, 273 skipped at commit 06badb3; later counts in docs/V13_REPORT.md section 14.) The second review's and the held-out users'
+corrections: `tests/test_v13_fix7_*.py tests/test_v13_fix8_*.py`.
 
 To see what a stored result says about itself: open it in the library (the row says "out of date"; the page says why and offers
 "Run it again"), or ask the assistant for `get_result`, which carries `stale`.
@@ -648,5 +808,6 @@ cd backend
 Measured comparisons: docs/v13_evidence (see its README.md) holds futures_data_sources.md, lab/ (RESEARCH_REPORT.md,
 LEADERBOARD.json), the recalculation tables (recalculation/), the ladder-hole scan of section 2.3
 (corrections/w3fxengine_ladder_hole_scan/), the auditors' and reviewers' findings and reproductions (audit/), the engineers'
-accounts (corrections/), the statistics calibrations (statistics/), the speed measurements (performance/) and the simulated
-users' round (users/).
+accounts (corrections/), the statistics calibrations (statistics/), the speed measurements (performance/, and performance/stage2/
+for the change of 31281de), the simulated users' rounds (users/, users/round2/), the second review (audit/review2/) and the live
+test of the assistant (bridge/).

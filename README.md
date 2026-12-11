@@ -100,9 +100,10 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
 
 ## What V13 changes
 V13 adds futures, an account-rule simulator and a research laboratory, makes stored results permanent and self-describing,
-and corrects what three reviews, ten simulated users and two independent recalculations found wrong. Several corrections
-change what an options backtest reports; the engine is now **7.2.3** (`backend/strata/config.py`, whose history comment
-lists every correction that changes a result). The full account is [docs/V13_REPORT.md](docs/V13_REPORT.md); every defect,
+and corrects what two audits, two adversarial reviews, two rounds of simulated users (ten, then eleven
+held-out ones) and two independent recalculations found wrong: 230 defects, 210 corrected (some in part), 19 not, 1 judged
+designed behaviour. Several corrections change what an options backtest reports; the engine is now **7.2.4**
+(`backend/strata/config.py`, whose history comment lists every correction that changes a result, 7.2.0 to 7.2.4). The full account is [docs/V13_REPORT.md](docs/V13_REPORT.md); every defect,
 its correction, its test and its effect on stored results is in [docs/V13_AUDIT.md](docs/V13_AUDIT.md); the evidence is in
 `docs/v13_evidence/` (see its README).
 
@@ -122,19 +123,26 @@ What you can now do:
   targets, ticks, commissions and a daily loss limit, on NQ, ES, RTY, YM and their micros; each result calculated twice and
   given figures only when the two agree. The stored bars are a **sample**: delayed bars collected once on 2026-12-11 from a
   public chart service that Strata never fetches itself, 67 trade dates of the front contract (2026-09-10 to 2026-12-11).
-  Micros are priced from their mini's bars. Deep history is your own purchase, imported on the Futures page or with
-  `strata futures import`.
+  Micros are priced from their mini's bars. A futures account that reaches zero says when it was wiped out ("wiped out on
+  10 Dec 2026 ... $50,000 to -$1,147"), marks the trades after it, and says the starting balance was the default and that
+  margin is not modelled. Deep history is your own purchase, imported on the Futures page or with `strata futures import`.
 - **The account-rule simulator** (/account, [docs/ACCOUNT.md](docs/ACCOUNT.md)): would a backtest's trades have survived a
   balance, a profit target, a static or trailing drawdown and a daily loss limit? One account, the pass rate over every
-  start day (with its bounds), and Monte Carlo accounts. All simulations on recorded trades.
+  start day (with its bounds), and Monte Carlo accounts. With no profit target the answer is survival ("survived to the end
+  of the data: X of N"), with no pass rate and no interval. All simulations on recorded trades.
 - **The Discover page and the research record** (/discover, [docs/LAB.md](docs/LAB.md)): the laboratory runs strategy ideas on
   SPY, QQQ and IWM shares under a fixed protocol (development 2016-2021, validation 2022-2024, a holdout 2025-2026 that can
   be spent once, from this page only) and records every configuration. Tonight's programme: 168 hypothesis families,
-  18,944 configurations, 190 findings: 2 Exploratory, 40 Inconclusive, 148 Rejected, no holdout spent. No convincing edge
-  was found ([report](docs/v13_evidence/lab/RESEARCH_REPORT.md)).
-- **Pages:** one navigation frame; a home page that says what this data folder holds; "Change and run again" shows every
-  number of the plan as a field; "Ask about this" from a result page; per-group tables on grouped studies; each trade row
-  says what closed it; a not-found page instead of a developer error.
+  18,944 configurations, 190 findings in the registry: 2 Exploratory, 40 Inconclusive, 148 Rejected; the Discover page
+  lists 177 after merging repeats (1, 33, 143); no holdout spent. No convincing edge was found
+  ([report](docs/v13_evidence/lab/RESEARCH_REPORT.md)).
+- **Pages:** one navigation frame (8 items); a home page that says what this data folder holds; "Change and run again" shows
+  every number of the plan as a field; "Ask about this" from a result page; per-group tables on grouped studies; each trade
+  row says what closed it; a not-found page instead of a developer error. An older result shows one line by level ("affected":
+  a named correction may change it; "older": made with an earlier engine, no named correction applies), with the reasons
+  behind "What changed".
+- **Units on measures that are not percents.** A measure the plan scales (basis points, dollars per $10,000, points) is
+  printed with its unit and never with "%"; a stored record is restated when read, never rewritten.
 - **The Mac application** (version 13.0): the engine, its workers and the tool server refuse to calculate when the code on
   disk changed after they started, and the window offers a restart; a failed update puts the copy back and says which step
   failed; a missing data disk is said in words; "Install the Research Tools" adds the MCP package; a failed interface build
@@ -160,6 +168,14 @@ What changes in an options backtest (re-run a stored one to see it; the old reco
   the trade now says when the level was reached, when it was carried out and which leg it waited for ("stop reached at
   13:43 ..., carried out 11 minutes later: the 575 put had not traded"), and the result counts such exits. Never "at the
   planned time" again for those.
+- **Engine 7.2.4 (the second review).** Sizing by the loss at the stop counts the slippage of the entry and of the exit at
+  the stop (before, more slippage bought a credit position more units: a $600 budget bought 75/100/300 units at 0/1/3 cents,
+  now 75/50/30); a late exit keeps the first minute each rule was met and names every leg it waited for; a target or stop met
+  on the legs' last known prices and never carried out is recorded and counted. A stored backtest sized by the loss at the
+  stop with slippage is marked out of date.
+- **Faster, with the same trades.** Minutes on which no rule can act skip the rule phases, and a session's option chain is
+  built without two sorts (commit 31281de): one backtest about 7.8 s instead of 10.8 s in a fresh process, 32 of 32 real
+  plans identical; `STRATA_ENGINE_PLAIN_LOOP=1` turns it off.
 - Also: the age of a price is measured from the start of its bar; a skipped strike that was never downloaded has its own
   reason; a backtest with no costs says so in its headline; an end-of-day or modeled backtest is audited against its own
   kind of price instead of being always withheld; the average slippage per option share is reported in cents.
@@ -170,9 +186,9 @@ sessions get block ranges (three times the window) and no z-test; small counts g
 new ones 4-6%.
 
 Not done, and stated where it applies: dividends on shares held in a position are not paid (the amount is stated);
-the single options backtest still takes about 10 s against a 3-5 s target; the options research ran on the engine before
-tonight's corrections and is provisional. The full list is section 3 of [docs/V13_REPORT.md](docs/V13_REPORT.md).
-
+the single options backtest still takes about 6-8 s against a 3-5 s target, and 100 configurations about 7.5 minutes on two
+workers against 30-60 s; the options research ran on the engine before tonight's corrections and is provisional. The full
+list is section 3 of [docs/V13_REPORT.md](docs/V13_REPORT.md); decisions left to you are its section 13. 
 ## What V12.1 changes
 V12.1 adds no research feature and changes no calculation. It makes Strata open like any other Mac application: no
 terminal, no commands, no server to start by hand. What was checked, and what was not, is listed at the end of this
@@ -1379,7 +1395,10 @@ counted as "condition false".
   entry at recorded prices; slippage and commissions are charged on the fills only. An exit requested
   without a fresh quote is deferred to the next one and recorded with both timestamps; a price exit
   that waited for a leg also records the minute its level was reached on the legs' last known prices
-  and the leg it waited for. If a loss-side and a profit-side rule fire together, the loss is
+  and the leg it waited for. Since engine 7.2.4 a target or stop met on the legs' last known
+  prices that is never carried out (another rule or settlement ends the trade first) is recorded
+  and counted, and sizing by the loss at the stop counts the slippage of the entry and of the exit
+  at the stop. If a loss-side and a profit-side rule fire together, the loss is
   recorded and the trade is flagged.
 - **An exit at the close.** A clock exit at or after the session's close (16:00, or 13:00 on an
   early close) is carried out at the close. A contract that expires that day is then sold at its
@@ -1503,7 +1522,7 @@ alongside builder runs. JSON `BacktestConfig` files work the same way.
 
 ## Testing & validation
 ```bash
-cd backend && .venv/bin/python -m pytest          # over 4,400 tests (4,209 passed, 273 skipped at 45f7cd7), ~9 min, no network
+cd backend && .venv/bin/python -m pytest          # about 5,000 tests (4,723 passed, 273 skipped at 06badb3), ~8 min, no network
 cd backend && .venv/bin/strata validate           # fourteen steps on real observations, ~15 seconds
 cd backend && .venv/bin/strata bench --check      # performance against the recorded baseline
 cd backend && STRATA_LIVE=1 .venv/bin/python -m pytest tests/test_live.py -rs   # opt-in, per provider
@@ -1775,9 +1794,11 @@ scripts/       setup.sh · dev.sh · init_db.sh · docker-entrypoint.sh
 - **The collector needs a machine that is awake** to collect. With Alpaca as its source the next
   cycle picks up every session since the last stored one; with Yahoo a laptop that sleeps through
   the close misses that session for good, and the collector says so.
-- **Free intraday underlying history is short** (about a month of 1-minute bars from Yahoo), so
-  intraday rules have small samples until more history is loaded. Sessions without fine enough
-  bars are excluded and counted, not treated as "no signal".
+- **Free intraday underlying history from Yahoo is short** (about a month of 1-minute bars). It is
+  not short in Strata once Alpaca is used: a free Alpaca key reaches back to 2016-01-04 for
+  1-minute stock bars (Market data above), and the data folder V13 was built against stores
+  one-minute bars of SPY, QQQ and IWM from 2016. Sessions without fine enough bars are excluded
+  and counted, not treated as "no signal".
 - **Modeled premiums** ignore real skew dynamics, liquidity and event pricing. They are estimates.
 - **The built-in interpreter** understands common phrasings, not arbitrary English. When it
   cannot read part of a request it quotes that part rather than guessing.

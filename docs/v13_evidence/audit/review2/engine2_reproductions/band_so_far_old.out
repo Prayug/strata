@@ -1,0 +1,3 @@
+index rows for the 505 call: [{'date': datetime.date(2024, 3, 4), 'strike': 505.0, 'right': 'C', 'bars': 4, 'status': 'ok'}]
+status empty trades 0
+headline: SPY, 2024-03-04 to 2024-03-04: no trade: all 1 entry moments were skipped, most often because the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded) (1).

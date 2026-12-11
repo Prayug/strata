@@ -1,0 +1,7 @@
+SPY: 8525 official closes (1993-01-29 to 2026-12-10); engine and audit rule differ on 0; snapped 6223; not a cent price after the snap: 1762 [('1993-01-29', 43.9375), ('1993-02-02', 44.34375), ('1993-02-03', 44.8125), ('1993-02-05', 44.96875), ('1993-02-08', 44.96875)]
+QQQ: 6983 official closes (1999-03-10 to 2026-12-10); engine and audit rule differ on 0; snapped 6220; not a cent price after the snap: 331 [('1999-03-10', 51.0625), ('1999-03-11', 51.3125), ('1999-03-12', 50.0625), ('1999-03-16', 51.9375), ('1999-03-17', 51.5625)]
+IWM: 6675 official closes (2000-05-26 to 2026-12-10); engine and audit rule differ on 0; snapped 5692; not a cent price after the snap: 626 [('2000-05-26', 45.71875), ('2000-05-30', 47.40625), ('2000-05-31', 47.578125), ('2000-06-01', 48.65625), ('2000-06-02', 51.1875)]
+VIX: 9326 official closes (1990-01-02 to 2026-11-27); engine and audit rule differ on 0; snapped 0; not a cent price after the snap: 0 []
+synthetic values: [(218.00999450683594, 218.01, 218.01, True), (0.005, 0.005, 0.005, True), (1.005, 1.005, 1.005, True), (2.675, 2.675, 2.675, True), (100.125, 100.125, 100.125, True), (548.6199951171875, 548.62, 548.62, True), (1e-09, 1e-09, 1e-09, True), (0.0, 0.0, 0.0, True), (123456.7890625, 123456.79, 123456.79, True), (99.99499999, 99.99499999, 99.99499999, True)]
+400000 synthetic float32 cent prices: engine==audit True all snapped to a cent True
+400000 synthetic sub-cent prices: engine==audit True moved 7155

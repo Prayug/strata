@@ -1,0 +1,92 @@
+{
+ "id": "17972204784e",
+ "title": "How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+ "created": "2026-12-11T15:43:10+00:00",
+ "running": false,
+ "turns": [
+  {
+   "n": 1,
+   "question": "How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+   "status": "done",
+   "text": "Since 2016, SPY closed higher the day after a fall of 1% or more on **167 of 307 occasions (54.4%)**. That's about the same as any other day: it closed higher on 54.8% of all the other sessions.\n\n**How I counted it:** a \"fall\" is a session that closed at least 1% below the close before it. \"Closed higher\" means the next session closed above that falling day's close. The data runs from 2016-01-04 to 2026-12-10, which is 2,751 sessions.\n\n**What supports it:**\n- The likely range for the true share is 48.8% to 59.9%.\n- The 0.4-point gap from other days is the kind of difference that would show up about 90 times in 100 by pure chance. In other words, there's no sign that a 1% drop made a higher close the next day any more or less likely.\n- The year matters a lot. The share was as low as 34.4% in 2022 (22 of 64), when big drops often came one after another. It was as high as 73.3% in 2025 (22 of 30). 2017 had too few drops to judge.\n\n**What to be careful about:**\n- Large drops tend to come in clusters. That makes the real uncertainty bigger than the range above suggests.\n- 6 of the 307 days were ex-dividend days. On those, the change includes the dividend coming out of the price.\n- This counts only direction (up or down), not how far the price moved. The past share isn't a forecast.\n\nThe result's page is /r/046cc79e7fef, and it can list every one of the 307 days.",
+   "steps": [
+    {
+     "id": "toolu_01XZs5MD13XpeGLVpMUePG1g",
+     "tool": "plan_guide",
+     "label": "Reading how to write a research plan",
+     "status": "done",
+     "seconds": 0.0,
+     "result_id": null
+    },
+    {
+     "id": "toolu_01Kszyk9r6wcAgQ7Ld5mC3gU",
+     "tool": "run_study",
+     "label": "Running a study: How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+     "status": "done",
+     "seconds": 2.2,
+     "result_id": "046cc79e7fef"
+    }
+   ],
+   "results": [
+    "046cc79e7fef"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 18,
+    "not_found": []
+   },
+   "seconds": 17.1,
+   "started": "2026-12-11T15:43:10+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 65,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  },
+  {
+   "n": 2,
+   "question": "And the same for QQQ?",
+   "status": "done",
+   "text": "QQQ closed higher the day after a fall of 1% or more on **247 of 448 occasions (55.1%)** since 2016. That's again about the same as any other day: it closed higher on 56.1% of all the other sessions. SPY was 54.4% (167 of 307), so the two look alike.\n\n**Same definitions as for SPY:** a fall is a close at least 1% below the close before it, and \"closed higher\" means the next close is above that day's close. The data runs from 2016-01-04 to 2026-12-10.\n\n**What supports it:**\n- The likely range for the true share is 50.5% to 59.7%.\n- The 1.0-point gap below other days would show up about 69 times in 100 by pure chance, so it's no sign that a drop changes what happens the next day.\n- QQQ had more 1% drops than SPY (448 against 307) because it swings more, so its figure rests on more days.\n- As with SPY, 2022 was the weak year: 38.6% (34 of 88). The best was 83.3% in 2017, but that's only 12 days.\n\n**What to be careful about:** the same as for SPY. Big drops come in clusters, so the real uncertainty is wider than the range above. 7 of the days were ex-dividend days, where the change includes the dividend coming out. This counts only direction, not how far the price moved.\n\nThe result's page is /r/db418d0e01f7.",
+   "steps": [
+    {
+     "id": "toolu_01ADTNz9fmPTRo3wifgMBKtq",
+     "tool": "run_study",
+     "label": "Running a study: And the same for QQQ?",
+     "status": "done",
+     "seconds": 1.9,
+     "result_id": "db418d0e01f7"
+    }
+   ],
+   "results": [
+    "db418d0e01f7"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 19,
+    "not_found": []
+   },
+   "seconds": 13.9,
+   "started": "2026-12-11T15:44:13+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 65,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  }
+ ]
+}

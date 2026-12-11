@@ -1,0 +1,5 @@
+loaded module has the B edit: False
+fingerprint this process (running A) puts on its results: 79b83f311863edb6
+fingerprint of code B (a fresh process on B)           : 79b83f311863edb6
+fingerprint of code A (a fresh process on A)           : 66649a8e6864efff
+results computed by A are labelled B: True

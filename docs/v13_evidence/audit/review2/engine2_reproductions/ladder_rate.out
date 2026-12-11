@@ -1,0 +1,21 @@
+SPY: 0DTE session-sides 1456; usual spacing (median) counts {1.0: 1456}; ladders with some gap wider than the usual spacing: 101 (6.9%)
+   0% out of the money: taken 1449, refused as IN A GAP 0 (0.00%), beyond the stored range 7 (0.48%)
+   0.5% out of the money: taken 1437, refused as IN A GAP 4 (0.27%), beyond the stored range 15 (1.03%)
+   1% out of the money: taken 1426, refused as IN A GAP 6 (0.41%), beyond the stored range 24 (1.65%)
+   2% out of the money: taken 1304, refused as IN A GAP 14 (0.96%), beyond the stored range 138 (9.48%)
+   3% out of the money: taken 766, refused as IN A GAP 9 (0.62%), beyond the stored range 681 (46.77%)
+   gap examples (date, right, strike wanted, (below, above), usual spacing, lowest, highest, strikes): [('2025-08-15', 'C', 662.74, (660.0, 665.0), 1.0, 625.0, 665.0, 37), ('2024-03-13', 'C', 526.29, (525.0, 530.0), 1.0, 501.0, 530.0, 26), ('2024-05-06', 'C', 521.74, (520.0, 525.0), 1.0, 495.0, 527.0, 29), ('2024-12-09', 'C', 622.82, (620.0, 625.0), 1.0, 589.0, 625.0, 33)]
+QQQ: 0DTE session-sides 1456; usual spacing (median) counts {0.5: 4, 0.7799999999999727: 2, 1.0: 1450}; ladders with some gap wider than the usual spacing: 67 (4.6%)
+   0% out of the money: taken 1424, refused as IN A GAP 2 (0.14%), beyond the stored range 30 (2.06%)
+   0.5% out of the money: taken 1417, refused as IN A GAP 2 (0.14%), beyond the stored range 37 (2.54%)
+   1% out of the money: taken 1388, refused as IN A GAP 6 (0.41%), beyond the stored range 62 (4.26%)
+   2% out of the money: taken 1202, refused as IN A GAP 8 (0.55%), beyond the stored range 246 (16.90%)
+   3% out of the money: taken 769, refused as IN A GAP 10 (0.69%), beyond the stored range 677 (46.50%)
+   gap examples (date, right, strike wanted, (below, above), usual spacing, lowest, highest, strikes): [('2026-11-05', 'C', 666.46, (665.0, 671.0), 1.0, 659.0, 713.0, 50), ('2025-08-13', 'C', 591.95, (590.0, 595.0), 1.0, 562.0, 595.0, 30), ('2025-06-25', 'C', 551.98, (550.0, 555.0), 1.0, 523.0, 555.0, 29), ('2024-01-19', 'C', 423.29, (423.0, 423.78), 0.5, 400.0, 426.0, 53)]
+IWM: 0DTE session-sides 1420; usual spacing (median) counts {0.5: 10, 1.0: 1410}; ladders with some gap wider than the usual spacing: 16 (1.1%)
+   0% out of the money: taken 1395, refused as IN A GAP 0 (0.00%), beyond the stored range 25 (1.76%)
+   0.5% out of the money: taken 1386, refused as IN A GAP 3 (0.21%), beyond the stored range 31 (2.18%)
+   1% out of the money: taken 1365, refused as IN A GAP 3 (0.21%), beyond the stored range 52 (3.66%)
+   2% out of the money: taken 1202, refused as IN A GAP 1 (0.07%), beyond the stored range 217 (15.28%)
+   3% out of the money: taken 796, refused as IN A GAP 2 (0.14%), beyond the stored range 622 (43.80%)
+   gap examples (date, right, strike wanted, (below, above), usual spacing, lowest, highest, strikes): [('2024-03-15', 'P', 201.4, (201.0, 202.0), 0.5, 195.0, 209.0, 22), ('2024-03-15', 'P', 200.39, (200.0, 201.0), 0.5, 195.0, 209.0, 22), ('2024-02-09', 'C', 200.34, (200.0, 201.0), 0.5, 190.0, 203.0, 25), ('2024-02-09', 'C', 201.33, (201.0, 202.0), 0.5, 190.0, 203.0, 25)]

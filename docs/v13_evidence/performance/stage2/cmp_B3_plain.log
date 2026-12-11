@@ -1,0 +1,10 @@
+comparing out/ref3 (reference) with out/B3_plain
+prof_0935: IDENTICAL (status confirmed, trades 712, error None)
+r3: IDENTICAL (status confirmed, trades 719, error None)
+x_after_minutes: IDENTICAL (status confirmed, trades 1386, error None)
+y_pt_sl: IDENTICAL (status confirmed, trades 712, error None)
+y_multi_time: IDENTICAL (status confirmed, trades 2845, error None)
+y_spread_exp: IDENTICAL (status confirmed, trades 669, error None)
+y_premium_pct: IDENTICAL (status confirmed, trades 519, error None)
+x_weekly: IDENTICAL (status confirmed, trades 145, error None)
+8/8 identical

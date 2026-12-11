@@ -1,0 +1,1001 @@
+{
+ "kind": "backtest",
+ "plan": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "period": {
+   "start": "2024-03-04",
+   "end": "2024-03-04"
+  },
+  "legs": [
+   {
+    "id": "sp",
+    "side": "sell",
+    "right": "put",
+    "quantity": 1,
+    "strike": {
+     "type": "atm",
+     "points": 0.0,
+     "strikes": 0
+    },
+    "expiration": {
+     "days": 0,
+     "weeks_ahead": 0
+    }
+   },
+   {
+    "id": "lp",
+    "side": "buy",
+    "right": "put",
+    "quantity": 1,
+    "strike": {
+     "type": "from_leg",
+     "leg": "sp",
+     "points": -5.0
+    },
+    "expiration": {
+     "days": 0,
+     "weeks_ahead": 0
+    }
+   }
+  ],
+  "shares": 0,
+  "positions": [],
+  "entry": {
+   "at": [
+    {
+     "clock": "10:00",
+     "zone": "America/New_York",
+     "minutes": 0
+    }
+   ],
+   "where": []
+  },
+  "exits": {
+   "profit_target": {
+    "percent": 50.0
+   },
+   "stop_loss": {
+    "percent": 100.0
+   },
+   "sessions_later": 0,
+   "on_expiration_day": false,
+   "hold_to_expiration": true
+  },
+  "size": {
+   "type": "contracts",
+   "value": 1.0,
+   "basis": "max_loss",
+   "at_least_one": false
+  },
+  "account": {
+   "capital": 100000.0,
+   "reinvest": true
+  },
+  "costs": {
+   "commission_per_contract": 0.0,
+   "slippage_percent": 0.0,
+   "slippage_dollars": 0.0
+  },
+  "prices": "auto",
+  "assumptions": []
+ },
+ "reading": "On SPY, from 2024-03-04 to 2024-03-04. The position (one unit): (1) sell 1 put at the at-the-money strike (the listed strike nearest SPY's price at entry); (2) buy 1 put at the listed strike nearest $5 below leg 1's strike; every leg expiring the same day as the entry, and only that exact expiration (no trade when none is listed). Opened at 10:00 New York time, on every session; one position at a time (nothing in this plan lets two be open together). It ends at whichever comes first: take the profit when it can be bought back for half the credit received (a gain of 50% of the credit); stop out when buying it back costs twice the credit received (a loss of 100% of the credit); otherwise hold it to expiration, where it is settled at its value against SPY's official close. Size: 1 unit of the position per trade. Account: $100,000 at the start. Costs: no commission; option fills at the recorded prices, with no slippage. Prices: the recorded intraday option trades (one-minute bars): targets and stops are looked at once a minute (chosen because the plan enters or exits during the session, which only the recorded intraday option trades can price).",
+ "parts": [
+  {
+   "path": "symbol",
+   "role": "instrument",
+   "text": "SPY"
+  },
+  {
+   "path": "period",
+   "role": "period",
+   "text": "from 2024-03-04 to 2024-03-04"
+  },
+  {
+   "path": "legs[0]",
+   "role": "leg",
+   "text": "sell 1 put at the at-the-money strike (the listed strike nearest SPY's price at entry)"
+  },
+  {
+   "path": "legs[1]",
+   "role": "leg",
+   "text": "buy 1 put at the listed strike nearest $5 below leg 1's strike"
+  },
+  {
+   "path": "legs",
+   "role": "leg",
+   "text": "every leg expiring the same day as the entry, and only that exact expiration (no trade when none is listed)"
+  },
+  {
+   "path": "entry.at[0]",
+   "role": "entry",
+   "text": "at 10:00 New York time"
+  },
+  {
+   "path": "entry.max_open",
+   "role": "entry",
+   "text": "one position at a time (nothing in this plan lets two be open together)"
+  },
+  {
+   "path": "exits.profit_target",
+   "role": "exit",
+   "text": "take the profit when it can be bought back for half the credit received (a gain of 50% of the credit)"
+  },
+  {
+   "path": "exits.stop_loss",
+   "role": "exit",
+   "text": "stop out when buying it back costs twice the credit received (a loss of 100% of the credit)"
+  },
+  {
+   "path": "exits.hold_to_expiration",
+   "role": "exit",
+   "text": "hold it to expiration, where it is settled at its value against SPY's official close"
+  },
+  {
+   "path": "size",
+   "role": "size",
+   "text": "1 unit of the position per trade"
+  },
+  {
+   "path": "account",
+   "role": "account",
+   "text": "$100,000 at the start"
+  },
+  {
+   "path": "costs",
+   "role": "costs",
+   "text": "no commission; option fills at the recorded prices, with no slippage"
+  },
+  {
+   "path": "prices",
+   "role": "prices",
+   "text": "the recorded intraday option trades (one-minute bars): targets and stops are looked at once a minute (chosen because the plan enters or exits during the session, which only the recorded intraday option trades can price)"
+  }
+ ],
+ "assumptions": [],
+ "conventions": [
+  "A session is the regular trading day, 09:30 to 16:00 New York time (13:00 on an early close). Prices are adjusted for splits, not for dividends.",
+  "Every option is bought or sold at its last recorded trade (from one-minute bars), made worse by the slippage in the plan.",
+  "Targets and stops are looked at once a minute; a price can jump through a stop between two looks, and the loss is then larger than the stop.",
+  "An option still open at its expiration is settled at its value against the underlying's official close that day.",
+  "A position's maximum loss is its loss at expiration. Closed before expiration, its legs are bought and sold at their own last recorded prices, which were not made at the same moment, so a trade can lose more than that; the result counts such trades and says by how much.",
+  "Early assignment of a sold option is not modelled.",
+  "An entry for which a leg has no recorded trade in the five minutes before it is not taken, and such entries are counted and reported; so is an entry on a session whose option record is stored only in part.",
+  "An exit is made at the minute the plan's rule decides it when every leg has a trade in the five minutes before; otherwise it waits for the first minute at which every leg has one. At the session's close it is made at each leg's last trade of the session, however old, when every leg traded that session; when one did not, it is carried to the next session. An option still open at its expiration is settled. Each trade says how its exit was made (at the planned time, from an older trade, later than planned, or settled), and none but the first is counted as on time.",
+  "A position that still has no exit price when the stored prices end is left out of every figure and counted apart. A session and contract that was never downloaded is not taken to mean that the contract did not trade: a result whose trades were held through one is withheld until it is fetched."
+ ],
+ "prices": {
+  "used": "intraday",
+  "why": "the plan enters or exits during the session, which only the recorded intraday option trades can price, so the recorded intraday option trades are used"
+ },
+ "period": {
+  "asked": {
+   "start": "2024-03-04",
+   "end": "2024-03-04"
+  },
+  "tested": {
+   "start": "2024-03-04",
+   "end": "2024-03-04",
+   "sessions": 1
+  },
+  "note": null
+ },
+ "seconds": {
+  "moments": 0.033,
+  "engine": 0.172,
+  "audit": 0.028
+ },
+ "entries": {
+  "sessions_in_period": 1,
+  "sessions_meeting_conditions": 1,
+  "not_evaluable": 0,
+  "moments": 1,
+  "trades": 1,
+  "skipped": [],
+  "per_position": {
+   "the position": {
+    "entries": [
+     {
+      "entry": "entry.at[0]",
+      "at": "10:00",
+      "sessions_meeting_conditions": 1,
+      "not_evaluable": 0,
+      "without_an_entry_minute": 0,
+      "moments": 1
+     }
+    ],
+    "moments": 1
+   }
+  }
+ },
+ "early_closes": {
+  "policy": "keep_times",
+  "sessions_in_period": 0,
+  "entries_not_taken": 0,
+  "exits_moved_to_close": 0
+ },
+ "dividends_left_out": {
+  "counted_in_figures": false,
+  "trades": 0,
+  "ex_dates": 0,
+  "dollars": 0.0,
+  "examples": []
+ },
+ "coverage": {
+  "pairs_needed": 2,
+  "pairs_missing": 0,
+  "trades_affected": 0,
+  "missing": [],
+  "truncated": false,
+  "entries_strike_not_stored": 0
+ },
+ "headline": "SPY, 2024-03-04 to 2024-03-04: 1 trade, 0.0% profitable, net loss of $50.00 with no costs assumed (commissions and slippage would only add to the loss) (average -$50.00 a trade).",
+ "figures": {
+  "trades": 1,
+  "winners": 0,
+  "losers": 1,
+  "win_rate_percent": 0.0,
+  "net_pnl": -50.0,
+  "average_pnl": -50.0,
+  "median_pnl": -50.0,
+  "best_pnl": -50.0,
+  "worst_pnl": -50.0,
+  "average_winner": null,
+  "average_loser": -50.0,
+  "profit_factor": 0.0,
+  "average_pnl_interval_95": null,
+  "t_stat": null,
+  "p_value": null,
+  "total_costs": 0.0,
+  "commissions": 0.0,
+  "slippage": 0.0,
+  "return_percent": -0.05,
+  "max_drawdown_dollars": 50.0,
+  "max_drawdown_percent": 0.05,
+  "largest_max_loss": 460.0,
+  "largest_realized_loss": 50.0,
+  "trades_beyond_max_loss": 0,
+  "largest_loss_beyond_max": null,
+  "average_units": 1.0,
+  "average_entry_cash_per_unit": 40.0,
+  "average_exit_cash_per_unit": -90.0,
+  "exit_reasons": {
+   "stop loss": 1
+  },
+  "days_to_expiration_used": {
+   "sp": {
+    "0": 1
+   },
+   "lp": {
+    "0": 1
+   }
+  },
+  "underlying_change_percent": null,
+  "underlying_first_close": null,
+  "underlying_last_close": null,
+  "underlying_change_per_100_shares": null,
+  "exit_kinds": {
+   "on_time": 1,
+   "older_trade": 0,
+   "delayed": 0,
+   "settlement": 0,
+   "unavailable": 0
+  },
+  "late_price_exits": {
+   "recorded": true,
+   "price_exits": 1,
+   "count": 0,
+   "stops": 0,
+   "median_wait_minutes": null,
+   "longest_wait_minutes": null,
+   "loss_beyond_stop_dollars": 0,
+   "example": null,
+   "never_carried_out": 0,
+   "never_carried_out_stops": 0,
+   "never_carried_out_beyond_stop_dollars": 0
+  },
+  "fill_slippage_per_share": 0.0,
+  "trigger_basis": "recorded"
+ },
+ "status": "confirmed",
+ "notes": [
+  "Only 1 trade: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.",
+  "The largest position tied up 0.5% of the account at its entry (2024-03-04, 1 unit, buying power $460.00).",
+  "The largest size taken was 1 unit; no size was capped.",
+  "Options that expire while held are settled at their value against the underlying's official close: no shares are delivered and no option is assigned early.",
+  "Costs: $0.00 a contract each time it is bought or sold, and every option fill 0% worse than the recorded price (the price of the last trade printed in the five minutes before the moment)."
+ ],
+ "check": {
+  "method": "The entry moments were worked out twice by two independently written programs and compared; the engine configuration was read back and compared with the plan; an independent audit checked every trade's entry moment, its exit and its profit, worked out again from its fills unless a leg was exercised into shares, against the plan, and checked the strike rule and read the stored option prices (spread over the period) for a sample of the trades when the prices are recorded ones. The entry moments that gave no trade are counted with the engine's own reasons, which the audit does not verify.",
+  "agree": true,
+  "checks": [
+   {
+    "name": "the two calculations of the entry moments agree",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "both programs select the same sessions and the same minutes",
+    "examples": []
+   },
+   {
+    "name": "the engine configuration read back equals the plan",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "every leg, expiration, exit, size, cost and entry moment of the configuration was read back into plan terms and matches",
+    "examples": []
+   },
+   {
+    "name": "every entry moment is a trade or skipped with a reason",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "1 moments = 1 trades + 0 skipped",
+    "examples": []
+   },
+   {
+    "name": "no moment was skipped because a position was still open (the plan gives no `max_open`, so positions must never overlap)",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "no overlap",
+    "examples": []
+   },
+   {
+    "name": "no size was cut by the engine's cap on units",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "largest size taken: 1 units",
+    "examples": []
+   },
+   {
+    "name": "every trade ended by a rule of the plan",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "no trade was closed by the end of the stored prices",
+    "examples": []
+   },
+   {
+    "name": "coverage",
+    "ok": true,
+    "checked": 2,
+    "failed": 0,
+    "detail": "every one of the 2 contract-days these trades were held through is in the store's index",
+    "examples": []
+   },
+   {
+    "name": "coverage",
+    "ok": true,
+    "checked": 2,
+    "failed": 0,
+    "detail": "2 contract-days (session, contract) were needed by the 1 trades: each option leg from the entry session through the session the position was closed on (a settled leg: through its last session; an unresolved one: through the last session the index holds, 2024-03-04); 0 are not in the store's option-bar index, which means never downloaded (not \"did not trade\"), affecting 0 trades. The record's own block was compared and agrees.",
+    "examples": []
+   },
+   {
+    "name": "entries",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "every trade must start at one of the 1 moments of its position (the order may fill up to 300 seconds later, when the first recorded price of every leg exists), and no moment may hold two trades; 0 trades filled after the moment's minute; 0 moments without a trade (the run's own count of skipped entries explains them). 1 record of engine 7.1.0: filled at the moment itself (an entry is never delayed), each option leg's entry_print_age_seconds equal to entry_ts minus entry_print_ts and at most 300 seconds. No entry on a session stored only in part or at a moment the session does not have. Ruling R11, on every trade (not only the price sample): 1 trade whose every option leg's entry print is the stored bar that ends at entry_print_ts, the contract's last bar ending by the entry minute and at most 300 seconds before it, with that bar's close.",
+    "examples": []
+   },
+   {
+    "name": "structure",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "each trade must hold exactly its position's legs: the same number, each with its side, call or put, and quantity x units contracts, and quantity x units shares when the plan has shares.",
+    "examples": []
+   },
+   {
+    "name": "expirations",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "each leg's expiration is recomputed from the entry date (calendar days; the n-th exchange session; the weekday of the entry's week or a later one; the exact date) and must obey the plan's pick: exact equals it, at least / at most is the nearest stored expiration on that side, nearest is the nearest stored one (a tie goes to the later). A contract dated on a day the market was closed is measured by the session it really ended on, the one before.",
+    "examples": []
+   },
+   {
+    "name": "strikes",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "each strike must follow its rule: dollars or listed strikes from another leg; the listed strike nearest the underlying's price at the entry, moved as written; the listed strike nearest a fixed number or a percentage out of the money; the contract with the recorded price (or delta) nearest the plan's. Strikes that need the listed chain (at the money, fixed, percent out of the money, a number of listed strikes, premium, delta) are checked on the 1 sampled trades; a strike set in dollars from another leg on every trade. A listed strike is one that traded in the session by the entry minute (or at all that session); for a record of engine 7.1.0 it is every strike the option-bar index lists for that session, expiration and right, whatever its status, so a neighbouring strike taken because the listed one had not traded fails.",
+    "examples": []
+   },
+   {
+    "name": "exits",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "each exit must be one the plan contains and happen when the plan says: a time exit decided at the plan's time on the right session, neither before nor after it (whatever the engine calls the rule); a target or stop only when the position's gain or loss had reached the plan's level at the exit (engine 7.2.3 records: at the recorded prices of the exit against the recorded prices of the entry, before slippage and commissions, with no tolerance; and the minute a late one's condition was first met on the legs' last known prices recomputed from the bars for the sample. Older records: recomputed from the entry cash: percent of the premium, multiple of the entry price, dollars a unit; the commissions of one unit are allowed as tolerance because the plan does not say whether the level counts them); an exit on the underlying only when it had moved that far from its price at the entry; expiration settlement only when the plan holds to expiration, closes at the close of the expiration day, or has its time exit after the options have expired (a trade recorded as an expiration after an exit decided earlier on that session, its other legs filled at the close, is judged by the rule that decided it); and nothing after the plan's time rule. 1 record of engine 7.1.0 carry their exit kind (on_time 1): its timing is checked on every trade from the record (the fill minute against the decision, the age of each leg's price, the sessions late); against the stored bars (the earliest minute at or after the decision at which every leg has a price at most 300 seconds old; failing that, at the close of a session that is no leg's last, the legs' last trades of that session when each traded that session, else the next session; on a leg's last session its last trades are never an exit, so that leg is settled at its expiration while a leg that expires later is closed at that close from its own last trade of the session if it traded) on every trade, with each leg's exit_print_ts and exit_print against the stored bar the rules use.",
+    "examples": []
+   },
+   {
+    "name": "late_exits",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "0 of 0 time exits filled after the plan's time (a leg had no recorded price at that minute). 1 record of engine 7.1.0: a late exit is not a failure in itself (0 delayed, 0 at an older trade or the session's close, 0 settled); one fails here only when it is labelled as made at its decision (on time, or an older trade on a later session). Whether each is the earliest the rules allow is judged under exits.",
+    "examples": []
+   },
+   {
+    "name": "missed_exits",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "for 1 sampled trades (of 1) the position's recorded prices against the target and stop were followed minute by minute from the entry to the exit: none may have reached one of the plan's levels before the minute the trade's exit was decided (targets and stops are checked on recorded prices against the entry at recorded prices, before slippage and commissions, as engine 7.2.3 records them: so the exit's minute is the first at which every leg had a recent trade and the level was reached).",
+    "examples": []
+   },
+   {
+    "name": "size",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "units must follow the plan's size: a fixed number; or the budget (dollars, or a percentage of the account: the starting amount plus the P&L of the trades closed before the entry when reinvesting) over the risk of one unit, rounded down (one unit with at_least_one). The risk of one unit is recomputed from the legs' strikes and entry prices; because the plan does not say whether it is measured before or after slippage and commissions, any count between the one from the recorded prices without costs and the one from the fills with opening and closing commissions passes; a dollar of rounding in the account value is allowed when reinvesting. Sized by the loss at the stop, the risk of one unit is the stop's level on the recorded entry prices plus the slippage of the entry fills and of the closing fills at the stop's prices (or the maximum loss when smaller), plus the commissions at most.",
+    "examples": []
+   },
+   {
+    "name": "profit_and_loss",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "each trade's P&L is recomputed from its legs (price x 100 x contracts in and out, shares likewise) less commissions of 0 a contract each time a contract is bought or sold; the engine charges nothing when a leg expires or is settled at expiration, and neither does this check. Both must equal the record to the cent.",
+    "examples": []
+   },
+   {
+    "name": "maximum_loss",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "the most a trade can lose at expiration is recomputed from its legs' strikes and entry cash (the payoff at 0, at every strike and above the highest; unbounded when sold calls or short shares are not covered; undefined with more than one expiration), plus the commissions the trade paid; 0 trades had no defined maximum. It must equal the record's figure, and no trade held to expiration may have lost more than it.",
+    "examples": []
+   },
+   {
+    "name": "prices",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "for 1 trades spread over the period (of 1) each leg's recorded price at the entry and the exit was read from the one-minute option trade bars (the close of the last bar that ended by the fill minute, at most 300 seconds old; for an exit made at the session's close for want of a recent trade, the leg's last bar of that session); each fill must be that price made 0% and $0 a share worse (either order of the two, as the plan does not fix it), a buy never cheaper and a sale never dearer; legs settled at expiration at their value against the underlying's official close.",
+    "examples": []
+   },
+   {
+    "name": "costs_conformance",
+    "ok": true,
+    "checked": 3,
+    "failed": 0,
+    "detail": "each trade's slippage and the two totals are compared: commissions 0.00 recorded against 0.00 recomputed from the plan's costs; slippage 0.00 recorded against 0.00 recomputed (each fill's distance from the middle of the recorded prices, which for a recorded trade is the trade itself, x 100 x contracts). The cost figure a result gives is recomputed apart and compared with the record's: each fill's distance from the price it was taken from (the trade; on quotes the ask when buying, the bid when selling).",
+    "examples": []
+   },
+   {
+    "name": "unresolved",
+    "ok": true,
+    "checked": 0,
+    "failed": 0,
+    "detail": "0 positions with no exit price (unavailable): each must be absent from the trades, have null exit prices and P&L, come from one of the plan's moments that no trade holds, and the stored data must really end (the store's last session, or a contract-day not in the index) before any minute from its decision on has a recent price for every leg, before the close of a session that is no leg's last at which every leg had traded that session, and before the close of a leg's last session (where that leg is settled). They are in no figure: the audit's summary leaves them out and counts them only under exit_kinds.unavailable.",
+    "examples": []
+   },
+   {
+    "name": "summary",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "recomputed from the 1 trade records alone: winners have a P&L above zero, losers below zero (0 at exactly zero); total costs are commissions plus slippage.",
+    "examples": []
+   },
+   {
+    "name": "the audit's figures equal the record's",
+    "ok": true,
+    "checked": 1,
+    "failed": 0,
+    "detail": "the trades, winners, losers, net result, commissions, slippage, average cash to open and to close a unit, the trades that lost more than their maximum loss at expiration, and (when no trade is held overnight) the largest fall of the account, worked out independently",
+    "examples": []
+   }
+  ]
+ },
+ "_trades": [
+  {
+   "id": 1,
+   "strategy": "the position",
+   "strategy_idx": 0,
+   "symbol": "SPY",
+   "tag": "",
+   "signal_ts": 1709564400,
+   "fill_delay_seconds": 0,
+   "exit_signal_ts": null,
+   "exit_delay_seconds": 0,
+   "entry_ts": 1709564400,
+   "exit_ts": 1709569260,
+   "entry_time": "2024-03-04T10:00:00-05:00",
+   "exit_time": "2024-03-04T11:21:00-05:00",
+   "entry_date": "2024-03-04",
+   "entry_minute": 600,
+   "entry_weekday": 0,
+   "holding_minutes": 81.0,
+   "units": 1,
+   "entry_cash": 40.0,
+   "exit_cash": -90.0,
+   "commissions": 0.0,
+   "slippage": 0.0,
+   "pnl": -50.0,
+   "gross_pnl": -50.0,
+   "max_risk": 460.0,
+   "return_on_risk": -0.10869565217391304,
+   "pnl_pct_premium": -125.0,
+   "credit": true,
+   "basis": 40.0,
+   "mfe": 25.0,
+   "mae": -50.0,
+   "exit_reason": "stop_loss",
+   "entry_spot": 500.0,
+   "exit_spot": 500.0,
+   "entry_dte": 0,
+   "short_delta": 0.4995,
+   "entry_vix": null,
+   "entry_iv": 7.662252075799836,
+   "entry_regime": "unknown/unknown",
+   "max_profit": 40.0,
+   "max_loss": 460.0,
+   "flags": [
+    "stale_quotes",
+    "trade_based_fill"
+   ],
+   "roll_group": 0,
+   "roll_count": 0,
+   "group": 1,
+   "lot": 1,
+   "system": null,
+   "original_units": 1,
+   "stage_exits": [],
+   "hedge": null,
+   "entry_atr": null,
+   "legs": [
+    {
+     "id": "sp",
+     "kind": "option",
+     "right": "P",
+     "strike": 500.0,
+     "expiration": "2024-03-04",
+     "ratio": -1,
+     "contracts": 1,
+     "side": "sell",
+     "group": null,
+     "multiplier": 100.0,
+     "price_source": "trade_print",
+     "entry_print": 0.5,
+     "exit_print": 1.0,
+     "entry_price": 0.5,
+     "entry_rec_price": 0.5,
+     "entry_bid": null,
+     "entry_ask": null,
+     "entry_mid": 0.5,
+     "entry_volume": 10,
+     "entry_displayed_size": null,
+     "entry_iv": 0.09577815696542158,
+     "entry_delta": -0.4995,
+     "entry_gamma": 0.3183095528504662,
+     "entry_theta": -0.9999994764010596,
+     "entry_vega": 0.05220394232278271,
+     "exit_price": 1.0,
+     "exit_bid": null,
+     "exit_ask": null,
+     "exit_mid": 1.0,
+     "exit_delta": -0.49899999999999994,
+     "exit_gamma": 0.15915427642529237,
+     "exit_theta": -2.580639756393043,
+     "exit_vega": 0.045957154312287425,
+     "exit_ts": 1709569260,
+     "exit_reason": "stop_loss",
+     "exit_basis": null,
+     "pnl": -50.0,
+     "entry_print_ts": 1709564400,
+     "entry_print_age_seconds": 0,
+     "exit_print_ts": 1709569260,
+     "exit_print_age_seconds": 0
+    },
+    {
+     "id": "lp",
+     "kind": "option",
+     "right": "P",
+     "strike": 495.0,
+     "expiration": "2024-03-04",
+     "ratio": 1,
+     "contracts": 1,
+     "side": "buy",
+     "group": null,
+     "multiplier": 100.0,
+     "price_source": "trade_print",
+     "entry_print": 0.1,
+     "exit_print": 0.1,
+     "entry_price": 0.1,
+     "entry_rec_price": 0.1,
+     "entry_bid": null,
+     "entry_ask": null,
+     "entry_mid": 0.1,
+     "entry_volume": 10,
+     "entry_displayed_size": null,
+     "entry_iv": 0.2573777892735211,
+     "entry_delta": -0.06740155364326732,
+     "entry_gamma": 0.03872030811313605,
+     "entry_theta": -0.8784116469471057,
+     "entry_vega": 0.017064635791350244,
+     "exit_price": 0.1,
+     "exit_bid": null,
+     "exit_ask": null,
+     "exit_mid": 0.1,
+     "exit_delta": -0.06740155364397556,
+     "exit_gamma": 0.03872030811330925,
+     "exit_theta": -1.1334343831708955,
+     "exit_vega": 0.015022695859582769,
+     "exit_ts": 1709569260,
+     "exit_reason": "stop_loss",
+     "exit_basis": null,
+     "pnl": 0.0,
+     "entry_print_ts": 1709564400,
+     "entry_print_age_seconds": 0,
+     "exit_print_ts": 1709569260,
+     "exit_print_age_seconds": 0
+    }
+   ],
+   "entry_explain": [
+    {
+     "id": "moments",
+     "depth": 1,
+     "text": "time 10:00 is the plan's entry moment for this session (10:00)",
+     "passed": true,
+     "type": "plan_moments"
+    },
+    {
+     "text": "sp: sell P 0DTE target ATM +0 points -> 500P exp 0d, delta -0.499, last trade 0.50 printed 0-60s earlier, in the one-minute bar ending 0s before (no bid/ask exists in trade data)",
+     "passed": true,
+     "selection": true
+    },
+    {
+     "text": "lp: buy P 0DTE target sp -5 points -> 495P exp 0d, delta -0.067, last trade 0.10 printed 0-60s earlier, in the one-minute bar ending 0s before (no bid/ask exists in trade data)",
+     "passed": true,
+     "selection": true
+    }
+   ],
+   "exit_explain": [
+    {
+     "text": "P&L -50.00 (-125.0% of premium) <= stop -100%",
+     "passed": true,
+     "reason": "stop_loss"
+    }
+   ],
+   "meta": {
+    "signal_ts": 1709564400,
+    "signal_price": 500.0,
+    "lot": 1,
+    "entry_vwap": 500.0,
+    "entry_session_open": 500.0,
+    "entry_print_age_seconds": 0,
+    "contract_minutes_traded_pct": 0.77,
+    "original_units": 1
+   },
+   "exit_kind": "on_time",
+   "exit_requested_ts": 1709569260,
+   "exit_sessions_late": 0,
+   "trigger_basis": "recorded",
+   "entry_rec_cash": 40.0,
+   "trigger_premium": 40.0,
+   "fill_slippage": 0.0,
+   "fill_shares": 400.0,
+   "price_exit": {
+    "reason": "stop_loss",
+    "condition_ts": 1709569260,
+    "decided_ts": 1709569260,
+    "waited_for": [],
+    "level_pnl": -40.0,
+    "pnl_carried_out": -50.0,
+    "beyond_level_dollars": 10.0,
+    "carried_out_ts": 1709569260,
+    "late_seconds": 0,
+    "late": false
+   },
+   "price_exit_unfilled": null,
+   "engine_strategy": "p0g0",
+   "plan_check": {
+    "position": "the position",
+    "moment": {
+     "position": "the position",
+     "date": "2024-03-04",
+     "minute": 600
+    },
+    "credit": true,
+    "multiple_implies_credit": {},
+    "multiple_agrees": true
+   },
+   "audit": {
+    "problems": [],
+    "position": "the position",
+    "units": 1,
+    "pnl": -50.0,
+    "commissions": 0.0,
+    "entry_cash": 40.0,
+    "exit_cash": -90.0,
+    "max_loss": 460.0,
+    "slippage": 0.0,
+    "slippage_from_taken_price": 0.0
+   }
+  }
+ ],
+ "_unresolved": [],
+ "_raw": {
+  "moments": [
+   {
+    "position": "the position",
+    "date": "2024-03-04",
+    "minute": 600
+   }
+  ],
+  "config": {
+   "strategies": [
+    {
+     "name": "p0g0",
+     "symbol": "SPY",
+     "legs": [
+      {
+       "id": "sp",
+       "side": "sell",
+       "kind": "option",
+       "right": "P",
+       "quantity": 1,
+       "dte": 0,
+       "dte_min": null,
+       "dte_max": null,
+       "dte_mode": "exact",
+       "expiration": null,
+       "strike": {
+        "method": "atm_offset",
+        "value": 0.0,
+        "unit": "points",
+        "ref_leg": null
+       },
+       "iv_min": null,
+       "iv_max": null,
+       "max_spread_abs": null,
+       "max_spread_pct": null,
+       "min_bid": 0.0,
+       "min_volume": null,
+       "min_open_interest": null,
+       "group": null
+      },
+      {
+       "id": "lp",
+       "side": "buy",
+       "kind": "option",
+       "right": "P",
+       "quantity": 1,
+       "dte": 0,
+       "dte_min": null,
+       "dte_max": null,
+       "dte_mode": "exact",
+       "expiration": null,
+       "strike": {
+        "method": "leg_offset",
+        "value": -5.0,
+        "unit": "points",
+        "ref_leg": "sp"
+       },
+       "iv_min": null,
+       "iv_max": null,
+       "max_spread_abs": null,
+       "max_spread_pct": null,
+       "min_bid": 0.0,
+       "min_volume": null,
+       "min_open_interest": null,
+       "group": null
+      }
+     ],
+     "entry": {
+      "conditions": {
+       "id": "plan",
+       "kind": "group",
+       "op": "and",
+       "negate": false,
+       "enabled": true,
+       "children": [
+        {
+         "id": "moments",
+         "kind": "cond",
+         "op": "and",
+         "negate": false,
+         "enabled": true,
+         "children": [],
+         "type": "plan_moments",
+         "params": {
+          "moments": {
+           "2024-03-04": [
+            600
+           ]
+          }
+         }
+        }
+       ],
+       "type": null,
+       "params": {}
+      },
+      "sequence": [],
+      "adds": [],
+      "systems": [],
+      "max_entries_per_day": 10000,
+      "cooldown_minutes": 0,
+      "max_open_positions": 2,
+      "reentry_after": [
+       "any"
+      ],
+      "min_credit": null,
+      "max_debit": null,
+      "cash_side": null
+     },
+     "exits": {
+      "profit_target": {
+       "enabled": true,
+       "mode": "pct",
+       "value": 50.0
+      },
+      "stop_loss": {
+       "enabled": true,
+       "mode": "pct",
+       "value": 100.0
+      },
+      "trailing_stop": {
+       "enabled": false,
+       "mode": "pct",
+       "activate": 25.0,
+       "trail": 15.0
+      },
+      "time_exit": {
+       "enabled": false,
+       "time": "15:45",
+       "dte_lte": 0
+      },
+      "dte_exit": {
+       "enabled": false,
+       "dte": 1,
+       "time": "09:45"
+      },
+      "max_hold": {
+       "enabled": false,
+       "minutes": null,
+       "days": null
+      },
+      "underlying": {
+       "enabled": false,
+       "move_against_pct": null,
+       "move_for_pct": null,
+       "strike_breach": false,
+       "breach_buffer_pct": 0.0,
+       "atr_period": 14,
+       "target_atr": null,
+       "stop_atr": null,
+       "trail_pct": null,
+       "trail_atr": null
+      },
+      "greeks": {
+       "enabled": false,
+       "max_abs_delta": null,
+       "short_leg_delta": null
+      },
+      "leg_rules": [],
+      "stages": [],
+      "custom": null,
+      "roll": {
+       "enabled": false,
+       "trigger": "dte",
+       "value": 1.0,
+       "max_rolls": 3
+      },
+      "trigger_price": "close_price"
+     },
+     "sizing": {
+      "method": "fixed",
+      "contracts": 1,
+      "pct": 1.0,
+      "dollars": 1.0,
+      "risk_basis": "max_loss",
+      "reinvest": true,
+      "daily_loss_stop": null,
+      "max_contracts": 1000000,
+      "at_least_one": false,
+      "daily_loss_account": true,
+      "expr": null,
+      "atr_multiple": 1.0,
+      "atr_period": 14
+     },
+     "hedge": {
+      "enabled": false,
+      "rebalance_minutes": 30,
+      "band": 5.0
+     },
+     "allocation": 1.0,
+     "vol_symbol": null,
+     "regime": {
+      "vix_low": 15.0,
+      "vix_high": 25.0,
+      "trend_fast": 50,
+      "trend_slow": 200
+     }
+    }
+   ],
+   "start": "2024-03-04",
+   "end": "2024-03-04",
+   "capital": {
+    "initial_capital": 100000.0,
+    "margin_model": "regt",
+    "max_bp_usage_pct": 100.0,
+    "max_concurrent_positions": 1,
+    "risk_free_rate": 0.0,
+    "cash_interest_rate": 0.0,
+    "cash_benchmark_rate": 0.04,
+    "liquidate_on_margin_call": false
+   },
+   "execution": {
+    "fill_model": "conservative",
+    "custom_fraction": 0.5,
+    "slippage_per_contract": 0.0,
+    "commission_per_contract": 0.0,
+    "fee_per_contract": 0.0,
+    "commission_per_order": 0.0,
+    "stock_commission_per_share": 0.0,
+    "stock_slippage_bps": 0.0,
+    "exercise_fee": 0.0,
+    "participation_rate": 1.0,
+    "max_volume_pct": null,
+    "allow_partial_fills": false,
+    "max_quote_age_seconds": 300,
+    "signal_interval_minutes": 1,
+    "latency_seconds": 0.0,
+    "max_fill_delay_minutes": 0.0,
+    "trade_bar_slippage_pct": 0.0,
+    "max_trade_age_seconds": 300,
+    "extra_slippage_pct": 0.0,
+    "multi_leg_extra_pct": 0.0,
+    "no_entry_first_minutes": 0,
+    "no_entry_last_minutes": 0,
+    "auction_extra_pct": 0.0,
+    "expiry_day_extra_pct": 0.0,
+    "expiry_day_minutes": 60,
+    "early_assignment": false,
+    "assignment_extrinsic_threshold": 0.05,
+    "physical_settlement": "intrinsic",
+    "slippage_percent_first": true,
+    "ignore_displayed_size": true,
+    "exact_strike_offsets": true,
+    "stock_ends_with_options": true,
+    "expiring_legs_settle_at_close": true,
+    "pending_exits_end_with_session": true
+   },
+   "pricing": {
+    "mode": "trades",
+    "model": "american_baw",
+    "iv_source": "vix",
+    "iv_fixed": 0.2,
+    "iv_scale": 1.0,
+    "skew_per_10pct": 0.03,
+    "spread_pct": 1.0,
+    "min_spread": 0.01,
+    "rate": 0.04,
+    "dividend_yield": 0.013,
+    "snapshot_minutes": 5,
+    "strike_step": null
+   },
+   "data": {
+    "options_provider": "testfeed"
+   },
+   "benchmark": null,
+   "allow_synthetic": false,
+   "label": "research plan backtest of SPY"
+  },
+  "equity": [
+   [
+    "2024-03-04",
+    99950.0
+   ]
+  ]
+ }
+}

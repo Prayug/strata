@@ -1,0 +1,2 @@
+B3 batch 100 0 453.25 {'confirmed': 100} {'moments': 6.88, 'engine': 582.91, 'audit': 257.1} one worker MB 987.1 load [8.33, 11.78, 12.34]  []
+ref3 batch 100 0 479.49 {'confirmed': 100} {'moments': 5.63, 'engine': 706.03, 'audit': 208.23} one worker MB 1015.5 load [8.39, 10.56, 11.47]  []

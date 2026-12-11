@@ -1,0 +1,5 @@
+index rows for the 505 call: [{'date': datetime.date(2024, 3, 4), 'strike': 505.0, 'right': 'C', 'bars': 4, 'status': 'ok'}]
+status empty trades 0
+entries: {"sessions_in_period": 1, "sessions_meeting_conditions": 1, "not_evaluable": 0, "moments": 1, "trades": 0, "skipped": [{"reason": "the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded)", "count": 1, "examples": ["2024-03-04"]}], "per_position": {"the position": {"entries": [{"entry": "entry.at[0]", "at": "10:00", "sessions_meeting_conditions": 1, "not_evaluable": 0, "without_an_entry_minute": 0, "moments": 1}], "moments": 1}}}
+headline: SPY, 2024-03-04 to 2024-03-04: no trade: its only entry moment was skipped, because the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded).
+coverage: {"pairs_needed": 0, "pairs_missing": 0, "trades_affected": 0, "missing": [], "truncated": false, "entries_strike_not_stored": 1}

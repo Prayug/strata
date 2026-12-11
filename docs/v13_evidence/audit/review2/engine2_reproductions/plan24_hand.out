@@ -1,0 +1,13 @@
+09:31: 499C 2.37 (bar end 09:31), 501P 0.7 (bar end 09:31), spot 500.9: options +0.00, shares +0.00, with shares +0.00   stop -30: options only -, with shares -
+09:32: 499C 2.37 (bar end 09:31), 501P 0.7 (bar end 09:31), spot 500.98: options +0.00, shares +8.00, with shares +8.00   stop -30: options only -, with shares -
+09:33: 499C 2.37 (bar end 09:31), 501P 0.7 (bar end 09:31), spot 501.06: options +0.00, shares +16.00, with shares +16.00   stop -30: options only -, with shares -
+09:34: 499C 2.37 (bar end 09:31), 501P 0.59 (bar end 09:34), spot 501.13: options -22.00, shares +23.00, with shares +1.00   stop -30: options only -, with shares -
+09:35: 499C 2.37 (bar end 09:31), 501P 0.59 (bar end 09:34), spot 501.21: options -22.00, shares +31.00, with shares +9.00   stop -30: options only -, with shares -
+09:36: 499C 2.37 (bar end 09:31), 501P 0.59 (bar end 09:34), spot 501.29: options -22.00, shares +39.00, with shares +17.00   stop -30: options only -, with shares -
+09:37: 499C 2.37 (bar end 09:31), 501P 0.55 (bar end 09:37), spot 501.36: options -30.00, shares +46.00, with shares +16.00   stop -30: options only -, with shares -
+09:38: 499C 2.37 (bar end 09:31), 501P 0.55 (bar end 09:37), spot 501.44: options -30.00, shares +54.00, with shares +24.00   stop -30: options only -, with shares -
+09:39: 499C 2.37 (bar end 09:31), 501P 0.55 (bar end 09:37), spot 501.52: options -30.00, shares +62.00, with shares +32.00   stop -30: options only -, with shares -
+09:40: 499C 2.37 (bar end 09:31), 501P 0.51 (bar end 09:40), spot 501.59: options -38.00, shares +69.00, with shares +31.00   stop -30: options only MET, with shares -
+09:41: 499C 2.37 (bar end 09:31), 501P 0.51 (bar end 09:40), spot 501.66: options -38.00, shares +76.00, with shares +38.00   stop -30: options only MET, with shares -
+09:42: 499C 2.37 (bar end 09:31), 501P 0.51 (bar end 09:40), spot 501.74: options -38.00, shares +84.00, with shares +46.00   stop -30: options only MET, with shares -
+09:43: 499C 3.16 (bar end 09:43), 501P 0.47 (bar end 09:43), spot 501.81: options -125.00, shares +91.00, with shares -34.00   stop -30: options only MET, with shares MET

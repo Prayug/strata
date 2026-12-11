@@ -1,0 +1,62 @@
+{
+ "id": "734f7947fbed",
+ "title": "Different topic: futures. On NQ, how often did price go up 40 points before it w",
+ "created": "2026-12-11T15:44:37+00:00",
+ "running": false,
+ "turns": [
+  {
+   "n": 1,
+   "question": "Different topic: futures. On NQ, how often did price go up 40 points before it went down 20 points, starting at 9:30 New York time? I know you only have a small sample.",
+   "status": "done",
+   "text": "Starting at 9:30 New York time, NQ went up 40 points before it went down 20 on **17 of 62 days (27.4%)** where one level was clearly hit first. On 45 days it fell 20 points first. That is below the **33.3%** you'd expect if price moved at random with no drift, the point at which a 40-up/20-down setup would break even before costs.\n\n**How I set it up**\n- Each trading day starts at the open of the 9:30 one-minute bar, with +40 points as the target and \u221220 as the stop. I watched until 16:00.\n- I used one-minute bars, the finest stored. On wider bars, more bars would touch both levels and the order would be unknown.\n- No costs are included. This is a count of price paths, not of trades.\n\n**What supports it, and its limits**\n- **Very small sample:** 66 trading days from 2026-09-10 to 2026-12-11. That covers only the December contract (NQZ2026) while it was the front month: one stretch of the market, not a typical year. One day had no bar at 9:30 and was left out.\n- **The range is wide.** The 95% range is roughly 14.5% to 40.3%, so this sample can't tell the result apart from the 33.3% random-path figure. \"Below break-even\" describes this period only. It is not a reliable pattern.\n- **Four days are unclear.** On those days a single one-minute bar hit both levels, so the order isn't known. Counting all four as wins or all four as losses moves the share only between about 25.8% and 31.8%.\n- **The race was usually over in about a minute.** The median time to either level was 1 minute. At the open, a 20-point stop is very tight next to how far NQ moves, so the result depends heavily on the first few bars. CNBC also doesn't say how delayed its data is, and that makes those first bars less reliable.\n- **Only one setting was tested.** I didn't try other start times or other target and stop distances.\n\nFor more history you'd need to import your own file of intraday NQ bars, using the form at the bottom of the Futures page. The day-by-day results are on the result's page (/r/17954f08c3c1).",
+   "steps": [
+    {
+     "id": "toolu_014XEGLeCLYJ3qDzecYuh5QZ",
+     "tool": "plan_guide",
+     "label": "Reading how to write a research plan",
+     "status": "done",
+     "seconds": 0.0,
+     "result_id": null
+    },
+    {
+     "id": "toolu_01SJNVNPLTRpLNeUAWyZi7ej",
+     "tool": "describe_data",
+     "label": "Looking at what data is stored",
+     "status": "done",
+     "seconds": 0.8,
+     "result_id": null
+    },
+    {
+     "id": "toolu_01WcYgogKV4D9k2DDkWUbhRN",
+     "tool": "run_study",
+     "label": "Running a study: On NQ, how often did price go up 40 points before it went down 20 points, starting at 9:30 New York ",
+     "status": "done",
+     "seconds": 1.0,
+     "result_id": "17954f08c3c1"
+    }
+   ],
+   "results": [
+    "17954f08c3c1"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 20,
+    "not_found": []
+   },
+   "seconds": 23.3,
+   "started": "2026-12-11T15:44:37+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 65,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  }
+ ]
+}

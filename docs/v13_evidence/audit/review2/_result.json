@@ -1,0 +1,278 @@
+{
+ "review:surface": {
+  "summary": "I confirmed two defects by running them. (1) Saving a rule set deletes every saved rule set when account/rule_sets.json cannot be read. (2) The Account page runs size 1 when the Size box holds something that is not a number (for example \"1,5\"), shows a full answer for it, and writes the bad size into the address. The new routers sit behind the origin, Host and remote-access checks, and the numeric limits held. Futures import names cannot leave the data folder. The update, reset --keep and index.lock paths did not lose work in my tests. I found no order or broker code and no CNBC fetch. I did not compare futures pages or lab pages with their API answers: no futures results were in the sandbox, and 30 minutes was not enough. Full review: <scratch>/review2/surface/REVIEW.md",
+  "findings": [
+   {
+    "id": "S2-1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Saving or deleting a rule set wipes all saved rule sets when rule_sets.json cannot be read",
+    "where": "backend/strata/api/account_api.py:103",
+    "wrong_because": "_load() returns {} for an unreadable file (ValueError), the same as for a missing one. save_rule_set and delete_rule_set then _save() that dict over the file. GET also lists saved: [] with no warning, so the user cannot tell their sets are hidden.",
+    "reproduction": "<scratch>/review2/surface/ruleset_repro.sh (synthetic): a file holding two sets plus a trailing comma. GET listed saved: []. After PUT /api/account/rule-sets/New the file held only \"New\"; \"My 50K\" and \"My 100K\" were deleted. The correct result is that the save is refused and the file is left untouched.",
+    "fix": "_load should tell a missing file apart from an unreadable one. When it is unreadable, the PUT and DELETE routes refuse (409) and name the file, or first rename it aside to rule_sets.json.unreadable-<time> and say so. GET should report that the file cannot be read. Optionally, ask before replacing an existing name.",
+    "changes_stored_results": "Deletes the owner's saved rule sets (owner data under the data folder); no market results are affected"
+   },
+   {
+    "id": "S2-2",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Account page runs size 1 when the Size box is not a number, and writes the bad size into the address",
+    "where": "frontend/src/pages/v13/Account.tsx:98",
+    "wrong_because": "go() sends size Number.isFinite(k) ? k : 1, so input like \"1,5\" (a decimal comma) or \"2x\" silently runs at size 1. The page shows a full pass-rate answer and 'the size \u2014 multiplies that'. The address is then set to size=1%2C5. Opening that address sends NaN, which becomes null in JSON, and the server refuses it with 422. The same input gives an answer the first time and a refusal the second, and the first answer is to a question the user did not ask. The Monte Carlo section also sends ran.size (NaN).",
+    "reproduction": "<scratch>/review2/surface/steps_size.json gave drive_size.out, run on a sandbox at port 8861 with backtest 12c8f11b3093. The page text read 'Each trade of this backtest held 1 contract; the size \u2014 multiplies that.' followed by a pass-rate answer. The address ended '&size=1%2C5'. Correct behaviour is to run nothing and say the size is not a number.",
+    "fix": "In go(), when Number(size.trim()) is not finite or not above 0, show a problem and run nothing; never fall back to 1. Only write the size into the address after it has been read as a number."
+   },
+   {
+    "id": "S2-3",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "Futures import merges into an existing stored dataset without saying so in the preview",
+    "where": "backend/strata/futures/web.py:300",
+    "wrong_because": "commit_import calls importers.import_file, whose store.write_bars merges into the year files (the last copy of a timestamp wins). The preview reads the file into a throwaway store and reports its quality alone. It does not say that a dataset with that id (for example NQZ2025 or NQ.c.import) is already stored, or how many stored bars the commit will replace. The descriptor (source_file, source_tz, stamp) also becomes the last file's. Not run: the sandbox had no futures store prepared.",
+    "fix": "In preview_import, look up the id in _fs(). If it exists, return how many timestamps overlap and require an explicit confirmation to replace them at commit."
+   }
+  ],
+  "sound": [
+   "New routers (futures_api, account_api, lab_api) sit behind the global middlewares: evil Origin, Origin null, a 127.0.0.1:5173 origin, and Host evil.example were each refused with 403 (api_probe.sh)",
+   "A cross-site text/plain POST is refused with 422 by the JSON body models; size 1e400, balances of 1e308 and n_sims 1e7 are refused with 422 and say why; lab limit -1 and 1e20 return 200 without error; page-of with ../ returns 404",
+   "Futures import: the filename is used only for its suffix; pending files are named by a uuid token; root, contract and label are validated; commit checks the token; I found no write outside the data folder",
+   "Rule set names are JSON keys, not paths; a slash is refused and an encoded ../ returns 405",
+   "desktop index.lock removal: git commit waiting on its editor leaves no lock with this git (lock_repro.sh, scratch repository); updates need a clean tree and ff-only; _put_back uses reset --keep, which refuses to touch edited files; I found no way to lose owner work",
+   "Withheld futures result_page returns with no figures, equity or trades; notes are filtered to ones without digits (read in the code, not run on a record)",
+   "No order or broker code: the only Alpaca trading host call is GET /v2/options/contracts; trading paths are refused at sources.py:83; futures providers make no CNBC request, and their only HTTP call is Coinbase public candles"
+  ]
+ },
+ "review:engine2": {
+  "summary": "9 findings (1 high, 5 medium, 3 low), all reproduced by scripts in <scratch>/review2/engine2/ (full text: REVIEW.md there). Worst: since 7.2.3 sizing by \"the loss at the stop\" no longer matches where the stop fires, so slippage inflates the position (2x the risk budget at $0.01, 9x at $0.03).\nThe new late-exit record can name the minute a different rule was met, the audit's recomputation of that minute omits shares, and a stop met but never carried out is not reported at all.\nSound after attack: fast paths equal the plain loop on 201 valid random plans (573 trades, every field); cent_close equals the audit's copy on all 31,509 real closes; k-groups and overlap tests calibrate; no older test was weakened.\nTwo findings (E2-5, E2-9) are older defects still present at cb69adb, shown to behave the same at e526ec0.\nNot attacked for time: futures and account corrections (diff read only), benchmark from the previous close, volatility-index staleness, break-even costs, the any-arm rule; rolls, stages and leg rules were not in the differential.",
+  "findings": [
+   {
+    "id": "E2-1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Sizing by the loss at the stop uses the premium after slippage while the stop now fires on recorded prices: slippage inflates the position",
+    "where": "backend/strata/engine/rules.py:646-650 (_units, at_stop = abs(cash) * sl.value / 100); backend/strata/plan/audit.py:2356-2363",
+    "wrong_because": "Since 7.2.3 the stop fires when the loss at recorded prices reaches value% of the RECORDED premium; the money lost then is that plus entry and exit slippage. Sizing still takes value% of the premium AFTER slippage. For a credit position slippage shrinks that premium, so risk per unit is understated and more units are bought the higher the slippage. The audit's accepted range (stop level on prints or on fills, plus commissions) passes the engine's figure and does not contain the true one.",
+    "reproduction": "<scratch>/review2/engine2/size_at_stop.py (SYNTHETIC: spread sold 0.09/0.01, stop 100%, risk budget $600, stop met exactly at its level). Printed: slippage 0.0: units 75, pnl -600.00 = -1.00 x budget; slippage 0.01: units 100, pnl -1200.00 = -2.00 x budget (right: 50 units, $12 a unit lost at the stop); slippage 0.03: units 300, pnl -5400.00 = -9.00 x budget. size_at_stop_old.py on e526ec0 at $0.01: 100 units, pnl -600.00 = -1.00 x budget (stop and sizing then agreed).",
+    "fix": "at_stop = the stop's level at recorded prices (value% of the recorded premium, or the dollars) + entry slippage of one unit (recorded cash minus cash after slippage) + the slippage the exit fills are charged at the stop's prices (+ commissions if the product rule counts them); cap at max loss as now. Same formula in the audit's unit-risk range.",
+    "changes_stored_results": "Yes: every backtest sized with basis stop_loss and slippage > 0 gets other unit counts, so every dollar figure changes. Needs an ENGINE_VERSION step and an affected.py entry."
+   },
+   {
+    "id": "E2-2",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A late price exit is recorded with the minute at which a different rule was met (target met while a leg waited, then recorded as a stop reached then)",
+    "where": "backend/strata/engine/rules.py:279-281 (_note_cross keeps one first-met minute for any price rule) and 286-311 (_record_price_exit uses it for whichever rule is chosen)",
+    "wrong_because": "While a leg is stale the target is met on last known prices; when the leg trades the position is at its stop. The record says the stop was reached at the target's minute: condition_ts, exit_requested_ts, exit_kind delayed, beyond_level_dollars and the late_price_exits stop figures are all false; the stop was on time. The audit recomputes the minute only for its sample, so the result is either withheld or the false record passes.",
+    "reproduction": "a2_cases.py S1 and a2_plan_audit.py S1 (SYNTHETIC). Printed: \"stop reached at 11:00 on the legs' last known prices, carried out 21 minutes later: the 495 put had not traded\", beyond_level_dollars 10.0; right: a stop met and carried out at 11:21, on time. Plan path: status withheld, audit: \"the record says the stop was met at 2024-03-04 11:00, but at the legs' last known prices then the loss was -25.00 a unit, short of 40.00\". Found again by the random differential (plan24_debug.py: cross at 09:38 with P&L +24 on a $20 target, recorded as stop reached at 09:38). Not seen on two real SPY runs (real_f1.py: 421 trades, 14 late targets, both confirmed).",
+    "fix": "Keep the first-met minute per rule (price_cross[reason] = {ts, waited_for}), drop a rule's entry at the first minute it is not met, and in _record_price_exit use only the entry of the chosen rule.",
+    "changes_stored_results": "Only the late-exit fields, reason words, exit_kind and late_price_exits of such trades; no fill or P&L. A result withheld for this reason becomes confirmed."
+   },
+   {
+    "id": "E2-3",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "The audit's recomputation of a late exit's condition minute leaves the position's shares out",
+    "where": "backend/strata/plan/audit.py:1284-1299 (gain() in _price_exit_timing sums _opt_legs(t) only)",
+    "wrong_because": "The engine's check on last known prices includes the shares (rules.py:254-258, 269-273) and the audit's own exit-level check includes the stock leg (_unit_gain_rec, audit.py:1226), but the new timing check judges the options alone. For a plan with shares a right record can be failed (result withheld) and a wrong one passed.",
+    "reproduction": "withheld3.py and plan24_hand.py (SYNTHETIC: short call, 2 long puts, 100 shares, stop $30 a unit). Audit printed: \"the stop was already met at 2024-11-26 09:37 on the legs' last known prices\". By hand at 09:37: options -30.00, shares +46.00, position +16.00: not met.",
+    "fix": "Add the shares to gain(): units x shares per unit x (underlying close of the bar ending at that minute minus the stock leg's recorded entry price), and to the percent basis as _trigger already does.",
+    "changes_stored_results": "No trade or figure; the status of plans with shares and a late price exit can change (withheld to confirmed, or the reverse)."
+   },
+   {
+    "id": "E2-4",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A stop met on the legs' last known prices that is never carried out leaves no trace; late_price_exits reports zero",
+    "where": "backend/strata/engine/rules.py:313-330 and 462-470 (price_cross reaches the record only when a price rule is later chosen with every leg fresh); late_price_exits in backend/strata/plan/backtest.py",
+    "wrong_because": "The figure meant to tell the user how far stops were missed is zero in the worst case: the leg never trades again and the position is settled or closed by the time rule with no word of the stop.",
+    "reproduction": "a2_plan_audit.py S2 (SYNTHETIC: stop met on last known prices from 11:00 to the close, the long leg never prints again). Printed: exit_reason expiration, no price_exit, late_price_exits {price_exits 0, count 0, stops 0, loss_beyond_stop_dollars 0}, status confirmed. a2_cases.py S2 with a 15:00 time exit: why \"time 15:00 >= 15:00 with front DTE 0\", nothing about the stop.",
+    "fix": "When a position closes by another rule or by settlement while price_cross is set for that session, write it to the record (reason, condition_ts, waited_for, level_pnl, pnl at the close) and count it in late_price_exits (never_carried_out and its dollars beyond the level).",
+    "changes_stored_results": "Adds record fields and one figure; no trade or P&L."
+   },
+   {
+    "id": "E2-5",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A stop on the far leg after the near leg expired: engine records exit kind settlement, audit computes on_time, result withheld (older defect, still present)",
+    "where": "backend/strata/engine/engine.py:2087-2089 (exit_kind) against the exits check of backend/strata/plan/audit.py",
+    "wrong_because": "A leg settled at its own expiration on an earlier session makes the whole trade \"settlement\" although a stop closed the rest on time at a fresh print; the audit's rule says on_time, so a legitimate diagonal plan with a stop returns no figures.",
+    "reproduction": "diff_fast_plain.py plans 96 and 140, withheld3.py (SYNTHETIC diagonals). Printed: \"trade 2 (stop_loss, settlement): recorded as settlement, but the stored bars make it on_time: every leg had a recorded price at most 300 seconds old at the decision 2024-11-27 14:06\". withheld_old.py: same verdict on e526ec0. 2 of 201 valid random plans.",
+    "fix": "In exit_kind, ignore legs settled on an earlier session than T when a rule decided the exit of the remaining legs (or change the audit to the engine's rule); both must state the same rule in the written convention.",
+    "changes_stored_results": "exit_kind and the exit-kind counts of such trades; withheld results of diagonal plans with price exits become confirmed. No P&L."
+   },
+   {
+    "id": "E2-9",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "\"Never downloaded\" is said of a strike that is stored and trades later that session (delta and premium legs; older rule, copied into the new all-filtered function)",
+    "where": "backend/strata/engine/selection.py:376-414 (main path) and 507-511, 562-565 (_beyond_band_when_all_filtered)",
+    "wrong_because": "For a delta or premium leg the \"stored strike range\" is the strikes that have printed so far that session, not the ladder in the index. Early entries whose target lies on a strike that has not printed yet are counted as strike not stored (coverage, headline, skip reason) although the contract is stored. No look-ahead and no wrong trade; the count and the words are wrong.",
+    "reproduction": "band_so_far.py (SYNTHETIC: a call at a premium of 0.10 at 10:00; the 505 call, 0.10, is in the index with 4 bars, status ok, first print 10:30). Printed: skipped \"the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded)\", entries_strike_not_stored 1. Right: stored, no recent trade. band_so_far_old.py: same on e526ec0.",
+    "fix": "Take the range for these words from listed[(expiration, is_call)] when the index has it; when the outermost printed strike lies inside the listed ladder, refuse as no_recent_trade (\"the strikes beyond X had not traded yet this session\").",
+    "changes_stored_results": "Skip reasons and the count of entries whose strike is not stored; no trade or P&L."
+   },
+   {
+    "id": "E2-6",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "waited_for and the reason sentence name only the legs stale at the first minute of the wait",
+    "where": "backend/strata/engine/rules.py:281 and 308-310",
+    "wrong_because": "When the leg named trades and another leg then goes stale, the sentence still says the first leg had not traded for the whole wait.",
+    "reproduction": "a2_cases.py S3 (SYNTHETIC: 95 put stale at 11:00, trades at 11:10; from then the 100 put is stale until 11:30). Printed: \"carried out 30 minutes later: the 95 put had not traded\", waited_for ['95 put']; right: both legs, or \"at 11:00 the 95 put had not traded\".",
+    "fix": "Collect every leg stale at any minute of the wait, or word the sentence as of the condition minute; give the audit the same definition.",
+    "changes_stored_results": "Words and waited_for only."
+   },
+   {
+    "id": "E2-7",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "block_mean_interval: the 95% range misses about 7%, not 5%, for a 5-session outcome",
+    "where": "backend/strata/plan/stats.py:310-349 (block_weeks, block_mean_interval)",
+    "wrong_because": "Blocks of 3 weeks for a 5-session outcome still share enough between neighbours that the range is slightly too narrow; the fix account states 5.2-6.3%.",
+    "reproduction": "calib.py (SYNTHETIC driftless walk, 1,500 draws, sampling error +-0.6). Printed: span 5 / 1,500 sessions missed 6.8%; span 5 / 400 sessions 7.2%; span 21: 5.3% (6.1% with a condition). Nominal 5%.",
+    "fix": "Use blocks of four times the window for spans under 10 sessions, or state the measured coverage in the method words.",
+    "changes_stored_results": "Slightly wider ranges on studies of short multi-session outcomes; no rate or count."
+   },
+   {
+    "id": "E2-8",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Ladder-hole rule: measured cost on real 0DTE ladders, and a ladder that is sparse everywhere is not seen as a hole",
+    "where": "backend/strata/engine/selection.py:141-157 (_ladder_step, _in_hole); backend/strata/plan/audit.py:1031-1058",
+    "wrong_because": "The usual spacing is the median gap, so a ladder stored only at even or $5 strikes has no hole by this rule and the nearest stored strike is traded in place of a $1 strike that is not stored; and on a ladder mixing $0.5 and $1 strikes a target more than 0.25 from a $1 strike is refused.",
+    "reproduction": "ladder_rate.py (REAL, sandbox; price = the session's official close as a proxy): refused as in a gap, at 0 / 0.5 / 1 / 2 / 3% out of the money: SPY 0.00 / 0.27 / 0.41 / 0.96 / 0.62% of 1,456 session-sides; QQQ 0.14 / 0.14 / 0.41 / 0.55 / 0.69%; IWM 0.00 / 0.21 / 0.21 / 0.07 / 0.14% (e.g. IWM 2024-03-15 put 201.4 between 201 and 202, median spacing 0.5). hole_shapes.out (SYNTHETIC): all-even ladder, want 501: TAKEN at 500; ten $1 strikes inside twenty-four $5 strikes with 499-503 missing, want 501: TAKEN at 500. Real 0DTE medians are 1.0 on all but 16 session-sides, so the blind spot was not seen there; longer expirations not measured. Engine and audit rules agree (tolerance 1e-9 against 1e-6 can only make the engine refuse more).",
+    "fix": "Judge a hole by the spacing of the strikes nearest the target (or the smallest spacing seen for that symbol and expiration type across neighbouring sessions) instead of the whole ladder's median; keep the present words.",
+    "changes_stored_results": "Some entries on sparse ladders would become skips and some refusals on mixed ladders trades; rare on the stored 0DTE data."
+   }
+  ],
+  "sound": [
+   "Fast paths against STRATA_ENGINE_PLAIN_LOOP=1: 500 random plans on a SYNTHETIC store (early close 2024-11-29, a holiday, contracts that stop printing, a ladder hole, 1-4 legs of every strike kind, two expirations, several entries, budget sizes on $300-$20,000 accounts with a daily loss limit, shares, every early_close mode, costs): 201 valid plans, 573 trades, every field identical (diff_fast_plain.py). Rolls, stages, leg rules and several strategies not covered.",
+   "market.cent_close against the audit's own copy: identical on all 31,509 stored official closes of SPY, QQQ, IWM and VIX and on 800,000 synthetic values; closes left off the cent are the fractional prices of 1993-2001 only (cent_real.py).",
+   "Late-exit record, condition met, unmet, then met again: 11:10 recorded, the second crossing (a2_cases.py S4).",
+   "Late-exit record on the session's last minutes: condition 15:50, carried out 15:59, correct (a2_cases.py S5).",
+   "Late price exits on real SPY data: two 0DTE put-spread plans, 421 trades, 14 late targets, all audit checks passed (real_f1.py).",
+   "session_mean_interval on overlapping 5- and 21-session sums under a zero mean: p < 0.05 in 4.2-6.5% of 600 draws (sampling error 0.9) (calib.py).",
+   "k_proportions under one true rate, four group layouts: p < 0.05 in 4.5-5.6% of about 4,000 draws; no test returned when an expected count is under 5 (calib.py).",
+   "Engine and audit ladder-hole rules: same median spacing and half-spacing test; no case constructed where the engine trades and the audit refuses.",
+   "Older tests changed tonight (13 files, every changed assertion read): each follows a documented correction; the words dropped from test_v7_expansion are pinned in test_v13_fix6_engine_refusal_kind.py and the limit refusal in test_v11_toolkit is still asserted at line 316. No weakened test found."
+  ]
+ },
+ "review:results": {
+  "summary": "I reproduced 8 defects in result identity and reuse, staleness, read-time wording and tool wiring, plus a 9th found by reading a test-only path. The worst: when stored data changes during a run, the record is filed under the new data's identity and is then reused for the corrected data without calculating (R2-1). Second: the code fingerprint is worked out lazily from the files on disk, and the plan pool's workers never compare their code with the server's, so a result can carry the fingerprint of code that did not calculate it (R2-2). Also: records older than 7.2.3 say \"stop, on time\", end-of-day backtests are told hundreds of sessions were added, one futures end-of-data case goes unmarked, and the assistant sees spent holdout figures. Full review: <scratch>/review2/results/REVIEW.md",
+  "findings": [
+   {
+    "id": "R2-1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "A record calculated before a mid-run data write is filed under the new data's identity and reused for it",
+    "where": "backend/strata/plan/toolkit.py:1158",
+    "wrong_because": "_run re-keys the record with the identity measured AFTER the run (`if after != key: key, rid = after, plan_id(node, after)`), but the worker read the data as it was before the write. _reusable then accepts it, so the next identical ask on corrected data (a re-download that fixes a closed session, or sessions appended to an open period) returns the old figures without calculating.",
+    "fix": "When the identity changes during a run, never file the record as a reusable calculation: run again until _identity is stable across a run (at most 2 tries), or store it under a separate numbered id with data_changed_during_run: true and have _reusable refuse such records. Filing it under the identity it started from would also be safe.",
+    "reproduction": "<scratch>/review2/results/midrun_write.py (real SPY data in the sandbox; the write is simulated by changing dataset_version after the runner returns). It printed: first ask 9d17d06145fa calculated; record data_fingerprint b69815d66ff2fcb3 = the identity after the write; second ask on the corrected data: same id, returned without calculating: True. Right: the second ask should calculate again.",
+    "changes_stored_results": "Records made while data was being written can hold figures for the old data and are reused for the new data. They cannot be found afterwards, because the record keeps only the fingerprint taken after the write."
+   },
+   {
+    "id": "R2-2",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "The code fingerprint on a result can name code that did not calculate it (lazy fingerprint, pool workers never code-checked)",
+    "where": "backend/strata/plan/toolkit.py:342",
+    "wrong_because": "code_fingerprint() is worked out lazily, the first time it is asked for, from the files on disk, while the process runs the code it imported earlier. plan/worker.py _serve (the pool workers, spawned when first needed or after one is killed) never calls desktop.code_check, unlike api/jobs.py and mcp_server.py. _run_futures takes the fingerprint after the run, and get_rows/get_bars start a worker without taking it. So records can be computed by code A and labelled B, which a restart on B then reuses (for futures, _store returns the stored record in place of the new calculation). The reverse also happens: records labelled A computed by B, and different workers computing the same question with different code.",
+    "fix": "Work out the fingerprint once when strata.plan.toolkit is imported, or take STRATA_ENGINE_CODE when it is set; never lazily. Have each pool worker run desktop.code_check() and refuse with CODE_CHANGED, or send the server's fingerprint with each job and refuse on a mismatch. In _run_futures, take the fingerprint before the run.",
+    "reproduction": "<scratch>/review2/results/lazy_fp.py, run on a scratch copy of the tree. It printed: loaded module has the B edit: False; the fingerprint this process puts on its results 79b83f311863edb6 = a fresh process on code B; a fresh process on code A gives 66649a8e6864efff. I did not run the full server, pool and file-edit sequence; that end-to-end path is suspected, not reproduced.",
+    "changes_stored_results": "Records made while the working tree was being edited may carry a code fingerprint that does not match the code that calculated them, and can be reused under it."
+   },
+   {
+    "id": "R2-3",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Records from engines before 7.2.3 word every stop and target as 'on time' and as fired at the fill minute",
+    "where": "backend/strata/plan/insight.py:238",
+    "wrong_because": "Before 7.2.3 the engine also held price exits while a leg was stale (w5-ENG-exits section 2), but it did not record when the level was reached. late_exit rightly returns None for such records, but exit_words then falls through to exit_kind 'on_time', and exit_detail's note says the stop 'fired' at the fill minute. No affected.py entry covers A2, so the stale notice is only the version sentence.",
+    "fix": "For a price-rule exit with no price_exit (a record before 7.2.3), word it as 'carried out HH:MM (whether its level was reached earlier is not recorded before engine 7.2.3)' and never label it 'on time'. Add an affected.py entry users-r1-A2 (fixed_in 7.2.3, backtest): any trade with a price-rule exit and no price_exit gives 'may be affected'.",
+    "reproduction": "<scratch>/review2/results/old_stop_words.py (synthetic 7.2.2 stop trade). It printed: exit_words 'stop, on time'; exit_detail label 'on time', note \"Closed when the plan's stop fired, 14:13, at a trade recorded in that minute.\"; stale reasons only the version sentence. Right: the record does not support 'on time'.",
+    "changes_stored_results": "No record changes. Every page and tool view of an older backtest with targets or stops shows this wording."
+   },
+   {
+    "id": "R2-4",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Staleness counts intraday option sessions for end-of-day and modeled backtests, accusing records that are fine",
+    "where": "backend/strata/plan/affected.py:498",
+    "wrong_because": "sessions_after counts option_days(obs='trade') after period.tested.end for every backtest, whatever price source it was tested on. A current-engine end-of-day backtest tested to the last stored EOD quote (2025-12-12) is told 249 sessions were stored after it, though running it again gives the same period.",
+    "fix": "Count the sessions of the source the record was tested on: option_sessions(store, sym, mode) for intraday or end_of_day, and daily or minute bars for modeled. Take the mode or dataset from the record's coverage.",
+    "reproduction": "<scratch>/review2/results/eod_after.py (real sandbox store, synthetic record). It printed: end_of_day last 2025-12-12, intraday last 2026-12-10, and stale reasons ['Its period has no end date, and 249 sessions were stored after its last one (2025-12-12).']. Right: None.",
+    "changes_stored_results": "No record changes; the stale notice is wrong for end-of-day and modeled backtests over open periods."
+   },
+   {
+    "id": "R2-5",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Older futures records: a trade cut by an evening end of data stays 'flat_at' (end-of-data notice missed)",
+    "where": "backend/strata/futures/web.py:417",
+    "wrong_because": "`due` is the flat_at clock on the calendar day of the last exit, not the first flat_at time after the entry. A position entered 18:05 New York with flat_at 09:30, whose bars ended at 23:30 that evening, gets a due time before the end, so it is not marked end_of_data.",
+    "fix": "Set due to the first instant at or after the trade's entry_time whose clock in zone z equals flat_at (move forward one day when the same-day time is not after the entry).",
+    "reproduction": "<scratch>/review2/results/fut_cut.py (synthetic). It printed: (a) data ends 07:05 -> {1} (right); (b) data ends 23:30 -> set(), expected {2}.",
+    "changes_stored_results": "No record changes; the read-time end-of-data notice misses some older futures trades."
+   },
+   {
+    "id": "R2-6",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "The assistant sees spent holdout figures, while its lab tool says the holdout is not available to it",
+    "where": "backend/strata/lab/tools.py:105",
+    "wrong_because": "I found no path by which the assistant can spend a holdout. But _headline (holdout_mean_bp in ASSISTANT_ROW) and finding_brief ('holdout') hand it the figures of holdouts the user spent. It can then shape new investigations around them, so a later candidate's holdout is no longer out of sample. This contradicts the tool description.",
+    "fix": "Either drop holdout_mean_bp and holdout from what the assistant receives (keep holdout_status), or change the words to say spent holdouts are shown and record in the registry that they were visible when each new investigation started.",
+    "reproduction": "<scratch>/review2/results/lab_holdout.py (synthetic finding, separate scratch data folder). It printed: lab finding -> holdout {'trades': 40, 'mean_bp': -7.25, ...} status spent; list row holdout_mean_bp -7.25.",
+    "changes_stored_results": "None."
+   },
+   {
+    "id": "R2-7",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "run_again_from accepts any 12-hex id, so a record can permanently link to a missing or unrelated record",
+    "where": "backend/strata/api/plan_api.py:133",
+    "wrong_because": "The source id is only matched against RESULT_ID and then written into the new record's origin, which is never rewritten. Each page then links to a record that may not exist.",
+    "fix": "Check that the source record is stored, and is a plan record of the same kind, before calling _run_from; otherwise run without the link and say so.",
+    "reproduction": "<scratch>/review2/results/lineage_page.py. It printed: new 931e54d38ae8 stored run_again_from: abcdefabcdef | that record exists: False.",
+    "changes_stored_results": "New records can carry a wrong lineage permanently."
+   },
+   {
+    "id": "R2-8",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "The Account page address rounds the size to 6 significant digits, so it reopens a different question",
+    "where": "backend/strata/account/tools.py:130",
+    "wrong_because": "`size={size:g}` turns 1.2345678 into 1.23457, 0.3333333 into 0.333333, and 2500000 into 2.5e+06, so the page computes a different size than the answer it was given for.",
+    "fix": "Use repr(float(size)) or format(size, '.17g'), or round size to the accepted precision before computing and use the same value in the address.",
+    "reproduction": "<scratch>/review2/results/lineage_page.py part (2): size 1.2345678 -> 1.23457; size 2500000.0 -> 2.5e+06.",
+    "changes_stored_results": "None."
+   },
+   {
+    "id": "R2-9",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "futures.tools.run/store_record returns a stored record of any status, without engine or code checks (path used only by tests)",
+    "where": "backend/strata/futures/tools.py:496",
+    "wrong_because": "When the id is taken it returns rs.load(id) whatever its status, a withheld record included. Production goes through Toolkit._run_futures/_store, which does check; only tests/test_v13_futures_plan_tools.py calls tools.run, so those tests pin a path production does not use.",
+    "fix": "Route store_record through the same reuse rule as Toolkit._store, or remove run/store_record and test _run_futures.",
+    "reproduction": "Found by reading the code and grepping callers (only tests call it). No script was run.",
+    "changes_stored_results": "None in production."
+   }
+  ],
+  "sound": [
+   "Two identical requests at once (race.py, real QQQ data): one id; one calculated, the other got the stored record with no error and no second file; a third ask was reused; the .asked.jsonl line was written",
+   "Create-only save: the record is written to a temp file and then hard-linked, so no half-written file can be read and the second writer cannot replace the first",
+   "The .asked.jsonl write is under suppress(OSError), so a failure there cannot break an answer",
+   "A withheld record is never reused: _reusable requires status confirmed/empty, the same engine version and the same code fingerprint; _stored_identical skips a withheld id",
+   "Data identity covers every dataset of the symbol, its volatility index and its corporate actions, and commits DIRTY datasets first; plan studies and backtests read no events",
+   "plan_json writes defaults out (costs, sizing, account) and drops only None; sort_keys JSON, so dict order cannot split one question into two ids",
+   "Tool dispatch (dispatch.py): TOOLS and the tool_ methods match exactly; wrong-kind plans and wrong-type arguments are refused in words and nothing runs",
+   "Older-run notices (notices_all.py, 152 runs): an independent drawdown recomputation found 0 wrong and 0 missed drawdown notices",
+   "The ladder-hole entry names the trade from the record itself and maps position labels correctly (stale_all.py, 41 library records); the 'atm + points' suspicion was checked against engine/selection.py and withdrawn",
+   "Pass-rate headline lies inside its bounds by construction (it is one of the two readings' rates; the bounds are their min and max)",
+   "Empty vs withheld for options and futures: 'empty' is set only after the checks agree, and the library view maps it to confirmed with empty: true"
+  ]
+ }
+}
