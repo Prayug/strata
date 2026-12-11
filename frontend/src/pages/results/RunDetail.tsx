@@ -139,6 +139,9 @@ function OtherKind({ run }: { run: RunRow }) {
   const target: string | undefined = run.kind === "hires" && typeof cfg.target === "string" ? cfg.target : undefined;
   // recheck F: a fills check is drawn only by ExecutionCheck, under the "Execution" tab of the notebook that ran the backtest it checks
   // (lab/Report.tsx); the backtest's own /results page does not draw it. The notebook is known only when that backtest's config names it.
+  // Last check (12:00): a notebook can have run the backtest without the backtest's config naming it (the notebook's messages record
+  // the run), so "no notebook is recorded" and "no page draws it" were false on the owner's own fills checks. The sentence now claims
+  // only what this page knows.
   const targetRun = useRun(target);
   const tcfg: any = targetRun.data?.config || {};
   const targetSession: string | undefined = typeof tcfg.session === "string" && tcfg.session ? tcfg.session : undefined;
@@ -156,7 +159,7 @@ function OtherKind({ run }: { run: RunRow }) {
             : session ? <>It is shown in <a className="underline" href={`/ask/${encodeURIComponent(session)}`}>the notebook it was made in</a>, if that notebook still exists.</>
             : target && targetRun.isLoading ? <>Looking up the backtest it checks.</>
             : target && targetSession ? <>It is shown in <a className="underline" href={`/ask/${encodeURIComponent(targetSession)}`}>the notebook that ran the backtest it checks</a>, under that backtest's Execution tab, if that notebook still exists.</>
-            : target ? <>No page draws it: only a notebook draws a fills check (under a backtest's Execution tab), and no notebook is recorded for the backtest it checks ({target}). The raw stored record below holds its summary.</>
+            : target ? <>Only a notebook draws a fills check, under the Execution tab of the backtest it checks ({target}). This page cannot say which notebook that is: the backtest's own record does not name one. If it was run in a notebook, the check is drawn there; the Library lists the notebooks. The raw stored record (the link on this page) holds its summary.</>
             : sent ? <>No page draws this kind of result by its own address. The raw stored record below holds all of it.</>
             : <>No page draws this kind of run by its own address. The raw stored record below holds the run's settings and summary.</>}
         </p>

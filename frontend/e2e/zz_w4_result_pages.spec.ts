@@ -179,7 +179,12 @@ test("a fills check names the notebook tab that draws it, or says that no page d
   await expect(where.getByRole("link", { name: "the notebook that ran the backtest it checks" })).toHaveAttribute("href", "/ask/e2ew11sess01");
   await expect(where).not.toContainText("Performance tab");
   await page.goto("/results/e2ew11hr0002");
-  await expect(where).toContainText("No page draws it: only a notebook draws a fills check (under a backtest's Execution tab), and no notebook is recorded for the backtest it checks (e2ew11bt0002). The raw stored record below holds its summary.");
+  // the last check: the page must not claim that no notebook is recorded or that no page draws the check (a notebook can have run the
+  // backtest without the backtest's record naming it); it says only what it knows
+  await expect(where).toContainText("Only a notebook draws a fills check, under the Execution tab of the backtest it checks (e2ew11bt0002). This page cannot say which notebook that is: the backtest's own record does not name one.");
+  await expect(where).toContainText("The raw stored record (the link on this page) holds its summary.");
+  await expect(where).not.toContainText("No page draws it");
+  await expect(where).not.toContainText("no notebook is recorded");
   await expect(where.getByRole("link")).toHaveCount(0);
   // recheck G: "Run error: session 2021-12-27 (501/1496)" was the last progress message printed as the error
   const failed = { ...STOPPED, id: "e2ew11int001", status: "error", message: "session 2021-12-27 (501/1496)", summary: {} };

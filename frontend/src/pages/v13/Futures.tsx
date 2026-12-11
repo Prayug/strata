@@ -211,7 +211,7 @@ export default function Futures() {
           {/* fix10: a futures study or backtest started from this page, without the assistant (shown, switched off with its reason,
               while no intraday bars are stored) */}
           <Section q="Run a study now" testid="futures-run-section"
-            lede="Without the assistant: choose the contract and the numbers, read what it would calculate, and run it. Each runs only on the intraday bars stored here (listed below; before anything is loaded, none): with the sample, CNBC chart data collected once, with an unknown delay, and a short history, as the first sentence of this page says. A contract with no stored bars is not offered and nothing stands in for it; no ETF is used for a future. The result is a simulation on recorded history and opens on its own page.">
+            lede="Without the assistant: choose the contract and the numbers, read what it would calculate, and run it. Each runs only on the intraday bars stored here (listed below; before anything is loaded, none): with the sample, CNBC chart data collected once, with an unknown delay, and a short history. A contract with no stored bars is not offered and nothing stands in for it; no ETF is used for a future. The result is a simulation on recorded history and opens on its own page.">
             <RunStudy o={o} />
           </Section>
           {o.loaded && (
