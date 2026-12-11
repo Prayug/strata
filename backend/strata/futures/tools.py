@@ -231,6 +231,11 @@ def empty_lead(rec: dict) -> str:
 def brief(rec: dict) -> dict:
     keys = ("result_id", "kind", "asset_class", "status", "reading", "assumptions", "headline")
     out = {k: rec.get(k) for k in keys}
+    if rec.get("kind") == "study" and rec.get("status") == "confirmed" and ((rec.get("plan") or {}).get("measure") or {}).get("type") == "level_break":
+        from strata.futures.run import headline as _said
+        out["headline"] = _said(rec)  # users r2 A14: side-days and continuation first, for records stored before (words only)
+    from strata.futures.web import distance_dollars
+    out["distance_dollars"] = [d["words"] for d in distance_dollars(rec.get("plan"))]  # users r2 B5
     from strata.plan.insight import no_result
     if no_result(rec):
         # a confirmed answer of "none", not a withheld result: lead with why nothing qualified (users r1 #211, #212)
@@ -261,9 +266,18 @@ def brief(rec: dict) -> dict:
         for k in ("entries", "bounds", "ambiguous", "sizing"):
             out[k] = rec.get(k)
         out.update(_exits(rec))
+        from strata.futures.run import account_state
+        acct = account_state(rec)  # C-5 (users r2 A2): read from the record, as on its page; no stored figure changes
+        if acct is not None:
+            out["account"] = {k: acct[k] for k in ("start", "start_is_default", "start_words", "drawdown_percent", "drawdown_basis", "wiped_out",
+                                                    "after_wiped_out", "later_trades", "later_net", "margin_note")}
+            if acct["wiped_words"]:
+                out["headline"] = f"{acct['wiped_words']} {out.get('headline') or ''}".strip()
     out["notes"] = rec.get("notes")
     if cut_by_data_end(rec):
         out["notes"] = [*(out["notes"] or []), END_OF_DATA_NOTICE]
+    if out.get("account"):
+        out["notes"] = [*(out["notes"] or []), f"Starting balance: {out['account']['start_words']}.", out["account"]["margin_note"]]
     out["next"] = ("Check `reading` against the request before answering. Report only figures that appear here, with the trade dates and the notes that limit it. "
                    + ("`get_rows` lists the rows behind it." if rec["kind"] == "study" else "`get_trades` lists the trades."))
     return out
@@ -476,7 +490,7 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     if refusal:
         return _error("not_stored", refusal)
     try:
-        raw = RUN.job({"plan": P.plan_json(node)}, store)
+        raw = RUN.job(P.job_payload(node), store)
     except LookupError as e:
         return _error("not_stored", f"{e}. Nothing was calculated.")
     from strata.config import ENGINE_VERSION
@@ -489,22 +503,20 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     rec = {"result_id": RS.plan_id(node, key), "created": datetime.now(timezone.utc).strftime(T.ISO_FORMAT),
            "question": (question or "")[:2000], **raw, "code_fingerprint": code}
     if results is not None:
-        rec = store_record(rec, results)
+        rec = store_record(rec, results, node=node, key=key, store=store)
     return {"brief": brief(rec), "record": rec}
 
 
-def store_record(rec: dict, results: Path) -> dict:
-    """Store a new futures result and return the stored record: an identical one already stored (same plan, bars, engine and
-    code) is returned as it is and never written over (V13, saved-results-1)."""
-    from strata.config import ENGINE_VERSION
-    from strata.plan.toolkit import ResultStore
-    rec["engine_version"] = ENGINE_VERSION
-    head = {k: rec.get(k) for k in ("result_id", "kind", "created", "question", "symbol", "status", "reading", "headline", "asset_class")}
-    head["engine_version"] = ENGINE_VERSION
-    rs = ResultStore(Path(results))
-    if not rs.create(rec["result_id"], rec, head):
-        return rs.load(rec["result_id"])
-    return rec
+def store_record(rec: dict, results: Path, node=None, key: str = "", store=None) -> dict:
+    """Store a new futures result and return the stored record, by the toolkit's own rule (`Toolkit._store`, the path
+    `Toolkit._run_futures` takes in production): a stored record is never written over; one already stored under this id is
+    returned only when it may be reused (confirmed or empty, this engine, this code); otherwise (withheld, another engine or code)
+    this one is stored beside it under the next id given for the plan (`node`, `key`). V13 fix7, review2 R2-9: this function
+    returned the stored record of any status, a withheld one included, without the engine and code checks, so its tests pinned a
+    rule production does not follow."""
+    from strata.plan.toolkit import Toolkit
+    kit = Toolkit(store=store, results=Path(results), runner=object())  # the runner is never used: nothing is calculated here
+    return kit._store(rec, [], node=node, key=key, question=rec.get("question"))
 
 
 def window_words(w: T.Window) -> str:

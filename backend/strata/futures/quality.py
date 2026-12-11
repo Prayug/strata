@@ -65,6 +65,12 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         out["timezone_check"] = {"busiest_ny_hour": top, "ok": (top in (9, 10, 15)) if judged else None, "bars_needed": TZ_CHECK_MIN_BARS}
         if judged and top not in (9, 10, 15) and spec.calendar != "always":
             out["warnings"].append(f"the busiest New York hour is {top}:00, not 09:00-10:00 or 15:00-16:00: the time zone may be read wrongly")
+        # users r2 A14: a file of regular hours only made every trade date look cut short ("early closes") while the check said nothing
+        outside = int(f.filter((pl.col("_m") < 9 * 60 + 30) | (pl.col("_m") >= 16 * 60)).height)
+        out["bars_outside_regular_hours"] = outside if spec.calendar != "always" else None
+        if spec.calendar != "always" and outside == 0 and n >= TZ_CHECK_MIN_BARS:
+            out["warnings"].append("no bars outside 09:30-16:00 New York: the file holds regular hours only, no overnight session, so every trade "
+                                   "date's bars stop at 16:00 (read as short sessions, not early closes) and the Asia and London sessions have no bars")
     st = sessions.session_table(frame)
     closed = st.filter(pl.col("status") == "closed")
     out["weekdays_without_bars"] = [{"date": str(d), "label": "nyse_holiday" if h else "unexplained"}

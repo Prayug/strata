@@ -329,7 +329,10 @@ Conventions (both implementations follow these words; they are the specification
    when `overnight` is false (`session_end`), the segment's last bar (`roll`), the frame's last bar (`end_of_data`, flagged).
    A time exit (`max_minutes`, `flat_at`, `session_end`) whose bar is the frame's last bar and whose moment (the limit, the flat time,
    17:00 New York on the trade date) is more than one bar after that bar's end is named `end_of_data`: the bars stop there (an unfinished
-   last session), so the plan's exit did not happen (review F4).
+   last session), so the plan's exit did not happen (review F4). Records made before this rule are never rewritten: their pages and
+   the assistant's view rename such a last exit `end_of_data` (`web._cut_by_data_end`), with the flat time taken as the engine takes
+   it: the flat moment of the exit's trade date (the record's `trade_date`), or without it the first weekday trade date from the
+   entry's whose flat moment leaves room for the entry bar; never the flat time on the exit's calendar day (review 2, R2-5).
 10. Account. `max_open_trades` and `max_contracts`: an entry that would pass them is skipped by that name. `max_trades_per_day`: by
     entry trade date. `daily_loss_limit` L: at each bar's close, when the trade date's realised result plus the open result at that
     close <= -L, everything is closed at that close (`daily_loss_limit`) and entries are skipped until the next trade date. Each trade

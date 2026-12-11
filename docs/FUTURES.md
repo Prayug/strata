@@ -24,6 +24,12 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   until you confirm) or with `strata futures import` (see `importers.import_file`). An imported continuous file is stored under an
   id of its own (`ES.c.import`), never over a provider's series. A daily file is stored and listed, but futures studies and
   backtests refuse daily bars, and the preview says so before anything is stored.
+- A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
+  merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
+  as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
+  replace and how many it would add, and the page stores it only after you tick that those bars may be replaced (the server
+  refuses the commit otherwise, also when the series was stored after the preview). `strata futures import` on the command line
+  merges the same way without asking: it is an explicit command.
 - Every statement on the Futures page about how much history is stored (the headline, "what this data can and cannot support",
   each series' "Can a question use it?") is computed from the store when the page is read; the short-history threshold (250 trade
   dates) is the server's (`strata.futures.run.SHORT_HISTORY_DATES`).
@@ -119,6 +125,21 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - `first_passage`: the percent is of the entries decided by one level first, and the driftless baseline is given only when at most 2%
   of the entries reached neither level. A path of `first_passage`, `excursion` or `time_to_move` whose horizon the stored bars do not
   reach (the unfinished last date) is left out as `path_incomplete`.
+- The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
+  (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the
+  starting balance and whether it was Strata's default of $50,000 (`start_is_default`; `start_known` is false on a record stored
+  before the run noted whether the plan wrote `account.equity`, and the words then say the record cannot tell), the largest fall from
+  a peak as a percentage of the starting account (`drawdown_percent`, closed trades), and that margin is not modelled. When closed
+  trades take the account to zero or below, `wiped_out` = {date, equity, trade_id} leads the headline ("The account was wiped out
+  on ...; later trades could not have been placed"), and the trades entered after that moment are marked `after_wiped_out` in the
+  list. The test is not stopped there and no stored figure changes: those trades are still in the figures, and the page says so.
+- Words (users r2 A14, B5): a `level_break` measured on both levels counts side-days ("Broken on 76.6% of 128 side-days (64 trade
+  dates)") and leads with continuation; records stored before say it the same way when read. A backtest's check says "66 trades ×
+  2 conventions, 132 compared". A result page gives each distance of its plan in dollars a contract for the contract and its mini or
+  micro (`distance_dollars`: "10 points (40 ticks) = $500 a contract on ES, $50 on MES"; a percent or ATR distance has no fixed
+  dollar value and is said so). The import check warns when a file has no bars outside 09:30-16:00 New York (regular hours only:
+  every date then reads as a short session), and a page no longer calls a short session an early close: Strata reads it from the
+  bars, not from an exchange calendar.
 
 ## Limits, plainly
 - Three months of one contract: none of these figures is evidence about other years. Intervals are block bootstraps over trade
@@ -126,4 +147,4 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - CNBC's bars are delayed by an unknown amount and may be revised; the source is fragile.
 - Fills are bar-based: no order book, queue, partial fills or market impact. A bar holding both stop and target is counted as the
   stop, with the other order shown beside it, unless finer bars settle it.
-- Not built: indicators (VWAP, moving averages), combined conditions, margin, options on futures.
+- Not built: indicators (VWAP, moving averages), combined conditions, margin (every trade is placed at its full size whatever the account holds; each backtest page says so), options on futures.

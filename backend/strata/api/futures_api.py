@@ -33,6 +33,7 @@ class Confirm(BaseModel):
 
 class Commit(BaseModel):
     token: str = ""
+    replace: bool = False  # S2-3: merging into a dataset of the same id (replacing its bars at the file's times) only when the user said so
 
 
 @router.get("/overview")
@@ -57,7 +58,7 @@ async def futures_import_preview(file: UploadFile = File(...), root: str = Form(
 
 @router.post("/import/commit")
 def futures_import_commit(body: Commit):
-    return _answer(lambda: W.commit_import(body.token))
+    return _answer(lambda: W.commit_import(body.token, body.replace))
 
 
 @router.get("/results/{rid}")

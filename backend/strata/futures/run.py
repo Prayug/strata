@@ -35,6 +35,14 @@ def _num(x, d: int = 1) -> str:
     return "n/a" if x is None else f"{x:,.{d}f}"
 
 
+def start_given(payload: dict) -> bool | None:
+    """C-5 (users r2 A2): whether the plan the caller was given wrote account.equity (False: Strata's default). The plan in the payload
+    was re-dumped with the default filled in, so only the caller can say it (`"equity" in node.account.model_fields_set` on the plan
+    it parsed); None when it does not, as for every caller before this (account_state then says the record cannot tell)."""
+    v = payload.get("account_start_given") if isinstance(payload, dict) else None
+    return v if isinstance(v, bool) else None
+
+
 def job(payload: dict, store) -> dict:
     t0 = time.perf_counter()
     node = P.parse(payload["plan"], store)
@@ -50,6 +58,8 @@ def job(payload: dict, store) -> dict:
                  "reading": R.sentence(node, info, spec, first, last), "parts": R.parts(node, info, spec, first, last),
                  "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "series": series, "quality": quality,
                  "period": {"first": first, "last": last}}
+    if node.kind == "futures_backtest" and start_given(payload) is not None:
+        rec["account_start_given"] = start_given(payload)
     if node.kind == "futures_study":
         _study(rec, node, frame, info, spec, fs)
     else:
@@ -192,6 +202,86 @@ def random_prefix(plan: dict | None) -> str:
     return ""
 
 
+DEFAULT_START = float(T.Account.model_fields["equity"].default)  # Strata's starting balance when a plan gives none
+MARGIN_NOTE = ("Margin is not modelled: every trade was placed at its full size whatever the account held; no margin requirement, margin call "
+               "or forced close is simulated, so trades a broker would have refused are in the result.")
+
+
+def _day(d: str | None) -> str:
+    from datetime import date
+    try:
+        x = date.fromisoformat(str(d)[:10])
+    except (TypeError, ValueError):
+        return str(d)
+    return f"{x.day} {x:%b %Y}"
+
+
+def _moment(ts: str | None):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def account_state(rec: dict) -> dict | None:
+    """C-5 (users r2 A2): what the account did, worked out each time a stored backtest record is read (the record is never rewritten,
+    so results stored before this read correctly too). The starting balance and whether it was Strata's default; the largest fall
+    from a peak as a percentage of the starting account; and, when closed trades took the account to zero or below, the trade that did
+    it and the trades entered after it, which could not have been placed. Nothing is recalculated and no stored figure changes: the
+    trades stay in the figures, they are marked. Closed trades in exit order under the conservative convention, as the figures'
+    largest fall is counted (engine.summarise)."""
+    if rec.get("kind") != "backtest" or rec.get("status") == "withheld":
+        return None
+    acct = (rec.get("plan") or {}).get("account") or {}
+    start = float(acct["equity"]) if isinstance(acct.get("equity"), (int, float)) else DEFAULT_START
+    given = rec.get("account_start_given")
+    known = isinstance(given, bool)
+    is_default = (not given) if known else start == DEFAULT_START
+    if known and is_default:
+        start_words = f"{_usd(start)}, Strata's default: the plan gave no starting balance"
+    elif known:
+        same = f" (the same figure as Strata's default)" if start == DEFAULT_START else ""
+        start_words = f"{_usd(start)}, the plan's own starting balance{same}"
+    elif is_default:
+        start_words = (f"{_usd(start)}, Strata's default (this record was stored before Strata noted whether the plan gave a starting balance; "
+                       "a plan that wrote the same figure reads the same)")
+    else:
+        start_words = f"{_usd(start)}, the plan's own starting balance (it is not Strata's default of {_usd(DEFAULT_START)})"
+    figs = rec.get("figures") or {}
+    dd = figs.get("max_drawdown_dollars")
+    out = {"start": start, "start_is_default": is_default, "start_known": known, "start_words": start_words,
+           "ended": (rec.get("equity") or [{}])[-1].get("equity") if rec.get("equity") else None,
+           "drawdown_dollars": dd, "drawdown_percent": round(100.0 * float(dd) / start, 1) if isinstance(dd, (int, float)) and start > 0 else None,
+           "drawdown_basis": "the largest fall from a peak of the account on closed trades, as a percentage of the starting account",
+           "wiped_out": None, "after_wiped_out": [], "later_trades": 0, "later_net": 0.0, "wiped_words": None, "margin_note": MARGIN_NOTE}
+    trades = sorted(rec.get("_trades") or [], key=lambda t: (str(t.get("exit_time") or ""), t.get("id") or 0))
+    eq = start
+    for t in trades:
+        eq += float(t.get("pnl") or 0.0)
+        if eq <= 0:
+            out["wiped_out"] = {"date": t.get("trade_date"), "equity": round(eq, 2), "trade_id": t.get("id"), "time": t.get("exit_time")}
+            break
+    w = out["wiped_out"]
+    if w is None:
+        return out
+    # entered at or after the moment the account reached zero: nothing was left to place them with
+    end = _moment(w["time"])
+    later = [t for t in trades if t.get("id") != w["trade_id"] and end is not None
+             and (_moment(t.get("entry_time")) is not None and _moment(t.get("entry_time")) >= end)]
+    out["after_wiped_out"] = [t.get("id") for t in later]
+    out["later_trades"] = len(later)
+    out["later_net"] = round(sum(float(t.get("pnl") or 0.0) for t in later), 2)
+    took = f"The account was wiped out on {_day(w['date'])}: closed trades took it from {_usd(start)} to {_usd(w['equity'])}"
+    if later:
+        out["wiped_words"] = (f"{took} (trade {w['trade_id']}); the later trades could not have been placed: the {len(later)} entered after it "
+                              f"(net {_usd(out['later_net'])}) are still in the figures below and are marked in the list.")
+    else:
+        out["wiped_words"] = (f"{took} (trade {w['trade_id']}); later trades could not have been placed, and as this was the last trade of the "
+                              "test, none is in the figures.")
+    return out
+
+
 def headline(rec: dict) -> str:
     """One sentence with the figure that answers the plan, from the confirmed figures only."""
     if rec.get("status") == "withheld":
@@ -245,8 +335,14 @@ def _headline(rec: dict) -> str:
         return s
     if m == "level_break":
         f = f.get("all") or f
-        s = (f"Broken on {_pct(f.get('broken_percent'))} of {f.get('dates')} trade dates; of the breaks, reversal first {_pct(f.get('reversal_percent'))}"
-             f"{ivs('reversal_percent')} and continuation first {_pct(f.get('continuation_percent'))} of the {(f.get('reversal_first') or 0) + (f.get('continuation_first') or 0)} decided")
+        # users r2 A14: with both levels of a date measured, a row is a side-day (two to a trade date): "128 side-days (64 trade dates)",
+        # never "128 trade dates"; continuation (the question asked) leads, reversal follows
+        n_dates = len({r.get("trade_date") for r in rec.get("_rows") or [] if r.get("trade_date")})
+        days = (f"{f.get('dates')} side-days ({n_dates} trade dates)" if n_dates and f.get("dates") and f.get("dates") != n_dates
+                else f"{f.get('dates')} trade dates")
+        s = (f"Broken on {_pct(f.get('broken_percent'))} of {days}; of the breaks, continuation first {_pct(f.get('continuation_percent'))}"
+             f"{ivs('continuation_percent')} and reversal first {_pct(f.get('reversal_percent'))}{ivs('reversal_percent')} of the "
+             f"{(f.get('reversal_first') or 0) + (f.get('continuation_first') or 0)} decided")
         ud, bo = f.get("undecided_in_break_bar") or 0, f.get("both_in_one_bar") or 0
         if ud or bo:
             s += (f"; {ud + bo} of {f.get('broken')} breaks could not be ordered inside one bar ({ud} in the break bar itself), so reversal first is "

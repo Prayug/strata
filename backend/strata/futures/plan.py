@@ -223,3 +223,13 @@ def _measure_problems(node, fs) -> list[Problem]:
 
 def plan_json(node) -> dict:
     return node.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def job_payload(node) -> dict:
+    """What a caller hands to strata.futures.run.job for a parsed plan. plan_json fills in Strata's default starting balance, so a
+    backtest's payload also says whether the plan as written gave account.equity (C-5, users r2 A2: the page labels a default
+    $50,000 as Strata's, not the plan's)."""
+    out = {"plan": plan_json(node)}
+    if node.kind == "futures_backtest":
+        out["account_start_given"] = "equity" in node.account.model_fields_set
+    return out
