@@ -1,8 +1,8 @@
 import "./index.css";
 import "./pages/v8/v8.css";
 import "./pages/v12/v12.css";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode, Suspense, lazy } from "react";
+import { QueryClientProvider, notifyManager } from "@tanstack/react-query";
+import { type ComponentType, StrictMode, Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { NotFound, PageError } from "@/components/NotFound";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
@@ -12,38 +12,103 @@ import { Shell } from "@/components/Shell";
 import { TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib/api";
 
-const Lab = lazy(() => import("@/pages/lab/Lab"));
-const Home = lazy(() => import("@/pages/v12/Home"));
-const Library = lazy(() => import("@/pages/v12/Library"));
-const Result = lazy(() => import("@/pages/v12/Result"));
-const Conversation = lazy(() => import("@/pages/v12/Conversation"));
-const Investigation = lazy(() => import("@/pages/v12/Investigation"));
-const Compare = lazy(() => import("@/pages/v12/Compare"));
+const Lab = page(() => import("@/pages/lab/Lab"));
+const Home = page(() => import("@/pages/v12/Home"));
+const Library = page(() => import("@/pages/v12/Library"));
+const Result = page(() => import("@/pages/v12/Result"));
+const Conversation = page(() => import("@/pages/v12/Conversation"));
+const Investigation = page(() => import("@/pages/v12/Investigation"));
+const Compare = page(() => import("@/pages/v12/Compare"));
 // V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
-const Discover = lazy(() => import("@/pages/v13/Discover"));
-const Futures = lazy(() => import("@/pages/v13/Futures"));
-const Account = lazy(() => import("@/pages/v13/Account"));
-const Notebook = lazy(() => import("@/pages/v8/NotebookPage"));
-const Explorer = lazy(() => import("@/pages/Explorer"));
-const Settings = lazy(() => import("@/pages/Settings"));
-const Status = lazy(() => import("@/pages/Status"));
-const Builder = lazy(() => import("@/pages/builder/Builder"));
-const Results = lazy(() => import("@/pages/results/Results"));
-const Replay = lazy(() => import("@/pages/Replay"));
-const Optimize = lazy(() => import("@/pages/Optimize"));
-const Portfolio = lazy(() => import("@/pages/Portfolio"));
-const Strategies = lazy(() => import("@/pages/Strategies"));
-const DataPage = lazy(() => import("@/pages/DataPage"));
-const Sensitivity = lazy(() => import("@/pages/research/Sensitivity"));
-const Encyclopedia = lazy(() => import("@/pages/research/Encyclopedia"));
-const Patterns = lazy(() => import("@/pages/explore/Patterns"));
-const Findings = lazy(() => import("@/pages/explore/Findings"));
-const MlLab = lazy(() => import("@/pages/explore/MlLab"));
-const Ide = lazy(() => import("@/pages/build/Ide"));
-const Forward = lazy(() => import("@/pages/validate/Forward"));
-const Registry = lazy(() => import("@/pages/validate/Registry"));
+const Discover = page(() => import("@/pages/v13/Discover"));
+const Futures = page(() => import("@/pages/v13/Futures"));
+const Account = page(() => import("@/pages/v13/Account"));
+const Notebook = page(() => import("@/pages/v8/NotebookPage"));
+const Explorer = page(() => import("@/pages/Explorer"));
+const Settings = page(() => import("@/pages/Settings"));
+const Status = page(() => import("@/pages/Status"));
+const Builder = page(() => import("@/pages/builder/Builder"));
+const Results = page(() => import("@/pages/results/Results"));
+const Replay = page(() => import("@/pages/Replay"));
+const Optimize = page(() => import("@/pages/Optimize"));
+const Portfolio = page(() => import("@/pages/Portfolio"));
+const Strategies = page(() => import("@/pages/Strategies"));
+const DataPage = page(() => import("@/pages/DataPage"));
+const Sensitivity = page(() => import("@/pages/research/Sensitivity"));
+const Encyclopedia = page(() => import("@/pages/research/Encyclopedia"));
+const Patterns = page(() => import("@/pages/explore/Patterns"));
+const Findings = page(() => import("@/pages/explore/Findings"));
+const MlLab = page(() => import("@/pages/explore/MlLab"));
+const Ide = page(() => import("@/pages/build/Ide"));
+const Forward = page(() => import("@/pages/validate/Forward"));
+const Registry = page(() => import("@/pages/validate/Registry"));
 
-const S = (el: React.ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>;
+/* A page's code is loaded when the page is first opened (React.lazy). On the first load of the application this cost
+   about 300 ms more than the file did: the route's <Suspense> showed its "Loading" fallback while the file arrived (some
+   15 ms later), and React 19 holds back revealing a boundary's content until its fallback has been on screen for 300 ms
+   (measured: fallback committed at ~30 ms, the page's file in at ~45 ms, the page shown at ~330 ms, its data asked for only
+   then). So the page the address opens is not suspended on: until its file arrives the same "Loading" line is drawn by
+   state, and the page is drawn the moment it is there; its module, once loaded, is handed to React.lazy synchronously, so
+   it never suspends after that. Every later navigation inside the running page goes through <Suspense> exactly as before. */
+type Page = ComponentType & { load: () => Promise<unknown>; loaded: () => boolean };
+function page(load: () => Promise<{ default: ComponentType }>): Page {
+  let mod: { default: ComponentType } | undefined;
+  let pending: Promise<{ default: ComponentType }> | undefined;
+  const start = () => (pending ??= load().then((m) => (mod = m), (e) => { pending = undefined; throw e; }));
+  // an already loaded module is given as a thenable that answers at once: React.lazy then resolves it without suspending
+  const C = lazy(() => (mod ? ({ then: (ok: (m: { default: ComponentType }) => void) => ok(mod!) } as unknown as Promise<{ default: ComponentType }>) : start()));
+  return Object.assign(C as unknown as ComponentType, { load: start, loaded: () => !!mod });
+}
+// true until the application's first render is on screen: only a page rendered then is waited for by state
+let booting = true;
+function Booted() {
+  useEffect(() => { booting = false; }, []);
+  return null;
+}
+/* That page is then laid out at once but kept out of sight, behind the same "Loading" line, until the data it asked for
+   on its first render has arrived (no request of the application in flight), for at most HOLD_MS: the old 300 ms wait
+   used to cover that data, and without the hold a page whose first data comes a few ms after it (Home's stored history,
+   the lab's summary) would be drawn once without it and then jump. A page that keeps asking (or a slow engine) is shown
+   at HOLD_MS, no later than before. Hidden by index.css ([data-boot-hold] ~ *): out of the flow, transparent, not
+   clickable, still focusable (Home's question box keeps its autofocus). */
+const HOLD_MS = 250;
+function Lazy({ page: P }: { page: Page }) {
+  const [ready, setReady] = useState(() => {
+    if (P.loaded() || !booting) return true;
+    void P.load().catch(() => undefined);   // a failed load is thrown again by React.lazy below, to the route's error page
+    return false;
+  });
+  const [held, setHeld] = useState(() => !ready);
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    const done = () => { if (live) setReady(true); };
+    P.load().then(done, done);
+    return () => { live = false; };
+  }, [P, ready]);
+  useEffect(() => {
+    // runs after the page's own effects, so the queries it started on mounting are already counted as fetching
+    if (!ready || !held) return;
+    const release = () => setHeld(false);
+    const check = () => { if (queryClient.isFetching() === 0) release(); };
+    // the cache tells its listeners before the pages' own queries pass the data on (react-query schedules that): looked at
+    // in the same scheduled batch, after them, so that the page is given its data in the same render that shows it
+    let live = true;
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => notifyManager.schedule(() => { if (live) check(); }));
+    const timer = setTimeout(release, HOLD_MS);
+    check();
+    return () => { live = false; unsubscribe(); clearTimeout(timer); };
+  }, [ready, held]);
+  if (!ready) return <Loading />;
+  // the page keeps its place in the tree when the hold ends (it is not mounted again); only the line before it goes
+  return (
+    <>
+      {held && <div data-boot-hold=""><Loading /></div>}
+      <Suspense fallback={<Loading />}><P /></Suspense>
+    </>
+  );
+}
+const S = (P: Page) => <Lazy page={P} />;
 
 const router = createBrowserRouter([
   {
@@ -51,44 +116,44 @@ const router = createBrowserRouter([
     element: <Shell />,
     errorElement: <PageError />,
     children: [
-      { index: true, element: S(<Home />) },
-      { path: "library", element: S(<Library />) },
-      { path: "r/:id", element: S(<Result />) },
-      { path: "c/:sid", element: S(<Conversation />) },
-      { path: "i/:gid", element: S(<Investigation />) },
-      { path: "compare", element: S(<Compare />) },
-      { path: "discover", element: S(<Discover />) },
-      { path: "futures", element: S(<Futures />) },
-      { path: "account", element: S(<Account />) },
-      { path: "ask/:sid", element: S(<Notebook />) },
-      { path: "lab", element: S(<Lab />) },
-      { path: "lab/:sid", element: S(<Lab />) },
-      { path: "explore", element: S(<Explorer />) },
-      { path: "settings", element: S(<Settings />) },
-      { path: "builder", element: S(<Builder />) },
-      { path: "results", element: S(<Results />) },
-      { path: "results/:id", element: S(<Results />) },
-      { path: "replay", element: S(<Replay />) },
-      { path: "replay/:id/:tid", element: S(<Replay />) },
-      { path: "optimize", element: S(<Optimize />) },
-      { path: "optimize/:id", element: S(<Optimize />) },
+      { index: true, element: S(Home) },
+      { path: "library", element: S(Library) },
+      { path: "r/:id", element: S(Result) },
+      { path: "c/:sid", element: S(Conversation) },
+      { path: "i/:gid", element: S(Investigation) },
+      { path: "compare", element: S(Compare) },
+      { path: "discover", element: S(Discover) },
+      { path: "futures", element: S(Futures) },
+      { path: "account", element: S(Account) },
+      { path: "ask/:sid", element: S(Notebook) },
+      { path: "lab", element: S(Lab) },
+      { path: "lab/:sid", element: S(Lab) },
+      { path: "explore", element: S(Explorer) },
+      { path: "settings", element: S(Settings) },
+      { path: "builder", element: S(Builder) },
+      { path: "results", element: S(Results) },
+      { path: "results/:id", element: S(Results) },
+      { path: "replay", element: S(Replay) },
+      { path: "replay/:id/:tid", element: S(Replay) },
+      { path: "optimize", element: S(Optimize) },
+      { path: "optimize/:id", element: S(Optimize) },
       { path: "research", element: <Navigate to="/explore" replace /> },
-      { path: "portfolio", element: S(<Portfolio />) },
-      { path: "portfolio/:id", element: S(<Portfolio />) },
-      { path: "strategies", element: S(<Strategies />) },
-      { path: "data", element: S(<DataPage />) },
-      { path: "sensitivity", element: S(<Sensitivity />) },
-      { path: "encyclopedia", element: S(<Encyclopedia />) },
-      { path: "encyclopedia/:id", element: S(<Encyclopedia />) },
-      { path: "patterns", element: S(<Patterns />) },
-      { path: "findings", element: S(<Findings />) },
-      { path: "ml", element: S(<MlLab />) },
-      { path: "ml/:id", element: S(<MlLab />) },
-      { path: "ide", element: S(<Ide />) },
-      { path: "forward", element: S(<Forward />) },
-      { path: "forward/:id", element: S(<Forward />) },
-      { path: "registry", element: S(<Registry />) },
-      { path: "status", element: S(<Status />) },
+      { path: "portfolio", element: S(Portfolio) },
+      { path: "portfolio/:id", element: S(Portfolio) },
+      { path: "strategies", element: S(Strategies) },
+      { path: "data", element: S(DataPage) },
+      { path: "sensitivity", element: S(Sensitivity) },
+      { path: "encyclopedia", element: S(Encyclopedia) },
+      { path: "encyclopedia/:id", element: S(Encyclopedia) },
+      { path: "patterns", element: S(Patterns) },
+      { path: "findings", element: S(Findings) },
+      { path: "ml", element: S(MlLab) },
+      { path: "ml/:id", element: S(MlLab) },
+      { path: "ide", element: S(Ide) },
+      { path: "forward", element: S(Forward) },
+      { path: "forward/:id", element: S(Forward) },
+      { path: "registry", element: S(Registry) },
+      { path: "status", element: S(Status) },
       { path: "*", element: <NotFound /> },
     ],
   },
@@ -112,6 +177,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={250}>
         <RouterProvider router={router} />
+        <Booted />
         <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#1a202b", border: "1px solid #2b3442", color: "#d6dce5", fontSize: 12, borderRadius: 3 } }} />
       </TooltipProvider>
     </QueryClientProvider>

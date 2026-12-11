@@ -165,3 +165,7 @@
 .lab .ticket .cell.assumed .v { color: var(--color-warn); }
 .lab .ticket .cell.bad .v { color: var(--color-down); }
 .lab .desk-log { background: var(--color-bg-1); }
+
+/* main.tsx: the page the address first opened, laid out while its first data arrives (at most 250 ms), is not shown until then:
+   out of the flow, transparent (so neither drawn nor counted as moving, unlike a clip-path), not clickable, still focusable */
+[data-boot-hold] ~ * { position: absolute !important; inset: 0 0 auto 0; opacity: 0; pointer-events: none; }
