@@ -1,0 +1,3457 @@
+{
+ "startup": {
+  "load1_before": 3.35,
+  "warm": {
+   "health": {
+    "n": 5,
+    "median": 0.4915,
+    "worst": 0.7029,
+    "best": 0.4843,
+    "values": [
+     0.7029,
+     0.4888,
+     0.4915,
+     0.4843,
+     0.5022
+    ]
+   },
+   "library_first_page": {
+    "n": 5,
+    "median": 1.2846,
+    "worst": 1.5526,
+    "best": 1.2576,
+    "values": [
+     1.5526,
+     1.2612,
+     1.2846,
+     1.2576,
+     1.3271
+    ]
+   },
+   "index_html": {
+    "n": 5,
+    "median": 1.2876,
+    "worst": 1.5567,
+    "best": 1.2605,
+    "values": [
+     1.5567,
+     1.264,
+     1.2876,
+     1.2605,
+     1.3302
+    ]
+   },
+   "library_bytes": 161642
+  },
+  "cold_no_bytecode": {
+   "health": {
+    "n": 5,
+    "median": 1.4648,
+    "worst": 1.5758,
+    "best": 1.4175,
+    "values": [
+     1.5758,
+     1.4542,
+     1.4175,
+     1.4648,
+     1.4663
+    ]
+   },
+   "library_first_page": {
+    "n": 5,
+    "median": 2.2631,
+    "worst": 2.3799,
+    "best": 2.2064,
+    "values": [
+     2.3799,
+     2.2565,
+     2.2064,
+     2.2631,
+     2.2687
+    ]
+   },
+   "index_html": {
+    "n": 5,
+    "median": 2.2687,
+    "worst": 2.3881,
+    "best": 2.2118,
+    "values": [
+     2.3881,
+     2.2619,
+     2.2118,
+     2.2687,
+     2.2743
+    ]
+   },
+   "library_bytes": 161642
+  },
+  "python_noop": {
+   "n": 5,
+   "median": 0.0087,
+   "worst": 0.0208,
+   "best": 0.0078,
+   "values": [
+    0.0208,
+    0.0131,
+    0.0081,
+    0.0078,
+    0.0087
+   ]
+  },
+  "import_app_process": {
+   "n": 5,
+   "median": 0.4746,
+   "worst": 0.4847,
+   "best": 0.4519,
+   "values": [
+    0.4661,
+    0.4519,
+    0.4746,
+    0.4765,
+    0.4847
+   ]
+  },
+  "import_uvicorn_process": {
+   "n": 5,
+   "median": 0.0565,
+   "worst": 0.0568,
+   "best": 0.0559,
+   "values": [
+    0.0568,
+    0.0559,
+    0.0566,
+    0.0565,
+    0.0562
+   ]
+  },
+  "import_toolkit_process": {
+   "n": 5,
+   "median": 0.1667,
+   "worst": 0.1731,
+   "best": 0.1631,
+   "values": [
+    0.1667,
+    0.1731,
+    0.1631,
+    0.1712,
+    0.1649
+   ]
+  },
+  "load1_after": 3.81,
+  "_section_seconds": 27.3,
+  "_at": "2026-12-11T09:35:19-0800"
+ },
+ "meta": {
+  "sandbox": "<scratch>/sandbox/perf",
+  "repo": "<repo>",
+  "python": "3.12.7",
+  "cpus": 10,
+  "n_default": 5,
+  "commit": "eab4b7f",
+  "machine": "Apple M5",
+  "memory_gb": 16.0
+ },
+ "library": {
+  "load1_before": 3.81,
+  "routes": {
+   "list (first page, 200)": {
+    "path": "/api/lib/entries",
+    "status": 200,
+    "bytes": 161642,
+    "first": 0.011,
+    "n": 5,
+    "median": 0.0108,
+    "worst": 0.0113,
+    "best": 0.0104,
+    "values": [
+     0.0108,
+     0.0104,
+     0.0108,
+     0.0113,
+     0.0106
+    ]
+   },
+   "list (limit 50)": {
+    "path": "/api/lib/entries?limit=50",
+    "status": 200,
+    "bytes": 97929,
+    "first": 0.0096,
+    "n": 5,
+    "median": 0.0093,
+    "worst": 0.0097,
+    "best": 0.0092,
+    "values": [
+     0.0094,
+     0.0093,
+     0.0093,
+     0.0097,
+     0.0092
+    ]
+   },
+   "search q=candle": {
+    "path": "/api/lib/entries?q=candle",
+    "status": 200,
+    "bytes": 33210,
+    "first": 0.0092,
+    "n": 5,
+    "median": 0.009,
+    "worst": 0.009,
+    "best": 0.0085,
+    "values": [
+     0.009,
+     0.009,
+     0.0087,
+     0.009,
+     0.0085
+    ]
+   },
+   "search q=put%20credit": {
+    "path": "/api/lib/entries?q=put%20credit",
+    "status": 200,
+    "bytes": 820,
+    "first": 0.0087,
+    "n": 5,
+    "median": 0.0089,
+    "worst": 0.0091,
+    "best": 0.0088,
+    "values": [
+     0.0091,
+     0.0089,
+     0.0091,
+     0.0088,
+     0.0089
+    ]
+   },
+   "search kind=backtest": {
+    "path": "/api/lib/entries?kind=backtest",
+    "status": 200,
+    "bytes": 53633,
+    "first": 0.009,
+    "n": 5,
+    "median": 0.0091,
+    "worst": 0.0281,
+    "best": 0.0088,
+    "values": [
+     0.0092,
+     0.0281,
+     0.0089,
+     0.0091,
+     0.0088
+    ]
+   },
+   "open largest result": {
+    "path": "/api/lib/results/a056957201e7",
+    "status": 200,
+    "bytes": 76780,
+    "first": 0.0457,
+    "n": 5,
+    "median": 0.011,
+    "worst": 0.0111,
+    "best": 0.0107,
+    "values": [
+     0.011,
+     0.0111,
+     0.0107,
+     0.0109,
+     0.011
+    ]
+   },
+   "largest result: card": {
+    "path": "/api/lib/results/a056957201e7/card",
+    "status": 200,
+    "bytes": 6677,
+    "first": 0.0054,
+    "n": 5,
+    "median": 0.0013,
+    "worst": 0.0014,
+    "best": 0.0012,
+    "values": [
+     0.0014,
+     0.0014,
+     0.0012,
+     0.0013,
+     0.0012
+    ]
+   },
+   "largest result: trades page": {
+    "path": "/api/lib/results/a056957201e7/trades",
+    "status": 200,
+    "bytes": 497657,
+    "first": 0.019,
+    "n": 5,
+    "median": 0.0112,
+    "worst": 0.0114,
+    "best": 0.011,
+    "values": [
+     0.0113,
+     0.0114,
+     0.011,
+     0.0111,
+     0.0112
+    ]
+   },
+   "one trade with prices (same trade again)": {
+    "path": "/api/lib/results/a056957201e7/trades/354",
+    "status": 200,
+    "bytes": 38296,
+    "first": 0.0205,
+    "n": 5,
+    "median": 0.0152,
+    "worst": 0.0181,
+    "best": 0.0145,
+    "values": [
+     0.0169,
+     0.0149,
+     0.0152,
+     0.0145,
+     0.0181
+    ]
+   },
+   "one trade with prices (a different trade each time)": {
+    "path": "/api/lib/results/a056957201e7/trades/<n>",
+    "status": 200,
+    "bytes": 38408,
+    "n": 5,
+    "median": 0.0152,
+    "worst": 0.0178,
+    "best": 0.0145,
+    "values": [
+     0.0173,
+     0.0152,
+     0.015,
+     0.0145,
+     0.0178
+    ]
+   },
+   "chart data: bars of one session": {
+    "path": "/api/lib/bars?symbol=SPY&date=2025-07-07",
+    "status": 200,
+    "bytes": 19935,
+    "first": 0.0174,
+    "n": 5,
+    "median": 0.0135,
+    "worst": 0.0143,
+    "best": 0.0134,
+    "values": [
+     0.0135,
+     0.0134,
+     0.0135,
+     0.0138,
+     0.0143
+    ]
+   },
+   "chart data: bars (a different session each time)": {
+    "path": "/api/lib/bars?symbol=SPY&date=<d>",
+    "status": 200,
+    "bytes": 19619,
+    "n": 5,
+    "median": 0.0138,
+    "worst": 0.0145,
+    "best": 0.0136,
+    "values": [
+     0.0137,
+     0.0142,
+     0.0138,
+     0.0136,
+     0.0145
+    ]
+   },
+   "open largest study": {
+    "path": "/api/lib/results/1cc5435f8541",
+    "status": 200,
+    "bytes": 28219,
+    "first": 0.0168,
+    "n": 5,
+    "median": 0.0096,
+    "worst": 0.0101,
+    "best": 0.0094,
+    "values": [
+     0.0094,
+     0.0096,
+     0.0094,
+     0.0101,
+     0.0098
+    ]
+   },
+   "study: sessions page": {
+    "path": "/api/lib/results/1cc5435f8541/sessions",
+    "status": 200,
+    "bytes": 33523,
+    "first": 0.0035,
+    "n": 5,
+    "median": 0.0032,
+    "worst": 0.0243,
+    "best": 0.003,
+    "values": [
+     0.0032,
+     0.003,
+     0.0243,
+     0.0034,
+     0.0032
+    ]
+   },
+   "study: card (chart of an investigation)": {
+    "path": "/api/lib/results/1cc5435f8541/card",
+    "status": 200,
+    "bytes": 1544,
+    "first": 0.0051,
+    "n": 5,
+    "median": 0.0012,
+    "worst": 0.0013,
+    "best": 0.0012,
+    "values": [
+     0.0013,
+     0.0013,
+     0.0012,
+     0.0012,
+     0.0012
+    ]
+   },
+   "compare 3 backtests": {
+    "path": "/api/lib/compare?ids=830f87c2f082,9c86c59aa60b,a056957201e7",
+    "status": 200,
+    "bytes": 168041,
+    "first": 0.5333,
+    "n": 5,
+    "median": 0.0797,
+    "worst": 0.0809,
+    "best": 0.0795,
+    "values": [
+     0.0797,
+     0.0809,
+     0.0807,
+     0.0796,
+     0.0795
+    ]
+   },
+   "compare 3 backtests at other costs": {
+    "path": "/api/lib/compare?ids=830f87c2f082,9c86c59aa60b,a056957201e7&commission=1&slippage_percent=2",
+    "status": 200,
+    "bytes": 168903,
+    "first": 0.085,
+    "n": 5,
+    "median": 0.0816,
+    "worst": 0.1063,
+    "best": 0.0807,
+    "values": [
+     0.0854,
+     0.0814,
+     0.1063,
+     0.0816,
+     0.0807
+    ]
+   },
+   "investigation: group cards (largest group)": {
+    "path": "/api/lib/groups/t0f9fa847fd2f/cards",
+    "status": 200,
+    "bytes": 27515,
+    "first": 0.0119,
+    "n": 5,
+    "median": 0.0086,
+    "worst": 0.0087,
+    "best": 0.0083,
+    "values": [
+     0.0086,
+     0.0083,
+     0.0087,
+     0.0084,
+     0.0086
+    ]
+   },
+   "chart data: daily candles SPY": {
+    "path": "/api/data/candles/SPY?tf=1d",
+    "status": 200,
+    "bytes": 478647,
+    "first": 0.0191,
+    "n": 5,
+    "median": 0.0181,
+    "worst": 0.0182,
+    "best": 0.0179,
+    "values": [
+     0.0181,
+     0.018,
+     0.0181,
+     0.0182,
+     0.0179
+    ]
+   },
+   "chart data: 5-minute candles SPY, one month": {
+    "path": "/api/data/candles/SPY?tf=5m&start=2024-03-01&end=2024-03-28",
+    "status": 200,
+    "bytes": 35,
+    "first": 0.0122,
+    "n": 5,
+    "median": 0.0061,
+    "worst": 0.0063,
+    "best": 0.0058,
+    "values": [
+     0.0063,
+     0.0062,
+     0.0061,
+     0.006,
+     0.0058
+    ]
+   },
+   "older runs list": {
+    "path": "/api/backtests",
+    "status": 200,
+    "bytes": 377839,
+    "first": 0.0126,
+    "n": 5,
+    "median": 0.012,
+    "worst": 0.0364,
+    "best": 0.0118,
+    "values": [
+     0.012,
+     0.0364,
+     0.0119,
+     0.012,
+     0.0118
+    ]
+   },
+   "open largest older run": {
+    "path": "/api/runs/dd6cfec40100",
+    "status": 200,
+    "bytes": 192403,
+    "first": 0.0084,
+    "n": 5,
+    "median": 0.0079,
+    "worst": 0.0081,
+    "best": 0.0078,
+    "values": [
+     0.008,
+     0.0081,
+     0.0078,
+     0.0079,
+     0.0078
+    ]
+   },
+   "largest older run: trades": {
+    "path": "/api/backtests/dd6cfec40100/trades",
+    "status": 200,
+    "bytes": 139396,
+    "first": 0.0048,
+    "n": 5,
+    "median": 0.0044,
+    "worst": 0.0045,
+    "best": 0.0043,
+    "values": [
+     0.0045,
+     0.0044,
+     0.0044,
+     0.0043,
+     0.0043
+    ]
+   },
+   "/api/health": {
+    "path": "/api/health",
+    "status": 200,
+    "bytes": 188,
+    "first": 0.0007,
+    "n": 5,
+    "median": 0.0007,
+    "worst": 0.0007,
+    "best": 0.0007,
+    "values": [
+     0.0007,
+     0.0007,
+     0.0007,
+     0.0007,
+     0.0007
+    ]
+   },
+   "/api/meta": {
+    "path": "/api/meta",
+    "status": 200,
+    "bytes": 48430,
+    "first": 1.1942,
+    "n": 5,
+    "median": 0.0259,
+    "worst": 0.026,
+    "best": 0.0254,
+    "values": [
+     0.0258,
+     0.0259,
+     0.0254,
+     0.026,
+     0.0259
+    ]
+   },
+   "/api/overview": {
+    "path": "/api/overview",
+    "status": 200,
+    "bytes": 24988,
+    "first": 0.0768,
+    "n": 5,
+    "median": 0.0522,
+    "worst": 0.0531,
+    "best": 0.0517,
+    "values": [
+     0.0531,
+     0.0517,
+     0.0522,
+     0.0525,
+     0.0519
+    ]
+   },
+   "/api/desktop": {
+    "path": "/api/desktop",
+    "status": 200,
+    "bytes": 1030,
+    "first": 0.0182,
+    "n": 5,
+    "median": 0.0081,
+    "worst": 0.0092,
+    "best": 0.0078,
+    "values": [
+     0.0092,
+     0.0083,
+     0.0081,
+     0.0081,
+     0.0078
+    ]
+   },
+   "/api/ask/status": {
+    "path": "/api/ask/status",
+    "status": 200,
+    "bytes": 463,
+    "first": 0.0063,
+    "n": 5,
+    "median": 0.0014,
+    "worst": 0.0022,
+    "best": 0.0012,
+    "values": [
+     0.0015,
+     0.0013,
+     0.0022,
+     0.0014,
+     0.0012
+    ]
+   },
+   "/api/ai/sessions": {
+    "path": "/api/ai/sessions",
+    "status": 200,
+    "bytes": 69790,
+    "first": 0.0032,
+    "n": 5,
+    "median": 0.0027,
+    "worst": 0.0031,
+    "best": 0.0027,
+    "values": [
+     0.0028,
+     0.0027,
+     0.0027,
+     0.0031,
+     0.0027
+    ]
+   },
+   "/api/settings": {
+    "path": "/api/settings",
+    "status": 200,
+    "bytes": 3247,
+    "first": 0.0146,
+    "n": 5,
+    "median": 0.0115,
+    "worst": 0.0133,
+    "best": 0.011,
+    "values": [
+     0.011,
+     0.0113,
+     0.0115,
+     0.0117,
+     0.0133
+    ]
+   },
+   "/": {
+    "path": "/",
+    "status": 200,
+    "bytes": 543,
+    "first": 0.0013,
+    "n": 5,
+    "median": 0.0013,
+    "worst": 0.0013,
+    "best": 0.0012,
+    "values": [
+     0.0013,
+     0.0012,
+     0.0013,
+     0.0013,
+     0.0013
+    ]
+   }
+  },
+  "largest_result": {
+   "id": "a056957201e7",
+   "file_bytes": 2227818,
+   "kind": "backtest"
+  },
+  "library_size": {
+   "plan_results_files": 41,
+   "plan_results_bytes": 51089455,
+   "runs_folders": 305,
+   "app_db_bytes": 7352320
+  },
+  "entries_total": 361,
+  "groups": 71,
+  "load1_after": 3.84,
+  "_section_seconds": 6.4,
+  "_at": "2026-12-11T09:35:25-0800"
+ },
+ "studies": {
+  "load1_before": 3.84,
+  "simple_green_days [inline]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 0.9566,
+    "worst": 0.9786,
+    "best": 0.9444,
+    "values": [
+     0.9444,
+     0.9566,
+     0.9499,
+     0.9581,
+     0.9786
+    ],
+    "status": "confirmed",
+    "returned_bytes": 1843,
+    "stored_bytes": 224602,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.191,
+     "second": 0.352
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3586,
+     "fingerprint of the stored data": 0.0105,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.5513,
+     "describe the plan (reading, parts)": 0.0105,
+     "store the result (provenance, two JSON files)": 0.0012,
+     "build the brief returned to the caller": 0.0021
+    },
+    "headline": "SPY. On 4,465 of 8,525 sessions (52.4%), the close is above the open."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.0633,
+    "worst": 0.0644,
+    "best": 0.0608,
+    "values": [
+     0.0608,
+     0.0641,
+     0.0626,
+     0.0633,
+     0.0644
+    ],
+    "status": "confirmed",
+    "returned_bytes": 1868,
+    "stored_bytes": 35533,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.001,
+     "second": 0.008
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0211,
+     "fingerprint of the stored data": 0.0096,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.0103,
+     "describe the plan (reading, parts)": 0.0105,
+     "store the result (provenance, two JSON files)": 0.0006,
+     "build the brief returned to the caller": 0.0003
+    },
+    "headline": "SPY. On 669 of 1,254 sessions (53.3%), the close is above the open."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0161,
+    "worst": 0.0163,
+    "best": 0.0151,
+    "values": [
+     0.0151,
+     0.0161,
+     0.0163,
+     0.0163,
+     0.0161
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2032,
+    "stored_bytes": 224602,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.191,
+     "second": 0.352
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0032,
+     "build the brief returned to the caller": 0.0016
+    },
+    "headline": "SPY. On 4,465 of 8,525 sessions (52.4%), the close is above the open."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1667,
+    "worst": 0.1682,
+    "best": 0.165,
+    "values": [
+     0.165,
+     0.1682,
+     0.1651,
+     0.1668,
+     0.1667
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.206,
+    "worst": 1.227,
+    "best": 1.186,
+    "values": [
+     1.186,
+     1.206,
+     1.195,
+     1.206,
+     1.227
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 715.5,
+    "worst": 745.4,
+    "best": 699.0,
+    "values": [
+     715.5,
+     745.4,
+     699.0,
+     731.9,
+     714.5
+    ]
+   },
+   "load1": [
+    3.84,
+    3.84,
+    3.84,
+    3.84,
+    3.85
+   ]
+  },
+  "simple_green_days [pool]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.19,
+    "worst": 1.2127,
+    "best": 1.1846,
+    "values": [
+     1.2127,
+     1.19,
+     1.1858,
+     1.1846,
+     1.2051
+    ],
+    "status": "confirmed",
+    "returned_bytes": 1843,
+    "stored_bytes": 224605,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.203,
+     "second": 0.368
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3632,
+     "fingerprint of the stored data": 0.0104,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.795,
+     "describe the plan (reading, parts)": 0.0112,
+     "store the result (provenance, two JSON files)": 0.0013,
+     "build the brief returned to the caller": 0.0022
+    },
+    "headline": "SPY. On 4,465 of 8,525 sessions (52.4%), the close is above the open."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.0762,
+    "worst": 0.0783,
+    "best": 0.0756,
+    "values": [
+     0.0783,
+     0.0757,
+     0.0756,
+     0.0767,
+     0.0762
+    ],
+    "status": "confirmed",
+    "returned_bytes": 1868,
+    "stored_bytes": 35533,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.001,
+     "second": 0.008
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0214,
+     "fingerprint of the stored data": 0.0098,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.0231,
+     "describe the plan (reading, parts)": 0.0106,
+     "store the result (provenance, two JSON files)": 0.0006,
+     "build the brief returned to the caller": 0.0003
+    },
+    "headline": "SPY. On 669 of 1,254 sessions (53.3%), the close is above the open."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.016,
+    "worst": 0.017,
+    "best": 0.0157,
+    "values": [
+     0.017,
+     0.0162,
+     0.016,
+     0.0158,
+     0.0157
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2032,
+    "stored_bytes": 224605,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.203,
+     "second": 0.368
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0106,
+     "fingerprint of the stored data": 0.0032,
+     "build the brief returned to the caller": 0.0016
+    },
+    "headline": "SPY. On 4,465 of 8,525 sessions (52.4%), the close is above the open."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1673,
+    "worst": 0.1762,
+    "best": 0.1652,
+    "values": [
+     0.1652,
+     0.1762,
+     0.1673,
+     0.1677,
+     0.1672
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.459,
+    "worst": 1.474,
+    "best": 1.446,
+    "values": [
+     1.474,
+     1.459,
+     1.446,
+     1.446,
+     1.465
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 541.9,
+    "worst": 553.1,
+    "best": 539.3,
+    "values": [
+     553.1,
+     544.6,
+     539.4,
+     539.3,
+     541.9
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 5,
+    "median": 624.4,
+    "worst": 634.3,
+    "best": 612.7,
+    "values": [
+     612.7,
+     631.6,
+     621.7,
+     634.3,
+     624.4
+    ]
+   },
+   "load1": [
+    3.85,
+    3.85,
+    3.71,
+    3.71,
+    3.71
+   ]
+  },
+  "conditional_after_2pct_down [inline]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.0437,
+    "worst": 1.0509,
+    "best": 1.0331,
+    "values": [
+     1.0331,
+     1.0358,
+     1.0437,
+     1.047,
+     1.0509
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3074,
+    "stored_bytes": 12727,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.198,
+     "second": 0.437
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3663,
+     "fingerprint of the stored data": 0.0103,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.6407,
+     "describe the plan (reading, parts)": 0.0107,
+     "store the result (provenance, two JSON files)": 0.0008,
+     "build the brief returned to the caller": 0.0007
+    },
+    "headline": "SPY. On 196 of 342 qualifying sessions (57.3%), the close is above the previous close."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.1459,
+    "worst": 0.1482,
+    "best": 0.1441,
+    "values": [
+     0.1443,
+     0.1441,
+     0.1469,
+     0.1482,
+     0.1459
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3079,
+    "stored_bytes": 19545,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.001,
+     "second": 0.1
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.011,
+     "fingerprint of the stored data": 0.01,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.1027,
+     "describe the plan (reading, parts)": 0.0105,
+     "store the result (provenance, two JSON files)": 0.0006,
+     "build the brief returned to the caller": 0.0003
+    },
+    "headline": "SPY. On 338 of 604 qualifying sessions (56.0%), the close is above the previous close."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0145,
+    "worst": 0.0147,
+    "best": 0.0141,
+    "values": [
+     0.0146,
+     0.0147,
+     0.0144,
+     0.0145,
+     0.0141
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3263,
+    "stored_bytes": 12727,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.198,
+     "second": 0.437
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0108,
+     "fingerprint of the stored data": 0.0032,
+     "build the brief returned to the caller": 0.0002
+    },
+    "headline": "SPY. On 196 of 342 qualifying sessions (57.3%), the close is above the previous close."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1661,
+    "worst": 0.168,
+    "best": 0.1656,
+    "values": [
+     0.1678,
+     0.1661,
+     0.166,
+     0.1656,
+     0.168
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.372,
+    "worst": 1.38,
+    "best": 1.36,
+    "values": [
+     1.36,
+     1.361,
+     1.372,
+     1.376,
+     1.38
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 729.7,
+    "worst": 744.3,
+    "best": 728.4,
+    "values": [
+     744.3,
+     728.4,
+     730.8,
+     729.1,
+     729.7
+    ]
+   },
+   "load1": [
+    3.71,
+    3.65,
+    3.65,
+    3.65,
+    3.84
+   ]
+  },
+  "conditional_after_2pct_down [pool]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.279,
+    "worst": 1.3252,
+    "best": 1.2692,
+    "values": [
+     1.2692,
+     1.2764,
+     1.279,
+     1.2894,
+     1.3252
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3074,
+    "stored_bytes": 12727,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.211,
+     "second": 0.446
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3727,
+     "fingerprint of the stored data": 0.0108,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.8704,
+     "describe the plan (reading, parts)": 0.0114,
+     "store the result (provenance, two JSON files)": 0.0008,
+     "build the brief returned to the caller": 0.0008
+    },
+    "headline": "SPY. On 196 of 342 qualifying sessions (57.3%), the close is above the previous close."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.166,
+    "worst": 0.1735,
+    "best": 0.1598,
+    "values": [
+     0.1601,
+     0.166,
+     0.1598,
+     0.1735,
+     0.1731
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3079,
+    "stored_bytes": 19545,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.001,
+     "second": 0.103
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0102,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.1178,
+     "describe the plan (reading, parts)": 0.011,
+     "store the result (provenance, two JSON files)": 0.0006,
+     "build the brief returned to the caller": 0.0003
+    },
+    "headline": "SPY. On 338 of 604 qualifying sessions (56.0%), the close is above the previous close."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0148,
+    "worst": 0.0155,
+    "best": 0.0142,
+    "values": [
+     0.0148,
+     0.0144,
+     0.0142,
+     0.0155,
+     0.0148
+    ],
+    "status": "confirmed",
+    "returned_bytes": 3263,
+    "stored_bytes": 12727,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.211,
+     "second": 0.446
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0108,
+     "fingerprint of the stored data": 0.0034,
+     "build the brief returned to the caller": 0.0002
+    },
+    "headline": "SPY. On 196 of 342 qualifying sessions (57.3%), the close is above the previous close."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1691,
+    "worst": 0.1729,
+    "best": 0.1651,
+    "values": [
+     0.1651,
+     0.1691,
+     0.1696,
+     0.1686,
+     0.1729
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.626,
+    "worst": 1.686,
+    "best": 1.61,
+    "values": [
+     1.61,
+     1.626,
+     1.623,
+     1.648,
+     1.686
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 539.5,
+    "worst": 556.4,
+    "best": 531.3,
+    "values": [
+     539.5,
+     531.3,
+     541.4,
+     533.6,
+     556.4
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 5,
+    "median": 637.4,
+    "worst": 668.0,
+    "best": 633.5,
+    "values": [
+     633.7,
+     633.5,
+     637.4,
+     668.0,
+     655.7
+    ]
+   },
+   "load1": [
+    3.84,
+    3.84,
+    4.09,
+    4.09,
+    4.09
+   ]
+  },
+  "intraday_time_of_high [inline]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.0538,
+    "worst": 1.0567,
+    "best": 1.0454,
+    "values": [
+     1.0454,
+     1.0548,
+     1.0461,
+     1.0538,
+     1.0567
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2584,
+    "stored_bytes": 167721,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.198,
+     "second": 0.418
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3745,
+     "fingerprint of the stored data": 0.0104,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.6268,
+     "describe the plan (reading, parts)": 0.022,
+     "store the result (provenance, two JSON files)": 0.0012,
+     "build the brief returned to the caller": 0.0006
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's high was first traded falls most often between 09:30 and 10:00 (674 sessions, 24.5%)."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.1521,
+    "worst": 0.1563,
+    "best": 0.1505,
+    "values": [
+     0.1511,
+     0.1505,
+     0.1563,
+     0.1521,
+     0.1532
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2508,
+    "stored_bytes": 167569,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.007,
+     "second": 0.091
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.011,
+     "fingerprint of the stored data": 0.0104,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.1076,
+     "describe the plan (reading, parts)": 0.0111,
+     "store the result (provenance, two JSON files)": 0.0012,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's low was first traded falls most often between 09:30 and 10:00 (817 sessions, 29.7%)."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0148,
+    "worst": 0.0155,
+    "best": 0.0146,
+    "values": [
+     0.0148,
+     0.0146,
+     0.0153,
+     0.0148,
+     0.0155
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2773,
+    "stored_bytes": 167721,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.198,
+     "second": 0.418
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0033,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's high was first traded falls most often between 09:30 and 10:00 (674 sessions, 24.5%)."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1689,
+    "worst": 0.1908,
+    "best": 0.1669,
+    "values": [
+     0.1908,
+     0.167,
+     0.1669,
+     0.1689,
+     0.169
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.392,
+    "worst": 1.404,
+    "best": 1.386,
+    "values": [
+     1.404,
+     1.389,
+     1.386,
+     1.392,
+     1.396
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 748.0,
+    "worst": 767.2,
+    "best": 736.0,
+    "values": [
+     752.0,
+     736.0,
+     767.2,
+     748.0,
+     739.6
+    ]
+   },
+   "load1": [
+    4.32,
+    4.32,
+    4.32,
+    4.3,
+    4.3
+   ]
+  },
+  "intraday_time_of_high [pool]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.2718,
+    "worst": 1.3315,
+    "best": 1.2639,
+    "values": [
+     1.3105,
+     1.3315,
+     1.2647,
+     1.2639,
+     1.2718
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2584,
+    "stored_bytes": 167721,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.213,
+     "second": 0.425
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3695,
+     "fingerprint of the stored data": 0.011,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.8716,
+     "describe the plan (reading, parts)": 0.0116,
+     "store the result (provenance, two JSON files)": 0.0014,
+     "build the brief returned to the caller": 0.0006
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's high was first traded falls most often between 09:30 and 10:00 (674 sessions, 24.5%)."
+   },
+   "related": {
+    "n": 5,
+    "median": 0.1762,
+    "worst": 0.1774,
+    "best": 0.1758,
+    "values": [
+     0.1759,
+     0.177,
+     0.1774,
+     0.1758,
+     0.1762
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2508,
+    "stored_bytes": 167569,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.007,
+     "second": 0.101
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0112,
+     "fingerprint of the stored data": 0.0103,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.1321,
+     "describe the plan (reading, parts)": 0.0111,
+     "store the result (provenance, two JSON files)": 0.0012,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's low was first traded falls most often between 09:30 and 10:00 (817 sessions, 29.7%)."
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0147,
+    "worst": 0.0154,
+    "best": 0.0147,
+    "values": [
+     0.0154,
+     0.0147,
+     0.0147,
+     0.0151,
+     0.0147
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2773,
+    "stored_bytes": 167721,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.213,
+     "second": 0.425
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0033,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Across 2,750 sessions, the time of day at which the session's high was first traded falls most often between 09:30 and 10:00 (674 sessions, 24.5%)."
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1676,
+    "worst": 0.1723,
+    "best": 0.166,
+    "values": [
+     0.1693,
+     0.1723,
+     0.1676,
+     0.1668,
+     0.166
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.631,
+    "worst": 1.697,
+    "best": 1.624,
+    "values": [
+     1.673,
+     1.697,
+     1.626,
+     1.624,
+     1.631
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 561.2,
+    "worst": 561.5,
+    "best": 539.2,
+    "values": [
+     539.2,
+     561.5,
+     557.4,
+     561.4,
+     561.2
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 5,
+    "median": 660.1,
+    "worst": 662.7,
+    "best": 649.7,
+    "values": [
+     662.7,
+     661.6,
+     659.2,
+     649.7,
+     660.1
+    ]
+   },
+   "load1": [
+    4.3,
+    4.3,
+    4.51,
+    4.51,
+    4.47
+   ]
+  },
+  "intraday_target_before_stop [inline]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 0.9991,
+    "worst": 1.0083,
+    "best": 0.9973,
+    "values": [
+     1.0069,
+     0.9987,
+     1.0083,
+     0.9973,
+     0.9991
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2250,
+    "stored_bytes": 150898,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.203,
+     "second": 0.388
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3662,
+     "fingerprint of the stored data": 0.0108,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.5991,
+     "describe the plan (reading, parts)": 0.0112,
+     "store the result (provenance, two JSON files)": 0.001,
+     "build the brief returned to the caller": 0.0006
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.5% above the open first on 892 (32.4%); it trades at or below the level 0.5% below the open fir"
+   },
+   "related": {
+    "n": 5,
+    "median": 0.1348,
+    "worst": 0.1358,
+    "best": 0.1334,
+    "values": [
+     0.1358,
+     0.1347,
+     0.1354,
+     0.1348,
+     0.1334
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2258,
+    "stored_bytes": 150908,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.012,
+     "second": 0.062
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0212,
+     "fingerprint of the stored data": 0.0106,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.0796,
+     "describe the plan (reading, parts)": 0.011,
+     "store the result (provenance, two JSON files)": 0.0009,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.4% above the open first on 1,057 (38.5%); it trades at or below the level 0.4% below the open f"
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0146,
+    "worst": 0.0155,
+    "best": 0.0143,
+    "values": [
+     0.0155,
+     0.0146,
+     0.015,
+     0.0143,
+     0.0145
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2439,
+    "stored_bytes": 150898,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.203,
+     "second": 0.388
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0033,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.5% above the open first on 892 (32.4%); it trades at or below the level 0.5% below the open fir"
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1689,
+    "worst": 0.1764,
+    "best": 0.1681,
+    "values": [
+     0.1681,
+     0.1693,
+     0.1685,
+     0.1764,
+     0.1689
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.324,
+    "worst": 1.328,
+    "best": 1.317,
+    "values": [
+     1.328,
+     1.319,
+     1.328,
+     1.324,
+     1.317
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 749.2,
+    "worst": 774.5,
+    "best": 741.2,
+    "values": [
+     741.2,
+     746.2,
+     774.5,
+     749.2,
+     760.2
+    ]
+   },
+   "load1": [
+    4.47,
+    4.47,
+    4.47,
+    4.27,
+    4.27
+   ]
+  },
+  "intraday_target_before_stop [pool]": {
+   "runs": 5,
+   "failed": [],
+   "first": {
+    "n": 5,
+    "median": 1.2305,
+    "worst": 1.2364,
+    "best": 1.2298,
+    "values": [
+     1.2298,
+     1.2327,
+     1.23,
+     1.2305,
+     1.2364
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2250,
+    "stored_bytes": 150898,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.216,
+     "second": 0.386
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.3695,
+     "fingerprint of the stored data": 0.0109,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 0.829,
+     "describe the plan (reading, parts)": 0.0115,
+     "store the result (provenance, two JSON files)": 0.0011,
+     "build the brief returned to the caller": 0.0007
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.5% above the open first on 892 (32.4%); it trades at or below the level 0.5% below the open fir"
+   },
+   "related": {
+    "n": 5,
+    "median": 0.1376,
+    "worst": 0.1497,
+    "best": 0.1365,
+    "values": [
+     0.1376,
+     0.1436,
+     0.1497,
+     0.1365,
+     0.1374
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2258,
+    "stored_bytes": 150908,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.012,
+     "second": 0.062
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0107,
+     "fingerprint of the stored data": 0.0104,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 0.0938,
+     "describe the plan (reading, parts)": 0.0109,
+     "store the result (provenance, two JSON files)": 0.0009,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.4% above the open first on 1,057 (38.5%); it trades at or below the level 0.4% below the open f"
+   },
+   "identical": {
+    "n": 5,
+    "median": 0.0149,
+    "worst": 0.0152,
+    "best": 0.0148,
+    "values": [
+     0.0149,
+     0.0148,
+     0.015,
+     0.0148,
+     0.0152
+    ],
+    "status": "confirmed",
+    "returned_bytes": 2439,
+    "stored_bytes": 150898,
+    "trades": null,
+    "inside_the_job_median": {
+     "first": 0.216,
+     "second": 0.386
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0111,
+     "fingerprint of the stored data": 0.0033,
+     "build the brief returned to the caller": 0.0001
+    },
+    "headline": "SPY. Of 2,749 sessions: the price trades at or above the level 0.5% above the open first on 892 (32.4%); it trades at or below the level 0.5% below the open fir"
+   },
+   "import_seconds": {
+    "n": 5,
+    "median": 0.1694,
+    "worst": 0.171,
+    "best": 0.1684,
+    "values": [
+     0.171,
+     0.1687,
+     0.1684,
+     0.17,
+     0.1694
+    ]
+   },
+   "process_seconds": {
+    "n": 5,
+    "median": 1.559,
+    "worst": 1.564,
+    "best": 1.553,
+    "values": [
+     1.555,
+     1.561,
+     1.564,
+     1.553,
+     1.559
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 5,
+    "median": 543.0,
+    "worst": 557.9,
+    "best": 535.9,
+    "values": [
+     557.9,
+     542.4,
+     535.9,
+     543.0,
+     553.2
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 5,
+    "median": 669.0,
+    "worst": 701.8,
+    "best": 656.7,
+    "values": [
+     656.7,
+     659.0,
+     669.0,
+     671.9,
+     701.8
+    ]
+   },
+   "load1": [
+    4.27,
+    4.25,
+    4.25,
+    4.25,
+    4.23
+   ]
+  },
+  "load1_after": 4.23,
+  "_section_seconds": 61.5,
+  "_at": "2026-12-11T09:36:27-0800"
+ },
+ "backtests": {
+  "load1_before": 4.23,
+  "single_0dte [inline]": {
+   "runs": 3,
+   "failed": [],
+   "first": {
+    "n": 3,
+    "median": 7.4481,
+    "worst": 8.0293,
+    "best": 7.3871,
+    "values": [
+     8.0293,
+     7.3871,
+     7.4481
+    ],
+    "status": "confirmed",
+    "returned_bytes": 9586,
+    "stored_bytes": 2429308,
+    "trades": 712,
+    "inside_the_job_median": {
+     "audit": 1.521,
+     "engine": 4.312,
+     "moments": 0.574
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.4194,
+     "fingerprint of the stored data": 0.0116,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 6.9672,
+     "describe the plan (reading, parts)": 0.0118,
+     "store the result (provenance, two JSON files)": 0.0131,
+     "build the brief returned to the caller": 0.0069
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 712 trades, 37.1% profitable, net loss of $1,725.80 after $996.80 of costs (average -$2.42 a trade). 1 entry moment was left out "
+   },
+   "related": {
+    "n": 3,
+    "median": 5.9261,
+    "worst": 5.9775,
+    "best": 5.8112,
+    "values": [
+     5.9261,
+     5.8112,
+     5.9775
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8547,
+    "stored_bytes": 2431073,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.494,
+     "engine": 4.134,
+     "moments": 0.035
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0411,
+     "fingerprint of the stored data": 0.0114,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 5.8282,
+     "describe the plan (reading, parts)": 0.0119,
+     "store the result (provenance, two JSON files)": 0.0139,
+     "build the brief returned to the caller": 0.0058
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.6% profitable, net loss of $2,685.20 after $998.20 of costs (average -$3.77 a trade)."
+   },
+   "identical": {
+    "n": 3,
+    "median": 0.0615,
+    "worst": 0.063,
+    "best": 0.0607,
+    "values": [
+     0.0607,
+     0.0615,
+     0.063
+    ],
+    "status": "confirmed",
+    "returned_bytes": 9775,
+    "stored_bytes": 2429308,
+    "trades": 712,
+    "inside_the_job_median": {
+     "audit": 1.521,
+     "engine": 4.312,
+     "moments": 0.574
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0412,
+     "fingerprint of the stored data": 0.0038,
+     "build the brief returned to the caller": 0.0056
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 712 trades, 37.1% profitable, net loss of $1,725.80 after $996.80 of costs (average -$2.42 a trade). 1 entry moment was left out "
+   },
+   "import_seconds": {
+    "n": 3,
+    "median": 0.2222,
+    "worst": 0.2337,
+    "best": 0.1696,
+    "values": [
+     0.1696,
+     0.2222,
+     0.2337
+    ]
+   },
+   "process_seconds": {
+    "n": 3,
+    "median": 13.755,
+    "worst": 14.217,
+    "best": 13.514,
+    "values": [
+     14.217,
+     13.514,
+     13.755
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 3,
+    "median": 1046.5,
+    "worst": 1057.6,
+    "best": 1038.2,
+    "values": [
+     1038.2,
+     1046.5,
+     1057.6
+    ]
+   },
+   "load1": [
+    4.23,
+    4.06,
+    3.8
+   ]
+  },
+  "single_0dte [pool]": {
+   "runs": 3,
+   "failed": [],
+   "first": {
+    "n": 3,
+    "median": 7.6582,
+    "worst": 7.7317,
+    "best": 7.6477,
+    "values": [
+     7.7317,
+     7.6477,
+     7.6582
+    ],
+    "status": "confirmed",
+    "returned_bytes": 9586,
+    "stored_bytes": 2429309,
+    "trades": 712,
+    "inside_the_job_median": {
+     "audit": 1.497,
+     "engine": 4.248,
+     "moments": 0.593
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.4246,
+     "fingerprint of the stored data": 0.0113,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 7.1812,
+     "describe the plan (reading, parts)": 0.0124,
+     "store the result (provenance, two JSON files)": 0.0126,
+     "build the brief returned to the caller": 0.0076
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 712 trades, 37.1% profitable, net loss of $1,725.80 after $996.80 of costs (average -$2.42 a trade). 1 entry moment was left out "
+   },
+   "related": {
+    "n": 3,
+    "median": 5.8835,
+    "worst": 5.9176,
+    "best": 5.8773,
+    "values": [
+     5.9176,
+     5.8835,
+     5.8773
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8547,
+    "stored_bytes": 2431073,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.513,
+     "engine": 4.037,
+     "moments": 0.037
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0492,
+     "fingerprint of the stored data": 0.0115,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 5.7815,
+     "describe the plan (reading, parts)": 0.0116,
+     "store the result (provenance, two JSON files)": 0.0121,
+     "build the brief returned to the caller": 0.0058
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.6% profitable, net loss of $2,685.20 after $998.20 of costs (average -$3.77 a trade)."
+   },
+   "identical": {
+    "n": 3,
+    "median": 0.0623,
+    "worst": 0.0636,
+    "best": 0.0622,
+    "values": [
+     0.0636,
+     0.0623,
+     0.0622
+    ],
+    "status": "confirmed",
+    "returned_bytes": 9775,
+    "stored_bytes": 2429309,
+    "trades": 712,
+    "inside_the_job_median": {
+     "audit": 1.497,
+     "engine": 4.248,
+     "moments": 0.593
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0419,
+     "fingerprint of the stored data": 0.0037,
+     "build the brief returned to the caller": 0.0057
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 712 trades, 37.1% profitable, net loss of $1,725.80 after $996.80 of costs (average -$2.42 a trade). 1 entry moment was left out "
+   },
+   "import_seconds": {
+    "n": 3,
+    "median": 0.224,
+    "worst": 0.2363,
+    "best": 0.1759,
+    "values": [
+     0.2363,
+     0.1759,
+     0.224
+    ]
+   },
+   "process_seconds": {
+    "n": 3,
+    "median": 13.855,
+    "worst": 13.981,
+    "best": 13.801,
+    "values": [
+     13.981,
+     13.801,
+     13.855
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 3,
+    "median": 556.6,
+    "worst": 563.3,
+    "best": 551.3,
+    "values": [
+     551.3,
+     563.3,
+     556.6
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 3,
+    "median": 1038.5,
+    "worst": 1051.8,
+    "best": 1027.4,
+    "values": [
+     1027.4,
+     1038.5,
+     1051.8
+    ]
+   },
+   "load1": [
+    4.22,
+    4.6,
+    4.29
+   ]
+  },
+  "load1_after": 4.14,
+  "_section_seconds": 84.0,
+  "_at": "2026-12-11T09:37:51-0800"
+ },
+ "frontend": {
+  "load1_before": 4.14,
+  "build_seconds": 0.68,
+  "chunks": [
+   {
+    "file": "assets/EChart-D0vGKHVM.js",
+    "bytes": 641014,
+    "gzip_bytes": 212163
+   },
+   {
+    "file": "assets/index-Cp7-dlMM.js",
+    "bytes": 492925,
+    "gzip_bytes": 152932
+   },
+   {
+    "file": "assets/Graph-DTWy_AYm.js",
+    "bytes": 296702,
+    "gzip_bytes": 97660
+   },
+   {
+    "file": "assets/LWChart-Cmb1Zxmz.js",
+    "bytes": 187161,
+    "gzip_bytes": 59504
+   },
+   {
+    "file": "assets/index-Bo_Lk0mO.css",
+    "bytes": 156255,
+    "gzip_bytes": 39031
+   },
+   {
+    "file": "assets/Lab-rFT4sGh-.js",
+    "bytes": 149047,
+    "gzip_bytes": 40983
+   },
+   {
+    "file": "assets/api-SceeWcBm.js",
+    "bytes": 143649,
+    "gzip_bytes": 46031
+   },
+   {
+    "file": "assets/Result-Ihe92BmD.js",
+    "bytes": 137462,
+    "gzip_bytes": 42585
+   },
+   {
+    "file": "assets/NotebookPage-j4zdjNCU.js",
+    "bytes": 115452,
+    "gzip_bytes": 30581
+   },
+   {
+    "file": "assets/Views-CdtRkqEc.js",
+    "bytes": 106787,
+    "gzip_bytes": 28463
+   },
+   {
+    "file": "assets/DataPage-BqjUNOCO.js",
+    "bytes": 106482,
+    "gzip_bytes": 27742
+   },
+   {
+    "file": "assets/Builder-BNK2ZPPm.js",
+    "bytes": 101534,
+    "gzip_bytes": 30158
+   },
+   {
+    "file": "assets/Ide-CH8YV--b.js",
+    "bytes": 52354,
+    "gzip_bytes": 17598
+   },
+   {
+    "file": "assets/Discover-Bp8qw6sX.js",
+    "bytes": 49845,
+    "gzip_bytes": 15771
+   },
+   {
+    "file": "assets/inter-latin-ext-600-normal-CIVaiw4L.woff",
+    "bytes": 48668,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-500-normal-BxGbmqWO.woff",
+    "bytes": 48492,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/react-resizable-panels-CUD8MXZp.js",
+    "bytes": 48204,
+    "gzip_bytes": 15405
+   },
+   {
+    "file": "assets/inter-latin-ext-400-normal-77YHD8bZ.woff",
+    "bytes": 47560,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-600-normal-D2bJ5OIk.woff2",
+    "bytes": 36260,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/RunDetail-Co7ZUoms.js",
+    "bytes": 36151,
+    "gzip_bytes": 11551
+   },
+   {
+    "file": "assets/inter-latin-ext-500-normal-CV4jyFjo.woff2",
+    "bytes": 36024,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Account-DXjz9Ce0.js",
+    "bytes": 35075,
+    "gzip_bytes": 11012
+   },
+   {
+    "file": "assets/inter-latin-ext-400-normal-C1nco2VV.woff2",
+    "bytes": 35000,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Explorer-CwjBWbeO.js",
+    "bytes": 33167,
+    "gzip_bytes": 10047
+   },
+   {
+    "file": "assets/Compare-DwQ5EymJ.js",
+    "bytes": 32826,
+    "gzip_bytes": 11040
+   },
+   {
+    "file": "assets/inter-latin-500-normal-BL9OpVg8.woff",
+    "bytes": 31284,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-600-normal-CiBQ2DWP.woff",
+    "bytes": 31260,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Settings-DOfXzKl4.js",
+    "bytes": 31095,
+    "gzip_bytes": 9921
+   },
+   {
+    "file": "assets/Research-CDN9nGGz.js",
+    "bytes": 30811,
+    "gzip_bytes": 9500
+   },
+   {
+    "file": "assets/inter-latin-400-normal-CyCys3Eg.woff",
+    "bytes": 30696,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Forward-BnZQNkkP.js",
+    "bytes": 28678,
+    "gzip_bytes": 7871
+   },
+   {
+    "file": "assets/MlLab-CbIUWFVm.js",
+    "bytes": 28626,
+    "gzip_bytes": 8771
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-500-normal-CJOVTJB7.woff",
+    "bytes": 28208,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-400-normal-6-qcROiO.woff",
+    "bytes": 27496,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Conversation-CApdPyAV.js",
+    "bytes": 24683,
+    "gzip_bytes": 8603
+   },
+   {
+    "file": "assets/inter-latin-600-normal-LgqL8muc.woff2",
+    "bytes": 24452,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-500-normal-Cerq10X2.woff2",
+    "bytes": 24272,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-400-normal-C38fXH4l.woff2",
+    "bytes": 23664,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Coverage-CaWLJsyo.js",
+    "bytes": 22963,
+    "gzip_bytes": 7024
+   },
+   {
+    "file": "assets/Optimize-BsZCnIrD.js",
+    "bytes": 22875,
+    "gzip_bytes": 7669
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-500-normal-BWZEU5yA.woff2",
+    "bytes": 21832,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Futures-BbtemRTz.js",
+    "bytes": 21459,
+    "gzip_bytes": 7618
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2",
+    "bytes": 21168,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/ReplayView-BJpJyObd.js",
+    "bytes": 19502,
+    "gzip_bytes": 6831
+   },
+   {
+    "file": "assets/Patterns-tf3cukvM.js",
+    "bytes": 19021,
+    "gzip_bytes": 5774
+   },
+   {
+    "file": "assets/ui-DY9G5GYr.js",
+    "bytes": 18678,
+    "gzip_bytes": 6632
+   },
+   {
+    "file": "assets/Sensitivity-CwbHz0Zz.js",
+    "bytes": 17950,
+    "gzip_bytes": 6120
+   },
+   {
+    "file": "assets/Replay-DGUti2wN.js",
+    "bytes": 17204,
+    "gzip_bytes": 5538
+   },
+   {
+    "file": "assets/Graph-bSyOAvy0.css",
+    "bytes": 15990,
+    "gzip_bytes": 2699
+   },
+   {
+    "file": "assets/Bars-Cn__oMoI.js",
+    "bytes": 14239,
+    "gzip_bytes": 5682
+   },
+   {
+    "file": "assets/StudyReport-BAh6MuQ9.js",
+    "bytes": 14205,
+    "gzip_bytes": 4883
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-600-normal-Bcila6Z-.woff",
+    "bytes": 13464,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-500-normal-BmqWE9Dz.woff",
+    "bytes": 13452,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-400-normal-DQukG94-.woff",
+    "bytes": 13336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Portfolio-BebXl1sY.js",
+    "bytes": 12332,
+    "gzip_bytes": 4322
+   },
+   {
+    "file": "assets/SessionSheet-aupPc6ty.js",
+    "bytes": 12008,
+    "gzip_bytes": 4569
+   },
+   {
+    "file": "assets/Registry-Clt5LmT5.js",
+    "bytes": 11175,
+    "gzip_bytes": 3379
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-600-normal-Dfes3d0z.woff2",
+    "bytes": 10484,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-500-normal-B0yAr1jD.woff2",
+    "bytes": 10432,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Encyclopedia-Cd4cFbg5.js",
+    "bytes": 10420,
+    "gzip_bytes": 3952
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-500-normal-ckzbgY84.woff",
+    "bytes": 10336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Status-DuU-AV9F.js",
+    "bytes": 10285,
+    "gzip_bytes": 3538
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-400-normal-BQZuk6qB.woff2",
+    "bytes": 10232,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-400-normal-fXTG6kC5.woff",
+    "bytes": 10128,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-600-normal-BZpKdvQh.woff",
+    "bytes": 10032,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-500-normal-Xzm54t5V.woff",
+    "bytes": 9980,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-500-normal-CxZf_p3X.woff",
+    "bytes": 9940,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-600-normal-4D_pXhcN.woff",
+    "bytes": 9936,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-400-normal-q2sYcFCs.woff",
+    "bytes": 9924,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-400-normal-HOLc17fK.woff",
+    "bytes": 9780,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Strategies-D_piX3Sd.js",
+    "bytes": 8898,
+    "gzip_bytes": 3514
+   },
+   {
+    "file": "assets/Library-Q-ULV0tG.js",
+    "bytes": 8294,
+    "gzip_bytes": 3296
+   },
+   {
+    "file": "assets/inter-cyrillic-600-normal-CWCymEST.woff2",
+    "bytes": 7972,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-600-normal-plRanbMR.woff2",
+    "bytes": 7944,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-500-normal-BIZE56-Y.woff2",
+    "bytes": 7920,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-500-normal-BasfLYem.woff2",
+    "bytes": 7900,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Home-Dc3lRCrp.js",
+    "bytes": 7896,
+    "gzip_bytes": 3417
+   },
+   {
+    "file": "assets/inter-greek-400-normal-B4URO6DV.woff2",
+    "bytes": 7776,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-400-normal-obahsSVq.woff2",
+    "bytes": 7712,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-500-normal-Cut-4mMH.woff2",
+    "bytes": 7528,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/futures-B39_bhJk.js",
+    "bytes": 7467,
+    "gzip_bytes": 3197
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-400-normal-Bc8Ftmh3.woff2",
+    "bytes": 7336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-600-normal-B8X0CLgF.woff",
+    "bytes": 7212,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-500-normal-2j5mBUwD.woff",
+    "bytes": 7192,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-400-normal-KugGGMne.woff",
+    "bytes": 7064,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Findings-DM16jxaP.js",
+    "bytes": 7058,
+    "gzip_bytes": 2854
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-500-normal-DJqRU3vO.woff",
+    "bytes": 7024,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-400-normal-ugxPyKxw.woff",
+    "bytes": 6976,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-600-normal-BuLX-rYi.woff",
+    "bytes": 6640,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-500-normal-mJboJaSs.woff",
+    "bytes": 6596,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-400-normal-Bbgyi5SW.woff",
+    "bytes": 6500,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-500-normal-D7SFKleX.woff",
+    "bytes": 5720,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Results-pEyXJA2W.js",
+    "bytes": 5686,
+    "gzip_bytes": 2350
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-400-normal-B9oWc5Lo.woff",
+    "bytes": 5664,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-vietnamese-500-normal-DNRqzVM1.woff",
+    "bytes": 5476,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-600-normal-DRtmH8MT.woff2",
+    "bytes": 5432,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-500-normal-C4iEst2y.woff2",
+    "bytes": 5428,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/bits-CLvgGQYS.js",
+    "bytes": 5399,
+    "gzip_bytes": 2167
+   },
+   {
+    "file": "assets/jetbrains-mono-vietnamese-400-normal-CqNFfHCs.woff",
+    "bytes": 5372,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-500-normal-DmUKJPL_.woff2",
+    "bytes": 5356,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-400-normal-BEIGL1Tu.woff2",
+    "bytes": 5328,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-400-normal-DGGRlc-M.woff2",
+    "bytes": 5264,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-500-normal-DOriooB6.woff2",
+    "bytes": 5112,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-600-normal-Cc8MFFhd.woff2",
+    "bytes": 5100,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-400-normal-DMkecbls.woff2",
+    "bytes": 4972,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/ResultCard-Di7ECLcz.js",
+    "bytes": 4754,
+    "gzip_bytes": 1584
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-500-normal-JpySY46c.woff2",
+    "bytes": 4284,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-400-normal-C190GLew.woff2",
+    "bytes": 4228,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/useQueries-4VlbqVqk.js",
+    "bytes": 3645,
+    "gzip_bytes": 1513
+   },
+   {
+    "file": "assets/lab-i77R_Nb9.js",
+    "bytes": 3581,
+    "gzip_bytes": 1779
+   },
+   {
+    "file": "assets/ExprInput-BOvu5YKC.js",
+    "bytes": 3446,
+    "gzip_bytes": 1616
+   },
+   {
+    "file": "assets/Investigation-DuVOFlHu.js",
+    "bytes": 3438,
+    "gzip_bytes": 1465
+   },
+   {
+    "file": "assets/Histogram-1w8ll99D.js",
+    "bytes": 3334,
+    "gzip_bytes": 1715
+   },
+   {
+    "file": "assets/futures-BXeXpyv_.css",
+    "bytes": 3092,
+    "gzip_bytes": 960
+   },
+   {
+    "file": "assets/data-DIu0z2a4.js",
+    "bytes": 2748,
+    "gzip_bytes": 1335
+   },
+   {
+    "file": "assets/Account-Dy-gJq28.css",
+    "bytes": 2711,
+    "gzip_bytes": 864
+   },
+   {
+    "file": "assets/Discover-B474YdzM.css",
+    "bytes": 2465,
+    "gzip_bytes": 787
+   },
+   {
+    "file": "assets/useMutation-CGcXYSay.js",
+    "bytes": 2286,
+    "gzip_bytes": 938
+   },
+   {
+    "file": "assets/api-DLYkQglB.js",
+    "bytes": 1556,
+    "gzip_bytes": 653
+   },
+   {
+    "file": "assets/ResultBoundary-DtVgAiV3.js",
+    "bytes": 1399,
+    "gzip_bytes": 719
+   },
+   {
+    "file": "assets/SignIn-BcbuBpel.js",
+    "bytes": 1180,
+    "gzip_bytes": 673
+   },
+   {
+    "file": "assets/theme-7xh_yjVn.js",
+    "bytes": 1080,
+    "gzip_bytes": 697
+   },
+   {
+    "file": "assets/library-DgOmuEl2.css",
+    "bytes": 988,
+    "gzip_bytes": 461
+   },
+   {
+    "file": "assets/Result-yTPRhCIL.css",
+    "bytes": 911,
+    "gzip_bytes": 433
+   },
+   {
+    "file": "assets/Compare-CmCYfwxZ.css",
+    "bytes": 757,
+    "gzip_bytes": 360
+   },
+   {
+    "file": "assets/plug-zap-CNcFPjS5.js",
+    "bytes": 730,
+    "gzip_bytes": 411
+   },
+   {
+    "file": "index.html",
+    "bytes": 543,
+    "gzip_bytes": 325
+   },
+   {
+    "file": "assets/chartkit-HcDmdjk2.js",
+    "bytes": 507,
+    "gzip_bytes": 375
+   },
+   {
+    "file": "assets/shield-question-mark-yKmRldIa.js",
+    "bytes": 436,
+    "gzip_bytes": 310
+   },
+   {
+    "file": "assets/shield-exclamation-point-_eX7ymtu.js",
+    "bytes": 417,
+    "gzip_bytes": 299
+   },
+   {
+    "file": "assets/git-compare-arrows-CRfEiTxA.js",
+    "bytes": 403,
+    "gzip_bytes": 270
+   },
+   {
+    "file": "assets/trash-Byv6bQ1R.js",
+    "bytes": 373,
+    "gzip_bytes": 244
+   },
+   {
+    "file": "assets/save-DzIztXWg.js",
+    "bytes": 354,
+    "gzip_bytes": 243
+   },
+   {
+    "file": "assets/refresh-cw-D2ZlTObO.js",
+    "bytes": 348,
+    "gzip_bytes": 243
+   },
+   {
+    "file": "assets/external-link-B0flC6HJ.js",
+    "bytes": 278,
+    "gzip_bytes": 218
+   },
+   {
+    "file": "assets/copy-DTOmHr7q.js",
+    "bytes": 263,
+    "gzip_bytes": 222
+   },
+   {
+    "file": "assets/download-bUiv1baJ.js",
+    "bytes": 259,
+    "gzip_bytes": 207
+   },
+   {
+    "file": "assets/table-2-SXEotQV6.js",
+    "bytes": 246,
+    "gzip_bytes": 203
+   },
+   {
+    "file": "assets/pause-BaX7_SfB.js",
+    "bytes": 238,
+    "gzip_bytes": 181
+   },
+   {
+    "file": "assets/lock-BH7QZZZF.js",
+    "bytes": 233,
+    "gzip_bytes": 204
+   },
+   {
+    "file": "assets/play-CdYI87sT.js",
+    "bytes": 217,
+    "gzip_bytes": 195
+   },
+   {
+    "file": "favicon.svg",
+    "bytes": 212,
+    "gzip_bytes": 178
+   },
+   {
+    "file": "assets/search-CBE1PK6M.js",
+    "bytes": 201,
+    "gzip_bytes": 183
+   },
+   {
+    "file": "assets/arrow-right-DlarxQjI.js",
+    "bytes": 192,
+    "gzip_bytes": 178
+   },
+   {
+    "file": "assets/plus-viVM1MhL.js",
+    "bytes": 180,
+    "gzip_bytes": 167
+   },
+   {
+    "file": "assets/chevron-left-CKdnECyY.js",
+    "bytes": 157,
+    "gzip_bytes": 159
+   },
+   {
+    "file": "assets/chevron-right-BHk7vHmi.js",
+    "bytes": 157,
+    "gzip_bytes": 157
+   },
+   {
+    "file": "assets/chevron-down-DdE3E5Gh.js",
+    "bytes": 155,
+    "gzip_bytes": 155
+   },
+   {
+    "file": "assets/check-BJnBNUsj.js",
+    "bytes": 151,
+    "gzip_bytes": 157
+   }
+  ],
+  "totals": {
+   "files": 149,
+   "bytes": 4285430,
+   "js_bytes": 3243686,
+   "js_gzip_bytes": 1029886,
+   "css_bytes": 183169,
+   "font_bytes": 857820
+  },
+  "index_html_references": [
+   "/assets/index-Cp7-dlMM.js",
+   "/assets/api-SceeWcBm.js",
+   "/assets/index-Bo_Lk0mO.css"
+  ],
+  "browser_log": "ian\": 138.1,\n  \"worst\": 195.5,\n  \"best\": 125.2,\n  \"values\": [\n   195.5,\n   125.2,\n   141.9,\n   135.2,\n   138.1\n  ]\n },\n \"open the first trade (ms)\": {\n  \"n\": 5,\n  \"median\": 124.1,\n  \"worst\": 127.5,\n  \"best\": 78.5,\n  \"values\": [\n   127.5,\n   124.1,\n   125.6,\n   123.8,\n   78.5\n  ]\n },\n \"switch to the next trade, not seen before (ms)\": {\n  \"n\": 10,\n  \"median\": 34.9,\n  \"worst\": 61.9,\n  \"best\": 28.5,\n  \"values\": [\n   33.6,\n   61.9,\n   37.7,\n   46.1,\n   36.3,\n   30.4,\n   36.2,\n   28.5,\n   30.4,\n   28.7\n  ]\n },\n \"switch back to a trade already seen (ms)\": {\n  \"n\": 10,\n  \"median\": 17.3,\n  \"worst\": 18.5,\n  \"best\": 7.6,\n  \"values\": [\n   14.9,\n   17.3,\n   7.6,\n   18.5,\n   17.6,\n   18.2,\n   17.2,\n   18.4,\n   17.4,\n   16.8\n  ]\n },\n \"load the result page directly, files cached: answer shown (ms)\": {\n  \"n\": 5,\n  \"median\": 838.8,\n  \"worst\": 846.3,\n  \"best\": 831.6,\n  \"values\": [\n   843.4,\n   846.3,\n   836.3,\n   831.6,\n   838.8\n  ]\n },\n \"load the result page directly, files cached: trades listed (ms)\": {\n  \"n\": 5,\n  \"median\": 849.3,\n  \"worst\": 857.1,\n  \"best\": 841.6,\n  \"values\": [\n   854.1,\n   857.1,\n   846.6,\n   841.6,\n   849.3\n  ]\n },\n \"home: first render, files cached (ms)\": {\n  \"n\": 5,\n  \"median\": 813,\n  \"worst\": 823.2,\n  \"best\": 328,\n  \"values\": [\n   823.2,\n   814.3,\n   813,\n   328,\n   329.4\n  ]\n },\n \"library page, files cached: first rows shown (ms)\": {\n  \"n\": 5,\n  \"median\": 824.4,\n  \"worst\": 840.3,\n  \"best\": 816.6,\n  \"values\": [\n   824.4,\n   817.7,\n   816.6,\n   840.3,\n   836.6\n  ]\n }\n}\n",
+  "browser": {
+   "chrome": "158.0.8127.108",
+   "n": 5,
+   "result": "a056957201e7",
+   "errors": [],
+   "timings": {
+    "home: first render, empty cache (ms)": {
+     "n": 5,
+     "median": 819.5,
+     "worst": 865.9,
+     "best": 816.7,
+     "values": [
+      865.9,
+      818.8,
+      819.5,
+      816.7,
+      828.6
+     ]
+    },
+    "home: recent research or starters listed, empty cache (ms)": {
+     "n": 5,
+     "median": 830.6,
+     "worst": 876.9,
+     "best": 822.9,
+     "values": [
+      876.9,
+      830.1,
+      830.6,
+      822.9,
+      839.5
+     ]
+    },
+    "home: first-contentful-paint by the browser's clock (ms)": {
+     "n": 5,
+     "median": 68,
+     "worst": 92,
+     "best": 64,
+     "values": [
+      92,
+      68,
+      68,
+      64,
+      68
+     ]
+    },
+    "home: DOMContentLoaded (ms)": {
+     "n": 5,
+     "median": 32.3,
+     "worst": 60,
+     "best": 31.1,
+     "values": [
+      60,
+      32.3,
+      32.8,
+      31.1,
+      31.6
+     ]
+    },
+    "open stored result in the page: answer shown (ms)": {
+     "n": 5,
+     "median": 132.6,
+     "worst": 192,
+     "best": 121.4,
+     "values": [
+      192,
+      122.1,
+      121.4,
+      132.6,
+      134.1
+     ]
+    },
+    "open stored result in the page: equity chart drawn (ms)": {
+     "n": 5,
+     "median": 136.3,
+     "worst": 193.5,
+     "best": 124,
+     "values": [
+      193.5,
+      124,
+      140.4,
+      134.1,
+      136.3
+     ]
+    },
+    "open stored result in the page: trades listed (ms)": {
+     "n": 5,
+     "median": 138.1,
+     "worst": 195.5,
+     "best": 125.2,
+     "values": [
+      195.5,
+      125.2,
+      141.9,
+      135.2,
+      138.1
+     ]
+    },
+    "open the first trade (ms)": {
+     "n": 5,
+     "median": 124.1,
+     "worst": 127.5,
+     "best": 78.5,
+     "values": [
+      127.5,
+      124.1,
+      125.6,
+      123.8,
+      78.5
+     ]
+    },
+    "switch to the next trade, not seen before (ms)": {
+     "n": 10,
+     "median": 34.9,
+     "worst": 61.9,
+     "best": 28.5,
+     "values": [
+      33.6,
+      61.9,
+      37.7,
+      46.1,
+      36.3,
+      30.4,
+      36.2,
+      28.5,
+      30.4,
+      28.7
+     ]
+    },
+    "switch back to a trade already seen (ms)": {
+     "n": 10,
+     "median": 17.3,
+     "worst": 18.5,
+     "best": 7.6,
+     "values": [
+      14.9,
+      17.3,
+      7.6,
+      18.5,
+      17.6,
+      18.2,
+      17.2,
+      18.4,
+      17.4,
+      16.8
+     ]
+    },
+    "load the result page directly, files cached: answer shown (ms)": {
+     "n": 5,
+     "median": 838.8,
+     "worst": 846.3,
+     "best": 831.6,
+     "values": [
+      843.4,
+      846.3,
+      836.3,
+      831.6,
+      838.8
+     ]
+    },
+    "load the result page directly, files cached: trades listed (ms)": {
+     "n": 5,
+     "median": 849.3,
+     "worst": 857.1,
+     "best": 841.6,
+     "values": [
+      854.1,
+      857.1,
+      846.6,
+      841.6,
+      849.3
+     ]
+    },
+    "home: first render, files cached (ms)": {
+     "n": 5,
+     "median": 813,
+     "worst": 823.2,
+     "best": 328,
+     "values": [
+      823.2,
+      814.3,
+      813,
+      328,
+      329.4
+     ]
+    },
+    "library page, files cached: first rows shown (ms)": {
+     "n": 5,
+     "median": 824.4,
+     "worst": 840.3,
+     "best": 816.6,
+     "values": [
+      824.4,
+      817.7,
+      816.6,
+      840.3,
+      836.6
+     ]
+    }
+   },
+   "first_page": {
+    "requests": 21,
+    "bytes": 1045964,
+    "js_bytes": 669362,
+    "css_bytes": 156255,
+    "font_bytes": 69284,
+    "api_bytes": 150308,
+    "list": [
+     {
+      "url": "/",
+      "status": 200,
+      "type": "document",
+      "bytes": 543,
+      "transfer": 543,
+      "encoding": null
+     },
+     {
+      "url": "/assets/index-Bo_Lk0mO.css",
+      "status": 200,
+      "type": "stylesheet",
+      "bytes": 156255,
+      "transfer": 156255,
+      "encoding": null
+     },
+     {
+      "url": "/assets/api-SceeWcBm.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 143649,
+      "transfer": 143649,
+      "encoding": null
+     },
+     {
+      "url": "/assets/index-Cp7-dlMM.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 492925,
+      "transfer": 492925,
+      "encoding": null
+     },
+     {
+      "url": "/assets/useMutation-CGcXYSay.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 2286,
+      "transfer": 2286,
+      "encoding": null
+     },
+     {
+      "url": "/assets/ui-DY9G5GYr.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 18678,
+      "transfer": 18678,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Home-Dc3lRCrp.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 7896,
+      "transfer": 7896,
+      "encoding": null
+     },
+     {
+      "url": "/assets/SignIn-BcbuBpel.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 1180,
+      "transfer": 1180,
+      "encoding": null
+     },
+     {
+      "url": "/assets/data-DIu0z2a4.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 2748,
+      "transfer": 2748,
+      "encoding": null
+     },
+     {
+      "url": "/api/notifications?limit=30",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 4694,
+      "transfer": 4694,
+      "encoding": null
+     },
+     {
+      "url": "/api/health",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 188,
+      "transfer": 188,
+      "encoding": null
+     },
+     {
+      "url": "/api/jobs",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 69223,
+      "transfer": 69223,
+      "encoding": null
+     },
+     {
+      "url": "/favicon.svg",
+      "status": 200,
+      "type": "other",
+      "bytes": 212,
+      "transfer": 212,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-400-normal-C38fXH4l.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 23664,
+      "transfer": 23664,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-600-normal-LgqL8muc.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 24452,
+      "transfer": 24452,
+      "encoding": null
+     },
+     {
+      "url": "/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 21168,
+      "transfer": 21168,
+      "encoding": null
+     },
+     {
+      "url": "/api/data/coverage",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 29966,
+      "transfer": 29966,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/stream",
+      "status": 200,
+      "type": "eventsource",
+      "bytes": null,
+      "transfer": null,
+      "encoding": null
+     },
+     {
+      "url": "/api/ask/status",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 463,
+      "transfer": 463,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/entries?limit=12&offset=0",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 40991,
+      "transfer": 40991,
+      "encoding": null
+     },
+     {
+      "url": "/api/futures/overview",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 4783,
+      "transfer": 4783,
+      "encoding": null
+     }
+    ]
+   },
+   "result_page_extra": {
+    "requests": 20,
+    "bytes": 1610620,
+    "js_bytes": 1007696,
+    "api_bytes": 574437,
+    "list": [
+     {
+      "url": "/favicon.svg",
+      "status": 200,
+      "type": "other",
+      "bytes": 212,
+      "transfer": 212,
+      "encoding": null
+     },
+     {
+      "url": "/assets/futures-BXeXpyv_.css",
+      "status": 200,
+      "type": "stylesheet",
+      "bytes": 3092,
+      "transfer": 3092,
+      "encoding": null
+     },
+     {
+      "url": "/assets/futures-B39_bhJk.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 7467,
+      "transfer": 7467,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Bars-Cn__oMoI.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 14239,
+      "transfer": 14239,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Result-yTPRhCIL.css",
+      "status": 200,
+      "type": "stylesheet",
+      "bytes": 911,
+      "transfer": 911,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Result-Ihe92BmD.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 137462,
+      "transfer": 137462,
+      "encoding": null
+     },
+     {
+      "url": "/assets/theme-7xh_yjVn.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 1080,
+      "transfer": 1080,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chartkit-HcDmdjk2.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 507,
+      "transfer": 507,
+      "encoding": null
+     },
+     {
+      "url": "/assets/LWChart-Cmb1Zxmz.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 187161,
+      "transfer": 187161,
+      "encoding": null
+     },
+     {
+      "url": "/assets/SessionSheet-aupPc6ty.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 12008,
+      "transfer": 12008,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-left-CKdnECyY.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 157,
+      "transfer": 157,
+      "encoding": null
+     },
+     {
+      "url": "/assets/api-DLYkQglB.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 1556,
+      "transfer": 1556,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-right-BHk7vHmi.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 157,
+      "transfer": 157,
+      "encoding": null
+     },
+     {
+      "url": "/assets/ResultBoundary-DtVgAiV3.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 1399,
+      "transfer": 1399,
+      "encoding": null
+     },
+     {
+      "url": "/assets/EChart-D0vGKHVM.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 641014,
+      "transfer": 641014,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Histogram-1w8ll99D.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 3334,
+      "transfer": 3334,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-down-DdE3E5Gh.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 155,
+      "transfer": 155,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/results/a056957201e7",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 76780,
+      "transfer": 76780,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/results/a056957201e7/trades",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 497657,
+      "transfer": 497657,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-500-normal-Cerq10X2.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 24272,
+      "transfer": 24272,
+      "encoding": null
+     }
+    ]
+   }
+  },
+  "load1_after": 3.06,
+  "_section_seconds": 33.4,
+  "_at": "2026-12-11T09:38:24-0800"
+ }
+}

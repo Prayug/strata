@@ -3,7 +3,11 @@
 Written 2026-12-11 from the night's records: the lead's log, the engineers' reports, docs/V13_AUDIT.md and docs/v13_evidence/.
 The work ran from 03:34 PST. First written at about 07:25; brought up to date at about 09:20 with what happened after: engine 7.2.4,
 the second adversarial review, eleven held-out simulated users, the last fix passes, the speed change of commit 31281de and a live
-test of the assistant. Completed at about 10:00 with the final checks, the installation and the last speed measurements (sections 4, 12 and 14). Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
+test of the assistant. Completed at about 10:00 with the final checks, the installation and the last speed measurements (sections 4, 12 and 14).
+Brought up to date a last time at about 11:35: a final walk through the pages of the final build by four verifiers, the fix pass that
+followed it, an independent re-check of that pass with its corrections, a form on the Futures page that runs three ready futures
+plans, and a correction of what this report said about two waits: the first Library listing after a start, and a page opened by
+its address (sections 1 to 6, 10 and 12 to 15). Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
 here is a forecast, and nothing in Strata can place an order.
 
 Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its order. Section 15 lists what went wrong during the night.
@@ -11,7 +15,9 @@ Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its 
 Where the evidence lives: docs/V13_AUDIT.md (every defect, its correction, its test, its effect on stored results) and
 docs/v13_evidence/ (see its README.md: recalculation tables, audit findings, engineers' accounts, statistics calibrations, speed
 measurements, the simulated users, the research record). A name like fixes/w5-ENG-exits.md is an engineer's account; those
-accounts are kept in docs/v13_evidence/corrections/ (copied again at about 09:00, with every account written up to then).
+accounts are kept in docs/v13_evidence/corrections/ (copied again at about 11:26, with every account written up to then). The logs of the
+final checks are in docs/v13_evidence/final/, the notes of the final walk (cited below as final_walk/...) in docs/v13_evidence/final/walk/,
+and those of the re-check in docs/v13_evidence/final/recheck/.
 
 ## 1. What was built
 
@@ -21,7 +27,8 @@ Five pieces are new. Each is a simulation on recorded history and each states wh
   sessions by the exchange's clock, a bar-by-bar backtest engine (stops, targets, size, ticks, commissions, daily loss limit) and
   price-path studies (which level is reached first, excursions, session ranges, time profiles). Every futures result is calculated
   twice, by a fast calculation and a separately written plain loop, and gets figures only when the two agree. Pages: /futures and a
-  futures result page. Data: a small sample only (section 11).
+  futures result page. Since 11:17 (commit 3de2765) the Futures page can run three ready plans itself, two studies and one
+  backtest, without the assistant ("Run a study now", section 10). Data: a small sample only (section 11).
 - **Account-rule simulator** (`backend/strata/account/`, docs/ACCOUNT.md): would a backtest's trades have survived a set of account
   rules (balance, profit target, static / end-of-day / intraday trailing drawdown, daily loss limit)? One account, the historical pass
   rate over every start day, and Monte Carlo accounts; with no profit target the answer is survival ("survived to the end of the
@@ -55,10 +62,13 @@ dollar figure changes").
 
 ## 2. The defects found and corrected
 
-Six sources found 230 defects: 210 are corrected (some only in part; docs/V13_AUDIT.md section 5 names them), 19 are not, and 1 was judged designed behaviour
-(docs/V13_AUDIT.md sections 1 and 4.12). The first three passes found 144 (134 corrected, 9 not, 1 designed; table below by area); then
-the first simulated users and the recalculation of their answers 22 (20 corrected, 2 not; section 4.13), the second adversarial review
-21 (18 corrected, 3 not; section 4.14), and eleven held-out simulated users 43 items (38 corrected, 5 not; section 4.15).
+Eight sources found 293 defects: 257 are corrected (36 of them only in part; docs/V13_AUDIT.md section 5 names them), 35 are not,
+and 1 was judged designed behaviour (docs/V13_AUDIT.md sections 1 and 4.12). The first three passes found 144 (134 corrected, 9 not, 1
+designed; table below by area); then the first simulated users and the recalculation of their answers 22 (20 corrected, 2 not;
+section 4.13), the second adversarial review 21 (18 corrected, 3 not; section 4.14), eleven held-out simulated users 43 items (38
+corrected, 5 not; section 4.15), the final walk with two real assistant turns 46 (35 corrected, eight of them in part; 11 not;
+section 4.16), and the independent re-check of the last fix pass 17 new ones (12 corrected, one of them in part; 5 not; it
+reported 22, of which 5 were defects of the final walk seen again; section 4.17).
 
 | area (docs/V13_AUDIT.md section 4) | found | not corrected |
 |---|---|---|
@@ -79,6 +89,8 @@ the first simulated users and the recalculation of their answers 22 (20 correcte
 | first simulated users and the recalculation (4.13) | 22 | 2 (the default slippage; no drawdown-from-record-high study) |
 | second adversarial review (4.14) | 21 (4 high) | 3 (E2-7 a range slightly too narrow; E2-8 the ladder rule, yours; E2-9 wrong words "never downloaded") |
 | held-out users (4.15) | 43 (3 blockers) | 5 (titles, a folder path on the futures page, two sentences of the backtest page, futures details, and the analysis features of D12, your backlog) |
+| final walk through the pages, with two real assistant turns (4.16) | 46 | 11 (section 3, "From the final walk and the last fix pass"; docs/V13_AUDIT.md section 5 lists them) |
+| independent re-check of the last fix pass (4.17) | 17 new (22 reported) | 5 (buttons that still reach data providers in an offline copy; one finding's copied text in the research record; three cosmetic) |
 
 The ones that matter most:
 
@@ -166,7 +178,7 @@ Not built or not checked:
   intervals of futures nets and pass rates, or compare_results' paired p-values (docs/v13_evidence/users/verification/VERIFICATION.md, "Not verified").
 - The options research teams ran on engine 7.1.0, before tonight's corrections; their figures are provisional and were not re-run.
 - Pages are tested only by browser tests and by engineers driving sandbox builds; there is no frontend unit test runner.
-- Real Claude Code was tested on four turns only (section 6).
+- Real Claude Code was tested on six turns only (section 6).
 
 From the held-out users' round (docs/V13_AUDIT.md section 4.15; reasons in its section 5):
 - Not corrected: titles that do not say what was computed (A18); a raw folder path and technical words on the futures page (D4); two
@@ -193,6 +205,53 @@ From the held-out users' round (docs/V13_AUDIT.md section 4.15; reasons in its s
   wiped out). That run found no fault in the product. The build server then ran the same suite on its own browser and passed
   (section 14).
 
+From the final walk and the last fix pass (section 5; docs/V13_AUDIT.md section 4.16):
+- Not tonight, on purpose (final_walk/LEAD.md): a page form that starts a futures study or backtest without the assistant (it
+  was then built in the last hour, for three ready plans: sections 10 and 13, item 14);
+  the out-of-date line of a result naming which correction applies to it; a changed result's title (it keeps the title of the
+  result it was changed from); texts stored inside the research record itself, in the teams' own words; the 95% interval of an
+  18.9% pass rate that starts at 0.0%; seven experiment and graph results of notebooks deleted before V13, which no page can
+  reach; the Compare page's wording of sessions that two results do not share; the headings of the finding pages (a whole
+  hypothesis in display type).
+- Left by the last pass: on a chart a price tag can still be drawn over an axis label of nearly the same price; trades made before
+  engine 7.1.0 still carry the server's own words "on time" in their exit text (the page's rows no longer claim it); an options
+  finding still shows the record's execution text as its team wrote it; for graph and experiment runs the raw record a run's
+  page links to holds only settings and a summary (a patch that adds their own files was written and not applied, being
+  untested); negative dollar figures on Discover use a hyphen where basis points use a minus sign. The line the top bar shows
+  after Cancel, the usage line of an earlier day's answer, and two corrections of the finding page ("What would change it", a
+  custom signal's times) were seen in a browser on a sandbox copy and have no automated test.
+- Found by the walk and given to nobody (the lead's list missed them; docs/V13_AUDIT.md section 4.16): in an offline copy the
+  Futures page still offers questions that open the assistant, which is switched off there; a Compare card's label is the question
+  cut short; a pair finding's leg ids lack their team's prefix; the running-job row's progress lags the page's own; price cells
+  under "Where did the money go?" are printed as stored ("$21.631" beside "$13.6188"); three terms of the teams' notes on Discover
+  are still not explained (deflated Sharpe, spend_holdout, check_custom).
+- A result made by earlier code is calculated once more when it is asked again, even when nothing about it is out of date: the
+  stored result is returned instead of a copy only when the same plan was calculated on the same stored data by the same code.
+  Checked on a copy of your data at 10:40: the first identical ask after the night's last change made one new record (2.0 s), and
+  the next two returned that record (0.51 s and 0.02 s) and stored nothing.
+- The first Library listing after a start still takes about a second when it is asked at the very instant the engine answers
+  (section 4).
+
+From the re-check of the last pass (section 5; docs/V13_AUDIT.md section 4.17):
+- Not corrected, on purpose: **in a copy started in offline mode, other buttons still reach their data providers.** Read in the
+  code by a verifier, not pressed: Data > "Get free data", the sources' check and their downloads, "Collect now", the guided Alpaca
+  connection and the key tests, the Databento check, Settings > "Save and test", the model test and the evaluation with a model
+  (ten entry points). Offline mode is a start-up switch (STRATA_OFFLINE=1) which the Mac application does not offer: tests and
+  hand-started copies use it, and the assistant's own tool process and the calculation workers set it for themselves. It stops
+  the planner's downloads, the fills, the assistant, the futures providers' requests, the forward test's downloads and, since
+  tonight, the Alpaca access check. Those ten reach providers through paths with no offline check (section 13, item 15).
+- Record content, not the page: the QQQ 0DTE follow candidate's "What could be wrong with it?" list is a copy of the SPY
+  candidate's (it speaks of 54 and 104 trades beside the page's own table of 117 and 145).
+- A changed result keeps the earlier title with each "(changed: ...)" note added, which can end up contradicting the result (a
+  title saying "no commission" on a run charged $1.00 a contract); the line under the title is right.
+- Small: the costs paragraph gives the before-costs profit twice; a trade's chart can draw the entry tag over the lowest axis
+  label; 102 older study runs carry no mark while results with no recorded engine are marked "earlier engine"; a pair finding's
+  rule names other leg evaluations than its table; a finding's rerun refusal is in the server's own words; dollar figures are
+  printed with two different minus signs.
+- In part: a result calculated again with an identical plan now says that nothing was changed, but its line still prints the
+  earlier result's title with that result's own "(changed: ...)", and when only the code differs between the two records the
+  page does not say that this is why it was calculated again.
+
 The regression of five older engine tests (section 15) is corrected (docs/V13_AUDIT.md section 6, item 2).
 
 ## 4. Speed before and after
@@ -206,8 +265,8 @@ engineers were loading; the load is given where the source gives it.
 
 | operation | your target | before | after | met? |
 |---|---|---|---|---|
-| opening Strata (engine start to first page, warm) | < 3 s | 867 ms (worst 6.00 s); 2.78 s on the first start after an update | 1.28 s (worst 1.55 s, n=5); 2.26 s (worst 2.38 s) on the first start after an update; the page then needs about 0.8 s more to show its content (below) | met; the warm median is 0.4 s slower than before (below) |
-| opening saved research | < 300 ms | 124 ms inside the running page; 394 ms loading the result page directly | 133 ms inside the running page (worst 192 ms, n=5); 839-849 ms loading the result page directly | met in the page; a direct load is not, and is slower than before (below) |
+| opening Strata (engine start to first page, warm) | < 3 s | 867 ms (worst 6.00 s); 2.78 s on the first start after an update | 1.28 s (worst 1.55 s, n=5); 2.26 s (worst 2.38 s) on the first start after an update; both measured at 09:35, before the last two changes (below); the page then shows its content about 0.1 s after its file arrives | met; the Library's first listing is the slow part (below) |
+| opening saved research | < 300 ms | 124 ms inside the running page; 394 ms loading the result page directly, as the measuring tool reported it (below) | 133 ms inside the running page (worst 192 ms, n=5); loading a result page directly, by the page's own clock: 347 ms (a backtest) and 352 ms (a study) before commit a7151d8, 99 ms and 86 ms after it (median of 5). The 839-849 ms this row gave at 10:00 came from the measuring tool (below) | met |
 | switching between trades | < 200 ms | 129 ms first trade, 33 ms next, 9 ms back | 124 ms first trade, 35 ms next, 17 ms back (n=5 and 10) | met |
 | simple study, first call in a fresh process | < 1 s | 1.25-1.68 s | 0.96 s in the engine's own process (worst 0.98 s), 1.19 s through a worker (worst 1.21 s); n=5 | met in the engine's own process only |
 | simple study, data already read | < 1 s | 63-68 ms | - | met |
@@ -246,19 +305,37 @@ single 0DTE options backtest: 7.45 s first in a process (worst 8.03 s; 7.66 s in
 for the identical one. In the page: a stored result in 133 ms, its first trade in 124 ms, the next in 35 ms, one already seen in
 17 ms. The batches of 20 and 100 configurations were not measured again; their figures above stand.
 
-These measurements showed two waits that come after the engine is up. Both are small against the backtest, and both are felt at
-every start:
+These measurements pointed at two waits that come after the engine is up. An engineer worked on each from 09:45, in a copy of the
+code. What this report said about the second one at 10:00 was wrong and is corrected here (section 15).
 
-- **The first Library listing after a start takes about 0.8 s** (8 to 11 ms afterwards). For every stored result Strata works out
+- **The first Library listing after a start took about 0.85 s** (8 to 11 ms afterwards). For every stored result Strata works out
   whether a later correction applies to it, and for backtests that means reading the stored record and looking for strike-ladder
-  gaps (profiled at 09:45 on 41 stored results: 0.89 s of the 1.20 s the listing took under the profiler). This is new tonight and is
-  why the warm start is 0.4 s slower than at 04:20. On a copy of your library (82 stored results) the first listing took 0.86 s.
-- **A full page load shows its content only after about 0.82 s**, although every file and every answer has arrived within about
-  0.05 s (traced request by request at 09:40). Home and the Library behaved the same at 04:20 (0.82 s); a result opened by its
-  address took 0.37 s then and takes 0.84 s now, so tonight's work added one wait to that page. Moving between pages inside the
-  running application is not affected (133 ms).
-
-An engineer was set on each at 09:45, working in a copy of the code; section 14 says what landed.
+  gaps (profiled at 09:45 on 41 stored results: 0.89 s of the 1.20 s the listing took under the profiler). That work is new
+  tonight and is why the warm start measured 0.4 s slower than at 04:20.
+  What landed (commit be2ce72; fixes/w9-libwarm.md): as soon as the engine has first answered, it works the listing out once in
+  the background with the same functions, and a request that arrives meanwhile waits for that work instead of repeating it. On a
+  copy of your data with the final code (10:40, three starts each; docs/v13_evidence/final/final_check.json): the engine answers
+  0.49 s after it is started; a listing asked one second later takes 12 to 13 ms; a listing asked at the very instant the engine
+  first answers takes 0.97 to 1.08 s, because the work can only begin once the engine is up. That last figure is 0.1 to 0.2 s more
+  than before the last fix pass, which made the listing also work out the notices of the 269 older runs (section 5). In the
+  application the window loads its page between those two moments, so the wait there lies somewhere between the two figures; it
+  was not measured in the installed application. The engineer compared 190 answers before and after, byte for byte: all
+  identical. A stop that arrives within about 0.4 s of the first answer takes about 0.2 s longer. Setting STRATA_LIBRARY_WARM=0
+  turns the background work off. Not done: keeping those facts on disk between starts, which would remove the wait but needs
+  every input of the facts proven to be part of the key.
+- **A page opened by its address showed its content about 0.3 s later than it could.** Every page's file is loaded when the page
+  is first needed, and React (the library the pages are built on) keeps a "loading" placeholder on screen for at least 300 ms once
+  it has shown one, even when the file arrived after 45 ms. By the page's own clock the content of nine pages appeared at 323 to
+  383 ms with the files already cached (357 to 408 ms without); since commit a7151d8 it appears at 53 to 108 ms (97 to 169 ms
+  without): home 77 ms, the Library 108, a backtest 99, a study 86, Discover 53 (median of 5; fixes/w9-pageload.md). The page is
+  now shown when its file arrives, and is held back at most 250 ms while its first answers are still on their way. Moving between
+  pages inside the running application was not affected (43 ms before, 41 ms after). The whole browser suite passed on a copy
+  with the change (140 of 140).
+  **The 0.82 s this report gave at 10:00 was not a wait in Strata.** It came from the measuring tool, which looks at the page
+  after 0, 20, 70, 170 and 270 ms and from then on only every 500 ms: content that appeared at 0.35 s was first seen at about
+  0.8 s. The same holds for "a result opened by its address took 0.37 s at 04:20 and takes 0.84 s now": that page's content moved
+  from just before one look of the tool to just after it. How long it really took at 04:20 was not measured (the earlier sources
+  were not built again), so this report no longer says that tonight's work slowed that page.
 
 ## 5. What the simulated users found and what was done
 
@@ -307,6 +384,91 @@ What they found, and what became of it by 09:06 (docs/V13_AUDIT.md section 4.15 
 - Polish (D1-D12): 8 corrected, 3 of them in part; 4 not (D4, D6, D9, and D12, which is your backlog).
 What was not done is listed in section 3.
 
+**The final walk (10:00-10:10) and the last fix pass (10:12-10:25).** Four verifiers went through the pages of the final build on a
+copy of your data with the night's additions, as a user would, and recomputed what the pages showed (their notes:
+docs/v13_evidence/final/walk/).
+
+What they confirmed: every one of the 361 Library entries opens in a real page with no failed request, no console error and no
+error page. 141 figures were compared with a recomputation from the stored records, the research registry's own files or the raw
+data (the verifiers' own counts: docs/v13_evidence/final/walk/_result.json): 140 agreed, among them 117 on Discover against the
+registry and an account pass rate of 130 of the 687 starts that finished, 18.9%; one was printed two ways on the same page (2.4
+points in one sentence, 2.3 in another, both from the same stored 2.31). The NQ study was recomputed again from the raw bars (66
+days, 62 clear, 17 up first, 45 down first, 4 in the same bar) and equals the night's figure; no page shows it.
+
+What they found: 44 defects by the verifiers' own count; the audit lists 45, counting one more item from the lead's list. Four
+were labelled serious by their verifiers. Two are new in V13, both on Discover: "Run it again" on a finding answered "Not
+everything reproduced" with the words "Method Not Allowed" (the request never reached the laboratory, and the page read a failed
+request as a failed reproduction), and options findings showed dollars labelled as basis points ("+5475 bp" for $5,475.05). The
+third is older than V13: in offline mode the Data page's access check still sent four requests to the data provider (section
+15). The fourth is a gap, not a fault: no page can start a futures study or backtest without the assistant (section 13, item 14).
+
+What was done: five engineers took the items the lead assigned (final_walk/LEAD.md), and an integrator applied the patches they
+left for files that were not theirs (fixes/w7-w9lab.md, w7-w9discover.md, w7-w9results.md, w7-w9respages.md, w7-w9shell.md,
+w9-integrate.md). Of the audit's 45 (docs/V13_AUDIT.md section 4.16 lists each with its test): 27 corrected, 6 corrected in part,
+12 not. The first three serious ones are among the corrected. In short:
+- Discover: on a read-only record a rerun is refused in words and the button is disabled with the reason; "could not be run again"
+  and "ran again and did not reproduce" are told apart; options findings are in dollars from the record's own backtest ("+$30.42
+  per trade over 180 trades; validation +$21.99 per trade over 226"); a refused validation says that it was refused; the page says
+  at its top that the record is read-only and what you can do; the list keeps its filter, search and place when you come back
+  from a finding.
+- Results: the identical question asked again from a page returns the stored result instead of calculating and storing a copy
+  (section 3 says when); a result whose only cause is sessions stored after it says "may change: sessions were stored after it
+  was made" instead of "a correction applies"; 147 of the 269 older runs say on their own page that they may be out of date and
+  are now marked in the Library too; results made from a page are filed with the result they were changed from, not by browser
+  session; a result that was run again shows both records' main figures side by side (706 trades, +$5,988.00, then 709 trades,
+  +$5,868.00).
+- The rest: a run's page no longer says "no result is stored" for the kinds it does not draw; Cmd+K finds saved results by a word
+  of their title; in offline mode the data-access check sends no request (section 15); the Tools menu, the line after Cancel, the
+  Account page's source label and survival answer, the costs sentence to the cent and the futures sample's file count were
+  corrected.
+
+The lead then checked the corrected serious ones by request on a fresh copy of your data with the final code (10:40;
+docs/v13_evidence/final/final_check.json): the rerun is refused with its reason, the iron-fly finding is in dollars (22 of the 177
+findings are), an offline copy answers "not checked" on the access report, the 47 stored studies and backtests on that copy all
+open, and the identical question asked again returns the stored record. What the walk could not reach: a futures study or backtest through a page form (there was none then: they were asked
+through the assistant; section 10 has the form built since), an exit that was never carried out (none of your backtests holds one), spending a holdout, the
+investigation view. What was left is in section 3.
+
+**The re-check of that pass (10:48-11:01).** The last pass had changed 52 files (five engineers in thirteen minutes, then their integration) and nobody independent
+had looked at the result. Three new verifiers went through the changed pages on a fresh copy of your data, comparing what the pages
+say with their own reading of the stored files (docs/v13_evidence/final/recheck/).
+
+What they confirmed: 403 figures compared, 399 equal. On Discover: all 22 options rows in dollars against their finding files, 146
+of 150 single-leg rows in basis points against the registry, and the tables and sessions of five findings, with the cumulative sums of the three options findings among them; the two
+option rows marked as reversed in validation are reversed in the record; the refused validations' reasons and the custom signals'
+times are the record's; pressing what can be pressed on the read-only record left its 2,753 files unchanged. On result pages (66
+figures): the out-of-date mark of all 48 stored results on that copy is true of its record (the three that the Library marks "new
+data" have no correction that applies to them, and four trading sessions, 7 to 10 December, were stored after they were made); 30 of 30 marked older runs show a notice on their own page and 15
+of 15 unmarked ones show none; the identical question asked again opened the stored result and stored no new one (only a line recording that it was asked); both records'
+figures of three results run again equal the stored trades. On the shell's pages (52 figures, most of them on the Account page): 130 passed, 557 failed, 19 open,
+18.9% again, with its bounds, years and quartiles, and the survival answer (115 survived, 591 failed). Pages opened by their
+address show their content at 92 to 156 ms by the page's own clock, with no layout shift, and the Loading line still appears when
+a file is slow.
+
+What they found: 22 defects, 17 of them new and 5 already known from the final walk (docs/V13_AUDIT.md section 4.17). The four figures that differed were list rows off by 0.1 bp: the
+server sent two decimals and the row printed one, so 4.9472 was shown as +5.0. Five defects were introduced by the last pass: two
+wrong definitions in its new key to the teams' terms (BH and the placebo), an older run's page and its Library row describing the
+same thing in different words, a fills-check run's page that pointed at a page which does not draw the check, and an offline
+access panel that still showed an earlier check's four requests as its own. Four were labelled serious: that fills-check sentence;
+the palette, which could not find an optimization or ML run at all (older than the pass, which had claimed to open them); the
+other buttons that reach data providers in an offline copy (older; section 3); and a result calculated again with an identical
+plan that read as if it had changed a number (seen on result 30babe0c4459, which the lead's own check script had made at 10:40
+without a question).
+
+What was done (11:04-11:16; commit 78ef996; fixes/w11-recheck-fixes.md): one engineer corrected ten items on the pages, which settle
+12 of the 22, among them all five that the last pass had introduced; 10 are left (section 3). On Discover, the key to the teams'
+terms (ten terms) has its two wrong definitions put right, and the other eight were read again against the laboratory's
+documents and stand; the sentence that says when an idea is Inconclusive now allows for a reviewer's judgment; list figures in
+basis points print the two decimals the server sends ("+4.95 bp"). An options finding no longer presents the share rules' text
+on fills and costs as its own. A run's page uses the Library's words for the same notice. A fills check's page names the
+notebook's Execution tab, or says that no page draws it. The palette finds optimization and ML runs and opens them on their own
+pages. The offline access panel shows an earlier check's findings only under "The last check made while online" with its date,
+and its button says that nothing is sent while offline. A result run again with an identical plan says "Nothing was changed: the
+plan is the same as that result's, and it was calculated again." That one is corrected only in part: the line still prints the
+earlier result's title with its own "(changed: ...)", and when only the code differs between the two records the page does not
+say that this is why. The whole browser suite on a copy of that tree: 164 passed, 0 failed (the 157 of before, the futures
+form's test and 6 new ones). These corrections were not re-checked by a third party in their turn.
+
 ## 6. What the independent recalculation found
 
 Two recalculations from the raw Parquet files with code that does not import Strata agree with Strata, apart from two real
@@ -334,6 +496,13 @@ discrepancies, both now resolved.
   backtest with a stop (235 trades, net $360.00) and two neighbouring settings equalled their result pages. One figure the assistant
   added itself ("15" = 12 + 3) was flagged by its own check as not found in the tools' output. Four turns are a spot check, not a
   measure of how often the assistant is right.
+- **Two more real turns, on the final build** (09:47; docs/v13_evidence/bridge/conversations/): two of the four questions again,
+  through the application's own ask route, on a sandbox server running the code of commit eab4b7f. SPY the day after a fall of 1%
+  or more: 167 of 307 (54.4%) against 54.8% on the other days, 22 of 64 in 2022 and 22 of 30 in 2025, over 2,751 sessions, in 14
+  seconds. NQ +40 before -20: 17 of 62, with 45 down first, 4 in the same bar, 66 days, in 18 seconds. Both equal the figures
+  recomputed above. They showed one false alarm of the assistant's own figures check: the "10" of "10 December 2026" was reported
+  as a figure the tools had not returned. Corrected in commit 67c9ca1 (a day written before a month's name is a date, not a
+  figure; tests/test_v13_fix9_figures_dates.py, 16 tests). Six turns are still a spot check.
 - **Checks of the second review that held** (docs/v13_evidence/audit/review2/_result.json, "sound"): the fast engine paths against
   the plain loop on 500 random synthetic plans (201 valid, 573 trades, every field identical); the cent rule for official closes
   identical to the audit's own on all 31,509 stored closes; late-exit records correct on real SPY data (421 trades, 14 late targets);
@@ -415,6 +584,17 @@ It works on the sample and is checked three ways; it has never seen more than on
   combined conditions, no margin, no options on futures; no rolling across contracts (one dated contract from the day it became front
   month).
 
+- From the page, without the assistant (added in the last hour; fixes/w10-futures-form.md): "Run a study now" on /futures offers
+  three ready plans whose numbers are fields: how often a contract went up one distance before down another from a time of day;
+  the range of each session; one simulated trade a day with a stop and a target, closed by a set time. The engine checks the plan
+  after every change and shows what it would calculate before anything runs; a plan it refuses shows its own words and cannot be
+  run; the block is switched off, with the reason, while no intraday futures bars are stored. Proven in a browser on a copy of
+  your data: the first plan as it stands (NQ, 40 up before 20 down, from 09:30 New York) gives 66 entries, 62 decided, 17 target
+  first, 45 stop first, 4 both in one bar, the figures recomputed by hand during the night; the range study and the backtest ran
+  and opened their result pages (the backtest: 66 trades, net -$7,747 simulated). Its limits: no period fields (the whole stored
+  history is used), one target, no cost fields; its browser test covers only the switched-off state, because the test data
+  holds no futures bars; "Change and run again" on a futures result does not yet offer the target, the stop or the time.
+
 ## 11. Futures data
 
 What is stored is a sample of delayed bars collected once, on 2026-12-11, from a public source (CNBC's chart service). Strata never
@@ -453,14 +633,18 @@ because the old engine does not know their requests.
 - Open **Library**: rows marked "out of date" say why on their page; "Run it again" stores a new result beside the old one. Start with
   the 21 backtests holding the SPY 2025-03-31 ladder-gap trade (docs/V13_AUDIT.md section 2.3 lists their ids).
 - Open **Discover** (/discover): the research record, 177 findings after merging repeats (the registry holds 190), in class order
-  with their reasons, development and validation figures, and holdout status. Open "SPY/QQQ relative-volume pair" and "QQQ noise band" first.
+  with their reasons, development and validation figures, and holdout status. Open /discover?finding=cand-D-relvol-pair (the
+  SPY/QQQ relative-volume pair) and /discover?finding=cand-A2-qqq-noise-band (the QQQ noise band) first: the page lists them
+  under their hypotheses' own words, not under those two names (searching "noise band" lists the second one third).
   The night's record was copied into your data folder (data/lab) so that the page shows it. It is a record merged from several
-  teams' registries and is read-only by design: the box for a question of your own is disabled there and says why. To investigate
+  teams' registries and is read-only by design: the page says so at its top, the box for a question of your own is disabled
+  there, and "Run it again" on a finding is refused with the reason. To investigate
   on a record of your own, quit Strata and move data/lab aside (for example to data/lab-night); Strata then starts an empty record,
   and the night's findings are no longer listed. Section 13, item 13, says what that choice costs.
-- Open **Futures** (/futures): read what the sample can and cannot support, "Load the sample", then ask, for example: "On NQ, how often
-  did price go up 40 points before down 20 after 06:30 Pacific?" or "Which session moves NQ the most?". Expect "Short history" on every
-  answer.
+- Open **Futures** (/futures): read what the sample can and cannot support, "Load the sample", then either use **Run a study now**
+  on that page, which needs no assistant (NQ 40 points up before 20 down from 09:30 New York as it stands; the range by session; one
+  simple simulated backtest; change any number and run again), or ask, for example: "On NQ, how often did price go up 40 points
+  before down 20 after 06:30 Pacific?" or "Which session moves NQ the most?". Expect "Short history" on every answer.
 - Open **Account rules** (/account): pick a stored backtest and a set of rules; the pass rate over every start day, with its bounds
   (with no profit target, how many starts survived to the end of the data).
   Ask: "What is the pass rate of result <id> under a $2,000 trailing drawdown and a $1,000 daily limit at 5 contracts?"
@@ -514,10 +698,23 @@ Nothing below was decided for you. Each item says what each choice would change.
     the question box disabled. Letting an own record sit beside a read-only reference record, with the attempts counted together, is
     new work.
 
+14. **How far the futures form should go.** "Run a study now" on the Futures page (section 10) runs three ready plans without the
+    assistant. It has no period fields, one target and no cost fields, and "Change and run again" on a futures result does not
+    yet offer the target, the stop or the time. Growing it into a general form for the whole plan language is new work.
+15. **What offline mode should stop.** Offline mode is a start-up switch (STRATA_OFFLINE=1) which the Mac application does not
+    offer; tests and hand-started copies use it, and the assistant's tool process and the calculation workers set it for
+    themselves. It stops the planner's downloads, the fills, the assistant, the futures providers' requests, the forward test's
+    downloads and, since tonight, the Alpaca access check. Ten buttons of the Data and Settings pages would still reach their
+    providers in such a copy (section 3). The verifier proposed one guard in the two shared request functions. It was neither
+    made nor tried: the test suite sets offline mode for itself and reaches the providers through stand-in transports
+    (backend/tests/conftest.py says so), so such a guard would need those tests changed first, or else a guard at each of the
+    ten entry points. Your application, started in the normal way, is not in offline mode: for it nothing changes either way.
+
 ## 14. Commits and the build server
 
-Everything is pushed. The build server passed on eab4b7f, the last commit of code; the commits after it change this document, the
-evidence, and whatever the last lines of this section name.
+Everything is pushed. The build server passed on 78ef996 (run 48856524001, finished 11:32), the last commit that changes the application. The commits
+after it change this document, the audit, the README and the evidence folder only; the build server runs on them too, and its
+result on them is not in this document.
 
 - Pushed at 05:02 (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the build failure you knew of, then green),
   45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
@@ -555,6 +752,35 @@ evidence, and whatever the last lines of this section name.
   from the same sources, on its own ports and its own test data; among the scenarios a cold start, saved research and status, quit
   and reopen, a second copy, diagnostics that hide credentials, an update whose swap fails). The look-ahead and reproducibility tests
   (tests/test_lookahead_repro.py, tests/test_reproducibility.py) are part of the full suite and ran again as the build server's own job.
+- Pushed at 09:47: 0851ed5 (this report as completed at 10:00). The build server on it (run 48840118065): passed.
+- From then until 10:36 (0851ed5..fb9a3c5, pushed at 10:36): a7151d8 (a page opened by its address is shown when its file
+  arrives: section 4), 67c9ca1 (the figures check and dates: section 6), then the last fix pass after the final walk (section 5):
+  fa08cc7 (Discover on a read-only record), be2ce72 (results: the stored result returned for the identical question, the reasons
+  a result is out of date, the Library worked out in the background after a start), cf67739 (result pages), fb9a3c5 (shell,
+  account and data pages).
+- The checks on that tree, with nothing edited during a run:
+  - The full backend suite (10:25-10:33): 4,950 passed, 273 skipped, 2 failed. Both failures were older tests that describe a
+    copy of Strata which may reach its data providers, while the suite itself runs in offline mode; since the last pass an
+    offline copy answers "not checked: offline" on its data-access report. The two tests now set the mode they describe
+    (tests/test_v13_fix4_api_shell.py, tests/test_v6_security.py); the product was not changed for them. Run again whole on the pushed tree (10:49-10:56): 4,952 passed, 273 skipped, 0 failed.
+  - The type check clean. The browser suite on a copy of the tree: 157 passed, 0 failed, 0 skipped (10:30-10:33): 17 more tests
+    than at 09:17, added by the last pass; one older test (v6.spec.ts) now expects the offline answer, with a comment that says
+    why (fixes/w9-integrate.md).
+  - The Mac application's lifecycle test again, because the background work after a start changes how the engine starts and
+    stops: 57 of 57 scenarios passed (10:34-10:49).
+  - The interface was built again at 10:34 by the application's own step and equals a fresh build of the final sources file for
+    file (0 of 149 differ; the served folder keeps 51 files of earlier builds beside them on purpose).
+  - The final code as a server on a fresh copy of your data (10:40; docs/v13_evidence/final/final_check.json): engine 7.2.4,
+    code unchanged since its start; 367 entries on that copy (your 361 and six that the verifiers made), 179 of them with nothing
+    out of date, 179 marked as affected by a later correction (147 of these are older runs), 3 as "may change (new data)", 6 as
+    made with an earlier engine; the 47 stored studies and backtests all opened; the research record as on your machine (168
+    families, 18,944 configurations, 24 candidates, 20 validated, 0 holdouts spent, 177 findings listed).
+- The build server on fb9a3c5 (run 48849211720, finished 10:55): passed. Its jobs: backend tests, performance benchmarks, reproducibility and look-ahead, frontend type check and build, browser tests on its own Chromium; the optional job that reaches live data providers is skipped by design.
+- The application in /Applications did not need building again: its stamp covers the application's own sources (macos/), which
+  none of these commits touch. The sources' stamp is still 0fea31e074e50e7a, the installed application's.
+- The independent re-check of fb9a3c5 (10:48-11:01; section 5), then two commits pushed at 11:17 (fb9a3c5..78ef996): 3de2765 (three ready futures plans, two studies and a backtest, run from the Futures page without the assistant: section 10) and 78ef996 (the page corrections the re-check asked for: section 5). Both change pages and browser tests only; no file of the engine or the server changed after fb9a3c5, on which the full backend suite and the lifecycle test above had run.
+- The checks on that tree: the type check clean; the whole browser suite on a copy of the tree as committed: 164 passed, 0 failed, 0 skipped (11:12-11:15; fixes/w11-recheck-fixes.md); the futures form's own proof in a browser on a copy of your data (section 10; fixes/w10-futures-form.md); the interface built again at 11:16 by the application's own step, equal file for file to a fresh build of the final sources (0 of 150 differ; 49 older files are kept beside them).
+- The build server on 78ef996 (run 48856524001, finished 11:32): passed, with the same jobs as on fb9a3c5 (the browser tests on its own Chromium among them; the optional job that reaches live data providers skipped by design).
 - **The installation (09:19-09:35).**
   - Backups first: the installed application copied to ~/Strata-backups/Strata-12.1-20261210.1331.app.backup (named so that macOS
     does not list a second Strata); the data folder cloned to backups/data-before-v13 inside the repository folder (11,955 files, the
@@ -628,3 +854,20 @@ evidence, and whatever the last lines of this section name.
   lead's to do (section 12). Until you quit and reopen it, that window is the earlier application with an engine from 10 December,
   serving the new interface's files: pages that are new in V13 can fail there, and old ones may meet answers in a shape they do not
   expect. Nothing is written wrongly by this; it ends with the restart.
+- **This report gave a wrong figure for an hour.** At 10:00 it said that a full page load shows its content only after 0.82 s, and
+  that tonight's work had made a result's page slower. The lead had measured with a browser-automation tool without knowing that
+  it looks at the page only every half second. The engineer set on it found the real wait (0.3 s, in the page library, now
+  removed) and the tool's part (section 4). The first version is in this file's history (commit 0851ed5).
+- **Four requests left the machine from an offline test copy.** During the final walk a verifier pressed "Re-check without a key"
+  on the Data page of a sandbox copy that had been started in offline mode, and Strata sent four requests without any key to
+  Alpaca's addresses (data.alpaca.markets and paper-api.alpaca.markets); each was answered "not authorised". No key, account or
+  personal detail was sent, and your Alpaca connection was not involved. The defect is older than V13: offline mode did not
+  cover that button. It is corrected: an offline copy sends nothing there and says so
+  (tests/test_v13_fix9_shell_offline_access.py).
+- **The last full run before the last push had two failures** (section 14): two older tests that assumed a copy able to reach its
+  providers. They were brought up to date, not the product.
+- **The last fix pass introduced five defects of its own.** The work of five engineers in thirteen minutes (52 files changed,
+  with its integration) had passed its tests and the whole browser suite; an independent re-check then found two wrong
+  definitions, two misleading sentences and one stale panel among what they had written (section 5). None was in a calculated
+  result; the stale panel showed an earlier check's count of requests as the current one's. They were corrected in the next half
+  hour, and those corrections were not re-checked in their turn. A pass is not finished when its own authors say so.

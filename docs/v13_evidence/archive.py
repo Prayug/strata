@@ -19,7 +19,10 @@ def anon(t: str) -> str:
     t = t.replace(REPO, "<repo>").replace(str(S), "<scratch>")
     if str(S).startswith("/private/"):  # macOS: /tmp is /private/tmp, and texts use both spellings
         t = t.replace(str(S)[len("/private"):], "<scratch>")
-    return re.sub(r"/Users/[^/\s\"'`]+/", "~/", t)
+    t = re.sub(r"/Users/[^/\s\"'`]+/", "~/", t)
+    # a test runner's temporary folder names the account ("pytest-of-<name>") under the machine's own temporary root
+    t = re.sub(r"pytest-of-[A-Za-z0-9._-]+", "pytest-of-<user>", t)
+    return re.sub(r"/(?:private/)?var/folders/[^/\s]+/[^/\s]+/", "<tmp>/", t)
 
 
 def put(src: Path, dest_rel: str):
@@ -112,6 +115,23 @@ if orch.is_file():
         tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text("# Live test of the assistant (the lead's log entry of 07:46 PST, 2026-12-11, copied as written)\n\n" + entry)
         put(tmp, "bridge/LIVE_TEST.md")
+# the final checks (11 Dec, 09:07-11:00 PST): their logs, the final walk's notes and structured answers, the lead's own check
+for n in ("suite_0908.log", "e2e-w8-final.log", "lifecycle_final.log", "suite_final2.log", "suite_final3.log", "e2e-w9f-run2.log",
+          "lifecycle_final2.log", "final_check.json", "final_check.py", "final_check2.py"):
+    put(S / n, f"final/{n}")
+put(S / "perf/trace_load.mjs", "performance/trace_load.mjs")
+for f in sorted((S / "final_walk").glob("*/notes.md")):
+    put(f, f"final/walk/{f.parent.name}.notes.md")
+put(S / "final_walk/stored/sweep.csv", "final/walk/stored.sweep.csv")
+put(S / "final_walk/LEAD.md", "final/walk/LEAD.md")
+put(S / "final_walk/_result.json", "final/walk/_result.json")
+# the independent re-check of the last fix pass (11 Dec, 10:48-11:01 PST): three verifiers' notes and structured answers
+put(S / "recheck/_result.json", "final/recheck/_result.json")
+for f in sorted((S / "recheck").glob("*/notes.md")):
+    put(f, f"final/recheck/{f.parent.name}.notes.md")
+# the whole browser-suite runs of the futures form (158 passed) and of the re-check's corrections (164 passed)
+put(S / "fform/e2e-full.log", "final/e2e-futures-form.log")
+put(S / "e2e-w11-2.log", "final/e2e-w11-2.log")
 (S / "archivist/log.json").write_text(json.dumps(log, indent=1))
 tot = sum(s for _, s in log["copied"])
 print(len(log["copied"]), "files", tot, "bytes;", len(log["too_big"]), "too big;", len(log["credential"]), "credential;",

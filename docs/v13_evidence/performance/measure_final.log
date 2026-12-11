@@ -1,0 +1,69 @@
+09:34:51
+load averages: 3.35 3.32 3.25
+09:34:51 == startup (load 3.35)
+09:34:53 startup warm 0 {'health': 0.703, 'library_first_page': 1.553, 'index_html': 1.557}
+09:34:55 startup warm 1 {'health': 0.489, 'library_first_page': 1.261, 'index_html': 1.264}
+09:34:57 startup warm 2 {'health': 0.491, 'library_first_page': 1.285, 'index_html': 1.288}
+09:34:59 startup warm 3 {'health': 0.484, 'library_first_page': 1.258, 'index_html': 1.26}
+09:35:01 startup warm 4 {'health': 0.502, 'library_first_page': 1.327, 'index_html': 1.33}
+09:35:04 startup cold_no_bytecode 0 {'health': 1.576, 'library_first_page': 2.38, 'index_html': 2.388}
+09:35:06 startup cold_no_bytecode 1 {'health': 1.454, 'library_first_page': 2.257, 'index_html': 2.262}
+09:35:09 startup cold_no_bytecode 2 {'health': 1.418, 'library_first_page': 2.206, 'index_html': 2.212}
+09:35:12 startup cold_no_bytecode 3 {'health': 1.465, 'library_first_page': 2.263, 'index_html': 2.269}
+09:35:15 startup cold_no_bytecode 4 {'health': 1.466, 'library_first_page': 2.269, 'index_html': 2.274}
+09:35:19 == startup done in 27.3s
+09:35:19 == library (load 3.81)
+09:35:25 library list (first page, 200) 200 161642 first 0.011 median 0.0108 worst 0.0113
+09:35:25 library list (limit 50) 200 97929 first 0.0096 median 0.0093 worst 0.0097
+09:35:25 library search q=candle 200 33210 first 0.0092 median 0.009 worst 0.009
+09:35:25 library search q=put%20credit 200 820 first 0.0087 median 0.0089 worst 0.0091
+09:35:25 library search kind=backtest 200 53633 first 0.009 median 0.0091 worst 0.0281
+09:35:25 library open largest result 200 76780 first 0.0457 median 0.011 worst 0.0111
+09:35:25 library largest result: card 200 6677 first 0.0054 median 0.0013 worst 0.0014
+09:35:25 library largest result: trades page 200 497657 first 0.019 median 0.0112 worst 0.0114
+09:35:25 library one trade with prices (same trade again) 200 38296 first 0.0205 median 0.0152 worst 0.0181
+09:35:25 library one trade with prices (a different trade each time) 200 38408 first None median 0.0152 worst 0.0178
+09:35:25 library chart data: bars of one session 200 19935 first 0.0174 median 0.0135 worst 0.0143
+09:35:25 library chart data: bars (a different session each time) 200 19619 first None median 0.0138 worst 0.0145
+09:35:25 library open largest study 200 28219 first 0.0168 median 0.0096 worst 0.0101
+09:35:25 library study: sessions page 200 33523 first 0.0035 median 0.0032 worst 0.0243
+09:35:25 library study: card (chart of an investigation) 200 1544 first 0.0051 median 0.0012 worst 0.0013
+09:35:25 library compare 3 backtests 200 168041 first 0.5333 median 0.0797 worst 0.0809
+09:35:25 library compare 3 backtests at other costs 200 168903 first 0.085 median 0.0816 worst 0.1063
+09:35:25 library investigation: group cards (largest group) 200 27515 first 0.0119 median 0.0086 worst 0.0087
+09:35:25 library chart data: daily candles SPY 200 478647 first 0.0191 median 0.0181 worst 0.0182
+09:35:25 library chart data: 5-minute candles SPY, one month 200 35 first 0.0122 median 0.0061 worst 0.0063
+09:35:25 library older runs list 200 377839 first 0.0126 median 0.012 worst 0.0364
+09:35:25 library open largest older run 200 192403 first 0.0084 median 0.0079 worst 0.0081
+09:35:25 library largest older run: trades 200 139396 first 0.0048 median 0.0044 worst 0.0045
+09:35:25 library /api/health 200 188 first 0.0007 median 0.0007 worst 0.0007
+09:35:25 library /api/meta 200 48430 first 1.1942 median 0.0259 worst 0.026
+09:35:25 library /api/overview 200 24988 first 0.0768 median 0.0522 worst 0.0531
+09:35:25 library /api/desktop 200 1030 first 0.0182 median 0.0081 worst 0.0092
+09:35:25 library /api/ask/status 200 463 first 0.0063 median 0.0014 worst 0.0022
+09:35:25 library /api/ai/sessions 200 69790 first 0.0032 median 0.0027 worst 0.0031
+09:35:25 library /api/settings 200 3247 first 0.0146 median 0.0115 worst 0.0133
+09:35:25 library / 200 543 first 0.0013 median 0.0013 worst 0.0013
+09:35:25 == library done in 6.4s
+09:35:25 == studies (load 3.84)
+09:35:32 study simple_green_days inline {'first': 0.9566, 'related': 0.0633, 'identical': 0.0161} worst first 0.9786 
+09:35:39 study simple_green_days pool {'first': 1.19, 'related': 0.0762, 'identical': 0.016} worst first 1.2127 
+09:35:47 study conditional_after_2pct_down inline {'first': 1.0437, 'related': 0.1459, 'identical': 0.0145} worst first 1.0509 
+09:35:55 study conditional_after_2pct_down pool {'first': 1.279, 'related': 0.166, 'identical': 0.0148} worst first 1.3252 
+09:36:03 study intraday_time_of_high inline {'first': 1.0538, 'related': 0.1521, 'identical': 0.0148} worst first 1.0567 
+09:36:11 study intraday_time_of_high pool {'first': 1.2718, 'related': 0.1762, 'identical': 0.0147} worst first 1.3315 
+09:36:18 study intraday_target_before_stop inline {'first': 0.9991, 'related': 0.1348, 'identical': 0.0146} worst first 1.0083 
+09:36:27 study intraday_target_before_stop pool {'first': 1.2305, 'related': 0.1376, 'identical': 0.0149} worst first 1.2364 
+09:36:27 == studies done in 61.5s
+09:36:27 == backtests (load 4.23)
+09:36:41 backtest inline 0 {'first': 8.0293, 'related': 5.9261, 'identical': 0.0607} 
+09:36:55 backtest inline 1 {'first': 7.3871, 'related': 5.8112, 'identical': 0.0615} 
+09:37:09 backtest inline 2 {'first': 7.4481, 'related': 5.9775, 'identical': 0.063} 
+09:37:23 backtest pool 0 {'first': 7.7317, 'related': 5.9176, 'identical': 0.0636} 
+09:37:37 backtest pool 1 {'first': 7.6477, 'related': 5.8835, 'identical': 0.0623} 
+09:37:51 backtest pool 2 {'first': 7.6582, 'related': 5.8773, 'identical': 0.0622} 
+09:37:51 == backtests done in 84.0s
+09:37:51 == frontend (load 4.14)
+09:38:24 == frontend done in 33.4s
+exit 0
+09:38:24

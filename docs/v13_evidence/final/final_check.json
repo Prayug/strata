@@ -1,0 +1,124 @@
+{
+ "start_to_health_then_listing_at_once": [
+  [
+   5.624,
+   1.076
+  ],
+  [
+   0.496,
+   1.008
+  ],
+  [
+   0.486,
+   0.971
+  ]
+ ],
+ "start_to_health_then_listing_one_second_later": [
+  [
+   0.488,
+   0.013
+  ],
+  [
+   0.482,
+   0.013
+  ],
+  [
+   0.492,
+   0.012
+  ]
+ ],
+ "health": {
+  "engine_version": "7.2.4",
+  "standby": null
+ },
+ "desktop_code": {
+  "started": "93e72e2a96cbc8c8",
+  "now": "93e72e2a96cbc8c8",
+  "changed": false,
+  "sentence": ""
+ },
+ "library": {
+  "code": 200,
+  "seconds": 0.017,
+  "total": 367,
+  "listed": 367,
+  "levels": {
+   "current": 179,
+   "affected": 179,
+   "older": 6,
+   "data": 3
+  },
+  "kinds": {
+   "backtest": 31,
+   "study": 16,
+   "conversation": 3,
+   "notebook": 48,
+   "run": 269
+  },
+  "runs_marked": 147
+ },
+ "stored_results_opened": {
+  "n": 47,
+  "failed": []
+ },
+ "lab_summary": {
+  "code": 200,
+  "seconds": 0.84,
+  "read_only": "this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be recorded here (research is evaluated in a team's registry and merged again)",
+  "help": "This research record was put together from several research teams' own records, so it can be read here but nothing new can be added to it. To ask questions of y",
+  "counts": {
+   "families": 168,
+   "configurations": 18944,
+   "candidates": 24,
+   "validated": 20,
+   "holdouts_spent": 0
+  }
+ },
+ "lab_findings": {
+  "code": 200,
+  "n": 177,
+  "units": {
+   "bp": 155,
+   "usd": 22
+  }
+ },
+ "ironfly_row": {
+  "unit": "usd",
+  "dev_mean": 30.4169301486545,
+  "val_mean": 21.99087959762167,
+  "dev_trades": 180,
+  "val_trades": 226,
+  "validation": "ok"
+ },
+ "ironfly_finding": {
+  "code": 200,
+  "seconds": 1.41,
+  "rerun": {
+   "available": false,
+   "reason": "read_only",
+   "detail": "this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be recorded here (research is evaluated in a team's registry and merged again)"
+  }
+ },
+ "lab_rerun": {
+  "code": 409,
+  "answer": "{\"detail\": \"Not run again: this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be recorded here (research is evaluated in a team's registry and merged again).\"}"
+ },
+ "access": {
+  "code": 200,
+  "status": "offline",
+  "offline": true,
+  "first": "Not checked: Strata was started in offline mode, so it sends no request to Alpaca or to any other provider. Start Strata"
+ },
+ "same_question_again": {
+  "code": 200,
+  "seconds": 2.03,
+  "asked": "dc7c39b971eb",
+  "answered": "30babe0c4459",
+  "reused": null,
+  "note": "",
+  "library_total": [
+   367,
+   368
+  ]
+ }
+}

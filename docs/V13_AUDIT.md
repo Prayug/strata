@@ -14,10 +14,21 @@ by 09:06 (the page integrator's report, fixes/w8-frontend.md, included), and an 
 lead's decisions (docs/v13_evidence/users/round2/), the engineers' accounts w7a-*, w7c-*, w7-{studypage,comparepage,backtestpage,
 shell,library,lab}, w8-backend and w8-frontend (docs/v13_evidence/corrections/), and the code.
 
+Brought up to date at about 11:00 PST (engine still 7.2.4) with the final walk: four verifiers on the final build and a copy of the
+owner's data (45 defects), the last fix pass of five engineers (commits fa08cc7, be2ce72, cf67739, fb9a3c5), and three corrections
+of the same hour: the figures check and a date written day first (67c9ca1), the page-load wait (a7151d8) and the Library warm-up
+(be2ce72), all in section 4.16. Sources: final_walk/*/notes.md and final_walk/LEAD.md (docs/v13_evidence/final/walk/), the accounts
+fixes/w7-w9*.md, w9-integrate.md, w9-libwarm.md and w9-pageload.md (docs/v13_evidence/corrections/), and the commits.
+
+Brought up to date at about 11:25 PST with the independent re-check of the last pass (three new verifiers, 10:48-11:01, 22
+defects of which 17 new) and the corrections of commit 78ef996, in section 4.17, and the futures form of commit 3de2765 (W-6, now
+in part). Sources: docs/v13_evidence/final/recheck/ (_result.json and the three notes), fixes/w11-recheck-fixes.md and
+fixes/w10-futures-form.md, and the commits.
+
 ## 1. In short
 
-Three passes examined the repository, and three later sources added to them (230 defects in all; 210 corrected, some in part;
-19 not corrected; 1 judged designed behaviour):
+Three passes examined the repository, and five later sources added to them (293 defects in all; 257 corrected, 36 of them in part;
+35 not corrected; 1 judged designed behaviour):
 
 | pass | what it examined | defects found | corrected | not corrected |
 |---|---|---|---|---|
@@ -27,10 +38,12 @@ Three passes examined the repository, and three later sources added to them (230
 | After this document (section 4.13) | what ten simulated users found on a sandbox copy of the application (350 issues, users/TRIAGE.md in docs/v13_evidence) and an independent recalculation of 32 of their answers from the raw files | 22 (8 high) | 20 (three of them in part) | 2 |
 | Second review (section 4.14) | the night's code as committed at cb69adb: the options engine and its audit, the result store and its reuse, the pages and the API surface | 21 (4 high, 8 medium, 9 low) | 18 (two of them in part) | 3 |
 | Held-out users (section 4.15) | eleven new simulated users on the build of 07:31 (engine 7.2.3), on a sandbox copy | 43 items (3 blockers) | 38 (14 of them in part) | 5 |
-| total | | 230 | 210 | 19, plus 1 designed |
+| Final walk (section 4.16) | four verifiers on the final build's pages, on a copy of the owner's data; two real assistant turns | 46 (3 serious, 2 of them new in V13) | 35 (eight of them in part) | 11 |
+| Re-check (section 4.17) | three new verifiers on the pages the last fix pass changed (tree fb9a3c5), on a copy of the owner's data; 403 figures compared | 17 new (22 reported, 5 already in 4.16) | 12 (one of them in part) | 5 |
+| total | | 293 | 257 | 35, plus 1 designed |
 
 A further defect in the research harness, found during the final adjudication of the research programme, is corrected too
-(section 4, research harness table, last row; it is outside the 144 of the first three passes and the 230 in all).
+(section 4, research harness table, last row; it is outside the 144 of the first three passes and the 293 in all).
 
 The three things to know first:
 
@@ -656,19 +669,232 @@ of the users' sandbox at 09:06: A1, A2, A3, A5, A11, A12, A13, A15 and B1 as cor
 "none (page)" means the engineer checked it on a sandbox build of the pages and no automated test pins it; the final browser run is
 in docs/V13_REPORT.md section 14.
 
+### 4.16 The final walk and the last fix pass (46)
+
+**The walk.** From 09:43 to about 10:05 four verifiers went through the final build's pages on a copy of the owner's data folder
+with the night's additions (notes: final_walk/{stored,discover,futures-account,results-shell}/notes.md, copied to
+docs/v13_evidence/final/walk/). What it confirmed, each count from the notes file named:
+- **Every Library entry opens** (final_walk/stored/notes.md): all 361 entries, opened one by one in Chrome by a script (269 older
+  runs, 48 notebooks, 28 backtests, 13 studies, 3 conversations): no failed request, no console error, no error page. Every
+  "could not" or "not found" on them is true of what is stored.
+- **Figures recomputed and equal.** The total comes from the verifiers' own structured answers, not from their notes
+  (docs/v13_evidence/final/walk/_result.json, "figures"): 141 compared, namely 6 on stored results, 117 on Discover, 4 on
+  futures and account rules, 14 on result pages; 140 equal, and one printed two ways on the same page (stored-F: 2.4 points in
+  the headline and 2.3 in the chance sentence, from the same stored 2.31). The verifiers also counted 44 defects there (7, 17, 8
+  and 12); this section lists 45 (see below). What the notes themselves say:
+  - Discover (final_walk/discover/notes.md): 90 of 90 figures of five findings equal to the verifier's own reading of the lab's
+    registry file; 9 of 9 yearly bars of the QQQ noise band; the page's headline counts (168 families, 18,944 configurations, 24
+    candidates, 177 findings from 190 files, 20,230 evaluations, the class counts) identical to the verifier's count; the pair table
+    equal (no count given).
+  - Account rules (final_walk/futures-account/notes.md): the pass rate of backtest a056957201e7 worked out again from its 706
+    trades: 130 passed, 557 failed, 19 still open, 18.9% at size 1, and the same by year; at size 5 both bounds (143/559/4 and
+    144/558/4, 20.4% and 20.5%). The NQ study (66 days, 17 up first, 45 down first, 4 in the same bar) was recomputed from the raw
+    bars, but no page could show it (W-6 below), so there was nothing to compare with.
+  - Result pages (final_walk/results-shell/notes.md): the total row of a 706-trade backtest (-$11,013.72) equals the sum of its 706
+    trades; commissions $988.40 = 706 x 2 x $0.70 and $921.70 = 709 x 2 x $0.65; a rerun's change from $5,988.00 to $5,868.00 is
+    exactly the one trade that left (-$352) and the four new sessions (-$472).
+- **No stored file changed** while the verifiers worked: the sha256 of every stored plan result was the same before and after; the
+  12 new files were the 6 results a verifier made through the pages (results-shell notes).
+
+**What it found.** 45 defects (stored A-F, discover D1-D17, results-shell D1-D12 are the verifiers' own numbers; W-1 to W-10 are the
+futures-account notes' unnumbered items, in the order of LEAD.md, then the two LEAD.md does not list). Two were serious and new in
+V13: **discover-D1**, a finding's "Run it again" that answered "Method Not Allowed" and was shown as a failed reproduction, and
+**discover-D2**, options findings whose dollars were labelled as basis points. A third, **results-shell-D1**, was labelled serious by
+its verifier and is older than V13: in offline mode the Data page's check sent four requests to the data provider. The rest are wrong
+words, units and controls. The lead gave five engineers the items in LEAD.md, with five contracts between their files (C-A to C-E),
+and set some aside ("Not tonight"). Their accounts are fixes/w7-w9lab.md, w7-w9discover.md, w7-w9results.md, w7-w9respages.md and
+w7-w9shell.md; an integrator applied the page patches they left for each other and ran the whole browser suite (fixes/w9-integrate.md:
+157 passed, 0 failed, 0 skipped). **No correction below changes a figure, a trade or a count of a stored result**; every account says
+so, and no plan/affected.py entry was added. What does change in what the owner sees: three results' out-of-date line (stored-B), 147
+older runs now marked in the Library (stored-A), and the place of two options rows in the Discover list, now marked "reversed in
+validation" because their validation figures are read at last (cand-E1-qqq-0dte-follow, cand-E1-spy-0dte-follow; fixes/w7-w9lab.md).
+
+Tests are in backend/tests/ unless they name frontend/e2e; a quoted name is a browser test's title (shortened). "fails before" means
+the account says the test was run on the code before the correction and failed; the w9shell browser tests were not run on an older
+build (their account: they fail there because the element they look for did not exist).
+
+| id | where | what was wrong | age | outcome | test |
+|---|---|---|---|---|---|
+| stored-A | Library, "Out of date: no" | lists all 269 older runs; 147 of them say "This run may be out of date" on their own page | V13 | corrected (w7-w9results 3, w7-w9respages 1): such a run carries `stale` in the Library (147 of 269) | test_v13_fix9_results_library.py (fails before); zz_w9_respages "the Library says 'may change (new data)'..." |
+| stored-B | /r/227b22a85533, /r/848575d1b2e7, /r/1cc5435f8541 | "a correction made since applies to it" when the only reasons are no engine version and "4 sessions were stored after its last one" | V13 | corrected (w7-w9results 2, w7-w9respages 1): a level "data", worded "This result may change: sessions were stored after it was made."; Library filter "may change (new data)" | test_v13_fix9_results_rerun_and_stale.py `test_stale_level_is_data_...` (fails before); zz_w9_respages "a result whose only reason is sessions stored after it..." |
+| stored-C | /results/<id> of discovery, graph, experiment, optimization runs | "This run is marked finished, but no result is stored for it" while a result is stored | V13 (before V13 the page failed) | in part (w7-w9shell 1): the page says what the run is and where it is drawn, never that nothing is stored; the palette opens such a run on its own page (for optimization and ML runs only since 4.17, shell-R2). Left: graph and experiment results are not sent with the run (the app.py patch was not applied); seven runs of deleted notebooks no page reaches ("Not tonight") | zz_w4_result_pages "a finished run of a kind this page does not draw..." |
+| stored-D | older backtests, e.g. /r/12c8f11b3093 | "What changed" says the trades do not record how each was closed; the same page says "Every trade was closed on time" | not stated | in part (w7-w9respages 4): the page says the planned closing time and that how the exit was carried out was not recorded. Left: the server's own exit words for such a trade still say "on time" (the trade's sheet not checked) | zz_w9_respages "an older backtest that did not record how its trades were closed..." (fails before) |
+| stored-E | an old conversation, /c/... | "18% of this plan's seven-day allowance used; resets 1:00 PM" from 10 Dec, in the present tense | older (V12) | corrected (w7-w9shell 10): "At the time of this answer (...)" for a turn not of today | none (seen on a sandbox page) |
+| stored-F | /r/6af032d47cd7 | "2.4 points higher than the 53.2%" and "a difference of 2.3 points or more" for one gap | not stated | corrected (w7-w9results 5; patch to StudyView.tsx applied by the integrator): the sentence uses the figures as shown | none |
+| discover-D1 | a finding's "Run it again" | "Not everything reproduced; see below. A2-timeofday/e0001711: Method Not Allowed"; the record is read-only, yet the page said "Each rerun is recorded in the registry" | V13, **serious** | corrected (w7-w9lab 1): the route takes an id with "/"; on a read-only record the rerun is refused before anything runs and the button is disabled with the reason; a failed request reads "could not be run again", never "not reproduced" | test_v13_fix9_lab_units.py (3 tests, fail before); zz_v13_fix9_lab_finding "a refused validation says so..." |
+| discover-D2 | options findings, e.g. cand-E2-spy-ironfly-6 | dollars labelled bp: "+7.24 to +38.06 bp", "ended at +5475 bp" (the record: $5,475.05, $30.42 a trade); "Net per trade, after costs" blank | V13, **serious** | corrected (w7-w9lab 2, w7-w9discover 2): figures from the record's own backtest, in dollars ("+$30.42 per trade ... it ended at +$5,475.05"); drift and doubled-cost sentences only where the record has those figures | test_v13_fix9_lab_units.py `test_an_options_split_is_in_dollars_...` (fails before); zz_v13_fix9_lab_finding "an options finding is shown in dollars..." |
+| discover-D3 | Discover list | validated options candidates listed "not validated" | V13 | corrected (w7-w9discover 2): each row in its own unit, from the server | zz_v13_discover "each row prints its figures in the unit the server gives..." (fails before); test_v13_fix9_lab_units.py `test_every_list_row_carries_its_unit_...` |
+| discover-D4 | Discover | read-only said only at the question box after 177 rows, in jargon, under an invitation to ask | V13 | in part (w7-w9discover 1, w7-w9lab 8; in part since 4.17, discover-R7): said at the top in plain words with what the owner can do (quit Strata, move the lab folder aside); no invitation while the box is disabled. Left: a finding's own page still gives the reason in the lab's words | zz_v13_discover "a record that can only be read says so at the top..." (fails before); `test_the_summary_says_what_the_owner_can_do_...` |
+| discover-D5 | docs/V13_REPORT.md | names "SPY/QQQ relative-volume pair" and "QQQ noise band", which no row carries | V13 | not corrected on the page (no engineer's item: the page still lists findings under their hypotheses' own words); the report now gives the two findings' addresses instead of those names (docs/V13_REPORT.md section 12) | none |
+| discover-D6 | three candidates (cand-B2-spy-vwapband-touch, cand-C-spy-prevret-custom, cand-F-iwm-logit-1000) | a validation attempted and refused reads "It was not taken to validation" | V13 | corrected (w7-w9lab 3): "Its validation was attempted and refused ...", with the record's reason | `test_a_validation_that_was_attempted_and_refused_is_said_with_its_reason` (fails before) |
+| discover-D7 | Discover list and findings | the teams' internal notes ("OFFICER JUDGMENT", "H2", file paths) shown unexplained | V13 (record text) | in part (w7-w9discover 5): a line that these are the teams' notes as written and a key to ten terms; the record is not rewritten. Left: "deflated Sharpe/DSR", "spend_holdout", "check_custom" not defined; long and repeated notes unchanged | zz_v13_discover "the teams' notes are shown as written..." (fails before) |
+| discover-D8 | "What would change it" | "More trades on development (at least 100)" on a finding with 1,050 | V13 | corrected (w7-w9lab 4): only lines the record's figures make true | none (seen on a sandbox page) |
+| discover-D9 | Back from a finding | class filter, search and place in the list lost | V13 | corrected (w7-w9discover 4): kept in the address, place restored | zz_v13_discover "Back from a finding keeps..." (fails before) |
+| discover-D10 | noise band rule | "between 09:31 and 15:30" while the signal starts at 10:00 | V13 | corrected (w7-w9lab 5): the signal's registered setting | none (seen on a sandbox page) |
+| discover-D11 | noise band | "validation could not be evaluated because of a harness defect" beside a recorded validation | not stated | not corrected: the record's own text ("Not tonight") | none |
+| discover-D12 | fam-A1-breakouts-A1-vol-break | "Rejected ... OFFICER JUDGMENT: ... (the rules give Inconclusive)" | not stated | not corrected: the record's own text ("Not tonight") | none |
+| discover-D13 | Discover list | never says "simulated"; "bp" undefined | V13 | corrected (w7-w9discover 3): one line at the top | zz_v13_discover "each row prints its figures..." (fails before) |
+| discover-D14 | options split table, 1100x700 | Validation column cut off | not stated | corrected (w7-w9lab 7) | none (measured on a sandbox page) |
+| discover-D15 | a merged repeat opened by its own address | does not say it is listed as one row with another; "also recorded as" ids not links | not stated | corrected (w7-w9lab 6) | zz_v13_fix9_lab_finding "an options finding is shown in dollars..." (checks the link) |
+| discover-D16 | pair rule | leg ids without the team prefix | not stated | not corrected (not in LEAD.md) | none |
+| discover-D17 | finding headings | whole hypothesis in display type, lower-case starts | not stated | not corrected ("Not tonight") | none |
+| results-shell-D1 | Data, "Re-check without a key" | in offline mode, 4 requests to the data provider | older (V6), **serious** | corrected (w7-w9shell 5): in offline mode nothing is requested; the page says "Not checked: Strata was started in offline mode ..." | test_v13_fix9_shell_offline_access.py (3, fail before); frontend/e2e/v6.spec.ts (updated) |
+| results-shell-D2 | "Change and run again" | the same question asked again recalculated (7.3 s) and stored a copy (f33b51e694ad, 923a6edf7263) | V13 | corrected (w7-w9results 1, w7-w9respages 2): the stored record is returned (`reused: true`) and the page says the question was already answered and when | `test_the_same_changed_question_asked_again_from_a_page_returns_the_stored_record_and_stores_no_copy` (fails before); zz_w9_respages "a run answered by an identical stored record..." |
+| results-shell-D3 | Library groups | unrelated page results filed as "Part of Strategy A, gross ..." | V13 | corrected (w7-w9results 4): grouped with the result they were run again from | `test_results_made_from_a_page_are_grouped_...` (fails before) |
+| results-shell-D4 | Tools menu | opens on "Simple" with its tooltip; first Escape does not close it | V13 | corrected (w7-w9shell 3) | zz_v13_shell "the Tools menu opens on its first item..." |
+| results-shell-D5 | Cmd+K | does not find a saved result by a word of its title | older | corrected (w7-w9shell 4): a Library group in the palette | zz_v13_shell "the palette finds a saved result by a word of its title..." |
+| results-shell-D6 | running-job row | after Cancel the row vanishes without a word; its progress lags the page (56% against 63%) | V13 | in part (w7-w9shell 6): "Cancelled: <name>, at N% done." for 6 s. Left: the lag; no browser test | none (seen on a sandbox) |
+| results-shell-D7 | a result run again | nothing says its figures differ (706 to 709 trades, $5,988.00 to $5,868.00) | not stated | corrected (w7-w9respages 3): both records' main figures side by side | zz_w9_respages "a result run again shows its main figures..." (fails before) |
+| results-shell-D8 | out-of-date line | does not name the correction (only under "What changed") | not stated | not corrected ("Not tonight") | none |
+| results-shell-D9 | session and trade charts | note clipped ("35 price = close of the 09:34 bar"); "$477.29" over the "$477.00" tick | not stated | in part: the note (Candles.tsx patch, applied by the integrator). Left: the price tag over the tick | none |
+| results-shell-D10 | "Where did the money go?" | "$11,014" beside "-$11,013.72"; price cells "$21.631" beside "$13.6188" | not stated | in part (w7-w9respages 6): the sentence to the cent. Left: the price cells | zz_w9_respages "Where did the money go?..." (fails before) |
+| results-shell-D11 | a cancelled run's page | red box "Run cancelled: cancelled" | older | corrected (w7-w9shell 11): a calm line, how far it got, nothing stored | zz_w4_result_pages "a cancelled run says so calmly..." |
+| results-shell-D12 | a changed result | keeps the old question as its title | not stated | not corrected ("Not tonight") | none |
+| W-1 | /account after a rule is edited | the source still names the example | V13 | corrected (w7-w9shell 2): "started from the example ..., then changed" | zz_v13_account "rules changed from an example say they started from it..." |
+| W-2 | /account, no profit target | footer: "a past pass rate promises no future payout" | V13 | corrected (w7-w9shell 7) | zz_v13_account survival test (an assertion added) |
+| W-3 | /account | "the middle half took 33.3 to 72.8 trading days" | V13 | corrected (w7-w9shell 8): whole days | none |
+| W-4 | home page | "NQ, ES, RTY and YM futures" while MYM is stored | V13 | corrected (w7-w9shell 9): the list of what is stored | none |
+| W-5 | /futures, "Load the sample" | "47 datasets written (47 new)" for 50 files, no word on the other three | V13 | corrected (w7-w9shell 12; page patch applied by the integrator): three files merged into YMZ2026, named | test_v13_fix9_shell_futures_sample.py (3, fail before) |
+| W-6 | /futures | no page form starts a futures study or backtest | V13 | in part (commit 3de2765, fixes/w10-futures-form.md; was "Not tonight"): "Run a study now" runs three ready plans, each checked by the engine first. Left: no form for the whole plan language, no period or cost fields, one target; "Change and run again" on a futures result does not offer the target, the stop or the time | zz_v13_fix10_futures_form (the switched-off state only) |
+| W-7 | /account | the 95% interval of an 18.9% pass rate starts at 0.0% ("0.0% to 44.9%") | V13 | not corrected ("Not tonight") | none |
+| W-8 | /compare | "traded 670 sessions that not all the others did" | not stated | not corrected ("Not tonight") | none |
+| W-9 | /futures in an offline copy | offers questions that open the assistant, which is switched off | not stated | not corrected (not in LEAD.md) | none |
+| W-10 | /compare | a card's label is the question cut short | not stated | not corrected (not in LEAD.md) | none |
+
+Of the 45: 27 corrected, 6 in part, 12 not when this was written. With the figures check below, this section counts 46 defects: 28
+corrected, 6 in part, 12 not; since then W-6 and discover-D4 are in part (see "Since this section was written"), so 27, 8 and 11. "Not stated" in the age column means the notes do not say.
+
+**Three more corrections of this hour.**
+- **The figures check and a date written day first** (counted: 1 defect, corrected). Two real assistant turns on the final build at
+  09:47 gave figures equal to the hand-verified ones, but the assistant's figures check reported the "10" of "10 December 2026" as a
+  figure no tool returned. Commit 67c9ca1: a rule `_DAY_MONTH` in backend/strata/ai/claude_code.py removes a day (1-31) followed by
+  a month name before figures are looked for; test_v13_fix9_figures_dates.py, 16 tests (the lead recorded that they fail without
+  the rule). A number that is not a day before a month name is still looked for (`test_a_number_that_is_not_a_day_is_still_looked_for`).
+  No stored result is affected.
+- **A page opened by its address waited 0.3 s** (not counted as a defect: a speed correction). React 19 holds a lazily loaded
+  route's fallback for 300 ms, so the page was drawn about 0.3 s after its file arrived. Commit a7151d8 (frontend/src/main.tsx,
+  index.css; fixes/w9-pageload.md): the first page is drawn as soon as its file is in. By the page's own clock (median of 5,
+  files cached), content at 323-383 ms before and 53-108 ms after on nine pages, layout shift 0.000 on all 90 loads after; the whole
+  browser suite on a copy, 140 passed, 0 failed, 0 skipped. What it does not do: only the first page of a start is changed
+  (navigation inside the app is as before); a page still asks for its data after its file arrives; the earlier "about 0.82 s" was
+  mostly the measuring tool's 500 ms polling step, and the scripts that measured it were not changed. No browser test pins it.
+- **The first Library listing after a start** (not counted as a defect: a speed correction; in commit be2ce72). The first listing
+  works out every result's out-of-date state (0.854-0.868 s in the medians below). Now a warm-up does that work once, in the background, after the first
+  health answer (fixes/w9-libwarm.md). Measured on a copy of the owner's library (median of 5): a listing asked 1 s after the health
+  answer took 0.868 s before and 0.011 s after; **asked at the very instant the engine first answers, it gains nothing** (0.854 s
+  before, 0.866 s after): the warm-up can only start then, and the listing waits for it rather than doing the work twice. 190 of 190
+  answers byte-identical with and without it. A stop in the first 0.4 s after that answer takes 0.36-0.38 s instead of 0.19-0.21 s. Switched off with
+  `STRATA_LIBRARY_WARM=0`. Test: test_v13_fix9_library_warm.py, 11 tests. The Mac application's start-and-stop test was run
+  again because start and stop changed: 57 of 57 scenarios passed (10:34-10:49).
+
+**Two older tests brought up to date.** The last full backend run (10:25-10:33) gave 4,950 passed, 273 skipped, 2 failed:
+test_v13_fix4_api_shell.py `test_without_a_key_the_provider_box_says_optional_and_not_blocked` and test_v6_security.py
+`test_every_v6_route_refuses_another_machine_without_the_token`. Both describe a copy of Strata that may reach its data providers,
+while the suite runs in offline mode, and since results-shell-D1 an offline copy answers "offline" on the data-access report. Each
+test now sets the mode it describes (a comment says why); its assertions are unchanged, and the offline answer is pinned separately
+by test_v13_fix9_shell_offline_access.py. The three files: 25 passed (run again for this section). The product was not changed for
+them. This is not a weakening: nothing the tests asserted was removed, and the case they no longer cover has its own test.
+
+**Not done** (from the five accounts, fixes/w9-integrate.md and LEAD.md):
+- No browser test for "What would change it" (D8), the custom signal's window (D10), the "Cancelled" line (results-shell-D6) or the
+  past-tense usage line (stored-E): seen on sandbox pages only. The w9shell browser tests were not run on an older build.
+- An options finding still shows the record's `execution_assumptions` (share-rule fills, costs in bp) as written; the assistant's lab
+  tools were not looked at for options units.
+- The results engineer's warm listing cost: without the Library warm-up, marking older runs (stored-A) costs about 180 ms more on the
+  first cold listing; with it, 8 to 11 ms more. A result reused from a page keeps its own link; the repeat is noted beside it.
+- The page line of results-shell-D2 was tested with a stand-in answer, not seen against the real route by its engineer.
+- The server's exit words for a trade made before engine 7.1.0 still say "on time" (stored-D).
+- The price tag over the axis tick (results-shell-D9); the minus sign of dollar figures is a hyphen beside bp figures' "−".
+- backend/strata/api/app.py: graph and experiment results are not sent with the run (patch in fixes/w7-w9shell.md, untested, not
+  applied).
+- The integrator did not reproduce the build server's own browser (chromium) or its retry.
+- The page-load change: no prefetch of a page's data; the measuring scripts still poll on a 500 ms step. The Library warm-up: no
+  disk cache; the strike-ladder build (0.28 s) and the double reading of each record remain.
+- LEAD.md "Not tonight": a page form for futures studies and backtests (W-6; in part since, commit 3de2765); the out-of-date line naming the correction
+  (results-shell-D8); a changed result's title (results-shell-D12); the records' own stale texts (failure modes, leg ids, "Rejected
+  for a reason that gives Inconclusive": discover-D11, D12); the 95% interval starting at 0.0% (W-7); seven experiment and graph
+  results of deleted notebooks no page reaches (before V13); Compare's wording of sessions not shared (W-8); the finding headings
+  (discover-D17).
+
+**Since this section was written.** W-6 is corrected in part by commit 3de2765 (fixes/w10-futures-form.md): the Futures page's
+"Run a study now" runs three ready plans (how often a contract went up one distance before down another from a time of day; the
+range by session; one simulated trade a day with a stop, a target and a closing time), each checked by the engine before it runs. In
+a browser on a copy of the owner's data the first plan as it stands gave 66 entries, 62 decided, 17 target first, 45 stop first, 4
+both in one bar, the figures recomputed by hand earlier in the night. In part because: it is three ready plans, not a form for the
+whole plan language; there are no period or cost fields; one target; its browser test (zz_v13_fix10_futures_form) covers only the
+switched-off state, because the test data holds no futures bars; "Change and run again" on a futures result does not yet offer the
+target, the stop or the time. discover-D4 is now counted in part: the independent re-check (4.17, discover-R7) found that a finding's
+own page still gives the read-only reason in the lab's words; only the top of the list got plain words. With both, this section
+counts 27 corrected, 8 in part, 11 not.
+
+### 4.17 The independent re-check of the last pass (17)
+
+**The re-check.** From 10:48 to 11:01 three new verifiers went through the pages the last fix pass changed, on the pushed tree
+fb9a3c5, served by that code over a fresh copy of the owner's data, and compared what the pages say with their own reading of the
+stored files (structured answers: docs/v13_evidence/final/recheck/_result.json; notes: docs/v13_evidence/final/recheck/
+{discover,results,shell}.notes.md). Figures: 403 compared (Discover 285, result pages 66, shell and data pages 52), 399 equal. The 4
+that differ are Discover list rows 0.1 bp off the registry because a figure was rounded twice (e.g. "+5.0 bp" for the registry's
+4.9472, sent as 4.95). They reported 22 defects (discover 9, results 6, shell 7), numbered here discover-R1 to R9, results-R1 to R6 and
+shell-R1 to R7 in the order of the file. Five of them are defects this audit already holds (the verifier's notes say so for
+discover-R7 and R8); they are listed as "seen again" and not counted a second time. That leaves 17 new defects.
+
+**The corrections.** One engineer corrected ten items on the pages from 11:04 to 11:16 (frontend only; commit 78ef996;
+fixes/w11-recheck-fixes.md). The whole browser suite on a copy of the committed tree: 164 passed, 0 failed, 0 skipped (the 157 of
+before, the futures form's 1, six new); the type check is clean. No file of the engine or the server changed after fb9a3c5, on which
+the full backend suite (4,952 passed, 273 skipped, 0 failed) and the Mac application's start-and-stop test (57 of 57) had run. The
+new browser tests were not run on the code before the correction. **These corrections were not re-checked by a third party.** No
+correction changes a figure, a trade or a count of a stored result.
+
+Serious, annoying, cosmetic and the origin are the verifiers' own labels ("last pass" = introduced by the last fix pass of 4.16).
+
+| id | where | what was wrong | how serious | origin | outcome | test |
+|---|---|---|---|---|---|---|
+| discover-R1 | Discover, the key to the terms | BH defined as a correction for every configuration tried in the program | annoying | last pass | corrected (w11 A): a correction of each candidate's validation p-value for the candidates evaluated on validation | zz_v13_discover "the key defines BH and the placebo as the lab computes them..." |
+| discover-R2 | Discover, the key to the terms | the placebo defined as trades entered at random times | annoying | last pass | corrected (w11 A): the real trades, same times of day and direction, moved to sessions drawn at random | same test |
+| discover-R3 | every options finding | states the share rules' costs and fills as its own | annoying | there before | corrected (w11 D): says the record carries the share rules' standard text, which does not describe an options plan | zz_v13_fix9_lab_finding "an options finding does not present the share rules' fills and costs as its own..." |
+| discover-R4 | Discover, the protocol paragraph | "fewer than 100 development trades is Inconclusive", contradicted by 9 rows Rejected by a reviewer's judgment | annoying | there before | corrected (w11 B): the sentence names the random-entry test and a reviewer's judgment | zz_v13_discover (the key test; the sentence is visible) |
+| discover-R5 | cand-E1-qqq-0dte-follow, "What could be wrong" | shows the SPY candidate's failure modes | annoying | honest but awkward | not corrected: the content of the research record, which Strata does not rewrite | none |
+| discover-R6 | Discover list rows | 4 figures 0.1 bp off: rounded to two decimals by the server, then to one by the page | cosmetic | unknown | corrected (w11 C): every bp figure of a row prints the server's two decimals | zz_v13_discover (asserts "+4.95 bp", no "+5.0 bp") |
+| discover-R7 | a finding's "Does it reproduce?" | the rerun refusal in the lab's words | cosmetic | there before | seen again: = discover-D4 (4.16), now counted in part there; not corrected | none |
+| discover-R8 | cand-D-relvol-pair, the rule | names evaluations e0007056 and e0007057, the table D-intermarket/e0006563 | cosmetic | there before | seen again: = discover-D16 (4.16); not corrected | none |
+| discover-R9 | Discover rows against finding tables | dollars with a hyphen ("-$20.65") beside "−$20.65" and bp with "−" | cosmetic | there before | not corrected (noted in 4.16's "Not done", without a row); left to the owner | none |
+| results-R1 | an older run's page against its Library row | "This run may be out of date." against "May change: a correction made since applies to it" | annoying | last pass | corrected (w11 E): the page prints the Library's words, then the notices | zz_w4_result_pages "a run filled on trade prints..." (a synthetic notice added) |
+| results-R2 | /r/30babe0c4459 | "Run again from" prints the parent's own "(changed: -1 → -2)", read as this run's change; nothing says the same plan was calculated again; heading "(no question was recorded)" | serious | unknown | in part (w11 J): when the plans are identical the line adds "Nothing was changed: the plan is the same as that result's, and it was calculated again", and names both engine versions when they differ. Left: the parent's title is printed with its "(changed ...)"; a difference of code alone is not named; the empty heading | zz_w9_respages "a result run again from an identical plan says that nothing was changed..." |
+| results-R3 | /r/9944ffd314f8 | the title says "no commission" for a run at $1.00 a contract | annoying | there before | seen again: = results-shell-D12 (4.16); not corrected | none |
+| results-R4 | /r/9944ffd314f8, "Where did the money go?" | the before-costs profit given twice in one paragraph | cosmetic | unknown | not corrected; left to the owner | none |
+| results-R5 | a trade's session chart | the entry tag covers the lowest axis label, with three decimals | cosmetic | unknown | seen again: = results-shell-D9 (4.16, in part); not corrected | none |
+| results-R6 | Library, older study runs | 102 study runs of old engines carry no mark, while results with no recorded engine are marked "earlier engine" | cosmetic | honest but awkward | not corrected: an older run is marked only when a correction's notice applies to it; left to the owner | none |
+| shell-R1 | /results/ab5231ac3aa7 (a fills check) | sends the reader to a page that does not show the check, and names the wrong tab | serious | last pass | corrected (w11 F): names the notebook and its Execution tab, or says no page draws it and that the raw record holds its summary | zz_w4_result_pages "a fills check names the notebook tab that draws it, or says that no page draws it..." |
+| shell-R2 | Cmd+K | cannot find optimization or ML runs, so stored-C's "the palette opens such a run on its own page" could not happen for them | serious | there before | corrected (w11 H): the palette asks for optimization and ML runs too | zz_v13_shell "the palette asks for optimization and ML runs too..." |
+| shell-R3 | Data (Get free data, Sources, Collectors) and Settings, in an offline copy | buttons still reach the data providers (code read, not pressed) | serious | there before | not corrected (see section 5) | none |
+| shell-R4 | Data, Readiness, expired-contract history, after an offline re-check | the panel shows the earlier check's 4 requests and "401" findings as this check's | annoying | last pass | corrected (w11 I): the earlier findings only under "The last check made while online, on <date>, found:" | v6.spec.ts "offline, an earlier online check's findings are shown only under a line that says so..." |
+| shell-R5 | an experiment's or a graph's page | does not say its result is stored; the result is not sent with the run | annoying | honest but awkward | seen again: = stored-C (4.16, in part: the app.py patch not applied); not corrected | none |
+| shell-R6 | /results/bd7f0d89bc0f | an interrupted run's heading prints its last progress message as the error | cosmetic | there before | corrected (w11 G): the error, then "Where it stopped: ..." | a zz_w4_result_pages test (the account: "same w4 test") |
+| shell-R7 | Data, Readiness, "Re-check without a key", offline | the button still offers a re-check and speaks of requests | cosmetic | honest but awkward | corrected (w11 I): switched off, reads "Nothing is sent while offline" | v6.spec.ts data readiness test (updated) |
+
+Of the 17 new: 11 corrected, 1 in part (results-R2), 5 not (discover-R5, discover-R9, results-R4, results-R6, shell-R3). Seen
+again, not counted: discover-R7, discover-R8, results-R3, results-R5, shell-R5.
+
+**What it teaches.** The last fix pass (five engineers in thirteen minutes; 52 files changed with its integration) passed its own tests and the whole browser suite
+and still introduced five defects of its own (discover-R1, R2, results-R1, shell-R1, shell-R4), none in a calculated result (shell-R4 showed an
+earlier check's count of requests as the current one's); only an independent re-check found them. The re-check's own corrections were not re-checked.
+
 ### 4.12 Row counts
 
 | source | rows | corrected | corrected in part (counted as corrected) | not corrected | designed |
 |---|---|---|---|---|---|
 | first audit | 82 (4.1: 10, 4.2: 26, 4.3: 15, 4.5: 15, 4.6: 16) | 75 | (ai-bridge-6 until users-r1-A11) | 6: backtest-engine-2, statistics-10, data-time-7, data-time-9, ai-bridge-13, ai-bridge-14 | 1: ai-bridge-10 |
 | second audit | 22 (4.1: 3, 4.2: 1, 4.4: 4, 4.7: 7, 4.8: 7) | 22 | recompute-studies-1, macos-app-5 | 0 | 0 |
-| review | 40 (4.1: 5, 4.2: 8, 4.9: 12, 4.10: 11, 4.11: 4) | 37 | F2, F3, F4, F5, M5 | 3: E3, F10, M1 | 0 |
+| review | 40 (4.1: 5, 4.2: 8, 4.9: 12, 4.10: 11, 4.11: 4) | 37 | F2, F3, F4, F5, M5, L3 | 3: E3, F10, M1 | 0 |
 | after this document (4.13) | 22 | 20 | users-r1-A2, users-r1-A8, users-r1-A10 | 2: users-r1-A14, users-r1-B5 | 0 |
 | second review (4.14) | 21 | 18 | R2-2, S2-3 | 3: E2-7, E2-8, E2-9 | 0 |
 | held-out users (4.15) | 43 | 38 | A1, A2, A4, A9, A12, A13, A14, B3, B6, B8, C2, D1, D5, D10 | 5: A18, D4, D6, D9, D12 | 0 |
-| total | 230 | 210 | | 19 | 1 |
+| final walk (4.16) | 46 (45 of the walk, 1 figures check) | 35 | stored-C, stored-D, discover-D4, discover-D7, results-shell-D6, D9, D10, W-6 | 11: discover-D5, D11, D12, D16, D17, results-shell-D8, D12, W-7 to W-10 | 0 |
+| re-check (4.17) | 17 (22 reported; discover-R7, R8, results-R3, R5, shell-R5 are 4.16 rows seen again) | 12 | results-R2 | 5: discover-R5, discover-R9, results-R4, results-R6, shell-R3 | 0 |
+| total | 293 | 257 | | 35 | 1 |
 
-Every finding of the six sources is placed exactly once. One defect was found twice: users-r2-A8 is review 2's R2-3 (corrected
+Every finding of the eight sources is placed exactly once; the five re-check findings that repeat a 4.16 row are counted there only. The page-load wait and the Library warm-up of 4.16 are speed
+corrections and are not counted; the two older tests brought up to date in 4.16 are not defects. One defect was found twice: users-r2-A8 is review 2's R2-3 (corrected
 once, counted in both sources). The two regressions of older tests found during the night (section 6, item 2) are not counted: they
 were made and corrected tonight. ai-bridge-6, corrected in part when this document was first written, is now
 corrected in full (users-r1-A11); its row stays in the first audit's count. The research harness's custom-signal row (4.10, last row)
@@ -697,12 +923,24 @@ includes ai-bridge-10, which its engineer judged designed behaviour.
 | users-r2-A18, D4, D6, D9 | not reached tonight | titles that do not say what was computed; a folder path and technical words on the futures page; two page sentences; futures details |
 | users-r2-D12 and the "Not tonight" list | owner's backlog (docs/v13_evidence/users/round2/LEAD.md): A13's cap at the width and tick rounding (a change of the fill model), A14's "start after the breakout bar", B3's CSV download, D12, the overnight futures session of B8 | as stated |
 | Partial corrections | R2-2 (no per-job code check in the in-process runner), S2-3 (the command line still merges), the fourteen held-out users' items marked "in part" in 4.15, F2 (no finer bars), F3 (no horizon-correct baseline), F4 (store.load_plan), F5 (mark high), M5 (validation figures still returned), L3 (page regions vs stability), recompute-studies-1 (window measures over a partly overlapping hole), users-r1-A2 (execution model unchanged; a condition met and never carried out records nothing), users-r1-A8 (junk rows can still be stored), users-r1-A10 (compare and account answers have no page of their own) | as stated in the inventory |
+| discover-D5 (4.16) | no engineer's item: the names are the report's, not the page's | the two findings the report recommends are listed as cand-D-relvol-pair and cand-A2-qqq-noise-band; searching the report's names does not find the first |
+| discover-D11, D12, D17, results-shell-D8, D12, W-7, W-8 (4.16) | "Not tonight" (final_walk/LEAD.md), left to the owner | the records' own stale texts are shown as written; the out-of-date line does not name the correction (it is under "What changed"); a changed result keeps the old question as its title (seen again as results-R3: "no commission" in the title of a run at $1.00 a contract); an 18.9% pass rate's interval can start at 0.0%; Compare's sentence on sessions not shared is awkward; finding headings are the whole hypothesis |
+| discover-D16, W-9, W-10 (4.16) | not in LEAD.md, not reached | a pair rule names its legs' evaluations without the team prefix; an offline copy's Futures page offers questions the switched-off assistant cannot answer; a Compare card label is the question cut short |
+| Partial corrections of 4.16 | W-6 (three ready futures plans on the Futures page; other futures studies and backtests start only from the assistant; no period or cost fields; one target), discover-D4 (a finding's own page gives the read-only reason in the lab's words), stored-C (graph and experiment results not sent with the run: the app.py patch in fixes/w7-w9shell.md is untested and not applied), stored-D (the server's exit words for trades before engine 7.1.0), discover-D7 (three terms undefined), results-shell-D6 (the job list's progress lag), D9 (a price tag over an axis tick), D10 (price cells with three and four decimals) | as stated in 4.16 |
+| shell-R3 (4.17) | not corrected on purpose: offline mode is a start-up switch which the Mac application does not offer (tests and hand-started copies use it; the assistant's tool process and the calculation workers set it for themselves). The verifier proposed one guard in the two shared request functions; it was neither made nor tried, because the test suite sets offline mode for itself and reaches the providers through stand-in transports (backend/tests/conftest.py), so that guard needs those tests changed first, or a guard at each of the ten entry points instead; docs/V13_REPORT.md section 13, item 15, leaves it to the owner | in an offline copy, Get free data, Sources (ingest, Live check), Collectors and Settings buttons can still send requests to the data providers (found by reading the code; not pressed); only the Data page's check is held back |
+| discover-R5 (4.17) | the content of the research record, which Strata does not rewrite | the QQQ follow candidate's "What could be wrong" names the SPY candidate's failure modes |
+| discover-R9, results-R4, results-R6 (4.17) | cosmetic, left to the owner | dollar figures with a hyphen beside "−"; the costs paragraph gives the before-costs profit twice; 102 older study runs carry no out-of-date mark while results with no recorded engine are marked "earlier engine" |
+| Partial correction of 4.17 | results-R2: the parent's "(changed ...)" is still printed in "Run again from"; a difference of code alone is not named; the heading "(no question was recorded)" | as stated in 4.17 |
 | Account M4 | cautious, not wrong: a failure that could only have moved to the entry day is reported as not decided | some starts read "not decided" where only the day is unknown |
 
 ## 6. Open when this was written, and what became of it
 
 First written at about 06:20 with eight open items; brought up to date at about 07:25 from the later engineers' accounts
-(fixes/w4-*.md, w5-*.md) and the code, and again at about 09:20 (fixes/w6-*, w7*, w8-backend.md).
+(fixes/w4-*.md, w5-*.md) and the code, and again at about 09:20 (fixes/w6-*, w7*, w8-backend.md). At about 11:00 nothing listed
+here was closed by the final walk's hour; what it left open is in section 5 and the "Not done" of section 4.16. At about 11:20:
+the last fix pass (five engineers in thirteen minutes; 52 files changed with its integration) passed its own tests and the whole browser suite and still introduced
+five defects of its own, none in a calculated result, which only an independent re-check found (4.17); the re-check's corrections were
+themselves not re-checked.
 
 Closed since:
 1. **Ladder-gap correction (E1) in the version and the stale table**: ENGINE_VERSION 7.2.2 with a history line; an affected.py
@@ -791,7 +1029,7 @@ cd backend
 
 (The project's rule is to run these files rather than the whole suite, which held 4,209 passing tests at commit 45f7cd7 and 4,723
 passing, 273 skipped at commit 06badb3; later counts in docs/V13_REPORT.md section 14.) The second review's and the held-out users'
-corrections: `tests/test_v13_fix7_*.py tests/test_v13_fix8_*.py`.
+corrections: `tests/test_v13_fix7_*.py tests/test_v13_fix8_*.py`; the final walk's and this last hour's: `tests/test_v13_fix9_*.py`.
 
 To see what a stored result says about itself: open it in the library (the row says "out of date"; the page says why and offers
 "Run it again"), or ask the assistant for `get_result`, which carries `stale`.

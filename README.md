@@ -101,8 +101,8 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
 ## What V13 changes
 V13 adds futures, an account-rule simulator and a research laboratory, makes stored results permanent and self-describing,
 and corrects what two audits, two adversarial reviews, two rounds of simulated users (ten, then eleven
-held-out ones) and two independent recalculations found wrong: 230 defects, 210 corrected (some in part), 19 not, 1 judged
-designed behaviour. Several corrections change what an options backtest reports; the engine is now **7.2.4**
+held-out ones), two independent recalculations, a final walk through every page on a copy of the owner's data and an independent re-check of the last fixes found wrong:
+293 defects, 257 corrected (36 of them in part), 35 not, 1 judged designed behaviour. Several corrections change what an options backtest reports; the engine is now **7.2.4**
 (`backend/strata/config.py`, whose history comment lists every correction that changes a result, 7.2.0 to 7.2.4). The full account is [docs/V13_REPORT.md](docs/V13_REPORT.md); every defect,
 its correction, its test and its effect on stored results is in [docs/V13_AUDIT.md](docs/V13_AUDIT.md); the evidence is in
 `docs/v13_evidence/` (see its README).
@@ -113,7 +113,8 @@ What you can now do:
   `run_study`, `run_backtest` and `run_backtests`; `account_simulate`, `account_pass_rate` and `account_monte_carlo` follow
   accounts under rules; `lab` runs and reads the research laboratory. Every answer carries the address of its page.
 - **Results that are reused and never rewritten.** The same question on the same data and code is answered from the stored
-  record (an options backtest: 10-12 s before, 0.06 s now). A stored record is never replaced: running it again stores a
+  record (an options backtest: 10-12 s before, 0.06 s now), also when it is asked again from a page ("Change and run again",
+  "Run it again"): the page opens the stored result and says the question was already answered. A stored record is never replaced: running it again stores a
   new record beside it, because the engine version, the data's version and a fingerprint of the calculation code are part
   of a result's id. When read, every result says whether a later correction can change its figures: "out of date" in the
   library, one plain sentence per correction and "Run it again" on its page (`stale`, worked out in
@@ -121,7 +122,7 @@ What you can now do:
   fall from the starting capital: 50 of 152 runs).
 - **Futures** (/futures, [docs/FUTURES.md](docs/FUTURES.md)): studies of price paths and sessions, and backtests with stops,
   targets, ticks, commissions and a daily loss limit, on NQ, ES, RTY, YM and their micros; each result calculated twice and
-  given figures only when the two agree. The stored bars are a **sample**: delayed bars collected once on 2026-12-11 from a
+  given figures only when the two agree; three ready plans (two studies and one simulated trade a day) can be run from the Futures page itself, without the assistant. The stored bars are a **sample**: delayed bars collected once on 2026-12-11 from a
   public chart service that Strata never fetches itself, 67 trade dates of the front contract (2026-09-10 to 2026-12-11).
   Micros are priced from their mini's bars. A futures account that reaches zero says when it was wiped out ("wiped out on
   10 Dec 2026 ... $50,000 to -$1,147"), marks the trades after it, and says the starting balance was the default and that
@@ -134,13 +135,17 @@ What you can now do:
   SPY, QQQ and IWM shares under a fixed protocol (development 2016-2021, validation 2022-2024, a holdout 2025-2026 that can
   be spent once, from this page only) and records every configuration. Tonight's programme: 168 hypothesis families,
   18,944 configurations, 190 findings in the registry: 2 Exploratory, 40 Inconclusive, 148 Rejected; the Discover page
-  lists 177 after merging repeats (1, 33, 143); no holdout spent. No convincing edge was found
+  lists 177 after merging repeats (1, 33, 143); no holdout spent. This merged record can be read but not added to: the page
+  says so at the top, with what to do to ask questions of your own, and a finding's "Run it again" is disabled with the
+  reason. Options findings are given in dollars per trade, not basis points. No convincing edge was found
   ([report](docs/v13_evidence/lab/RESEARCH_REPORT.md)).
 - **Pages:** one navigation frame (8 items); a home page that says what this data folder holds; "Change and run again" shows
   every number of the plan as a field; "Ask about this" from a result page; per-group tables on grouped studies; each trade
   row says what closed it; a not-found page instead of a developer error. An older result shows one line by level ("affected":
-  a named correction may change it; "older": made with an earlier engine, no named correction applies), with the reasons
-  behind "What changed".
+  a named correction may change it; "may change (new data)": no correction applies, but sessions were stored after it;
+  "older": made with an earlier engine, no named correction applies), with the reasons behind "What changed". A result run
+  again shows its main figures beside the earlier one's. Started in offline mode (`STRATA_OFFLINE=1`), the Data page's
+  provider check sends no request and says it was not checked.
 - **Units on measures that are not percents.** A measure the plan scales (basis points, dollars per $10,000, points) is
   printed with its unit and never with "%"; a stored record is restated when read, never rewritten.
 - **The Mac application** (version 13.0): the engine, its workers and the tool server refuse to calculate when the code on

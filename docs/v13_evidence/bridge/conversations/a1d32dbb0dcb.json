@@ -1,0 +1,56 @@
+{
+ "id": "a1d32dbb0dcb",
+ "title": "How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+ "created": "2026-12-11T17:47:34+00:00",
+ "running": false,
+ "turns": [
+  {
+   "n": 1,
+   "question": "How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+   "status": "done",
+   "text": "Since 2016, SPY closed higher on the day after a 1%-or-more drop on **167 of 307 occasions, or 54.4%**. That is about the same as any other day: SPY closed higher on 54.8% of all the other sessions.\n\n**How I read the question:** a \"1% drop\" is a day where SPY closed at least 1% below the day before. \"Closed higher\" means the next day closed above that drop day's close. The data runs from 4 January 2016 to 10 December 2026, which is 2,751 sessions.\n\n**What it shows:**\n- The 0.4-point gap between days after a drop and other days is small enough to be chance. A gap this size or larger would turn up about 90 times in 100 even if both kinds of day had the same odds of closing up.\n- Based on these 307 cases, the likely range for the true rate is about 48.8% to 59.9%. That range includes coin-flip odds.\n\n**Things to be careful about:**\n- **It changes a lot by year.** In 2022, when the market was falling, only 22 of 64 drops (34.4%) were followed by an up day. In 2025, 22 of 30 (73.3%) were. 2017, 2019 and 2024 each had fewer than 20 drops, so I didn't compare those years.\n- **The range above is probably too narrow.** It assumes each day is independent, but big down days tend to come in clusters, so the real uncertainty is larger.\n- **Dividends:** 6 of the 307 next days were days when SPY's dividend came out of the price. On those days the close-to-close change includes a drop of about the size of the dividend.\n- This only describes the past. It doesn't tell you what will happen next time.\n\nThe result's page is /r/c89b75cb6aee. It also lists the individual days.",
+   "steps": [
+    {
+     "id": "toolu_01GmtT387rqyZ1pwX1a5Kh1M",
+     "tool": "plan_guide",
+     "label": "Reading how to write a research plan",
+     "status": "done",
+     "seconds": 0.0,
+     "result_id": null
+    },
+    {
+     "id": "toolu_0124cmRQubGtKaVk81zt9H9t",
+     "tool": "run_study",
+     "label": "Running a study: How often did SPY close higher on the day after it fell 1% or more, since 2016?",
+     "status": "done",
+     "seconds": 1.7,
+     "result_id": "c89b75cb6aee"
+    }
+   ],
+   "results": [
+    "c89b75cb6aee"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 20,
+    "not_found": [
+     "10"
+    ]
+   },
+   "seconds": 13.7,
+   "started": "2026-12-11T17:47:34+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 72,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  }
+ ]
+}

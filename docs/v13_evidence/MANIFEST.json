@@ -577,6 +577,14 @@
    13874
   ],
   [
+   "corrections/w10-futures-form.md",
+   12403
+  ],
+  [
+   "corrections/w11-recheck-fixes.md",
+   10562
+  ],
+  [
    "corrections/w2-ED-engine-defects.md",
    11736
   ],
@@ -789,6 +797,26 @@
    6537
   ],
   [
+   "corrections/w7-w9discover.md",
+   7796
+  ],
+  [
+   "corrections/w7-w9lab.md",
+   11535
+  ],
+  [
+   "corrections/w7-w9respages.md",
+   10256
+  ],
+  [
+   "corrections/w7-w9results.md",
+   10090
+  ],
+  [
+   "corrections/w7-w9shell.md",
+   13564
+  ],
+  [
    "corrections/w7-words.md",
    9608
   ],
@@ -841,8 +869,24 @@
    11093
   ],
   [
+   "corrections/w8-e2e.md",
+   5820
+  ],
+  [
    "corrections/w8-frontend.md",
    13947
+  ],
+  [
+   "corrections/w9-integrate.md",
+   5370
+  ],
+  [
+   "corrections/w9-libwarm.md",
+   13660
+  ],
+  [
+   "corrections/w9-pageload.md",
+   9957
   ],
   [
    "corrections/w3fxengine_ladder_hole_scan/harness/compare.log",
@@ -1369,6 +1413,10 @@
    8481
   ],
   [
+   "performance/measure_final.log",
+   5668
+  ],
+  [
    "performance/measure_frontend.log",
    69
   ],
@@ -1475,6 +1523,10 @@
   [
    "performance/raw_bridge.json",
    2901
+  ],
+  [
+   "performance/raw_final.json",
+   74058
   ],
   [
    "performance/raw_frontend.json",
@@ -2153,12 +2205,116 @@
    3610
   ],
   [
+   "bridge/conversations/a1d32dbb0dcb.json",
+   2879
+  ],
+  [
+   "bridge/conversations/e78ea3cdfb9a.json",
+   3184
+  ],
+  [
    "bridge/bridge_turn.py",
    2509
   ],
   [
    "bridge/LIVE_TEST.md",
    1889
+  ],
+  [
+   "final/suite_0908.log",
+   5940
+  ],
+  [
+   "final/e2e-w8-final.log",
+   19762
+  ],
+  [
+   "final/lifecycle_final.log",
+   3502
+  ],
+  [
+   "final/suite_final2.log",
+   9096
+  ],
+  [
+   "final/suite_final3.log",
+   5919
+  ],
+  [
+   "final/e2e-w9f-run2.log",
+   38959
+  ],
+  [
+   "final/lifecycle_final2.log",
+   3502
+  ],
+  [
+   "final/final_check.json",
+   2633
+  ],
+  [
+   "final/final_check.py",
+   6510
+  ],
+  [
+   "final/final_check2.py",
+   2576
+  ],
+  [
+   "performance/trace_load.mjs",
+   1841
+  ],
+  [
+   "final/walk/discover.notes.md",
+   7551
+  ],
+  [
+   "final/walk/futures-account.notes.md",
+   8885
+  ],
+  [
+   "final/walk/results-shell.notes.md",
+   10606
+  ],
+  [
+   "final/walk/stored.notes.md",
+   8730
+  ],
+  [
+   "final/walk/stored.sweep.csv",
+   89661
+  ],
+  [
+   "final/walk/LEAD.md",
+   14000
+  ],
+  [
+   "final/walk/_result.json",
+   62805
+  ],
+  [
+   "final/recheck/_result.json",
+   47144
+  ],
+  [
+   "final/recheck/discover.notes.md",
+   6766
+  ],
+  [
+   "final/recheck/results.notes.md",
+   5856
+  ],
+  [
+   "final/recheck/shell.notes.md",
+   6905
+  ],
+  [
+   "final/e2e-futures-form.log",
+   39135
+  ],
+  [
+   "final/e2e-w11-2.log",
+   39851
   ]
  ],
  "left_out_over_400KB": [

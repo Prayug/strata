@@ -1,0 +1,65 @@
+{
+ "id": "e78ea3cdfb9a",
+ "title": "Different topic: futures. On NQ, how often did price go up 40 points before it w",
+ "created": "2026-12-11T17:47:55+00:00",
+ "running": false,
+ "turns": [
+  {
+   "n": 1,
+   "question": "Different topic: futures. On NQ, how often did price go up 40 points before it went down 20 points, starting at 9:30 New York time? I know you only have a small sample.",
+   "status": "done",
+   "text": "From 9:30 New York time, NQ rose 40 points before it fell 20 on **17 of 62 days (27%)** where one level was clearly hit first. It fell 20 first on the other 45 days. A path with no drift would hit +40 before \u221220 about 33% of the time, so this sample came out slightly below that. The difference is within chance.\n\n**How I set it up**\n- **Start price:** the 9:30 opening price of the front contract (December 2026), on 1-minute bars, the finest stored.\n- **Window:** each day was followed until 16:00.\n- **Sample:** 66 trading days, 10 September to 11 December 2026.\n- **Costs:** none included. These are price moves, not trades.\n\n**What to keep in mind**\n- **Small sample, one market period.** The range of plausible values (the 95% interval) runs from about 15% to 40%. That's too wide to tell this apart from the 33% no-drift figure.\n- **Four days couldn't be decided.** On those days a single 1-minute bar touched both levels, so the order isn't known. Counting them all as wins or all as losses puts the rate between about 26% and 32% of the 66 days.\n- **It's usually decided almost at once.** Every day reached one level before 16:00. The median time to either level was about one minute. That's the high volatility of the open, and it's also why a few bars hit both levels.\n- **Data quality.** The bars are a one-time CNBC sample with an unknown delay. One trading day in the period had no 9:30 bar and was left out.\n\nLonger history would need your own file of intraday bars, imported on the Futures page. Result page: [/r/93d7fd72fccc](/r/93d7fd72fccc)",
+   "steps": [
+    {
+     "id": "toolu_01FV6jji5dDzEURHqQwXJQ5t",
+     "tool": "plan_guide",
+     "label": "Reading how to write a research plan",
+     "status": "done",
+     "seconds": 0.0,
+     "result_id": null
+    },
+    {
+     "id": "toolu_019jNk9u5msn2xayjjg9Poav",
+     "tool": "describe_data",
+     "label": "Looking at what data is stored",
+     "status": "done",
+     "seconds": 0.7,
+     "result_id": null
+    },
+    {
+     "id": "toolu_01CJevzsdw4osPHWFaX53tZx",
+     "tool": "run_study",
+     "label": "Running a study: On NQ, how often did price go up 40 points before it went down 20 points, starting at 9:30 New York ",
+     "status": "done",
+     "seconds": 1.1,
+     "result_id": "93d7fd72fccc"
+    }
+   ],
+   "results": [
+    "93d7fd72fccc"
+   ],
+   "error": null,
+   "figures_check": {
+    "checked": 20,
+    "not_found": [
+     "10",
+     "11"
+    ]
+   },
+   "seconds": 16.1,
+   "started": "2026-12-11T17:47:55+00:00",
+   "model": "claude-opus-5-5",
+   "usage": {
+    "windows": [
+     {
+      "name": "seven_day",
+      "percent": 72,
+      "resets": "2026-12-11T21:00:00+00:00"
+     }
+    ],
+    "status": "allowed",
+    "extra_usage": false
+   }
+  }
+ ]
+}

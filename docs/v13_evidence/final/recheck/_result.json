@@ -1,0 +1,434 @@
+{
+ "walks": [
+  {
+   "key": "discover",
+   "reached": [
+    "(1) All 22 options list rows: development and validation mean per trade and trade counts compared with each finding file's development/validation .metrics.figures.average_pnl and .trades: 22 of 22 equal, in dollars. All 150 single-leg bp rows compared with registry metrics.mean_bp and trades of the finding's own evaluation ids: 146 equal, 4 off by 0.1 bp.",
+    "(1) Finding pages for cand-E1-qqq-0dte-follow, cand-E2-spy-ironfly-6 and cand-E1-spy-0dte-follow: the split tables, periods and sessions match the registry. The cumulative end figures match the sums of vectors/<team>/v*.npy. Ironfly-6 uses the E2 team's vector, not the same-named E1 file. cand-A1-spy-vix-fade and cand-C-spy-after-down-day: every split-table figure, the drift, placebo and 2x/4x sentences, and the sessions match the registry and metrics.report.",
+    "(1) The two options rows marked reversed are truly reversed: QQQ +5.58 to -20.65 and SPY +15.86 to -22.06 (from the finding files).",
+    "(2) Refused-validation reasons for B2, C prevret and F logit match access.jsonl ('aborted') and the registry's 'failed ProtocolError' text. The custom-signal times shown for the noise band (10:00-15:30), B2, F and C match the registered entry params. The noise band's 'What would move it' adjusted p 0.24 matches 0.2355. Merged repeats link both ways.",
+    "(3) On noise band, ironfly-6 and B2, 'Run it again' is disabled; a forced click sent no non-GET request. The lab folder's file list and sizes (2,753 files) are identical before and after.",
+    "(4) The read-only line matches V13_REPORT.md section 12. The units line is true. 156 'not validated' rows matches my own count (159 rows with no validation, minus 3 refused). Filter and search are kept in the address. Browser Back and the page's back link both restore the filter, the search and the scroll (#main scrollTop 1500) at 1100x700. Reload keeps the filter and the search. The key to the teams' terms was checked against LAB.md, RESEARCH_REPORT.md and stats.py.",
+    "(5) Re-read at 1100x700: no horizontal overflow, and the options tables fit (1036/1036). The first walk's D14 is fixed."
+   ],
+   "not_reached": [
+    "Per-year bars, neighbourhood maps and the end of the cumulative chart for bp findings (the chart is drawn without a number)",
+    "Every line of 'What would change it' on all 8 findings: read on 6 only (noise band, relvol, vix fade, after-down-day, E1 f4, F logit)",
+    "Validation figures on bp finding pages beyond the two pages checked in full",
+    "Keyboard pass and timings from the first walk's 'Checked fine' list",
+    "Registry check of the SPY 0dte follow periods"
+   ],
+   "defects": [
+    {
+     "title": "Key to the terms defines BH wrongly",
+     "severity": "annoying",
+     "origin": "introduced-by-the-last-pass",
+     "where": "http://127.0.0.1:8850/discover, 'What the terms in these notes mean' (open it)",
+     "what_happened": "The key says: \"BH Benjamini-Hochberg, a correction of each p-value for the number of configurations tried in the whole program\"",
+     "what_is_true": "BH runs over the candidates' validation p-values, not over the 18,944 configurations tried. docs/LAB.md lines 107, 144 and 148 say this. docs/v13_evidence/lab/RESEARCH_REPORT.md says \"Program-wide BH over the 20 candidates with a validation p: 0.114\". The configuration count goes into the deflated Sharpe ratio, not into BH.",
+     "evidence": "Text in the page's key compared with LAB.md lines 107, 144 and 148 and RESEARCH_REPORT.md line 113. The key was added in w9discover (fixes/w7-w9discover.md item 5).",
+     "how_to_see_again": "Open /discover and expand 'What the terms in these notes mean'.",
+     "likely_cause": "frontend/src/pages/v13/Discover.tsx, the notes key added by w9discover",
+     "smallest_fix": "BH: Benjamini-Hochberg, a correction of each candidate's validation p-value for the number of candidates evaluated on validation in the whole program"
+    },
+    {
+     "title": "Key to the terms defines the placebo wrongly",
+     "severity": "annoying",
+     "origin": "introduced-by-the-last-pass",
+     "where": "http://127.0.0.1:8850/discover, 'What the terms in these notes mean'",
+     "what_happened": "The key says: \"placebo the random-entry test: the same number of trades entered at random times\"",
+     "what_is_true": "In backend/strata/lab/stats.py, placebo() keeps the real trades' entry minute, exit minute and direction, and moves them to sessions drawn at random. The times are the same; the days are random. The finding pages themselves say \"random-entry draws at the same times of day\", and the split table says \"Random entries at the same times\".",
+     "evidence": "stats.py lines 91-93 docstring; pg_discover_finding_cand_A2_qqq_noise_band.txt line 57.",
+     "how_to_see_again": "Open /discover and expand the key, then open any bp finding and read 'Against luck'.",
+     "likely_cause": "frontend/src/pages/v13/Discover.tsx notes key (w9discover)",
+     "smallest_fix": "placebo: the random-entry test: the real trades, at the same times of day and in the same direction, moved to sessions drawn at random"
+    },
+    {
+     "title": "Options finding pages state share-rule costs and fills",
+     "severity": "annoying",
+     "origin": "there-before-the-last-pass",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-E1-qqq-0dte-follow (and every options finding), 'How trades are filled and what they cost' and 'Under what assumptions?'",
+     "what_happened": "Directly under \"This is an options plan: its figures are dollars of net profit per trade, after the plan's commissions and slippage...\", the page says \"Costs per side of notional SPY 0.5 bp, QQQ 0.5 bp, IWM 1.0 bp, plus 0.5 bp on a stop fill; stressed at 2x and 4x. No overnight position.\"",
+     "what_is_true": "That is the share engine's text, copied into the record's execution_assumptions. An options plan's costs are a percentage plus a per-contract fee: ironfly-6's failure_modes say \"default costs 3% + $0.70/contract\". No 2x/4x stress exists for options, as the page itself says a few lines lower. The F6/F7 overnight options structures do hold positions overnight.",
+     "evidence": "findings/cand-E1-qqq-0dte-follow.json execution_assumptions; findings/cand-E2-spy-ironfly-6.json failure_modes",
+     "how_to_see_again": "Open any options finding and read the paragraph under the class line.",
+     "likely_cause": "frontend/src/pages/v13/discover/FindingView.tsx line 76 prints r.execution_assumptions for every asset (since 5e1a638)",
+     "smallest_fix": "Do not print execution_assumptions when the finding is an options plan, or replace it with the plan's own costs."
+    },
+    {
+     "title": "List protocol sentence contradicted by 9 rows",
+     "severity": "annoying",
+     "origin": "there-before-the-last-pass",
+     "where": "http://127.0.0.1:8850/discover, paragraph under 'Which ideas were tested, and how did each end?'",
+     "what_happened": "The page says: \"an idea that made money over fewer than 100 development trades is Inconclusive before those tests\"",
+     "what_is_true": "9 listed rows are Rejected with a positive development mean on fewer than 100 trades: fam-B1-daily-reversion-b1-vix-spike (+27.0 bp, 62), b1-gap-drive-exhaustion (48), fam-C-regimes-C-gap__gap (88), b1-monday-red-friday (70), fam-A1-breakouts-A1-vol-break (78), E1 f4 (+$20.49, 29), f6 (+$23.64, 25), f7 (+$11.13, 42), cand-E1-spy-0dte-follow (+$15.86, 54). Most are first-officer or PROVISIONAL judgments; the sentence does not mention that a judgment can override the rule.",
+     "evidence": "API /api/lab/findings class and dev_mean/dev_trades, checked against the finding files; the sentence is in Discover.tsx since 027254d",
+     "how_to_see_again": "Filter 'Rejected' and search 'fewer than 100'.",
+     "likely_cause": "frontend/src/pages/v13/Discover.tsx protocol paragraph",
+     "smallest_fix": "Add: \"unless a reviewer's judgment, shown in its reasons, set another class\"."
+    },
+    {
+     "title": "QQQ follow candidate shows the SPY candidate's failure modes",
+     "severity": "annoying",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-E1-qqq-0dte-follow, 'What could be wrong with it?'",
+     "what_happened": "The page lists \"54 development trades (<100); development CI ... (p 0.13)\" and \"validation 2025: -11.0% of premium per trade on 104 trades\".",
+     "what_is_true": "The QQQ candidate has 117 development and 145 validation trades, with development p 0.53. 54 and 104 are cand-E1-spy-0dte-follow's counts. The record's failure_modes list is a verbatim copy of the SPY one, and the page shows it with no caveat, beside its own table of 117/145.",
+     "evidence": "findings/cand-E1-qqq-0dte-follow.json and cand-E1-spy-0dte-follow.json: identical failure_modes",
+     "how_to_see_again": "Open the QQQ follow finding and compare 'What could be wrong with it?' with its split table.",
+     "likely_cause": "record content (E1 team)",
+     "smallest_fix": ""
+    },
+    {
+     "title": "List rows off by 0.1 bp through double rounding",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "http://127.0.0.1:8850/discover list rows",
+     "what_happened": "fam-C-regimes-C-oc__vix_lvl \"+5.0 bp per trade over 316 trades\"; fam-C-regimes-C-ampm__vix_chg5 \"+1.3 bp ... over 470\"; fam-A1-breakouts-A1-pdbreak \"+3.1 bp ... over 821\"; fam-B1-daily-reversion-b1-gap-drive-exhaustion \"+19.4 bp ... over 48\"",
+     "what_is_true": "Registry mean_bp: C-regimes/e0000007 4.9472 (+4.9); C-regimes/e0000342 1.2471 (+1.2); A1-breakouts/e0002822 3.1501 (+3.2); B1-daily-reversion/e0003500 19.4536 (+19.5)",
+     "evidence": "The server rounds dev_mean to 2 decimals (4.95, 1.25, 3.15, 19.45); the page rounds again to 1 decimal.",
+     "how_to_see_again": "Search 'vix_lvl' or 'pdbreak' on /discover.",
+     "likely_cause": "lab_api row dev_mean/dev_mean_bp rounded to 2 dp, then the page's rowWords formats to 1 dp",
+     "smallest_fix": "Send the unrounded mean, or round once."
+    },
+    {
+     "title": "Finding page rerun refusal still in jargon",
+     "severity": "cosmetic",
+     "origin": "there-before-the-last-pass",
+     "where": "Any finding page, 'Does it reproduce?'",
+     "what_happened": "The page says: \"this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be recorded here (research is evaluated in a team's registry and merged again).\"",
+     "what_is_true": "The list top now gives the plain step (quit, move the lab folder aside), but finding pages still give only the jargon reason and no step.",
+     "evidence": "rerun.mjs output on 3 findings",
+     "how_to_see_again": "Open /discover?finding=cand-A2-qqq-noise-band and scroll to 'Does it reproduce?'.",
+     "likely_cause": "FindingView prints the server's read_only reason, not read_only_help",
+     "smallest_fix": ""
+    },
+    {
+     "title": "Pair rule names other leg evaluations than the table",
+     "severity": "cosmetic",
+     "origin": "there-before-the-last-pass",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-D-relvol-pair, 'The rule.'",
+     "what_happened": "The page says: \"two registered legs traded as one strategy (the legs' evaluations e0007056 and e0007057)\"",
+     "what_is_true": "The table's evaluation is D-intermarket/e0006563. First walk D16, unchanged.",
+     "evidence": "page text",
+     "how_to_see_again": "Open the relvol pair finding.",
+     "likely_cause": "",
+     "smallest_fix": ""
+    },
+    {
+     "title": "Two minus signs for dollars",
+     "severity": "cosmetic",
+     "origin": "there-before-the-last-pass",
+     "where": "/discover list rows vs finding tables",
+     "what_happened": "Rows print \"-$20.65\" (hyphen); the finding table prints \"\u2212$20.65\"; bp figures use \"\u2212\".",
+     "what_is_true": "Same figure, different minus characters.",
+     "evidence": "pg_discover.txt vs pg_discover_finding_cand_E1_qqq_0dte_follow.txt",
+     "how_to_see_again": "Search 'follow' on /discover.",
+     "likely_cause": "format.ts moneySigned",
+     "smallest_fix": ""
+    }
+   ],
+   "confirmed_corrected": [
+    "D3: validated options rows now show validation figures in dollars. ironfly-6 \"+$30.42 per trade over 180 trades; validation +$21.99 per trade over 226\" = findings/cand-E2-spy-ironfly-6.json development/validation .metrics.figures.average_pnl and trades. All 22 options rows equal.",
+    "D2: options finding pages are in dollars. QQQ follow table (117/145, +$5.58/-$20.65, CI -$11.99..+$23.15 / -$38.76..-$2.54, p 0.53/0.026, net +$652.63/-$2,994.36, win 45.3/39.3%, worst, drawdown) = file figures. Cumulative ends = sums of vectors/E1-options-directional/v0000292-1.npy and v0000297-1.npy. Periods and sessions (241/245) = registry period and vector.sessions. No drift, placebo or 2x is claimed for options: the file's figures hold none.",
+    "Reversed options rows: E1 QQQ and SPY follow truly change sign between development and validation in the files.",
+    "D6: refused validations are shown as refused, with the reason quoted from access.jsonl and the registry's failed row.",
+    "D10: noise band times '10:00 and 15:30 (the signal's registered setting)' = params from 30, until 360.",
+    "D8: noise band 'What would move it' now cites its own adjusted p 0.24 (record 0.2355).",
+    "D15: merged duplicates say which row they are listed under and link to it both ways.",
+    "D4: the read-only line at the top matches V13_REPORT.md section 12 (quit, move lab aside to e.g. lab-night, empty record, findings no longer shown).",
+    "D13: the units line is present and true (1 bp = $1 on $10,000; options in dollars).",
+    "'not validated' count 156 = my own count (159 rows with no validation in the file, minus 3 refused).",
+    "D9: filter and search are in the address and restored, with scrollTop 1500, by browser Back and by the page's back link at 1100x700.",
+    "D1: Run it again is disabled with a reason, and nothing is written (file list and sizes identical, 2,753 files).",
+    "D14: options tables fit at 1100x700 (1036/1036).",
+    "bp pages vix-fade and after-down-day: every split-table figure matches registry metrics and metrics.report."
+   ],
+   "notes_path": "<scratch>/recheck/discover/notes.md",
+   "figures": {
+    "compared": 285,
+    "equal": 281,
+    "differences": [
+     "fam-C-regimes-C-oc__vix_lvl row +5.0 bp vs registry C-regimes/e0000007 mean_bp 4.9472",
+     "fam-C-regimes-C-ampm__vix_chg5 row +1.3 bp vs registry e0000342 1.2471",
+     "fam-A1-breakouts-A1-pdbreak row +3.1 bp vs registry A1-breakouts/e0002822 3.1501",
+     "fam-B1-daily-reversion-b1-gap-drive-exhaustion row +19.4 bp vs registry B1-daily-reversion/e0003500 19.4536"
+    ]
+   }
+  },
+  {
+   "key": "results",
+   "reached": [
+    "(1) All 48 stored results (the task said about 47): I checked each mark against its record's engine_version, plan.period, sessions.last and not_evaluable, and against the last stored session (2026-12-10 for SPY, QQQ and IWM, from my own read of the daily and 1m parquet files). I checked the notice on each /r/<id> page (48 of 48) against its Library mark.",
+    "(2) 45 older-run pages: 30 marked (all backtests, because only backtest runs are marked) and 15 unmarked (8 studies, 7 backtests). I checked the truth of 3 notices from result.json and the daily parquet.",
+    "(3) Every option of the out-of-date filter in the Library page, counted against /api/lib/entries. I also checked how the page-made results are grouped.",
+    "(4) Same question again on a study (/r/6af032d47cd7 changed -1 to -2, which reused /r/30babe0c4459) and on a backtest (/r/923a6edf7263 commission 0.65 to 1, which made /r/9944ffd314f8; asking the same again reused it). I counted the plan_results files before and after each run.",
+    "(5) Run again from: f482a0fc0c81 against 86c630f46065, 9944ffd314f8 against 923a6edf7263, and 30babe0c4459 against dc7c39b971eb. Exit wording in 3 older and 3 newer backtests. The costs sentence and break-even figures. The study's chance sentence. The trade-sheet chart note."
+   ],
+   "not_reached": [
+    "(6) I did not walk the first walk's 'fine' list (final_walk/stored/notes.md and results-shell/notes.md) item by item.",
+    "The session chart on an older backtest: clicking a trade row on /r/86c630f46065 did not visibly open the trade sheet in my script, and I did not find out why.",
+    "I read the reasons for the older runs on only 3 runs (drawdown on 2, buy-and-hold on 1), not on all 30 marked ones.",
+    "I did not verify the slippage break-even figure (1.8%) or the guide-cost figure (-$2,516.78)."
+   ],
+   "defects": [
+    {
+     "title": "An older run's page and its Library row describe the same staleness in different words",
+     "severity": "annoying",
+     "origin": "introduced-by-the-last-pass",
+     "where": "/results/<run id> (e.g. /results/9f3845ecbf6d, /results/9c2d34a895ca) against its row in /library",
+     "what_happened": "On the 147 marked runs the Library row says \"May change: a correction made since applies to it\" (filter: \"may change (a correction applies)\"). Each run's own page says \"This run may be out of date.\" and then the notice. I checked 30 of 30 marked runs and all 30 differ this way. The task asked for the same words.",
+     "what_is_true": "The two do agree on which runs are marked: 30 of 30 marked runs show a notice, 15 of 15 unmarked runs show none. The notices are also true: 9f3845ecbf6d drawdown from capital is -0.36% (-$360), dc071462f6fd is -1.353%, and 9c2d34a895ca buy-and-hold is 51.59% from the 2024-01-18 close (own computation from results/<id>/result.json and yahoo SPY daily.parquet).",
+     "evidence": "run_pages.json, lib_filters.json in <scratch>/recheck/results/",
+     "how_to_see_again": "Open /library, choose 'may change (a correction applies)', find a run row (e.g. v128 - SPY: buying calls...), then open its /results/<id> page.",
+     "likely_cause": "frontend/src/pages/results/RunDetail.tsx:170 still prints 'This run may be out of date.' Contract C-D (backend library.py _run_stale) now gives run entries level 'affected', and the Library prints STALE_LINE3.affected for that level.",
+     "smallest_fix": "In RunDetail.tsx:170 replace 'This run may be out of date.' with 'This run may change: a correction made since applies to it.'"
+    },
+    {
+     "title": "A recalculated result shows its parent's '(changed: -1 \u2192 -2)' as if this run changed that, and never says why the same plan was calculated again",
+     "severity": "serious",
+     "origin": "unknown",
+     "where": "/r/30babe0c4459",
+     "what_happened": "The page reads: \"Run again from How often does SPY close green after being down at least 1% the previous day? (changed: condition 1, right side: value (compared with <=): -1 \u2192 -2) (11 Dec 2026, 09:46)\". The heading reads \"(no question was recorded)\". Nothing on the page says that the plan is identical to the earlier one and was calculated again only because the code changed. A reader will take the line to mean this result changed -1 to -2.",
+     "what_is_true": "The parent is dc7c39b971eb, created 17:46Z (09:46 PT). Its plan JSON is byte-identical to 30babe0c4459's, and its question text already ends with '(changed: ... -1 \u2192 -2)'. The two records differ only in code_fingerprint (5df0ace6f469 against 6fa72bf246cf). 30babe0c4459's stored question is the empty string.",
+     "evidence": "plan_results/30babe0c4459.json origin.run_again_from='dc7c39b971eb', question=''; plan_results/dc7c39b971eb.json question ends '(changed: ... -1 \u2192 -2)'. Plans compared with json.dumps(sort_keys=True).",
+     "how_to_see_again": "Open http://127.0.0.1:8850/r/30babe0c4459.",
+     "likely_cause": "The 'Run again from' line prints the parent's stored question, which carries the parent's own change. The empty question comes from whatever path made 30babe0c4459 at 10:40 PT (resultActions.ts changedQuestion would have sent '(no question was recorded)' text, not ''). I could not tell which page made it.",
+     "smallest_fix": ""
+    },
+    {
+     "title": "A backtest's title says 'no commission' while it was run at $1.00 a contract",
+     "severity": "annoying",
+     "origin": "there-before-the-last-pass",
+     "where": "/r/9944ffd314f8 (made by me through Change and run again on /r/923a6edf7263)",
+     "what_happened": "The heading reads \"Strategy A, gross (no commission, no slippage) (changed: commission per contract ($): 0 \u2192 0.65) (changed: commission per contract ($): 0.65 \u2192 1)\". The line under it reads \"commission $1.00 a contract\".",
+     "what_is_true": "Commissions were charged: 1418.0 over 709 trades in the stored _trades (709 x 2 x $1). The '(changed ...)' suffixes stack onto a title that says the opposite of the result.",
+     "evidence": "plan_results/9944ffd314f8.json _trades sum of commissions 1418.0",
+     "how_to_see_again": "Open /r/9944ffd314f8.",
+     "likely_cause": "frontend/src/pages/v12/resultActions.ts:322 changedQuestion appends '(changed: ...)' to the old question.",
+     "smallest_fix": ""
+    },
+    {
+     "title": "The costs paragraph gives the before-costs profit twice",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "/r/9944ffd314f8, 'Where did the money go?'",
+     "what_happened": "The paragraph says \"Before costs the trades made $5,868.00. Slippage took $0.00 and commissions $1,418.00, $1,418.00 in all, leaving $4,450.00 after costs. Before any cost these trades made $5,868.00.\"",
+     "what_is_true": "All the figures are correct (own sums: gross 5868.0, commissions 1418.0, net 4450.0). The sentence is just said twice.",
+     "how_to_see_again": "Open /r/9944ffd314f8 and read 'Where did the money go?'.",
+     "likely_cause": "",
+     "smallest_fix": ""
+    },
+    {
+     "title": "In a trade's session chart the entry tag covers the lowest axis label and uses three decimals",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "/r/9944ffd314f8, trade 1 (19 Jan 2024) sheet, chart 'SPY on 19 Jan 2024'",
+     "what_happened": "The chart tag reads \"in 09:35 $477.285\" and sits over the axis label \"$477.00\", which is cut. The marker on the axis and the text above both say $477.29.",
+     "what_is_true": "The entry price is 477.285. The note above the chart is whole and not clipped.",
+     "evidence": "<scratch>/recheck/results/sheet_9944ffd314f8.png",
+     "how_to_see_again": "Open /r/9944ffd314f8 and click the '477 put' row of 19 Jan 2024.",
+     "likely_cause": "",
+     "smallest_fix": ""
+    },
+    {
+     "title": "102 study runs from old engines carry no mark, while results with no recorded engine are marked 'earlier engine'",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "/library: older study runs (e.g. /results/d3f342c07306) against /r/72f8c2c20b1d",
+     "what_happened": "Older runs are marked only when a stored-figure notice exists, so every study run (engines 1.0.0 to 7.x) counts as 'not out of date'. A result with no engine version (7.0.3 or earlier) gets 'Made with an earlier engine; no known correction applies'.",
+     "what_is_true": "Nothing false is printed. The 'not out of date' filter just counts old-engine study runs as current while it marks similar results.",
+     "how_to_see_again": "In /library, set the out-of-date filter to 'no' and look at the run rows.",
+     "likely_cause": "backend library.py _run_stale gives stale only when affected.notices is non-empty.",
+     "smallest_fix": ""
+    }
+   ],
+   "confirmed_corrected": [
+    "Three results marked 'may change (new data)' (227b22a85533, 1cc5435f8541, 848575d1b2e7): each has plan.period {} with no end, sessions.last 2026-12-04 and not_evaluable 0. The last stored session is 2026-12-10 for SPY (yahoo daily.parquet and 1m 2026.parquet), so 4 sessions (12-07 to 12-10) were stored after, and no correction applies. Each record is also from an unrecorded engine (7.0.3 or earlier); that appears only under 'What changed'.",
+    "The 6 'older' studies (72f8c2c20b1d, 19b9db96a485, 78b98717c752, 3ecdcc276758, bca850192365, 7b07d0407d03) have a fixed period end of 2026-12-04 and not_evaluable 0, so 'no known correction' is true.",
+    "Studies marked affected (6af032d47cd7 ne 2, 09541381a8ba ne 1, 9728d814db29 and 48f1880a8146 ne 5775): the correction for sessions that could not be checked applies to each.",
+    "The 28 backtests marked affected record no exit_kind in _trades (checked on 12c8f11b3093 and 86c630f46065), so that reason is true. The 7 current 7.2.4 records end on 2026-12-10, the last stored session, so being unmarked is right.",
+    "48 of 48 result pages show the one-line notice for their level, and none where the entry has no stale.",
+    "The out-of-date filter on the Library page matches the API counts: any 368, 'no' 180 with 0 marks, a correction applies 179 (147 runs + 28 backtests + 4 studies), earlier engine 6, new data 3.",
+    "Same question again, study: changing /r/6af032d47cd7 from -1 to -2 opened /r/30babe0c4459 with 'This exact question was already answered on 11 Dec 2026, 10:40'. No new json appeared in plan_results, and the stored created time is 18:40:15Z = 10:40 PT.",
+    "Same question again, backtest: the second identical run opened /r/9944ffd314f8 in 0.9 s with 'already answered on 11 Dec 2026, 10:54'. Only 9944ffd314f8.asked.jsonl was added. The first changed run made a new result whose reading says 'commission $1.00 a contract'.",
+    "Run again from figures on /r/f482a0fc0c81 ('706 trades, +$5,988.00 ... 709 trades, +$5,868.00') equal my own sums of the two stored _trades files. /r/9944ffd314f8 ('+$4,946.30 ... +$4,450.00') matches 923a6edf7263's headline and my own sum. On /r/30babe0c4459, 196 of 342 holds for both records.",
+    "Older backtests (86c630f46065, a056957201e7, 12c8f11b3093) show no 'closed on time' rows: they read 'Planned closing time; how it was carried out was not recorded'. On 12c8f11b3093, 3 rows read 'later than planned', which matches stored exit times 15:31, 15:42 and 15:39 against a planned 15:30. Newer backtests (f482a0fc0c81, 9944ffd314f8, 923a6edf7263) read 'Planned closing time, on time'.",
+    "Costs on /r/9944ffd314f8 ($5,868.00 gross, $1,418.00 commissions, $4,450.00 net, break-even $4.14) and break-even $4.24 on 86c630f46065 match my own sums. The Total of +$774.00 on 12c8f11b3093 equals my own sum.",
+    "On /r/30babe0c4459 the headline and the chance sentence both say 3.9 points. My own figures: 196/342 = 57.31% and (4563-196)/(8523-342) = 53.38%, a difference of 3.93."
+   ],
+   "notes_path": "<scratch>/recheck/results/notes.md",
+   "figures": {
+    "compared": 66,
+    "equal": 66,
+    "differences": []
+   }
+  },
+  {
+   "key": "shell",
+   "reached": [
+    "(1) Run pages for these kinds: cancelled, error and done backtests; challenge (error and done); collector; discovery; experiment; graph; hires (2 runs); hypothesis; ml; nl_eval; optimization; portfolio; stress; study; alpaca_access (2 runs). Each page's text was read against app.db, results/<id> and GET /api/runs/<id>.",
+    "(2) Pressed Data > Readiness > 'Re-check without a key' in the offline copy and read the job's answer and GET /api/data/access/alpaca. Read tasks.py, access.py, v6_api.py, sources.http_get and every network-capable POST that the Data and Settings pages call. Only the guarded button was pressed.",
+    "(3) Palette: five title words, one word with no match, optimization and ML runs. Tools menu focus and Escape. The 'g' then 'l' keys.",
+    "(4) Account: recomputed backtest a056957201e7 at size 1, with a target and without one, using my own code (mywalk.py). Checked the source label for example, edited and restored rules.",
+    "(5) Futures: counted 50 files and 47 stored datasets and compared them with the page's '47 series'. Compared the home page's list of futures roots with what is stored (after the load only).",
+    "(6) Time to first content, layout shifts and the Loading line with the page chunk delayed 2 s, for /, /library, a backtest, a study, /discover, /futures and /account."
+   ],
+   "not_reached": [
+    "The usage line of a conversation from an earlier day (past tense with its date)",
+    "Futures 'Load the sample' and the home page's futures list BEFORE the load: this copy had already been loaded at 10:39 by someone else",
+    "Account figures at size 5, and the variant the example now opens with (minimum days 5, no daily limit)",
+    "(7) A full re-walk of the first walk's 'found fine' items beyond what is listed above",
+    "Status page buttons: only Status.tsx's PUT /api/settings was read; nothing there reaches a provider"
+   ],
+   "defects": [
+    {
+     "title": "The page for a fills check (hires run) sends the user to a page that does not show the check, and names the wrong tab",
+     "severity": "serious",
+     "origin": "introduced-by-the-last-pass",
+     "where": "http://127.0.0.1:8850/results/ab5231ac3aa7 (also /results/618e99802154)",
+     "what_happened": "The page says: \"It is shown with the backtest it checks, in the notebook that ran that backtest (its Performance tab).\" The link 'the backtest it checks' goes to /results/3e6abeb525b5. That page draws the backtest's normal result view and has no fills check anywhere on it.",
+     "what_is_true": "The fills check is drawn only by ExecutionCheck (frontend/src/pages/lab/Performance.tsx:162). It is used only in pages/lab/Report.tsx:80, under the tab labelled 'Execution' (BACKTEST_TABS: performance is labelled 'Tear sheet'). The stored check is results/3e6abeb525b5/hires.json and hires_resting.json. Backtest 3e6abeb525b5 has no session in its config, so no notebook is known for it.",
+     "evidence": "runs_out.txt and run_ab5231ac3aa7.png. Page text of /results/3e6abeb525b5 has no 'finer', 'execution check' or 'resting' words. git show fb9a3c5 adds RunDetail.tsx line 149 with this sentence.",
+     "how_to_see_again": "Open http://127.0.0.1:8850/results/ab5231ac3aa7, follow 'the backtest it checks', look for the fills check.",
+     "likely_cause": "frontend/src/pages/results/RunDetail.tsx:149",
+     "smallest_fix": "Change the sentence to name the 'Execution' tab of the notebook, or say that only the raw record shows it, and stop linking /results/<target> as the place where the check is shown."
+    },
+    {
+     "title": "The palette still cannot find optimization or ML runs, so the claimed 'opens on its own page' cannot happen",
+     "severity": "serious",
+     "origin": "there-before-the-last-pass",
+     "where": "Cmd+K palette on any page",
+     "what_happened": "Typing 'Optimise', 'grid', 'logistic', 'entry price' or 'ML: SPY' lists neither optimization run 3301e2916e27 ('Optimise DEMOX 0DTE iron fly (quiet open) (grid, sharpe)') nor ML run 272d39f5cf89 ('ML: SPY - the close 5 sessions later is above its entry price'). 'ML' shows only the page 'ML research | g j'.",
+     "what_is_true": "The palette's Runs group comes from GET /api/runs/search?limit=300. research_api.py:431 limits that list to kind 'backtest,study,discovery,portfolio'; it returned 276 runs (172 backtest, 102 study, 1 discovery, 1 portfolio) and no optimization or ml run. Shell.tsx:455 does send a run to runPage(r), but an optimization or ML run never reaches it. The engineer (w7-w9shell.md item 1) says this was fixed.",
+     "evidence": "palette.mjs and palette2.mjs output; curl of /api/runs/search counted by kind",
+     "how_to_see_again": "Cmd+K, type 'Optimise' or 'logistic'",
+     "likely_cause": "backend/strata/api/research_api.py:431 (kind filter of runs_search)",
+     "smallest_fix": "Add optimization and ml to the default kinds in runs_search (research_api.py:431)."
+    },
+    {
+     "title": "Offline copy: buttons on the Data and Settings pages still reach providers (code read, not pressed)",
+     "severity": "serious",
+     "origin": "there-before-the-last-pass",
+     "where": "Data > Get free data (quick start), Data > Sources (ingest, 'Live check'), Data > Collector (run now), Alpaca guided connection, Databento check, Settings (Save and test, model test, evaluation with a model)",
+     "what_happened": "Only the Alpaca access check (kind alpaca_access) checks STRATA_OFFLINE. These are not guarded: POST /api/data/quickstart (tasks.py:209, Yahoo and CBOE, no key needed); POST /api/data/marketplace/check (tasks.py:184, which benchmarks yahoo, cboe, yahoo_options, github_eod and dolthub without a key); /api/data/sources/ingest (tasks.py:200); /api/data/ingest (tasks.py:231); /api/collector/run (tasks.py:133); /api/data/alpaca/validate (tasks.py:136); /api/data/access/databento (key check only); /api/data/alpaca/test (research_api.py:445, key check only); /api/settings/llm/test; /api/ai/evaluation?llm=true.",
+     "what_is_true": "The server runs with STRATA_OFFLINE=1 (process environment). sources.http_get (sources.py:82) and base.Provider.client make requests with no offline check. Only access.py, fill.py, planner.py, research/pipeline.py and futures/providers.py read STRATA_OFFLINE.",
+     "evidence": "grep of STRATA_OFFLINE across backend/strata; tasks.py lines 133-235",
+     "how_to_see_again": "Read the cited lines. Do not press these buttons in an offline copy.",
+     "likely_cause": "backend/strata/api/tasks.py (no offline check in these branches); backend/strata/data/providers/sources.py:82",
+     "smallest_fix": "Raise SourceError in sources.http_get (and in base.get_json) when STRATA_OFFLINE is set."
+    },
+    {
+     "title": "After an offline re-check, the Alpaca panel still shows the 4 requests and '401' findings from before the fix",
+     "severity": "annoying",
+     "origin": "introduced-by-the-last-pass",
+     "where": "http://127.0.0.1:8850/data > Readiness > Access to expired-contract history; GET /api/data/access/alpaca",
+     "what_happened": "After pressing 'Re-check without a key', the panel reads \"Alpaca: offline  tested 59m ago\", then \"Not checked: Strata was started in offline mode, so it sends no request...\", then \"BLOCKED: no credentials. Without a key every Alpaca endpoint answers 401\" and \"The addresses and parameters Strata uses are accepted by the servers (they answer 401, not 404)\", and \"Show the sanitized diagnostics (4 requests)\". GET /api/data/access/alpaca returns status 'offline' with requests = 4.",
+     "what_is_true": "The new job 3ee62facd6e7 made 0 requests (summary: status offline, requests 0). The 4 requests, with times of 281, 79, 291 and 78 ms, belong to run 43368ffa8f23 at 17:52 UTC, made before the fix, when the offline copy did reach data.alpaca.markets.",
+     "evidence": "access_out.txt, access_before.png, sqlite runs rows 3ee62facd6e7 and 43368ffa8f23",
+     "how_to_see_again": "curl http://127.0.0.1:8850/api/data/access/alpaca | jq '.status, (.requests|length)'",
+     "likely_cause": "backend/strata/api/v6_api.py:36-42 (prepends the offline sentence to the saved old report and keeps its requests and summary)",
+     "smallest_fix": "When offline, return offline_report() with its own empty requests, or label the saved report as made before (with its date) and drop its 'tested' time from the status line."
+    },
+    {
+     "title": "An experiment's page does not say its result is stored; graph and experiment results are not sent with the run",
+     "severity": "annoying",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/results/f9691004bf67 (also graph 677d129a07df)",
+     "what_happened": "The page says \"This run is an experiment over several configurations. This page draws backtests and studies only, so it does not show runs of this kind here. No page draws this kind of run by its own address. The raw stored record below holds the run's settings and summary.\"",
+     "what_is_true": "results/f9691004bf67/experiment.json and experiment_trades.json are stored (252 configurations), but GET /api/runs/f9691004bf67 has result = null, so the raw record does not contain the stored result. The engineer's item for the lead (w7-w9shell.md line 147: send graph and experiment results with the run) is not in the running server: graph 677d129a07df also returns result = null.",
+     "evidence": "api_f9691004bf67.json and api_677d129a07df.json",
+     "how_to_see_again": "Open the page; curl /api/runs/f9691004bf67 and check .result",
+     "likely_cause": "backend/strata/api/app.py run_get (only optimization and some kinds are attached)",
+     "smallest_fix": ""
+    },
+    {
+     "title": "An interrupted run's heading prints its progress message as the error",
+     "severity": "cosmetic",
+     "origin": "there-before-the-last-pass",
+     "where": "http://127.0.0.1:8850/results/bd7f0d89bc0f",
+     "what_happened": "The page reads \"Run error: session 2021-12-27 (501/1496)\" and then \"interrupted: server restarted while the job was running\".",
+     "what_is_true": "runs.message 'session 2021-12-27 (501/1496)' is the last progress message. The error is the second line.",
+     "evidence": "runs_out.txt; sqlite row bd7f0d89bc0f",
+     "how_to_see_again": "Open the page",
+     "likely_cause": "frontend/src/pages/results/RunDetail.tsx:53",
+     "smallest_fix": "Print 'Run error' followed by r.error, and show the message as 'stopped at: ...'."
+    },
+    {
+     "title": "In offline mode the Alpaca button still offers a re-check and its message speaks of requests",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "Data > Readiness, the 'Re-check without a key' button",
+     "what_happened": "The button is offered even though the page says no request is sent. The code shows the message 'Access test started: read-only requests, nothing is downloaded or bought' on every press (I did not see the message itself).",
+     "what_is_true": "In offline mode the job sends no request (requests 0).",
+     "evidence": "frontend/src/pages/data/Readiness.tsx:72 and :88",
+     "how_to_see_again": "Press the button in the offline copy and read the message",
+     "likely_cause": "frontend/src/pages/data/Readiness.tsx:72",
+     "smallest_fix": ""
+    }
+   ],
+   "confirmed_corrected": [
+    "Cancelled run fcfa8db68605: 'cancelled before it finished, at 64%. Nothing was stored'. The db has progress 0.6444 and status cancelled; there is no results folder for it, nor for the other 3 cancelled backtests.",
+    "Discovery 92a0d89346ab and optimization 3301e2916e27 say 'its result is stored'. Both are stored: discovery.json and optimization.json, and the API sends the result. The optimization link /optimize/3301e2916e27 and the ML link /ml/272d39f5cf89 exist as routes in main.tsx.",
+    "Graph, hypothesis, stress and challenge runs link to the notebook they were made in. All three session ids are in the sessions table.",
+    "Offline Alpaca re-check job: run 3ee62facd6e7 has status offline and requests 0. tasks.py:163 sends offline_report when STRATA_OFFLINE is set, and the server process has STRATA_OFFLINE=1.",
+    "The palette finds saved results by the title words reverse, candle, gross, accuracy and slippage (matched against plan_results questions). 'zzqxv' gives the 'Nothing here contains every word typed' line.",
+    "The Tools menu opens with focus on its first item ('What the lab tried'). One Escape closes it and returns focus to the Tools button. 'g' then 'l' from /account opens /library.",
+    "Account a056957201e7, size 1: 130/557/19, 687, 18.9%, 18.4%/21.1%, the year table, the first and last open starts, and failed and passed quartiles, quickest and slowest (61; 38-84; 7; 136; 51; 33-73; 1; 104) all equal my recompute from plan_results/a056957201e7.json _trades (inclusive quartiles).",
+    "Account without a target: 115 survived and 591 failed (591 by drawdown), the year table, and 63; 38-86; 7; 136 equal my recompute. No pass-rate sentence, and 'No interval is given'.",
+    "Rule source label: the example gives '(source: Strata example ...)'. After an edit it reads 'started from the example ... then changed'. After the edit is undone, the example source is back.",
+    "Futures: 50 files under imports/futures_sample, 47 stored datasets (42 cnbc, 4 coinbase, 1 bitstamp). The page says '47 series'. The home page's 'NQ, ES, RTY, YM and MYM futures' are the stored futures roots.",
+    "With the page chunk delayed 2 s, the Loading line appears at 55-71 ms on /, /library, /account, /futures, /discover and a backtest. Layout-shift entries all have value 0. Median time to first content: / 115, /library 156, backtest 122, study 142, /discover 115, /futures 92, /account 114 ms. /discover shows 'Counting what the lab has recorded...' first, never an empty state."
+   ],
+   "notes_path": "<scratch>/recheck/shell/notes.md",
+   "figures": {
+    "compared": 52,
+    "equal": 52,
+    "differences": []
+   }
+  }
+ ],
+ "form": {
+  "key": "futures-form",
+  "delivered": true,
+  "patch_path": "<scratch>/fform/fform.patch",
+  "apply_command": "cd <repo> && patch -p0 < <scratch>/fform/fform.patch",
+  "files_changed": [
+   "frontend/src/pages/v13/futures/RunStudy.tsx (new: the block and its three ready plans)",
+   "frontend/src/pages/v13/Futures.tsx (adds the 'Run a study now' section between 'What could I ask?' and 'Which bars are stored'; nothing else on the page changes)",
+   "frontend/e2e/zz_v13_fix10_futures_form.spec.ts (new)"
+  ],
+  "offers": [
+   "How often did the price go up one distance before it went down another, from a time of day? futures_study first_passage, side long. Fields: contract (stored intraday roots only), Up 40, Before down 20, From 09:30 NY, Followed until 16:00 NY, bar size 1",
+   "How large is the range of each session (Asia, London, NY morning, NY afternoon)? futures_study sessions. Fields: contract, bar size 1",
+   "One simulated futures backtest: a trade every trade date at a time of day, with a stop and a target, flat by a set time. futures_backtest at_time. Fields: contract, side long/short, contracts 1, entry 09:30 NY, stop 20, target 40, flat by 16:00 NY, bar size 1"
+  ],
+  "proved": [
+   "Before the sample was loaded, on my own server (port 8855, a sandbox copy with its futures datasets removed), the block shows with every field and button disabled, sends no check, and gives the reason 'Nothing can be run yet: no intraday futures bars are stored. Load the sample above (or import your own bars below), and these become available.' Screenshot: shots/01-before-sample.png",
+   "Load the sample, then Run on the NQ 40/20 from 09:30 plan as it stands opened /r/22a2f7f1a46c, which reads 66 entries, 62 decided, 17 target first, 45 stop first, 4 both in one bar, 0 neither (27.4%, interval 14.5 to 40.3, 66 of 67 trade dates used). These match the hand-verified figures. Screenshot: shots/03-nq-40-20-result.png",
+   "Every field change is checked again. Bar size 7 was refused in the server's own words ('bar_minutes: 7 is not a bar size futures plans run on ...') and Run stayed disabled. Screenshot: shots/05-refused-bar-7.png",
+   "Changed a number and ran again: Up 30 opened /r/9c89e9b7fe8e ('Target first on 36.2% of the 58 entries ... 8 reached both in one bar ... over 66 trade dates'). Its stored plan has target 30 and stop 20. Screenshot: shots/06-nq-30-20-result.png",
+   "Range by session ran and opened /r/17792f538bd5: New York morning 380.3, Asia 277.0, New York afternoon 273.0, London 227.4 mean range points. Screenshot: shots/07-sessions-result.png",
+   "Backtest (long, 1 contract, stop 20, target 40, flat 16:00) ran and opened /r/6f44e93ff83d: 66 trades, net -$7,747, -$1,722 with the 5 ambiguous bars taken the other way. Screenshots: shots/08-backtest-checked.png and shots/09-backtest-result.png",
+   "The new spec fails on the unchanged sources (1 failed: 'Run a study now' heading not found; log fform/e2e-unchanged.log) and passes on mine",
+   "Patch: patch -p0 --dry-run, then a real apply on a fresh APFS clone of the repository's frontend (fform/applytest), went through cleanly. diff -r of the result against my copy's src/ and e2e/ printed nothing. The repository was not touched",
+   "No console errors and no failed API requests in any browser run. Server 8855 stopped. Nothing is listening on 8855, 8877 or 8878"
+  ],
+  "typecheck": "pnpm typecheck (tsc --noEmit -p .) in <scratch>/fform/frontend: clean, no errors",
+  "browser_suite": "158 passed, 0 failed, 0 skipped (3.1m, EXIT 0): the 157 existing tests and mine. Run with <scratch>/fform/e2e-fform.sh, a copy of e2e-w9-final.sh that uses the repository tree with my frontend e2e/ and src/ in place of its own: PW_CHANNEL=chrome, port 8877, its own --output folder fform/e2e-results-full. Log: <scratch>/fform/e2e-full.log. No other test was edited and no rerun was needed.",
+  "report_path": "<scratch>/fixes/w10-futures-form.md",
+  "nq_figures": "/r/22a2f7f1a46c: 'Target first on 27.4% of the 62 entries decided by one level first (95% interval 14.5 to 40.3) (66 entries, 0 reached neither, 4 reached both in one bar), against 33.3% for a driftless path, over 66 trade dates.' Table: 66 entries, 17 target first, 45 stop first, 4 both in one bar, 0 neither. 66 of 67 trade dates used (11 Dec 2026 had no bar near 09:30). This is 66 days, 62 clear, 17 up first, 45 down first, 4 in the same bar, as verified by hand.",
+  "server_lacks": [
+   "Nothing this block needs. The server was not changed.",
+   "Note: /api/futures/overview gives no per-root list of stored bar sizes that a field could offer as choices. Bar size is a free number field, and the check refuses sizes that are not allowed or not stored, in its own words.",
+   "Note (frontend, not changed): planFields in resultActions.ts does not pick up a futures study's measure.target / measure.stop or a bare '09:30' time. So 'Change and run again' on a first_passage result page shows no such fields. Changing it would change what other result pages show."
+  ],
+  "not_done": [
+   "RunAgain.tsx is not reused as a component: it is built on a stored result (its plan, its id, run_again_from, the 'nothing changed' and out-of-date logic), and its planFields does not see the futures fields. The block reuses checkPlan, runPlan, PlanRefusal, getAt and setAt from resultActions, plus the /r/:id result page. Each ready plan names its own fields.",
+   "No period fields: the plans use the whole stored history, and the reading names the dates.",
+   "The backtest offers long or short only, one target, and no cost fields. The reading says the commission is Strata's assumption.",
+   "The e2e spec covers only the disabled state: the e2e store has no futures bars, and importing bars there would change what zz_v13_futures.spec.ts sees. Running plans was proven in the browser on my sandbox server.",
+   "Proof data: the sandbox sandbox/fform-empty is a clone of final-verify with market/datasets/cnbc, bitstamp, coinbase and catalog_cache.json removed, because final-verify already had the sample loaded. Before that, a curl check and run of the NQ plan was done on another clone, sandbox/fform; that server was stopped."
+  ]
+ }
+}

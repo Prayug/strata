@@ -1,0 +1,670 @@
+{
+ "walks": [
+  {
+   "key": "stored",
+   "reached": [
+    "Sweep of all 361 Library entries (GET /api/lib/entries?limit=200&offset=0 and offset=200) in a real page at 1480x920: 269 runs, 48 notebooks, 28 backtests, 13 studies, 3 conversations. The table is sweep.csv / sweep.json and the summary by kind is sweep_summary.csv.",
+    "Looked by eye at 6 studies (3 marked 'a correction applies' (affected), 3 marked 'made with an earlier engine' (older)), 3 affected backtests with What changed opened, 5 notebooks, 4 older runs and 3 conversations. Also scrolled one backtest page (histogram, month heatmap, table by year, trade table).",
+    "Pages outside the Library: portfolio, optimization and ML runs; 6 lab sessions; /strategies, /findings, /forward and its 2 experiments, /results, /registry, /discover; every non-backtest/study run opened at /results/<id> (55 pages, others.csv).",
+    "Counted the copy's own files (plan_results, the results/ folders, every app.db table, lab/) and traced each kind to a page that shows it.",
+    "The Library 'Out of date' filter and the \u2318K palette path to a stored run."
+   ],
+   "not_reached": [
+    "Clicking through every trade or session row of every result. Only the page loads were swept, and one trade table was looked at.",
+    "The hover text of the Library's stale marks.",
+    "Results that other verifiers added after 09:43. They appeared in the Library (367 by 09:56) but were not in my sweep."
+   ],
+   "defects": [
+    {
+     "title": "Library filter 'Out of date: no' includes older runs whose own page says 'This run may be out of date.'",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/library (Out of date = no); for example /results/11a11506da5b",
+     "what_happened": "With 'Out of date' set to 'no' the Library says 'Showing 326 of 367. Filtered by not out of date.', and that count includes all 269 older runs. 147 of them, when opened, say 'This run may be out of date. Its buy-and-hold figure (-10.02%) starts from the first session's close ...' or the same about their maximum drawdown. The Library entries of runs carry no `stale` at all, so no run is ever marked out of date in the list.",
+     "evidence": "GET /api/runs/<id> returns `notices` for 147 of the 269 runs (run_notices.json), while every run entry in /api/lib/entries has stale=null. Screenshots: shots/lib_notstale_covered.png and shots/run_1150.png.",
+     "expected": "A run whose page says it may be out of date is marked so in the Library, or at least is not listed under 'not out of date'.",
+     "how_to_see_again": "Open /library, set Out of date to 'no', find 'Covered call 30\u0394 (monthly)' (an older run) and open it: the page says 'This run may be out of date.'",
+     "likely_cause": "backend/strata/plan/library.py:337-344 (_db_entries builds run entries with no stale); frontend/src/pages/v12/Library.tsx:83 (staleKey gives 'current' to any entry without stale); RunDetail.tsx:105-116 (RunNotices, V13)"
+    },
+    {
+     "title": "Run page says 'no result is stored' for discovery, graph, experiment and optimization runs that do have a stored result; \u2318K leads there",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/results/92a0d89346ab (discovery), reached through \u2318K 'Discovery'; also /results/e34d003f3adc (graph), /results/47aac0fd8549 (experiment), /results/3301e2916e27 (optimization)",
+     "what_happened": "The page reads: 'This run is marked finished, but no result is stored for it, so there is nothing to show: no trades and no figures.' But results/92a0d89346ab/discovery.json exists, and GET /api/runs/92a0d89346ab returns a `result` with hypothesis, configs, candidates and confirmed. The \u2318K palette lists the discovery run under 'Runs', and Enter opens this page.",
+     "evidence": "shots/palette_discovery.png and shots/run_discovery.png; others.csv (every graph, experiment, hires and optimization run shows the same sentence at /results/<id>).",
+     "expected": "Either draw the result or send the owner to the page that can (the lab session or /optimize/<id>), or say that this page cannot draw a run of this kind. It should not say that nothing is stored.",
+     "likely_cause": "frontend/src/pages/results/RunDetail.tsx:48-61 (hasResult requires metrics, meta and config for any kind other than study) and :84 (the sentence); components/Shell.tsx:406 (the palette sends every non-portfolio run to /results/<id>); /api/runs/search includes kind 'discovery' (research_api.py:431). Before V13 this page tried to read undefined.metrics; the false sentence came in with commit 5e1a638 (V13)."
+    },
+    {
+     "title": "One-line notice says 'a correction made since applies to it' when the only reasons are no engine version recorded and data added",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/r/227b22a85533, /r/848575d1b2e7, /r/1cc5435f8541",
+     "what_happened": "The notice reads 'This result may change: a correction made since applies to it.' Opening What changed shows only: 'The engine is now 7.2.4. No engine version was recorded with this result ... Its period has no end date, and 4 sessions were stored after its last one (2026-12-04).' No correction is named. The Library lists these 3 under 'may change (a correction applies)'.",
+     "evidence": "look2.out (What changed text) and shots/wc_st_227b.png. with_stale_level gives level 'affected' when data was added, and the page's words for 'affected' always speak of a correction.",
+     "expected": "When the only cause is sessions added after an open-ended period, the line should say that new data would change it, not that a correction applies.",
+     "likely_cause": "backend/strata/plan/toolkit.py:1873-1882 (data_added gives 'affected'); frontend/src/pages/v12/ui.tsx:240 and Library.tsx:85 (the words for 'affected')"
+    },
+    {
+     "title": "Older backtests contradict themselves on how trades were closed",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/r/15ffe88f28b2 (and all 28 older backtests)",
+     "what_happened": "What changed says 'Its trades do not record how each one was closed (on time, at an older price, at settlement) ...'. Further down the same page, 'Every trade' says 'Every trade was closed on time (at the minute its exit rule chose), from the last trade recorded in the five minutes before that minute', and every row reads 'Planned closing time, on time'.",
+     "evidence": "look2.out and shots/bt_15ff_pg2.png",
+     "expected": "One account: either the trade table says the closing was inferred under the older engine's five-minute rule, or the notice narrows what is not recorded (the price's age and when the exit was decided).",
+     "how_to_see_again": "Open /r/15ffe88f28b2, open What changed, then scroll to 'Every trade'.",
+     "likely_cause": "frontend/src/pages/v12/BacktestView.tsx:503-511 (onTimeWords); backend/strata/plan/toolkit.py ON_TIME_OLDER_RECORD; the reason sentence is from plan/affected.py"
+    },
+    {
+     "title": "An old conversation shows a stored plan usage in the present tense",
+     "severity": "cosmetic",
+     "origin": "already-so-before-v13",
+     "where": "http://127.0.0.1:8850/c/79c537f612f9",
+     "what_happened": "Under the answer of 10 Dec 01:44 the page says '18% of this plan's seven-day allowance used; resets 1:00 PM.' This is the rate-limit report stored with that turn (resets 2026-12-11T21:00Z), but it reads as today's usage.",
+     "evidence": "shots/cv_79c5.png; GET /api/ask/79c537f612f9 turns.0.usage",
+     "expected": "On an answered turn from an earlier day, say it was the usage at that time, or leave the line out.",
+     "how_to_see_again": "Open /c/79c537f612f9.",
+     "likely_cause": "frontend/src/pages/v12/Conversation.tsx:108-123 (usageLine). Added in V12, commit 8d88b3e."
+    },
+    {
+     "title": "The same gap is rounded two ways on one study page",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "http://127.0.0.1:8850/r/6af032d47cd7",
+     "what_happened": "The headline says 'That is 2.4 points higher than the 53.2% on the 7,443 sessions the conditions left out'. Below it: 'On the 7,443 sessions the conditions left out it was 53.2%; a difference of 2.3 points or more would come up about 15 times in 100 by chance'.",
+     "evidence": "look1.out (text of the first page)",
+     "expected": "The same figure for the same gap.",
+     "how_to_see_again": "Open /r/6af032d47cd7 and read the headline and the paragraph under 'How does it compare?'.",
+     "likely_cause": ""
+    },
+    {
+     "title": "Seven stored experiment and graph results cannot be reached from any page",
+     "severity": "annoying",
+     "origin": "already-so-before-v13",
+     "where": "results/47aac0fd8549, cc0212a16c08, 92ceb7956805, 2172eda000dc, 49eef0c84f9c, 0f80078cd12a (experiment) and 5de2b294b728 (graph); Experiment registry links to /lab/94c65bc53083 and similar",
+     "what_happened": "Their notebooks are gone from `sessions` (the trials' scope ids such as 94c65bc53083 and cc439ef1257b are absent), and no message names these runs. /lab/94c65bc53083 shows 'This notebook could not be opened / session not found'. /results/<id> shows the false 'no result is stored' sentence (defect above). The files (experiment.json, experiment_trades.json, graph.json) are on disk and GET /api/experiments/<id> serves them.",
+     "evidence": "sqlite3 trials and sessions queries; shots/lab_deleted_session.png",
+     "expected": "A stored result has a page, or the owner is told where its record is.",
+     "how_to_see_again": "Open /lab/94c65bc53083 or /results/47aac0fd8549.",
+     "likely_cause": "The notebooks were deleted before V13 (the files date from 26 Nov); RunDetail cannot draw these kinds."
+    }
+   ],
+   "checked_fine": [
+    "All 361 Library entries open: no /api response >= 400, no console error, no error boundary, no redirect, a heading on every page, all settled within 3.2 s (median 342-446 ms by kind).",
+    "Every 'could not' or 'did not finish' text in the sweep is honest stored content (skipped sessions, sessions that could not be judged, stored assistant messages, a stored failed challenge run, a run interrupted by a server restart).",
+    "Affected studies and backtests: the one-line notice plus a What changed listing the engine version and named corrections, such as trade 289 in a gap of the stored strikes, with 'Run it again' offered. Older studies: 'made with an earlier engine; no known correction applies' with the engine sentence.",
+    "Figures and charts draw on studies (bars with ranges, tables, years, weekdays, sessions) and backtests (win share, drawdown, costs, histogram, month heatmap, by year, skipped sessions, 706-trade table).",
+    "Older runs (V3 to V11 era) draw fully: study run 4581 with charts and a sessions table; backtest run 11a1 with equity, drawdown, Sharpe, buying power and the V13 notice; needs-decision runs explain why there is no result.",
+    "Older notebooks show their messages, variant charts and stored errors; conversations show the answer, reading, figures and cautions.",
+    "Every plan_results record (41 at the start) is in the Library; notebooks 48 and conversations 3 = 51 sessions.",
+    "Backtest and study runs 269 are in the Library and on /results; the portfolio, optimization and ML runs have their own pages; strategies 7 on /strategies; forward experiments 2 on /forward/<id>.",
+    "Findings: 9 rows in the database, 6 on /findings by V13's merging of repeated records (with repeats).",
+    "/discover agrees with lab/: 20,230 evaluations and 190 finding files.",
+    "results/t_auto, t_stated, t_study, t_tr0, t_tr7: test leftovers of 24 Nov with no run row (404), correctly not listed."
+   ],
+   "notes_path": "<scratch>/final_walk/stored/notes.md",
+   "timings": [
+    "Started 09:42:59 PST, finished about 10:03 PST.",
+    "Sweep of 361 entries: about 7 minutes in one page. Settle time median by kind: study 386 ms, backtest 446 ms, notebook 369 ms, run 383 ms, conversation 342 ms. Max 3122 ms (the first page, cold).",
+    "Non-Library pages (77): all settled in under 1 s."
+   ],
+   "figures": {
+    "compared": 6,
+    "equal": 5,
+    "differences": [
+     "/r/6af032d47cd7: the same gap is given as 2.4 points in the headline and 2.3 points in the chance sentence"
+    ]
+   }
+  },
+  {
+   "key": "discover",
+   "reached": [
+    "/discover overview: headline figures, count note, class counts, order and class labels of all 177 rows, question box, investigations section",
+    "Findings opened (14): cand-D-relvol-pair (Exploratory, merged repeat, pair), cand-A2-qqq-noise-band (Inconclusive, validated, merged), fam-A2-timeofday-a2-noise-band (the merged duplicate opened directly), cand-D-qqq-leads-pair, fam-B1-daily-reversion-b1-close-location-volsplit, cand-F-iwm-logit-1000 (validation refused), cand-A1-spy-vix-fade (failed in validation, merged), cand-C-spy-after-down-day (failed in validation), cand-C-spy-gapdown-follow (reversed), cand-B2-spy-vwapband-touch (validation refused), cand-C-spy-prevret-custom (validation refused), cand-E2-spy-ironfly-6 (options, merged), cand-E1-spy-0dte-follow (options, under 100 trades), fam-A1-breakouts-A1-vol-break, cand-A1-qqq-firstcandle",
+    "Own reading of lab/registry.jsonl, candidates.jsonl, access.jsonl, program.json, findings/*.json for counts, merges, order and figures",
+    "Development and validation figures for 5 findings against registry rows; per-year bars for the noise band; pair figures against the record's sensitivity.pair_*",
+    "Chart dates, holdout sections, wording, search box",
+    "Keyboard: Tab order, Enter on a row, Escape, Back; 1100x700 layout",
+    "Timings, first open and again",
+    "One click on 'Run it again' (refused by server, registry unchanged at 20,230 lines)"
+   ],
+   "not_reached": [
+    "Investigation view (?investigation=...): the record has no investigations, so there is none to open",
+    "Holdout spend flow: no finding is eligible, so the button never appears",
+    "Whether scroll/filter loss on Back also happens on pages outside /discover (not checked, so its origin is uncertain)",
+    "Screen-reader reading of the canvas charts beyond 'Show as table' being present"
+   ],
+   "defects": [
+    {
+     "title": "'Run it again' says the finding did not reproduce: 'Method Not Allowed'",
+     "severity": "serious",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-A2-qqq-noise-band, section 'Does it reproduce?' (the same on every finding of this record)",
+     "what_happened": "Clicking 'Run it again' shows: 'Not everything reproduced; see below.' followed by 'A2-timeofday/e0001711: Method Not Allowed' and 'A2-timeofday/e0002125: Method Not Allowed'. The page offers the button on a record that cannot be added to. Its lede says 'Each rerun is recorded in the registry', and 'Under what assumptions?' says 'Run it again above reproduces it from this page.'",
+     "evidence": "Requests: 405 POST /api/lab/rerun/A2-timeofday%2Fe0001711 and 405 POST /api/lab/rerun/A2-timeofday%2Fe0002125. Screenshot final_walk/discover/rerun.png. registry.jsonl still has 20,230 lines.",
+     "expected": "On a read-only record, the button should be disabled with the same reason the question box gives. It should never claim that a figure failed to reproduce when nothing was run.",
+     "how_to_see_again": "Open the finding, scroll to 'Does it reproduce?' and click 'Run it again'.",
+     "likely_cause": "backend/strata/api/lab_api.py about line 616: @router.post(\"/rerun/{evaluation_id}\") cannot match a merged id that contains '/' (the request sends it encoded as %2F). FindingView.tsx Rerun ignores read_only. 'Not everything reproduced' is shown whenever any request errors."
+    },
+    {
+     "title": "Options findings show dollars labelled as basis points; net per trade is blank",
+     "severity": "serious",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-E2-spy-ironfly-6 (and the other 21 options findings)",
+     "what_happened": "The split table shows 'Net per trade, after costs \u2014' next to '95% interval (session-clustered) +7.24 to +38.06 bp'. The build-up section says 'over its 241 sessions it ended at +5475 bp'. The cost section says 'At the protocol's costs it made \u2014 per trade ... It does not stay positive at doubled costs on development, so it cannot be more than exploratory.' The drift section says 'the rule was \u2014 per trade above simply holding ... (interval +7.2 to +38.0 bp)'. The page header states 'Figures are basis points of the amount traded ... 1 bp is $1 per $10,000.'",
+     "evidence": "Registry row E2-options-structures/e0000187: net_usd 5475.05, headline 'average $30.42 a trade'. The vector sums to 5475.05 and its 180 nonzero sessions average 30.42, so the interval and the total are dollars, not bp. There is no mean_bp_2x, so the doubled-cost sentence is drawn from a missing value.",
+     "expected": "Options figures in dollars (or % of capital at risk) with that unit stated. No bp label on them. No cost-stress or drift sentence built from missing figures.",
+     "how_to_see_again": "Open the address above and read 'How did it do on each part of the history?' and 'How did the result build up?'.",
+     "likely_cause": "lab_api.py _split_figures and _cumulative bootstrap and sum vec[0] whatever the row's asset. FindingView.tsx writes bp and drift and doubled-cost text without checking for an options plan."
+    },
+    {
+     "title": "Validated options candidates are listed as 'not validated'",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover, rows for cand-E2-spy-ironfly-3, cand-E2-spy-ironfly-6, cand-E1-qqq-0dte-follow, cand-E1-spy-0dte-follow",
+     "what_happened": "Each row's note ends '... \u00b7 not validated \u00b7 family ...'. Each finding's own page shows a validation column (226, 236, 145 and 104 trades), and its answer says 'On validation it made \u2014 over 226 trades'.",
+     "evidence": "Registry holds validation rows with status ok for these candidates (E2 e0000247 and others).",
+     "expected": "The list should say it was evaluated on validation, with its figure in the right unit.",
+     "how_to_see_again": "Overview, type 'ironfly' in Search.",
+     "likely_cause": "frontend/src/pages/v13/Discover.tsx rowWords: 'not validated' whenever val_mean_bp is null."
+    },
+    {
+     "title": "Read-only is said only at the bottom, in jargon, with nothing the owner can do",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover",
+     "what_happened": "The top of the page says nothing about the record being read-only. After all 177 rows, the section 'Is there something you want investigated?' still invites: 'Describe an idea ... within 8 families, 4,000 configurations and 5 min of calculation.' Under the disabled box it says: 'Nothing can be investigated here: this copy's lab record is a merged program record: it can be read but not added to, so no evaluation can be recorded here (research is evaluated in a team's registry and merged again).' Both the box and the send button are disabled, which is correct.",
+     "evidence": "investigate.png. V13_REPORT.md tells the owner to quit Strata and move data/lab aside to investigate on a record of their own. The page does not say this.",
+     "expected": "A plain line near the top saying this is tonight's merged record and can be read but not added to. At the box: what the owner would have to do (and what it costs), in plain words.",
+     "how_to_see_again": "Open /discover and read the top, then scroll to the end.",
+     "likely_cause": "Discover.tsx Investigate: the read-only note only appears inside the box section, and the lede is not changed. The reason text comes from backend/strata/lab/investigate.py read_only()."
+    },
+    {
+     "title": "The finding names the report sends the owner to do not exist on the page",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover search box",
+     "what_happened": "V13_REPORT.md says: Open \"SPY/QQQ relative-volume pair\" and \"QQQ noise band\" first. No row carries either name. Searching 'SPY/QQQ relative-volume pair' gives 'No finding matches. Clear the search or choose every class.' Searching 'QQQ noise band' gives 4 rows, with the right one third. The pair's row title begins 'when one ETF's first-n-minute volume, relative to its own 20-session average daily volume...'.",
+     "expected": "Either the rows carry short names like the report's, or the report uses the page's words or links.",
+     "how_to_see_again": "Type 'SPY/QQQ relative-volume pair' into Search on /discover.",
+     "likely_cause": ""
+    },
+    {
+     "title": "Refused validations read 'It was not taken to validation'",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover?finding=cand-B2-spy-vwapband-touch, ?finding=cand-C-spy-prevret-custom, ?finding=cand-F-iwm-logit-1000",
+     "what_happened": "Each answer says 'It was not taken to validation.' and the list says 'not validated'. Only the B2 finding mentions, in a failure-mode line, that 'the harness refused the custom signal on the validation split'.",
+     "evidence": "access.jsonl has 'allowed' then 'aborted' for each of these candidates (c-dff5d4370e4c9a1e, c-7eacc4732a122945, c-b7b47cf4c5c5776f), and registry.jsonl has a validation row with status 'failed' for each. The report says they were deliberately not run again.",
+     "expected": "'Its validation was attempted and refused by a defect since corrected; it was not run again because it had already failed on development.'",
+     "how_to_see_again": "Open those addresses.",
+     "likely_cause": "FindingView.tsx Body: only a split with status ok is passed on; a failed validation row is not mentioned."
+    },
+    {
+     "title": "Internal notes shown verbatim: undefined jargon, file paths, repeated paragraph",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "/discover overview rows and finding answers, e.g. ?finding=cand-D-relvol-pair, ?finding=cand-E2-spy-ironfly-6",
+     "what_happened": "Text such as 'OFFICER JUDGMENT', 'as the first officer did', 'team pair SPA 0.013 over 144 cells', '(H4 was never applied to a pair)', 'the corrected spend_holdout refuses it, H2', 'deflated Sharpe 0', 'review M1', 'fixes/A-engine-backtest.md', 'review/engine/REVIEW.md', 'the A2 skeptic'. The overview alone has 33 'first officer' and 44 '.md' mentions. One list row's note is 1,802 characters. Options answers repeat the 'PROVISIONAL: run on the options engine 7.1.0 ...' paragraph twice.",
+     "evidence": "overview_text.txt term counts (notes.md).",
+     "expected": "Plain words. Who the officer and skeptic are, what SPA and the adjustments mean, and no developer file paths or function names. The paragraph shown once.",
+     "how_to_see_again": "Read the first list row on /discover, or the answer on the E2 finding.",
+     "likely_cause": "Discover.tsx rowWords and FindingView.tsx tidyReason show classification_reasons verbatim."
+    },
+    {
+     "title": "'What would change it' contradicts the finding",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "?finding=cand-A2-qqq-noise-band and ?finding=cand-D-relvol-pair, section 'Why this class, and what would change it?'",
+     "what_happened": "The noise band has 1,050 development trades but is told 'More trades on development (at least 100), or a family whose best configuration passes the family-wise correction.' The pair is already a registered candidate evaluated on validation, and its record says 5/5 neighbours positive and +3.64 bp at doubled costs, yet it is told 'Passing the neighbourhood rule (a plateau, not a spike) and staying positive at doubled costs, then a registered candidate evaluated once on validation.' The pair page also says of the leg 'It does not stay positive at doubled costs on development, so it cannot be more than exploratory.'",
+     "expected": "Advice that fits the finding (here: only new data, as the report says), or none.",
+     "how_to_see_again": "Open either finding and read that section.",
+     "likely_cause": "FindingView.tsx NEXT: fixed text per class."
+    },
+    {
+     "title": "Back from a finding loses the place in the list and the class filter",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover",
+     "what_happened": "After opening row 61 (list scrolled 7,814 px) and pressing Back, the list is at the top (0). After choosing 'Inconclusive (33)', opening a row and pressing Back, the filter shows every class again (177 rows).",
+     "expected": "Back returns to the same row with the same filter and search.",
+     "how_to_see_again": "Scroll down, open a row, press the browser's Back button.",
+     "likely_cause": "Discover.tsx keeps the filter and search in component state, not in the address. The scroll container (div.v8 ... overflow) is not restored. This may be shell-wide; not checked."
+    },
+    {
+     "title": "Noise-band rule says entries from 09:31 when its own setting starts at 10:00",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "?finding=cand-A2-qqq-noise-band, 'The rule.'",
+     "what_happened": "'other settings L 20, freq 15, from 30, m 1, until 360. The signal decides each session's entry minute ... between 09:31 and 15:30'. The hypothesis says checks run 'from 10:00 to 15:30'.",
+     "expected": "Between 10:00 and 15:30.",
+     "how_to_see_again": "Open the finding and read 'The rule.'",
+     "likely_cause": "frontend/src/pages/v13/discover/words.ts customWords uses entry.from (1), not params.from (30)."
+    },
+    {
+     "title": "Stale failure mode says validation could not be evaluated",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "?finding=cand-A2-qqq-noise-band, 'What could be wrong with it?'",
+     "what_happened": "The list ends '...validation could not be evaluated because of a harness defect.' The same page shows a validation of 544 trades. The review's 'No validation is recorded, so under the protocol it stays Exploratory' is labelled as written at the time; the failure mode is not.",
+     "expected": "A label that it was written before the validation was recorded.",
+     "how_to_see_again": "Open the finding.",
+     "likely_cause": "Record text (failure_modes) is shown as stored."
+    },
+    {
+     "title": "Rejected for a reason that, by the rule, gives Inconclusive",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "?finding=fam-A1-breakouts-A1-vol-break",
+     "what_happened": "'Rejected, because 78 trades on development (fewer than 100); OFFICER JUDGMENT: First officer's judgment retained (the rules give Inconclusive)'. The list's lede says fewer than 100 trades makes an idea Inconclusive.",
+     "expected": "The judgment stated as the reason for Rejected, before the rule's reason.",
+     "how_to_see_again": "Open the finding.",
+     "likely_cause": "classification_reasons order in the record."
+    },
+    {
+     "title": "Overview never says 'simulated'; 'bp' undefined there",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/discover",
+     "what_happened": "195 'bp' figures in the rows (e.g. 'development +31.7 bp per trade over 149 trades'). Neither 'simulated' nor 'recorded history' appears on the overview. The finding pages define bp and say 'This is what the recorded history did under these rules; it is not a forecast.'",
+     "expected": "One line on the overview: simulated trades on recorded history, figures in bp of the amount traded.",
+     "how_to_see_again": "Read the overview.",
+     "likely_cause": ""
+    },
+    {
+     "title": "At 1100x700 the options split table cuts off the Validation column",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "?finding=cand-E2-spy-ironfly-6 at 1100x700",
+     "what_happened": "The Validation column is cut off at the right ('Validatic', '22', '0.00'). The table box scrolls sideways (1059/1036).",
+     "evidence": "small_e2_table.png",
+     "expected": "Columns fit at 1100 wide.",
+     "how_to_see_again": "Resize to 1100x700 and open the finding.",
+     "likely_cause": "'(the split's bounds)' widens the Period cells."
+    },
+    {
+     "title": "A merged duplicate opened directly does not say it is merged; the 'also recorded as' id is not a link",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "?finding=fam-A2-timeofday-a2-noise-band",
+     "what_happened": "The page reads like a separate finding, with no mention of cand-A2-qqq-noise-band. The list says 'also recorded as fam-A2-timeofday-a2-noise-band (one row here)' as plain text.",
+     "expected": "A line naming the row it is merged into, and a link.",
+     "how_to_see_again": "Open the address.",
+     "likely_cause": ""
+    },
+    {
+     "title": "Pair leg ids inconsistent",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "?finding=cand-D-relvol-pair, 'The rule.'",
+     "what_happened": "'(the legs' evaluations e0007056 and e0007057)' has no team prefix, while the table's leg is 'D-intermarket/e0006563', another evaluation of the same configuration.",
+     "expected": "Ids written as the rest of the page writes them, and the leg shown named as one of them.",
+     "how_to_see_again": "Open the finding.",
+     "likely_cause": "sensitivity.leg_ids shown as stored."
+    },
+    {
+     "title": "Finding headings are the whole hypothesis plus 'CANDIDATE RULES' in display type",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "?finding=cand-D-relvol-pair (and others)",
+     "what_happened": "The H1 runs 12 lines at 1480 wide: 'when one ETF's first-n-minute volume ... by a factor >= V ... CANDIDATE RULES: At 10:00, ...'. 8 list titles start lower-case and 25 are cut with '\u2026'.",
+     "expected": "A short title, with the hypothesis below it.",
+     "how_to_see_again": "Open the finding.",
+     "likely_cause": ""
+    }
+   ],
+   "checked_fine": [
+    "Headline figures equal to my own reading of the lab folder: 168 hypothesis families, 18,944 distinct configurations, 24 candidates (26 recorded, 2 superseded), 20 evaluated on validation, 0 holdouts spent, 20,230 evaluations, 180 families named, 10 superseded, 2 with no finding (smoke, E2-options-structures/probe-straddle)",
+    "Findings: 190 files, 13 merged pairs (exactly the pairs my own grouping finds), 177 rows, classes 1 Exploratory / 33 Inconclusive / 143 Rejected",
+    "Order of all 177 rows follows the stated rule (reversed last, class strongest first, under 100 trades after); every class label equals the finding file's class; 9 reversed rows marked",
+    "Question box (textarea) and send button disabled with the reason shown",
+    "Development and validation figures of 5 findings equal the registry (90 of 90 fields); pair figures equal sensitivity.pair_*; noise-band per-year bars 9 of 9 equal",
+    "Chart dates: development 4 Jan 2016 to 31 Dec 2021, validation 10 Jan 2022 to 31 Dec 2024; cumulative axes 2016 to 2024 and nothing after; undated options series said in words",
+    "No holdout figure anywhere; each holdout section says the finding is not waiting or has no candidate",
+    "No claim of an edge; finding pages say what the recorded history did and that it is not a forecast",
+    "Keyboard: skip link, nav, class filter, search, then row links in order; focus ring visible; Enter on a row opens the finding; Escape does nothing (there is no dialog)",
+    "1100x700: no page-level horizontal overflow on the overview or the findings",
+    "No console errors on any page except the two 405s from 'Run it again'"
+   ],
+   "figures": {
+    "compared": 117,
+    "equal": 117,
+    "differences": [
+     "Options finding cand-E2-spy-ironfly-6: the page's '+7.24 to +38.06 bp' and '+5475 bp' are dollars in the registry (net_usd 5,475.05, $30.42 a trade): a unit error, not counted among the 117 comparisons"
+    ]
+   },
+   "notes_path": "<scratch>/final_walk/discover/notes.md",
+   "timings": [
+    "Overview /discover: first open 871 ms to summary (872 ms to rows), again 821 ms",
+    "cand-D-relvol-pair: 2,412 ms first, 814 ms again",
+    "cand-A2-qqq-noise-band: 2,322 ms first, 816 ms again",
+    "cand-A1-qqq-firstcandle: 2,318 ms first, 816 ms again",
+    "fam-B1-daily-reversion-b1-close-location-volsplit: 1,815 ms first, 815 ms again",
+    "Nine other findings: 1,312 to 1,367 ms first, 810 to 835 ms again",
+    "fam-A2-timeofday-a2-noise-band via the driver: 2,980 ms to network idle",
+    "At 1100x700: noise band 859 / 818 ms, E2 ironfly 825 / 816 ms"
+   ]
+  },
+  {
+   "key": "futures-account",
+   "reached": [
+    "(1) /futures before the load: source, delay, what it cannot support, no 'real-time' wording",
+    "(2) 'Load the sample' through the page: confirmation step, result message, speed (under about 1 s), second click (button removed)",
+    "(2) contract check: NQ_cnbc_front_1m is stored as NQZ2026; compared against the NQU26 and NQZ26 daily closes, it is Z26 throughout (no silent roll or substitution)",
+    "(3) my own recompute of NQ +40/-20 from the 09:30 New York open, from the raw sample bars",
+    "(4) /account, backtest a056957201e7: size 1 and size 5 pass rates with bounds and interval, my recompute of both from the stored trades, the no-target survival answer, non-numeric sizes ('five', '1,5')",
+    "(5) /compare with three stored backtests: common sessions, unshared sessions and their sums, the leave-out/put-back toggle, the own-full-history toggle, colours, labels of same-strategy variants"
+   ],
+   "not_reached": [
+    "(3) Running the NQ +40/-20 study, the range-by-session study and the futures backtests (1 contract, then 5 contracts on a $50,000 account) through a page: no page form starts a futures study or backtest. The Futures page questions open the assistant, which I may not use and which is switched off in this copy. 'Run again' needs a futures result that already exists, and the Library has none. So there was no page figure to compare with my recompute.",
+    "(3) The labels 'Short history' and 'SIMULATED', the contract shown on a result, and the account lines (wiped out, drawdown basis, margin note) on a futures result: no futures result exists to look at.",
+    "Account rules on a futures backtest (no futures backtest exists)."
+   ],
+   "defects": [
+    {
+     "title": "No page can start a futures study or backtest without the assistant",
+     "severity": "serious",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/futures (and / home)",
+     "what_happened": "The Futures page offers only 'What could I ask?' questions, and it says 'Each question opens a conversation with the assistant, which writes the plan, runs it on the stored bars'. No form on any page starts a futures plan. 'Run again' needs a futures result that already exists, and the Library holds none (367 entries, all SPY/QQQ/IWM/DEMO). The home page offers 'Test a futures strategy on the stored sample ... Futures page', but that page cannot test one itself. In this copy the home page also says 'The assistant is switched off in this copy of Strata: it was started in offline mode', and the Futures page does not mention this.",
+     "expected": "A way to run the futures study and backtest from the page, or a plain statement on /futures that only the assistant can run them (and that it is off in offline mode).",
+     "how_to_see_again": "Load the sample on /futures, then look for any run control on /futures, /library or /. The only route is the question rows, which open /c/... with the assistant.",
+     "evidence": "<scratch>/final_walk/futures-account/f6.png; s3.out (home page text)",
+     "likely_cause": "frontend/src/pages/v13/Futures.tsx (no run form); runPlan is used only by pages/v12/RunAgain.tsx"
+    },
+    {
+     "title": "Loading 50 files reports 47 datasets with no word on the other 3",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/futures after 'Yes, load it'",
+     "what_happened": "The confirmation says 'Load 50 files of ES, MYM, NQ, RTY, YM, BTC-USD', and the result says 'Done: the sample is loaded. 47 datasets written (47 new)'. Going by the file names, YMZ26_{1h,1m,5m} and YM_cnbc_front_{1h,1m,5m} land in the same YMZ2026 datasets. The page does not say so.",
+     "expected": "One line saying that two files of the same contract and bar size were stored as one dataset.",
+     "how_to_see_again": "On a fresh copy, open /futures and click Load the sample, then Yes, load it.",
+     "likely_cause": "backend/strata/futures/web.py load_sample counts unique dataset ids"
+    },
+    {
+     "title": "After the rules are edited, they still carry the example's source label",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/account",
+     "what_happened": "The page opens with 'Start from: Example: 50K evaluation, end-of-day trailing'. That example pre-fills Minimum trading days = 5 and a hidden source line. I removed the profit target and changed the drawdown/limit fields. The select still names the example, and the result's readback says 'These rules are as entered (source: Strata example (not any firm's terms): replace with your account's own numbers)'. The address carries the same source. The pre-filled Minimum trading days = 5 is visible but is easy to carry into a run without noticing (my first run did).",
+     "expected": "Once the user edits the rules, the selector and the source stop naming the example (or clear its source line).",
+     "how_to_see_again": "On /account, pick backtest a056957201e7, empty 'Profit target ($)', and click 'Follow an account from every start date'. Read 'How Strata read the rules' at the bottom.",
+     "evidence": "<scratch>/final_walk/futures-account/out_surv.txt line 69",
+     "likely_cause": "frontend/src/pages/v13/Account.tsx lines 104-106 (first example chosen on load); RulesForm keeps form.source"
+    },
+    {
+     "title": "At size 1, the 95% interval for an 18.9% pass rate starts at 0.0%",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/account?backtest=a056957201e7 (size 1, rules above)",
+     "what_happened": "'130 of the 687 starts that finished passed, 18.9%. The 95% interval for that rate is 0.0% to 44.9%... only about 4.2 independent stretches of 168 trading days.' At size 5 the interval is 12.3% to 28.4% (32.1 stretches of 22 days). The method is explained, but a lower bound of 0.0% after 130 passes will puzzle the owner.",
+     "expected": "Either keep it with the explanation (it is given) or say that with about 4 independent stretches no useful interval exists.",
+     "how_to_see_again": "Run the size-1 case above."
+    },
+    {
+     "title": "Fractional trading days in the time to pass",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/account (size 1 result)",
+     "what_happened": "'Half the passing starts took 51 trading days or fewer; the middle half took 33.3 to 72.8'",
+     "expected": "Whole trading days.",
+     "how_to_see_again": "Run the size-1 case and read 'How long did passing take?'"
+    },
+    {
+     "title": "The no-target (survival) page still says 'a past pass rate'",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "http://127.0.0.1:8850/account with Profit target empty",
+     "what_happened": "The answer correctly gives survival only ('no pass rate is given', no interval). The footer still reads 'a past pass rate promises no future payout'.",
+     "expected": "No mention of a pass rate on a survival answer.",
+     "how_to_see_again": "Empty Profit target and run; read the last line."
+    },
+    {
+     "title": "Home page lists futures without MYM",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "http://127.0.0.1:8850/",
+     "what_happened": "After the load the home page says 'a short recent sample of NQ, ES, RTY and YM futures'. The Futures page says MYM has its own stored bars, and BTC is stored too.",
+     "expected": "The roots the Futures page names: ES, MYM, NQ, RTY, YM.",
+     "how_to_see_again": "Load the sample, then open /.",
+     "likely_cause": "frontend/src/pages/v12/Home.tsx line 55 (fixed text)"
+    },
+    {
+     "title": "Awkward wording of unshared sessions on Compare",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "http://127.0.0.1:8850/compare?ids=a056957201e7,155f0c393fc0,16f2e8603f8b",
+     "what_happened": "'...traded 670 sessions that not all the others did, for -$7,372.73'. A's card label is its question cut to '...call at 6:35 AM Pacific when the first five-minute candle is green'. It reads as calls only, though the subtitle gives the put side.",
+     "expected": "Plainer wording, such as 'on 670 sessions at least one other did not trade'.",
+     "how_to_see_again": "Open the address above."
+    }
+   ],
+   "checked_fine": [
+    "Before the load, /futures names the source ('CNBC's chart data (delay unknown)'), says 'collected once, on 2026-12-11', and says what it cannot support. It never says real-time; every CNBC row says 'delay unknown'.",
+    "Loading asks for confirmation, states the CNBC terms and the unknown delay, finishes in about 1 s, and reports what was written. The Load button then disappears, so it cannot be clicked twice.",
+    "After the load the page says 'That is a short history: 67 trade dates, where a year is about 250'. MYM now uses its own bars; MNQ, MES and M2K are said to be scaled from the larger contract.",
+    "The NQ intraday file stored as NQZ2026 is Z26 throughout (its closes match NQZ26 daily, not NQU26). Only bars from 10 Sep 2026, the front-month date, are counted usable. No silent roll and no ETF.",
+    "My NQ +40/-20 recompute from the 09:30 New York open: 66 days, 62 clear, 17 up first, 45 down first, 4 same-bar, the same as the lead's figure. The page figure could not be seen.",
+    "Account size 1: page 130 passed / 557 failed / 19 open, 18.9%, by year 27/202, 7/240, 96/115/19. My walk with each trade's mae checked against the end-of-day trailing threshold gives exactly the same.",
+    "Account size 5: page 20.4% to 20.5% (stricter 143/559/4). My walk gives 143/559/4 with the daily-limit close at the worst mae and 144/558/4 with it at the limit. Equal.",
+    "The page states its basis: an end-of-day trailing threshold also ends an account whose open loss touches it during the day. On closed balances only, size 1 would be 32.6%.",
+    "No profit target: answered as survival (115 survived, 591 failed), with no pass rate and no interval.",
+    "Sizes 'five' and '1,5' run nothing and say 'The size is not a number above zero, so nothing was run...'. No request is sent.",
+    "Compare: shared and unshared session sums add up to each strategy's own total. A's total matches its trades from the API (-$2,351.90).",
+    "Compare toggles: leaving E out gives 706 common sessions and lists B's 3 own sessions by date; putting E back restores 36; the own-full-history view gives 709 sessions.",
+    "Compare colours stay fixed per strategy in cards, chart, legend and table, and do not shift when one is switched off.",
+    "Variants of one strategy that differ only in costs are labelled by their slippage."
+   ],
+   "notes_path": "<scratch>/final_walk/futures-account/notes.md",
+   "figures": {
+    "compared": 4,
+    "equal": 4,
+    "differences": [
+     "NQ +40/-20 from 09:30: my recompute 66/62/17/45/4 equals the lead's figure; no page figure existed to compare",
+     "Account size 1 equal (130/557/19, 18.9%); size 5 equal (143/559/4 to 144/558/4, 20.4% to 20.5%); compare totals equal to the trades API (-$2,351.90)",
+     "Closed-balance-only reading would give 224/463/19 = 32.6% at size 1; the page uses intraday open loss against the end-of-day threshold and says so"
+    ]
+   },
+   "timings": [
+    "Load the sample: 'Done' was on the page within about 1 s of 'Yes, load it' (the 122 s an early script printed came from its own wait loop)",
+    "Account pass rate via the page link: response 427 ms after opening (the same question had already run, so possibly cached; the 63 s figures in my scripts came from their wait loop)",
+    "Futures page load after the sample: networkidle in 839 ms",
+    "Walk ran 09:43 to 09:56 PST"
+   ]
+  },
+  {
+   "key": "results-shell",
+   "reached": [
+    "(1) Out-of-date backtest /r/86c630f46065: note, What changed, Run it again -> /r/f482a0fc0c81; old file sha256 unchanged; figures compared and reconciled trade by trade",
+    "(1) Out-of-date study /r/9728d814db29 -> /r/763d2ccf9ab8; old sha256 unchanged; tables compared",
+    "(2) Change and run again: study 6af032d47cd7 threshold -1 -> -2 (twice), backtest f482a0fc0c81 commission 0 -> 0.65 (twice), timed",
+    "(3) Builder backtest started and cancelled from the running-job row, twice on the results page and once from the Library; Library checked for leftovers",
+    "(4) Trade list of /r/83c019ee8086 (706 trades): totals row vs API sum and vs the 29 drawn rows, costs table, trade sheet, keyboard moves timed, late-exit filter and sheet, session chart in trade sheet and study session sheet",
+    "(5) Shell: skip link, Tab order, Cmd+K (title words, 'Library'), g l / g d, Tools menu, bell, Data page loading and tabs, Settings, Status, Escape and focus return for palette, trade sheet, session sheet, Tools, bell; 1100x700 and 1480x920; console errors and failed requests on 21 pages"
+   ],
+   "not_reached": [
+    "Exits never carried out: none of the owner's 28 backtests has one (every trade list checked), so the page for them was not seen",
+    "Escape on the open job list popover was not tested",
+    "Collector 'Collect now' not pressed on purpose (it would contact the network, see the Alpaca defect)"
+   ],
+   "defects": [
+    {
+     "title": "In this offline copy, the Data page's access check contacts Alpaca over the network",
+     "severity": "serious",
+     "origin": "already-so-before-v13",
+     "where": "http://127.0.0.1:8850/data, Readiness tab, 'Re-check without a key' (POST /api/data/access/alpaca, job 43368ffa8f23)",
+     "what_happened": "Status says the copy 'was started in offline mode'. Pressing 'Re-check without a key' still made 4 real requests: GET /api/data/access/alpaca lists data.alpaca.markets/v1beta1/options/bars, options/trades, paper-api.alpaca.markets/v2/options/contracts and v2/stocks/bars, each answered '401 Authorization Required nginx' in 281/79/291/78 ms. The page then says 'BLOCKED: no credentials ... The addresses and parameters Strata uses are accepted by the servers (they answer 401, not 404)'. The Data page never says this copy has no network, and the Collector tab shows 'Status On, next cycle Fri 01:20 PM'.",
+     "expected": "With STRATA_OFFLINE set, the check should make no request and say the copy is offline, as the assistant and the futures providers do.",
+     "how_to_see_again": "Data > Readiness > 'Re-check without a key', then curl http://127.0.0.1:8850/api/data/access/alpaca and read requests[].ms and message.",
+     "likely_cause": "backend/strata/data/providers/access.py (alpaca_matrix) and backend/strata/api/tasks.py 'alpaca_access' never read STRATA_OFFLINE; route added in V6 (b9960a1, backend/strata/api/v6_api.py:41)",
+     "evidence": "<scratch>/final_walk/results-shell/p5d.out, p5d_recheck.png"
+    },
+    {
+     "title": "Asking the identical changed question again recalculates and stores a duplicate",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "Change and run again on /r/f482a0fc0c81 (backtest) and /r/6af032d47cd7 (study)",
+     "what_happened": "I ran commission 0 -> 0.65 twice. Each run took 7.07 s and 7.33 s and gave a new address: /r/f33b51e694ad, then /r/923a6edf7263. I ran threshold -1 -> -2 twice and got /r/106db660ef04, then /r/dc7c39b971eb. The two files in each pair are the same apart from id, created time, seconds and origin.seq. The Library shows each pair as two identical entries one under the other.",
+     "expected": "The same question on the same data should come back at once with the stored result (same address), not be calculated again and saved twice.",
+     "how_to_see_again": "On any result, open 'Change and run again', change one number, Check, Run it; go back and do the same change again; compare the two addresses.",
+     "likely_cause": "backend/strata/api/plan_api.py _run_from: 'Like run_again it always calculates (an identical stored record is not returned in its place)'. The comment in frontend RunAgain.tsx assumes the engine gives the same id.",
+     "evidence": "p2_bt.out, p2_st.out, w1480_palette_reverse.png (duplicate rows in Library)"
+    },
+    {
+     "title": "Unrelated page re-runs are filed together under the first one's title",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "/r/dc7c39b971eb 'Where did this come from?'; /library group; /i/s98a1a2687b7e",
+     "what_happened": "The SPY study 'How often does SPY close green after being down at least 1% ... (changed: ... -1 \u2192 -2)' says 'Part of Strategy A, gross (no commission, no slippage)'. The Library group 'Strategy A, gross (no commission, no slippage) 6 results' ('Made by you, from a page of this website') holds two unrelated SPY studies alongside the backtests. Every page re-run on the server joins one website session (98a1a2687b7e), even when made from separate browsers.",
+     "expected": "A result run again from another result's page should be grouped with that result, or stand alone, not under whichever result was run first.",
+     "how_to_see_again": "Run again two unrelated results from their pages, then open the Library or the second result's provenance.",
+     "likely_cause": "backend/strata/plan/library.py _group_all/_group_words: groups by origin.session and titles the group with the first question",
+     "evidence": "st2_new.txt lines 225-236; curl /api/lib/groups/s98a1a2687b7e"
+    },
+    {
+     "title": "Tools menu opens with focus on 'Simple', and the first Escape does not close it",
+     "severity": "annoying",
+     "origin": "v13-defect",
+     "where": "Top bar 'Tools' on any page (seen on /library at 1480x920 and 1100x700)",
+     "what_happened": "Opening Tools by mouse or by Enter puts the focus on the 'Simple' switch at the bottom and shows its tooltip ('Simple shows the main path through each workflow...'). The first Escape only removes the tooltip and the menu stays open with focus on 'Simple'. The second Escape closes it, and focus returns to Tools.",
+     "expected": "Focus on the first item ('What the lab tried'); one Escape closes the menu and returns focus to Tools.",
+     "how_to_see_again": "Click Tools, press Escape once, then look at the page.",
+     "likely_cause": "frontend/src/components/Shell.tsx Tools PopoverContent: the Tip around the Simple/Advanced group takes the first focus and eats the first Escape",
+     "evidence": "p5b.out, p5b_tools_after_esc.png, w1480_tools.png"
+    },
+    {
+     "title": "Cmd+K cannot find a saved result by a word of its title",
+     "severity": "annoying",
+     "origin": "already-so-before-v13",
+     "where": "Cmd+K palette, any page",
+     "what_happened": "Typing 'reverse' shows only research sessions. The owner's backtests 'Strategy D (reverse: put on green, call on red) ...' are not found. 'Strategy D' shows only pages and builder strategies. 'Common sessions' gives 'Nothing here contains every word typed. Saved research is in the Library; ...'. The Tools menu still says '\u2318K searches everything.'",
+     "expected": "Library studies and backtests should be found by their title, or the Tools menu should not say that Cmd+K searches everything.",
+     "how_to_see_again": "Press Cmd+K and type 'Common sessions' or 'reverse'.",
+     "likely_cause": "frontend/src/components/Shell.tsx Palette queries only /api/runs/search, /api/ai/search and /api/strategies. The words '\u2318K searches everything' date from V8 (fb3c292); V13 added only the Library page item and the empty-state sentence.",
+     "evidence": "p5b.out, p5b_palette_strategyD.png, w1480_palette_reverse.png"
+    },
+    {
+     "title": "Cancelling from the job row: nothing says the job stopped",
+     "severity": "cosmetic",
+     "origin": "v13-defect",
+     "where": "Top-bar 'working on 1 job ... Cancel\u2026' row, used while on /library",
+     "what_happened": "After clicking Cancel, the button reads 'Cancelling\u2026' at 40 ms. Then the row and the list vanish 547 ms after the click (150 ms when on /results/<id>). On the Library nothing on screen says the job was cancelled. The list also lags the page: the list said 'running, 56% done' while the page behind it said 63%.",
+     "expected": "A short word that the job stopped (or was refused), visible wherever the user is.",
+     "how_to_see_again": "Builder > change a number > Run backtest > go to Library > row > Cancel.",
+     "likely_cause": "frontend/src/components/Shell.tsx Jobs: the row is drawn only while active.length > 0, and jobs are polled every 3 s",
+     "evidence": "p3.out, p3lib.out, p3_list.png"
+    },
+    {
+     "title": "A result run again does not say how it differs from the one it came from",
+     "severity": "annoying",
+     "origin": "honest-but-awkward",
+     "where": "/r/f482a0fc0c81 (from /r/86c630f46065); /r/763d2ccf9ab8 (from /r/9728d814db29)",
+     "what_happened": "The new backtest page says only 'Run again from Strategy A, gross (no commission, no slippage) (7 Dec 2026, 13:03)'. Its figures changed: 706 -> 709 trades, $5,988.00 -> $5,868.00. I traced the difference to the removed gap trade of 31 Mar 2025 (-$352) and 4 new sessions 7\u201310 Dec 2026 (-$472). The page explains neither, apart from one 'skipped' line for 31 Mar 2025. The study went from 2,720 to 2,724 sessions with no explanation.",
+     "expected": "One line saying the old figures and what changed between them (the old page's 'What changed' already predicts both causes).",
+     "how_to_see_again": "Open /r/f482a0fc0c81 and /r/86c630f46065 side by side.",
+     "likely_cause": "frontend/src/pages/v12/Result.tsx Lineage shows only the link",
+     "evidence": "new_bt.txt, old_bt.txt, new_st.txt, old_st.txt, old_tr.json/new_tr.json"
+    },
+    {
+     "title": "The visible out-of-date line does not name the correction",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "/r/86c630f46065, /r/9728d814db29 and every 'affected' result",
+     "what_happened": "The visible text is 'This result may change: a correction made since applies to it.' Which correction applies, and what it changes, is only under the collapsed 'What changed'. There it is clear, for example: 'It holds 1 trade taken inside a gap of the stored strikes ... trade 289 ... Its trades and every figure would change.'",
+     "expected": "The page says which correction applies without needing a click, or at least names it in the line.",
+     "how_to_see_again": "Open /r/86c630f46065.",
+     "likely_cause": "frontend/src/pages/v12/ui.tsx StaleNote (one line by level, details collapsed)",
+     "evidence": "s1_top.png, bt_stale_open.png"
+    },
+    {
+     "title": "Chart labels clipped or printed over axis ticks",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "Study session sheet /r/763d2ccf9ab8 > Which sessions were these? > 4 Jan 2016; trade sheet /r/83c019ee8086 trade 1 and 3",
+     "what_happened": "The session chart note reads '35 price = close of the 09:34 bar' (the start, '09:', is cut off at the plot's left edge) at both 1100 and 1480 wide. In the trade chart, the price tag '$477.29' covers the '$477.00' tick, and '$488.10' covers '$488.00'.",
+     "expected": "Labels fully inside the chart and not over tick labels.",
+     "how_to_see_again": "Open the first session in the study's session list; open trade 1 or 3.",
+     "likely_cause": "frontend/src/pages/v12/StudyView.tsx:938 mark label (from V12, changed in V13 027254d); candle chart label placement",
+     "evidence": "p6_1480_session_sheet.png, p6_1100_session_sheet.png, p4_sheet1.png, p6_1100_sheet.png"
+    },
+    {
+     "title": "Rounding and decimals differ within one page",
+     "severity": "cosmetic",
+     "origin": "unknown",
+     "where": "/r/83c019ee8086",
+     "what_happened": "The headline and the trade total say '-$11,013.72', but 'Where did the money go?' says 'made the loss $11,014' and its bar reads '-$11,014'. The drawdown tile reads '-$15,001'. Price cells mix '$21.631' and '$13.6188' in the same column.",
+     "expected": "One precision for the same amount on one page.",
+     "how_to_see_again": "Open /r/83c019ee8086, compare the headline with the costs section; filter 'Later than planned'.",
+     "likely_cause": "",
+     "evidence": "p4_costs.png, p4b.out"
+    },
+    {
+     "title": "Cancelled run page shows a red error box 'Run cancelled: cancelled'",
+     "severity": "cosmetic",
+     "origin": "already-so-before-v13",
+     "where": "/results/5d2f612269a5 after cancelling",
+     "what_happened": "A red error box with an alert icon reads 'Run cancelled: cancelled', with Re-run and 'Open the raw stored record' below it.",
+     "expected": "A plain note that the run was cancelled, not an error, and without the repeated word.",
+     "how_to_see_again": "Open /results/5d2f612269a5.",
+     "likely_cause": "frontend/src/pages/results/RunDetail.tsx:40, from 0107f71 (24 Nov)",
+     "evidence": "p3_after_cancel.png"
+    },
+    {
+     "title": "A changed result keeps the old question as its title",
+     "severity": "cosmetic",
+     "origin": "honest-but-awkward",
+     "where": "/r/923a6edf7263, /r/dc7c39b971eb, Library",
+     "what_happened": "A result that has a commission is titled 'Strategy A, gross (no commission, no slippage) (changed: commission per contract ($): 0 \u2192 0.65)'. A 2% study is titled '... after being down at least 1% the previous day? (changed: condition 1, right side: value (compared with <=): -1 \u2192 -2)'. The reading and subtitle are correct: 'commission $0.65 a contract' and 'at least 2% below'.",
+     "expected": "A title that does not contradict the result, or the change said in plain words.",
+     "how_to_see_again": "Run any 'Change and run again'.",
+     "likely_cause": "frontend/src/pages/v12/resultActions.ts changedQuestion",
+     "evidence": "p2_bt.out, p2_st.out"
+    }
+   ],
+   "checked_fine": [
+    "Old records never overwritten: sha256 of every plan_results/*.json before and after identical; 12 new files = my 6 results",
+    "Run it again stores beside the old one; new page says 'Run again from ...' with the right local time; old page says 'This was run again: ... (made on this website, 11 Dec 2026, 09:43)'",
+    "What changed for the backtest named the gap trade 289 and the 4 newer sessions; both causes reconcile the figures exactly (5,988 + 352 - 472 = 5,868)",
+    "Change and run again: 'What changes' lists '-1 \u2192 -2' and '0 \u2192 0.65'; the check reading and the new page state the changed number; commissions $921.70 = 709 x 2 x $0.65",
+    "Study 2% result: 342 + 8,181 = 8,523 sessions judged, as the page says",
+    "Cancel: server records 'cancelled' in the same second; row gone 150-547 ms after the click; no half-stored Library entry",
+    "Trade totals row -$11,013.72 equals the sum of the 706 rows; the 29 drawn rows sum to +$145.76 = API rows 1-29; with a filter the total row says 'every trade of the result, not only the rows shown'",
+    "Commissions $988.40 = 706 x 2 x $0.70; trade 1 arithmetic 353.00 - 20.25 - 1.40 = 331.35; slippage average $5.04 a contract = 7,117.32 / 1,412",
+    "Late exits: filter shows 3 of 706; sheet explains 'waited and closed 1 minute later, at 15:31, the first minute with a recent trade'",
+    "Trade sheet: ArrowRight 32-66 ms to the next loaded trade; 10 quick presses land on trade 36 in 635 ms; Tab stays inside; Escape returns focus to the row",
+    "Session sheet: ArrowRight 8-13 ms; Escape returns focus to the session row",
+    "Skip link is first Tab stop and moves focus to the page; Tab order matches the top bar at both sizes",
+    "Cmd+K opens in about 30 ms; Tab trapped; Escape returns focus to the opener; 'Library' + Enter and 'g' 'l' open /library with focus on its heading",
+    "Bell list readable; Escape returns focus to the bell",
+    "Data page: 'Loading' then 'measuring the space used\u2026' then sizes in under 1 s; all six tabs open without error",
+    "Settings and Status load without errors; Status says the assistant is off because of offline mode",
+    "1100x700: no horizontal overflow on the result page, top bar on one line, all trade columns shown",
+    "No console error on 20 pages; only the deliberate /r/000000000000 gave 404s, and the page says 'There is no saved result with the id 000000000000. Open the research library'"
+   ],
+   "notes_path": "<scratch>/final_walk/results-shell/notes.md",
+   "figures": {
+    "compared": 14,
+    "equal": 14,
+    "differences": [
+     "Backtest 86c630f46065 -> f482a0fc0c81: 706 -> 709 trades, $5,988.00 -> $5,868.00; difference fully explained by the gap trade of 2025-03-31 (-$352) and 4 new sessions 2026-12-07..10 (-$472); page does not explain it",
+     "Study 9728d814db29 -> 763d2ccf9ab8: 2,720 -> 2,724 sessions (bands -0.1..0 +1, 0..0.1 +1, 0.25..0.5 +2); page does not explain it",
+     "Costs section rounds the after-cost loss to $11,014 while headline and total row say $11,013.72"
+    ]
+   },
+   "timings": [
+    "Out-of-date backtest: Check 823 ms, Run it again 8.8 s to the new address",
+    "Out-of-date study: Check 112 ms, Run 357 ms",
+    "Changed study: 365 ms first time, 322 ms the identical second time (new address)",
+    "Changed backtest: 7.07 s first time, 7.33 s the identical second time (recalculated, new address)",
+    "Job row appears 1.3-2.3 s after Run backtest; Cancel -> 'Cancelling\u2026' 40-52 ms -> row gone 150 ms (on /results) / 547 ms (on /library)",
+    "Large backtest page: first trade row 868 ms; trade sheet 125 ms; ArrowRight next trade 32-66 ms; 10 quick presses 635 ms",
+    "Session sheet ArrowRight 8-13 ms",
+    "Cmd+K open 24-31 ms",
+    "Data page: Loading at 150 ms, 'measuring the space used\u2026' at 400 ms, sizes at 900 ms"
+   ]
+  }
+ ]
+}
