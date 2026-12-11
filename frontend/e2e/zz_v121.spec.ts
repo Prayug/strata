@@ -3,17 +3,39 @@
    Settings.
 
    Claude Code itself is never run. Before anything else the throw-away server is told that the Claude Code program is a
-   file that does not exist (setting claude_code.path), so the server cannot start any program of that name; and every page
+   file that is no longer there (setting claude_code.path), so the server cannot start any program of that name. V13
+   (ai-bridge-4, backend/strata/api/app.py _check_claude_code_setting) accepts the setting only for an executable file called
+   claude, so a path to a file that never existed is refused now: a harmless executable called claude (it only exits) is
+   made in a folder of the throw-away data directory, set as the path, and removed at once, "the configured program has
+   gone", the state the server is in when a program it was given is uninstalled. And every page
    of this file gets its Claude Code status (GET /api/ask/status) and its sign-in (POST /api/ask/sign-in) from stand-ins
    (page.route): the sign-in route of the server, which opens a window on the computer, is never reached. Every setting a
    test changes (app.when_closed, claude_code.max_minutes) is put back at the end of that test, and claude_code.path, set
    before all of them, is put back after all of them. Other answers some tests need (a saved access report, a server on
    standby, keys kept in each place, a copy that no Mac application started) are stand-ins too, so nothing is stored for them. */
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 
 const DIR = process.env.E2E_DATA_DIR!;
-const NO_PROGRAM = path.join(DIR, "no-claude-program-here");
+// the configured Claude Code program, removed right after it was set (see the top of this file): an executable called claude
+const NO_PROGRAM = path.join(DIR, "claude-program-gone", "claude");
+
+/** a harmless executable called claude at `file` (it only exits), which the server accepts as the Claude Code program */
+const makeProgram = (file: string) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+};
+/** set claude_code.path to NO_PROGRAM and then remove the program: the configured program has gone */
+async function setGoneProgram(request: APIRequestContext) {
+  makeProgram(NO_PROGRAM);
+  try {
+    const r = await request.put("/api/settings", { data: { settings: { "claude_code.path": NO_PROGRAM } } });
+    expect(r.ok(), `the throw-away server accepts the setting claude_code.path: ${await r.text()}`).toBeTruthy();
+  } finally {
+    fs.rmSync(NO_PROGRAM, { force: true });
+  }
+}
 
 const json = (route: Route, body: any, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -29,10 +51,17 @@ const SIGNED_IN_NOW = { ...READY, engine: "claude_code", chosen: true };
 async function changed(page: Page, pattern: RegExp, change: (body: any) => void) {
   await page.route(pattern, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    const res = await route.fetch();
-    const body = await res.json();
+    let res, body;
+    try {
+      res = await route.fetch();
+      body = await res.json();
+    } catch {
+      // the page was reloaded (or closed) while this request was on its way, so the response was disposed: there is nobody to
+      // answer (seen as "apiResponse.json: Response has been disposed" after a reload in the last test of this file)
+      return;
+    }
     change(body);
-    return json(route, body, res.status());
+    return json(route, body, res.status()).catch(() => {});
   });
 }
 const DESKTOP = /\/api\/desktop(\?|$)/;
@@ -55,8 +84,7 @@ async function standIns(page: Page, status: () => any, signIn: any = { opened: f
 let pathBefore: string | null = null;
 test.beforeAll(async ({ request }) => {
   pathBefore = (await (await request.get("/api/settings")).json()).settings["claude_code.path"] ?? "";
-  const r = await request.put("/api/settings", { data: { settings: { "claude_code.path": NO_PROGRAM } } });
-  expect(r.ok(), "the throw-away server accepts the setting claude_code.path").toBeTruthy();
+  await setGoneProgram(request);
 });
 test.afterAll(async ({ request }) => {
   // the server is shared with the other files (and with a retry of this one): the setting is put back as it was found
@@ -229,7 +257,7 @@ test("settings shows the Claude Code program and time limit, and the time limit 
     const field = page.getByTestId("claude-code-max-minutes");
     // each field sits in its own label, whose first words are its name
     await expect(page.locator("label", { has: pathField })).toContainText("Claude Code program");
-    await expect(pathField).toHaveValue(NO_PROGRAM);
+    await expect(pathField).toHaveValue(NO_PROGRAM); // the setting as stored, though the program has gone since
     await expect(page.locator("label", { has: field })).toContainText("Time limit for one answer, in minutes");
     await expect(field).toHaveValue(String(before ?? 30));
 
@@ -436,7 +464,9 @@ test("a time limit out of range typed over the value and saved at once saves not
   const before = (await (await request.get("/api/settings")).json()).settings["claude_code.max_minutes"];
   const shown = String(before ?? 30);
   const target = Number(before) === 45 ? 50 : 45;
-  const otherPath = `${NO_PROGRAM}-other`;
+  // V13 (ai-bridge-4): the server takes only an executable file called claude, so the other path is one, made for this test
+  const otherPath = path.join(DIR, "claude-program-other", "claude");
+  makeProgram(otherPath);
   let puts = 0;
   page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/settings" && r.method() === "PUT") puts++; });
   try {
@@ -476,8 +506,11 @@ test("a time limit out of range typed over the value and saved at once saves not
     expect((await (await request.get("/api/settings")).json()).settings["claude_code.max_minutes"]).toBe(target);
     await expect(field).toHaveValue(String(target));
   } finally {
-    const r = await request.put("/api/settings", { data: { settings: { "claude_code.max_minutes": before ?? 30, "claude_code.path": NO_PROGRAM } } });
+    const r = await request.put("/api/settings", { data: { settings: { "claude_code.max_minutes": before ?? 30 } } });
     expect(r.ok()).toBeTruthy();
+    // the path is put back the way it was set before all the tests: to a program that has gone (the server refuses a missing one)
+    await setGoneProgram(request);
+    fs.rmSync(otherPath, { force: true });
   }
 });
 

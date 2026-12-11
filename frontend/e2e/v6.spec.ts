@@ -109,7 +109,9 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   // no key exists here: the state is BLOCKED, never "working", and the steps name the page the key is typed on
   const acc = r.getByTestId("alpaca-access");
   await expect(acc).toHaveAttribute("data-status", "blocked");
-  await expect(acc).toContainText("BLOCKED, no credentials");
+  // w6-frontend: with no key stored the heading says the connection is optional and not set up (it said "BLOCKED, no
+  // credentials", which read as a fault of the installation); data-status still says blocked
+  await expect(acc).toContainText("Alpaca: optional, not set up");
   const how = acc.getByTestId("alpaca-how");
   await expect(how.locator("li")).toHaveCount(4);
   await expect(how).toContainText("Connect a free Alpaca account");

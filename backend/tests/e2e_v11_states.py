@@ -4,9 +4,13 @@ into a withheld one, by running its plan again through the toolkit with one chec
     python -m tests.e2e_v11_states <e2e data dir> '<plan JSON>'
 
 The plan is the one the browser test has just run in a notebook, so its result id is already stored there (and known to that
-notebook). It is run again here with `strata.plan.toolkit.Toolkit` on the same store, so the id is the same, and the record
-that `ResultStore.save` writes replaces it. Nothing is written by hand: one input of a check is changed, and the application's
-own code then sets what a failed check sets.
+notebook). V13 made stored records create-only and answers an identical request from the stored record (saved-results-1), so
+here: the id is worked out by the toolkit's own functions (`Toolkit._identity`: the data, the engine version and the code
+fingerprint; `toolkit._nth_id`: the ids of that identity in the order they are given, of which the notebook's run took the last
+one stored: an earlier test's withheld record of the same plan keeps the first), the stored record of that id is removed from this
+throw-away folder, and the plan is run again with reuse off (STRATA_NO_RESULT_CACHE=1) through
+`strata.plan.toolkit.Toolkit` on the same store, so that the toolkit stores the new record under the same id. Nothing is written
+by hand: one input of a check is changed, and the application's own code then sets what a failed check sets.
   - a study: the second, independent calculation leaves out the last of the sessions it selected, so the two calculations
     do not agree (strata.plan.result._run_one);
   - a backtest: the audit's summary reports a net result one dollar higher than the record's, so the check "the audit's
@@ -32,7 +36,7 @@ def withhold(root: Path, plan: dict) -> dict:
     from strata.config import override_settings
     override_settings(data_dir=root)
     from strata.data.store import MarketStore
-    from strata.plan import backtest, result
+    from strata.plan import backtest, result, toolkit
     from strata.plan.toolkit import Toolkit
     from strata.plan.worker import Inline
 
@@ -57,11 +61,37 @@ def withhold(root: Path, plan: dict) -> dict:
     store = MarketStore()
     kit = Toolkit(store=store, runner=Inline(store.root))
     node = kit.parse(plan)
-    rid = result.plan_id(node, kit._mark(node.symbol))
-    existed = (kit.results.root / f"{rid}.json").is_file()
-    r = kit.call("run_backtest" if plan.get("kind") == "backtest" else "run_study", {"plan": plan})
+    # the ids the toolkit gives this plan on this data with this engine and code, in the order it gives them (`_nth_id` 1, 2, ...:
+    # when an id is taken by a record that is not reused, such as the withheld record an earlier test of this file left, the next
+    # one is given); the notebook's run was stored under the last of them that is taken
+    key = kit._identity(node)
+    taken: list[str] = []
+    for n in range(1, 51):
+        rid_n = toolkit._nth_id(node, key, n)
+        if not kit.results._path(rid_n).is_file():
+            break
+        taken.append(rid_n)
+    existed = bool(taken)
+    rid = taken[-1] if taken else toolkit._nth_id(node, key, 1)
+    # a stored record is never replaced and an identical request is answered from it, so the notebook's record (and its listing
+    # entry and repeat notes) is removed from this throw-away folder, and the plan is run again with reuse off: the toolkit then
+    # stores the withheld record under the first id that is free, the same id
+    for part in ("", ".head"):
+        kit.results._path(rid, part).unlink(missing_ok=True)
+    (kit.results.root / f"{rid}.asked.jsonl").unlink(missing_ok=True)
+    before = os.environ.get(toolkit.NO_REUSE_ENV)
+    os.environ[toolkit.NO_REUSE_ENV] = "1"
+    try:
+        r = kit.call("run_backtest" if plan.get("kind") == "backtest" else "run_study", {"plan": plan})
+    finally:
+        if before is None:
+            os.environ.pop(toolkit.NO_REUSE_ENV, None)
+        else:
+            os.environ[toolkit.NO_REUSE_ENV] = before
     if r.get("error"):
         raise SystemExit(f"the plan did not run: {r['error']}")
+    if r.get("result_id") != rid:
+        raise SystemExit(f"the plan was stored under {r.get('result_id')}, not {rid}: the data or the calculation code changed since the notebook ran it")
     # the values the withheld record holds but must not show, read back from the stored record itself
     rec = json.loads((kit.results.root / f"{r['result_id']}.json").read_text())
     if rec.get("kind") == "backtest":

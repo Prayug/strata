@@ -130,8 +130,9 @@ test("(1b) a withheld backtest: said to be withheld and which check failed, no f
 
 // The check's detail lists the record's own unconfirmed figures (net_pnl, against the audit's): the answer that says "No figure
 // is shown for this result" must not show them. Checked for the field name and for the value itself (the record's unconfirmed
-// net_pnl, read back by the helper), as written in full, to 2 and to 1 decimal places. They are shown under Technical details,
-// with a line that says they are not an answer.
+// net_pnl, read back by the helper), as written in full, to 2 and to 1 decimal places. V13 (w6-frontend, round r1 triage rank
+// 10): they are no longer shown under Technical details either (they were, with a line saying they are not an answer), since a
+// figure on a page is read as an answer whatever the note beside it says.
 test("(1c) a withheld backtest does not show its unconfirmed net result anywhere in the answer", async ({ page }) => {
   const { w } = await withheldTurn(page, BT_W, "v11 state run backtest: buy a TST call at 10:30", "TST");
   const v = Number(w.hidden.net_pnl);
@@ -143,12 +144,19 @@ test("(1c) a withheld backtest does not show its unconfirmed net result anywhere
   }
   await expect(answer).not.toContainText("net_pnl", { timeout: 2_000 });
   await page.getByTestId("level-technical").last().click();
-  await expect(page.getByTestId("withheld-technical-note").last()).toHaveText("These are the unconfirmed values of a withheld result, not an answer: they are here only to look into the check that failed.");
+  await expect(page.getByTestId("check-technical").last()).toBeVisible();
+  await expect(page.getByTestId("withheld-technical")).toHaveCount(0);
+  // the technical level replaces content-answer; the withheld answer's whole article is read (not the page: the notebook's first,
+  // confirmed run of the same plan above it shows its own net result, which is this value)
+  const article = page.getByTestId("answer").last();
+  for (const shown of new Set([String(v), v.toFixed(2), v.toFixed(1)])) {
+    await expect.soft(article, `the withheld net result ${shown}, at the technical level`).not.toContainText(shown, { timeout: 2_000 });
+  }
 });
 
 // Neither calculation's values at their first difference (here the number of sessions each selected) are in the answer: the
-// headline and the lines under it say what the two calculations differ in, not by how much. The values are under Technical
-// details, with a line that says they are not an answer.
+// headline and the lines under it say what the two calculations differ in, not by how much. V13 (w6-frontend, round r1 triage
+// rank 10): not under Technical details either (they were, with a line saying they are not an answer).
 test("(1d) a withheld study does not show either calculation's values in the answer", async ({ page }) => {
   const { w } = await withheldTurn(page, PLAN_W, "v11 state run study: after LNG falls 2% or more since 2021, how often does it close above its open?", "LNG");
   const { first, second } = w.hidden;
@@ -160,8 +168,9 @@ test("(1d) a withheld study does not show either calculation's values in the ans
   await expect(page.getByTestId("headline")).not.toHaveText(asWord(first), { timeout: 2_000 });
   await expect(page.getByTestId("headline")).not.toHaveText(asWord(second), { timeout: 2_000 });
   await page.getByTestId("level-technical").last().click();
-  await expect(page.getByTestId("withheld-technical-note").last()).toHaveText("These are the unconfirmed values of a withheld result, not an answer: they are here only to look into the check that failed.");
-  await expect(page.getByTestId("withheld-technical").last()).toContainText(`${first} against ${second}`);
+  await expect(page.getByTestId("check-technical").last()).toBeVisible();
+  await expect(page.getByTestId("withheld-technical")).toHaveCount(0);
+  await expect(page.getByTestId("answer").last()).not.toContainText(`${first} against ${second}`, { timeout: 2_000 });
 });
 
 test("(2) the model fails: the error is said plainly, with no answer and no figure", async ({ page }) => {
