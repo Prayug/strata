@@ -172,6 +172,9 @@ def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, f
     return day
 
 
+FEW_TRADES = 30  # below this a resampled history mostly repeats its own few trades: the result says so in words (users r2 A4)
+
+
 def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_sims: int = 2000, horizon_days: int = 250, block_days: int = 5,
                 size: float = 1.0, trades_per_day: int | None = None, win_rate: float | None = None, avg_win: float | None = None,
                 avg_loss: float | None = None, payoff_sd: float = 0.0, seed: int = 7, allow_iid_with_dependence: bool = False) -> dict:
@@ -222,6 +225,11 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         out["dependence"] = dep
         out["history"] = {"first_day": path.days[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days),
                           "trades": path.trades, "level_of_detail": path.level()}
+        if path.trades < FEW_TRADES:
+            # users r2 A4: "100.0% of the simulated accounts passed (standard error 0 points)" from 12 trades picked after seeing a weekday table
+            out["few_trades"] = (f"Only {path.trades} trades are resampled: every simulated account is built from these same {path.trades} trades, so the "
+                                 "simulation says little more than they do, and its standard errors do not cover how few they are. If the trades were picked "
+                                 "after looking at results (one weekday from a table, say), the simulation inherits that choice.")
         hist_days = [list(ts) for _, _, ts in path.days]
         if calendar_rule:
             # the calendar limit counts days whether or not anything was traded: the days without trades are part of what is drawn,

@@ -67,6 +67,12 @@ days. The page's routes (`/api/account/...`) check all of this first and name ev
 the field the page shows; nothing is run when any is wrong. A saved rule set that was started from one of the examples is
 labelled as the user's own rule set ("started from a Strata example"), not as the example.
 
+Saved rule sets live in `account/rule_sets.json` in the data folder. When that file exists but cannot be read (not valid JSON,
+not text, or not rule sets by name: a hand edit or a sync conflict), the list says so and names the file instead of listing
+nothing, and saving or deleting a rule set is refused (HTTP 409) with the file left exactly as it was: writing would replace it
+and lose the sets in it. Repair the file, or move it out of the data folder to start a new one. A missing or empty file holds
+no rule sets.
+
 ### Two ILLUSTRATIVE rule sets
 
 These are made-up examples to show the format. **They are not any firm's rules.** Enter and check your own.
@@ -123,15 +129,39 @@ only; the account is closed at its threshold, so that loss is at most the distan
 a slow bleed. `path.contracts_per_trade_before_size` says what one trade of the backtest holds, so a size multiple can be
 chosen knowing it. One account (`account_simulate`) carries `failing_day_result` too.
 
+**With no profit target the answer is survival, not a pass rate** (V13 fix7, held-out users r2 A4). No start can pass, so
+`answer_kind` is `"survival"` (otherwise `"pass_rate"`) and `pass_rate` holds the survival counts and their sentence (`words`:
+"survived to the end of the data X times and failed Y times", the failures by rule, and "all 12 failed on 10 Dec 2026" when
+every failure fell on one day). No rate is given anywhere: `pass_rate_percent` and `pass_rate_range_over_censored_percent`
+are absent from both readings (and from the commission and size sensitivity and the control), `interval_95` is null and
+`interval_is` says why. Before, the page led with "passed 0 times ... 0.0%", an interval of 0.0% to 85.3% and "if every
+still-open start had passed, 65.2%" for an account that "never passes". The page follows `answer_kind`; it hides nothing on
+its own. When every failure fell on one day, the shortest-lived failure is only the latest start: the page's example says so.
+
+**The failing day, start by start** (users r2 A6). The page said "the day's trading came to -$239.51 at the median (the
+middle half -$239.51 to -$239.51, the worst -$239.51)" for SPY backtest c065dd49a1f2 under a $9,663 trailing intraday limit,
+and the assistant's `account_simulate` said -$222.76 for "the same moment". Recomputed by hand from the 713 stored trades
+(mae/mfe at mid prices, the stricter order): both are right, for different starts. The start of 19 Jan 2024 peaks at
+$100,356.48 (its first trade's best unrealised value), so its threshold is $90,693.48 and the last day, from $90,916.24,
+ends at -$222.76; the start of 25 Jan 2024 ends at -$235.97 and the ten starts from 26 Jan to 12 Feb 2024 at -$239.51. The
+same function (`simulate._run`) gives every one of these figures, for the pass rate and for one account alike.
+`failing_day_result` now also carries `values` (each figure with its starts), `all_on_one_day` and `words`, which say this.
+
+`drawdown_basis` says what the page's drawdown follows: equity with open results included (at mid prices for a stored options
+backtest), so a trailing threshold can run higher than the backtest page's largest fall from a peak, which is measured on
+closed trades at the end of each day (a $9,663 limit failed here on a backtest whose largest fall was $9,662.68).
+
 The Account rules page's address names the question it answered: `/account?backtest=<result id>&rules=<the rules
 object, JSON, URL-encoded>&size=<multiple>`. Opening it fills the form and runs that question (the run is
 deterministic); the assistant's tools return such an address as `page`. A link whose rules are not a JSON object runs
-nothing and says so.
+nothing and says so. The page's Size box is read as a plain number above zero (a point for decimals): anything else (`1,5`,
+empty, 0, words) runs nothing and says so beside the box; it never falls back to 1. A link without a size runs the backtest's own
+size (1), and the address written after a run carries the number that was run, never the box's text.
 
 Starts on neighbouring days share trades, so they are not independent: the 95% interval comes from a **moving-block
 bootstrap over start days**, not a binomial interval. The block is the longer of the 90th percentile of the days a start
 took to resolve and twice the lag at which the pass/fail series of the starts stops being autocorrelated (at least 5); a
-history then holds few blocks (`effective_blocks`), so the interval is the estimate plus or minus Student's t on
+history then holds few blocks (`effective_blocks`, printed as a number in `interval_is`), so the interval is the estimate plus or minus Student's t on
 (blocks - 1) degrees of freedom times the bootstrap standard error. On synthetic dependent histories with a known truth
 it covered the truth 80% of the time with 400 starts, 86% to 90% with 500 and 96% with 1,500, for a nominal 95% (the median-block
 percentile interval used before: about 70%; a binomial interval: about 27%). With few blocks it is still somewhat too
@@ -154,7 +184,9 @@ measure is beyond its 95% band (or when the history has fewer than 20 trading da
 appropriate. Several tests at 5% each will sometimes flag independent data; the refusal errs on the side of not using IID.
 `parametric`: win rate, win and loss sizes (optionally spread), trades per day; a trade is assumed to go straight to its
 result, so its path is known and the two readings agree. Outputs: pass / fail / censored shares with Monte Carlo standard errors, risk of ruin (share ended by the
-drawdown), days to pass and to fail. Accounts still running at `horizon_days` are censored.
+drawdown), days to pass and to fail. Accounts still running at `horizon_days` are censored. A history of fewer than 30 trades
+carries `few_trades`, a sentence the page shows above the figures: every simulated account is built from those same few trades
+(users r2: "100.0% passed, standard error 0 points" from 12 Mondays picked after seeing a weekday table).
 
 With `max_calendar_days` in the rules the resampling methods keep calendar time: they draw from every weekday between the
 first and last day of the history (every calendar day when the path has trades on weekend dates), the ones without trades

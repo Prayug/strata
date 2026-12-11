@@ -6,6 +6,7 @@ refusals are returned in its words, as one sentence in `detail` (HTTP 422). Noth
 
 Rule sets the user saves are kept under the data folder, in account/rule_sets.json, under the user's own names. No firm's name
 or rules are built in: the few examples offered are labelled examples with round numbers, to be edited into the account's own.
+A rule sets file that exists but cannot be read is never written over: the list names it, and saving or deleting is refused.
 """
 from __future__ import annotations
 
@@ -100,15 +101,41 @@ def _store() -> Path:
     return get_settings().data_dir / "account" / "rule_sets.json"
 
 
+class Unreadable(Exception):
+    """The saved rule sets file exists but cannot be read as rule sets (review 2 S2-1). It is never written over: one stray comma
+    once made it read as "no rule sets", and the next save replaced the whole file with the one new set, losing every other."""
+
+    def __init__(self, path: Path, why: str):
+        super().__init__(f"{path}: {why}")
+        self.path, self.why = path, why
+
+    def words(self, what: str) -> str:
+        return (f"{what}: the file of your saved rule sets, {self.path}, cannot be read ({self.why}). Writing to it would replace it and "
+                "lose the rule sets in it, so it is left as it is. Repair the file, or move it out of the data folder to start a new one.")
+
+
 def _load() -> dict[str, dict]:
+    """The saved rule sets by name. A missing (or empty) file holds none; a file that exists but cannot be read raises Unreadable,
+    so no caller can take it for an empty one and write the empty set over it."""
     p = _store()
-    if not p.is_file():
+    if not p.exists():
         return {}
     try:
-        data = json.loads(p.read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        text = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise Unreadable(p, "it is not text") from None
+    except OSError as e:
+        raise Unreadable(p, f"it could not be opened: {e.strerror or e}") from None
+    if not text.strip():
+        return {}  # nothing in it to lose
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        where = f" at line {e.lineno}, column {e.colno}" if isinstance(e, json.JSONDecodeError) else ""
+        raise Unreadable(p, f"it is not valid JSON{where}") from None
+    if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+        raise Unreadable(p, "it does not hold rule sets by name")
+    return data
 
 
 def _save(sets: dict[str, dict]) -> None:
@@ -127,9 +154,14 @@ class RulesBody(BaseModel):
 
 @router.get("/rule-sets")
 def list_rule_sets() -> dict:
-    """The user's saved rule sets (newest name order) and the labelled examples."""
-    mine = [{"name": k, "example": False, "rules": _own(k, v.get("rules")), "saved": v.get("saved")} for k, v in sorted(_load().items(), key=lambda kv: kv[0].lower())]
-    return {"saved": mine, "examples": EXAMPLES, "stored_in": "account/rule_sets.json in the data folder"}
+    """The user's saved rule sets (in name order) and the labelled examples. When the file cannot be read, `unreadable` says so and
+    names it: the list is then empty because it could not be read, not because nothing is saved."""
+    try:
+        sets, unreadable = _load(), None
+    except Unreadable as e:
+        sets, unreadable = {}, e.words("Your saved rule sets are not listed, and saving or deleting one is refused")
+    mine = [{"name": k, "example": False, "rules": _own(k, v.get("rules")), "saved": v.get("saved")} for k, v in sorted(sets.items(), key=lambda kv: kv[0].lower())]
+    return {"saved": mine, "examples": EXAMPLES, "stored_in": "account/rule_sets.json in the data folder", "unreadable": unreadable}
 
 
 @router.put("/rule-sets/{name}")
@@ -148,7 +180,10 @@ def save_rule_set(name: str, body: RulesBody) -> dict:
         raise _refuse(e) from None
     clean = r.model_dump(mode="json", exclude_none=True)
     with _LOCK:
-        sets = _load()
+        try:
+            sets = _load()
+        except Unreadable as e:
+            raise HTTPException(409, e.words("Nothing was saved")) from None
         sets[name] = {"rules": clean, "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         _save(sets)
     return {"name": name, "rules": clean, "reading": reading(r)}
@@ -157,7 +192,10 @@ def save_rule_set(name: str, body: RulesBody) -> dict:
 @router.delete("/rule-sets/{name}")
 def delete_rule_set(name: str) -> dict:
     with _LOCK:
-        sets = _load()
+        try:
+            sets = _load()
+        except Unreadable as e:
+            raise HTTPException(409, e.words("Nothing was deleted")) from None
         if name not in sets:
             raise HTTPException(404, f"No saved rule set is called {name!r}.")
         del sets[name]
@@ -244,9 +282,10 @@ class PassRateBody(BaseModel):
         ])
 
 
-def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[dict]) -> list[dict]:
+def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
     """Three accounts followed day by day, picked from the pass rate's own per-start outcomes (`starts`): a typical pass (the
-    pass whose trading days are nearest the median), a typical failure (likewise) and the quickest failure."""
+    pass whose trading days are nearest the median), a typical failure (likewise) and the quickest failure. When every failure fell
+    on one day (`all_failed_on`), the shortest-lived failure is only the latest start, not a quicker one (users r2 A4): it is named so."""
     from strata.account import tools as AT
     trades, _src = AT._path_of(tk, None, result_id)
     if not starts:
@@ -264,8 +303,9 @@ def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[di
         return min(group, key=lambda s: (abs(s["trading_days"] - med), s["start"]))
 
     picks = []
+    quickest = "The quickest failure" if not all_failed_on else "The latest start that failed (every failure fell on the same day)"
     for label, s in (("A typical pass", nearest_median("passed")), ("A typical failure", nearest_median("failed")),
-                     ("The quickest failure", min(pool("failed"), key=lambda s: (s["trading_days"], s["start"]), default=None))):
+                     (quickest, min(pool("failed"), key=lambda s: (s["trading_days"], s["start"]), default=None))):
         if s is None or any(p["start_day"] == s["start"] for p in picks):
             continue
         sim = AT.account_simulate(tk, rules=rules, trades=trades, start_day=s["start"], size=size)
@@ -288,7 +328,7 @@ def pass_rate(body: PassRateBody) -> dict:
     out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True)}
     if out.get("status") == "no_trades":
         return out
-    picks = _call(_example_paths, tk, body.rules, body.result_id, size, out["starts_by_day"])
+    picks = _call(_example_paths, tk, body.rules, body.result_id, size, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
     out["example_accounts"] = picks
     rec = tk.results.load(body.result_id)
     out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),

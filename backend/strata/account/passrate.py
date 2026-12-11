@@ -28,6 +28,7 @@ says how many there were.
 from __future__ import annotations
 
 import math
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -143,7 +144,7 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
         return {"low_percent": round(low, 2), "high_percent": round(high, 2), "block_days": block, "effective_blocks": round(n / block, 1),
                 "resamples": 0, "seed": seed,
                 "method": (f"every resolved start {'passed' if passed.sum() else 'failed'}, so the bootstrap has no spread: a one-sided 95% bound from the "
-                           f"{pieces:.1f} independent blocks of resolved starts (the rate at which all of them would end this way with probability 0.05)")}
+                           f"{round(pieces, 1):g} independent blocks of resolved starts (the rate at which all of them would end this way with probability 0.05)")}
     blocks = max(2.0, n / block)
     half = float(student.ppf(0.975, blocks - 1)) * float(rates.std()) * math.sqrt(blocks / (blocks - 1))
     return {"low_percent": round(max(0.0, est - half), 2), "high_percent": round(min(100.0, est + half), 2), "block_days": block,
@@ -151,13 +152,94 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
             "method": "estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error"}
 
 
-def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int) -> dict:
+NO_INTERVAL_WITHOUT_TARGET = ("No interval is given: the rules have no profit target, so no start can pass and there is no pass rate to put an "
+                              "interval on. The counts above are of what happened: failed, or still running when the data ended.")
+_RATE_KEYS = ("pass_rate_percent", "pass_rate_range_over_censored_percent")
+
+
+def _money(x: float) -> str:
+    return f"-${-x:,.2f}" if x < 0 else f"${x:,.2f}"
+
+
+def _day(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
+
+
+def _survival(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> dict:
+    """users r2 A4: the headline of an account with no profit target. It can never pass, so the answer is how many starts failed and how
+    many survived to the end of the data; no pass rate, no interval on one, no best case 'if every one had passed'. Surviving to the end of
+    the data is not a pass: the late starts had only a few days in which to fail, which the sentence says."""
+    key = "con" if con_ok else "opt"
+    main = con if con_ok else opt
+    f, u = main["failed"], main["unresolved_censored"]
+    running = [r["start"] for r in rows if r[key][0] == "unresolved"]
+    ended = sorted({r[key][2] for r in rows if r[key][0] == "failed"})
+    by_rule: dict[str, int] = {}
+    for r in rows:
+        if r[key][0] == "failed":
+            by_rule[r[key][1]] = by_rule.get(r[key][1], 0) + 1
+    rule_words = {"drawdown": "the drawdown limit", "daily_loss_limit": "the daily loss limit", "position_limit": "the position limit",
+                  "max_trading_days": "the maximum trading days", "max_calendar_days": "the maximum calendar days"}
+    which = "Under the stricter (conservative) reading" if con_ok else "Under the optimistic reading (the stricter one cannot be given)"
+    words = (f"{which}, the account started on each of the {len(rows)} trading days survived to the end of the data {u} times and failed {f} times")
+    if f:
+        words += " (" + "; ".join(f"{v} by {rule_words.get(k, k.replace('_', ' '))}" for k, v in sorted(by_rule.items(), key=lambda kv: -kv[1]))
+        words += (f"; {'all ' + str(f) if f > 1 else 'it'} failed on {_day(ended[0])})" if len(ended) == 1 else ")")
+    words += (". The rules have no profit target, so no start can pass and no pass rate is given. Surviving to the end of the data is not "
+              "passing: the late starts had only a few days left in which to fail.")
+    if con_ok and opt["failed"] != f:
+        words += f" The kinder reading of what happened inside the trades counts {opt['failed']} failures."
+    return {"answer_kind": "survival", "reading": "conservative" if con_ok else "optimistic", "starts": len(rows), "failed": f,
+            "survived_to_end_of_data": u, "still_running": u, "still_running_starts": running[:60], "still_running_starts_all_listed": len(running) <= 60,
+            "failed_by_rule": by_rule, "all_failed_on": ended[0] if len(ended) == 1 and f > 1 else None,
+            "kinder_reading_failed": opt["failed"] if con_ok else None, "words": words}
+
+
+def _drop_rates(block: dict | None) -> None:
+    """With no profit target a pass rate is always 0 and says nothing: it is not given at all (users r2 A4)."""
+    if isinstance(block, dict):
+        for k in _RATE_KEYS:
+            block.pop(k, None)
+
+
+def _failing_day_words(fday_by_start: list[tuple[str, str, float]]) -> dict:
+    """users r2 A6: the failing day's result start by start, said plainly. The page gave the median of 12 failures (-$239.51) and the
+    assistant the day-one start's own figure (-$222.76) for 'the same moment': both are right, for different starts (each start reaches its
+    own highest equity, so its threshold, and the distance left to it on the last day, differ). So the values are listed with their starts
+    when there are few, and one sentence says when every failure fell on the same day."""
+    groups: dict[float, list[str]] = {}
+    for start, _day_, v in fday_by_start:
+        groups.setdefault(v, []).append(start)
+    values = [{"result": v, "starts": len(s), "start_days": s[:10]} for v, s in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))]
+    days = sorted({d for _s, d, _v in fday_by_start})
+    n = len(fday_by_start)
+    lead = (f"All {n} failures fell on {_day(days[0])}" if n > 1 and len(days) == 1 else f"The failure fell on {_day(days[0])}" if n == 1 else "")
+    if len(values) <= 4:
+        parts = []
+        for g in values:
+            who = ("every one of them" if g["starts"] == n and n > 1 else "the start of " + _day(g["start_days"][0]) if g["starts"] == 1
+                   else f"{g['starts']} of them")
+            parts.append(f"{_money(g['result'])} for {who}")
+        said = "that day's trading came to " + ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
+        words = (lead + ": " + said if lead else said[0].upper() + said[1:]) + "."
+    else:
+        words = (lead + "." if lead else "")
+    if len(values) > 1:
+        words += (" Each start is a different account: it reaches its own highest equity, so its drawdown threshold, and the distance left to it "
+                  "on the failing day, differ from start to start. A single start followed day by day, as in the assistant's answer about one account, gives "
+                  "that start's own figure.")
+    return {"values": values[:20], "all_on_one_day": days[0] if n > 1 and len(days) == 1 else None, "words": words.strip()}
+
+
+def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, survival: bool = False) -> dict:
     con_ok = all(r["con"] is not None for r in rows)
     out: dict[str, Any] = {"starts": len(rows), "decided_starts": sum(r["decided"] for r in rows)}
     out["decided"] = _decided_counts(rows)
     out["conservative"] = _rate([r["con"] for r in rows]) if con_ok else None
     out["optimistic"] = _rate([r["opt"] for r in rows])
-    out["pass_rate"] = _headline(rows, con_ok, out["conservative"], out["optimistic"])
+    out["pass_rate"] = (_survival(rows, con_ok, out["conservative"], out["optimistic"]) if survival
+                        else _headline(rows, con_ok, out["conservative"], out["optimistic"]))
     main = [r["con"] for r in rows] if con_ok else [r["opt"] for r in rows]
     out["figures_below_are_of"] = "the conservative reading" if con_ok else "the optimistic reading (the conservative one cannot be given: trades without a path)"
     days = sorted(o[3] for o in main if o[0] == "passed")
@@ -178,7 +260,8 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int) -> dic
         out["failing_day_result"] = {"median": round(float(q[1]), 2), "p25": round(float(q[0]), 2), "p75": round(float(q[2]), 2), "worst": fday[0], "best": fday[-1],
                                      "failures": len(fday), "is": "the trading result in dollars of the day each failed attempt ended (the drawdown or the daily loss "
                                      "limit), after costs. The simulator closes an account the drawdown rule ends at its threshold, so that day's loss is at most the distance "
-                                     "left to the threshold: a day near the whole allowance is one big day, a small one ends a slow bleed"}
+                                     "left to the threshold: a day near the whole allowance is one big day, a small one ends a slow bleed",
+                                     **_failing_day_words([(r["start"], o[2], o[5]) for r, o in zip(rows, main) if o[0] == "failed" and o[5] is not None])}
     fails: dict[str, int] = {}
     for o in main:
         if o[0] == "failed":
@@ -198,8 +281,15 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int) -> dic
     blk = max(1, min(blk, len(main) // 2))
     passed = np.array([o[0] == "passed" for o in main], dtype=float)
     resolved = np.array([o[0] != "unresolved" for o in main], dtype=float)
-    out["interval_95"] = _block_interval(passed, resolved, blk, n_boot, seed)
-    out["interval_is"] = INDEPENDENCE_NOTE
+    if survival:  # no start can pass: no rate, and no interval on one (users r2 A4: "0.0% to 85.3%" for an account that never passes)
+        _drop_rates(out["conservative"])
+        _drop_rates(out["optimistic"])
+        out["interval_95"], out["interval_is"] = None, NO_INTERVAL_WITHOUT_TARGET
+        return out
+    iv = out["interval_95"] = _block_interval(passed, resolved, blk, n_boot, seed)
+    # users r2 A4: the number itself, never a placeholder a page has to fill (it printed "about — independent pieces" when there was none)
+    out["interval_is"] = INDEPENDENCE_NOTE.replace("only `effective_blocks` independent pieces",
+                                                   f"only about {iv['effective_blocks']:g} independent pieces" if iv else "only a few independent pieces")
     return out
 
 
@@ -216,7 +306,8 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     if not path.days:
         return {"status": "no_trades", "reading": reading(r), "note": "The path has no trades: nothing was simulated."}
     rows = _starts(path, R)
-    out = {"reading": reading(r), "what_this_is": "Historical: an account started on every trading day of the path and followed over the trades that really came after it. "
+    survival = r.profit_target is None  # users r2 A4: no target, no pass: the answer is survival, and the page follows `answer_kind`
+    out = {"reading": reading(r), "answer_kind": "survival" if survival else "pass_rate", "what_this_is": "Historical: an account started on every trading day of the path and followed over the trades that really came after it. "
            "Not a Monte Carlo simulation and not a forecast.",
            "path": {"first_day": path.days[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days), "trades": path.trades,
                     "level_of_detail": path.level(), "trades_by_level": {k: v for k, v in path.levels.items() if v}, "trades_open_together": path.overlapping,
@@ -224,7 +315,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
                     "trades_spanning_days": path.spanning_days,
                     # users r1 #17: what one trade holds, so the size multiple can be chosen knowing it (the backtest's own contracts, before `size`)
                     "contracts_per_trade_before_size": _spread([t.contracts / (1.0 if isinstance(trades, Path) else size) for d in path.days for t in d[2]])},
-           "size": size, **_summary(rows, block_days, n_boot, seed)}
+           "size": size, **_summary(rows, block_days, n_boot, seed, survival)}
     # every start's outcome, from the SAME rows the counts above come from (the page's strip and table by year read these, and a
     # second computation of them once disagreed with the headline: users r1 #1)
     con_ok = all(x["con"] is not None for x in rows)
@@ -234,7 +325,76 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
                                  "optimistic_status": x["opt"][0]} for x in rows]
     # the figures the account page leads with, in one sentence, so the assistant quotes the same numbers the page shows (users r1 #9:
     # the answer led with the rate over decided starts only, 144 passed / 522 failed = 21.62%, above both readings' 20.28% and 20.42%)
+    if r.drawdown is not None:
+        # users r2 A6: a $9,663 trailing intraday limit failed here on a backtest whose page gave its largest fall as $9,662.68, and neither page
+        # said its basis. The backtest page measures closed trades at the end of each day; this one follows equity with open results included
+        out["drawdown_basis"] = (("This page's drawdown follows equity with open profit and loss included (" + ("at mid prices, for a stored options backtest"
+                                  if path.level() == "mae_mfe" else "the trades' own marks") + "), so its highest equity, and a trailing threshold with it, can "
+                                  "run higher than the backtest page's largest fall from a peak, which is measured on closed trades at the end of each day. "
+                                  "The same dollar figure can survive there and fail here.") if r.drawdown.kind == "trailing_intraday" else
+                                 ("This page's static drawdown is a fixed level below the starting balance, touched by equity with open profit and loss included; "
+                                  "the backtest page's largest fall from a peak is another measure (from the highest closing balance, on closed trades at the end of each day).")
+                                 if r.drawdown.kind == "static" else
+                                 ("This page's end-of-day drawdown follows the closing balance at the end of each trading day, the basis of the backtest page's "
+                                  "largest fall from a peak; it also ends an account whose open loss touches the threshold during the day."))
     h = out["pass_rate"]
+    if survival:
+        _survival_words(out, h)
+    else:
+        _pass_rate_words(out, h)
+    sens = {}
+    if commissions:
+        rows_c = []
+        for c in commissions:
+            rr = r.model_copy(update={"fees": r.fees.model_copy(update={"commission_per_contract": float(c)})})
+            p = compile_path(trades, size, float(c)) if not isinstance(trades, Path) else None
+            if p is None:
+                break
+            s = _summary(_starts(p, _R(rr)), block_days, max(200, n_boot // 4), seed, survival)
+            rows_c.append({"commission_per_contract": c, "conservative": s["conservative"], "optimistic": s["optimistic"], "interval_95": s["interval_95"]})
+        sens["commission"] = rows_c
+    if sizes:
+        rows_s = []
+        for k in sizes:
+            p = compile_path(trades, size * float(k), r.fees.commission_per_contract) if not isinstance(trades, Path) else None
+            if p is None:
+                break
+            s = _summary(_starts(p, R), block_days, max(200, n_boot // 4), seed, survival)
+            rows_s.append({"size_multiple": k, "conservative": s["conservative"], "optimistic": s["optimistic"], "interval_95": s["interval_95"],
+                           "median_trading_days_to_pass": (s.get("trading_days_to_pass") or {}).get("median")})
+        sens["size"] = rows_s
+        sens["size_assumes"] = "every trade's result, costs and unrealised values scale with its contracts and the fills do not change; fractional multiples are not whole contracts"
+    if sens:
+        out["sensitivity"] = sens
+    if control is not None:
+        cp = control if isinstance(control, Path) else compile_path(control, size, r.fees.commission_per_contract)
+        if cp.days:
+            cs = _summary(_starts(cp, R), block_days, n_boot, seed, survival)
+            out["control"] = {"path": {"first_day": cp.days[0][0].isoformat(), "last_day": cp.days[-1][0].isoformat(), "trades": cp.trades},
+                              **{k: cs[k] for k in ("starts", "pass_rate", "decided", "conservative", "optimistic", "interval_95", "failed_by_rule")},
+                              "trading_days_to_pass": cs.get("trading_days_to_pass")}
+            a = (out["conservative"] or out["optimistic"]).get("pass_rate_percent")
+            b = (cs["conservative"] or cs["optimistic"]).get("pass_rate_percent")
+            out["control"]["difference_percent_points"] = None if a is None or b is None else round(a - b, 2)
+            out["control"]["note"] = ("The two rates come from different paths, each with its own block-bootstrap interval; overlapping intervals mean the "
+                                      "difference is within what these data can tell apart." if not survival else
+                                      "The rules have no profit target: the two paths are compared by their failures and their starts still running, not by a rate.")
+    return out
+
+
+def _survival_words(out: dict, h: dict) -> None:
+    """The sentences of an account with no profit target (users r2 A4): survival counts, no rate."""
+    out["answer"] = h["words"] + " These are the figures the account page leads with."
+    u = h["still_running"]
+    out["censoring"] = (f"{u} starts were still running when the data ended: they survived to the end of the data, which is not a pass (the rules have no "
+                        "profit target). They are mostly the late starts, which had only a few days in which to fail.")
+    if out["decided_starts"] < out["starts"]:
+        out["not_decided"] = (f"{out['starts'] - out['decided_starts']} starts end differently under the two orders of the unknown values inside a bar or a trade "
+                              "(or have trades without a path, or trades open together): the stricter and the kinder reading's counts bound the answer.")
+
+
+def _pass_rate_words(out: dict, h: dict) -> None:
+    """The sentences of an account with a profit target: the pass rate the page leads with."""
     which = "the stricter (conservative) reading" if h["reading"] == "conservative" else "the optimistic reading (the stricter one cannot be given)"
     named = ""
     if h["still_running"]:
@@ -258,40 +418,3 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     if out["decided_starts"] < out["starts"]:
         out["not_decided"] = (f"{out['starts'] - out['decided_starts']} starts end differently under the two orders of the unknown values inside a bar or a trade "
                               "(or have trades without a path, or trades open together): the conservative and optimistic rates bound the answer.")
-    sens = {}
-    if commissions:
-        rows_c = []
-        for c in commissions:
-            rr = r.model_copy(update={"fees": r.fees.model_copy(update={"commission_per_contract": float(c)})})
-            p = compile_path(trades, size, float(c)) if not isinstance(trades, Path) else None
-            if p is None:
-                break
-            s = _summary(_starts(p, _R(rr)), block_days, max(200, n_boot // 4), seed)
-            rows_c.append({"commission_per_contract": c, "conservative": s["conservative"], "optimistic": s["optimistic"], "interval_95": s["interval_95"]})
-        sens["commission"] = rows_c
-    if sizes:
-        rows_s = []
-        for k in sizes:
-            p = compile_path(trades, size * float(k), r.fees.commission_per_contract) if not isinstance(trades, Path) else None
-            if p is None:
-                break
-            s = _summary(_starts(p, R), block_days, max(200, n_boot // 4), seed)
-            rows_s.append({"size_multiple": k, "conservative": s["conservative"], "optimistic": s["optimistic"], "interval_95": s["interval_95"],
-                           "median_trading_days_to_pass": (s.get("trading_days_to_pass") or {}).get("median")})
-        sens["size"] = rows_s
-        sens["size_assumes"] = "every trade's result, costs and unrealised values scale with its contracts and the fills do not change; fractional multiples are not whole contracts"
-    if sens:
-        out["sensitivity"] = sens
-    if control is not None:
-        cp = control if isinstance(control, Path) else compile_path(control, size, r.fees.commission_per_contract)
-        if cp.days:
-            cs = _summary(_starts(cp, R), block_days, n_boot, seed)
-            out["control"] = {"path": {"first_day": cp.days[0][0].isoformat(), "last_day": cp.days[-1][0].isoformat(), "trades": cp.trades},
-                              **{k: cs[k] for k in ("starts", "pass_rate", "decided", "conservative", "optimistic", "interval_95", "failed_by_rule")},
-                              "trading_days_to_pass": cs.get("trading_days_to_pass")}
-            a = (out["conservative"] or out["optimistic"])["pass_rate_percent"]
-            b = (cs["conservative"] or cs["optimistic"])["pass_rate_percent"]
-            out["control"]["difference_percent_points"] = None if a is None or b is None else round(a - b, 2)
-            out["control"]["note"] = ("The two rates come from different paths, each with its own block-bootstrap interval; overlapping intervals mean the "
-                                      "difference is within what these data can tell apart.")
-    return out

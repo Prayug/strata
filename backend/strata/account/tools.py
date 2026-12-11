@@ -128,7 +128,16 @@ def account_page(result_id: Any, rules: Any, size: float) -> str | None:
     if result_id is None:
         return None
     text = rules if isinstance(rules, str) else json.dumps(rules, separators=(",", ":"), ensure_ascii=False)
-    return f"/account?backtest={quote(str(result_id), safe='')}&rules={quote(text, safe='')}&size={size:g}"
+    return f"/account?backtest={quote(str(result_id), safe='')}&rules={quote(text, safe='')}&size={_exact(size)}"
+
+
+def _exact(size: float) -> str:
+    """The size as it was computed, digit for digit and never in exponent form (V13 fix7, review2 R2-8): `:g` kept 6 significant
+    digits (1.2345678 became 1.23457, so the page answered another question) and wrote 2.5e+06. The shortest decimal that reads
+    back as the same float, written out in full."""
+    from decimal import Decimal
+    text = format(Decimal(repr(float(size))), "f")
+    return text[:-2] if text.endswith(".0") else text
 
 
 def account_simulate(tk, rules: Any, trades: Any = None, result_id: Any = None, start_day: Any = None, size: Any = 1.0) -> dict:
@@ -163,7 +172,8 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
     if head:
         # a short history (the futures sample: about three months) is said in the same breath as the rate, not further down (users r1 #4)
         say = (out.get("answer") or head.get("say_first") or "") + (" " + src["sample"] if src.get("sample") else "")
-        head = {"say_first": say, **{k: v for k, v in head.items() if k != "say_first"}, "rule": SUBSET_RULE}
+        head = {"say_first": say, **{k: v for k, v in head.items() if k != "say_first"},
+                "rule": SURVIVAL_RULE if head.get("answer_kind") == "survival" else SUBSET_RULE}
     if isinstance(out.get("control"), dict):
         _mark_subset(out["control"])
     page = account_page(result_id, rules, k)
@@ -173,6 +183,8 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
 SUBSET_RULE = ("Lead with `say_first`: its rate is over every start less only the starts still running when the data ended, which it names. Never "
                "quote a rate computed on part of the starts (such as the starts both readings agree on, `decided_subset`) as the pass rate; if you "
                "mention one, say which starts it leaves out.")
+SURVIVAL_RULE = ("Lead with `say_first`: the rules have no profit target, so no start can pass and no pass rate is given. Say how many starts "
+                 "failed and how many survived to the end of the data; never call surviving to the end of the data a pass.")
 
 
 def _headline(out: dict) -> dict | None:
