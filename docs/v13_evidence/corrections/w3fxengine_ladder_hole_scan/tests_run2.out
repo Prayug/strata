@@ -1,0 +1,58 @@
+........................................................................ [ 25%]
+........................................................................ [ 50%]
+............................................F...........F............... [ 76%]
+....................................................................     [100%]
+=================================== FAILURES ===================================
+____ test_a1_a_settlement_where_a_minute_from_the_decision_qualified_fails _____
+
+    def test_a1_a_settlement_where_a_minute_from_the_decision_qualified_fails():
+        # (c) a minute from T to the close had a recent price for every leg: the exit is made there (a or b), not settled
+        t = _rec(A1_STORE, legs=WEEK, T=(FRI, 900), fill=(FRI, 960), kind="settlement", how="settle")
+        at_t = Store()  # the leg trades every minute: case a at 15:00
+        c = _check(_run(A1_PLAN, [t], at_t), "exits")
+        assert not c["ok"] and "recorded as settlement, but the stored bars make it on_time" in c["examples"][0], c
+        later = Store(holes={(FRI, FRI, 640.0, "C"): set(range(840, 930))})  # a trade again in the bar 15:30 to 15:31: case b at 15:31
+        c = _check(_run(A1_PLAN, [t], later), "exits")
+        assert not c["ok"] and "recorded as settlement, but the stored bars make it delayed" in c["examples"][0], c
+        assert "2025-09-05 15:31" in c["examples"][0], c
+        last_minute = Store(holes={(FRI, FRI, 640.0, "C"): set(range(840, 959))})  # only the bar 15:59 to 16:00: case b at the close
+        c = _check(_run(A1_PLAN, [t], last_minute), "exits")
+>       assert not c["ok"] and "the stored bars make it delayed" in c["examples"][0], c
+E       AssertionError: {'name': 'exits', 'ok': True, 'checked': 1, 'failed': 0, ...}
+E       assert (not True)
+
+tests/test_v12_plan_audit.py:368: AssertionError
+_ test_an_exit_at_the_close_of_a_legs_last_session_is_its_settlement_and_never_an_on_time_sale _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x15ecd7ce0>
+
+    def test_an_exit_at_the_close_of_a_legs_last_session_is_its_settlement_and_never_an_on_time_sale(monkeypatch):
+        # the arbiter's forgery, in both forms R1 names: a "time: close" exit on the expiration day (16:00), and an exit_at_close
+        # early-close exit of a leg expiring that day (13:00). The forged record sells the leg at the bar ending at the close (age 0,
+        # labelled on_time, money consistent, no settled flag): every other check accepts it, R1 alone rejects it
+        cases = ((Store(), D1, _plan(exits={"time": "close"}), 960),
+                 (Store(days=(EC,), exps={EC: [EC]}), EC, _plan(early_close="exit_at_close"), 780))
+        for st, d, plan, close in cases:
+            legs = (("c", "buy", "C", 640.0, 1, d),)
+            m = _moments((d,))
+            good = _rec(st, legs=legs, d=d, T=(d, close), fill=(d, close), kind="settlement", how="settle")
+            res = _run(plan, [good], st, m)
+            assert res["ok"], (d, _bad(res))
+            forged = _rec(st, legs=legs, d=d, T=(d, close), fill=(d, close), kind="on_time", reason="custom_exit")
+            assert forged["legs"][0]["exit_print_age_seconds"] == 0 and forged["legs"][0]["exit_print_ts"] == _ts(d, close)
+            res = _run(plan, [forged], st, m)
+            c = _check(res, "exits")
+            assert not c["ok"] and c["failed"] == 1, (d, c)
+            assert "(ruling R1), so the kind is settlement, not on_time" in c["examples"][0], c
+            assert "was not settled against the official close" in c["examples"][0], c
+            assert [n for n, _ in _bad(res)] == ["exits"], _bad(res)
+            with monkeypatch.context() as mp:  # without the R1 check the forgery passes every check: R1 is what catches it
+                mp.setattr(A, "_close_of_expiration", lambda *a, **k: [])
+>               assert _run(plan, [forged], st, m)["ok"]
+E               assert False
+
+tests/test_v12_plan_audit.py:600: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_v12_plan_audit.py::test_a1_a_settlement_where_a_minute_from_the_decision_qualified_fails
+FAILED tests/test_v12_plan_audit.py::test_an_exit_at_the_close_of_a_legs_last_session_is_its_settlement_and_never_an_on_time_sale
+2 failed, 282 passed in 33.91s

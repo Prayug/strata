@@ -1,0 +1,11 @@
+confirmed SPY. 68 of the 2,743 sessions on which the conditions can be checked (2.5%) meet them; on the other 8 of the period's 2,751 sessions they cannot be checked. On 41 of 68 qualifying sessions (60.3%), the close is above the previous close.
+ note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+ note: 8 sessions could not be evaluated and are left out: something the conditions or the measure need does not exist for them, for example a session beyond either end of the history, or a value that is not stored.
+ note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+{"measure": {"type": "count", "selected": 68, "in_period": 2751, "not_evaluable": 8, "evaluable": 2743, "percent": 2.4790375501275976}}
+ more: {"measure": {"type": "frequency", "k": 41, "n": 68, "percent": 60.294117647058826, "outcome_unknown": 0, "baseline": {"k": 1502, "n": 2743, "percent": 54.757564710171344}, "interval_95": [48.42, 71.07], "against_other_sessions": {"other_k": 1461, "other_n": 2675, "other_percent": 54.61682242990654, "difference_points": 5.677295217152278, "p_value": 0.3529620738144903}}}
+Traceback (most recent call last):
+  File "<scratch>/findings/recompute-studies/run_strata3.py", line 20, in <module>
+    print("selected only mine:", sorted(set(mine["days"]) - set(rec["selected"])), "only strata:", sorted(set(rec["selected"]) - set(mine["days"])))
+                                                            ^^^^^^^^^^^^^^^^^^^^
+TypeError: 'int' object is not iterable

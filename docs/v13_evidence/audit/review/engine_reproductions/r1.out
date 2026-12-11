@@ -1,0 +1,29 @@
+
+== long call 10:00->15:30 cap default: run@0/0 confirmed 44 trades net -30.00; run@0.70/3% confirmed 44 trades net -427.00
+   skips @0/0: []
+   skips @0.7/3: []
+   recostable: True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry never used more than 0.3% of the account, so the costs can 
+   recost at own costs max abs diff vs record: 0.0
+   recost -> 44 trades net -427.00  (new run: 44 trades net -427.00)
+   per-trade differences (date, recost, new run): 0 []
+   cost_grid cell (0.70, 3%): -427.00000000000045 | empty note: 
+   recostable(run@0.7/3): True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry never used more tha
+   recost of the costly run to 0/0 -> 44 trades net -30.00 (new run @0/0: 44 trades net -30.00)
+
+== long call hold to exp, capital 3000: run@0/0 confirmed 44 trades net -815.00; run@0.70/3% confirmed 44 trades net -1013.95
+   skips @0/0: []
+   skips @0.7/3: []
+   recostable: True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry never used more than 9.5% of the account, so the costs can 
+   recost at own costs max abs diff vs record: 0.0
+   recost -> 44 trades net -1013.95  (new run: 44 trades net -1013.95)
+   per-trade differences (date, recost, new run): 0 []
+   cost_grid cell (0.70, 3%): -1013.9536621093752 | empty note: 
+   recostable(run@0.7/3): True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry never used more tha
+   recost of the costly run to 0/0 -> 44 trades net -815.00 (new run @0/0: 44 trades net -815.00)
+
+== long call 3 entries a day, capital 2500: run@0/0 confirmed 132 trades net 210.00; run@0.70/3% confirmed 132 trades net -897.12
+   skips @0/0: []
+   skips @0.7/3: []
+   recostable: False The positions open at one entry used 29.7% of the account; above 25% other costs could change which trades the account can afford.
+   recost at own costs max abs diff vs record: 0.0
+   recostable(run@0.7/3): False The positions open at one entry used 39.3% of the account; above 25% other costs could change which trades the account can afford.

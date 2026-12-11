@@ -1,0 +1,18 @@
+horizon = 23   A close above the month's final close... (close < period_close month 0)
+horizon = 23   B close above last month's final close (period_close month -1)
+horizon = 19   C close above its own 20-session average (rolling, ending_day 0)
+horizon = 2   D next close above today's OPEN (open day 0 -> close day 1)
+horizon = 5   E close 5 sessions later above close (the case the fix covers)
+
+SYNTHETIC null (driftless walk, 2,500 sessions, 21-session 'months', intraday 70% of a session's variance), 400 histories
+  A: Wilson 95% range misses the true 50%: 54.5%   z-test p<0.05 for an unrelated condition: 46.8%   (nominal 5%)
+  B: Wilson 95% range misses the true 50%: 55.2%   z-test p<0.05 for an unrelated condition: 48.0%   (nominal 5%)
+  C: Wilson 95% range misses the true 50%: 50.8%   z-test p<0.05 for an unrelated condition: 47.8%   (nominal 5%)
+  D: Wilson 95% range misses the true 50%: 10.2%   z-test p<0.05 for an unrelated condition: 9.2%   (nominal 5%)
+
+REAL SPY (sandbox), where: previous close below its 50-session average
+  A status=confirmed k/n=1608/2785 percent=57.73788150807899 interval_95=[53.5826, 61.8932] interval_method=block p_value=None withheld=yes
+  B status=confirmed k/n=786/2793 percent=28.141783029001076 interval_95=[24.5629, 31.7207] interval_method=block p_value=None withheld=yes
+  C status=confirmed k/n=691/2793 percent=24.740422484783387 interval_95=[22.2286, 27.2523] interval_method=block p_value=None withheld=yes
+  D status=confirmed k/n=1511/2792 percent=54.1189111747851 interval_95=[51.9889, 56.2489] interval_method=block p_value=None withheld=yes
+  E status=confirmed k/n=1607/2788 percent=57.639885222381636 interval_95=[54.3447, 60.9351] interval_method=block p_value=None withheld=yes

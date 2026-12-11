@@ -1,0 +1,31 @@
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3037: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3038: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[None, :]
+OK   sharpe = mean/std(n-1) * sqrt(252) of daily returns from the starting capital: observed -3.9617178823835406 expected -3.9617178823835406
+OK   volatility: observed 0.43238306097150697 expected 0.43238306097150697
+OK   sortino (downside deviation over all days): observed -4.698412243661717 expected -4.698412243661717
+OK   total_return: observed -0.03500000000000003 expected -0.03500000000000003
+OK   net_pnl: observed -3500.0 expected -3500.0
+OK   win_rate: observed 0.4 expected 0.4
+OK   profit_factor = gross wins / gross losses: observed 0.46153846153846156 expected 0.46153846153846156
+OK   expectancy = mean trade: observed -700.0 expected -700.0
+OK   t_stat of the mean trade: observed -0.5833333333333334 expected -0.5833333333333334
+OK   payoff_ratio: observed 0.6923076923076924 expected 0.6923076923076924
+OK   return_on_capital_at_risk: observed -0.14 expected -0.14
+
+-- drawdown: the account starts at 100,000 and its lowest end-of-day value is 94,000
+DIFF max_drawdown: observed -0.010526315789473717 expected -0.06000000000000005
+DIFF max_drawdown_dollars: observed -1000.0 expected -6000.0
+DIFF longest_drawdown_sessions: observed 1.0 expected 5
+DIFF series drawdown curve: observed [0.0, -0.0105, 0.0, 0.0, -0.0052] expected [-0.05, -0.06, -0.04, -0.03, -0.035]
+
+-- a test that loses on its first day and never recovers: 100,000 -> 99,546 and flat
+DIFF max_drawdown: observed 0.0 expected -0.0045399999999999885
+DIFF max_drawdown_dollars: observed 0.0 expected -454.0
+DIFF calmar (cagr / |max drawdown|) is defined: observed None expected 1.0
+
+-- annualising: 5 daily returns span 5 sessions; the code divides by the calendar days from the first row to the last
+     years used by the code 0.01643 (6 calendar days); 5 sessions / 252 = 0.01984; cagr observed -0.8857, with 5/252 years -0.8340
+
+DIFFERENCES: ['max_drawdown', 'max_drawdown_dollars', 'longest_drawdown_sessions', 'max_drawdown', 'max_drawdown_dollars', 'calmar (cagr / |max drawdown|) is defined']

@@ -1,0 +1,9 @@
+zero trades: None
+one trade: None
+all losses, one a session, same amount: {'n': 30, 'mean': -10.0, 'standard_error': 0.0, 'low': -10.0, 'high': -10.0, 't': None, 'p_value': None, 'method': 'trades'}
+30 trades all on one day: {'n': 30, 'mean': 14.5, 'method': 'sessions', 'sessions': 1, 'periods': 1, 'standard_error': None, 'low': None, 'high': None, 't': None, 'p_value': None, 'withheld': 'the trades overlap and give only 1 non-overlapping stretch (at least 12 are needed for a test)'} {'sessions': 1, 'crowded': 1, 'lag': 0, 'independent': False}
+one crowded session among 36: {'n': 37, 'mean': 0.0541, 'method': 'sessions', 'sessions': 36, 'periods': 36, 'standard_error': 0.1548, 'low': -0.2602, 'high': 0.3683, 't': 0.3492, 'p_value': 0.729}
+300 one-session trades, ONE held 35 sessions: {'sessions': 300, 'crowded': 0, 'lag': 35, 'independent': False} periods 8 | p: None | the trades overlap and give only 8 non-overlapping stretches (at least 12 are needed for a test)
+50 trades never closed (no exit date), entered on consecutive sessions: {'sessions': 50, 'crowded': 0, 'lag': 0, 'independent': True}
+held to Friday (long), 250 sessions: lag [4], withheld 0, 95% range misses zero 4.2% of 1000  (nominal 5%)
+held to Friday (long), 120 sessions: lag [4], withheld 0, 95% range misses zero 5.5% of 1000  (nominal 5%)

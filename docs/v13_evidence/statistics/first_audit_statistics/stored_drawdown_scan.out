@@ -1,0 +1,15 @@
+stored engine results with an equity series: 152; with a stored max_drawdown that differs from the one measured from the starting capital: 50
+  00244924d697: stored -0.194% (-193.60)  from the starting capital -0.555% (-555.30)  stored calmar -1.4784849196155971
+  01744b133548: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  089911c43372: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  0ab055c978d4: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  0fb62147db5f: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  1899e068c4b4: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  7509a39880b6: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  964fa172e8a9: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  9f3845ecbf6d: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  b651f65f7f1e: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  dd188590c953: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  ff2752a61cb4: stored 0.000% (0.00)  from the starting capital -0.360% (-360.30)  stored calmar None
+  of these, stored as NO drawdown at all (0.0): 28
+stored plan backtests with an equity curve: 28; with a stored max_drawdown_dollars that differs: 0

@@ -1,0 +1,100 @@
+03:54:22 == startup (load 11.44)
+03:54:28 startup warm 0 {'health': 5.93, 'library_first_page': 5.998, 'index_html': 6.006}
+03:54:29 startup warm 1 {'health': 0.871, 'library_first_page': 0.914, 'index_html': 0.921}
+03:54:31 startup warm 2 {'health': 0.861, 'library_first_page': 0.899, 'index_html': 0.906}
+03:54:32 startup warm 3 {'health': 0.821, 'library_first_page': 0.858, 'index_html': 0.863}
+03:54:34 startup warm 4 {'health': 0.819, 'library_first_page': 0.857, 'index_html': 0.862}
+03:54:35 startup warm 5 {'health': 0.828, 'library_first_page': 0.867, 'index_html': 0.872}
+03:54:36 startup warm 6 {'health': 0.82, 'library_first_page': 0.857, 'index_html': 0.862}
+03:54:40 startup cold_no_bytecode 0 {'health': 2.779, 'library_first_page': 2.818, 'index_html': 2.828}
+03:54:43 startup cold_no_bytecode 1 {'health': 2.583, 'library_first_page': 2.622, 'index_html': 2.631}
+03:54:47 startup cold_no_bytecode 2 {'health': 2.677, 'library_first_page': 2.725, 'index_html': 2.738}
+03:54:50 startup cold_no_bytecode 3 {'health': 2.97, 'library_first_page': 3.014, 'index_html': 3.027}
+03:54:54 startup cold_no_bytecode 4 {'health': 2.991, 'library_first_page': 3.041, 'index_html': 3.053}
+03:55:04 == startup done in 42.8s
+03:55:04 == imports (load 13.61)
+03:55:07 == imports done in 2.8s
+03:55:07 == library (load 12.92)
+03:55:16 library list (first page, 200) 200 116097 first 0.0188 median 0.0207 worst 0.0265
+03:55:16 library list (limit 50) 200 54484 first 0.0177 median 0.0166 worst 0.0219
+03:55:16 library search q=candle 200 20145 first 0.0156 median 0.0139 worst 0.0158
+03:55:16 library search q=put%20credit 200 806 first 0.0145 median 0.0135 worst 0.0508
+03:55:16 library search kind=backtest 200 15875 first 0.0131 median 0.0138 worst 0.0167
+03:55:16 library open largest result 200 71492 first 0.0482 median 0.0187 worst 0.0252
+03:55:16 library largest result: card 200 4960 first 0.006 median 0.0018 worst 0.0019
+03:55:16 library largest result: trades page 200 417173 first 0.034 median 0.0213 worst 0.0234
+03:55:16 library one trade with prices (same trade again) 200 38103 first 0.0355 median 0.0292 worst 0.0312
+03:55:16 library one trade with prices (a different trade each time) 200 38350 first None median 0.0313 worst 0.0407
+03:55:16 library chart data: bars of one session 200 19871 first 0.0319 median 0.0272 worst 0.0298
+03:55:16 library chart data: bars (a different session each time) 200 19687 first None median 0.0309 worst 0.0425
+03:55:16 library open largest study 200 22564 first 0.042 median 0.0174 worst 0.0212
+03:55:16 library study: sessions page 200 27523 first 0.0053 median 0.0048 worst 0.0073
+03:55:16 library study: card (chart of an investigation) 200 1205 first 0.0107 median 0.0019 worst 0.0021
+03:55:16 library compare 3 backtests 200 166099 first 0.9485 median 0.1062 worst 0.1524
+03:55:16 library compare 3 backtests at other costs 200 166948 first 0.0975 median 0.1001 worst 0.138
+03:55:16 library investigation: group cards (largest group) 200 26647 first 0.024 median 0.0128 worst 0.0135
+03:55:16 library chart data: daily candles SPY 200 478647 first 0.0388 median 0.0379 worst 0.0413
+03:55:16 library chart data: 5-minute candles SPY, one month 200 35 first 0.0283 median 0.0115 worst 0.0206
+03:55:16 library older runs list 200 377839 first 0.0236 median 0.0233 worst 0.0705
+03:55:16 library open largest older run 200 192179 first 0.0179 median 0.0149 worst 0.0156
+03:55:16 library largest older run: trades 200 139396 first 0.0095 median 0.0088 worst 0.009
+03:55:16 library /api/health 200 188 first 0.0015 median 0.0011 worst 0.0013
+03:55:16 library /api/meta 200 48430 first 0.2067 median 0.0476 worst 0.0478
+03:55:16 library /api/overview 200 24988 first 0.1538 median 0.0963 worst 0.1046
+03:55:16 library /api/desktop 200 937 first 0.0093 median 0.0025 worst 0.0027
+03:55:16 library /api/ask/status 200 328 first 0.0029 median 0.0022 worst 0.0026
+03:55:16 library /api/ai/sessions 200 69790 first 0.0072 median 0.005 worst 0.0054
+03:55:16 library /api/settings 200 3247 first 0.0267 median 0.0221 worst 0.0265
+03:55:16 library / 200 543 first 0.0023 median 0.0022 worst 0.0035
+03:55:17 == library done in 9.3s
+03:55:17 == studies (load 12.77)
+03:55:30 study simple_green_days inline {'first': 1.2505, 'related': 0.063, 'identical': 0.1422} worst first 1.4041 
+03:55:46 study simple_green_days pool {'first': 1.68, 'related': 0.0678, 'identical': 0.1422} worst first 1.9182 
+03:56:02 study conditional_after_2pct_down inline {'first': 1.3501, 'related': 0.2307, 'identical': 0.2323} worst first 1.3739 
+03:56:20 study conditional_after_2pct_down pool {'first': 1.6792, 'related': 0.2293, 'identical': 0.2289} worst first 1.7237 
+03:56:36 study intraday_time_of_high inline {'first': 1.368, 'related': 0.2506, 'identical': 0.2393} worst first 1.3776 
+03:56:56 study intraday_time_of_high pool {'first': 1.7828, 'related': 0.2448, 'identical': 0.2844} worst first 2.1188 
+03:57:10 study intraday_target_before_stop inline {'first': 1.2938, 'related': 0.1802, 'identical': 0.2025} worst first 1.3592 
+03:57:28 study intraday_target_before_stop pool {'first': 1.7083, 'related': 0.1845, 'identical': 0.2095} worst first 1.8254 
+03:57:28 == studies done in 131.8s
+03:57:28 == backtests (load 9.65)
+04:01:00 == profile (load 13.45)
+04:01:34 profile backtest_single_0dte 28.794 confirmed None
+04:01:34 profile intraday_time_of_high 1.186 confirmed None
+04:01:34 profile intraday_target_before_stop 1.013 confirmed None
+04:01:34 profile simple_green_days 1.029 confirmed None
+04:01:34 == profile done in 33.7s
+04:01:34 == backtests (load 11.62)
+04:02:19 backtest inline 0 {'first': 17.3208, 'related': 13.52, 'identical': 13.7004} 
+04:03:01 backtest inline 1 {'first': 14.93, 'related': 13.8001, 'identical': 12.8232} 
+04:03:43 backtest inline 2 {'first': 14.5709, 'related': 13.3206, 'identical': 13.6781} 
+04:04:22 backtest inline 3 {'first': 13.6296, 'related': 12.2437, 'identical': 12.6193} 
+04:05:02 backtest inline 4 {'first': 14.1574, 'related': 13.6672, 'identical': 12.1285} 
+04:05:42 backtest inline 5 {'first': 13.3827, 'related': 11.9033, 'identical': 14.3021} 
+04:06:27 backtest inline 6 {'first': 15.3079, 'related': 14.1811, 'identical': 15.0733} 
+04:07:06 backtest pool 0 {'first': 13.7635, 'related': 13.1141, 'identical': 12.3666} 
+04:07:46 backtest pool 1 {'first': 13.9993, 'related': 12.3393, 'identical': 13.2266} 
+04:08:29 backtest pool 2 {'first': 15.559, 'related': 14.2606, 'identical': 12.3718} 
+04:08:29 == backtests done in 415.1s
+04:08:29 == batches (load 6.69)
+04:09:22 batch 5 0 38.238 {'confirmed': 5, 'withheld': 0, 'error': 0} 
+04:10:15 batch 5 1 38.127 {'confirmed': 5, 'withheld': 0, 'error': 0} 
+04:12:36 batch 20 0 125.55 {'confirmed': 20, 'withheld': 0, 'error': 0} 
+04:12:36 == batches done in 247.0s
+04:12:39 == mcp (load 10.96)
+04:14:20 mcp start 0.3384 list_tools 0.0013  
+04:14:20 mcp describe_data {'mcp_median': 0.0059, 'in_process_median': 0.0052, 'overhead_seconds': 0.0007, 'text_bytes': 4839}
+04:14:20 mcp plan_guide {'mcp_median': 0.0059, 'in_process_median': 0.0052, 'overhead_seconds': 0.0007, 'text_bytes': 38635}
+04:14:20 mcp plan_guide_study {'mcp_median': 0.0007, 'in_process_median': 0.0001, 'overhead_seconds': 0.0006, 'text_bytes': 18881}
+04:14:20 mcp check_plan {'mcp_median': 0.0121, 'in_process_median': 0.0101, 'overhead_seconds': 0.002, 'text_bytes': 743}
+04:14:20 mcp run_study_simple {'mcp_median': 0.0766, 'in_process_median': 0.0765, 'overhead_seconds': 0.0001, 'text_bytes': 1717}
+04:14:20 mcp run_study_intraday {'mcp_median': 0.1302, 'in_process_median': 0.126, 'overhead_seconds': 0.0042, 'text_bytes': 2559}
+04:14:20 mcp run_backtest {'mcp_median': 12.6342, 'in_process_median': 13.2232, 'overhead_seconds': -0.589, 'text_bytes': 7492}
+04:14:20 mcp get_result {'mcp_median': 0.0113, 'in_process_median': 0.0207, 'overhead_seconds': -0.0094, 'text_bytes': 8252}
+04:14:20 mcp get_trades {'mcp_median': 0.0104, 'in_process_median': 0.0104, 'overhead_seconds': 0.0, 'text_bytes': 13761}
+04:14:20 mcp get_trade {'mcp_median': 0.0117, 'in_process_median': 0.0102, 'overhead_seconds': 0.0015, 'text_bytes': 1412}
+04:14:20 mcp chart_data {'mcp_median': 0.011, 'in_process_median': 0.0104, 'overhead_seconds': 0.0006, 'text_bytes': 15385}
+04:14:20 mcp list_research {'mcp_median': 0.0033, 'in_process_median': 0.0026, 'overhead_seconds': 0.0007, 'text_bytes': 3713}
+04:14:20 == mcp done in 100.5s
+04:14:20 == bench (load 7.08)
+04:14:31 == bench done in 11.7s

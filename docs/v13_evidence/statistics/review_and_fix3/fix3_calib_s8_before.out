@@ -1,0 +1,5 @@
+  n1=10 n2=10 rate 0.5: expected min ~5.0; p<0.05 in 1.25% of 4000; methods {'fisher_exact': 3302, 'z': 698}
+  n1=12 n2=12 rate 0.5: expected min ~6.0; p<0.05 in 4.53% of 4000; methods {'z': 2749, 'fisher_exact': 1251}
+  n1=50 n2=950 rate 0.1: expected min ~5.0; p<0.05 in 3.73% of 4000; methods {'z': 2016, 'fisher_exact': 1984}
+  n1=20 n2=500 rate 0.4: expected min ~8.0; p<0.05 in 5.42% of 4000; methods {'z': 4000}
+  n1=30 n2=3000 rate 0.25: expected min ~7.5; p<0.05 in 4.60% of 4000; methods {'z': 4000}

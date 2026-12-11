@@ -1,0 +1,4 @@
+ANY(c1,c2) frequency | agree: True | selected: ['22', '25', '26', '27'] | not_evaluable: ['18', '19', '20', '21'] | {'k': 2, 'n': 4, 'percent': 50.0, 'baseline': {'k': 2, 'n': 4, 'percent': 50.0}}
+ANY(c1,c2) count | agree: True | selected: ['22', '25', '26', '27'] | not_evaluable: ['18', '19', '20', '21'] | {'evaluable': 4, 'percent': 100.0}
+NOT ALL(not c1, not c2)  (the same statement by De Morgan) frequency | agree: True | selected: ['22', '25', '26', '27'] | not_evaluable: ['18', '19', '20', '21'] | {'k': 2, 'n': 4, 'percent': 50.0, 'baseline': {'k': 2, 'n': 4, 'percent': 50.0}}
+NOT ALL(not c1, not c2)  (the same statement by De Morgan) count | agree: True | selected: ['22', '25', '26', '27'] | not_evaluable: ['18', '19', '20', '21'] | {'evaluable': 4, 'percent': 100.0}

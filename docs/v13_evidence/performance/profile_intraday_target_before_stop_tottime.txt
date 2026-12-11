@@ -1,0 +1,38 @@
+         1371814 function calls (1312581 primitive calls) in 1.013 seconds
+
+   Ordered by: internal time
+   List reduced from 1503 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      236    0.537    0.002    0.537    0.002 {method 'collect' of 'builtins.PyLazyFrame' objects}
+        5    0.044    0.009    0.044    0.009 {method 'to_list' of 'builtins.PySeries' objects}
+    22024    0.038    0.000    0.038    0.000 {method 'round' of 'numpy.ndarray' objects}
+     1395    0.020    0.000    0.020    0.000 {built-in method posix.scandir}
+        1    0.019    0.019    0.166    0.166 strata/plan/recheck.py:144(_attach_bars)
+13420/5613    0.014    0.000    0.052    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:200(_select_from)
+        8    0.011    0.001    0.090    0.011 strata/plan/backtest.py:207(option_sessions)
+   205460    0.010    0.000    0.011    0.000 {built-in method builtins.isinstance}
+    27530    0.009    0.000    0.064    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:48(_wrapfunc)
+        1    0.009    0.009    0.184    0.184 strata/plan/recheck.py:112(_read_sessions)
+        3    0.009    0.003    0.031    0.010 strata/plan/prices.py:103(stored)
+    16500    0.008    0.000    0.033    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:38(_wrapit)
+       37    0.007    0.000    0.007    0.000 {method 'to_numpy' of 'builtins.PySeries' objects}
+     2789    0.007    0.000    0.007    0.000 {method 'astype' of 'numpy.ndarray' objects}
+  22594/2    0.007    0.000    0.010    0.005 strata/plan/result.py:34(no_negative_zero)
+    12294    0.006    0.000    0.010    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:358(__init__)
+11000/5500    0.006    0.000    0.040    0.000 strata/plan/recheck.py:447(value)
+  11297/1    0.006    0.000    0.009    0.009 strata/plan/agree.py:190(_everything)
+     5503    0.005    0.000    0.005    0.000 {method 'copy' of 'numpy.ndarray' objects}
+       92    0.005    0.000    0.005    0.000 {built-in method marshal.loads}
+     6842    0.004    0.000    0.015    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:1065(_make_child_relpath)
+59892/59852    0.004    0.000    0.012    0.000 {built-in method builtins.getattr}
+     5504    0.004    0.000    0.004    0.000 {method 'searchsorted' of 'numpy.ndarray' objects}
+    12292    0.004    0.000    0.020    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:380(with_segments)
+        1    0.004    0.004    0.151    0.151 strata/plan/study.py:159(__init__)
+        2    0.004    0.002    0.011    0.006 strata/plan/study.py:392(first_event)
+     1089    0.004    0.000    0.008    0.000 {built-in method posix.stat}
+     5500    0.004    0.000    0.015    0.000 strata/plan/recheck.py:408(observations)
+    22024    0.004    0.000    0.063    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:3620(round)
+    42625    0.004    0.000    0.005    0.000 strata/plan/recheck.py:104(_number)
+
+

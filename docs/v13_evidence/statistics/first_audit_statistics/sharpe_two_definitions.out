@@ -1,0 +1,11 @@
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3037: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3038: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[None, :]
+account earning exactly the risk-free rate (4%): headline Sharpe -0.000 (expected 0)
+   its rolling chart: median +5.47, range +1.40 to +10.11  (expected: scattered around 0)
+   its Monte Carlo panel: median Sharpe +5.28, chance of a Sharpe below 0: 0.0%  (expected: median near 0, chance near 50%)
+stored engine results with a Sharpe: 112; the same account's ratio without the risk-free rate is higher by a median of 0.00 (largest 0.00); higher by more than 0.5 in 0, by more than 1.0 in 0; headline below zero but the other above zero in 0
+   t_auto: headline +0.07, rolling/Monte Carlo basis +0.07
+   ff34894dc9f9: headline -0.48, rolling/Monte Carlo basis -0.48
+   fecb54045ad3: headline +0.46, rolling/Monte Carlo basis +0.46

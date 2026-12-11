@@ -1,0 +1,9 @@
+qualifying (from the signal, 90 minutes): 26.9% of 394;  baseline as built (from the open, 390 minutes): 60.7% of 2000
+like-for-like (every other session from 14:30): 27.2% of 1606
+  check 'Sample size': ok=True  394 qualifying sessions in 273 separate weeks
+  check 'Different from the baseline': ok=True  p = 0.0000 against all sessions, the qualifying ones included, with whole weeks resampled
+  check 'Holds in later data': ok=True  first 70% of history: 26.6% of 282 vs baseline 60.7%; last 30% (from 2021-05-17): 27.7% of 112 vs baseline 60.5%
+  check 'Consistent across years': ok=False  above the overall baseline in 0 of 8 years with at least 5 qualifying sessions
+  check 'Direction, not just a wider range': ok=False  qualifying sessions end -0.04% from the entry on average versus +0.03% on other sessions (p = 0.070). A target is touched more often when ranges are wider, so a higher touch rate alone does not show a directional edge
+verdict observed: [mixed] Statistically different from the baseline over the whole period, but not consistently - see the checks that did not pass.
+verdict expected: [none] Not distinguishable from the baseline (the signal is noise; only the length of the window differs)

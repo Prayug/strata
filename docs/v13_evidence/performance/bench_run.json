@@ -1,0 +1,297 @@
+{
+ "at": "2026-12-11T12:14:20.477884+00:00",
+ "commit": "6411a65",
+ "engine_version": "7.1.0",
+ "python": "3.12.7",
+ "machine": "Darwin arm64",
+ "cpus": 10,
+ "calibration_seconds": 0.0793,
+ "quick": false,
+ "vectorised_speedup": 1211.0,
+ "storage_mb": 49.3,
+ "peak_rss_mb": 622.7,
+ "workloads": [
+  {
+   "name": "cold_ingest",
+   "seconds": 2.1253,
+   "what": "generate and store 61 sessions of intraday bars and option chains for two symbols",
+   "normalised": 26.807
+  },
+  {
+   "name": "cached_load",
+   "seconds": 0.0124,
+   "what": "read stored bars, build the price series, read one session's option chain",
+   "bars": 23790,
+   "normalised": 0.156
+  },
+  {
+   "name": "single_backtest",
+   "seconds": 0.2654,
+   "what": "put credit spread, 60 sessions of 30-minute chains",
+   "trades": 21,
+   "normalised": 3.348
+  },
+  {
+   "name": "sweep_12",
+   "seconds": 3.524,
+   "what": "12 backtests over expiration and delta, one process",
+   "backtests": 12,
+   "trades": 261,
+   "normalised": 44.449
+  },
+  {
+   "name": "feature_table_build",
+   "seconds": 0.0236,
+   "what": "load 16 years of daily bars and build the session feature table",
+   "normalised": 0.298
+  },
+  {
+   "name": "hypothesis_plan",
+   "seconds": 0.7673,
+   "what": "36 configurations with calendar-cluster tests on 16 years of sessions",
+   "configurations": 36,
+   "normalised": 9.678
+  },
+  {
+   "name": "condition_scan",
+   "seconds": 0.38,
+   "what": "39 single-condition configurations",
+   "normalised": 4.793
+  },
+  {
+   "name": "study_engine_one",
+   "seconds": 0.1211,
+   "what": "one configuration evaluated session by session through the rule engine",
+   "normalised": 1.527
+  },
+  {
+   "name": "vectorised_one",
+   "seconds": 0.0001,
+   "what": "the same configuration from the session feature table",
+   "normalised": 0.001
+  },
+  {
+   "name": "multi_symbol_study",
+   "seconds": 0.2402,
+   "what": "the same study on two symbols",
+   "symbols": 2,
+   "qualifying": 1311,
+   "normalised": 3.03
+  },
+  {
+   "name": "bulk_import",
+   "seconds": 0.1083,
+   "what": "stream a CSV of option quotes into per-session files",
+   "rows": 127920,
+   "rows_per_second": 1181163,
+   "peak_python_mb": 0.2,
+   "file_mb": 7.9,
+   "normalised": 1.366
+  },
+  {
+   "name": "graph_plan",
+   "seconds": 0.0006,
+   "what": "read a question into a validated research graph",
+   "normalised": 0.008
+  },
+  {
+   "name": "graph_run",
+   "seconds": 0.0863,
+   "what": "run its 11 steps on 16 years of sessions",
+   "analyses": 5,
+   "normalised": 1.089
+  },
+  {
+   "name": "pattern_explore",
+   "seconds": 0.0329,
+   "what": "every occurrence of an event with forward paths, horizons and regimes",
+   "occurrences": 129,
+   "normalised": 0.415
+  },
+  {
+   "name": "ide_debug_session",
+   "seconds": 0.0072,
+   "what": "replay one session's entry rule tick by tick with two watches and a breakpoint",
+   "ticks": 0,
+   "normalised": 0.091
+  },
+  {
+   "name": "ml_study",
+   "seconds": 0.7978,
+   "what": "two models on 16 years of sessions, scored out of sample",
+   "rows": 3771,
+   "normalised": 10.063
+  },
+  {
+   "name": "concurrent_jobs_3",
+   "seconds": 0.9976,
+   "sequential_seconds": 1.0363,
+   "speedup": 1.04,
+   "what": "three backtests in three worker processes (including process start-up)",
+   "normalised": 12.583
+  }
+ ],
+ "wall_seconds": 11.47,
+ "comparison": [
+  {
+   "name": "cold_ingest",
+   "seconds": 2.1253,
+   "baseline_seconds": 1.6813,
+   "ratio": 1.13,
+   "gated": true,
+   "relative": 1.32,
+   "regressed": false
+  },
+  {
+   "name": "cached_load",
+   "seconds": 0.0124,
+   "baseline_seconds": 0.0091,
+   "ratio": 1.21,
+   "gated": false,
+   "relative": 1.42,
+   "regressed": false
+  },
+  {
+   "name": "single_backtest",
+   "seconds": 0.2654,
+   "baseline_seconds": 0.3075,
+   "ratio": 0.77,
+   "gated": true,
+   "relative": 0.9,
+   "regressed": false
+  },
+  {
+   "name": "sweep_12",
+   "seconds": 3.524,
+   "baseline_seconds": 3.2052,
+   "ratio": 0.98,
+   "gated": true,
+   "relative": 1.14,
+   "regressed": false
+  },
+  {
+   "name": "feature_table_build",
+   "seconds": 0.0236,
+   "baseline_seconds": 0.027,
+   "ratio": 0.78,
+   "gated": false,
+   "relative": 0.91,
+   "regressed": false
+  },
+  {
+   "name": "hypothesis_plan",
+   "seconds": 0.7673,
+   "baseline_seconds": 0.8363,
+   "ratio": 0.82,
+   "gated": true,
+   "relative": 0.96,
+   "regressed": false
+  },
+  {
+   "name": "condition_scan",
+   "seconds": 0.38,
+   "baseline_seconds": 0.3973,
+   "ratio": 0.85,
+   "gated": true,
+   "relative": 1.0,
+   "regressed": false
+  },
+  {
+   "name": "study_engine_one",
+   "seconds": 0.1211,
+   "baseline_seconds": 0.1261,
+   "ratio": 0.86,
+   "gated": true,
+   "relative": 1.0,
+   "regressed": false
+  },
+  {
+   "name": "vectorised_one",
+   "seconds": 0.0001,
+   "baseline_seconds": 0.0001,
+   "ratio": 1.0,
+   "gated": false,
+   "relative": 1.04,
+   "regressed": false
+  },
+  {
+   "name": "multi_symbol_study",
+   "seconds": 0.2402,
+   "baseline_seconds": 0.2614,
+   "ratio": 0.82,
+   "gated": true,
+   "relative": 0.96,
+   "regressed": false
+  },
+  {
+   "name": "bulk_import",
+   "seconds": 0.1083,
+   "baseline_seconds": 0.0934,
+   "ratio": 1.03,
+   "gated": true,
+   "relative": 1.21,
+   "regressed": false
+  },
+  {
+   "name": "graph_plan",
+   "seconds": 0.0006,
+   "baseline_seconds": 0.0007,
+   "ratio": 0.8,
+   "gated": false,
+   "relative": 0.89,
+   "regressed": false
+  },
+  {
+   "name": "graph_run",
+   "seconds": 0.0863,
+   "baseline_seconds": 0.0839,
+   "ratio": 0.92,
+   "gated": true,
+   "relative": 1.07,
+   "regressed": false
+  },
+  {
+   "name": "pattern_explore",
+   "seconds": 0.0329,
+   "baseline_seconds": 0.0336,
+   "ratio": 0.87,
+   "gated": false,
+   "relative": 1.02,
+   "regressed": false
+  },
+  {
+   "name": "ide_debug_session",
+   "seconds": 0.0072,
+   "baseline_seconds": 0.0054,
+   "ratio": 1.2,
+   "gated": false,
+   "relative": 1.39,
+   "regressed": false
+  },
+  {
+   "name": "ml_study",
+   "seconds": 0.7978,
+   "baseline_seconds": 0.5356,
+   "ratio": 1.33,
+   "gated": true,
+   "relative": 1.55,
+   "regressed": false
+  },
+  {
+   "name": "concurrent_jobs_3",
+   "seconds": 0.9976,
+   "baseline_seconds": 1.0402,
+   "ratio": 0.86,
+   "gated": true,
+   "relative": 1.0,
+   "regressed": false
+  }
+ ],
+ "suite": {
+  "tolerance": 1.75,
+  "basis": "the run's median",
+  "machine": 0.96,
+  "suite_ratio": 0.86,
+  "suite_regressed": false
+ }
+}

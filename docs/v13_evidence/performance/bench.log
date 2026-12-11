@@ -1,0 +1,14 @@
+building the fixture (simulated option market + 16 years of daily bars)
+cached-data loading
+single backtest
+parameter sweep (12 backtests)
+hypothesis plan (vectorised)
+session-by-session study engine (the reference implementation)
+multi-symbol study
+streaming import
+research graph (question -> typed graph -> evidence, matched comparison, robustness, validation)
+pattern explorer
+condition debugger
+ML study (purged cross-validation, placebo, leakage probe, walk-forward signal)
+concurrent jobs
+ok 18.19

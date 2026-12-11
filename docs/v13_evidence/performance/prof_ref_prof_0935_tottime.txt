@@ -1,0 +1,53 @@
+         65868108 function calls (65633136 primitive calls) in 26.639 seconds
+
+   Ordered by: internal time
+   List reduced from 1380 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    14627    4.784    0.000    4.784    0.000 {method 'collect' of 'builtins.PyLazyFrame' objects}
+  1543065    1.070    0.000    1.070    0.000 {method 'searchsorted' of 'numpy.ndarray' objects}
+   253841    0.861    0.000    1.042    0.000 <scratch>/perf/ref/strata/engine/market.py:167(_fill_row)
+      714    0.856    0.001    2.192    0.003 <scratch>/perf/ref/strata/engine/market.py:61(__init__)
+   253128    0.822    0.000    3.280    0.000 <scratch>/perf/ref/strata/engine/engine.py:613(_mark_leg)
+        1    0.728    0.728   23.169   23.169 <scratch>/perf/ref/strata/engine/engine.py:1510(run)
+    20023    0.680    0.000    0.680    0.000 {method 'to_numpy' of 'builtins.PySeries' objects}
+      714    0.646    0.001    3.359    0.005 <scratch>/perf/ref/strata/engine/market.py:254(expand_trade_bars)
+   253128    0.640    0.000    2.632    0.000 <scratch>/perf/ref/strata/engine/rules.py:145(check_exits)
+  2098420    0.464    0.000    0.842    0.000 {built-in method builtins.sum}
+  4425086    0.437    0.000    0.452    0.000 {built-in method builtins.max}
+  1271344    0.422    0.000    1.657    0.000 <scratch>/perf/ref/strata/engine/market.py:223(__getitem__)
+   281911    0.402    0.000    6.837    0.000 <scratch>/perf/ref/strata/engine/engine.py:683(mark_all)
+  1550215    0.350    0.000    1.599    0.000 <repo>/backend/.venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:48(_wrapfunc)
+   517689    0.336    0.000    0.902    0.000 <scratch>/perf/ref/strata/engine/market.py:433(day_index)
+   253841    0.327    0.000    1.516    0.000 <scratch>/perf/ref/strata/engine/margin.py:72(requirement)
+  1543065    0.321    0.000    1.830    0.000 <repo>/backend/.venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:1459(searchsorted)
+  3861900    0.320    0.000    0.320    0.000 {method 'get' of 'dict' objects}
+4211536/4204344    0.281    0.000    0.306    0.000 {built-in method builtins.getattr}
+   255267    0.268    0.000    0.727    0.000 <repo>/backend/.venv/lib/python3.12/site-packages/pydantic/main.py:1036(__copy__)
+   282632    0.246    0.000    0.707    0.000 <scratch>/perf/ref/strata/engine/conditions.py:99(eval_leaf)
+      717    0.227    0.000    0.227    0.000 {built-in method new_str}
+   510521    0.223    0.000    1.854    0.000 <scratch>/perf/ref/strata/engine/market.py:453(price_at)
+   255267    0.221    0.000    1.398    0.000 <scratch>/perf/ref/strata/engine/engine.py:40(fill_price)
+   254554    0.218    0.000    1.630    0.000 <scratch>/perf/ref/strata/engine/engine.py:666(_update_position_values)
+   765802    0.213    0.000    0.405    0.000 /opt/anaconda3/lib/python3.12/copy.py:61(copy)
+   253841    0.205    0.000    0.809    0.000 <scratch>/perf/ref/strata/engine/margin.py:47(defined_risk_requirement)
+   255267    0.205    0.000    1.048    0.000 <repo>/backend/.venv/lib/python3.12/site-packages/pydantic/main.py:410(model_copy)
+   281911    0.200    0.000    9.332    0.000 <scratch>/perf/ref/strata/engine/rules.py:623(check_entry)
+   510521    0.191    0.000    0.745    0.000 <scratch>/perf/ref/strata/engine/market.py:450(last_bar)
+   281911    0.188    0.000    1.212    0.000 <scratch>/perf/ref/strata/engine/rules.py:645(entry_signal)
+   253128    0.188    0.000    0.538    0.000 <scratch>/perf/ref/strata/engine/market.py:198(find)
+     1450    0.187    0.000    0.187    0.000 {method 'row_tuples' of 'builtins.PyDataFrame' objects}
+  1023079    0.185    0.000    0.533    0.000 {built-in method builtins.min}
+  2758415    0.182    0.000    0.221    0.000 {built-in method builtins.isinstance}
+  3166712    0.178    0.000    0.178    0.000 {built-in method math.isfinite}
+      714    0.168    0.000    7.349    0.010 <scratch>/perf/ref/strata/engine/engine.py:1165(_trade_chain)
+   281911    0.168    0.000    2.048    0.000 <scratch>/perf/ref/strata/engine/engine.py:1435(margin_check)
+   565985    0.158    0.000    0.158    0.000 <scratch>/perf/ref/strata/core/calendar.py:167(fmt_hhmm)
+   255976    0.154    0.000    1.194    0.000 <scratch>/perf/ref/strata/engine/engine.py:215(price)
+   281911    0.151    0.000    0.955    0.000 <scratch>/perf/ref/strata/engine/conditions.py:258(evaluate)
+   253128    0.149    0.000    0.204    0.000 <scratch>/perf/ref/strata/engine/portfolio.py:157(margin_legs)
+   281911    0.148    0.000    2.824    0.000 <scratch>/perf/ref/strata/engine/rules.py:753(exit_phase)
+   763662    0.145    0.000    0.211    0.000 <scratch>/perf/ref/strata/engine/margin.py:39(_value_at)
+   253115    0.144    0.000    0.259    0.000 <scratch>/perf/ref/strata/engine/portfolio.py:152(front_dte)
+
+

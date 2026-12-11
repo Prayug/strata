@@ -1,0 +1,3 @@
+5ee864a4cf1f | failing checks: ['Consistent across years', 'Direction, not just a wider range'] | verdict: mixed - Statistically different from the baseline over the whole period, but not consistently - see the checks that di | title: None
+6471fd8bc38c | failing checks: ['Consistent across years', 'Direction, not just a wider range'] | verdict: mixed - Statistically different from the baseline over the whole period, but not consistently - see the checks that di | title: None
+71b67dcf14c1 | failing checks: ['Consistent across years', 'Direction, not just a wider range'] | verdict: mixed - Statistically different from the baseline over the whole period, but not consistently - see the checks that di | title: None

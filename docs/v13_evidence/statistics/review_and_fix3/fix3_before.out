@@ -1,0 +1,30 @@
+Part 1: 2500 sessions, 300 histories, 21-session 'months' (SYNTHETIC)  [before]
+  horizon   0  A month's final close > close
+  horizon   0  B close > last month's final close
+  horizon   0  C close > its 20-session average
+  horizon   1  D next close > today's open
+  horizon   5  E close 5 later > close
+  horizon  10  F close 10 later > close
+  A month's final close > close        range missed 50%: 48.7% of 300     | test p<0.05: 46.7% of 300 (p given in 300)
+  B close > last month's final close   range missed 50%: 52.7% of 300     | test p<0.05: 45.7% of 300 (p given in 300)
+  C close > its 20-session average     range missed 50%: 46.3% of 300     | test p<0.05: 41.7% of 300 (p given in 300)
+  D next close > today's open          range missed 50%: 8.7% of 300      | test p<0.05: 8.3% of 300 (p given in 300)
+  E close 5 later > close              range missed 50%: 7.3% of 300      | test p<0.05: 0.0% of 300 (p given in 0)
+  F close 10 later > close             range missed 50%: 8.0% of 300      | test p<0.05: 0.0% of 300 (p given in 0)
+Part 2: paired comparison, no real difference, 250 sessions, 300 histories (SYNTHETIC)  [before]
+  hold  1, entry every 1: lag -; p<0.05 in 2.7% (p given in 300); range missed 0 in 2.7%; verdict 'unlikely to be chance alone' in 2.7%  (nominal 5%)
+  hold  5, entry every 1: lag -; p<0.05 in 38.7% (p given in 300); range missed 0 in 38.7%; verdict 'unlikely to be chance alone' in 38.7%  (nominal 5%)
+  hold 10, entry every 1: lag -; p<0.05 in 52.7% (p given in 300); range missed 0 in 52.7%; verdict 'unlikely to be chance alone' in 52.7%  (nominal 5%)
+  hold  5, entry every 3: lag -; p<0.05 in 13.0% (p given in 300); range missed 0 in 13.0%; verdict 'unlikely to be chance alone' in 13.0%  (nominal 5%)
+  hold 21, entry every 1: lag -; p<0.05 in 70.0% (p given in 300); range missed 0 in 70.0%; verdict 'unlikely to be chance alone' in 70.0%  (nominal 5%)
+Part 3: block range at small samples and a persistent condition, 300 histories (SYNTHETIC)  [before]
+  n= 2500 span= 2 all       : range given in 300/300; share range missed 50%: 5.3%; mean range missed 0: 5.0%
+  n= 2500 span= 5 all       : range given in 300/300; share range missed 50%: 9.3%; mean range missed 0: 8.7%
+  n= 2500 span=21 all       : range given in 300/300; share range missed 50%: 8.0%; mean range missed 0: 7.3%
+  n= 2500 span=10 below_ma50: range given in 300/300; share range missed 50%: 8.7%; mean range missed 0: 9.7%
+  n=  180 span= 5 all       : range given in 300/300; share range missed 50%: 12.0%; mean range missed 0: 14.0%
+  n=  360 span=10 all       : range given in 300/300; share range missed 50%: 9.3%; mean range missed 0: 10.7%
+  n=   60 span= 5 all       : range given in 300/300; share range missed 50%: 13.0%; mean range missed 0: 15.7%
+  n=  120 span=10 all       : range given in 300/300; share range missed 50%: 14.0%; mean range missed 0: 17.0%
+  n=  300 span=21 all       : range given in 300/300; share range missed 50%: 13.3%; mean range missed 0: 15.0%
+  n=  900 span=21 all       : range given in 300/300; share range missed 50%: 9.3%; mean range missed 0: 10.0%

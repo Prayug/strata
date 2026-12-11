@@ -1,0 +1,11 @@
+volatility_vs_condition: 20 cells evaluated; cells with a p-value (what Holm counted): 19; 'significant' observed 0; with the correction counting all 20 cells: 0
+   note: 20 cells were evaluated; significance is corrected for all of them (Holm) and uses a test that resamples whole calendar weeks.
+decline_vs_horizon: 35 cells evaluated; cells with a p-value (what Holm counted): 35; 'significant' observed 0; with the correction counting all 35 cells: 0
+   note: 35 cells were evaluated; significance is corrected for all of them (Holm) and uses a test that resamples whole calendar weeks.
+streak_vs_horizon: 24 cells evaluated; cells with a p-value (what Holm counted): 24; 'significant' observed 7; with the correction counting all 24 cells: 7
+   note: 24 cells were evaluated; significance is corrected for all of them (Holm) and uses a test that resamples whole calendar weeks.
+the call itself: R.adjust([0.012, None, None, None], 'holm') -> [0.012, None, None, None] ; counting the 4 cells -> [0.048, None, None, None]
+
+real	0m3.804s
+user	0m3.189s
+sys	0m0.585s

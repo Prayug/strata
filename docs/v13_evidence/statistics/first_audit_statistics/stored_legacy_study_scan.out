@@ -1,0 +1,6 @@
+  direction 5ee864a4cf1f: 11.1% vs baseline 48.8%, below it in 10 of 10 years; check says 'above the overall baseline in 0 of 10 years with at least 5 qualifying sessions'; verdict [mixed]
+  direction 6471fd8bc38c: 41.4% vs baseline 66.7%, below it in 32 of 33 years; check says 'above the overall baseline in 1 of 33 years with at least 5 qualifying sessions'; verdict [mixed]
+  direction 71b67dcf14c1: 13.3% vs baseline 48.8%, below it in 4 of 4 years; check says 'above the overall baseline in 0 of 4 years with at least 5 qualifying sessions'; verdict [mixed]
+stored studies read: 103 (unreadable 0); verdict levels {'none': 54, 'supported': 41, 'mixed': 7, 'insufficient': 1}
+signal-timed: 0, verdict levels {}
+significantly below the baseline in at least 60% of years, yet 'Consistent across years' fails: 3

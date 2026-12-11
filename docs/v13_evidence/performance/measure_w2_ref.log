@@ -1,0 +1,11 @@
+05:31:56 == backtests (load 3.88)
+05:32:37 backtest inline 0 {'first': 14.125, 'related': 13.7615, 'identical': 13.3457} 
+05:33:17 backtest inline 1 {'first': 14.7045, 'related': 12.6832, 'identical': 11.8626} 
+05:34:01 backtest inline 2 {'first': 13.2699, 'related': 14.3118, 'identical': 16.1674} 
+05:34:44 backtest pool 0 {'first': 15.8908, 'related': 12.9868, 'identical': 13.6209} 
+05:35:29 backtest pool 1 {'first': 16.4311, 'related': 13.7979, 'identical': 14.8131} 
+05:35:29 == backtests done in 213.6s
+05:35:29 == batches (load 5.83)
+05:36:27 batch 5 0 42.311 {'confirmed': 5, 'withheld': 0, 'error': 0} 
+05:38:43 batch 20 0 119.847 {'confirmed': 20, 'withheld': 0, 'error': 0} 
+05:38:43 == batches done in 193.4s

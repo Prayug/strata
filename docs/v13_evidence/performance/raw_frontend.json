@@ -1,0 +1,1238 @@
+{
+ "frontend": {
+  "load1_before": 12.58,
+  "chunks": [
+   {
+    "file": "assets/EChart-B3dseL6K.js",
+    "bytes": 641014,
+    "gzip_bytes": 212165
+   },
+   {
+    "file": "assets/index-Dqmgj2Y2.js",
+    "bytes": 485427,
+    "gzip_bytes": 150233
+   },
+   {
+    "file": "assets/Graph-B7K5wWVm.js",
+    "bytes": 296741,
+    "gzip_bytes": 97676
+   },
+   {
+    "file": "assets/LWChart-BkF0S9Sb.js",
+    "bytes": 187069,
+    "gzip_bytes": 59449
+   },
+   {
+    "file": "assets/index-Bzluw_2d.css",
+    "bytes": 153754,
+    "gzip_bytes": 38565
+   },
+   {
+    "file": "assets/Lab-BYreU64u.js",
+    "bytes": 149047,
+    "gzip_bytes": 41003
+   },
+   {
+    "file": "assets/api-BJGFSU8e.js",
+    "bytes": 143638,
+    "gzip_bytes": 46023
+   },
+   {
+    "file": "assets/NotebookPage-DKsnvkZC.js",
+    "bytes": 115792,
+    "gzip_bytes": 30655
+   },
+   {
+    "file": "assets/Views-CcZ5-WIr.js",
+    "bytes": 106819,
+    "gzip_bytes": 28426
+   },
+   {
+    "file": "assets/DataPage-c2029doj.js",
+    "bytes": 105943,
+    "gzip_bytes": 27589
+   },
+   {
+    "file": "assets/Builder-PtC2YTr9.js",
+    "bytes": 101567,
+    "gzip_bytes": 30162
+   },
+   {
+    "file": "assets/Result-BDkhl7dt.js",
+    "bytes": 65638,
+    "gzip_bytes": 20206
+   },
+   {
+    "file": "assets/Ide-BSVkYX1e.js",
+    "bytes": 52389,
+    "gzip_bytes": 17615
+   },
+   {
+    "file": "assets/inter-latin-ext-600-normal-CIVaiw4L.woff",
+    "bytes": 48668,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-500-normal-BxGbmqWO.woff",
+    "bytes": 48492,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/react-resizable-panels-Bf5v5F02.js",
+    "bytes": 48204,
+    "gzip_bytes": 15405
+   },
+   {
+    "file": "assets/inter-latin-ext-400-normal-77YHD8bZ.woff",
+    "bytes": 47560,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-600-normal-D2bJ5OIk.woff2",
+    "bytes": 36260,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-500-normal-CV4jyFjo.woff2",
+    "bytes": 36024,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-ext-400-normal-C1nco2VV.woff2",
+    "bytes": 35000,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Explorer-D5pQG62m.js",
+    "bytes": 33619,
+    "gzip_bytes": 10228
+   },
+   {
+    "file": "assets/inter-latin-500-normal-BL9OpVg8.woff",
+    "bytes": 31284,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-600-normal-CiBQ2DWP.woff",
+    "bytes": 31260,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Settings-BHe8yLbB.js",
+    "bytes": 31094,
+    "gzip_bytes": 9926
+   },
+   {
+    "file": "assets/RunDetail-DJqKRAD7.js",
+    "bytes": 30935,
+    "gzip_bytes": 9828
+   },
+   {
+    "file": "assets/Research-Ce5HQpgn.js",
+    "bytes": 30850,
+    "gzip_bytes": 9511
+   },
+   {
+    "file": "assets/inter-latin-400-normal-CyCys3Eg.woff",
+    "bytes": 30696,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Compare-wO4G1ksQ.js",
+    "bytes": 28940,
+    "gzip_bytes": 9816
+   },
+   {
+    "file": "assets/Forward-eoOwG4sm.js",
+    "bytes": 28717,
+    "gzip_bytes": 7898
+   },
+   {
+    "file": "assets/MlLab-hTmzh-Zf.js",
+    "bytes": 28665,
+    "gzip_bytes": 8802
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-500-normal-CJOVTJB7.woff",
+    "bytes": 28208,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-400-normal-6-qcROiO.woff",
+    "bytes": 27496,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-600-normal-LgqL8muc.woff2",
+    "bytes": 24452,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-latin-500-normal-Cerq10X2.woff2",
+    "bytes": 24272,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Conversation-CS4toCUY.js",
+    "bytes": 24143,
+    "gzip_bytes": 8480
+   },
+   {
+    "file": "assets/inter-latin-400-normal-C38fXH4l.woff2",
+    "bytes": 23664,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Coverage-DSec258g.js",
+    "bytes": 22958,
+    "gzip_bytes": 7020
+   },
+   {
+    "file": "assets/Optimize-CKfR5uyE.js",
+    "bytes": 22881,
+    "gzip_bytes": 7670
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-500-normal-BWZEU5yA.woff2",
+    "bytes": 21832,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2",
+    "bytes": 21168,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/ReplayView-wG6xY7Cp.js",
+    "bytes": 19502,
+    "gzip_bytes": 6824
+   },
+   {
+    "file": "assets/Patterns-Bj09DIqo.js",
+    "bytes": 19016,
+    "gzip_bytes": 5777
+   },
+   {
+    "file": "assets/Sensitivity-BjpsMUl4.js",
+    "bytes": 17950,
+    "gzip_bytes": 6119
+   },
+   {
+    "file": "assets/Replay-BDhdbE6Y.js",
+    "bytes": 17203,
+    "gzip_bytes": 5525
+   },
+   {
+    "file": "assets/Graph-bSyOAvy0.css",
+    "bytes": 15990,
+    "gzip_bytes": 2699
+   },
+   {
+    "file": "assets/StudyReport-D8eckDj_.js",
+    "bytes": 14238,
+    "gzip_bytes": 4898
+   },
+   {
+    "file": "assets/Bars-Y9J14q-k.js",
+    "bytes": 13970,
+    "gzip_bytes": 5732
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-600-normal-Bcila6Z-.woff",
+    "bytes": 13464,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-500-normal-BmqWE9Dz.woff",
+    "bytes": 13452,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-400-normal-DQukG94-.woff",
+    "bytes": 13336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/ui-CUcVtX1q.js",
+    "bytes": 12971,
+    "gzip_bytes": 4662
+   },
+   {
+    "file": "assets/Portfolio--6Go7_1A.js",
+    "bytes": 12327,
+    "gzip_bytes": 4314
+   },
+   {
+    "file": "assets/Registry-A_xay2oq.js",
+    "bytes": 11180,
+    "gzip_bytes": 3382
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-600-normal-Dfes3d0z.woff2",
+    "bytes": 10484,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-500-normal-B0yAr1jD.woff2",
+    "bytes": 10432,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Encyclopedia-T9s9BdD7.js",
+    "bytes": 10420,
+    "gzip_bytes": 3947
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-500-normal-ckzbgY84.woff",
+    "bytes": 10336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Status-BzoepoxC.js",
+    "bytes": 10283,
+    "gzip_bytes": 3542
+   },
+   {
+    "file": "assets/inter-cyrillic-ext-400-normal-BQZuk6qB.woff2",
+    "bytes": 10232,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-400-normal-fXTG6kC5.woff",
+    "bytes": 10128,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-600-normal-BZpKdvQh.woff",
+    "bytes": 10032,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/SessionSheet-DhBaB478.js",
+    "bytes": 9985,
+    "gzip_bytes": 3970
+   },
+   {
+    "file": "assets/inter-greek-500-normal-Xzm54t5V.woff",
+    "bytes": 9980,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-500-normal-CxZf_p3X.woff",
+    "bytes": 9940,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-600-normal-4D_pXhcN.woff",
+    "bytes": 9936,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-400-normal-q2sYcFCs.woff",
+    "bytes": 9924,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-400-normal-HOLc17fK.woff",
+    "bytes": 9780,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Strategies-xst04ny_.js",
+    "bytes": 8936,
+    "gzip_bytes": 3526
+   },
+   {
+    "file": "assets/inter-cyrillic-600-normal-CWCymEST.woff2",
+    "bytes": 7972,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-600-normal-plRanbMR.woff2",
+    "bytes": 7944,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-500-normal-BIZE56-Y.woff2",
+    "bytes": 7920,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-500-normal-BasfLYem.woff2",
+    "bytes": 7900,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-400-normal-B4URO6DV.woff2",
+    "bytes": 7776,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-cyrillic-400-normal-obahsSVq.woff2",
+    "bytes": 7712,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-500-normal-Cut-4mMH.woff2",
+    "bytes": 7528,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-latin-ext-400-normal-Bc8Ftmh3.woff2",
+    "bytes": 7336,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-600-normal-B8X0CLgF.woff",
+    "bytes": 7212,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-500-normal-2j5mBUwD.woff",
+    "bytes": 7192,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-400-normal-KugGGMne.woff",
+    "bytes": 7064,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-500-normal-DJqRU3vO.woff",
+    "bytes": 7024,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-400-normal-ugxPyKxw.woff",
+    "bytes": 6976,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Findings-Bv7n1W_V.js",
+    "bytes": 6881,
+    "gzip_bytes": 2817
+   },
+   {
+    "file": "assets/inter-vietnamese-600-normal-BuLX-rYi.woff",
+    "bytes": 6640,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-500-normal-mJboJaSs.woff",
+    "bytes": 6596,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-400-normal-Bbgyi5SW.woff",
+    "bytes": 6500,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-500-normal-D7SFKleX.woff",
+    "bytes": 5720,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-400-normal-B9oWc5Lo.woff",
+    "bytes": 5664,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-vietnamese-500-normal-DNRqzVM1.woff",
+    "bytes": 5476,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-600-normal-DRtmH8MT.woff2",
+    "bytes": 5432,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-greek-ext-500-normal-C4iEst2y.woff2",
+    "bytes": 5428,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-vietnamese-400-normal-CqNFfHCs.woff",
+    "bytes": 5372,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-500-normal-DmUKJPL_.woff2",
+    "bytes": 5356,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-cyrillic-400-normal-BEIGL1Tu.woff2",
+    "bytes": 5328,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/bits-QCkdnsvC.js",
+    "bytes": 5291,
+    "gzip_bytes": 2123
+   },
+   {
+    "file": "assets/inter-greek-ext-400-normal-DGGRlc-M.woff2",
+    "bytes": 5264,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Results-DbE65xKs.js",
+    "bytes": 5233,
+    "gzip_bytes": 2175
+   },
+   {
+    "file": "assets/inter-vietnamese-500-normal-DOriooB6.woff2",
+    "bytes": 5112,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-600-normal-Cc8MFFhd.woff2",
+    "bytes": 5100,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/inter-vietnamese-400-normal-DMkecbls.woff2",
+    "bytes": 4972,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/Home-D47UD0Tw.js",
+    "bytes": 4646,
+    "gzip_bytes": 2118
+   },
+   {
+    "file": "assets/Library-Bmw362NI.js",
+    "bytes": 4565,
+    "gzip_bytes": 2093
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-500-normal-JpySY46c.woff2",
+    "bytes": 4284,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/jetbrains-mono-greek-400-normal-C190GLew.woff2",
+    "bytes": 4228,
+    "gzip_bytes": null
+   },
+   {
+    "file": "assets/useQueries-Ba0qWuRO.js",
+    "bytes": 3645,
+    "gzip_bytes": 1519
+   },
+   {
+    "file": "assets/lab-B6HoNLWs.js",
+    "bytes": 3536,
+    "gzip_bytes": 1763
+   },
+   {
+    "file": "assets/ExprInput-X9AXbpKY.js",
+    "bytes": 3446,
+    "gzip_bytes": 1620
+   },
+   {
+    "file": "assets/Investigation-jRqIMQF1.js",
+    "bytes": 3435,
+    "gzip_bytes": 1471
+   },
+   {
+    "file": "assets/ResultCard-BdlYDRjw.js",
+    "bytes": 3292,
+    "gzip_bytes": 1237
+   },
+   {
+    "file": "assets/data-DJs1_lxX.js",
+    "bytes": 2748,
+    "gzip_bytes": 1338
+   },
+   {
+    "file": "assets/Histogram-CeBp4gDY.js",
+    "bytes": 2496,
+    "gzip_bytes": 1308
+   },
+   {
+    "file": "assets/useMutation-B-K-LKMe.js",
+    "bytes": 2286,
+    "gzip_bytes": 945
+   },
+   {
+    "file": "assets/SignIn-QxUxUBXw.js",
+    "bytes": 1179,
+    "gzip_bytes": 675
+   },
+   {
+    "file": "assets/plug-zap-DwfUNp6v.js",
+    "bytes": 730,
+    "gzip_bytes": 418
+   },
+   {
+    "file": "index.html",
+    "bytes": 543,
+    "gzip_bytes": 328
+   },
+   {
+    "file": "assets/chartkit-DdK148GP.js",
+    "bytes": 507,
+    "gzip_bytes": 376
+   },
+   {
+    "file": "assets/shield-question-mark-Cp_k-QT2.js",
+    "bytes": 436,
+    "gzip_bytes": 312
+   },
+   {
+    "file": "assets/shield-exclamation-point-DhCipvKS.js",
+    "bytes": 417,
+    "gzip_bytes": 302
+   },
+   {
+    "file": "assets/git-compare-arrows-BG9G08kH.js",
+    "bytes": 403,
+    "gzip_bytes": 273
+   },
+   {
+    "file": "assets/trash-Cgvam8uw.js",
+    "bytes": 373,
+    "gzip_bytes": 246
+   },
+   {
+    "file": "assets/save-BUgnYvVG.js",
+    "bytes": 354,
+    "gzip_bytes": 245
+   },
+   {
+    "file": "assets/refresh-cw-Cj6tppcA.js",
+    "bytes": 348,
+    "gzip_bytes": 245
+   },
+   {
+    "file": "assets/shield-check-Bvyv4OBl.js",
+    "bytes": 347,
+    "gzip_bytes": 268
+   },
+   {
+    "file": "assets/folder-open-BUAWU2wc.js",
+    "bytes": 319,
+    "gzip_bytes": 239
+   },
+   {
+    "file": "assets/external-link-H7vmUA6o.js",
+    "bytes": 278,
+    "gzip_bytes": 220
+   },
+   {
+    "file": "assets/copy-CmpA3b8L.js",
+    "bytes": 263,
+    "gzip_bytes": 225
+   },
+   {
+    "file": "assets/download-Dqaw0TOO.js",
+    "bytes": 259,
+    "gzip_bytes": 209
+   },
+   {
+    "file": "assets/table-2-B_58YIfv.js",
+    "bytes": 246,
+    "gzip_bytes": 207
+   },
+   {
+    "file": "assets/pause-C35CUfqG.js",
+    "bytes": 238,
+    "gzip_bytes": 183
+   },
+   {
+    "file": "assets/lock-RW635yQ5.js",
+    "bytes": 233,
+    "gzip_bytes": 207
+   },
+   {
+    "file": "assets/play-BsG-908z.js",
+    "bytes": 217,
+    "gzip_bytes": 197
+   },
+   {
+    "file": "favicon.svg",
+    "bytes": 212,
+    "gzip_bytes": 178
+   },
+   {
+    "file": "assets/search-RF1DP0Rr.js",
+    "bytes": 201,
+    "gzip_bytes": 185
+   },
+   {
+    "file": "assets/arrow-right-u9FOOqcD.js",
+    "bytes": 192,
+    "gzip_bytes": 180
+   },
+   {
+    "file": "assets/plus-kt-8MbT4.js",
+    "bytes": 180,
+    "gzip_bytes": 169
+   },
+   {
+    "file": "assets/chevron-left-DR5g_XyG.js",
+    "bytes": 157,
+    "gzip_bytes": 162
+   },
+   {
+    "file": "assets/chevron-right-CW5i5m45.js",
+    "bytes": 157,
+    "gzip_bytes": 160
+   },
+   {
+    "file": "assets/chevron-down-BVi_wz2C.js",
+    "bytes": 155,
+    "gzip_bytes": 158
+   },
+   {
+    "file": "assets/check-BWUIh8Ok.js",
+    "bytes": 151,
+    "gzip_bytes": 160
+   }
+  ],
+  "totals": {
+   "files": 138,
+   "bytes": 4048230,
+   "js_bytes": 3019911,
+   "js_gzip_bytes": 956752,
+   "css_bytes": 169744,
+   "font_bytes": 857820
+  },
+  "index_html_references": [
+   "/assets/index-Dqmgj2Y2.js",
+   "/assets/api-BJGFSU8e.js",
+   "/assets/index-Bzluw_2d.css"
+  ],
+  "browser_log": "\"n\": 7,\n  \"median\": 129.1,\n  \"worst\": 131.6,\n  \"best\": 125.9,\n  \"values\": [\n   125.9,\n   131.6,\n   130.3,\n   127.8,\n   127.1,\n   130.2,\n   129.1\n  ]\n },\n \"switch to the next trade, not seen before (ms)\": {\n  \"n\": 14,\n  \"median\": 33.3,\n  \"worst\": 47.1,\n  \"best\": 29.6,\n  \"values\": [\n   37.8,\n   30.5,\n   33,\n   30.6,\n   34.9,\n   47.1,\n   36,\n   30.4,\n   37.2,\n   29.6,\n   33.6,\n   30.7,\n   35.3,\n   30.5\n  ]\n },\n \"switch back to a trade already seen (ms)\": {\n  \"n\": 14,\n  \"median\": 8.8,\n  \"worst\": 9.6,\n  \"best\": 7.8,\n  \"values\": [\n   7.9,\n   8.3,\n   9.6,\n   9.4,\n   9,\n   9.2,\n   9.2,\n   8.2,\n   8.6,\n   8.9,\n   8.4,\n   9,\n   7.8,\n   8.4\n  ]\n },\n \"load the result page directly, files cached: answer shown (ms)\": {\n  \"n\": 7,\n  \"median\": 365,\n  \"worst\": 392.5,\n  \"best\": 363.7,\n  \"values\": [\n   364.5,\n   364.7,\n   373.2,\n   365.7,\n   363.7,\n   365,\n   392.5\n  ]\n },\n \"load the result page directly, files cached: trades listed (ms)\": {\n  \"n\": 7,\n  \"median\": 394.2,\n  \"worst\": 422.3,\n  \"best\": 392.2,\n  \"values\": [\n   392.2,\n   394.2,\n   404,\n   394.2,\n   392.2,\n   393.4,\n   422.3\n  ]\n },\n \"home: first render, files cached (ms)\": {\n  \"n\": 7,\n  \"median\": 814.6,\n  \"worst\": 819.5,\n  \"best\": 319.8,\n  \"values\": [\n   816.1,\n   326.4,\n   327.2,\n   816.7,\n   319.8,\n   819.5,\n   814.6\n  ]\n },\n \"library page, files cached: first rows shown (ms)\": {\n  \"n\": 7,\n  \"median\": 818.2,\n  \"worst\": 840.7,\n  \"best\": 370.1,\n  \"values\": [\n   815.5,\n   370.1,\n   840.7,\n   822.7,\n   827.4,\n   817.6,\n   818.2\n  ]\n }\n}\n",
+  "browser": {
+   "chrome": "158.0.8127.108",
+   "n": 7,
+   "result": "a056957201e7",
+   "errors": [],
+   "timings": {
+    "home: first render, empty cache (ms)": {
+     "n": 7,
+     "median": 827.7,
+     "worst": 857.4,
+     "best": 821.9,
+     "values": [
+      857.4,
+      827.7,
+      822.8,
+      833.3,
+      850.7,
+      821.9,
+      825.7
+     ]
+    },
+    "home: recent research or starters listed, empty cache (ms)": {
+     "n": 7,
+     "median": 835.7,
+     "worst": 864.9,
+     "best": 829.3,
+     "values": [
+      864.9,
+      835.7,
+      832.9,
+      841.2,
+      857.2,
+      829.3,
+      832.1
+     ]
+    },
+    "home: first-contentful-paint by the browser's clock (ms)": {
+     "n": 7,
+     "median": 76,
+     "worst": 92,
+     "best": 68,
+     "values": [
+      92,
+      84,
+      68,
+      72,
+      80,
+      72,
+      76
+     ]
+    },
+    "home: DOMContentLoaded (ms)": {
+     "n": 7,
+     "median": 41.1,
+     "worst": 58.2,
+     "best": 37.1,
+     "values": [
+      58.2,
+      41.1,
+      37.1,
+      40.7,
+      42.2,
+      38.6,
+      43.1
+     ]
+    },
+    "open stored result in the page: answer shown (ms)": {
+     "n": 7,
+     "median": 124.4,
+     "worst": 141.3,
+     "best": 108.4,
+     "values": [
+      141.3,
+      130.7,
+      122.3,
+      124.7,
+      124.4,
+      108.4,
+      119.1
+     ]
+    },
+    "open stored result in the page: equity chart drawn (ms)": {
+     "n": 7,
+     "median": 128.5,
+     "worst": 144,
+     "best": 121.2,
+     "values": [
+      144,
+      135.5,
+      143.7,
+      128.5,
+      126.1,
+      127.7,
+      121.2
+     ]
+    },
+    "open stored result in the page: trades listed (ms)": {
+     "n": 7,
+     "median": 137.4,
+     "worst": 220.2,
+     "best": 123.2,
+     "values": [
+      220.2,
+      137.4,
+      146.4,
+      153.8,
+      127.8,
+      130,
+      123.2
+     ]
+    },
+    "open the first trade (ms)": {
+     "n": 7,
+     "median": 129.1,
+     "worst": 131.6,
+     "best": 125.9,
+     "values": [
+      125.9,
+      131.6,
+      130.3,
+      127.8,
+      127.1,
+      130.2,
+      129.1
+     ]
+    },
+    "switch to the next trade, not seen before (ms)": {
+     "n": 14,
+     "median": 33.3,
+     "worst": 47.1,
+     "best": 29.6,
+     "values": [
+      37.8,
+      30.5,
+      33,
+      30.6,
+      34.9,
+      47.1,
+      36,
+      30.4,
+      37.2,
+      29.6,
+      33.6,
+      30.7,
+      35.3,
+      30.5
+     ]
+    },
+    "switch back to a trade already seen (ms)": {
+     "n": 14,
+     "median": 8.8,
+     "worst": 9.6,
+     "best": 7.8,
+     "values": [
+      7.9,
+      8.3,
+      9.6,
+      9.4,
+      9,
+      9.2,
+      9.2,
+      8.2,
+      8.6,
+      8.9,
+      8.4,
+      9,
+      7.8,
+      8.4
+     ]
+    },
+    "load the result page directly, files cached: answer shown (ms)": {
+     "n": 7,
+     "median": 365,
+     "worst": 392.5,
+     "best": 363.7,
+     "values": [
+      364.5,
+      364.7,
+      373.2,
+      365.7,
+      363.7,
+      365,
+      392.5
+     ]
+    },
+    "load the result page directly, files cached: trades listed (ms)": {
+     "n": 7,
+     "median": 394.2,
+     "worst": 422.3,
+     "best": 392.2,
+     "values": [
+      392.2,
+      394.2,
+      404,
+      394.2,
+      392.2,
+      393.4,
+      422.3
+     ]
+    },
+    "home: first render, files cached (ms)": {
+     "n": 7,
+     "median": 814.6,
+     "worst": 819.5,
+     "best": 319.8,
+     "values": [
+      816.1,
+      326.4,
+      327.2,
+      816.7,
+      319.8,
+      819.5,
+      814.6
+     ]
+    },
+    "library page, files cached: first rows shown (ms)": {
+     "n": 7,
+     "median": 818.2,
+     "worst": 840.7,
+     "best": 370.1,
+     "values": [
+      815.5,
+      370.1,
+      840.7,
+      822.7,
+      827.4,
+      817.6,
+      818.2
+     ]
+    }
+   },
+   "first_page": {
+    "requests": 18,
+    "bytes": 987659,
+    "js_bytes": 652895,
+    "css_bytes": 153754,
+    "font_bytes": 48116,
+    "api_bytes": 132139,
+    "list": [
+     {
+      "url": "/",
+      "status": 200,
+      "type": "document",
+      "bytes": 543,
+      "transfer": 543,
+      "encoding": null
+     },
+     {
+      "url": "/assets/index-Bzluw_2d.css",
+      "status": 200,
+      "type": "stylesheet",
+      "bytes": 153754,
+      "transfer": 153754,
+      "encoding": null
+     },
+     {
+      "url": "/assets/api-BJGFSU8e.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 143638,
+      "transfer": 143638,
+      "encoding": null
+     },
+     {
+      "url": "/assets/index-Dqmgj2Y2.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 485427,
+      "transfer": 485427,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Home-D47UD0Tw.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 4646,
+      "transfer": 4646,
+      "encoding": null
+     },
+     {
+      "url": "/assets/SignIn-QxUxUBXw.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 1179,
+      "transfer": 1179,
+      "encoding": null
+     },
+     {
+      "url": "/assets/useMutation-B-K-LKMe.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 2286,
+      "transfer": 2286,
+      "encoding": null
+     },
+     {
+      "url": "/assets/ui-CUcVtX1q.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 12971,
+      "transfer": 12971,
+      "encoding": null
+     },
+     {
+      "url": "/assets/data-DJs1_lxX.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 2748,
+      "transfer": 2748,
+      "encoding": null
+     },
+     {
+      "url": "/api/health",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 188,
+      "transfer": 188,
+      "encoding": null
+     },
+     {
+      "url": "/api/jobs",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 69223,
+      "transfer": 69223,
+      "encoding": null
+     },
+     {
+      "url": "/favicon.svg",
+      "status": 200,
+      "type": "other",
+      "bytes": 212,
+      "transfer": 212,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-600-normal-LgqL8muc.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 24452,
+      "transfer": 24452,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-400-normal-C38fXH4l.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 23664,
+      "transfer": 23664,
+      "encoding": null
+     },
+     {
+      "url": "/api/data/coverage",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 29966,
+      "transfer": 29966,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/stream",
+      "status": 200,
+      "type": "eventsource",
+      "bytes": null,
+      "transfer": null,
+      "encoding": null
+     },
+     {
+      "url": "/api/ask/status",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 328,
+      "transfer": 328,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/entries?limit=12&offset=0",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 32434,
+      "transfer": 32434,
+      "encoding": null
+     }
+    ]
+   },
+   "result_page_extra": {
+    "requests": 15,
+    "bytes": 1455465,
+    "js_bytes": 921148,
+    "api_bytes": 488665,
+    "list": [
+     {
+      "url": "/favicon.svg",
+      "status": 200,
+      "type": "other",
+      "bytes": 212,
+      "transfer": 212,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Bars-Y9J14q-k.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 13970,
+      "transfer": 13970,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chartkit-DdK148GP.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 507,
+      "transfer": 507,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Result-BDkhl7dt.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 65638,
+      "transfer": 65638,
+      "encoding": null
+     },
+     {
+      "url": "/assets/LWChart-BkF0S9Sb.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 187069,
+      "transfer": 187069,
+      "encoding": null
+     },
+     {
+      "url": "/assets/Histogram-CeBp4gDY.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 2496,
+      "transfer": 2496,
+      "encoding": null
+     },
+     {
+      "url": "/assets/SessionSheet-DhBaB478.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 9985,
+      "transfer": 9985,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-left-DR5g_XyG.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 157,
+      "transfer": 157,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-right-CW5i5m45.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 157,
+      "transfer": 157,
+      "encoding": null
+     },
+     {
+      "url": "/assets/chevron-down-BVi_wz2C.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 155,
+      "transfer": 155,
+      "encoding": null
+     },
+     {
+      "url": "/assets/EChart-B3dseL6K.js",
+      "status": 200,
+      "type": "script",
+      "bytes": 641014,
+      "transfer": 641014,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/results/a056957201e7",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 71492,
+      "transfer": 71492,
+      "encoding": null
+     },
+     {
+      "url": "/api/lib/results/a056957201e7/trades",
+      "status": 200,
+      "type": "fetch",
+      "bytes": 417173,
+      "transfer": 417173,
+      "encoding": null
+     },
+     {
+      "url": "/assets/inter-latin-500-normal-Cerq10X2.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 24272,
+      "transfer": 24272,
+      "encoding": null
+     },
+     {
+      "url": "/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2",
+      "status": 200,
+      "type": "font",
+      "bytes": 21168,
+      "transfer": 21168,
+      "encoding": null
+     }
+    ]
+   }
+  },
+  "load1_after": 13.71,
+  "_section_seconds": 40.0,
+  "_at": "2026-12-11T04:01:58-0800"
+ },
+ "meta": {
+  "sandbox": "<scratch>/sandbox/perf",
+  "repo": "<repo>",
+  "python": "3.12.7",
+  "cpus": 10,
+  "n_default": 7,
+  "commit": "6411a65",
+  "machine": "Apple M5",
+  "memory_gb": 16.0
+ }
+}

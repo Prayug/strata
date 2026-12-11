@@ -1,0 +1,419 @@
+{
+ "backtests": {
+  "load1_before": 3.88,
+  "single_0dte [inline]": {
+   "runs": 3,
+   "failed": [],
+   "first": {
+    "n": 3,
+    "median": 14.125,
+    "worst": 14.7045,
+    "best": 13.2699,
+    "values": [
+     14.125,
+     14.7045,
+     13.2699
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8058,
+    "stored_bytes": 2298119,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.827,
+     "engine": 10.755,
+     "moments": 0.58
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.431,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 13.6385,
+     "describe the plan (reading, parts)": 0.02,
+     "fingerprint of the stored data": 0.0036,
+     "  of which writing the JSON files": 0.0126,
+     "store the result (provenance, two JSON files)": 0.0126,
+     "build the brief returned to the caller": 0.0073
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.2% profitable, net loss of $1,192.20 after $998.20 of costs (average -$1.67 a trade)."
+   },
+   "related": {
+    "n": 3,
+    "median": 13.7615,
+    "worst": 14.3118,
+    "best": 12.6832,
+    "values": [
+     13.7615,
+     12.6832,
+     14.3118
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8004,
+    "stored_bytes": 2297736,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.678,
+     "engine": 11.795,
+     "moments": 0.059
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0462,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 13.67,
+     "describe the plan (reading, parts)": 0.0139,
+     "fingerprint of the stored data": 0.0038,
+     "  of which writing the JSON files": 0.0127,
+     "store the result (provenance, two JSON files)": 0.0127,
+     "build the brief returned to the caller": 0.0056
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.6% profitable, net loss of $2,685.20 after $998.20 of costs (average -$3.77 a trade)."
+   },
+   "identical": {
+    "n": 3,
+    "median": 13.3457,
+    "worst": 16.1674,
+    "best": 11.8626,
+    "values": [
+     13.3457,
+     11.8626,
+     16.1674
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8058,
+    "stored_bytes": 2298118,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.499,
+     "engine": 11.577,
+     "moments": 0.04
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0453,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 13.2522,
+     "describe the plan (reading, parts)": 0.0131,
+     "fingerprint of the stored data": 0.0035,
+     "  of which writing the JSON files": 0.0134,
+     "store the result (provenance, two JSON files)": 0.0134,
+     "build the brief returned to the caller": 0.0058
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.2% profitable, net loss of $1,192.20 after $998.20 of costs (average -$1.67 a trade)."
+   },
+   "import_seconds": {
+    "n": 3,
+    "median": 0.1715,
+    "worst": 0.1737,
+    "best": 0.1642,
+    "values": [
+     0.1715,
+     0.1737,
+     0.1642
+    ]
+   },
+   "process_seconds": {
+    "n": 3,
+    "median": 41.436,
+    "worst": 43.947,
+    "best": 39.455,
+    "values": [
+     41.436,
+     39.455,
+     43.947
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 3,
+    "median": 1078.5,
+    "worst": 1118.3,
+    "best": 1019.1,
+    "values": [
+     1019.1,
+     1118.3,
+     1078.5
+    ]
+   },
+   "load1": [
+    3.88,
+    4.34,
+    4.47
+   ]
+  },
+  "single_0dte [pool]": {
+   "runs": 2,
+   "failed": [],
+   "first": {
+    "n": 2,
+    "median": 16.1609,
+    "worst": 16.4311,
+    "best": 15.8908,
+    "values": [
+     15.8908,
+     16.4311
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8058,
+    "stored_bytes": 2298119,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.6215,
+     "engine": 12.593,
+     "moments": 0.634
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.4417,
+     "measure the results folder": 0.0,
+     "calculate (job: both calculations, or engine and audit)": 15.6655,
+     "describe the plan (reading, parts)": 0.0171,
+     "fingerprint of the stored data": 0.0044,
+     "  of which writing the JSON files": 0.0123,
+     "store the result (provenance, two JSON files)": 0.0123,
+     "build the brief returned to the caller": 0.0074
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.2% profitable, net loss of $1,192.20 after $998.20 of costs (average -$1.67 a trade)."
+   },
+   "related": {
+    "n": 2,
+    "median": 13.3924,
+    "worst": 13.7979,
+    "best": 12.9868,
+    "values": [
+     12.9868,
+     13.7979
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8004,
+    "stored_bytes": 2297735,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.763,
+     "engine": 11.348,
+     "moments": 0.037
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.0447,
+     "measure the results folder": 0.0002,
+     "calculate (job: both calculations, or engine and audit)": 13.2966,
+     "describe the plan (reading, parts)": 0.0165,
+     "fingerprint of the stored data": 0.0036,
+     "  of which writing the JSON files": 0.0124,
+     "store the result (provenance, two JSON files)": 0.0124,
+     "build the brief returned to the caller": 0.0056
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.6% profitable, net loss of $2,685.20 after $998.20 of costs (average -$3.77 a trade)."
+   },
+   "identical": {
+    "n": 2,
+    "median": 14.217,
+    "worst": 14.8131,
+    "best": 13.6209,
+    "values": [
+     13.6209,
+     14.8131
+    ],
+    "status": "confirmed",
+    "returned_bytes": 8058,
+    "stored_bytes": 2298119,
+    "trades": 713,
+    "inside_the_job_median": {
+     "audit": 1.803,
+     "engine": 12.127,
+     "moments": 0.038
+    },
+    "stages_median": {
+     "check the plan (parse, validate, fill dates)": 0.044,
+     "measure the results folder": 0.0001,
+     "calculate (job: both calculations, or engine and audit)": 14.1205,
+     "describe the plan (reading, parts)": 0.0175,
+     "fingerprint of the stored data": 0.0036,
+     "  of which writing the JSON files": 0.0124,
+     "store the result (provenance, two JSON files)": 0.0124,
+     "build the brief returned to the caller": 0.0059
+    },
+    "headline": "SPY, 2024-01-18 to 2026-12-10: 713 trades, 37.2% profitable, net loss of $1,192.20 after $998.20 of costs (average -$1.67 a trade)."
+   },
+   "import_seconds": {
+    "n": 2,
+    "median": 0.188,
+    "worst": 0.1906,
+    "best": 0.1855,
+    "values": [
+     0.1906,
+     0.1855
+    ]
+   },
+   "process_seconds": {
+    "n": 2,
+    "median": 43.9895,
+    "worst": 45.259,
+    "best": 42.72,
+    "values": [
+     42.72,
+     45.259
+    ]
+   },
+   "peak_rss_mb": {
+    "n": 2,
+    "median": 548.7,
+    "worst": 552.1,
+    "best": 545.2,
+    "values": [
+     552.1,
+     545.2
+    ]
+   },
+   "peak_rss_worker_mb": {
+    "n": 2,
+    "median": 1046.8,
+    "worst": 1108.3,
+    "best": 985.3,
+    "values": [
+     1108.3,
+     985.3
+    ]
+   },
+   "load1": [
+    5.41,
+    5.76
+   ]
+  },
+  "load1_after": 5.83,
+  "_section_seconds": 213.6,
+  "_at": "2026-12-11T05:35:29-0800"
+ },
+ "meta": {
+  "sandbox": "<scratch>/sandbox/perf",
+  "repo": "<repo>",
+  "python": "3.12.7",
+  "cpus": 10,
+  "n_default": 7,
+  "commit": "e526ec0",
+  "machine": "Apple M5",
+  "memory_gb": 16.0
+ },
+ "batches": {
+  "load1_before": 5.83,
+  "workers": 2,
+  "note": "2 worker processes (the shared machine's rule); the application's own default on this 16 GB Mac is 3",
+  "run_backtests_5": {
+   "seconds": {
+    "n": 1,
+    "median": 42.31,
+    "worst": 42.31,
+    "best": 42.31,
+    "values": [
+     42.31
+    ]
+   },
+   "peak_rss_one_worker_mb": {
+    "n": 1,
+    "median": 1096.6,
+    "worst": 1096.6,
+    "best": 1096.6,
+    "values": [
+     1096.6
+    ]
+   },
+   "peak_rss_parent_mb": {
+    "n": 1,
+    "median": 562.9,
+    "worst": 562.9,
+    "best": 562.9,
+    "values": [
+     562.9
+    ]
+   },
+   "runs": [
+    {
+     "n": 5,
+     "workers": 2,
+     "seconds": 42.311,
+     "import_seconds": 0.19,
+     "load1": 6.99,
+     "returned_bytes": 12778,
+     "statuses": {
+      "confirmed": 5,
+      "withheld": 0,
+      "error": 0
+     },
+     "errors": [],
+     "inside_the_jobs_seconds_sum": {
+      "moments": 1.75,
+      "engine": 60.8,
+      "audit": 9.79
+     },
+     "stored_bytes": 11515023,
+     "has_comparison": true,
+     "compare_results_seconds": 0.193,
+     "compare_results_bytes": 21543,
+     "two_of_them_again_seconds": 15.12,
+     "peak_rss_mb": 562.9,
+     "peak_rss_one_worker_mb": 1096.6,
+     "cpu_seconds_workers": 152.04,
+     "cpu_seconds_process": 2.79,
+     "process_seconds": 57.906
+    }
+   ]
+  },
+  "run_backtests_20": {
+   "seconds": {
+    "n": 1,
+    "median": 119.85,
+    "worst": 119.85,
+    "best": 119.85,
+    "values": [
+     119.85
+    ]
+   },
+   "peak_rss_one_worker_mb": {
+    "n": 1,
+    "median": 1167.1,
+    "worst": 1167.1,
+    "best": 1167.1,
+    "values": [
+     1167.1
+    ]
+   },
+   "peak_rss_parent_mb": {
+    "n": 1,
+    "median": 560.5,
+    "worst": 560.5,
+    "best": 560.5,
+    "values": [
+     560.5
+    ]
+   },
+   "runs": [
+    {
+     "n": 20,
+     "workers": 2,
+     "seconds": 119.847,
+     "import_seconds": 0.204,
+     "load1": 8.4,
+     "returned_bytes": 8421,
+     "statuses": {
+      "confirmed": 20,
+      "withheld": 0,
+      "error": 0
+     },
+     "errors": [],
+     "inside_the_jobs_seconds_sum": {
+      "moments": 2.07,
+      "engine": 189.98,
+      "audit": 39.09
+     },
+     "stored_bytes": 46042522,
+     "has_comparison": true,
+     "compare_results_seconds": 0.765,
+     "compare_results_bytes": 69899,
+     "two_of_them_again_seconds": 14.182,
+     "peak_rss_mb": 560.5,
+     "peak_rss_one_worker_mb": 1167.1,
+     "cpu_seconds_workers": 420.87,
+     "cpu_seconds_process": 4.52,
+     "process_seconds": 135.237
+    }
+   ]
+  },
+  "load1_after": 8.72,
+  "_section_seconds": 193.4,
+  "_at": "2026-12-11T05:38:43-0800"
+ }
+}

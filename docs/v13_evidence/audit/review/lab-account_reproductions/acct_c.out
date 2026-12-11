@@ -1,0 +1,10 @@
+1 intraday trailing with marks: {'decided': True, 'status': 'failed', 'rule': 'drawdown', 'day': '2025-03-03', 'balance': 49900.0, 'threshold': 49900.0} 
+2 one ambiguous bar: {'decided': False, 'status': 'not_decided', 'rule': None, 'day': None, 'balance': None, 'threshold': None} {'conservative': ('failed', 'drawdown', 49900.0), 'optimistic': ('unresolved', None, 50800.0)}
+3 intraday cap (hand: threshold 50000, balance 50100, alive): {'decided': False, 'status': 'not_decided', 'rule': None, 'day': None, 'balance': None, 'threshold': None} {'conservative': ('failed', 'drawdown', 50000.0), 'optimistic': ('unresolved', None, 50100.0)}
+4 stop_for_day (hand: balance 48700 conservative, 49000 at the limit; second trade skipped): {'decided': True, 'status': 'unresolved', 'rule': None, 'day': '2025-03-03', 'balance': 48700.0, 'threshold': 47000.0} 
+    {'daily_limit_stops': 1, 'trades_not_taken_after_a_stop': 1, 'balance_if_forced_closes_filled_at_the_limit': 49000.0}
+5 position limit (hand: 2 rejected, balance 50300): 2 50300.0 True
+6 futures day (hand: -600 and -500 are one day: fails 03-03 at the limit 49000): {'decided': True, 'status': 'failed', 'rule': 'daily_loss_limit', 'day': '2025-03-03', 'balance': 49000.0, 'threshold': None} 
+   (hand: -600 on 03-03 and -900 on 03-04, different days: alive at 48500): {'decided': True, 'status': 'unresolved', 'rule': None, 'day': '2025-03-04', 'balance': 48500.0, 'threshold': None} 
+7 min days (hand: passes 03-05 with 51300): {'decided': True, 'status': 'passed', 'rule': None, 'day': '2025-03-05', 'balance': 51300.0, 'threshold': None} 
+8 all 27 resolved starts passed: {'low_percent': np.float64(100.0), 'high_percent': 100.0, 'block_days': 5, 'effective_blocks': 6.0, 'resamples': 2000, 'seed': 7, 'method': 'estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error'}

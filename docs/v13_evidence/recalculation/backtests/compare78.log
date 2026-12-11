@@ -1,0 +1,47 @@
+== plan 7: mine 721 strata 720
+shape: (1, 6)
+┌────────────┬────────────────────┬────────┬────────┬──────────┬───────┐
+│ date       ┆ occ                ┆ strike ┆ pnl    ┆ s_strike ┆ s_pnl │
+│ ---        ┆ ---                ┆ ---    ┆ ---    ┆ ---      ┆ ---   │
+│ date       ┆ str                ┆ f64    ┆ f64    ┆ f64      ┆ f64   │
+╞════════════╪════════════════════╪════════╪════════╪══════════╪═══════╡
+│ 2026-11-05 ┆ SPY261105C00743000 ┆ 743.0  ┆ -258.2 ┆ null     ┆ null  │
+└────────────┴────────────────────┴────────┴────────┴──────────┴───────┘
+  common 720 disagree 2
+shape: (2, 22)
+┌────────────┬────────────┬────────┬────────────┬───┬─────────┬───────────┬────────────┬───────────┐
+│ date       ┆ occ        ┆ strike ┆ und_at_ent ┆ … ┆ s_efill ┆ s_x       ┆ s_reason   ┆ s_kind    │
+│ ---        ┆ ---        ┆ ---    ┆ ry         ┆   ┆ ---     ┆ ---       ┆ ---        ┆ ---       │
+│ date       ┆ str        ┆ f64    ┆ ---        ┆   ┆ f64     ┆ str       ┆ str        ┆ str       │
+│            ┆            ┆        ┆ f64        ┆   ┆         ┆           ┆            ┆           │
+╞════════════╪════════════╪════════╪════════════╪═══╪═════════╪═══════════╪════════════╪═══════════╡
+│ 2025-12-30 ┆ SPY251230C ┆ 687.0  ┆ 687.23     ┆ … ┆ 0.7313  ┆ 0.0100098 ┆ expiration ┆ settlemen │
+│            ┆ 00687000   ┆        ┆            ┆   ┆         ┆           ┆            ┆ t         │
+│ 2026-05-04 ┆ SPY260504C ┆ 718.0  ┆ 717.5898   ┆ … ┆ 1.2669  ┆ 0.0100098 ┆ expiration ┆ settlemen │
+│            ┆ 00718000   ┆        ┆            ┆   ┆         ┆           ┆            ┆ t         │
+└────────────┴────────────┴────────┴────────────┴───┴─────────┴───────────┴────────────┴───────────┘
+  strata fig net -9990.48 sum trades -9990.51 dd 11533.41 comm 504.0 slip 2553.51
+  mine common net -9992.51 strata common -9990.51
+  skipped: [('the option trade history of this session is stored only in part, so no entry is taken on i', 7, ['2024-01-22', '2024-01-23', '2024-01-24', '2024-01-29', '2024-02-02']), ('the strike the plan asks for lies outside the strikes stored for this session (never downl', 1, ['2026-11-05'])]
+  notes: ['On 1 of the 728 entry moments the strike the plan asks for lies outside the strikes stored for that session (never downloaded), so no trade was taken: those sessions are left out because of what was downloaded, not because of the plan or the market. They are often the sessions on which the price mov']
+== plan 8: mine 1433 strata 1432
+shape: (1, 7)
+┌────────────┬───────────┬────────────────────┬────────┬───────┬──────────┬───────┐
+│ date       ┆ entry_min ┆ occ                ┆ strike ┆ pnl   ┆ s_strike ┆ s_pnl │
+│ ---        ┆ ---       ┆ ---                ┆ ---    ┆ ---   ┆ ---      ┆ ---   │
+│ date       ┆ i64       ┆ str                ┆ f64    ┆ f64   ┆ f64      ┆ f64   │
+╞════════════╪═══════════╪════════════════════╪════════╪═══════╪══════════╪═══════╡
+│ 2026-11-05 ┆ 660       ┆ SPY261105P00743000 ┆ 743.0  ┆ 143.0 ┆ null     ┆ null  │
+└────────────┴───────────┴────────────────────┴────────┴───────┴──────────┴───────┘
+  common 1432 disagree 0
+shape: (0, 24)
+┌──────┬───────────┬─────┬────────┬───┬─────────┬─────┬──────────┬────────┐
+│ date ┆ entry_min ┆ occ ┆ strike ┆ … ┆ s_efill ┆ s_x ┆ s_reason ┆ s_kind │
+│ ---  ┆ ---       ┆ --- ┆ ---    ┆   ┆ ---     ┆ --- ┆ ---      ┆ ---    │
+│ date ┆ i64       ┆ str ┆ f64    ┆   ┆ f64     ┆ str ┆ str      ┆ str    │
+╞══════╪═══════════╪═════╪════════╪═══╪═════════╪═════╪══════════╪════════╡
+└──────┴───────────┴─────┴────────┴───┴─────────┴─────┴──────────┴────────┘
+  strata fig net -44752.09 sum trades -44752.09 dd 45107.81 comm 6896.4 slip 35424.69
+  mine common net -44752.09 strata common -44752.09
+  skipped: [('the option trade history of this session is stored only in part, so no entry is taken on i', 14, ['2024-01-22', '2024-01-23', '2024-01-24', '2024-01-29', '2024-02-02']), ('the size came to less than one unit', 6, ['2025-04-07', '2025-04-09', '2025-04-10', '2025-04-11']), ('the chosen contract had not traded in the five minutes before the entry', 3, ['2024-01-18', '2026-08-11']), ('the strike the plan asks for lies outside the strikes stored for this session (never downl', 1, ['2026-11-05'])]
+  notes: ['On 1 of the 1456 entry moments the strike the plan asks for lies outside the strikes stored for that session (never downloaded), so no trade was taken: those sessions are left out because of what was downloaded, not because of the plan or the market. They are often the sessions on which the price mo']

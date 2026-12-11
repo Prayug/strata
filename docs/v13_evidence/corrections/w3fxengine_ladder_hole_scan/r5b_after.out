@@ -1,0 +1,6 @@
+2024-11-29 2024-11-29T13:00:00-05:00 expiration settlement 1732903200 [('x', 601.0, 'cash_settled', 1.55, 1.55, None, 'expiration_value'), ('w', 604.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value')] 600.71 602.45 audit: []
+2025-01-06 2025-01-06T16:00:00-05:00 custom_exit settlement 1736197140 [('x', 598.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value'), ('w', 601.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value')] 597.88 595.4 audit: []
+2025-01-24 2025-01-24T16:00:00-05:00 custom_exit settlement 1737752340 [('x', 610.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value'), ('w', 612.5, 'expired_worthless', 0.0, 0.0, None, 'expiration_value')] 610.33 607.95 audit: []
+2025-02-07 2025-02-07T16:00:00-05:00 custom_exit settlement 1738961940 [('x', 608.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value'), ('w', 611.0, 'expired_worthless', 0.0, 0.0, None, 'expiration_value')] 607.8103 600.78 audit: []
+status confirmed trades 94 failed []
+2025-01-06 custom_exit settlement 90.45999999999998

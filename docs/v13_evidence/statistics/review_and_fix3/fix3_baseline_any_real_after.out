@@ -1,0 +1,9 @@
+first session with a 10:00 price: 2016-01-06
+whole history      count     status=confirmed | SPY. 2,191 of the 2,750 sessions on which the conditions can be checked (79.7%) meet them; on the other 5,775 of the period's 8,525 sessions they cannot be checked.
+     figures: {'evaluable': 2750, 'percent': 79.673}
+whole history      frequency status=confirmed | SPY. On 1,270 of 2,191 qualifying sessions (58.0%), the close is above the open.
+     figures: {'k': 1270, 'n': 2191, 'percent': 57.964, 'baseline': {'k': 1489, 'n': 2750, 'percent': 54.14545454545455}, 'interval_95': [55.89, 60.02], 'against_other_sessions': {'other_k': 219, 'other_n': 559, 'other_percent': 39.17710196779964, 'difference_points': 18.78729784963532, 'p_value': 1.7763568394002505e-15}}
+from 2016-01-06    count     status=confirmed | SPY. 2,190 of the 2,748 sessions on which the conditions can be checked (79.7%) meet them; on the other 1 of the period's 2,749 sessions they cannot be checked.
+     figures: {'evaluable': 2748, 'percent': 79.694}
+from 2016-01-06    frequency status=confirmed | SPY. On 1,270 of 2,190 qualifying sessions (58.0%), the close is above the open.
+     figures: {'k': 1270, 'n': 2190, 'percent': 57.991, 'baseline': {'k': 1488, 'n': 2748, 'percent': 54.148471615720524}, 'interval_95': [55.91, 60.04], 'against_other_sessions': {'other_k': 218, 'other_n': 558, 'other_percent': 39.06810035842294, 'difference_points': 18.922767221485735, 'p_value': 1.1102230246251565e-15}}

@@ -1,0 +1,111 @@
+{
+  "area": "macos-app",
+  "map_file": "<scratch>/maps/macos-app.md",
+  "summary": "Seven defects in the Mac application and its helper (strata.desktop), six reproduced on stand-in repositories, fixtures or audit builds of the app, one (5) reproduced in parts. The most serious: the installed app runs the live working tree, so every worker and Claude Code tool server started by a long-running engine executes code edited after the engine started, under the engine's old ENGINE_VERSION label (1); an Update whose install step fails moves the copy forward, hides the failed step, leaves the engine unable to start and offers nothing to repair it (2). Start-up/shutdown locking, adoption of external engines, the environment whitelist and the normal swap paths were checked and are sound. Work of an interrupted first auditor (scripts a1..g1, map) was reviewed, its update repro re-run, and one new defect (7) reproduced. One read-only GET /api/health was made to the installed engine on port 8765 by mistake; nothing else touched the installed copy.",
+  "findings": [
+    {
+      "id": "macos-app-1",
+      "title": "A running engine's workers and Claude Code tool servers execute the code on disk, not the code the engine loaded, and results are labelled with the old ENGINE_VERSION",
+      "severity": "high",
+      "category": "correctness/provenance",
+      "files": ["backend/strata/api/jobs.py:131", "backend/strata/ai/claude_code.py:384", "backend/strata/api/launch.py:13,30,41,58", "macos/Sources/Engine.swift:669", "macos/Sources/Config.swift"],
+      "root_cause": "The application starts `python -m strata.cli serve` straight from the working tree named in Info.plist (StrataCheckout). JobManager uses mp spawn (jobs.py:131) and each question starts `python -m strata.mcp_server` (claude_code.py:384); both import whatever is on disk at that moment, while launch.py writes the server's import-time ENGINE_VERSION into runs.engine_version and the cache key. Nothing pins, checks or reports the code a child runs.",
+      "repro": "findings/macos-app/run_d1.sh (copy of backend/strata in the audit folder): server loaded 7.1.0, config.py edited on disk, spawn worker ran '9.9.9-edited-on-disk'; server still reports 7.1.0. d2: installed engine pid 70765 started 2026-12-10 13:31:46; 20 .py files of backend/strata changed or added since. Output d_rerun_output.txt. Expected: one version of the code for a server and the work it starts.",
+      "impact": "During V13 work the owner's running Strata executes half-edited code for every new backtest, study and Claude Code question, against the real data folder, and stores the results labelled 7.1.0. Cached results keyed on ENGINE_VERSION can be served across code changes. Suspected, not checked: a tool server of new code may apply new database behaviour to the real data folder.",
+      "affects_saved_results": "Any run or study saved by the installed app after a code change and before the engine restarted: since 2026-12-10 13:31 that includes everything computed after the 6411a65 change (ai/claude_code.py, 17:00) and anything after V13 edits to tracked files. Their runs.engine_version (7.1.0) does not identify the code that produced them.",
+      "suggested_fix": "At server start compute a fingerprint of backend/strata/**/*.py (or git HEAD + dirty hash); pass it to workers and tool servers, which refuse to run (\"Strata's code changed; restart Strata\") when their own fingerprint differs; store the fingerprint in runs/studies and the cache key instead of relying on the hand-set ENGINE_VERSION. Longer term run the app from a snapshot (a git worktree of the installed commit) rather than the editable tree.",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-2",
+      "title": "Update whose install step fails moves the copy forward, hides the failed step, leaves the engine unable to start, and offers nothing that repairs it",
+      "severity": "high",
+      "category": "update/recovery",
+      "files": ["backend/strata/desktop.py:752-792", "macos/Sources/Panels.swift:350-371"],
+      "root_cause": "_update installs Python packages only when backend/pyproject.toml is in the diff of THIS run (desktop.py:754); after a failed install the merge is kept, nothing records the pending step, and a second Update sees 'current' and does nothing. Panels.swift:359-371 shows only the generic sentence with empty text; the step details go to launcher.log only.",
+      "repro": "findings/macos-app/run_e.sh (stand-in origin and clone; installer answered with a DNS error): update() ok=false changed=true; copy moved to 'version two'; Update pressed again -> 'Nothing was changed... same as GitHub's', installer not asked again; new code fails ModuleNotFoundError. g1_app_scenarios.py audit (audit app build, stub engine): dialog text '' then 'engine stopped while it was starting', Check for Updates offers nothing. Re-run 04:2x today, same result.",
+      "impact": "A non-technical owner who presses Update while offline or while PyPI/npm fails ends with a Strata that cannot start and no in-app way to fix it; repair needs Terminal (uv pip install ...).",
+      "affects_saved_results": "None (no numbers); availability only.",
+      "suggested_fix": "Write a pending-steps record (e.g. .git/strata-update-pending.json with the steps and target) before the merge, clear it only when every step succeeded, and have Check for Updates/start-up offer and run the pending steps again; or roll back (git reset --keep <before>) when the install step fails. Show each failed step and its detail in the dialog.",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-3",
+      "title": "Rebuild the Application: when the swap fails the app has already quit, nothing reopens, the engine runs on with no window and the owner is told nothing",
+      "severity": "medium",
+      "category": "update/recovery",
+      "files": ["macos/build.sh:21,129-146", "macos/Sources/Panels.swift:410-417"],
+      "root_cause": "Panels.swift starts `build.sh --swap DEST --after-pid PID --open` and immediately quits keeping the engine. build.sh runs under set -euo pipefail (line 21): any failure in put_in_place (ditto/mv, permission) or the 120 s after-pid wait exits before the `open` at line 145, so nothing is reopened and no message reaches the owner.",
+      "repro": "findings/macos-app/run_c.sh case 4 (read-only destination): 'ditto: ... Permission denied', exit 1, nothing opened. g1_app_scenarios.py audit_rebuild_whose_swap_fails (audit build): app closed, no app open 10 s later, engine still running without a window, only trace in launcher.log.",
+      "impact": "Strata vanishes after Rebuild; the engine keeps holding the data folder against the owner's 'stop when closed' choice until the app is opened by hand; no hint why.",
+      "affects_saved_results": "None.",
+      "suggested_fix": "In --swap mode wrap the swap: on any failure (trap ERR/EXIT) open the copy still at DEST and leave a note file in ~/Library/Application Support/Strata that the next start shows ('The application could not be replaced: <reason>; you are using the earlier build').",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-4",
+      "title": "Data folder on a missing volume: a Python traceback instead of a recovery sentence; when its parent is writable an empty data folder is created silently",
+      "severity": "medium",
+      "category": "startup/data",
+      "files": ["backend/strata/desktop.py:179-184", "backend/strata/core/single.py:162", "backend/strata/config.py:43-45"],
+      "root_cause": "where() reports data_dir without checking it exists; the engine's lock acquisition does root.mkdir(parents=True) (single.py:162). Under /Volumes that raises PermissionError and the window shows the traceback; anywhere else a named-but-absent folder is created empty and the engine starts on it without a word.",
+      "repro": "findings/macos-app/run_b.sh: STRATA_DATA_DIR=/Volumes/StrataAuditNoSuchDisk/strata-data -> helper ok, engine exit 3 'PermissionError: [Errno 13] ... /Volumes/StrataAuditNoSuchDisk'; STRATA_DATA_DIR=<audit>/mount_point/strata-data -> health ok, app.db/market/server.lock created, 0 log lines about it. g1 audit scenario shows the traceback in the app window.",
+      "impact": "With the data on an external disk that is not connected, the owner sees a traceback (no 'connect the disk' advice), or, when the path's parent exists, Strata opens empty as if all research and data were gone, and new work is saved to the wrong place.",
+      "affects_saved_results": "Research saved during such a session lands in the stray folder, not in the owner's library.",
+      "suggested_fix": "In where() and at engine start: if STRATA_DATA_DIR was set explicitly (or the folder held data before, recorded in the app's support folder) and it does not exist, refuse with 'Strata's data folder <path> is not there. If it is on an external disk, connect it and choose Try Again.'; create only the default <checkout>/data.",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-5",
+      "title": "The documented setup (scripts/setup.sh) leaves no mcp package: Claude Code status says ready, every question fails with 'Restart Strata', and the only remedy named is a pip command a uv environment lacks",
+      "severity": "medium",
+      "category": "install/recovery",
+      "files": ["scripts/setup.sh:9-13", "backend/strata/ai/claude_code.py:248-277,471-474", "backend/strata/mcp_server.py:373", "macos/Sources/Config.swift:85-88"],
+      "root_cause": "setup.sh installs backend[dev] only (pyproject: mcp and ml are extras); Config.checkoutProblem sends a missing venv to setup.sh; claude_code.status() never checks that mcp imports; the tools_unavailable error advises a restart; mcp_server prints `pip install 'strata[mcp]'`, but a uv-made venv has no pip. setup.sh's `uv venv` also refuses an existing .venv on uv 0.10.12 (exit 2).",
+      "repro": "findings/macos-app/run_f1.sh / f_rerun_output.txt: setup.sh lines 9-13 install backend[dev]; tool server without mcp exits 3 with the pip advice; uv 0.10.12 'A virtual environment already exists' exit 2, uv 0.9.27 warning only. Code reading: status() 248-277 has no mcp check; message at 471-474. The end-to-end question failure in the app was not run (needs Claude Code online).",
+      "impact": "A fresh install following the README cannot ask Claude Code anything; the app says ready, then says restart, which never helps; fixing it needs Terminal and knowledge of uv.",
+      "affects_saved_results": "None.",
+      "suggested_fix": "setup.sh: `uv venv --allow-existing` and install backend[dev,mcp,ml]; status(): report 'Strata's research tools are not installed' when importlib.util.find_spec('mcp') is None, with an in-app action that runs desktop._python_installer('backend[mcp,ml]'); make the mcp_server message name the uv command when pip is absent.",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-6",
+      "title": "A stale .git/index.lock makes every Update fail with 'could not be applied; this copy is unchanged' and no cause on screen",
+      "severity": "low",
+      "category": "update/recovery",
+      "files": ["backend/strata/desktop.py:747-750", "macos/Sources/Panels.swift:359-371"],
+      "root_cause": "git merge fails on index.lock; _update returns a fixed sentence and puts git's reason only in steps[].detail, which the app logs but never shows; git_state keeps offering Update.",
+      "repro": "findings/macos-app/run_e.sh e2 (stand-in clone with an empty .git/index.lock): two Updates, both offered and both 'The new version could not be applied; this copy is unchanged.'; lock still there.",
+      "impact": "After a git that was ended (crash, power loss, killed editor) Update is permanently broken for a non-technical owner; fixing needs Terminal (rm .git/index.lock).",
+      "affects_saved_results": "None.",
+      "suggested_fix": "Before merging, detect .git/index.lock; when no git process holds it (lsof) and it is older than a minute, remove it or say 'A file left by an interrupted git (.git/index.lock) blocks the update' with a button that removes it; show step details in the dialog.",
+      "confidence": "reproduced"
+    },
+    {
+      "id": "macos-app-7",
+      "title": "A failed interface build is never retried after its cause is fixed, while Check for Updates keeps offering a Restart that cannot help",
+      "severity": "low",
+      "category": "startup/recovery",
+      "files": ["backend/strata/desktop.py:388-411", "backend/strata/desktop.py:639-647", "macos/Sources/Engine.swift:774-793"],
+      "root_cause": "interface() remembers a vite failure in node_modules/.strata-build/failed.json keyed only on the newest source mtime (391-395); a change of Node.js/pnpm or any other environmental fix does not invalidate it. interface_state() uses build=False and offers 'restart' regardless of the memo.",
+      "repro": "findings/macos-app/h1_interface_retry_never_happens.py (synthetic fixture, fake pnpm/node): 1st build fails; pnpm fixed; interface_state offers restart; the restart's interface() returns 'missing ... (Not tried again until a source file changes.)'; dist not built. Output h1_output.txt.",
+      "impact": "With no interface built (fresh install with an old Node.js) the window stays on the 'not built' page after the owner installs a good Node.js; the only remedy is deleting a hidden file or touching a source file in Terminal.",
+      "affects_saved_results": "None.",
+      "suggested_fix": "Key the memo on the sources AND the tool identity (node/pnpm path and --version); let a Restart chosen from the Updates window clear the memo; do not offer 'restart' while the memo would block it (offer 'Try building again' instead).",
+      "confidence": "reproduced"
+    }
+  ],
+  "not_bugs_checked": [
+    "Single running copy: flock on launcher.lock (main.swift); every lock is a flock so none survives a crash; engine started with CLOEXEC_DEFAULT in its own process group.",
+    "Only the recorded engine (pid AND start time) and its group/descendants are ever signalled; an engine started elsewhere is used, never stopped (lifecycle stub_engine_started_elsewhere_is_never_stopped PASS).",
+    "Health answers believed only when the pid is this user's and listens on the port (Engine.swift 375-392).",
+    "Child environment is a whitelist (Config.childEnv); .env provider keys not passed by tool_env (stub_environment_is_a_whitelist PASS).",
+    "Lifecycle scenarios run on audit builds with own ports/folders: 7 stub (start failure explained, quit while starting, update stops engine first, rebuild swap, leftovers ended) and 2 real-engine (cold start, quit and reopen) all PASS.",
+    "build.sh --stage builds and signs; --swap into empty place, over an existing copy, and after an interrupted earlier swap all correct (run_c.sh 0-3).",
+    "Update refuses on dirty tracked files, diverged history, other branch, other remote (desktop.py 584-597); _in_the_way protects untracked/ignored files the merge would overwrite.",
+    "_python_installer picks uv for this pip-less uv venv, keeps installed extras (a1).",
+    "Interface build is swapped in by rename, stamped with the source time it started from; network failure of the install step is not remembered.",
+    "Claude Code: a tool server that does not connect stops the turn (tools_unavailable, claude_code.py 993-1001) rather than letting Claude answer without tools; sign-in opens Claude Code's own `auth login` in Terminal with a quoted program path (by design; no command typing needed).",
+    "Missing venv and missing checkout produce a named problem in the window (Config.checkoutProblem), though the remedy is setup.sh in Terminal (see macos-app-5)."
+  ]
+}

@@ -1,0 +1,4 @@
+QQQ240620C00486000: last bar before 14:00 starts 13:59:00 -> its trades printed between 13:59:00 and 13:59:59, i.e. 1-60 s before 14:00; close 0.04
+QQQ240620C00491000: last bar before 14:00 starts 13:54:00 -> its trades printed between 13:54:00 and 13:54:59, i.e. 301-360 s before 14:00; close 0.01
+Strata get_trade 96 (f76cf1f6205a): price_age_seconds 300, note 'at the contract's last trade, which was 5 minutes old', kind older_trade
+Expected by the stated rule 'the last trade printed in the five minutes before the moment': no price from that bar (> 300 s old)

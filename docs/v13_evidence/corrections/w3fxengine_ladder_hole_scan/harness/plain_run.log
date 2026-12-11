@@ -1,0 +1,6 @@
+work r1: 10.87s status=confirmed trades=719 err=None
+work r3: 11.06s status=confirmed trades=719 err=None
+work r7: 10.51s status=confirmed trades=719 err=None
+work r6: 12.12s status=confirmed trades=703 err=None
+work x_after_minutes: 7.57s status=confirmed trades=1370 err=None
+work prof_0935: 10.95s status=confirmed trades=712 err=None

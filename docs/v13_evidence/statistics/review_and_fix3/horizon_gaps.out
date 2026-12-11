@@ -1,0 +1,22 @@
+<scratch>/review/statistics/horizon_gaps.py:31: RuntimeWarning: Mean of empty slice
+  w = np.cumsum(rng.standard_normal(n + 60)); sel_all = np.array([w[i] < w[i - 49:i + 1].mean() for i in idx])
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+horizon = 0   A close above the month's final close... (close < period_close month 0)
+horizon = 0   B close above last month's final close (period_close month -1)
+horizon = 0   C close above its own 20-session average (rolling, ending_day 0)
+horizon = 1   D next close above today's OPEN (open day 0 -> close day 1)
+horizon = 5   E close 5 sessions later above close (the case the fix covers)
+
+SYNTHETIC null (driftless walk, 2,500 sessions, 21-session 'months', intraday 70% of a session's variance), 400 histories
+  A: Wilson 95% range misses the true 50%: 54.5%   z-test p<0.05 for an unrelated condition: 46.8%   (nominal 5%)
+  B: Wilson 95% range misses the true 50%: 55.2%   z-test p<0.05 for an unrelated condition: 48.0%   (nominal 5%)
+  C: Wilson 95% range misses the true 50%: 50.8%   z-test p<0.05 for an unrelated condition: 47.8%   (nominal 5%)
+  D: Wilson 95% range misses the true 50%: 10.2%   z-test p<0.05 for an unrelated condition: 9.2%   (nominal 5%)
+
+REAL SPY (sandbox), where: previous close below its 50-session average
+  A status=confirmed k/n=1608/2785 percent=57.73788150807899 interval_95=[55.89, 59.56] interval_method=None p_value=0.0001625268526488366 withheld=no
+  B status=confirmed k/n=786/2793 percent=28.141783029001076 interval_95=[26.5, 29.84] interval_method=None p_value=0.0 withheld=no
+  C status=confirmed k/n=691/2793 percent=24.740422484783387 interval_95=[23.18, 26.37] interval_method=None p_value=0.0 withheld=no
+  D status=confirmed k/n=1511/2792 percent=54.1189111747851 interval_95=[52.27, 55.96] interval_method=None p_value=0.9638766099810332 withheld=no
+  E status=confirmed k/n=1607/2788 percent=57.639885222381636 interval_95=[54.7246, 60.6553] interval_method=block p_value=None withheld=yes

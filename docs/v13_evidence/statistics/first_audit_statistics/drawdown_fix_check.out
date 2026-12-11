@@ -1,0 +1,3 @@
+OK   falls first, never regains its capital: max drawdown -0.06000 (hand -0.06000), longest 5 sessions (hand 5), dollars -6000.00 (hand -6000.00)
+OK   one loss then flat: max drawdown -0.00454 (hand -0.00454), longest 5 sessions (hand 5), dollars -454.00 (hand -454.00)
+OK   existing test fixture (never below its capital first): max drawdown -0.10000 (hand -0.10000), longest 2 sessions (hand 2), dollars -110.00 (hand -110.00)

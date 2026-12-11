@@ -1,0 +1,53 @@
+         36411944 function calls (36188396 primitive calls) in 16.174 seconds
+
+   Ordered by: internal time
+   List reduced from 1364 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     8915    3.451    0.000    3.451    0.000 {method 'collect' of 'builtins.PyLazyFrame' objects}
+      714    0.790    0.001    1.020    0.001 <scratch>/perf/mine/strata/engine/market.py:122(from_trade_arrays)
+   253841    0.751    0.000    0.910    0.000 <scratch>/perf/mine/strata/engine/market.py:224(_fill_row)
+   770864    0.682    0.000    0.682    0.000 {method 'searchsorted' of 'numpy.ndarray' objects}
+        1    0.652    0.652   13.652   13.652 <scratch>/perf/mine/strata/engine/engine.py:1554(run)
+      714    0.603    0.001    2.292    0.003 <scratch>/perf/mine/strata/engine/market.py:343(_expand_trade_core)
+   253128    0.573    0.000    1.725    0.000 <scratch>/perf/mine/strata/engine/engine.py:627(_mark_leg)
+   253128    0.507    0.000    1.511    0.000 <scratch>/perf/mine/strata/engine/rules.py:150(check_exits)
+   281911    0.354    0.000    3.227    0.000 <scratch>/perf/mine/strata/engine/engine.py:706(mark_all)
+  4119355    0.299    0.000    0.299    0.000 {method 'get' of 'dict' objects}
+     5029    0.265    0.000    0.265    0.000 {method 'to_numpy' of 'builtins.PySeries' objects}
+   281911    0.259    0.000    0.672    0.000 <scratch>/perf/mine/strata/engine/engine.py:1464(margin_check)
+  2659606    0.251    0.000    0.256    0.000 {built-in method builtins.max}
+   510521    0.208    0.000    0.499    0.000 <scratch>/perf/mine/strata/engine/market.py:527(price_at)
+   281911    0.177    0.000    6.313    0.000 <scratch>/perf/mine/strata/engine/rules.py:628(check_entry)
+   281911    0.175    0.000    0.721    0.000 <scratch>/perf/mine/strata/engine/rules.py:650(entry_signal)
+  3166712    0.155    0.000    0.155    0.000 {built-in method math.isfinite}
+   281911    0.146    0.000    0.484    0.000 <scratch>/perf/mine/strata/engine/conditions.py:262(evaluate)
+   254554    0.145    0.000    0.312    0.000 <scratch>/perf/mine/strata/engine/engine.py:688(_update_position_values)
+   253128    0.132    0.000    0.180    0.000 <scratch>/perf/mine/strata/engine/portfolio.py:157(margin_legs)
+   253115    0.131    0.000    0.232    0.000 <scratch>/perf/mine/strata/engine/portfolio.py:152(front_dte)
+   255976    0.129    0.000    0.280    0.000 <scratch>/perf/mine/strata/engine/engine.py:226(price)
+   281911    0.127    0.000    1.674    0.000 <scratch>/perf/mine/strata/engine/rules.py:758(exit_phase)
+      714    0.121    0.000    4.888    0.007 <scratch>/perf/mine/strata/engine/engine.py:1188(_trade_chain)
+   556572    0.119    0.000    0.297    0.000 {built-in method builtins.sum}
+   282632    0.115    0.000    0.248    0.000 <scratch>/perf/mine/strata/engine/conditions.py:99(eval_leaf)
+     2870    0.112    0.000    0.112    0.000 {method 'to_list' of 'builtins.PySeries' objects}
+   253128    0.109    0.000    0.225    0.000 <scratch>/perf/mine/strata/engine/market.py:255(find)
+   253117    0.108    0.000    0.155    0.000 <scratch>/perf/mine/strata/core/calendar.py:162(parse_hhmm)
+      913    0.105    0.000    0.267    0.000 <scratch>/perf/mine/strata/plan/audit.py:194(_index_day)
+     1450    0.103    0.000    0.103    0.000 {method 'row_tuples' of 'builtins.PyDataFrame' objects}
+1385013/1383533    0.094    0.000    0.102    0.000 {built-in method builtins.getattr}
+292241/292238    0.093    0.000    0.126    0.000 {built-in method builtins.sorted}
+  1521607    0.091    0.000    0.091    0.000 <scratch>/perf/mine/strata/engine/portfolio.py:58(is_open)
+   255267    0.091    0.000    0.139    0.000 <scratch>/perf/mine/strata/engine/engine.py:41(fill_price)
+   294215    0.088    0.000    0.088    0.000 {method 'isoformat' of 'datetime.date' objects}
+   257864    0.087    0.000    0.087    0.000 <scratch>/perf/mine/strata/engine/engine.py:1834(<genexpr>)
+   281911    0.087    0.000    6.422    0.000 <scratch>/perf/mine/strata/engine/rules.py:765(entry_phase)
+   345591    0.086    0.000    0.086    0.000 {built-in method builtins.round}
+   255982    0.085    0.000    5.070    0.000 <scratch>/perf/mine/strata/engine/engine.py:448(get)
+    11451    0.083    0.000    0.083    0.000 {method 'astype' of 'numpy.ndarray' objects}
+   770664    0.080    0.000    0.090    0.000 {built-in method builtins.min}
+   284801    0.075    0.000    0.111    0.000 <scratch>/perf/mine/strata/engine/portfolio.py:186(bp_used)
+1185800/1179167    0.075    0.000    0.076    0.000 {built-in method builtins.len}
+   563822    0.071    0.000    0.071    0.000 {method 'append' of 'array.array' objects}
+
+

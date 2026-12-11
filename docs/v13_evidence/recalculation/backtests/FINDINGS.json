@@ -1,0 +1,72 @@
+{
+ "area": "recompute-backtests",
+ "summary": "Nine options backtests (SPY/QQQ 2024-2026: 0DTE call and put 09:35-10:35, call with 25% stop/50% target, 1-session call 15:00 to next 10:00, 0DTE straddle 10:00-15:00, 0DTE call debit spread, plus a hold-to-expiration call, a two-entry premium-sized put with target/stop/after_minutes, and a put credit spread with target and 2x stop) were recalculated trade by trade from the raw Parquet of a sandbox store without importing strata, then run through the toolkit. After correcting three errors of my own reference (strikes outside the stored band; a float comparison at $0.01), every one of about 7,800 trades agrees with Strata on day, expiration, strike, entry/exit minute, fills, units, P&L and exit reason, and every net, cost, win/loss count and drawdown agrees to the cent, except one 3-cent gap. No look-ahead in contract choice, no undisclosed stale fill, no hidden losing days. Three low-severity defects: float32 noise in stored official closes used unrounded at settlement (a $0.01 settlement becomes worthless on IWM 2025-07-01; the same trade makes a one-day result withheld and a three-year result confirmed; a net figure differs from the sum of its trades by 3 cents); print age measured from the bar end, so a trade 301-360 s old is accepted and called '5 minutes old'; the plan guide says a 'time: close' exit is sold at the last recorded price, while for an expiring option the engine settles it free of costs. The repository was being edited by other agents during the audit; plans 1-6 re-run at 04:28 gave identical trades.",
+ "map_file": "<scratch>/maps/recompute-backtests.md",
+ "findings": [
+  {
+   "id": "recompute-backtests-1",
+   "title": "Official closes carry float32 noise and are used unrounded at settlement: a $0.01 settlement is paid as worthless, results flip between withheld and confirmed",
+   "severity": "low",
+   "category": "numerical-precision",
+   "files": [
+    "backend/strata/data/store.py",
+    "backend/strata/engine/engine.py",
+    "backend/strata/engine/market.py",
+    "backend/strata/plan/audit.py"
+   ],
+   "root_cause": "The Yahoo daily closes are stored with float32 noise (IWM 2025-07-01 = 218.00999450683594, SPY 2025-12-30 = 687.01001). store.py official_closes (line ~607) returns them unrounded; market.py session_close feeds them to engine.py settle_expiring, which declares a leg worthless when intr < 0.01 (line ~1290). The audit (audit.py ~2281) computes intrinsic from the same close with no worthless threshold and a half-cent tolerance, so it flags 0.00 vs 0.00999. The audit reads prices for only 200 trades, so whether the result is withheld depends on the sample.",
+   "repro": "repro_1_settlement_float.py (reads strata_7/10/11 outputs of this folder and the sandbox daily close). Plan 10 (IWM, 2025-07-01, ATM call 15:50, hold to expiration): Strata settles the 218 call at 0.00, expected 0.01; status withheld. Plan 11 (same plan 2024-2026): trade 326 is the same wrong trade, status confirmed (prices read for 200 of 680). Plan 7 (SPY 0DTE call 12:00, hold): figures net_pnl -9990.4829, sum of displayed trades -9990.51, exact value with closes rounded to cents -9990.51 (float_close_check.py).",
+   "impact": "Money: at most $1 a contract on a settlement at exactly $0.01, and sub-cent drifts in net figures (3 cents over 720 trades). User-visible: any IWM backtest of 200 trades or fewer that holds the 218 call to expiration on 2025-07-01 is withheld with 'prices: all of those checked failed'; the longer run of the same plan is confirmed with the wrong trade. In 2024-2026 only that one IWM day has a close at X.01 stored just below it; 7,985 of 8,525 SPY closes carry noise.",
+   "suggested_fix": "Round official closes to the cent where they are read (store.official_closes, or once at ingestion of the Yahoo daily file), and use one shared intrinsic function (with the 0.01 worthless rule and a 1e-9 tolerance) in the engine and the audit.",
+   "confidence": "reproduced",
+   "affects_saved_results": "Any stored backtest with a settlement: net figures drift by fractions of a cent per settled trade; a settled leg at exactly $0.01 on a day whose close is stored just below X.01 (IWM 2025-07-01 strike 218 calls; none on SPY/QQQ 2024+) is $1 low a contract. Stored results were not altered by this audit."
+  },
+  {
+   "id": "recompute-backtests-2",
+   "title": "Print age is measured from the bar end: trades 301-360 s old are accepted as 'in the five minutes before' and reported as 5 minutes (or 0 s) old",
+   "severity": "low",
+   "category": "stale-price-disclosure",
+   "files": [
+    "backend/strata/engine/market.py",
+    "backend/strata/engine/rules.py",
+    "backend/strata/plan/insight.py",
+    "docs/PLAN_BACKTEST.md"
+   ],
+   "root_cause": "market.py expand_trade_bars (line ~275) sets a bar's time to ts + 60 (its end) and the 300 s limit and every reported age use it. A bar that started at T-6 min ended at T-5 min, passes the limit, and its trades are 301-360 s old. rules.py ~610 prints 'printed {t - quote_ts}s earlier' (0 s for the bar just before T) and insight.py ~209 says 'which was 5 minutes old'. The result note says 'the price of the last trade printed in the five minutes before the moment'.",
+   "repro": "repro_2_print_age.py: plan 6 trade 96 (QQQ 2024-06-20, exit 14:00): the 491 call's last bar starts 13:54, so its trade printed 301-360 s before 14:00; get_trade reports price_age_seconds 300, 'which was 5 minutes old'. Plan 1 trade 2: why_entered says 'printed 0s earlier' for the 09:34 bar. My reference applying the same bar-end rule matches Strata exactly; applying 'trade at most 300 s old' would delay these exits.",
+   "impact": "Small: 8 of 703 exits in plan 6, 1 of 719 in plan 2, 1 of 712 in plan 5 used a trade more than five minutes old while described as within five minutes; every reported print age understates the true age by 0-59 s.",
+   "suggested_fix": "Either accept only bars that started at or after T-5 min (a trade at most 300 s old, as the notes say), or keep the rule and state it truthfully: 'the last one-minute bar that ended in the five minutes before (its trade up to six minutes old)', and report ages as a range.",
+   "confidence": "reproduced",
+   "affects_saved_results": "Stored backtests on intraday option trades: a few trades per thousand priced from a 5-6 minute old trade, and all age wording."
+  },
+  {
+   "id": "recompute-backtests-3",
+   "title": "Plan guide tells the client that 'time: close' sells at the last recorded price; for an option expiring that day the engine settles it, with no slippage or commission",
+   "severity": "low",
+   "category": "misstatement",
+   "files": [
+    "backend/strata/plan/guide.py",
+    "docs/PLAN_BACKTEST.md"
+   ],
+   "root_cause": "guide.py line ~292: '\"sell at the close\" or \"out at the bell\" is \"time\": \"close\" (sold at the last recorded price)'. PLAN_BACKTEST.md section 7 says an exit at the close of the expiration day IS the expiration (settled at the official close, no costs), and the engine does that.",
+   "repro": "Plan 12 (SPY 0DTE ATM call 15:00, exits time 'close', June 2025) via run_strata.py 12: 20 of 20 trades exit_kind settlement, exit reason expiration, no exit commission or slippage; the reading says only 'close it at the close of the entry day'.",
+   "impact": "A user who asks to 'sell 0DTE options at the close' gets settlement at the official close, which skips the 3% exit slippage and $0.70 commission, and the client, following the guide, may tell them the options were sold at the last recorded price. The result notes do mention the settlement.",
+   "suggested_fix": "Change the guide line to say that an option expiring that day is settled at the official close (no costs) and only other legs are sold at the last recorded price; say the same in the reading of a 'time: close' exit on an expiring leg.",
+   "confidence": "reproduced",
+   "affects_saved_results": "None numerically; the explanations given for 0DTE 'close' exits."
+  }
+ ],
+ "not_bugs_checked": [
+  "Plans 1, 2, 3, 5, 6, 9: every trade (date, expiration, strike of each leg, entry/exit minute, entry and exit fills, P&L, exit reason, skip reasons and dates) and every total (net, commissions, slippage, winners, losers, best, worst, max drawdown) equal to an independent polars calculation to the cent.",
+  "Plan 4 (1-session call overnight): 707 common trades identical; the 5 extra reference days were my error (price outside the stored strike band, Strata correctly refuses). Drawdown 8,441.56 reproduced exactly with the overnight position marked at the session's last print (dd_plan4.py).",
+  "Plan 8: premium_dollars sizing floor(500 / (fill x 100)), two entries a day, after_minutes 20, target/stop: 1,432 trades identical, 6 'size below one unit' skips identical.",
+  "ATM selection uses the underlying bar that ended at the decision minute; the listed strike band comes from the previous close (collector/service.py listed_contracts): no later-in-the-day information enters contract choice.",
+  "Entry fills use the last bar ended by the entry minute (never a bar starting at the entry minute); DST changes handled (all 720 dates matched across 6 DST switches).",
+  "Commission and slippage: $0.70 per contract per buy/sell, none at settlement; 3% applied before dollars; credit spread credit and buy-back cost computed at fills.",
+  "Target/stop on the closing tick of the expiration day: not looked at, the position is settled (documented); reference matched only with that rule.",
+  "Net figures equal the sum of trades to the cent in 8 of 9 plans; get_trades returns every trade (paging total = figures.trades).",
+  "Partial sessions (7 in Jan-Mar 2024) and early-close days are skipped with stated reasons; skipped strike-band days are now named in the headline.",
+  "MFE/MAE of two trades: (mark - entry fill) x 100 - entry commission, MFE floored at 0 (mfe_check.py).",
+  "Plans 1-6 re-run on the tree as edited by other agents at 04:28: identical trades and figures."
+ ]
+}

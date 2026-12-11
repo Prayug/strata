@@ -1,0 +1,70 @@
+{
+ "area": "saved-results",
+ "map_file": "<scratch>/maps/saved-results.md",
+ "summary": "41 plan results (28 backtests, 13 studies, all confirmed, 0 withheld, 0 unreadable, 51 MB) and 305 older run folders (254 MB, engines 1.0.0-7.0.2). 39 of 41 plan results carry no engine_version (stored by the pre-V12, 7.0.3 code). Re-running 30 stored plans on a sandbox with the current code, period pinned to what each result covered: 13/13 studies and 17/17 backtests reproduce exactly (same trades to 1e-6, same net P&L); as-stored (open period) differences are wholly explained by 4 sessions of new data. The stored numbers are sound today. Defects: (1) a plan asked again on unchanged data gets the same id and REPLACES the stored record in place (figures under a new engine, created, question, conversation link), reproduced; (2) no staleness marking anywhere (list, page, MCP), and records hold no data fingerprint; (3) MCP list_research reads only the 500 newest heads; (4) concurrent saves of one id collide on a shared tmp file. Library timings: list/search ~19 ms cold, ~6 ms warm; opening the 2.2 MB result 33 ms cold.",
+ "findings": [
+  {
+   "id": "saved-results-1",
+   "title": "Running a stored plan again on unchanged data silently replaces the stored result (same id): figures, engine version, date, question and conversation are overwritten, no copy kept",
+   "severity": "high",
+   "category": "silent-rewrite",
+   "files": ["backend/strata/plan/toolkit.py:857", "backend/strata/plan/toolkit.py:483-494", "backend/strata/plan/toolkit.py:210-216", "backend/strata/plan/result.py:89-91", "backend/strata/plan/toolkit.py:865-879"],
+   "root_cause": "The result id is plan_id(plan, data fingerprint) (toolkit.py:857, result.py:89) and deliberately excludes ENGINE_VERSION, the question and the origin; _store (toolkit.py:483) and ResultStore.save (toolkit.py:210) write <id>.json and <id>.head.json with tmp.replace and never check whether a record already exists. So the second run of the same plan before the data's HEAD files change replaces the first record entirely. run_again's docstring says the stored record is not changed, but when the new id equals the old one it drops run_again_from (toolkit.py:487) and overwrites it.",
+   "repro": "findings/saved-results/repro_overwrite.py (output repro_overwrite.out). Uses the real stored plan of 6af032d47cd7 on the sandbox clone; results go to a scratch folder. First run: id 6af032d47cd7 (the same id as the user's stored result, so the sandbox fingerprint equals the real one), engine 7.1.0, conversation aaaaaaaaaaaa, k=600/1080. Case A (no simulation, same code): same plan asked from conversation bbbbbbbbbbbb with another question -> same id, record now says conversation bbbbbbbbbbbb, new created and question; only 2 files in the folder. Case B (ENGINE_VERSION patched to 7.2.0 and one figure moved, as an engine correction would): same id, record now engine 7.2.0, k=599; the 7.1.0 record with k=600 no longer exists anywhere. Expected: the first record kept.",
+   "impact": "Breaks the user's rule that history is never silently rewritten. After the next engine change, any stored result whose data has not changed is replaced with new figures the first time Claude or the website asks the same plan again; the old conversation's answer (stored in app.db messages, which cite the id and its figures) then points to a record with different figures, and the result moves out of its conversation's group in the library (grouping is by origin.conversation). Even with no engine change, the provenance (created, question, conversation, session/seq/consulted) is replaced.",
+   "affects_saved_results": "Nothing has been overwritten yet in the snapshot (the 2 results with an origin are still referenced by their own conversations, checked against app.db messages). At risk: every stored plan result whose datasets' HEAD files have not changed since it was stored; today 09541381a8ba and 6af032d47cd7 would be overwritten if re-asked (sandbox shows the same id); the 39 older results are safe only because the data has grown since 2026-12-07.",
+   "suggested_fix": "Never replace an existing record: in _store, if <id>.json exists, either (a) keep it and return it (adding an 'asked again' link in a separate small file), or (b) store the new run under a new id (e.g. include ENGINE_VERSION in plan_id, and add a suffix when the id is taken) with origin.run_again_from/same_plan_as pointing at the old one. At minimum refuse to replace a record whose engine_version or figures differ. Add a regression test: same plan twice with ENGINE_VERSION patched -> the first record is unchanged on disk.",
+   "confidence": "reproduced"
+  },
+  {
+   "id": "saved-results-2",
+   "title": "No staleness mark: results from an older engine (39 of 41 have no engine version at all) and results whose data has since changed look exactly like current ones in the list, on the page and over MCP",
+   "severity": "medium",
+   "category": "missing-staleness-mark",
+   "files": ["backend/strata/plan/library.py:256-270", "backend/strata/plan/library.py:577-583", "backend/strata/plan/toolkit.py:999-1003", "backend/strata/plan/toolkit.py:1218-1228", "backend/strata/plan/toolkit.py:1016-1018", "frontend/src/pages/v12/Result.tsx:247-249", "backend/strata/plan/toolkit.py:497-505"],
+   "root_cause": "engine_version is passed through to the page (library.py:583) but compared with ENGINE_VERSION nowhere; the list entry (library.py:256) has no engine field; Result.tsx:249 prints the engine only when present, so the 39 pre-V12 records show only 'Made <date>.'; MCP get_result (toolkit.py:999), list_research (1225) and compare_results (1017) return no engine_version; the data fingerprint (toolkit.py:497) is only hashed into the id and never stored, so a change of data inside the tested period cannot be detected later.",
+   "repro": "findings/saved-results/repro_staleness.py (output repro_staleness.out): engine now 7.1.0, stored results by engine {None: 39, '7.1.0': 2}; 0 records hold a data fingerprint; ResultView of a056957201e7 has engine_version None and its page line is 'Made 2026-12-07T20:45:15+00:00.'; list entry and MCP get_result/list_research keys contain no engine or staleness field. The unmarked 7.0.3 record says 7 sessions were skipped because 'the session has no option data'; the current code (pinned rerun, rerun_large_pinned*.json) says those sessions are 'stored only in part'.",
+   "impact": "The user cannot tell which saved research predates an engine correction (7.0.3 and 7.1.0 both changed how backtests execute and what records say) or was computed on data that has since been corrected. compare_results / the library compare page set results from different engines side by side without saying so. Today's numbers happen to reproduce (17/17 backtests, 13/13 studies, pinned period), so no wrong figure was found, but the next engine fix would leave stored results unmarked.",
+   "affects_saved_results": "All 39 plan results stored 2026-12-07 (engine 7.0.3, unrecorded); every future result once ENGINE_VERSION moves; any result whose datasets are later corrected.",
+   "suggested_fix": "Add to every list entry, ResultView and MCP brief: engine_version (or 'before 7.1.0, not recorded'), engine_now, and an 'older engine' flag with what changed since (from the config.py history); store the data fingerprint (per dataset HEAD version, not mtime) in the record and flag 'data changed since' when it differs. Never recalculate on open: offer 'run again' as a new result.",
+   "confidence": "reproduced"
+  },
+  {
+   "id": "saved-results-3",
+   "title": "MCP list_research reads only the 500 most recently modified results: older research disappears from Claude's listing, its search and its total without a word",
+   "severity": "low",
+   "category": "hidden-data",
+   "files": ["backend/strata/plan/toolkit.py:1224", "backend/strata/plan/toolkit.py:236-246"],
+   "root_cause": "tool_list_research iterates self.results.heads(500) (toolkit.py:1224); ResultStore.heads sorts head files by mtime and keeps the first 500 (toolkit.py:239-241), so the search is run over that subset and `total` counts it. The website library reads all heads, so the two disagree.",
+   "repro": "findings/saved-results/repro_list_cap.py (output repro_list_cap.out), SYNTHETIC fixture of 520 heads: list_research total over all results = 500 (520 stored); a search that should return result 000000000007 returns only 70-79 (the trailing space of the needle is stripped); get_result on 000000000007 still opens it.",
+   "impact": "Once the user has more than 500 plan results (41 in 4 days so far), Claude cannot find or count their older research and may redo or contradict it; the mtime order also means an overwritten result (finding 1) jumps to the front.",
+   "affects_saved_results": "None today (41 results); all results beyond the 500 newest later.",
+   "suggested_fix": "Read every head (they are ~1.5 KB and can be cached per file as library._head does), or report `truncated: true` with the true count; sort by `created`, not mtime.",
+   "confidence": "reproduced"
+  },
+  {
+   "id": "saved-results-4",
+   "title": "Two writers storing the same result id at once share one temporary file: one save fails after its calculation, and head and record can end up from different runs",
+   "severity": "low",
+   "category": "concurrency",
+   "files": ["backend/strata/plan/toolkit.py:210-216"],
+   "root_cause": "ResultStore.save uses the fixed temporary name <id>.tmp / <id>.head.tmp (p.with_suffix('.tmp')); with no lock, a second writer truncates/renames the first one's tmp, so the other's replace raises FileNotFoundError, and record and head are replaced separately.",
+   "repro": "findings/saved-results/repro_save_race.py (output repro_save_race.out), SYNTHETIC 2 MB records, two threads x 40 saves: 31 save() calls raised FileNotFoundError; 44 reads saw head and record from different saves. Expected 0 failures.",
+   "impact": "Rare: needs the same plan on the same data stored at the same moment by two processes (an MCP server and the website, or two Claude sessions). The user then gets an error after a finished run, and the listing can show one run's question over another run's record.",
+   "affects_saved_results": "None found (head/record field mismatches in the snapshot: 0).",
+   "suggested_fix": "Write through a unique temporary file (tempfile.NamedTemporaryFile(dir=root, delete=False)) and take an advisory lock per id (as data/fill.py one_at_a_time does) around the existence check of finding 1 and the two replaces.",
+   "confidence": "reproduced"
+  }
+ ],
+ "not_bugs_checked": [
+  "Inventory: 41 head files = 41 records, none unreadable, no orphans, file name = result_id, head/record listing fields identical for all 41; 0 withheld.",
+  "Reproducibility with the period pinned to what each result covered: 13/13 studies identical figures/selected/not_evaluable/conditions; 17/17 backtests identical trades (entry/exit timestamps, pnl to 1e-6), identical net P&L and skip counts (only skip-reason wording and the new figures.exit_kinds differ).",
+  "Reproducibility as stored (open period): every difference explained by 4 new sessions 2026-12-05..10 (in_period 8521->8525, tested.sessions 724->728); no stored trade missing from the rerun (trades_only_stored = 0 for all 9 checked).",
+  "No pre-7.1.0 backtest record has an unresolved/end_of_data position: all 15,102 stored trades exit by time_exit, so the 7.1.0 change on positions without an exit price does not affect them.",
+  "The library (plan/library.py) only reads: no recalculation or write when a result is listed or opened; old runs in results/ are per-run-uuid folders and are never overwritten; old-run cache keys include ENGINE_VERSION, so an engine change creates a new run.",
+  "run_again after a fetch that stored prices gives a new id (data HEAD changes) and leaves the old record untouched (test_v12_fill covers it); the overwrite only happens when the data did not change.",
+  "Withheld results: library public_head and toolkit _withheld_brief replace the stored headline; no withheld results exist in the snapshot.",
+  "Library caches are keyed by path + size + mtime_ns, so an overwritten record is not served stale from cache.",
+  "Timings: listing/search ~19-20 ms cold, ~6 ms warm; opening the largest 2.2 MB result 33 ms cold, 6 ms warm (timings.md)."
+ ]
+}

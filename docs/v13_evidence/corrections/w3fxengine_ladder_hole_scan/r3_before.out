@@ -1,0 +1,12 @@
+fixed 512                          audit=stub: status confirmed, trades [(510.0, 0.4)], skips [], failed checks []
+fixed 512                          audit=real: status confirmed, trades [(510.0, 0.4)], skips [], failed checks []
+    headline: SPY, 2024-03-04 to 2024-03-04: 1 trade, 0.0% profitable, net loss of $10.00 after $0.00 of costs (average -$10.00 a trade).
+    reading : On SPY, over every stored session with recorded intraday option trades. The position (one unit): buy 1 call at the listed strike nearest $512, expiring the same day as the entry, and only that exact expiration (no trade when none is listed). Opened at 09:35 New York time, on every session; one position at a time (nothing in this plan lets two be open together). It has one way out, with no target a
+2.4% otm (target 512.00)           audit=stub: status confirmed, trades [(510.0, 0.4)], skips [], failed checks []
+2.4% otm (target 512.00)           audit=real: status confirmed, trades [(510.0, 0.4)], skips [], failed checks []
+    headline: SPY, 2024-03-04 to 2024-03-04: 1 trade, 0.0% profitable, net loss of $10.00 after $0.00 of costs (average -$10.00 a trade).
+    reading : On SPY, over every stored session with recorded intraday option trades. The position (one unit): buy 1 call at the listed strike nearest 2.4% above SPY's price at entry (2.4% out of the money), expiring the same day as the entry, and only that exact expiration (no trade when none is listed). Opened at 09:35 New York time, on every session; one position at a time (nothing in this plan lets two be o
+fixed 513 (tie-free, nearer 515)   audit=stub: status confirmed, trades [(515.0, 0.15000000000000002)], skips [], failed checks []
+fixed 513 (tie-free, nearer 515)   audit=real: status confirmed, trades [(515.0, 0.15000000000000002)], skips [], failed checks []
+    headline: SPY, 2024-03-04 to 2024-03-04: 1 trade, 100.0% profitable, net profit of $15.00 after $0.00 of costs (average $15.00 a trade).
+    reading : On SPY, over every stored session with recorded intraday option trades. The position (one unit): buy 1 call at the listed strike nearest $513, expiring the same day as the entry, and only that exact expiration (no trade when none is listed). Opened at 09:35 New York time, on every session; one position at a time (nothing in this plan lets two be open together). It has one way out, with no target a

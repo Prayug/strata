@@ -1,0 +1,10 @@
+question: How often does SPY recover from a 5% swing in a day, within a week?
+stored: 9 of 22 = 40.9 % ; other sessions 79.1 % ; stored p 1.1677129702736266e-05
+what the page says: On the 8,498 other sessions with a value it was 79.1%, 38.1 points higher than 40.9%. If both had one underlying rate, a difference this large or larger would come up fewer than 1 time in 100 by chance.
+the 22 sessions by year-month: {'1997-10': 1, '1998-08': 1, '2000-04': 1, '2001-09': 1, '2008-09': 1, '2008-10': 5, '2008-11': 3, '2008-12': 1, '2009-01': 1, '2011-08': 1, '2020-03': 4, '2020-06': 1, '2025-04': 1}
+sessions that are within 7 calendar days of another qualifying session (their 5-session outcome windows overlap): 12 of 22
+separate calendar weeks: 17 ; separate calendar months: 13
+the research layer's own interval for the share, resampling whole weeks: [19.1, 62.7] (17 clusters, method week-cluster bootstrap); the stored independent-draws range is [23.26, 61.27]
+the research layer's own interval for the share, resampling whole months: [15.1, 66.7] (13 clusters, method month-cluster bootstrap); the stored independent-draws range is [23.26, 61.27]
+exact binomial against the other sessions' 79.05% (still assumes independent draws): 0.00010752699003175204
+the research layer's own rule for this sample (robust.grade): insufficient - Too few observations ['22 observations (at least 30 are needed before any statistical statement)']

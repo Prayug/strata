@@ -1,0 +1,7 @@
+ 40 trades: 95% range entirely ABOVE zero in  13.5% of histories (sound: 2.5%), entirely below zero in  0.5% (sound: 2.5%); no losing trade at all in 13.5%
+100 trades: 95% range entirely ABOVE zero in  11.3% of histories (sound: 2.5%), entirely below zero in  0.5% (sound: 2.5%); no losing trade at all in  0.7%
+250 trades: 95% range entirely ABOVE zero in   6.8% of histories (sound: 2.5%), entirely below zero in  0.8% (sound: 2.5%); no losing trade at all in  0.0%
+
+what the page says for one such history of 100 trades (2 losing trades happened to fall in it; 5 are expected):
+   100 trades, $31.18 a trade on average. The 95% range for the average trade is $3.20 to $59.15; it does not include zero.
+   If the true average trade were zero, an average this far from zero or further would come up about 3 times in 100 by chance. [tone plain]

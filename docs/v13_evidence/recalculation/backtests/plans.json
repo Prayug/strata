@@ -1,0 +1,375 @@
+{
+ "1": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "09:35"
+   ]
+  },
+  "exits": {
+   "time": "10:35"
+  }
+ },
+ "2": {
+  "kind": "backtest",
+  "symbol": "QQQ",
+  "legs": [
+   {
+    "id": "put",
+    "side": "buy",
+    "right": "put",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "09:35"
+   ]
+  },
+  "exits": {
+   "time": "10:35"
+  }
+ },
+ "3": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "09:35"
+   ]
+  },
+  "exits": {
+   "profit_target": {
+    "percent": 50
+   },
+   "stop_loss": {
+    "percent": 25
+   },
+   "time": "10:35"
+  }
+ },
+ "4": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "sessions": 1
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "15:00"
+   ],
+   "max_open": 1
+  },
+  "exits": {
+   "time": "10:00",
+   "sessions_later": 1
+  }
+ },
+ "5": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   },
+   {
+    "id": "put",
+    "side": "buy",
+    "right": "put",
+    "strike": {
+     "type": "from_leg",
+     "leg": "call",
+     "points": 0
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "10:00"
+   ]
+  },
+  "exits": {
+   "time": "15:00"
+  }
+ },
+ "6": {
+  "kind": "backtest",
+  "symbol": "QQQ",
+  "legs": [
+   {
+    "id": "long",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   },
+   {
+    "id": "short",
+    "side": "sell",
+    "right": "call",
+    "strike": {
+     "type": "from_leg",
+     "leg": "long",
+     "points": 5
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "10:00"
+   ]
+  },
+  "exits": {
+   "time": "14:00"
+  }
+ },
+ "7": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "12:00"
+   ]
+  },
+  "exits": {
+   "hold_to_expiration": true
+  }
+ },
+ "8": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "legs": [
+   {
+    "id": "put",
+    "side": "buy",
+    "right": "put",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "10:00",
+    "11:00"
+   ],
+   "max_open": 2
+  },
+  "exits": {
+   "profit_target": {
+    "percent": 25
+   },
+   "stop_loss": {
+    "percent": 25
+   },
+   "after_minutes": 20
+  },
+  "size": {
+   "type": "premium_dollars",
+   "value": 500
+  }
+ },
+ "9": {
+  "kind": "backtest",
+  "symbol": "QQQ",
+  "legs": [
+   {
+    "id": "short_put",
+    "side": "sell",
+    "right": "put",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   },
+   {
+    "id": "long_put",
+    "side": "buy",
+    "right": "put",
+    "strike": {
+     "type": "from_leg",
+     "leg": "short_put",
+     "points": -5
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "11:00"
+   ]
+  },
+  "exits": {
+   "profit_target": {
+    "percent": 50
+   },
+   "stop_loss": {
+    "multiple": 2
+   },
+   "hold_to_expiration": true
+  }
+ },
+ "10": {
+  "kind": "backtest",
+  "symbol": "IWM",
+  "period": {
+   "start": "2025-07-01",
+   "end": "2025-07-01"
+  },
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "15:50"
+   ]
+  },
+  "exits": {
+   "hold_to_expiration": true
+  }
+ },
+ "11": {
+  "kind": "backtest",
+  "symbol": "IWM",
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "15:50"
+   ]
+  },
+  "exits": {
+   "hold_to_expiration": true
+  }
+ },
+ "12": {
+  "kind": "backtest",
+  "symbol": "SPY",
+  "period": {
+   "start": "2025-06-01",
+   "end": "2025-06-30"
+  },
+  "legs": [
+   {
+    "id": "call",
+    "side": "buy",
+    "right": "call",
+    "strike": {
+     "type": "atm"
+    },
+    "expiration": {
+     "days": 0
+    }
+   }
+  ],
+  "entry": {
+   "at": [
+    "15:00"
+   ]
+  },
+  "exits": {
+   "time": "close"
+  }
+ }
+}

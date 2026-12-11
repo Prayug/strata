@@ -1,0 +1,30 @@
+
+2025-04-10 call {'type': 'atm'}: status confirmed, 12 trades, net -3765.00; stored ladder 490-566, gaps [(496.0, 524.0)]
+   skips: []
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: [('11:45', 521.69, 524.0, 2.31, -260.0), ('12:15', 516.27, 524.0, 7.73, -141.0), ('12:45', 517.86, 524.0, 6.14, -263.0), ('13:15', 514.61, 524.0, 9.39, -107.0), ('13:45', 522.63, 524.0, 1.37, -350.0), ('14:15', 520.93, 524.0, 3.07, -219.0)]
+   failed checks: [] | notes: ['Only 12 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.5% of the account at its entry (2025-04-10, 1 unit, buying power $532.00).', 'The largest size taken was 1 unit; no size was capped.']
+
+2025-04-10 put {'type': 'atm'}: status confirmed, 6 trades, net 2222.00; stored ladder 524-566, gaps []
+   skips: [('the strike the plan asks for lies outside the strikes stored for this ', 6)]
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: []
+   failed checks: [] | notes: ['Only 6 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.5% of the account at its entry (2025-04-10, 1 unit, buying power $544.00).', 'The largest size taken was 1 unit; no size was capped.']
+
+2026-11-20 put {'type': 'atm'}: status confirmed, 12 trades, net 7676.00; stored ladder 685-738, gaps [(685.0, 690.0), (690.0, 695.0), (695.0, 700.0)]
+   skips: []
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: [('14:15', 697.9, 700.0, 2.1, 273.0), ('14:45', 696.29, 695.0, 1.29, 49.0), ('15:15', 693.56, 695.0, 1.44, -49.0)]
+   failed checks: [] | notes: ['Only 12 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.4% of the account at its entry (2026-11-20, 1 unit, buying power $403.00).', 'The largest size taken was 1 unit; no size was capped.']
+
+2026-11-20 call {'type': 'atm'}: status confirmed, 11 trades, net -3018.00; stored ladder 695-738, gaps [(695.0, 700.0)]
+   skips: [('the strike the plan asks for lies outside the strikes stored for this ', 1)]
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: [('14:15', 697.9, 700.0, 2.1, -125.0), ('14:45', 696.29, 695.0, 1.29, -174.0)]
+   failed checks: [] | notes: ['Only 11 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.4% of the account at its entry (2026-11-20, 1 unit, buying power $367.00).', 'The largest size taken was 1 unit; no size was capped.']
+
+2025-03-31 call {'type': 'atm'}: status confirmed, 12 trades, net 4894.00; stored ladder 538-573, gaps [(547.0, 550.0)]
+   skips: []
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: []
+   failed checks: [] | notes: ['Only 12 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.3% of the account at its entry (2025-03-31, 1 unit, buying power $291.00).', 'The largest size taken was 1 unit; no size was capped.']
+
+2025-04-10 call {'type': 'percent_otm', 'percent': 0.5}: status confirmed, 12 trades, net -3089.00; stored ladder 490-566, gaps [(496.0, 524.0)]
+   skips: []
+   (time, underlying, strike traded, distance, pnl) more than $1 from the money: [('09:45', 530.11, 533.0, 2.89, -403.0), ('10:15', 527.64, 530.0, 2.36, -376.0), ('10:45', 529.97, 533.0, 3.03, -316.0), ('11:15', 526.45, 529.0, 2.55, -298.0), ('11:45', 521.69, 524.0, 2.31, -260.0), ('12:15', 516.27, 524.0, 7.73, -141.0), ('12:45', 517.86, 524.0, 6.14, -263.0), ('13:15', 514.61, 524.0, 9.39, -107.0), ('13:45', 522.63, 525.0, 2.37, -322.0), ('14:15', 520.93, 524.0, 3.07, -219.0), ('14:45', 529.48, 532.0, 2.52, -231.0), ('15:15', 525.34, 528.0, 2.66, -153.0)]
+   failed checks: [] | notes: ['Only 12 trades: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.', 'The largest position tied up 0.4% of the account at its entry (2025-04-10, 1 unit, buying power $406.00).', 'The largest size taken was 1 unit; no size was capped.']

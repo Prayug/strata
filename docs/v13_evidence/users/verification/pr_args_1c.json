@@ -1,0 +1,1 @@
+{"rules": {"starting_balance": 50000, "profit_target": 3000, "drawdown": {"amount": 2000, "kind": "trailing_end_of_day", "stops_rising_at": 0}, "daily_loss_limit": {"amount": 1000, "on_breach": "stop_for_day"}, "min_trading_days": 5}, "result_id": "c6993e9ed0d0"}

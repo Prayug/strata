@@ -1,0 +1,41 @@
+backtest 055ff3d704f6 confirmed trades 706 overlap lag 0 crowded 0
+backtest 062080530bb0 confirmed trades 706 overlap lag 0 crowded 0
+study 09541381a8ba confirmed horizons [6, 5] any/not-in-where False
+backtest 12c6f24bce80 confirmed trades 709 overlap lag 0 crowded 0
+backtest 12c8f11b3093 confirmed trades 36 overlap lag 0 crowded 0
+backtest 155f0c393fc0 confirmed trades 709 overlap lag 0 crowded 0
+backtest 15ffe88f28b2 confirmed trades 706 overlap lag 0 crowded 0
+backtest 16f2e8603f8b confirmed trades 36 overlap lag 0 crowded 0
+study 19b9db96a485 confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+study 1cc5435f8541 confirmed horizons [0] any/not-in-where False
+study 227b22a85533 confirmed horizons [0] any/not-in-where False
+backtest 28188161f50b confirmed trades 709 overlap lag 0 crowded 0
+study 3ecdcc276758 confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+backtest 42581c8b3156 confirmed trades 706 overlap lag 0 crowded 0
+backtest 43c08969200c confirmed trades 36 overlap lag 0 crowded 0
+study 48f1880a8146 confirmed horizons [0, 0] any/not-in-where False
+backtest 4d18f752f148 confirmed trades 706 overlap lag 0 crowded 0
+backtest 573f04b44c79 confirmed trades 709 overlap lag 0 crowded 0
+study 6af032d47cd7 confirmed horizons [1, 1] any/not-in-where False
+backtest 71be377dbe2a confirmed trades 709 overlap lag 0 crowded 0
+study 72f8c2c20b1d confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+study 78b98717c752 confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+study 7b07d0407d03 confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+backtest 830f87c2f082 confirmed trades 709 overlap lag 0 crowded 0
+backtest 83c019ee8086 confirmed trades 706 overlap lag 0 crowded 0
+study 848575d1b2e7 confirmed horizons [0] any/not-in-where False
+backtest 86c630f46065 confirmed trades 706 overlap lag 0 crowded 0
+backtest 8a011e379612 confirmed trades 709 overlap lag 0 crowded 0
+study 9728d814db29 confirmed horizons [0] any/not-in-where False
+backtest 9c6fe6a95730 confirmed trades 36 overlap lag 0 crowded 0
+backtest 9c86c59aa60b confirmed trades 709 overlap lag 0 crowded 0
+backtest a056957201e7 confirmed trades 706 overlap lag 0 crowded 0
+backtest a3284eff6108 confirmed trades 36 overlap lag 0 crowded 0
+backtest b44eb810530b confirmed trades 36 overlap lag 0 crowded 0
+backtest b6af98490e41 confirmed trades 706 overlap lag 0 crowded 0
+study bca850192365 confirmed horizons [0, 0, 0, 0, 0] any/not-in-where False
+backtest c4b95a2c9fb5 confirmed trades 706 overlap lag 0 crowded 0
+backtest c4d0a176e914 confirmed trades 706 overlap lag 0 crowded 0
+backtest d43d1b2d6296 confirmed trades 706 overlap lag 0 crowded 0
+backtest e9e6204d25ad confirmed trades 706 overlap lag 0 crowded 0
+backtest ec0341b52748 confirmed trades 36 overlap lag 0 crowded 0

@@ -1,0 +1,16 @@
+
+== 3 units put credit spread 10:00 hold to expiration: own costs confirmed 44 trades net -789.69
+   recostable: True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry
+   recost at own costs, max abs diff vs record: 0.0
+   at 1.00/5%/$0.02: recost 44 trades net -1128.15 | new run confirmed 44 trades net -1128.15 | per-trade differences 0 []
+      slippage recost 1176.15 vs new run 1176.15; commissions recost 264.00 vs new run 264.00
+   at 0/0%/$0.05: recost 44 trades net -1008.00 | new run confirmed 44 trades net -1008.00 | per-trade differences 0 []
+      slippage recost 1320.00 vs new run 1320.00; commissions recost 0.00 vs new run 0.00
+
+== 2 units far call 14:00 -> 15:55 (cheap prints): own costs confirmed 43 trades net -915.22
+   recostable: True Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions open at any entry
+   recost at own costs, max abs diff vs record: 0.0
+   at 1.00/5%/$0.02: recost 43 trades net -980.70 | new run confirmed 43 trades net -980.70 | per-trade differences 0 []
+      slippage recost 304.70 vs new run 304.70; commissions recost 172.00 vs new run 172.00
+   at 0/0%/$0.05: recost 43 trades net -1050.00 | new run confirmed 43 trades net -1050.00 | per-trade differences 0 []
+      slippage recost 546.00 vs new run 546.00; commissions recost 0.00 vs new run 0.00

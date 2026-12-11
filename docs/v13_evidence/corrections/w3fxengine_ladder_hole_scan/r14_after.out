@@ -1,0 +1,7 @@
+stored put strikes up to 700: [685.0, 690.0, 695.0, 700.0]
+-8 strikes: status confirmed, 4 trades; (time, underlying, stored strike nearest, strike sold, dollars below) where the distance is not 8 dollars: []
+    skips: [('the strike the plan asks for lies outside the strikes stored', 6)]
+-12 strikes: status confirmed, 2 trades; (time, underlying, stored strike nearest, strike sold, dollars below) where the distance is not 12 dollars: []
+    skips: [('the strike the plan asks for lies outside the strikes stored', 8)]
+-16 strikes: status empty, 0 trades; (time, underlying, stored strike nearest, strike sold, dollars below) where the distance is not 16 dollars: []
+    skips: [('the strike the plan asks for lies outside the strikes stored', 10)]

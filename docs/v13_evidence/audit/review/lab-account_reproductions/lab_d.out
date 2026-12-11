@@ -1,0 +1,6 @@
+normalised hashes: 00ed3be1f01e6ff1 90a35fb2a4e468b1 0e901379c45e591f | skeletons: fa3c41861e369fa9 7e9c104ff4ea9c37 d6290ea1f75b1b2e
+ fam-one: candidate c-00ed3be1f01e6ff1 holdout_spent_at_registration=False -> holdout ALLOWED, trades 51, mean_bp 26.7794
+ fam-two: candidate c-90a35fb2a4e468b1 holdout_spent_at_registration=False -> holdout ALLOWED, trades 51, mean_bp 26.7794
+ fam-three: candidate c-0e901379c45e591f holdout_spent_at_registration=False -> holdout ALLOWED, trades 51, mean_bp 26.7794
+holdout vectors identical across the 'different' candidates: True
+allowed holdout accesses: 3 | registry chain intact: True

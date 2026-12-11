@@ -1,0 +1,14 @@
+OK   trade bootstrap median final equity = start + n*mean: observed 10406.6303 expected 10452.0779 (tolerance 66)
+OK   trade bootstrap p05 final equity (normal approx): observed 7111.5471 expected 7095.9512 (tolerance 60)
+OK   trade bootstrap p95 final equity (normal approx): observed 13864.6913 expected 13808.2046 (tolerance 60)
+OK   trade bootstrap prob_loss = Phi(-mean*sqrt(n)/sd): observed 0.4188 expected 0.4123 (tolerance 0.01)
+OK   trade bootstrap median max drawdown (independent simulation): observed -0.1801 expected -0.1788 (tolerance 0.004)
+OK   trade bootstrap 5th percentile max drawdown: observed -0.3784 expected -0.3794 (tolerance 0.008)
+OK   trade bootstrap prob_ruin (equity ever at or below 80% of start): observed 0.2417 expected 0.2429 (tolerance 0.01)
+OK   block bootstrap spread of the mean return vs Newey-West SE (ratio): observed 0.9742 expected 1.0000 (tolerance 0.12)
+OK   iid spread would be smaller (ratio to Newey-West): observed 0.7375 expected 0.7338 (tolerance 0.08)
+OK   block bootstrap median Sharpe = sample Sharpe: observed 1.6245 expected 1.6434 (tolerance 0.12)
+OK   block bootstrap median CAGR = (final/start)^(252/h) - 1: observed 0.2915 expected 0.2915 (tolerance 1e-09)
+note block bootstrap edge weights: the first day's return is drawn 0.05x as often as an average day, a mid-sample day 1.01x (blocks never wrap, so the first and last block-1 days are under-drawn)
+
+DIFFERENCES: none

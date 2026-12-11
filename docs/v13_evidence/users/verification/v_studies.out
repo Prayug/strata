@@ -1,0 +1,12 @@
+  Mon up z-test p 0.08789999365858252
+BIGDOWN all 343 with result 342 mean 0.8016 median 0.7108 higher 204
+  other 8177 mean 0.1664 higher 4712 pooled 8519 4916
+  episodes 192 with result 191 mean 0.5712 higher 115
+YEARS SPY 32 up 23 down 9 mean 10.29 median 13.61 worst [(2008, 90.24, -38.28055536557008)] best [(1995, 61.4844, 34.94518518518518)]
+   down years [(2008, -38.28), (2002, -22.81), (2022, -19.48), (2001, -12.87), (2000, -10.68), (2018, -6.35), (1994, -2.21), (2015, -0.81), (2011, -0.2)]
+YEARS QQQ 26 up 20 down 6 mean 11.70 median 17.02 worst [(2008, 29.74, -41.936743459586104)] best [(2009, 45.75, 53.83322125084064)]
+   down years [(2008, -41.94), (2002, -37.37), (2000, -36.11), (2001, -33.34), (2022, -33.07), (2018, -0.96)]
+REDOPEN 2024-01-18..2026-12-10 red 295 mean 0.0170 median 0.0263 bounce 152 51.5 recover 95
+REDOPEN 2024-01-18..2026-12-10 other 433 mean -0.0111 median 0.0672 bounce 235 54.3 recover 309
+REDOPEN since 2016 red 1203 mean -0.0008 median 0.0480 bounce 645 53.6 recover 385
+REDOPEN since 2016 other 1547 mean 0.0167 median 0.0552 bounce 842 54.4 recover 1121

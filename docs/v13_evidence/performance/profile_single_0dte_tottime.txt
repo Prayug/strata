@@ -1,0 +1,38 @@
+         68516684 function calls (68206062 primitive calls) in 28.760 seconds
+
+   Ordered by: internal time
+   List reduced from 7360 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    13397    5.289    0.000    5.289    0.000 {method 'collect' of 'builtins.PyLazyFrame' objects}
+  1542330    1.135    0.000    1.135    0.000 {method 'searchsorted' of 'numpy.ndarray' objects}
+   253841    0.901    0.000    1.458    0.000 strata/engine/market.py:161(_fill_row)
+   253128    0.852    0.000    3.397    0.000 strata/engine/engine.py:596(_mark_leg)
+      714    0.805    0.001    2.223    0.003 strata/engine/market.py:57(__init__)
+        1    0.706    0.706   23.901   23.901 strata/engine/engine.py:1485(run)
+      714    0.630    0.001    3.142    0.004 strata/engine/market.py:248(expand_trade_bars)
+    20060    0.620    0.000    0.620    0.000 {method 'to_numpy' of 'builtins.PySeries' objects}
+   253128    0.554    0.000    2.608    0.000 strata/engine/rules.py:145(check_exits)
+  2098462    0.462    0.000    0.870    0.000 {built-in method builtins.sum}
+  4430651    0.441    0.000    0.500    0.000 {built-in method builtins.max}
+  1271344    0.427    0.000    2.083    0.000 strata/engine/market.py:217(__getitem__)
+   281911    0.427    0.000    7.159    0.000 strata/engine/engine.py:664(mark_all)
+  1549537    0.357    0.000    1.688    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:48(_wrapfunc)
+   517689    0.345    0.000    0.942    0.000 strata/engine/market.py:417(day_index)
+   253841    0.334    0.000    1.549    0.000 strata/engine/margin.py:72(requirement)
+  1542330    0.326    0.000    1.912    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:1459(searchsorted)
+  3715805    0.311    0.000    0.313    0.000 {method 'get' of 'dict' objects}
+   255267    0.297    0.000    0.768    0.000 .venv/lib/python3.12/site-packages/pydantic/main.py:1036(__copy__)
+4252332/4245094    0.283    0.000    0.310    0.000 {built-in method builtins.getattr}
+   282632    0.252    0.000    0.727    0.000 strata/engine/conditions.py:99(eval_leaf)
+   510521    0.246    0.000    1.961    0.000 strata/engine/market.py:437(price_at)
+   254554    0.237    0.000    1.708    0.000 strata/engine/engine.py:647(_update_position_values)
+   281911    0.233    0.000   12.739    0.000 strata/engine/rules.py:741(on_snapshot)
+   255267    0.230    0.000    1.455    0.000 strata/engine/engine.py:39(fill_price)
+      717    0.220    0.000    0.220    0.000 {built-in method new_str}
+   765812    0.216    0.000    0.414    0.000 /opt/anaconda3/lib/python3.12/copy.py:61(copy)
+   253841    0.213    0.000    0.828    0.000 strata/engine/margin.py:47(defined_risk_requirement)
+     2874    0.210    0.000    0.210    0.000 {method 'to_list' of 'builtins.PySeries' objects}
+   253128    0.208    0.000    0.577    0.000 strata/engine/market.py:192(find)
+
+

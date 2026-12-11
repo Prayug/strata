@@ -1,0 +1,7 @@
+base                                                                        -> confirmed, trades [(505.0, 3.5, 4.0, 50.0)], skips []
+a bar STARTING at 10:00 (ends 10:01) at 99.00 on the 505 call               -> confirmed, trades [(505.0, 3.5, 4.0, 50.0)], skips []
+a bar starting 11:00 (ends 11:01) at 0.01 on the 505 call                   -> confirmed, trades [(505.0, 3.5, 4.0, 50.0)], skips []
+every print after 11:00 doubled / new prints at 15:00                       -> confirmed, trades [(505.0, 3.5, 4.0, 50.0)], skips []
+a 505.5 call that prints ONLY at 15:00 (so it is in the session's index)    -> empty, trades [], skips [('the chosen contract had not traded in the five minutes befor', 1)]
+a 506 PUT ladder printing only at 15:00                                     -> confirmed, trades [(505.0, 3.5, 4.0, 50.0)], skips []
+right in every row: one trade, the 505 call, in at 3.50, out at 4.00, +50.00

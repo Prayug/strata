@@ -1,0 +1,12 @@
+NQ trade dates 67 2026-09-10 2026-12-11
+FP long: n=66 target=17 stop=45 both=4 neither=0 pct=27.4 range 25.8-31.8
+FP short: n=66 target=25 stop=34 both=7 neither=0 pct=42.4 range 37.9-48.5
+FP skipped [datetime.date(2026, 12, 11)] median minutes to level 0.0
+stored figures: {"long": {"entries": 66, "target_first": 17, "stop_first": 45, "both_in_one_bar": 4, "neither": 0, "target_first_percent": 27.419354838709676, "target_first_percent_low": 25.757575757575758, "target_first_percent_high": 31.818181818181817, "neither_percent": 0.0, "median_minutes_to_target": 1.0, "median_minutes_to_stop": 1.0, "break_even_percent": 33.33333333333334}, "short": {"entries": 66, "target_first": 25, "stop_first": 34, "both_in_one_bar": 7, "neither": 0, "target_first_percent": 42.3728813559322, "target_first_percent_low": 37.878787878787875, "target_first_percent_high": 48.484848484
+SESSION asia: n=66 median=234.62 mean=276.97 left_out={'incomplete': 1}
+SESSION london: n=65 median=195.75 mean=227.41 left_out={'incomplete': 2}
+SESSION ny_morning: n=66 median=339.25 mean=380.28 left_out={'missing': 1}
+SESSION ny_afternoon: n=64 median=236.75 mean=273.02 left_out={'incomplete': 2, 'missing': 1}
+ES eth: n=64 up=29 (45.3%) mean=-13.56 median=-3.75 left_out={'incomplete': 3}
+ES rth: n=64 up=33 (51.6%) mean=-13.20 median=1.25 left_out={'incomplete': 2, 'missing': 1}
+ES trade dates 67

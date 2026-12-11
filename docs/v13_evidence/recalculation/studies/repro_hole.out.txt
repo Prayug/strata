@@ -1,0 +1,4 @@
+raw: QQQ 2016-02-22 bars 340 | bars in 10:30-11:00: 0 | last bar before 11:00 starts at minute 625
+touches   observed: 2 of 3, outcome_unknown 0 (confirmed)   expected: 2 of 2, outcome_unknown 1
+highest   observed: n 0, no_value 1   (same empty window: no value)
+price@11  observed: 102.92 with no note   expected: no value or a stated staleness (last bar 10:25)

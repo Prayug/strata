@@ -1,0 +1,6 @@
+rows 8525 1993-01-29 2026-12-10
+A month's final close above this close        n= 8110 rate=57.5%  corr lag1..3 = +0.72 +0.60 +0.51   variance inflation (lags to 30) = 8.1  -> a true 95% range is about 2.8x Wilson's width
+B close above last month's final close        n= 8524 rate=62.7%  corr lag1..3 = +0.76 +0.65 +0.56   variance inflation (lags to 30) = 12.2  -> a true 95% range is about 3.5x Wilson's width
+C close above its 20-session average          n= 8505 rate=63.1%  corr lag1..3 = +0.74 +0.62 +0.53   variance inflation (lags to 30) = 10.2  -> a true 95% range is about 3.2x Wilson's width
+D next close above this open                  n= 8524 rate=54.1%  corr lag1..3 = +0.26 -0.03 -0.02   variance inflation (lags to 30) = 1.6  -> a true 95% range is about 1.2x Wilson's width
+control: close above the same session's open  n= 8525 rate=52.3%  corr lag1..3 = -0.02 -0.01 -0.00   variance inflation (lags to 30) = 0.9  -> a true 95% range is about 0.9x Wilson's width

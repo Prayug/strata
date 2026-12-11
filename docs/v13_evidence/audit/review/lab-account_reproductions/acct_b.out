@@ -1,0 +1,9 @@
+== (a) entered 15:30 on 03-03, closed 10:00 on 03-04, worst unrealised -700; an earlier trade lost 800 on 03-03; daily limit 1000 (fail)
+ by hand: if the -700 came before the 03-03 close, 03-03 stood at -800-700 = -1500 and the account failed that day; if it came on 03-04 it did not. Not knowable from mae.
+ simulate: {'decided': True, 'status': 'unresolved', 'rule': None, 'day': '2025-03-04', 'balance': 49400.0} | notes: ['Trades with mae/mfe only: whether the best or the worst unrealised value came first is not known, so two orders are followed.'] | daily: [('2025-03-03', -800.0), ('2025-03-04', 200.0)]
+== (b) regime-switching sizes, independent signs: how often does `dependence` call it not material, and what does iid then report?
+ 'not material' in 10 of 30 histories; lag-1 autocorrelation of |pnl| in those: [0.89, 0.82, 0.91, 0.9, 0.86, 0.87, 0.88, 0.83, 0.88, 0.9]
+ seed 4 |pnl| acf 0.89: iid_appropriate=True iid (pass, fail, censored, days) (66.9, 33.033, 0.067, 18.368) | block_days(20) (62.9, 35.4, 1.7, 27.908) | historical pass 46.56 of 451 resolved, median days 10.0
+ seed 5 |pnl| acf 0.82: iid_appropriate=True iid (pass, fail, censored, days) (80.7, 19.233, 0.067, 19.224) | block_days(20) (82.8, 15.867, 1.333, 27.29) | historical pass 85.18 of 479 resolved, median days 23.0
+ seed 9 |pnl| acf 0.91: iid_appropriate=True iid (pass, fail, censored, days) (52.033, 47.867, 0.1, 22.299) | block_days(20) (65.933, 31.533, 2.533, 32.334) | historical pass 72.48 of 447 resolved, median days 40.0
+ seed 11 |pnl| acf 0.9: iid_appropriate=True iid (pass, fail, censored, days) (65.633, 33.233, 1.133, 29.619) | block_days(20) (62.567, 29.933, 7.5, 42.017) | historical pass 70.55 of 472 resolved, median days 63.0

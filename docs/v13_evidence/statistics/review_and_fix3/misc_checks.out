@@ -1,0 +1,25 @@
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3037: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3038: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[None, :]
+== 1. compare.paired on two strategies with overlapping trades and NO real difference (SYNTHETIC driftless walk) ==
+  hold  1 sessions: p < 0.05 in 3.8% of 600 histories; verdict says 'unlikely to be chance alone' in 3.8%  (nominal 5%)
+  hold  5 sessions: p < 0.05 in 37.7% of 600 histories; verdict says 'unlikely to be chance alone' in 37.7%  (nominal 5%)
+  hold 10 sessions: p < 0.05 in 53.8% of 600 histories; verdict says 'unlikely to be chance alone' in 53.8%  (nominal 5%)
+== 2. two_proportions: Fisher switch ==
+  1/1 v 255/8500: min expected 0.030 method=fisher_exact p=0.030114104223032585 | exact by definition 0.0301141
+  9/10 v 1/10: min expected 5.000 method=z p=0.0003466193511347804 | exact by definition 0.00109333
+  9/10 v 2/12: min expected 5.000 method=z p=0.000613905375006274 | exact by definition 0.00190522
+  3/20 v 30/100: min expected 5.500 method=z p=0.1702344200609036 | exact by definition 0.271738
+  0/5 v 0/100: min expected 0.000 method=None p=None | exact by definition 1
+  5/5 v 100/100: min expected 0.000 method=None p=None | exact by definition 1
+  4/50 v 96/950: min expected 5.000 method=z p=0.6286336919968831 | exact by definition 0.81028
+  5/50 v 95/950: min expected 5.000 method=z p=1.0 | exact by definition 1
+  6/50 v 94/950: min expected 5.000 method=z p=0.6286336919968831 | exact by definition 0.626617
+== 3. Holm ==
+  2000 random families: violations of (definition, >= raw, <= 1, monotone, None kept): 0 | ties: [0.03, 0.03, 0.03] | one: [0.03]
+== 4. drawdown and Calmar by hand (SYNTHETIC account) ==
+  max_drawdown -0.126214 (hand -0.126214); dollars -13000 (hand -13000); longest 3.0 (hand 3 then 3: sessions 1-3, 5, 7-8 -> 3); cagr -0.801256 (hand -0.801256); calmar -6.348415 (hand -6.348415)
+  one session 100,000 -> 99,546: -0.0045399999999999885 1
+  no session: 0.0 0
+  flat: 0.0 0

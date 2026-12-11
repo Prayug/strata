@@ -1,0 +1,4 @@
+200 histories with no difference left after matching: verdicts {'reverses': 102, 'persists': 11, 'not_distinguishable': 87}
+observed: 'reverses' in 51% of histories; in 93 of those 102 the matched estimate's own 95% interval includes zero
+expected: 'not_distinguishable' in about 95%; 'reverses' only when the interval excludes zero on the other side (about 2.5%)
+an example sentence: The plain difference of +15.4 points becomes -1.6 points against sessions matched on the control (95% interval -8.4 to +5.2): the difference changes sign after matching.

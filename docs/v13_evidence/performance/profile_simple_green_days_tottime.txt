@@ -1,0 +1,38 @@
+         1511836 function calls (1440955 primitive calls) in 1.028 seconds
+
+   Ordered by: internal time
+   List reduced from 1502 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      236    0.555    0.002    0.555    0.002 {method 'collect' of 'builtins.PyLazyFrame' objects}
+        5    0.046    0.009    0.046    0.009 {method 'to_list' of 'builtins.PySeries' objects}
+    17068    0.033    0.000    0.033    0.000 {method 'round' of 'numpy.ndarray' objects}
+        1    0.023    0.023    0.190    0.190 strata/plan/recheck.py:144(_attach_bars)
+     1395    0.017    0.000    0.018    0.000 {built-in method posix.scandir}
+13420/5613    0.013    0.000    0.048    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:200(_select_from)
+        1    0.012    0.012    0.216    0.216 strata/plan/recheck.py:112(_read_sessions)
+   274490    0.012    0.000    0.013    0.000 {built-in method builtins.isinstance}
+        8    0.011    0.001    0.093    0.012 strata/plan/backtest.py:207(option_sessions)
+  17071/1    0.010    0.000    0.016    0.016 strata/plan/agree.py:190(_everything)
+    17050    0.009    0.000    0.037    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:38(_wrapit)
+        3    0.009    0.003    0.031    0.010 strata/plan/prices.py:103(stored)
+  34142/2    0.009    0.000    0.013    0.007 strata/plan/result.py:34(no_negative_zero)
+       37    0.008    0.000    0.008    0.000 {method 'to_numpy' of 'builtins.PySeries' objects}
+    17050    0.008    0.000    0.019    0.000 strata/plan/recheck.py:447(value)
+    17072    0.007    0.000    0.056    0.000 .venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:48(_wrapfunc)
+     2780    0.006    0.000    0.006    0.000 {method 'astype' of 'numpy.ndarray' objects}
+    42625    0.006    0.000    0.008    0.000 strata/plan/recheck.py:104(_number)
+    17050    0.006    0.000    0.099    0.000 strata/plan/recheck.py:706(truth)
+        1    0.005    0.005    0.171    0.171 strata/plan/study.py:159(__init__)
+    12294    0.005    0.000    0.009    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:358(__init__)
+64475/64435    0.005    0.000    0.016    0.000 {built-in method builtins.getattr}
+       92    0.005    0.000    0.005    0.000 {built-in method marshal.loads}
+     8525    0.005    0.000    0.011    0.000 .venv/lib/python3.12/site-packages/pydantic/main.py:1083(__getattr__)
+     6842    0.004    0.000    0.015    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:1065(_make_child_relpath)
+    17050    0.004    0.000    0.053    0.000 strata/plan/recheck.py:236(_six)
+86321/77568    0.004    0.000    0.005    0.000 {built-in method builtins.len}
+        1    0.004    0.004    0.005    0.005 strata/plan/insight.py:643(split_by_date)
+    12292    0.004    0.000    0.018    0.000 /opt/anaconda3/lib/python3.12/pathlib.py:380(with_segments)
+    17052    0.004    0.000    0.004    0.000 {method 'isoformat' of 'datetime.date' objects}
+
+

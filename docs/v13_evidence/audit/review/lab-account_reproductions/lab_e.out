@@ -1,0 +1,18 @@
+sessions 2751 first 2016-01-04 last 2026-12-10 fingerprint 006073c4ed9624c4
+ development: 1511 stored sessions in 2016-01-04..2021-12-31; tradable 1511: 2016-01-04 .. 2021-12-31; dropped at the start: []
+ validation: 753 stored sessions in 2022-01-03..2024-12-31; tradable 748: 2022-01-10 .. 2024-12-31; dropped at the start: ['2022-01-03', '2022-01-04', '2022-01-05', '2022-01-06', '2022-01-07']
+ holdout: 487 stored sessions in 2025-01-02..2026-12-10; tradable 482: 2025-01-10 .. 2026-12-10; dropped at the start: ['2025-01-02', '2025-01-03', '2025-01-06', '2025-01-07', '2025-01-08']
+ options split periods: {'development': ('2024-01-18', '2024-12-31'), 'validation': ('2025-01-10', '2025-12-31'), 'holdout': ('2026-01-09', '2026-12-10')}
+ development view ends 2021-12-31 | sessions after it present in the view: 0
+  trades: recorded 1504.000000 | by loop 1504.000000 | same
+  mean_bp: recorded 1.650477 | by loop 1.650477 | same
+  win_rate: recorded 0.412899 | by loop 0.412899 | same
+  profit_factor: recorded 1.080755 | by loop 1.080755 | same
+  sharpe_annual: recorded 0.473642 | by loop 0.473642 | same
+  max_drawdown_bp: recorded 1106.913829 | by loop 1106.913829 | same
+  worst_day_bp: recorded -42.217959 | by loop -42.217959 | same
+  cvar5_bp: recorded -41.523786 | by loop -41.523786 | same
+  largest |net_bp - hand formula with a cost on each side| over 1504 trades: 0.00e+00
+  trades whose direction is not sign(first 30 minutes) or whose fill is not the open of the fill bar (>= bar 30): 0
+  excess over drift: recorded 1.5436 | by loop 1.5450
+  report: {'net_p': 0.1040895910408959, 'excess_p': 0.1207879212078792, 'placebo': {'p': 0.06893106893106893, 'placebo_mean_bp': -0.8807934691364708, 'placebo_95': [-4.059157296779148, 2.4984676335141236], 'draws': 1000}, 'by_year': {'2016': (251, 1.45), '2017': (248, 0.54), '2018': (250, 5.44), '2019': (252, -0.49), '2020': (251, 2.96), '2021': (252, 0.01)}}

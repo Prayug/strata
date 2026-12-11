@@ -113,15 +113,16 @@ docker run --rm -i --network none -v /full/path/to/strata/data:/app/data strata:
 
 Instructions on how to work (read the request, refuse what cannot be calculated, ask one question when a request can
 mean two different calculations, read back what was calculated before answering, never state a number a tool did not
-return), and fifteen tools:
+return), and nineteen tools (the list `backend/strata/plan/toolkit.py` `TOOLS` holds and the server serves, checked
+2026-12-11):
 
 | tool | what it does |
 |---|---|
-| `describe_data` | what is stored: instruments, the dates covered by daily bars, one-minute bars and option prices, and what is not stored |
+| `describe_data` | what is stored: instruments, the dates covered by daily bars, one-minute bars and option prices, the futures series (one line each, with the date each contract became the front month), and what is not stored |
 | `plan_guide` | how to write a research plan: every field, the rules, worked examples |
 | `check_plan` | checks a plan without running it and returns the reading: what would be calculated, in plain words |
-| `run_study` | runs a study (which sessions meet the conditions, and what is measured on them), calculated twice by two independent calculators |
-| `run_backtest` | runs an options backtest on recorded option prices, after costs, with every trade audited against the plan |
+| `run_study` | runs a study (which sessions meet the conditions, and what is measured on them), calculated twice by two independent calculators; also a futures study (`futures_study`) |
+| `run_backtest` | runs an options backtest on recorded option prices, after costs, with every trade audited against the plan; also a futures backtest (`futures_backtest`), calculated twice |
 | `run_backtests` | runs 2 to 24 backtest plans in one call, each exactly as `run_backtest` does and stored as its own result, as many at once as there are workers; identical plans run once, a refused or failed plan does not stop the others; returns a few figures of each and their comparison |
 | `compare_results` | sets 2 to 12 results side by side, with the difference and a significance test where one applies; for confirmed backtests also each one over every session it traded and over only the sessions all of them traded, a paired test for each pair, and the net result at other commissions and slippage |
 | `get_rows` | the sessions behind a study result, one row each, with the values the figures rest on |
@@ -130,6 +131,16 @@ return), and fifteen tools:
 | `get_result` | a stored result again |
 | `list_research`, `get_research` | what has already been researched in the application: saved strategies, finished backtests and studies, findings |
 | `get_trades`, `get_trade` | the trades of a backtest, and one trade in full with its independent recalculation |
+| `account_simulate` | one account followed under rules (balance, profit target, static / end-of-day / intraday trailing drawdown, daily loss limit) over a stored backtest's trades: a simulation |
+| `account_pass_rate` | the historical pass rate: an account started on every trading day and followed over the later trades; the rate over every start that ended within the data, with the bounds of the two readings |
+| `account_monte_carlo` | simulated accounts under the rules: whole historical days in blocks (the default) or single trades |
+| `lab` | the research laboratory, one tool with an `action` (guide, start, run_family, validate, conclude, findings, finding): bounded investigations on SPY, QQQ or IWM shares under a fixed protocol, and the record of findings. There is no holdout action: a holdout is spent only from the Discover page |
+
+Futures plans go through `check_plan`, `run_study`, `run_backtest` and `run_backtests` like options plans, and `get_rows`,
+`get_trades`, `get_trade`, `chart_data`, `get_bars` and `compare_results` follow the record's `asset_class`. The futures bars
+are a sample collected once (see docs/FUTURES.md); no tool fetches futures data. Every answer that names a stored result
+carries `page`, the address of that result's page in Strata (the account tools: the Account page with the same rules and
+size), and `get_result` carries `stale` (see Results below).
 
 A confirmed result also carries `analysis`: what a reader needs before trusting it, in words (costs, single trades that
 decide the result, the years, the size of the sample, the market's own drift, chance, exits that were not at the planned
@@ -194,19 +205,24 @@ Every result carries a **reading**, the plan written out in plain words by Strat
 |---|---|
 | Market data | Read only. The server refuses to start on a folder that is not an existing Strata store, so it never creates one. No tool takes a file name, a path, a URL or a command. |
 | Saved research | The application's database is opened read-only. |
-| Results | Written to one folder only, two small files per result (the result, and a short entry for the list of results), named by an id the server makes itself. A result id is never used as a path. Nothing deletes old results: the same plan on unchanged data replaces its own files, anything else adds two. The folder has a size limit, `--results-mb` (default 2048; 1 MB here is 1,048,576 bytes): when a run starts and the folder's `.json` files already hold that much, `run_study` and `run_backtest` are refused (in `run_backtests`, each plan that starts then) with the size held and the limit, before anything is calculated; results already stored stay readable. The size is looked at when a run starts, so runs already in progress or waiting for a worker still store their results, and the folder can end somewhat above the limit. The refusal names the folder as "the results folder (--results-dir; by default plan_results in the data folder)" and not by its path on the machine. To make room, delete results that are no longer needed from that folder, or start the server with a larger `--results-mb`. |
+| Results | Written to one folder only, two small files per result (the result, and a short entry for the list of results), named by an id the server makes itself. A result id is never used as a path. Nothing deletes old results, and no stored result is ever replaced (it is created with a link that cannot overwrite an existing file). A result's id includes the plan, the data's version, the engine version and, when the server runs from a checkout of the code, a fingerprint of the calculation code. An identical request is answered from the stored record, which is not rewritten; the repeat is noted in `<id>.asked.jsonl` beside it. A withheld record is not reused. Anything else adds two files. The folder has a size limit, `--results-mb` (default 2048; 1 MB here is 1,048,576 bytes): when a run starts and the folder's `.json` files already hold that much, `run_study` and `run_backtest` are refused (in `run_backtests`, each plan that starts then) with the size held and the limit, before anything is calculated; results already stored stay readable. The size is looked at when a run starts, so runs already in progress or waiting for a worker still store their results, and the folder can end somewhat above the limit. The refusal names the folder as "the results folder (--results-dir; by default plan_results in the data folder)" and not by its path on the machine. To make room, delete results that are no longer needed from that folder, or start the server with a larger `--results-mb`. |
 | Credentials | Every environment variable that looks like a key, token or secret is removed before any part of Strata is loaded; the `.env` file is not read; the lookup of keys stored in the application is switched off. The process holds no provider credential, so no tool result can contain one. |
 | Network | None. Nothing downloads, and no language model is called. |
-| Brokerage | None. There is no order, account or trading code behind any tool. |
+| Brokerage | None. There is no order or trading code behind any tool, and no brokerage account. The account tools follow simulated accounts over recorded trades. |
 | Time and memory | Each calculation runs in one of a fixed number of worker processes, with a time limit and a memory limit. One that exceeds either is stopped and the tool returns the reason. The memory limit is a check the worker makes on itself five times a second, not a limit set in the operating system, so a very fast allocation can pass it briefly. A request beyond the number of workers waits, then is refused as busy. |
 | Size of an answer | Rows, bars and lists are returned a page at a time (at most 500 rows, 400 bars, 50 list entries per call). `run_backtests` and `compare_results` return no trades, equity curves or histograms. |
-| Provenance | Every result stored from V12 on says where it came from, in its record and its list entry: `origin` (`via` "mcp", "website" or "command_line"; a `session` id made once per server process; `seq`, its order in that session; `conversation`, from `--conversation`; `consulted`, the results the session read before it; `uses`, the results its plan's dates come from; `batch`, the `run_backtests` call it belongs to; and, only on a result that was run again after the prices its earlier run was missing were fetched, `run_again_from`, the id of that earlier result, which is itself never changed) and `engine_version`. A result's id does not depend on any of it. When the same plan is run again on the same data the id is the same and the newer record replaces the older one, its origin included, so the result is then listed under the latest run. Results stored earlier have none, and are read as "not recorded". |
+| Provenance | Every result stored from V12 on says where it came from, in its record and its list entry: `origin` (`via` "mcp", "website" or "command_line"; a `session` id made once per server process; `seq`, its order in that session; `conversation`, from `--conversation`; `consulted`, the results the session read before it; `uses`, the results its plan's dates come from; `batch`, the `run_backtests` call it belongs to; and, only on a result that was run again after the prices its earlier run was missing were fetched, `run_again_from`, the id of that earlier result, which is itself never changed) and `engine_version`. A result's id does not depend on any of it. Since V13 a repeated identical request keeps the first record and its origin, and adds a line to `<id>.asked.jsonl`. Results stored before V12 have none, and are read as "not recorded". |
+| Staleness | When read, every stored result carries `stale`: null, or the engine that calculated it, the current engine, one plain sentence per later correction that can change its figures ("May be affected: ..." when the record cannot decide it) and whether it can be run again (`backend/strata/plan/affected.py`). Running it again stores a new record under a new id. |
+| Changed code | The server records the fingerprint of the calculation code it was started with. Started on code that differs from the fingerprint the application gave it, it refuses to start (exit status 4) with a sentence, and stores nothing, so a result is never labelled with a version whose code it did not run. |
+| Laboratory | The `lab` tool also appends to the laboratory's record in `<data>/lab` (every evaluation, append-only) and keeps a cache under `<data>/cache/lab`; its calculations run in the server's own process, not in the workers. | |
 
 These properties are tested in `backend/tests/test_v11_mcp.py`, `test_v11_toolkit.py` and `test_v11_worker.py`: the
 tests plant credentials in the environment and in a `.env` file and look for them in every answer, ask for results by
 hostile ids, exceed the time and memory limits, and check which files exist afterwards. Through the server itself the
 tests exceed the time limit and run two calculations at once; the memory limit and the busy refusal are tested on the
-worker pool the server uses. No test blocks the network: "offline" is a switch the download code obeys.
+worker pool the server uses. No test blocks the network: "offline" is a switch the download code obeys. The V13
+properties (create-only results, reuse of an identical request, `stale`, the changed-code refusal, the futures, account and
+laboratory tools) are tested in `test_v13_rs_results.py`, `test_v13_int_b.py` and `test_v13_int_tools.py`.
 
 There is no go-ahead step in the server. The application's notebook can show a plan and wait for the user before it
 runs; over MCP the assistant decides when to call `run_study`, `run_backtest` or `run_backtests`, and `check_plan` is there so that it

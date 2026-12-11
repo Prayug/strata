@@ -1,0 +1,22 @@
+SPY: 5 of 1456 (session, right) 0DTE ladders had the underlying more than half a spacing inside a hole for at least one minute
+    date, right, hole(s), session low, high, minutes inside: ('2025-03-31', 'C', [(547.0, 550.0)], 546.87, 560.71, 19)
+    date, right, hole(s), session low, high, minutes inside: ('2025-03-31', 'P', [(547.0, 550.0)], 546.87, 560.71, 19)
+    date, right, hole(s), session low, high, minutes inside: ('2025-04-10', 'C', [(496.0, 524.0)], 509.32, 533.5, 165)
+    date, right, hole(s), session low, high, minutes inside: ('2026-11-20', 'C', [(695.0, 700.0)], 686.75, 718.29, 35)
+    date, right, hole(s), session low, high, minutes inside: ('2026-11-20', 'P', [(685.0, 690.0), (690.0, 695.0)], 686.75, 718.29, 92)
+QQQ: 11 of 1456 (session, right) 0DTE ladders had the underlying more than half a spacing inside a hole for at least one minute
+    date, right, hole(s), session low, high, minutes inside: ('2024-01-26', 'P', [(425.0, 426.0)], 423.15, 426.21, 30)
+    date, right, hole(s), session low, high, minutes inside: ('2024-02-02', 'C', [(423.0, 423.78), (424.0, 424.78)], 422.79, 430.24, 173)
+    date, right, hole(s), session low, high, minutes inside: ('2024-02-02', 'P', [(423.0, 423.78), (424.0, 424.78)], 422.79, 430.24, 173)
+    date, right, hole(s), session low, high, minutes inside: ('2024-09-06', 'C', [(447.5, 449.0)], 448.19, 461.22, 9)
+    date, right, hole(s), session low, high, minutes inside: ('2024-09-06', 'P', [(447.5, 449.0)], 448.19, 461.22, 9)
+    date, right, hole(s), session low, high, minutes inside: ('2024-09-30', 'C', [(483.0, 484.78), (484.78, 486.0)], 482.92, 488.41, 25)
+    date, right, hole(s), session low, high, minutes inside: ('2024-09-30', 'P', [(483.0, 484.78), (484.78, 486.0)], 482.92, 488.41, 25)
+    date, right, hole(s), session low, high, minutes inside: ('2026-11-05', 'C', [(665.0, 671.0)], 647.12, 683.65, 14)
+IWM: 6 of 1420 (session, right) 0DTE ladders had the underlying more than half a spacing inside a hole for at least one minute
+    date, right, hole(s), session low, high, minutes inside: ('2024-02-23', 'C', [(200.0, 201.0)], 198.56, 201.13, 71)
+    date, right, hole(s), session low, high, minutes inside: ('2024-02-23', 'P', [(200.0, 201.0)], 198.56, 201.13, 71)
+    date, right, hole(s), session low, high, minutes inside: ('2024-03-01', 'C', [(203.0, 204.0), (204.0, 205.0)], 203.14, 206.32, 150)
+    date, right, hole(s), session low, high, minutes inside: ('2024-03-01', 'P', [(203.0, 204.0), (204.0, 205.0)], 203.14, 206.32, 150)
+    date, right, hole(s), session low, high, minutes inside: ('2024-03-15', 'C', [(201.0, 202.0)], 201.13, 203.08, 17)
+    date, right, hole(s), session low, high, minutes inside: ('2024-03-15', 'P', [(201.0, 202.0)], 201.13, 203.08, 17)

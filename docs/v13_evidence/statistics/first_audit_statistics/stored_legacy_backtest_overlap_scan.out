@@ -1,0 +1,2 @@
+stored engine backtests with at least 3 trades: 111; verdict levels {'insufficient': 13, 'none': 97, 'supported': 1}
+with trades that overlap or share a session: 1; with a significance verdict (supported or mixed): 1; both: 0; of those, no longer significant on per-session totals with an overlap-aware error: 0

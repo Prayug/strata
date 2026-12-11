@@ -1,0 +1,38 @@
+== 1. trailing end-of-day: an intraday high must NOT raise the threshold; the closing balance does
+ EOD {'decided': True, 'status': 'failed', 'rule': 'drawdown', 'day': '2025-03-04', 'balance': 48500.0, 'threshold': 48500.0, 'trading_days': 2} 
+ intraday, same first trade {'decided': True, 'status': 'failed', 'rule': 'drawdown', 'day': '2025-03-03', 'balance': 51000.0, 'threshold': 51000.0, 'trading_days': 1} 
+== 2. stops_rising_at 0: the threshold locks at the starting balance
+ lock {'decided': True, 'status': 'unresolved', 'rule': None, 'day': '2025-03-06', 'balance': 52500.0, 'threshold': 50000.0, 'trading_days': 4} 
+  daily thresholds: [48000.0, 49500.0, 50000.0, 50000.0]
+== 3. one day: target reached by trade 1, daily loss breached by trade 2 / and the reverse
+ target then loss {'decided': True, 'status': 'passed', 'rule': None, 'day': '2025-03-03', 'balance': 53000.0, 'threshold': 47500.0, 'trading_days': 1} 
+ loss then target {'decided': True, 'status': 'failed', 'rule': 'daily_loss_limit', 'day': '2025-03-03', 'balance': 49000.0, 'threshold': 47500.0, 'trading_days': 1} 
+ ONE trade: mae -1200 then closes +3000 (mae/mfe) {'decided': True, 'status': 'failed', 'rule': 'daily_loss_limit', 'day': '2025-03-03', 'balance': 49000.0, 'threshold': 47500.0, 'trading_days': 1} 
+ ONE trade: mae -900, +3000 {'decided': True, 'status': 'passed', 'rule': None, 'day': '2025-03-03', 'balance': 53000.0, 'threshold': 47500.0, 'trading_days': 1} 
+ ONE trade exit-only +3000 (path unknown) {'decided': False, 'status': 'not_decided', 'rule': None, 'day': None, 'balance': None, 'threshold': None, 'trading_days': None} {'conservative': None, 'optimistic': ('passed', None, '2025-03-03')}
+== 4. consistency 50% and minimum days
+ cons {'decided': True, 'status': 'passed', 'rule': None, 'day': '2025-03-05', 'balance': 55000.0, 'threshold': None, 'trading_days': 3} 
+  blocked: 1
+== 5. degenerate inputs
+ zero trades: no_trades | pass_rate: no_trades
+ one losing trade pass_rate: {'passed': 0, 'failed': 0, 'unresolved_censored': 1, 'pass_rate_percent': None, 'pass_rate_range_over_censored_percent': [0.0, 100.0]} None
+ all losses: {'passed': 0, 'failed': 26, 'unresolved_censored': 4, 'pass_rate_percent': 0.0, 'pass_rate_range_over_censored_percent': [0.0, 13.33]} {'low_percent': 0.0, 'high_percent': np.float64(0.0), 'block_days': 5, 'effective_blocks': 6.0, 'resamples': 2000, 'seed': 7, 'method': 'estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error'}
+ all wins: {'passed': 27, 'failed': 0, 'unresolved_censored': 3, 'pass_rate_percent': 100.0, 'pass_rate_range_over_censored_percent': [90.0, 100.0]} {'low_percent': np.float64(100.0), 'high_percent': 100.0, 'block_days': 5, 'effective_blocks': 6.0, 'resamples': 2000, 'seed': 7, 'method': 'estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error'}
+== 6. naive loop against simulate(): random paths, static drawdown + target, mae/mfe = own result
+ disagreements in 300 random paths: 0
+== 7. Monte Carlo and max_calendar_days: a strategy that trades one day a week
+ by hand: 10 winning Mondays are needed = 64 calendar days > 30, so no account can pass
+ historical pass_rate: 0.0 {'max_calendar_days': 95}
+ monte_carlo block_days: pass_percent 100.0 failed_by_rule {} | assumptions: ['the days without trades in the history are left out: the simulated calendar is the sequence of trading days']
+ (parametric always trades every weekday: stated)
+ simulate fees over the real calendar (64 days -> 3 monthly fees): {'evaluation': 450.0, 'activation': 0.0, 'total_paid': 450.0}
+== 8. a position held overnight for less than 24 hours (stored-backtest adapter)
+ trade_dates: [('a', '2025-03-04'), ('b', '2025-03-03')]
+ daily limit 1000 'fail' {'decided': True, 'status': 'failed', 'rule': 'daily_loss_limit', 'day': '2025-03-04', 'balance': 48200.0, 'threshold': None, 'trading_days': 2} 
+  notes: ['Trades with mae/mfe only: whether the best or the worst unrealised value came first is not known, so two orders are followed.'] | longer_than_a_day: 0 | overlapping: 0
+== 9. the iid refusal rule against volatility clustering (dependence in size, not in sign)
+ dependence: {'daily_pnl_autocorrelation': [-0.0003, -0.0409, -0.1086, -0.0167, 0.1805], 'ljung_box': {'lags': 5, 'q': 18.829, 'p_value': 0.0021}, 'runs_test': {'runs': 196, 'expected_runs': 201.0, 'z': -0.501, 'p_value': 0.6166}, 'material': True, 'findings': ['Ljung-Box on daily P&L over 5 lags: p = 0.0021']}
+ lag-1 autocorrelation of |pnl| (not measured by the rule): 0.902
+ iid_trades: status not_run iid_appropriate False -> None | days to resolve None
+ block_days(20): status ok iid_appropriate None -> {'pass_percent': 59.85, 'fail_percent': 38.75, 'censored_percent': 1.4} | days to resolve 14.712
+ historical: {'passed': 234, 'failed': 162, 'unresolved_censored': 4, 'pass_rate_percent': 59.09, 'pass_rate_range_over_censored_percent': [58.5, 59.5]} | days to pass 11.0

@@ -1,0 +1,5 @@
+run_study: confirmed 98126d98cc0b | SPY. On 1,663 of 2,784 qualifying sessions (59.7%), the close ten sessions later is above this session's close. | against_other_sessions p_value: None | interval: [55.9123, 63.8592] | block
+run_study: confirmed 4ee916c2f005 | SPY. On 5,149 of 8,515 sessions (60.5%), the close ten sessions later is above this session's close. | against_other_sessions p_value: n/a | interval: [57.9905, 62.9327] | block
+compare_results figures: {'happened': [1663, 5149], 'out_of': [2784, 8515], 'percent': [59.73419540229885, 60.4697592483852]}
+compare_results difference: {'percentage_points': -0.7355638460863512, 'p_value': 0.49109004367133835}
+{'note': '`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them, and overlapping sessions make the results dependent: a p-value here treats them as independent samples.'}

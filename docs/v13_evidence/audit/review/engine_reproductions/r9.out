@@ -1,0 +1,17 @@
+SPY: 7 early-close sessions stored; raw bars stamped at or after the 13:00 close: 0; before the open: 0
+QQQ: 7 early-close sessions stored; raw bars stamped at or after the 13:00 close: 0; before the open: 0
+IWM: 7 early-close sessions stored; raw bars stamped at or after the 13:00 close: 0; before the open: 0
+
+0DTE call 10:00->15:30: confirmed, 44 trades; figures max_drawdown_dollars 623.05 / 0.6231% ; naive from the capital over the daily account 623.05; naive with the peak begun at the first close 577.56; first day's account 99886.12
+   insight.series: deepest point of the drawdown chart -0.6231 % ; account start 100000.0
+   naive from the trades booked on their exit date: 623.05 | audit summary: None
+
+1DTE call 15:00 -> next session 15:00 (held overnight): confirmed, 34 trades; figures max_drawdown_dollars 1235.55 / 1.2264% ; naive from the capital over the daily account 1235.55; naive with the peak begun at the first close 1235.55; first day's account 100124.00
+   insight.series: deepest point of the drawdown chart -1.2264 % ; account start 100000.0
+   naive from the trades booked on their exit date: 1295.62 | audit summary: None
+view keys: ['items', 'scopes', 'pairs', 'cost_grid', 'notes', 'sets', 'common_limit', 'same_on_common']
+compare.view 0DTE c: full max_drawdown_dollars 623.05 (account); shared sessions 447.66 (entry_date)
+compare.view 1DTE c: full max_drawdown_dollars 1235.55 (account); shared sessions 1295.62 (entry_date)
+hand cases: scope_figures of two losses -100, -50 on two days -> 150.0 (right: 150)
+            one loss -100 -> 100.0 (right: 100); no rows -> 0.0
+            B._drawdown: one day, account 99,546 from 100,000 -> (454.0, 0.45399999999999996) (right: 454, 0.454%)

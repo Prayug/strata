@@ -1,0 +1,31 @@
+== 1. chain: edit / drop the LAST line, change a stored vector
+ verify before: True
+ last line's mean_bp edited 1.0 -> 99.0; verify intact: True | value read back: 99.0
+ last line DROPPED (a losing/any trial removed); verify intact: True | rows: 1
+ vector file of row 1 overwritten (-5 -> +50); verify intact: True | bootstrap mean now: 50.0
+== 2. holdout lock: aborted() is public; dropping the last access line
+ first holdout: ALLOWED | second: refused
+ after a caller writes registry.aborted(...): third holdout: ALLOWED
+ fourth: refused
+ access.jsonl tail truncated ( 5 -> 3 lines); verify intact: {'lines': 3, 'intact': True} | holdout again: ALLOWED
+== 3. class on too few validation / holdout trades
+ validation vector with 2 trades (+5, +6 bp): one-sided p = 0.0001149029070435482 ci [5.0, 6.0] trades 2
+ 5 trades (1,2,9,3,2): p = 0.022128344397505533
+ holdout with 2 trades (+1, +10): mean 5.5 ci [1.0, 10.0]
+ classify -> ('Survived historical validation', ['development, validation and the single holdout evaluation agree'])
+== 4. family-wise p is the BEST's p, applied to every member
+ family SPA p: 0.0 best col: 0
+ noise configurations with own unadjusted dev p < 0.05: 7 of 199; every one of them gets family_p = 0.0 < 0.05 in classify
+ max-statistic adjusted p: true column 0.0 | smallest among the noise columns 0.927 | noise columns with adjusted p < 0.05: 0
+ classify(best-looking NOISE column): ('Exploratory', ['not taken to validation'])
+== 5. the same spec as a candidate of two families: candidate ids collide
+ famA candidates before: [('c-a22ae9b3321749df', True)]
+ after registering the same spec in famB: famA candidates: [] | famB: [('c-a22ae9b3321749df', False)]
+ candidate_of(famA): None
+== 6. stability(): a losing configuration with positive neighbours; a single neighbour
+ own mean -3.0 bp, neighbours +4, +5 -> {'stable': True, 'share_positive': 1.0, 'neighbours': 2, 'own_mean_bp': -3.0, 'neighbour_median_bp': 4.5}
+ two-value axis: own +4, ONE neighbour (-3) -> False ; own -20 cfg with one neighbour +4: True (neighbours: 1 )
+== 7. an options plan row through evidence_from / classify
+ net_usd 4020.0 trades 150 -> dev_mean_bp None dev_p 9.999000099990002e-05 -> ('Rejected', ['not positive on development after costs'])
+ options validation split years: (datetime.date(2025, 1, 2), datetime.date(2025, 12, 31)) (one year; the class 'survived' needs 2 positive years)
+ program_deflated callers in the package: none (grep) -> the deflated Sharpe is in no finding

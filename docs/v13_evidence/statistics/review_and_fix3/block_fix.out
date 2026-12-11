@@ -1,0 +1,8 @@
+n= 2500 span= 5: current: 8.8% (600) | pct 3x: 6.0% (600) | t 1x: 9.2% (600) | t 2x: 6.3% (600) | t 3x: 5.3% (600)
+n= 2500 span=10: current: 8.5% (600) | pct 3x: 5.8% (600) | t 1x: 7.8% (600) | t 2x: 6.0% (600) | t 3x: 5.2% (600)
+n= 2500 span=21: current: 8.7% (600) | pct 3x: 7.0% (600) | t 1x: 8.2% (600) | t 2x: 7.0% (600) | t 3x: 5.8% (600)
+n=   60 span= 5: current: 12.8% (600) | pct 3x: none given | t 1x: 10.7% (600) | t 2x: none given | t 3x: none given
+n=  120 span=10: current: 15.0% (600) | pct 3x: none given | t 1x: 11.5% (600) | t 2x: none given | t 3x: none given
+n=  300 span=21: current: 12.8% (600) | pct 3x: none given | t 1x: 8.3% (600) | t 2x: none given | t 3x: none given
+n=  180 span= 5: current: 10.2% (600) | pct 3x: 9.8% (600) | t 1x: 9.5% (600) | t 2x: 6.8% (600) | t 3x: 6.3% (600)
+n=  360 span=10: current: 10.0% (600) | pct 3x: 9.3% (600) | t 1x: 9.7% (600) | t 2x: 5.8% (600) | t 3x: 5.2% (600)

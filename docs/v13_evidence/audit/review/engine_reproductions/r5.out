@@ -1,0 +1,16 @@
+read_minutes (sym: 'str', start: 'date | None' = None, end: 'date | None' = None, provider: 'str | None' = None) -> 'pl.DataFrame'
+
+== buy atm put 12:30 -> 12:55: confirmed, 94 trades, net -1129.65; skips []
+   trades disagreeing with the raw recomputation: 0 of 94; raw net -1129.65 vs record -1129.65
+   early-close sessions: [('2024-11-29', '12:30', '12:55', 'time_exit', -21.62), ('2024-12-24', '12:30', '12:55', 'time_exit', -24.42)]
+   distinct (entry, exit) New York clock times over the period (DST both ways): [('12:30', '12:55')]
+
+== sell atm call 10:00 -> close (exit_at_close on early closes): withheld, 94 trades, net -1207.79; skips []
+    2024-11-29 10:00 13:00 expiration ['settled leg (cash_settled) not recomputed', 'settled leg (expired_worthless) not recomputed', 'pnl -110.02 vs raw -111.42']
+    2024-12-24 10:00 13:00 expiration ['settled leg (cash_settled) not recomputed', 'settled leg (cash_settled) not recomputed', 'pnl -216.64 vs raw -218.04']
+    2025-01-06 10:00 16:00 custom_exit ['settled leg (expired_worthless) not recomputed', 'settled leg (expired_worthless) not recomputed', 'pnl 90.46 vs raw 89.06']
+    2025-01-24 10:00 16:00 custom_exit ['settled leg (expired_worthless) not recomputed', 'settled leg (expired_worthless) not recomputed', 'pnl 90.16 vs raw 88.76']
+    2025-02-07 10:00 16:00 custom_exit ['settled leg (expired_worthless) not recomputed', 'settled leg (expired_worthless) not recomputed', 'pnl 97.49 vs raw 96.09']
+   trades disagreeing with the raw recomputation: 5 of 94; raw net -1214.79 vs record -1207.79
+   early-close sessions: [('2024-11-29', '10:00', '13:00', 'expiration', -110.02), ('2024-12-24', '10:00', '13:00', 'expiration', -216.64)]
+   distinct (entry, exit) New York clock times over the period (DST both ways): [('10:00', '13:00'), ('10:00', '15:59'), ('10:00', '16:00')]

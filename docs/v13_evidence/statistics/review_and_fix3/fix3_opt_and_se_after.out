@@ -1,0 +1,3 @@
+profit_factor | one winning trade: -inf no losing trade | 200 trades: 3.0
+calmar | one winning trade: -inf no drawdown | 200 trades: 4.0
+expectancy -8.62  expectancy_std_err 11.89  -> expectancy/std_err = -0.73   t_stat -0.73 (sessions)  -> the s.e. that t_stat uses = 11.89

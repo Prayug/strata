@@ -1,0 +1,4 @@
+IWM official close 2025-07-01 stored as 218.00999450683594; rounded 218.01
+plan 10 (that one day): leg buy 1 2025-07-01 218 call @ 0.3296 -> 0.0 | expected exit value 0.01 (218.01 - 218)  | status: withheld
+plan 11 (2024-2026): trade 326 buy 1 2025-07-01 218 call @ 0.3296 -> 0.0 | status: confirmed | audit prices read for 200 of 680
+plan 7: figures net_pnl -9990.4829; sum of the 720 displayed trades -9990.51; exact with closes rounded to cents -9990.51 (float_close_check.py)

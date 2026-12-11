@@ -1,0 +1,16 @@
+2 of 10 qualifying sessions against 2% elsewhere
+  observed: p = 5.29e-05 -> the page says: "On the 8,500 other sessions with a value it was 2.0%, 18.0 points lower than 20.0%. If both had one underlying rate, a difference this large or larger would come up fewer than 1 time in 100 by chance."  [tone plain]
+  expected: Fisher's exact p = 1.64e-02 -> "about 2 times in 100"; the stored p is 311 times too small
+
+0 of 3 qualifying sessions against 79% elsewhere
+  observed: p = 7.72e-04 -> the page says: "On the 8,498 other sessions with a value it was 79.1%, 79.1 points higher than 0.0%. If both had one underlying rate, a difference this large or larger would come up fewer than 1 time in 100 by chance."  [tone plain]
+  expected: Fisher's exact p = 9.21e-03 -> "about once in 100"; the stored p is 12 times too small
+
+3 of 4 qualifying sessions against 20% elsewhere
+  observed: p = 6.00e-03 -> the page says: "On the 8,500 other sessions with a value it was 20.0%, 55.0 points lower than 75.0%. If both had one underlying rate, a difference this large or larger would come up about once in 100 by chance."  [tone plain]
+  expected: Fisher's exact p = 2.73e-02 -> "about 3 times in 100"; the stored p is 5 times too small
+
+1 of 1 qualifying session against 3% elsewhere
+  observed: p = 1.38e-08 -> the page says: "On the 8,500 other sessions with a value it was 3.0%, 97.0 points lower than 100.0%. If both had one underlying rate, a difference this large or larger would come up fewer than 1 time in 100 by chance."  [tone plain]
+  expected: Fisher's exact p = 3.01e-02 -> "about 3 times in 100"; the stored p is 2,177,160 times too small
+

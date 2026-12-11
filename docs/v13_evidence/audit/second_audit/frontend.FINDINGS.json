@@ -1,0 +1,111 @@
+{
+  "area": "frontend",
+  "map_file": "<scratch>/maps/frontend.md",
+  "summary": "The V12 result pages draw the server's figures faithfully: every total I recomputed (net = before costs - slippage - commissions, monthly/yearly sums, equity end, max drawdown in dollars and percent, histogram counts, trade P&L sum, win flags) matches, query keys carry every parameter, and pnpm typecheck passes. Seven display defects were reproduced: a statistics study's histogram ignores the value's unit (a time-of-day study shows 570..959 minutes instead of 09:30..15:59); the trade table clips the exit date of every multi-session trade; the account table and equity tooltip attribute a trade's whole P&L to its entry day; the top-figures row can drop the max drawdown from the page entirely through a substring match; daily candles move a day back when the engine runs east of UTC; durations print '1 min 60 s'; the compare chart spaces sparse sessions evenly. None changes a stored result.",
+  "findings": [
+    {
+      "id": "frontend-1",
+      "title": "Statistics-study histogram ignores value_kind: a time-of-day study is drawn and tabulated in raw minutes after midnight (570..959), percent values without %",
+      "severity": "medium",
+      "category": "wrong-number-on-screen",
+      "files": ["frontend/src/pages/v12/StudyView.tsx", "frontend/src/pages/v12/charts/Histogram.tsx", "frontend/src/pages/v12/ResultCard.tsx"],
+      "root_cause": "StudyView.tsx:344-352 StatisticsMeasure renders <Histogram kind=\"number\"> and never passes m.value_kind; Histogram.tsx:33-34 only knows money|percent|number, so edges are written with num(v,2) and the axis with num(). The same page writes each session's value correctly through valueIn(m.value_kind) (StudyView.tsx:70-83). ResultCard.tsx:39 draws the card histogram (Investigation, Conversation) the same way.",
+      "repro": "plans/time_of_high.json run for real on sandbox frontend-audit2 (result a84f1566498c: SPY 2025, time of the session high). node repro_time_hist.cjs against a sandbox server on 8852 serving the scratch build: answer figure '12:36', session rows '10:06', but histogram table 'from 570 to 594.31, 63 sessions'; expected 'from 09:30 to 09:54'. Axis ticks 570/600/700/800/900/959 (shots/time_hist.png).",
+      "impact": "Every statistics study whose value is a time of day shows an unreadable distribution (minutes since midnight); percent-valued and price-valued studies lose their unit. The figures above are right, so the page contradicts itself.",
+      "suggested_fix": "Give Histogram a value formatter (or a kind 'time'/'price'/'percent' mapping) and pass m.value_kind from StatisticsMeasure; send value_kind with the card's histogram picture (library.py _study_card) and use it in ResultCard. Write time edges with hhmm.",
+      "confidence": "reproduced",
+      "affects_saved_results": "Display only. Stored results are correct; every saved statistics study (and its card) is shown with raw numbers on its histogram."
+    },
+    {
+      "id": "frontend-2",
+      "title": "Trade table clips the exit time of every multi-session trade: 'Out' is a 50 px column with ellipsis and no title, so '4 Aug 2026 10:00' shows as '4 A...'",
+      "severity": "low",
+      "category": "hidden-information",
+      "files": ["frontend/src/pages/v12/BacktestView.tsx", "frontend/src/pages/v12/v12.css"],
+      "root_cause": "BacktestView.tsx:489 COLS gives In/Out 50px (COLS_NARROW 46px, line 507); v12.css:262 sets overflow:hidden; text-overflow:ellipsis on cells; the Out cell (BacktestView.tsx:647) has no title. The server writes an exit on another session as 'D Mon YYYY HH:MM'.",
+      "repro": "node repro_ui.cjs (scratch build, API answered from ov.json/ov_trades.json captured from a sandbox server; overnight 15:50 -> next day 10:00 backtest): 'Out cell: text=\"4 Aug 2026 10:00\" visible 50px of 114px needed, title=null -> CLIPPED'.",
+      "impact": "For overnight, multi-day, calendar and next-session delayed exits the table hides when each trade was closed; the reader sees a date-like fragment and must open each trade.",
+      "suggested_fix": "Show the exit as a short form that fits ('+1d 10:00' or 'Tue 10:00') or widen the column when any row's exit_time contains a date, and add title={r.exit_time} to the cell.",
+      "confidence": "reproduced",
+      "affects_saved_results": "Display only; any saved backtest whose trades are held past the entry session."
+    },
+    {
+      "id": "frontend-3",
+      "title": "Account table and equity tooltip attribute each trade's whole P&L to its ENTRY day, so for multi-session trades the 'Trade that day' note contradicts that day's account change",
+      "severity": "low",
+      "category": "misleading-state",
+      "files": ["frontend/src/pages/v12/BacktestView.tsx"],
+      "root_cause": "BacktestView.tsx:46-54 groups trades by r.date (the entry date) and dayNote (185-190) prints the full after-cost P&L of trades entered that day; AccountSection (203) and EquityChart (266) look the note up by the equity point's date, whose change reflects trades exited (and positions marked) that day.",
+      "repro": "node repro_ui.cjs on the overnight backtest: '4 Aug 2026: value $100,269.71, change that day 304.75, \"Trade that day\" column: \"Trade 2 (773 call): +$198.81\"' (trade 2 closed on 5 Aug; the +304.75 came from trade 1). Expected: the trades closed that day, or the label 'opened that day'.",
+      "impact": "Hovering the equity curve or reading the table credits gains and losses to the wrong day for any strategy that holds overnight; correct for same-day (0DTE) trades.",
+      "suggested_fix": "Key the note by exit date (TradeRow needs exit_date, or parse exit_time) and say 'closed that day'; or keep entry date and label it 'opened that day'.",
+      "confidence": "reproduced",
+      "affects_saved_results": "Display only; saved backtests with multi-session holds."
+    },
+    {
+      "id": "frontend-4",
+      "title": "Top figures are dropped by substring match against the lead: the max drawdown can vanish from the backtest page entirely",
+      "severity": "low",
+      "category": "hidden-information",
+      "files": ["frontend/src/pages/v12/BacktestView.tsx", "frontend/src/pages/v12/Result.tsx"],
+      "root_cause": "inLead (BacktestView.tsx:86-89) uses lead.includes(form); moneyForms (90-96) adds the whole-dollar form for amounts >= $1,000, which matches inside a different amount with cents ('$1,397' in '$1,397.67'), and an equal amount with another meaning (net loss == drawdown when the account falls from its start to its end) also matches. Result.tsx:62 hides answer.points for backtests, which is the only other place the dollar drawdown is written.",
+      "repro": "node repro_inlead.mjs (functions copied verbatim): drawdown $1,397.20 with lead 'costs took $1,397.67' -> DROPPED; losing-only account (drawdown = net loss $2,100.00) -> DROPPED; real result 4d18f752f148 -> shown (control).",
+      "impact": "In those cases the page never states the largest fall from a peak in dollars (only the percent chart remains).",
+      "suggested_fix": "Decide from structured data, not text: let the server say which figures the lead contains (answer.lead_figures), or match whole tokens with a boundary and only for the same quantity (net vs lead's after-costs amount).",
+      "confidence": "reproduced",
+      "affects_saved_results": "Display only; rare coincidence for the rounding case, systematic for monotonic losing backtests."
+    },
+    {
+      "id": "frontend-5",
+      "title": "Daily candles shift one day earlier when the engine's computer is east of UTC (naive datetime on the server, toISOString on the page)",
+      "severity": "low",
+      "category": "timezone",
+      "files": ["backend/strata/api/app.py", "frontend/src/pages/Explorer.tsx", "frontend/src/pages/DataPage.tsx", "frontend/src/components/research/StudyReport.tsx"],
+      "root_cause": "app.py:398 builds a daily bar's time as int(datetime(y,m,d).timestamp()) (local midnight of the server); Explorer.tsx:161, DataPage.tsx:236 and StudyReport.tsx:157 turn it back into a date with new Date(ts*1000).toISOString().slice(0,10) (UTC). East of UTC local midnight is the previous UTC day.",
+      "repro": "sh repro_daily_tz.sh: server TZ=Europe/Berlin, session 2024-01-19 -> chart date 2024-01-18 (also Asia/Tokyo); America/Los_Angeles and UTC correct.",
+      "impact": "Every daily candle in the data explorer, the data page and the older study report is labelled with the previous date for a user in Europe/Asia; correct for this owner (Pacific time).",
+      "suggested_fix": "Send daily bars with the date string (or a UTC-midnight timestamp: datetime(y,m,d,tzinfo=UTC)) and read it without a time-zone conversion.",
+      "confidence": "reproduced",
+      "affects_saved_results": "None (display of stored bars)."
+    },
+    {
+      "id": "frontend-6",
+      "title": "duration() and lab fmtDur round the remainder separately: '60 s', '1 min 60 s', '59 min 60 s', '1 h 60 min'",
+      "severity": "low",
+      "category": "formatting",
+      "files": ["frontend/src/pages/v12/format.ts", "frontend/src/lib/lab.ts"],
+      "root_cause": "format.ts:157-161 floors minutes but rounds the seconds remainder (and rounds minutes of the hour remainder), so 119.6 s gives 1 min + round(59.6)=60 s; the s<60 branch rounds 59.7 to '60 s'. lib/lab.ts:56 fmtDur has the same pattern.",
+      "repro": "node --experimental-strip-types repro_duration.mts: duration(119.6)='1 min 60 s' (expected '2 min'), duration(59.7)='60 s', duration(3599.6)='59 min 60 s', duration(7170)='1 h 60 min'.",
+      "impact": "The running-turn timer and step times on the conversation page show impossible durations for a second at each minute boundary; cosmetic.",
+      "suggested_fix": "Round the total first (const t = Math.round(s)) and derive h/m/s from the integer.",
+      "confidence": "reproduced",
+      "affects_saved_results": "None."
+    },
+    {
+      "id": "frontend-7",
+      "title": "Compare page cumulative-profit chart places sessions at equal spacing, so sparse common sessions distort the time axis",
+      "severity": "low",
+      "category": "misleading-chart",
+      "files": ["frontend/src/pages/v12/Compare.tsx", "frontend/src/pages/v12/charts/TimeSeries.tsx"],
+      "root_cause": "TimeSeries feeds one point per traded session to lightweight-charts, whose time scale is index-based; Compare.tsx:177 draws the common-scope equity (36 sessions over 2.3 years in the captured example) as if evenly spaced in time.",
+      "repro": "shots/cmp5.png (scratch build on a sandbox server, 5 strategies, 36 common sessions): ticks 'Aug 2024 | 2025 | Mar 2025 | 3 Apr | May 2025 | Nov 2025 | 2026 | Jun 2026 | Jul 2026 | 13 Nov | 23 Nov' are evenly spaced; 3 Apr->May 2025 takes the same width as May->Nov 2025.",
+      "impact": "Readers judge when the gains came and how long flat periods lasted from a distorted axis; the y-values are right.",
+      "suggested_fix": "For sparse series use whitespace points for every session in the range (lightweight-charts whitespace data) or an ECharts time axis; or label the axis as 'sessions, not to time scale'.",
+      "confidence": "reproduced",
+      "affects_saved_results": "None."
+    }
+  ],
+  "not_bugs_checked": [
+    "BacktestView totals vs independent sums on two real results (4d18f752f148, overnight 7.1.0): net = before costs - slippage - commissions; monthly and yearly sums = net; trades sum = net; equity end - start = net; my max drawdown from the equity series = figures.max_drawdown_dollars and min(drawdown) = max_drawdown_percent; histogram counts = trades",
+    "Percent conventions: v12 pct() takes percent and every v12 caller passes percent fields (win_rate_percent, drawdown, interval_95, made_money_percent); legacy lib/format pct() takes fractions and RunDetail/Results pass fraction metrics",
+    "Win/loss filter: TradeRow.win equals pnl>0 on all 787 captured trades; no pnl==0 rows",
+    "Query keys include every request parameter (entries, sessions, compare incl. costs, trade n); result/trades/trade caches are safe because results are immutable and re-runs get new ids; MissingPrices invalidates all v12 keys",
+    "Intraday chart times: etChartTime shifts unix seconds to New York wall time (DST-safe for market hours); TradeSheet/Candles/SessionSheet label New York time; trade table times come from the server already in New York time (LA-zone plans included)",
+    "Pairs orientation: orient() flips mean, interval and better-counts correctly when the user reverses the pair; matrix is row minus column as stated",
+    "Withheld results: no digits in lead/notes/check details, unconfirmed values only under 'Not confirmed'; EntryRow hides withheld headlines",
+    "Markdown links: only http(s) and /r/<id> of the turn's own results become links (SAFE_URL); no dangerouslySetInnerHTML in src",
+    "Trade and session tables are virtualised (react-virtual); v12 ui Table is not, but its users are bounded (one row per session/bin)",
+    "pnpm typecheck passes; vite build to the scratch folder succeeds; only two dead files (lib/ai.ts, pages/v8/Home.tsx); every nav item has a route",
+    "Money/percent formatters: no '-$0.00', em dash for missing values, sign before the dollar sign"
+  ]
+}

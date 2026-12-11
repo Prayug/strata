@@ -1,0 +1,3 @@
+stored studies: 13; with a day offset of 2 or more sessions in the plan: 2
+   ('09541381a8ba', 'confirmed', [-1, 0, 1, 2, 3, 4, 5], 'frequency', 22, 1.1677129702736266e-05, None, 'How often does SPY recover from a 5% swing in a day, within a week?')
+   ('6af032d47cd7', 'confirmed', [-2, -1, 0], 'frequency', 1080, 0.1547505628158956, None, 'How often does SPY close green after being down at least 1% the previous day?')

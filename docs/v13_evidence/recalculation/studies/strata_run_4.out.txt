@@ -1,0 +1,51 @@
+## 17_long_1000_1to2: confirmed 
+   reading: On SPY, from 2016-01-04 to 2026-12-10: which happens first from 10:00 New York time to the close: the price trades at or above the level 1% above the price at 10:00, or the price trades at or below the level 0.5% below the price at 10:00 (counting also both in the same minute, and neither).
+   headline: SPY. Of 2,750 sessions: the price trades at or above the level 1% above the price at 10:00 first on 240 (8.7%); it trades at or below the level 0.5% below the price at 10:00 first on 955 (34.7%); both happen in the same minute (order unknown) on 0 (0.0%); neither happens on 1,555 (56.5%).
+   note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+   note: 1 session that met the conditions could not be evaluated and is not in the counts: something the race needs does not exist for it, for example one-minute bars for that session, a time of day outside it, or the value of a level (one taken from an earlier session that is not stored, or from a time of day that session did not have).
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "race", "n": 2750, "a_first": 240, "b_first": 955, "same_minute": 0, "neither": 1555, "not_evaluable": 1, "percent": {"a_first": 8.727272727272727, "b_first": 34.72727272727273, "same_minute": 0.0, "neither": 56.54545454545455}}}
+## 18_mfe_mae: confirmed 
+   reading: On SPY, from 2016-01-04 to 2026-12-10: the average and median of the percent change from the open to the high, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero; and also the average and median of the percent change from the open to the low, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.
+   headline: SPY. Across 2,751 sessions, the percent change from the open to the high averages +0.53% (median +0.37%; from 0.00% to +11.18%); it is above zero on 99.9% of them. Across 2,751 sessions, the percent change from the open to the low averages -0.57% (median -0.37%; from -6.27% to 0.00%); it is above zero on 0.0% of them.
+   note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "statistics", "n": 2751, "mean": 0.532089165946804, "median": 0.3691131397686398, "std": 0.6048811865459575, "min": 0.0, "max": 11.182717250324249, "percentiles": {"10": 0.06651305318667866, "25": 0.16831097668627004, "75": 0.7030600905693518, "90": 1.1368015414258137}, "share_positive": 0.9989094874591058, "share_negative": 0.0, "share_zero": 0.0010905125408942203, "no_value": 0, "baseline": {"n": 2751, "mean": 0.532089165946804, "median": 0.3691131397686398}, "mean_interval_95": [0.5094758598936446, 0.5547024719999634], "t_against_zero": 46.13809239530699}}
+   more: {"measure": {"type": "statistics", "n": 2751, "mean": -0.5738423430732927, "median": -0.36916766364722964, "std": 0.6455958721685625, "min": -6.267844482342344, "max": 0.0, "percentiles": {"10": -1.3223428628349465, "25": -0.7449785084775506, "75": -0.15034774405758844, "90": -0.05503577325262077}, "share_positive": 0.0, "share_negative": 0.9967284623773174, "share_zero": 0.003271537622682661, "no_value": 0, "baseline": {"n": 2751, "mean": -0.5738423430732927, "median": -0.36916766364722964}, "mean_interval_95": [-0.5979777557274187, -0.5497069304191667], "t_against_zero": -46.62052301721501}}
+## 19_outside_day: confirmed 
+   reading: On SPY, from 2016-01-04 to 2026-12-10, on sessions where this session's high is above the previous session's high; and this session's low is below the previous session's low: how many sessions that is, and what share of all sessions in the period; and also how often the close is above the open.
+   headline: SPY. 269 of 2,751 sessions in the period (9.8%) meet the conditions. On 97 of 269 qualifying sessions (36.1%), the close is above the open.
+   note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "count", "selected": 269, "in_period": 2751, "not_evaluable": 0, "evaluable": 2751, "percent": 9.778262450018175}}
+   more: {"measure": {"type": "frequency", "k": 97, "n": 269, "percent": 36.059479553903344, "outcome_unknown": 0, "baseline": {"k": 1489, "n": 2751, "percent": 54.12577244638313}, "interval_95": [30.55, 41.96], "against_other_sessions": {"other_k": 1392, "other_n": 2482, "other_percent": 56.08380338436744, "difference_points": -20.024323830464102, "p_value": 3.839530915428213e-10}}}
+## 20_break_prev_low: confirmed 
+   reading: On SPY, from 2016-01-04 to 2026-12-10, on sessions where this session's low is below the previous session's low: how many sessions that is, and what share of all sessions in the period; and also how often this session's close is above the previous session's low.
+   headline: SPY. 1,210 of 2,751 sessions in the period (44.0%) meet the conditions. On 564 of 1,210 qualifying sessions (46.6%), this session's close is above the previous session's low.
+   note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "count", "selected": 1210, "in_period": 2751, "not_evaluable": 0, "evaluable": 2751, "percent": 43.98400581606688}}
+   more: {"measure": {"type": "frequency", "k": 564, "n": 1210, "percent": 46.611570247933884, "outcome_unknown": 0, "baseline": {"k": 2105, "n": 2751, "percent": 76.51762995274446}, "interval_95": [43.82, 49.43], "against_other_sessions": {"other_k": 1541, "other_n": 1541, "other_percent": 100.0, "difference_points": -53.388429752066116, "p_value": 0.0}}}
+## 21_first5_up: confirmed 
+   reading: On SPY, from 2016-01-04 to 2026-12-10, on sessions where the price at 09:35 New York time is at least 0.3% above the open: how many sessions that is, and what share of all sessions in the period; and also how often the close is above the price at 09:35.
+   headline: SPY. 70 of the 2,750 sessions on which the conditions can be checked (2.5%) meet them; on the other 1 of the period's 2,751 sessions they cannot be checked. On 40 of 70 qualifying sessions (57.1%), the close is above the price at 09:35.
+   note: Period covered: 2016-01-04 to 2026-12-10, 2,751 sessions (2,750 of them with one-minute bars).
+   note: 1 session could not be evaluated and is left out: something the conditions or the measure need does not exist for it, for example one-minute bars for that session, a time of day after an early close at 13:00 (or, said in another zone, outside the regular session that day), a session beyond either end of the history, or a VIX value.
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "count", "selected": 70, "in_period": 2751, "not_evaluable": 1, "evaluable": 2750, "percent": 2.5454545454545454}}
+   more: {"measure": {"type": "frequency", "k": 40, "n": 70, "percent": 57.142857142857146, "outcome_unknown": 0, "baseline": {"k": 1483, "n": 2750, "percent": 53.92727272727273}, "interval_95": [45.48, 68.06], "against_other_sessions": {"other_k": 1443, "other_n": 2680, "other_percent": 53.843283582089555, "difference_points": 3.299573560767588, "p_value": 0.5845566361897956}}}
+## h1_hole_touch: confirmed 
+   reading: On QQQ, from 2016-02-19 to 2016-02-23: how often the price trades at or above the level 50% below the open between 10:30 and 11:00.
+   headline: QQQ. On 2 of 3 sessions (66.7%), the price trades at or above the level 50% below the open between 10:30 and 11:00.
+   note: Period covered: 2016-02-19 to 2016-02-23, 3 sessions (3 of them with one-minute bars).
+   note: Only 3 sessions are behind this figure: too few to rely on.
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "frequency", "k": 2, "n": 3, "percent": 66.66666666666667, "outcome_unknown": 0, "baseline": {"k": 2, "n": 3, "percent": 66.66666666666667}, "interval_95": [20.77, 93.85]}}
+## h2_hole_price: confirmed 
+   reading: On QQQ, from 2016-02-22 to 2016-02-22: the average and median of the price at 11:00 New York time, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero; and also the average and median of the highest price between 10:30 and 11:00, with its standard deviation, smallest and largest values and 10th, 25th, 75th, and 90th percentiles, and how often it is above, below and exactly at zero.
+   headline: QQQ. Across 1 sessions, the price at 11:00 averages $102.92 (median $102.92; from $102.92 to $102.92). There is no session with a value.
+   note: Period covered: 2016-02-22 to 2016-02-22, 1 sessions (1 of them with one-minute bars).
+   note: Only 1 session is behind this figure: too few to rely on.
+   note: Intervals and p-values treat sessions as independent; volatile days cluster, so the real uncertainty is larger.
+   figures: {"measure": {"type": "statistics", "n": 1, "mean": 102.92, "median": 102.92, "std": null, "min": 102.92, "max": 102.92, "percentiles": {"10": 102.92, "25": 102.92, "75": 102.92, "90": 102.92}, "share_positive": 1.0, "share_negative": 0.0, "share_zero": 0.0, "no_value": 0, "baseline": {"n": 1, "mean": 102.92, "median": 102.92}}}
+   more: {"measure": {"type": "statistics", "n": 0, "mean": null, "median": null, "std": null, "min": null, "max": null, "percentiles": {"10": null, "25": null, "75": null, "90": null}, "share_positive": null, "share_negative": null, "share_zero": null, "no_value": 1, "baseline": {"n": 0, "mean": null, "median": null}}}

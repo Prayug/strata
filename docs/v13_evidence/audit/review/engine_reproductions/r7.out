@@ -1,0 +1,15 @@
+(a) 0DTE, entries 10:00/11:00/12:00, exit after 60 min, max_open 1 | two-pass: confirmed, 132 moments, 132 trades, net -1748.78, engine strategies ['p0g0'], skips [], failed []
+(a) 0DTE, entries 10:00/11:00/12:00, exit after 60 min, max_open 1 | whole (pre-V13 order): confirmed, 132 moments, 132 trades, net -1748.78, engine strategies ['p0g0'], skips [], failed []
+   identical trades: True | only two-pass: 0 | only whole: 0
+(a2) same with a daily loss limit of 50 | two-pass: confirmed, 132 moments, 94 trades, net -1158.75, engine strategies ['p0g0'], skips [('the daily loss limit was reached', 38)], failed []
+(a2) same with a daily loss limit of 50 | whole (pre-V13 order): confirmed, 132 moments, 94 trades, net -1158.75, engine strategies ['p0g0'], skips [('the daily loss limit was reached', 38)], failed []
+   identical trades: True | only two-pass: 0 | only whole: 0
+(b) 1DTE, entry 15:00, exit 15:00 next session, max_open 1, capital 100000 | two-pass: confirmed, 44 moments, 34 trades, net 27.32, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+(b) 1DTE, entry 15:00, exit 15:00 next session, max_open 1, capital 100000 | whole (pre-V13 order): confirmed, 44 moments, 34 trades, net 27.32, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+   identical trades: True | only two-pass: 0 | only whole: 0
+(b2) same, capital 700 | two-pass: confirmed, 44 moments, 29 trades, net -547.66, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the account did not have the buying power for it', 5), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+(b2) same, capital 700 | whole (pre-V13 order): confirmed, 44 moments, 29 trades, net -547.66, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the account did not have the buying power for it', 5), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+   identical trades: True | only two-pass: 0 | only whole: 0
+(b3) same as (b) with a daily loss limit of 100 | two-pass: confirmed, 44 moments, 27 trades, net 219.33, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the daily loss limit was reached', 7), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+(b3) same as (b) with a daily loss limit of 100 | whole (pre-V13 order): confirmed, 44 moments, 27 trades, net 219.33, engine strategies ['p0g0'], skips [('no contract with that expiration', 9), ('the daily loss limit was reached', 7), ('the chosen contract had not traded in the five minutes ', 1)], failed []
+   identical trades: True | only two-pass: 0 | only whole: 0

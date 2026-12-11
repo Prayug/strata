@@ -1,0 +1,21 @@
+e4f697257a4f backtest None {'type': 'contracts', 'value': 5.0, 'basis': 'max_loss', 'at_least_one': False} 717 -38446.0
+6aaabe2ff1f2 backtest 1 {'contracts': 1} 66 -822.0
+b8290c0418b0 backtest 2 {'contracts': 1} 66 -5447.0
+ada24560a131 backtest 3 {'contracts': 1} 66 -7322.0
+ff3901d61976 backtest 4 {'contracts': 1} 66 -8597.0
+77d38e637969 backtest 5 {'contracts': 1} 66 -4709.5
+c3808c2bee4e backtest 6 {'contracts': 1} 66 2240.5
+02be47e75277 backtest 7 {'contracts': 1} 66 65.5
+1eb036a8c0d5 backtest 8 {'contracts': 1} 66 -8597.0
+012deb6e7014 backtest 9 {'contracts': 1} 66 390.5
+566ebd0fe3a0 backtest 10 {'contracts': 1} 66 -4297.0
+98e220cba357 backtest 11 {'contracts': 1} 66 -3084.5
+2ea88ee67c0b backtest 12 {'contracts': 1} 66 -2472.0
+52ce3a14c46d backtest 13 {'contracts': 1} 66 -6222.0
+5df8eff60343 backtest 14 {'contracts': 1} 66 -47.0
+0ab84f46bbee backtest 15 {'contracts': 1} 66 -8834.5
+1ba717856e10 backtest 16 {'contracts': 1} 66 -5672.0
+76869b8925a7 backtest 17 {'contracts': 1} 66 -5922.0
+0d0c551cd392 backtest 18 {'contracts': 1} 66 -5509.5
+bbfac5c7159f backtest 19 {'contracts': 1} 66 -5509.5
+a2cf357704c7 backtest 20 {'contracts': 1} 66 -6584.5

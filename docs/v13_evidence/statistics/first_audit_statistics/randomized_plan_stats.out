@@ -1,0 +1,10 @@
+OK   wilson: largest disagreement with scipy over 4,000 random inputs 4.26e-14
+OK   two_proportions p: largest disagreement with scipy over 4,000 random inputs 1.17e-14
+OK   mean_interval p: largest disagreement with scipy over 4,000 random inputs 3.33e-16
+OK   mean_interval bounds: largest disagreement with scipy over 4,000 random inputs 3.91e-15
+OK   two_means p: largest disagreement with scipy over 4,000 random inputs 6.11e-16
+OK   robust.two_prop_p: largest disagreement with scipy over 4,000 random inputs 1.14e-14
+OK   bh: largest disagreement with scipy over 4,000 random inputs 2.22e-16
+OK   sign test: largest disagreement with scipy over 4,000 random inputs 0
+constant sample: {'n': 3, 'mean': 5.0, 'standard_error': 0.0, 'low': 5.0, 'high': 5.0, 't': None, 'p_value': None} | one value: None | all-or-none: {'difference_points': 0.0, 'z': None, 'p_value': None} {'difference_points': 0.0, 'z': None, 'p_value': None}
+odd cases: none

@@ -1,0 +1,15 @@
+persistence 0.0: 1000 histories, 1000 resamples (as hypothesis.run_plan uses)
+    p < 0.05000: returned p-value  5.70%   plain resampled share  5.70%   nominal 5.00%
+    p < 0.01000: returned p-value  1.30%   plain resampled share  1.30%   nominal 1.00%
+    p < 0.00167: returned p-value  0.30%   plain resampled share  0.30%   nominal 0.17%
+    p < 0.00083: returned p-value  0.20%   plain resampled share  0.00%   nominal 0.08%
+persistence 0.5: 1000 histories, 1000 resamples (as hypothesis.run_plan uses)
+    p < 0.05000: returned p-value  7.00%   plain resampled share  7.00%   nominal 5.00%
+    p < 0.01000: returned p-value  2.30%   plain resampled share  2.30%   nominal 1.00%
+    p < 0.00167: returned p-value  0.40%   plain resampled share  0.20%   nominal 0.17%
+    p < 0.00083: returned p-value  0.00%   plain resampled share  0.00%   nominal 0.08%
+persistence 0.8: 1000 histories, 1000 resamples (as hypothesis.run_plan uses)
+    p < 0.05000: returned p-value  8.10%   plain resampled share  8.10%   nominal 5.00%
+    p < 0.01000: returned p-value  2.10%   plain resampled share  2.10%   nominal 1.00%
+    p < 0.00167: returned p-value  0.80%   plain resampled share  0.60%   nominal 0.17%
+    p < 0.00083: returned p-value  0.70%   plain resampled share  0.00%   nominal 0.08%

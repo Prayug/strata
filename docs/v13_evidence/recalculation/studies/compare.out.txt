@@ -1,0 +1,219 @@
+
+### 1a green (mine C: daily close > 09:30 bar open): mine 1493, strata 1489, only mine 4, only strata 0
+                 open      close     m_open   last_min
+date                                                  
+2019-06-14 289.260010 289.260010 289.260000 959.000000
+2020-11-02 330.200012 330.200012 330.200000 959.000000
+2021-08-24 447.970001 447.970001 447.970000 959.000000
+2023-04-21 412.190002 412.200012 412.200000 959.000000
+
+### 1a green (mine A: daily close > daily open): mine 1484, strata 1489, only mine 5, only strata 10
+ only mine: ['2017-02-01', '2017-10-10', '2017-10-30', '2023-04-21', '2025-10-28'] 
+ only strata: ['2016-10-10', '2017-03-23', '2017-05-03', '2017-07-11', '2017-12-06', '2017-12-07', '2017-12-11', '2017-12-12', '2017-12-28', '2025-07-21']
+                 open      close     m_open
+date                                       
+2016-10-10 216.160004 216.160004 216.150000
+2017-02-01 227.529999 227.619995 228.250000
+2017-03-23 234.279999 234.029999 233.990000
+2017-05-03 238.770004 238.479996 238.320000
+2017-07-11 242.369995 242.190002 242.170000
+2017-10-10 254.600006 254.619995 254.620000
+2017-10-30 256.470001 256.750000 257.070000
+2017-12-06 263.299988 263.239990 262.870000
+2017-12-07 264.070007 264.070007 263.090000
+2017-12-11 266.309998 266.309998 265.570000
+2023-04-21 412.190002 412.200012 412.200000
+2025-10-28 687.049988 687.059998 687.070000
+
+### 1b green close > prev close: mine 1506, strata 1506, only mine 0, only strata 0
+
+### 3_time_of_high: keys of the stored measure: ['buckets', 'n', 'no_value', 'type', 'values']
+   sessions strata 2750, mine 2751; differ from my W variant on 3; from my bars-only variant on 5; not in strata: ['2019-08-12']
+   W differs: 2017-01-25 mine 959 strata 954
+   W differs: 2017-04-17 mine 959 strata 949
+   W differs: 2019-01-11 mine 959 strata 951
+   bars-only differs (official close is the extreme): 2016-12-09 mine 920 strata 959 daily close 226.50999450683594 bar high/low 226.5 225.37
+   bars-only differs (official close is the extreme): 2019-07-24 mine 955 strata 959 daily close 301.44000244140625 bar high/low 301.42 299.09
+   bars-only differs (official close is the extreme): 2020-12-15 mine 909 strata 959 daily close 369.5899963378906 bar high/low 369.5798 365.92
+   bars-only differs (official close is the extreme): 2025-01-21 mine 954 strata 959 daily close 603.0499877929688 bar high/low 602.98 598.67
+   bars-only differs (official close is the extreme): 2025-04-09 mine 952 strata 959 daily close 548.6199951171875 bar high/low 546.33 493.05
+
+### 4_time_of_low: keys of the stored measure: ['buckets', 'n', 'no_value', 'type', 'values']
+   sessions strata 2750, mine 2751; differ from my W variant on 0; from my bars-only variant on 0; not in strata: ['2019-08-12']
+
+### 5 gap: sessions mine 2751 strata 2751; max abs diff 0.000006; over 1e-4 on 0
+Empty DataFrame
+Columns: [mine, strata, diff]
+Index: []
+   strata gap exactly 0 on: ['2016-04-15', '2017-03-20', '2019-11-06', '2023-11-07', '2024-02-08', '2024-10-16']
+            prev_close       open     m_open
+date                                        
+2016-04-15  208.009995 208.009995 208.010000
+2017-03-20  237.029999 237.029999 237.030000
+2019-11-06  307.029999 307.029999 307.030000
+2023-11-07  435.690002 435.690002 435.690000
+2024-02-08  498.100006 498.100006 498.100000
+2024-10-16  579.780029 579.780029 579.780000
+            prev_close       open       high        low      close     m_open     m_high      m_low     m_last   last_min
+date                                                                                                                     
+2019-08-12  291.619995 289.959991 291.609985 287.019989 288.070007 289.960000 290.570000 287.020000 287.940000 931.000000
+2019-08-13  288.070007 287.739990 294.149994 287.359985 292.549988 287.740000 294.150000 287.360000 292.430000 959.000000
+
+### 6a gap-up sessions: mine 1544, strata 1541, only mine 3, only strata 0
+            prev_close       open     m_open      m_low      close
+date                                                              
+2016-04-15  208.009995 208.009995 208.010000 207.400000 207.779999
+2017-03-20  237.029999 237.029999 237.030000 236.320000 236.770004
+2019-11-06  307.029999 307.029999 307.030000 306.060000 307.100006
+
+### 6a gap-up filled: mine 876, strata 879, only mine 3, only strata 6
+            prev_close       open     m_open      m_low      close   last_min
+date                                                                         
+2016-04-15  208.009995 208.009995 208.010000 207.400000 207.779999 959.000000
+2017-03-20  237.029999 237.029999 237.030000 236.320000 236.770004 959.000000
+2017-10-13  254.639999 255.139999 255.140000 254.640000 254.949997 959.000000
+2017-11-20  257.859985 258.140015 258.140000 257.860000 258.299988 959.000000
+2018-08-20  285.059998 285.570007 285.570000 285.060000 285.670013 959.000000
+2019-04-10  287.309998 287.769989 287.770000 287.310000 288.290009 959.000000
+2019-11-06  307.029999 307.029999 307.030000 306.060000 307.100006 959.000000
+2025-10-23  667.799988 668.119995 668.090000 667.800000 671.760010 959.000000
+2025-12-19  676.469971 676.590027 676.600000 676.470000 680.590027 959.000000
+
+### 6b gap-down sessions: mine 1207, strata 1204, only mine 3, only strata 0
+            prev_close       open     m_open     m_high      close
+date                                                              
+2023-11-07  435.690002 435.690002 435.690000 437.585000 436.929993
+2024-02-08  498.100006 498.100006 498.100000 498.710000 498.320007
+2024-10-16  579.780029 579.780029 579.780000 582.830000 582.299988
+
+### 6b gap-down filled: mine 724, strata 724, only mine 3, only strata 3
+            prev_close       open     m_open     m_high      close   last_min
+date                                                                         
+2017-01-05  226.580002 226.270004 226.270000 226.580000 226.399994 959.000000
+2019-09-10  298.200012 297.359985 297.360000 298.200000 298.130005 959.000000
+2021-11-10  467.380005 465.579987 465.580000 467.380000 463.619995 959.000000
+2023-11-07  435.690002 435.690002 435.690000 437.585000 436.929993 959.000000
+2024-02-08  498.100006 498.100006 498.100000 498.710000 498.320007 959.000000
+2024-10-16  579.780029 579.780029 579.780000 582.830000 582.299988 959.000000
+
+### 7 first-hour-up sessions with an outcome: mine 1424, strata 1423, only mine 1, only strata 0
+ only mine: ['2019-08-12']  only strata: []
+
+### 7 first hour up AND final hour up: mine 718, strata 711, only mine 7, only strata 0
+ only mine: ['2017-06-28', '2017-10-04', '2019-03-21', '2019-08-12', '2022-06-08', '2022-10-17', '2025-12-19']  only strata: []
+               m_open      p1030      p1500      close     m_last   last_min
+date                                                                        
+2017-06-28 242.500000 242.590000 243.490000 243.490005 243.460000 959.000000
+2017-10-04 252.690000 252.820000 253.160000 253.160004 253.160000 959.000000
+2019-03-21 280.630000 282.610000 284.730000 284.730011 284.670000 959.000000
+2019-08-12 289.960000 290.160000 287.370000 288.070007 287.940000 931.000000
+2022-06-08 413.930000 414.380000 411.220000 411.220001 411.290000 959.000000
+2022-10-17 364.000000 366.725000 366.820000 366.820007 366.800000 959.000000
+2025-12-19 676.600000 679.190000 680.590000 680.590027 680.590000 959.000000
+ unknown in the first-hour-up group: ['2016-11-25', '2017-07-03', '2018-11-23', '2019-07-03', '2019-11-29', '2020-11-27', '2020-12-24', '2022-11-25', '2023-07-03', '2024-07-03', '2024-11-29', '2024-12-24', '2025-07-03', '2025-11-28', '2025-12-24']
+ not evaluable in the group: ['2019-08-12']
+
+### 8x close within 0.1% of high: mine 573, strata 573, only mine 0, only strata 0
+
+### 8y close in the top tenth of the range: mine 467, strata 468, only mine 0, only strata 1
+                 high        low      close     m_high      m_low    pos_m    pos_d   last_min
+date                                                                                          
+2020-06-22 311.049988 306.750000 310.619995 311.050000 306.750000 0.899999 0.900001 959.000000
+
+### 9 Mondays after a red Friday: mine 232, strata 232, only mine 0, only strata 0
+
+### 10 after a 2% down day: mine 94, strata 94, only mine 0, only strata 0
+
+### 11a after at least three red days: mine 232, strata 232, only mine 0, only strata 0
+
+### 11b after exactly three red days: mine 141, strata 141, only mine 0, only strata 0
+
+### 12 breaks (mine M: yesterday's high from minute bars + close): mine 1529, strata 1529, only mine 0, only strata 0
+
+### 12 breaks (mine D: yesterday's high from the daily record): mine 1518, strata 1529, only mine 2, only strata 13
+            prev_d_high  prev_m_high     m_high       high      close   last_min
+date                                                                            
+2017-03-29   235.809998   235.810000 235.810000 235.809998 235.539993 959.000000
+2017-06-29   243.720001   243.715000 243.720000 243.720001 241.350006 959.000000
+2017-11-20   258.589996   258.440000 258.525000 258.519989 258.299988 959.000000
+2018-01-31   284.739990   283.290000 283.300000 283.299988 281.899994 959.000000
+2019-07-09   298.260010   297.350000 297.520000 297.519989 297.190002 959.000000
+2019-09-17   301.140015   300.650000 301.020000 301.019989 300.920013 959.000000
+2019-12-23   321.970001   321.450000 321.650000 321.649994 321.220001 959.000000
+2020-01-21   332.179993   332.180000 332.180000 332.179993 331.299988 959.000000
+2020-04-02   257.660004   251.440000 252.680000 252.679993 251.830002 959.000000
+2020-04-16   283.940002   279.590000 280.030000 280.029999 279.100006 959.000000
+2020-06-10   323.279999   322.365000 322.390000 322.390015 319.000000 959.000000
+2020-09-09   342.640015   338.060000 342.460000 342.459991 339.790009 959.000000
+2020-10-29   338.250000   332.840000 333.395000 333.399994 329.980011 959.000000
+2023-12-05   459.119995   456.937000 457.590000 457.589996 456.600006 959.000000
+2024-02-06   494.380005   494.170000 494.320000 494.320007 493.980011 959.000000
+
+### 12 close above yesterday's high (mine M): mine 962, strata 960, only mine 2, only strata 0
+            prev_d_high  prev_m_high     m_high       high      close   last_min
+date                                                                            
+2020-01-06   323.640015   323.640000 323.730000 323.730011 323.640015 959.000000
+2024-12-26   601.340027   601.340000 602.480000 602.479980 601.340027 959.000000
+
+### 13_long_1to1
+   target: mine 892 strata 892 only-mine [] only-strata []
+   stop: mine 950 strata 949 only-mine ['2019-08-12'] only-strata []
+   same_bar: mine 0 strata 0 only-mine [] only-strata []
+   neither: mine 909 strata 909 only-mine [] only-strata []
+
+### 13_long_1to2
+   target: mine 292 strata 292 only-mine [] only-strata []
+   stop: mine 1060 strata 1059 only-mine ['2019-08-12'] only-strata []
+   same_bar: mine 0 strata 0 only-mine [] only-strata []
+   neither: mine 1399 strata 1399 only-mine [] only-strata []
+
+### 13_long_2to1
+   target: mine 1004 strata 1004 only-mine [] only-strata []
+   stop: mine 383 strata 382 only-mine ['2019-08-12'] only-strata []
+   same_bar: mine 0 strata 0 only-mine [] only-strata []
+   neither: mine 1364 strata 1364 only-mine [] only-strata []
+
+### 13_short_1to2
+   target: mine 383 strata 382 only-mine ['2019-08-12'] only-strata []
+   stop: mine 1004 strata 1004 only-mine [] only-strata []
+   same_bar: mine 0 strata 0 only-mine [] only-strata []
+   neither: mine 1364 strata 1364 only-mine [] only-strata []
+
+### 13_short_1to1
+   target: mine 950 strata 949 only-mine ['2019-08-12'] only-strata []
+   stop: mine 892 strata 892 only-mine [] only-strata []
+   same_bar: mine 0 strata 0 only-mine [] only-strata []
+   neither: mine 909 strata 909 only-mine [] only-strata []
+
+### 14_tight_0.1
+   target: mine 1415 strata 1415 only-mine ['2019-08-12'] only-strata ['2017-01-03']
+   stop: mine 1296 strata 1295 only-mine ['2017-01-03'] only-strata []
+   same_bar: mine 38 strata 38 only-mine [] only-strata []
+   neither: mine 2 strata 2 only-mine [] only-strata []
+
+### 14_tight_0.05
+   target: mine 1286 strata 1286 only-mine [] only-strata []
+   stop: mine 1207 strata 1207 only-mine [] only-strata []
+   same_bar: mine 258 strata 257 only-mine ['2019-08-12'] only-strata []
+   neither: mine 0 strata 0 only-mine [] only-strata []
+
+### 14_tight_0.2
+   target: mine 1393 strata 1393 only-mine [] only-strata []
+   stop: mine 1278 strata 1277 only-mine ['2019-08-12'] only-strata []
+   same_bar: mine 7 strata 7 only-mine [] only-strata []
+   neither: mine 73 strata 73 only-mine [] only-strata []
+
+### 16 sessions with a 1% decline from the open: mine 457, strata 457, only mine 0, only strata 0
+
+### 16 recovered: mine 51, strata 51, only mine 0, only strata 0
+
+### 2019-08-12 (bars stop at 15:31; Strata: no minute value)
+                 open       high        low      close  prev_close  prev_d_high     m_open     m_high      m_low     m_last   last_min
+date                                                                                                                                  
+2019-08-09 292.579987 293.239990 289.649994 291.619995  293.619995   293.619995 292.580000 293.240000 289.650000 291.590000 959.000000
+2019-08-12 289.959991 291.609985 287.019989 288.070007  291.619995   293.239990 289.960000 290.570000 287.020000 287.940000 931.000000
+2019-08-13 287.739990 294.149994 287.359985 292.549988  288.070007   291.609985 287.740000 294.150000 287.360000 292.430000 959.000000
+   6a_gap_up_fill: 2019-08-12 selected=False not_evaluable=False hit=False miss=False unknown=False
+   6b_gap_down_fill: 2019-08-12 selected=True not_evaluable=False hit=False miss=True unknown=False
+   12_break_prev_high: 2019-08-12 selected=False not_evaluable=False hit=False miss=False unknown=False
+   16_decline_1pct_recover: 2019-08-12 selected=True not_evaluable=False hit=False miss=True unknown=False

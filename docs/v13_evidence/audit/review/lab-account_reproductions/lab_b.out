@@ -1,0 +1,12 @@
+family spa_p 0.0 | centre {'filters.0.max': -30, 'exit.at': '10:15'} dev mean 17.809 trades 160
+lab_validate returned to the assistant BEFORE the investigation is concluded -> validation: {'trades': 175, 'mean_bp': 2.539, 'p_one_sided': 0.1039, 'by_year': {'2022': [63, 1.43], '2023': [59, 3.36], '2024': [53, 2.94]}}
+a second family run and validated after the first validation was read: allowed; its validation: {'trades': 207, 'mean_bp': 7.265, 'p_one_sided': 0.006}
+conclude: gap-down -> Promising but unvalidated ['validation the same sign but not significant after Benjamini-Hochberg (p = 0.10388961103889612) or positive in 3 of 3 validation years']
+conclude: gap-down-late -> Promising but unvalidated ['passed validation; holdout not evaluated yet']
+finding i20261211-10c7c8-gap-down class Promising but unvalidated | evidence val_p_bh 0.10388961103889612 val_mean_bp 2.5394474863201615 years+ 3
+spend_holdout on a candidate whose validation was NOT significant: ALLOWED; holdout figures shown: {'trades': 99, 'mean_bp': -1.786, 'ci_95_bp': [-6.827, 3.214]} | class Promising but unvalidated -> Promising but unvalidated ['validation the same sign but not significant after Benjamini-Hochberg (p = 0.10388961103889612) or positive in 3 of 3 validation years']
+holdout accesses recorded: [('allowed', 'c-70a8d6691c4a8253')]
+
+== Benjamini-Hochberg is taken over the candidates that exist WHEN a finding is concluded
+ investigation 1 concludes with one candidate, raw p 0.04 -> p_bh 0.04 (< 0.05: validated, holdout offered; the saved finding keeps this class)
+ after 4 later investigations put forward candidates with p 0.5-0.8 -> the same candidate's p_bh 0.2 (the stored finding is not reclassified)

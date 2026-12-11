@@ -1,0 +1,9 @@
+plan: SPY_f30follow_t0.1_h30 | status ok | trades 126 | net_usd (vector sum) -563.95 | figures: {'trades': 126, 'net_pnl': -563.9500000000008, 'average_pnl': -4.4757936507936575, 'median_pnl': -12.324999999999998, 'best_pnl': 246.94999999999993, 'worst_pnl': -153.09, 'average_pnl_interval_95': [-16.80606749648798, 7.854480194900666], 'trades_beyond_max_loss': 0}
+sum of trade pnl: -563.95 | sessions in vector 241 | sessions with a trade 126 | zero-filled sessions 115 | NaN 0
+trade keys: ['audit', 'basis', 'commissions', 'credit', 'engine_strategy', 'entry_atr', 'entry_cash', 'entry_date', 'entry_dte', 'entry_explain', 'entry_iv', 'entry_minute', 'entry_regime', 'entry_spot', 'entry_time', 'entry_ts', 'entry_vix', 'entry_weekday', 'exit_cash', 'exit_delay_seconds', 'exit_explain', 'exit_kind', 'exit_reason', 'exit_requested_ts', 'exit_sessions_late', 'exit_signal_ts', 'exit_spot', 'exit_time', 'exit_ts', 'fill_delay_seconds']
+entries outside the split's days: 0 | exits after 2024-12-31 : 0 | first entry 2024-01-30 last 2024-12-30
+bootstrap_mean on the stored vector: 'trades' = 241 (the plan made 126 ), mean -2.34 USD per SESSION (zeros counted), p 0.7791
+evidence_from: {'dev_mean_bp': None, 'dev_trades': 126, 'dev_p': 0.7791220877912208, 'dev_excess_p': 0.7707229277072293} -> ('Rejected', ['not positive on development after costs'])
+vector[1] ('in excess of drift') equals vector[0]: True
+validation at 2x slippage for the registered candidate: ProtocolError This configuration is not a registered candidate of the family 'opt-review': validation is evaluated for registered candidates only.
+access log: [('validation', 'refused', 'This configuration is not a registered candidate of the fami')]

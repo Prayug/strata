@@ -1,0 +1,4 @@
+with the stage: exit trailing_stop at 12:00, pnl 130.00, stages [('half', 2)]
+      peak P&L 200.00 gave back 70.00 >= trail 60.00
+without a stage (control): exit expiration at 16:00, pnl -400.00, stages []
+right with the stage: no trailing stop at 12:00 (no unit ever gained 80); the engine's own rule without a stage never arms it either

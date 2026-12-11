@@ -1,0 +1,4 @@
+hold  1 sessions: p<0.05 now   5.3%   with Newey-West (h-1 lags)   5.3%   nominal 5.0%
+hold  2 sessions: p<0.05 now  18.3%   with Newey-West (h-1 lags)   9.0%   nominal 5.0%
+hold  5 sessions: p<0.05 now  40.7%   with Newey-West (h-1 lags)  12.0%   nominal 5.0%
+hold 10 sessions: p<0.05 now  56.0%   with Newey-West (h-1 lags)  10.3%   nominal 5.0%

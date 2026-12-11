@@ -1,0 +1,37 @@
+== plan 1: mine 720, strata 720, both 720, only mine 0, only strata 0
+  disagreements among common trades: 0
+  strata sum of trade pnl -9557.1 strata figures net_pnl -9557.1 mine -9557.1
+  strata dd 9557.1 9.5571 mine 9557.1
+  strata comm/slip 1008.0 7301.1 winners 260 losers 460
+== plan 2: mine 719, strata 719, both 719, only mine 0, only strata 0
+  disagreements among common trades: 0
+  strata sum of trade pnl -10351.92 strata figures net_pnl -10351.92 mine -10351.92
+  strata dd 12712.87 12.6637 mine 12712.87
+  strata comm/slip 1006.6 9085.32 winners 250 losers 469
+== plan 3: mine 720, strata 720, both 720, only mine 0, only strata 0
+  disagreements among common trades: 0
+  strata sum of trade pnl -9418.39 strata figures net_pnl -9418.39 mine -9418.39
+  strata dd 9662.86 9.6629 mine 9662.86
+  strata comm/slip 1008.0 7305.39 winners 190 losers 530
+== plan 4: mine 712, strata 707, both 707, only mine 5, only strata 0
+  ONLY MINE 2025-03-10 SPY250311C00558000 pnl -18.79 kind on_time und 557.3
+  ONLY MINE 2025-04-04 SPY250407C00515000 pnl -381.71 kind on_time und 507.78
+  ONLY MINE 2025-04-09 SPY250410C00512000 pnl -1118.91 kind settlement und 530.93
+  ONLY MINE 2025-04-21 SPY250422C00510000 pnl 802.35 kind on_time und 508.7701
+  ONLY MINE 2026-11-05 SPY261106C00743000 pnl -176.68 kind on_time und 739.84
+  disagreements among common trades: 0
+  strata sum of trade pnl -6111.52 strata figures net_pnl -6111.52 mine -7005.26
+  strata dd 8441.56 8.3195 mine 9299.88
+  strata comm/slip 989.1 10005.42 winners 271 losers 436
+== plan 5: mine 712, strata 712, both 712, only mine 0, only strata 0
+  disagreements among common trades: 0
+  second-leg strike disagreements: 0
+  strata sum of trade pnl -13470.14 strata figures net_pnl -13470.14 mine -13470.14
+  strata dd 15910.12 15.8822 mine 15910.12
+  strata comm/slip 1993.6 13548.54 winners 236 losers 476
+== plan 6: mine 703, strata 703, both 703, only mine 0, only strata 0
+  disagreements among common trades: 0
+  second-leg strike disagreements: 0
+  strata sum of trade pnl -9572.12 strata figures net_pnl -9572.12 mine -9572.12
+  strata dd 9955.42 9.9174 mine 9955.42
+  strata comm/slip 1968.4 9729.72 winners 270 losers 433

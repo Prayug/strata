@@ -1,0 +1,205 @@
+{
+ "load1": 6.26,
+ "status_first_seconds": 0.3417,
+ "status_again": {
+  "n": 7,
+  "median": 0.0005,
+  "worst": 0.0009,
+  "best": 0.0004,
+  "values": [
+   0.0009,
+   0.0006,
+   0.0005,
+   0.0005,
+   0.0004,
+   0.0004,
+   0.0006
+  ]
+ },
+ "status": {},
+ "new_conversation_plain_answer": {
+  "start_returns": {
+   "n": 7,
+   "median": 0.0016,
+   "worst": 0.004,
+   "best": 0.0014,
+   "values": [
+    0.0031,
+    0.004,
+    0.0015,
+    0.0016,
+    0.0037,
+    0.0014,
+    0.0014
+   ]
+  },
+  "first_event": {
+   "n": 7,
+   "median": 0.0016,
+   "worst": 0.004,
+   "best": 0.0014,
+   "values": [
+    0.0031,
+    0.004,
+    0.0015,
+    0.0016,
+    0.0037,
+    0.0014,
+    0.0014
+   ]
+  },
+  "turn_stored": {
+   "n": 7,
+   "median": 0.2281,
+   "worst": 0.3414,
+   "best": 0.2234,
+   "values": [
+    0.3414,
+    0.2295,
+    0.2281,
+    0.2261,
+    0.2312,
+    0.2234,
+    0.226
+   ]
+  },
+  "status": "done"
+ },
+ "second_turn_same_conversation": {
+  "start_returns": {
+   "n": 7,
+   "median": 0.0014,
+   "worst": 0.0015,
+   "best": 0.0013,
+   "values": [
+    0.0013,
+    0.0015,
+    0.0014,
+    0.0015,
+    0.0014,
+    0.0015,
+    0.0014
+   ]
+  },
+  "turn_stored": {
+   "n": 7,
+   "median": 0.2284,
+   "worst": 0.2352,
+   "best": 0.2268,
+   "values": [
+    0.2302,
+    0.2284,
+    0.2277,
+    0.2268,
+    0.231,
+    0.2277,
+    0.2352
+   ]
+  },
+  "status": "done"
+ },
+ "new_conversation_canned_tool_calls": {
+  "start_returns": {
+   "n": 7,
+   "median": 0.0019,
+   "worst": 0.004,
+   "best": 0.0015,
+   "values": [
+    0.0024,
+    0.0019,
+    0.0018,
+    0.0015,
+    0.0016,
+    0.004,
+    0.0019
+   ]
+  },
+  "turn_stored": {
+   "n": 7,
+   "median": 0.2328,
+   "worst": 0.2349,
+   "best": 0.2276,
+   "values": [
+    0.2298,
+    0.2346,
+    0.2328,
+    0.2276,
+    0.2289,
+    0.2349,
+    0.2329
+   ]
+  },
+  "status": "done"
+ },
+ "stop_slow": {
+  "stop_returns": {
+   "n": 7,
+   "median": 0.0001,
+   "worst": 0.0021,
+   "best": 0.0001,
+   "values": [
+    0.0021,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001
+   ]
+  },
+  "conversation_reads_stopped": {
+   "n": 7,
+   "median": 0.1932,
+   "worst": 0.1977,
+   "best": 0.1873,
+   "values": [
+    0.1959,
+    0.1932,
+    0.1977,
+    0.1873,
+    0.1874,
+    0.1928,
+    0.1967
+   ]
+  },
+  "statuses": [
+   "stopped"
+  ]
+ },
+ "stop_spawn": {
+  "stop_returns": {
+   "n": 7,
+   "median": 0.0001,
+   "worst": 0.0002,
+   "best": 0.0001,
+   "values": [
+    0.0001,
+    0.0002,
+    0.0001,
+    0.0002,
+    0.0001,
+    0.0002,
+    0.0001
+   ]
+  },
+  "conversation_reads_stopped": {
+   "n": 7,
+   "median": 0.1897,
+   "worst": 0.196,
+   "best": 0.171,
+   "values": [
+    0.196,
+    0.1784,
+    0.1859,
+    0.171,
+    0.194,
+    0.1897,
+    0.192
+   ]
+  },
+  "statuses": [
+   "stopped"
+  ]
+ },
+ "note": "stand-in program, no language model: Strata's own part of a turn. The real program's start, its MCP server and the model are not in these numbers."
+}

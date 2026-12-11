@@ -1,0 +1,14 @@
+A: 40 winners, no loser: net +2000  profit_factor None  max_drawdown 0.0  calmar None  cagr 0.1405
+B: 30 winners, 10 losers: net +500  profit_factor 1.5  max_drawdown -0.0009985022466300064  calmar 33.72695811965742  cagr 0.0337
+C: 27 winners, 13 losers: net +320  profit_factor 1.2461538461538462  max_drawdown -0.0009988014382740218  calmar 21.469392831429854  cagr 0.0214
+
+objective 'profit_factor': scores [-inf, 1.5, 1.2461538461538462]
+  best configuration observed: B: 30 winners, 10 losers
+  best configuration expected: A: 40 winners, no loser  (it has no loss at all, so its profit_factor is unbounded, not missing)
+
+objective 'calmar': scores [-inf, 33.72695811965742, 21.469392831429854]
+  best configuration observed: B: 30 winners, 10 losers
+  best configuration expected: A: 40 winners, no loser  (it has no loss at all, so its calmar is unbounded, not missing)
+
+return/drawdown front observed: configurations [1]
+return/drawdown front expected: [0]  (A has the highest return AND the smallest drawdown: it dominates B and C)

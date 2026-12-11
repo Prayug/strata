@@ -1,0 +1,129 @@
+r1: 25893 DIFFERENCES (status confirmed, trades 720, error None)
+    .record._raw.equity[300][1]: 95336.13999999997 != 95265.49999999997
+    .record._raw.equity[301][1]: 95220.72999999997 != 95150.08999999997
+    .record._raw.equity[302][1]: 95403.82999999996 != 95333.18999999996
+    .record._raw.equity[303][1]: 95161.46999999996 != 95090.82999999996
+    .record._raw.equity[304][1]: 94798.66999999995 != 94728.02999999996
+    .record._raw.equity[305][1]: 95533.16999999995 != 95462.52999999996
+    .record._raw.equity[306][1]: 95535.58999999995 != 95464.94999999995
+    .record._raw.equity[307][1]: 95649.49999999996 != 95578.85999999996
+    .record._raw.equity[308][1]: 95483.90999999995 != 95413.26999999995
+    .record._raw.equity[309][1]: 95440.37999999995 != 95369.73999999995
+    .record._raw.equity[310][1]: 95341.75999999995 != 95271.11999999995
+    .record._raw.equity[311][1]: 95332.22999999995 != 95261.58999999995
+    .record._raw.equity[312][1]: 95207.28999999995 != 95136.64999999995
+    .record._raw.equity[313][1]: 95038.33999999995 != 94967.69999999995
+    .record._raw.equity[314][1]: 94847.15999999996 != 94776.51999999996
+    .record._raw.equity[315][1]: 95026.17999999996 != 94955.53999999996
+    .record._raw.equity[316][1]: 95214.11999999995 != 95143.47999999995
+    .record._raw.equity[317][1]: 95608.55999999995 != 95537.91999999995
+    .record._raw.equity[318][1]: 95452.31999999995 != 95381.67999999995
+    .record._raw.equity[319][1]: 95346.79999999994 != 95276.15999999995
+r2: IDENTICAL (status confirmed, trades 719, error None)
+r3: 27335 DIFFERENCES (status confirmed, trades 720, error None)
+    .record._raw.equity[300][1]: 95772.63999999996 != 95850.40999999996
+    .record._raw.equity[301][1]: 95699.90999999996 != 95777.67999999996
+    .record._raw.equity[302][1]: 95864.57999999996 != 95942.34999999996
+    .record._raw.equity[303][1]: 95765.77999999996 != 95843.54999999996
+    .record._raw.equity[304][1]: 95640.62999999996 != 95718.39999999997
+    .record._raw.equity[305][1]: 95401.24999999996 != 95479.01999999996
+    .record._raw.equity[306][1]: 95237.79999999996 != 95315.56999999996
+    .record._raw.equity[307][1]: 95351.70999999996 != 95429.47999999997
+    .record._raw.equity[308][1]: 95181.26999999996 != 95259.03999999996
+    .record._raw.equity[309][1]: 95015.51999999996 != 95093.28999999996
+    .record._raw.equity[310][1]: 94929.50999999997 != 95007.27999999997
+    .record._raw.equity[311][1]: 94849.16999999995 != 94926.93999999996
+    .record._raw.equity[312][1]: 94766.90999999996 != 94844.67999999996
+    .record._raw.equity[313][1]: 94667.79999999996 != 94745.56999999996
+    .record._raw.equity[314][1]: 94595.92999999996 != 94673.69999999997
+    .record._raw.equity[315][1]: 94760.39999999997 != 94838.16999999997
+    .record._raw.equity[316][1]: 94926.02999999996 != 95003.79999999996
+    .record._raw.equity[317][1]: 95108.03999999995 != 95185.80999999995
+    .record._raw.equity[318][1]: 95020.66999999995 != 95098.43999999996
+    .record._raw.equity[319][1]: 94932.60999999996 != 95010.37999999996
+r4: IDENTICAL (status confirmed, trades 707, error None)
+r5: IDENTICAL (status confirmed, trades 712, error None)
+r6: 6 DIFFERENCES (status confirmed, trades 703, error None)
+    .record.check.checks[6].detail: every one of the 1,406 contract-days these trades were held through is in the store's index != every one of the 1,406 contract-days these trades were held through is in the store's index; 1 entry moment gave no trad
+    .record.coverage.entries_strike_not_stored: 0 != 1
+    .record.entries.skipped: length 4 != 5
+    .record.entries.skipped[2].count: 7 != 6
+    .record.headline: QQQ, 2024-01-18 to 2026-12-10: 703 trades, 38.4% profitable, net loss of $9,645.31 after $11,706.31 of costs (average -$ != QQQ, 2024-01-18 to 2026-12-10: 703 trades, 38.4% profitable, net loss of $9,645.31 after $11,706.31 of costs (average -$
+    .record.notes: length 5 != 6
+r7: 22936 DIFFERENCES (status confirmed, trades 720, error None)
+    .record._raw.equity[308][1]: 100195.79999999993 != 100395.99999999993
+    .record._raw.equity[309][1]: 100483.27999999993 != 100683.47999999992
+    .record._raw.equity[310][1]: 100521.62999999993 != 100721.82999999993
+    .record._raw.equity[311][1]: 100329.34999999993 != 100529.54999999993
+    .record._raw.equity[312][1]: 100112.34999999993 != 100312.54999999993
+    .record._raw.equity[313][1]: 99907.70999999993 != 100107.90999999993
+    .record._raw.equity[314][1]: 99968.40999999993 != 100168.60999999993
+    .record._raw.equity[315][1]: 99903.18999999993 != 100103.38999999993
+    .record._raw.equity[316][1]: 99596.57999999993 != 99796.77999999993
+    .record._raw.equity[317][1]: 99757.84999999993 != 99958.04999999993
+    .record._raw.equity[318][1]: 99955.31999999993 != 100155.51999999993
+    .record._raw.equity[319][1]: 100133.61999999994 != 100333.81999999993
+    .record._raw.equity[320][1]: 100221.74999999994 != 100421.94999999994
+    .record._raw.equity[321][1]: 100540.20999999995 != 100740.40999999995
+    .record._raw.equity[322][1]: 100321.14999999995 != 100521.34999999995
+    .record._raw.equity[323][1]: 100249.15999999995 != 100449.35999999994
+    .record._raw.equity[324][1]: 100128.97999999995 != 100329.17999999995
+    .record._raw.equity[325][1]: 99975.83999999995 != 100176.03999999995
+    .record._raw.equity[326][1]: 99872.80999999995 != 100073.00999999995
+    .record._raw.equity[327][1]: 99685.67999999995 != 99885.87999999995
+r8: IDENTICAL (status confirmed, trades 1432, error None)
+r9: IDENTICAL (status confirmed, trades 704, error None)
+r10: IDENTICAL (status confirmed, trades 1, error None)
+r11: IDENTICAL (status confirmed, trades 680, error None)
+r12: IDENTICAL (status confirmed, trades 20, error None)
+prof_0935: 25776 DIFFERENCES (status confirmed, trades 713, error None)
+    .record._raw.equity[300][1]: 95105.05000000032 != 94600.82000000033
+    .record._raw.equity[301][1]: 95021.65000000033 != 94517.42000000033
+    .record._raw.equity[302][1]: 95311.45000000033 != 94807.22000000034
+    .record._raw.equity[303][1]: 94971.12000000033 != 94466.89000000033
+    .record._raw.equity[304][1]: 94495.80000000034 != 93991.57000000034
+    .record._raw.equity[305][1]: 95101.29000000033 != 94597.06000000033
+    .record._raw.equity[306][1]: 94500.37000000033 != 93996.14000000033
+    .record._raw.equity[307][1]: 98140.23000000033 != 97636.00000000033
+    .record._raw.equity[308][1]: 97593.43000000033 != 97089.20000000033
+    .record._raw.equity[309][1]: 98132.87000000033 != 97628.64000000033
+    .record._raw.equity[310][1]: 97826.67000000033 != 97322.44000000034
+    .record._raw.equity[311][1]: 97560.09000000033 != 97055.86000000034
+    .record._raw.equity[312][1]: 97237.27000000034 != 96733.04000000034
+    .record._raw.equity[313][1]: 97014.00000000033 != 96509.77000000034
+    .record._raw.equity[314][1]: 96753.95000000035 != 96249.72000000035
+    .record._raw.equity[315][1]: 97020.27000000035 != 96516.04000000036
+    .record._raw.equity[316][1]: 96710.60000000034 != 96206.37000000034
+    .record._raw.equity[317][1]: 97240.84000000035 != 96736.61000000035
+    .record._raw.equity[318][1]: 97215.55000000035 != 96711.32000000036
+    .record._raw.equity[319][1]: 97004.30000000035 != 96500.07000000036
+prof_1000: IDENTICAL (status confirmed, trades 713, error None)
+x_underlying: IDENTICAL (status confirmed, trades 713, error None)
+x_credit_dollars: IDENTICAL (status confirmed, trades 665, error None)
+x_alternatives: IDENTICAL (status confirmed, trades 451, error None)
+x_account: IDENTICAL (status confirmed, trades 1186, error None)
+x_same_minute: IDENTICAL (status confirmed, trades 684, error None)
+x_weekly: IDENTICAL (status confirmed, trades 145, error None)
+x_after_minutes: 92748 DIFFERENCES (status confirmed, trades 1358, error None)
+    .record._raw.equity[30][1]: 91834.56999999998 != 92243.24999999999
+    .record._raw.equity[31][1]: 93443.17999999998 != 93851.85999999999
+    .record._raw.equity[32][1]: 93443.17999999998 != 93851.85999999999
+    .record._raw.equity[33][1]: 92776.27999999998 != 93184.95999999999
+    .record._raw.equity[34][1]: 92776.27999999998 != 93184.95999999999
+    .record._raw.equity[35][1]: 93013.79999999997 != 93422.47999999998
+    .record._raw.equity[36][1]: 92202.96999999996 != 92611.64999999997
+    .record._raw.equity[37][1]: 92202.96999999996 != 92611.64999999997
+    .record._raw.equity[38][1]: 91165.88999999996 != 91574.56999999996
+    .record._raw.equity[39][1]: 91165.88999999996 != 91574.56999999996
+    .record._raw.equity[40][1]: 91165.88999999996 != 91574.56999999996
+    .record._raw.equity[41][1]: 90001.65999999996 != 90410.33999999997
+    .record._raw.equity[42][1]: 90001.65999999996 != 90410.33999999997
+    .record._raw.equity[43][1]: 89567.47999999997 != 89976.15999999997
+    .record._raw.equity[44][1]: 89567.47999999997 != 89976.15999999997
+    .record._raw.equity[45][1]: 89967.87999999996 != 90376.55999999997
+    .record._raw.equity[46][1]: 89732.12999999996 != 90140.80999999997
+    .record._raw.equity[47][1]: 89732.12999999996 != 90140.80999999997
+    .record._raw.equity[48][1]: 89276.43999999996 != 89685.11999999997
+    .record._raw.equity[49][1]: 88468.50999999995 != 88877.18999999996
+x_straddle_close: IDENTICAL (status confirmed, trades 711, error None)
+16/22 identical

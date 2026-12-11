@@ -1,0 +1,14 @@
+end_of_day 2023Q1  | error: none (control)                                             -> status confirmed, trades 62, failed checks none
+     checks skipped in the control: []
+     price_source of a leg: quote | entry_print: None | prices used: end_of_day
+end_of_day 2023Q1  | error: trade 1 entry price x1.5, cash and pnl made consistent     -> status withheld, trades 62, failed checks [('maximum_loss', 1, 62), ('prices', 1, 62), ('costs_conformance', 2, 64), ("the audit's figures equal the record's", 3, 62)]
+end_of_day 2023Q1  | error: middle trade exit price x0.5, cash and pnl made consistent -> status withheld, trades 62, failed checks [('prices', 1, 62), ('costs_conformance', 2, 64), ("the audit's figures equal the record's", 3, 62)]
+end_of_day 2023Q1  | error: every leg relabelled price_source trade_print              -> status withheld, trades 62, failed checks [('entries', 62, 62), ('exits', 62, 62), ("the audit's figures equal the record's", 1, 62)]
+end_of_day 2023Q1  | error: trade 1 entry_print (the reference price) x1.5 only        -> status confirmed, trades 62, failed checks none
+modeled 2019Q1     | error: none (control)                                             -> status confirmed, trades 61, failed checks none
+     checks skipped in the control: []
+     price_source of a leg: model | entry_print: None | prices used: modeled
+modeled 2019Q1     | error: trade 1 entry price x1.5, cash and pnl made consistent     -> status withheld, trades 61, failed checks [('maximum_loss', 1, 61), ('costs_conformance', 2, 63), ("the audit's figures equal the record's", 5, 61)]
+modeled 2019Q1     | error: middle trade exit price x0.5, cash and pnl made consistent -> status withheld, trades 61, failed checks [('costs_conformance', 2, 63), ("the audit's figures equal the record's", 5, 61)]
+modeled 2019Q1     | error: every leg relabelled price_source trade_print              -> status withheld, trades 61, failed checks [('entries', 61, 61), ('exits', 61, 61), ("the audit's figures equal the record's", 1, 61)]
+modeled 2019Q1     | error: trade 1 entry_print (the reference price) x1.5 only        -> status confirmed, trades 61, failed checks none

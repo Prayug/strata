@@ -1,0 +1,3 @@
+confirmed stored backtests with 3 or more trades: 28
+with sessions holding more than one trade, or trades open while another is open: 0
+  id            trades sessions multi-trade-sessions overlapping longest-hold-days stored-p   by-session-p   HAC-p

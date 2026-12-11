@@ -1,0 +1,519 @@
+{
+ "review:statistics": {
+  "summary": "Two high, three medium and three low defects, all reproduced except the search effect of S7; full review at <scratch>/review/statistics/REVIEW.md.\nHigh: the overlap rule misses rolling, period-close and streak outcomes, so they still get Wilson and a z-test (ranges miss 51-55%, false positives 47-48% on a synthetic null).\nHigh: the paired comparison of two backtests calls a no-difference pair \"unlikely to be chance alone\" in 38% (hold 5) and 54% (hold 10) of histories.\nMedium: the block \"95% range\" misses 8-10% (12-17% at 12 blocks); ANY keeps sessions it could not fully check (real SPY 90.5% against 79.7%); compare_results gives a p-value run_study withholds.\nSound after attack: trade_mean_interval (4.2-8.0% against 5%), Fisher's exact value, Holm, drawdown/Calmar/CAGR by hand.",
+  "findings": [
+   {
+    "id": "S1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Overlap rule does not see rolling, period_close or streak outcomes (nor open-to-next-close): they still get Wilson and a z-test",
+    "where": "backend/strata/plan/stats.py:192-210 (horizon); used at backend/strata/plan/result.py:116,123,621 and backend/strata/plan/insight.py:794-808",
+    "wrong_because": "horizon() reads only the keys `day` and `ending_day`. An outcome built from `rolling` (sessions N), `period_close` (the month's final close) or `streak` is shared by neighbouring sessions but scores span 0, and open(day 0) to close(day 1) scores 1, below OVERLAP_SPAN. Those measures keep the independent-session Wilson range and the pooled z-test, and insight prints a chance sentence for them. On real SPY the outcome's lag-1 correlation is +0.72 to +0.76 and the variance of the rate is 8-12 times what Wilson assumes.",
+    "reproduction": "<scratch>/review/statistics/horizon_gaps.py printed horizon 0, 0, 0, 1 for A (month's final close above this close), B (close above last month's final close), C (close above its 20-session average), D (next close above today's open), and 5 for the control. SYNTHETIC null, 400 histories of 2,500 sessions, true rate 50%: Wilson range missed 50% in 54.5% / 55.2% / 50.8% / 10.2%; the z-test gave p<0.05 for an unrelated condition in 46.8% / 48.0% / 47.8% / 9.2% (right: 5%). REAL SPY via result.run_study: A confirmed, 1,608/2,785 = 57.7%, interval_95 [55.89, 59.56], no interval_method, p_value 0.00016; B and C p 0.0. real_autocorr.py (REAL SPY): variance inflation 8.1x, 12.2x, 10.2x, 1.6x (control 0.9x). insight_sentence.py printed for A: 'a difference this large or larger would come up fewer than 1 time in 100 by chance.'",
+    "fix": "In horizon(): `rolling` adds sessions-1 plus the horizon of its value; `period_close` adds the period length in sessions times max(1,|offset|) (week 5, month 23, quarter 66, year 253); `streak` has no bound, so give it at least 21 or withhold; an outcome whose two ends lie on different sessions with the earlier end not a close counts one more session (D becomes span 2). Add a regression test: these four measures on a driftless walk must miss 50% in under 10% of histories.",
+    "changes_stored_results": "New studies with such measures: interval_95 / mean_interval_95 come from blocks (wider) and against_other_sessions.p_value, t_against_zero and difference.p_value become None with the reason. Stored records keep their figures; insight._study_span uses the same horizon, so they would then read with the caveat and no chance sentence. I did not scan the saved library for such plans."
+   },
+   {
+    "id": "S2",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Paired comparison of two backtests treats per-entry-session differences as independent when positions overlap",
+    "where": "backend/strata/plan/compare.py:277-298 (paired, stats.mean_interval(diffs)); verdict compare.py:300-330; Holm compare.py:641-650",
+    "wrong_because": "per_session books each trade's whole profit on its entry date, and paired runs a plain t-test over those per-date differences. statistics-2 replaced this test for a single backtest (trade_mean_interval) but not for the pair. With positions held across later entries the differences are serially correlated, so the range is too narrow and the p too small. Holm's adjustment across the page cannot repair a raw p that is wrong.",
+    "reproduction": "<scratch>/review/statistics/misc_checks.py part 1 (SYNTHETIC driftless walk, 250 sessions, 600 histories; A holds h sessions entered every session, B the same position at half size plus noise, true mean difference 0): compare.paired gave p<0.05 and the verdict 'That is unlikely to be chance alone' in 3.8% (h=1), 37.7% (h=5), 53.8% (h=10). Right: about 5%.",
+    "fix": "Move the core of trade_mean_interval into stats.session_mean_interval(xs, lag) (Hansen-Hodrick error, df = stretches-1, None under 12 stretches). paired calls it on the differences with lag = max(overlap(trades_a)['lag'], overlap(trades_b)['lag']) (pass the trades or the lag into paired). When withheld, the verdict says no chance figure is given because positions overlap, and sign_p_value is None.",
+    "changes_stored_results": "None stored (the comparison is calculated when read). Comparison pages and compare_results for backtests with positions open at later entries change: wider range, larger p, or none."
+   },
+   {
+    "id": "S3",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "The block-resampled '95% range' misses about twice as often as stated, three times at the 12-block minimum",
+    "where": "backend/strata/plan/stats.py:213-240 (block_weeks, block_mean_interval)",
+    "wrong_because": "Blocks are ceil(span/5) weeks, no longer than the outcome's window, so the outcome of a block's last sessions lies inside the next block and adjacent blocks are not independent. A percentile interval over 12-13 blocks is also too narrow on its own. The result still calls it a 95% range that 'allows for neighbouring sessions sharing the outcome'.",
+    "reproduction": "<scratch>/review/statistics/sim_blocks.py (SYNTHETIC null, true rate 50%, 600 histories, through allow_for_overlap): 2,500 sessions: span 2 4.8%, span 5 9.3%, span 10 10.0%, span 21 8.0%; with a persistent condition span 5 8.8%, span 10 10.3%. Smallest samples given a range: 60 sessions/span 5 13.5% (mean range 16.8%), 120/span 10 12.7% (14.5%), 300/span 21 12.3% (14.8%). Right: 5%. (The old Wilson missed 31-64% on the same histories.)",
+    "fix": "Measured in block_fix.py: blocks of ceil(3*span/5) weeks and mean +- t(G-1) x cluster-robust s.e. (sqrt(G/(G-1) * sum of squared block residual sums)/n), still at least 12 blocks: missed 5.3% (span 5), 5.2% (span 10), 5.8% (span 21) at 2,500 sessions; 6.3% at 180/span 5; 5.2% at 360/span 10. Percentile with blocks three times as long gave 6.0-9.8%.",
+    "changes_stored_results": "New studies whose measure spans 2 or more sessions: interval_95 / mean_interval_95 wider; samples with fewer than 12 of the longer blocks get interval_withheld. Stored records unchanged."
+   },
+   {
+    "id": "S4",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Under ANY, a session true on one arm with the other arm unknown is counted, while one false on the checkable arm is dropped: count, baseline and rate are biased",
+    "where": "backend/strata/plan/study.py:845 (ne = per & ~sel & ~known) and backend/strata/plan/recheck.py:858 (_choose)",
+    "wrong_because": "After study-engine-1 a session is evaluable when it is selected OR every condition is known. With `any` (or `not all`) over conditions with different data coverage, the era lacking one arm contributes only the sessions where the other arm is true. The count's denominator, the baseline and the headline rate are therefore selected on the condition itself, and the headline's 'on which the conditions can be checked' is false for those sessions. Both calculators share the rule, so the result is confirmed.",
+    "reproduction": "<scratch>/review/statistics/baseline_any.py (the engineers' own synthetic 8-session fixture with the two conditions joined by any): selected includes 2024-11-19 (c2 unknown), count 5 of 5 = 100%, baseline 2 of 5 = 40%; by hand over the 4 sessions where both are known: 4 of 4 and 2 of 4 = 50%. baseline_any_real.py (REAL SPY, ANY(gap up, price at 10:00 above the open)): whole history '5,336 of the 5,895 sessions on which the conditions can be checked (90.5%) meet them', rate 54.0%, baseline 52.6%; the same plan from 2016-01-06 (first session with a 10:00 price): 2,190 of 2,748 = 79.7%, rate 58.0%, baseline 54.1%.",
+    "fix": "One definition for all three sets: a session is evaluable only when every condition is known. A session true by three-valued logic with an unknown arm leaves `selected` and goes to not_evaluable (or, if it must stay selected, report it as its own count and leave it out of the count's percent, the baseline and against_other_sessions). Change both calculators and section 6 of docs/PLAN_CALCULATION.md.",
+    "changes_stored_results": "Studies whose `where` holds any / not over conditions with different coverage: selected, k of n, baseline, count.evaluable and percent, against_other_sessions change. Backtests entering on such a rule lose entries in the era without data. I did not scan the saved library for such plans."
+   },
+   {
+    "id": "S5",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "compare_results on two studies returns a p-value for a multi-session outcome and nested samples that run_study itself withholds",
+    "where": "backend/strata/plan/toolkit.py:1054-1059",
+    "wrong_because": "The tool recomputes two_proportions / two_means on the two results' first measures without stats.withhold_difference and without checking that one result's sessions contain the other's. The independent-samples z-test that statistics-3 removed from the study result comes back through the comparison. The tool's note says the p-value treats the results as independent samples, but the figure is still handed to the assistant as a p-value.",
+    "reproduction": "<scratch>/review/statistics/compare_studies.py (REAL SPY, outcome 'close ten sessions later above this close'): study 1 (close below its 50-session average) 1,663 of 2,784, block range, against_other_sessions.p_value None; study 2 (every session) 5,149 of 8,515; compare_results returned difference {percentage_points: -0.74, p_value: 0.491}. Right: no p-value (10-session outcome, and the 2,784 sessions are a subset of the 8,515).",
+    "fix": "After building out['difference'], call ST.withhold_difference(out['difference'], max(ST.horizon(measure_a), ST.horizon(measure_b))) on the two stored plans' measures; when the two results share sessions, give no p-value (or test the subset against its complement).",
+    "changes_stored_results": "None (calculated when asked)."
+   },
+   {
+    "id": "S6",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Engine 'expectancy \u00b1 s.e.' is still the independent-trades standard error beside a per-session t-stat",
+    "where": "backend/strata/analytics/metrics.py:99; shown at frontend/src/pages/results/RunDetail.tsx:80 and frontend/src/components/research/BacktestReport.tsx:60",
+    "wrong_because": "t_stat now comes from trade_mean_interval (per-session sums) but expectancy_std_err is still pnls.std/sqrt(n) over trades. The page shows an average trade with a standard error that contradicts the t-stat next to it and overstates precision in exactly the case statistics-2 corrected.",
+    "reproduction": "<scratch>/review/statistics/opt_and_se.py (SYNTHETIC, 60 sessions x 5 entries that move together): expectancy -8.62, expectancy_std_err 5.28 (ratio -1.63), t_stat -0.73 (sessions), which implies a standard error of 11.89.",
+    "fix": "When trade_mean_interval returns method 'sessions', set m['expectancy_std_err'] = tm['standard_error'] (None when withheld).",
+    "changes_stored_results": "metrics.expectancy_std_err of new engine runs with several entries a session or overlapping positions (larger). Stored files unchanged."
+   },
+   {
+    "id": "S7",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "Optimizer's cap of 1000 is scored for a one-winning-trade configuration inside the search, before the minimum-trades filter",
+    "where": "backend/strata/optimize/optimizer.py:179-187 (objective_value), :400 (make_eval), :427-428 (walk-forward fallback)",
+    "wrong_because": "objective_value ignores its min_trades argument, so a configuration with a single winning trade gets UNBOUNDED_SCORE. The final ranking filters by min_trades (:408), but the search is fed 1000 for such configurations, and a walk-forward fold where nothing reaches min_trades picks it as best. The score is reproduced; the effect on a real search is from reading the code, because an end-to-end optimization needs engine runs I did not make.",
+    "reproduction": "<scratch>/review/statistics/opt_and_se.py (SYNTHETIC result dicts): one winning trade scores 1000.0 for profit_factor ('no losing trade') and 1000.0 for calmar ('no drawdown'); a 200-trade configuration with profit factor 3.0 scores 3.0.",
+    "fix": "In objective_value, give the cap only when metrics.trades >= min_trades; otherwise return -inf.",
+    "changes_stored_results": "New optimizations with objective profit_factor or calmar may search and pick walk-forward configurations differently. Stored ones unchanged."
+   },
+   {
+    "id": "S8",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "At an expected count of exactly 5 the z-test is still used and is about 3x too small; `method` is dropped from the stored figure",
+    "where": "backend/strata/plan/stats.py:43; backend/strata/plan/result.py:112-114 and :616-618",
+    "wrong_because": "The switch is `min(expected) < 5`, so tables sitting on 5.000 keep the normal approximation where it is still well off. result.py copies only difference_points and p_value, so a reader cannot tell which test produced the figure.",
+    "reproduction": "<scratch>/review/statistics/misc_checks.py part 2: 9/10 v 1/10 (min expected 5.000) method z, p 0.00035, exact 0.00109; 9/10 v 2/12 z 0.00061, exact 0.00191; 4/50 v 96/950 z 0.629, exact 0.810.",
+    "fix": "Use the exact test when any expected count is under 10, and copy `method` into against_other_sessions and difference.",
+    "changes_stored_results": "p_value of new studies and two-group differences with an expected count between 5 and 10 (larger, exact)."
+   }
+  ],
+  "sound": [
+   "trade_mean_interval calibration (sim_trades.py, synthetic null, 1,000 histories each): 95% range missed zero in 4.7% (hold 1), 6.3% (hold 5, 250 sessions), 7.1% (hold 5 at exactly 12 stretches), 8.0% (hold 10 at 12 stretches), 6.4% (hold 10, 500), 6.6% (hold 21, 504), 5.7% (t3 tails), 5.7% (GARCH), 5.0% (entries every third session), 5.2% (4 entries a session); slightly liberal at the minimum, otherwise near 5%.",
+   "trade_mean_interval with every trade held to Friday's close (trade_edges.py, synthetic): lag 4, missed zero in 4.2% (250 sessions) and 5.5% (120 sessions).",
+   "overlap(): lag is counted in entry sessions, so calendar gaps between entries do not inflate it; an exit before the next session's first entry is not overlap (by code reading and the every-third-session run).",
+   "Degenerate trade inputs (trade_edges.py): zero trades and one trade give None; identical losses give no t and no p; 30 trades on one day are withheld (1 stretch); one 35-session position among 300 one-session trades is withheld (8 stretches), which is conservative.",
+   "Fisher's exact p equals the two-sided definition (sum of tables no more likely than the observed) on the 7 cases with a p, including 1/1 v 255/8500 = 0.0301; a pooled rate of 0 or 1 gives no test.",
+   "compare.holm: 2,000 random families match the step-down definition, are never below the raw p, are capped at 1, are monotone, and keep None; the family is the tested pairs of one page.",
+   "metrics.drawdown, max_drawdown_dollars, longest drawdown, CAGR over sessions/252 and Calmar equal hand values on a synthetic 8-session account (-12.6214%, -13,000, 3 sessions); a single losing session gives -0.454%; empty and flat accounts give 0.",
+   "matching._verdict and the research/stats.py year and direction changes: read only, no defect found, not run.",
+   "Not attacked beyond reading: contrast._perm_max, the Monte Carlo risk-free change, the portfolio drawdown."
+  ]
+ },
+ "review:futures": {
+  "summary": "Engine core is right under its own conventions: my third calculation from raw Parquet (no strata.futures import) matches 788 real trades in 4 plans exactly and 2 studies row for row; no look-ahead found.\nWrong at the edges, shared by both halves so every agreement check passes: daily loss limit with carried trades, level_break's break bar, first_passage baseline and headline with a horizon.\nAlso: trades cut by the end of stored data mislabelled, MFE counts prices after the stop, time_profile mixes hours across a clock change, 67-date results carry no short-history note or interval.\n12 findings (3 high, 4 medium, 5 low; 11 reproduced, 1 suspected). Full review: <scratch>/review/futures/REVIEW.md",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Daily loss limit counts a carried trade's whole result since entry, not the trade date's loss",
+    "where": "backend/strata/futures/engine.py:552-561 (same reading in backend/strata/futures/engine_ref.py)",
+    "wrong_because": "Design rule 10 says the trade date's realised plus open result. The engine sums each open trade's close_series from its ENTRY and a closed trade's whole pnl. After carried gains the limit trips far too late; after carried losses it trips on a small loss that day.",
+    "reproduction": "<scratch>/review/futures/synth_dll.py (SYNTHETIC): day-2 loss is $120 against a $500 limit, engine closes the trade 'daily_loss_limit' at -534.50; right is no limit event. <scratch>/review/futures/dll_real.py (real ES 5m, limit $1,000): on 2026-10-07 trades 14 and 15 went from +3,285.25 and -589.75 at the date's start to +1,408.00 and -2,467.00 at the cut: $3,754.50 lost that date before the $1,000 limit acted. Same-day case is right (synth_dll_sameday.py: -214.50 and -194.50 as hand-computed).",
+    "fix": "For a trade carried into the trade date take base = close_series[a - 1 - t.i0] (running result at the last bar before the date's first bar); add cs - base for its open bars and pnl - base after its exit bar. Same change in engine_ref.py, plus a regression test with a carried trade.",
+    "changes_stored_results": "Every backtest with account.daily_loss_limit and exits.overnight true. Same-day plans unchanged."
+   },
+   {
+    "id": "F2",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "level_break lets the break bar's own low, which can precede the break, decide 'reversal first'",
+    "where": "backend/strata/futures/studies.py:540,543 (same in backend/strata/futures/studies_ref.py:597,599)",
+    "wrong_because": "The race for continuation against reversal starts at the break bar itself. A bar that comes up from below and breaks the level has a low far under it, so it is scored a reversal although that low came before the break. The share then depends on the bar size.",
+    "reproduction": "<scratch>/review/futures/studies_check.py: SYNTHETIC bar 90 -> 100.25 through level 100, then 110, never back to 95: study says 'reversal, 5 minutes'; right is continuation. Real NQ Asia high, continuation 20 / reversal 20: 5m bars give reversal 27, continuation 11, both 3 (headline 71.1%), 22 of the 27 decided in the break bar; the same study on 1m bars gives 25/15/1 (62.5%); 8 of 41 dates change outcome. lb_truth.py (raw 1m bars, break bar's low not allowed to decide): reversal 18, continuation 21, both 2. Honest range 46% to 62%, not 71%.",
+    "fix": "In the break bar decide only what is known: a gap open beyond the level races as now; high reaches continuation and low does not reach reversal -> continuation; low reaches the reversal level -> new outcome undecided_in_break_bar carried in the _low/_high bounds (or settled with stored finer bars). Start the reversal race at b + 1. Change design section 6 and both implementations.",
+    "changes_stored_results": "Every level_break result, most with reversal_to distance or midpoint."
+   },
+   {
+    "id": "F3",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "first_passage: driftless baseline is wrong with a horizon, and the headline names the wrong denominator",
+    "where": "backend/strata/futures/studies.py:325,339-341 and backend/strata/futures/run.py:167-168",
+    "wrong_because": "stop/(stop+target) is the driftless share only when every path is decided. With a horizon the nearer level (the stop) is reached far more often among decided paths. The headline also prints target/(target+stop) as a share 'of N entries' where N includes undecided entries.",
+    "reproduction": "<scratch>/review/futures/studies_check.py (real NQ 5m, London every 30 min, long, target 150, stop 75, 60 minutes): headline 'Target first on 16.1% of 669 entries ... against 33.3% for a driftless path'; figures target 28, stop 146, neither 495, so 28 of 669 is 4.2% and 16.1% is of 174 decided. study_third.py SYNTHETIC driftless walk, same levels, 60 steps: with 72% to 79% undecided only 6.0% to 9.4% of decided paths reach the target first. The real 16.1% is above driftless; the headline says the opposite.",
+    "fix": "Headline: 'Target first on X% of the D entries that reached either level (N entries, K reached neither)'. Give stop/(stop+target) only when neither_percent is small (about 2%); otherwise compute the baseline for the horizon (reflection series with the sample's bar volatility, or sign-flipped resampling of the same bars) or give none and say why. Same for level_break's driftless_continuation_percent.",
+    "changes_stored_results": "Headline and baseline of every first_passage result whose horizon leaves entries undecided; counts unchanged."
+   },
+   {
+    "id": "F4",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A trade cut by the end of stored bars is labelled flat_at / max_minutes / session_end; the unfinished last session is used as a normal date",
+    "where": "backend/strata/futures/engine.py:346-351 and 353-371",
+    "wrong_because": "The time-exit bar is the last bar ending at or before the moment even when the data simply stops, and end_of_data is last in the label order, so it is named only when nothing else is a candidate. No end_of_data note is given. Studies count paths that stop with the data as ordinary outcomes.",
+    "reproduction": "<scratch>/review/futures/run_plans.py plan C: trade date 2026-12-11 has 157 of 276 bars; the trade entered 12:00Z is closed 12:05Z as 'flat_at' (flat time is 14:30Z), +$226.50, no note. study_third.py: 29 first-passage paths end more than 5 minutes before their horizon because bars stop. rolls_sessions.py (SYNTHETIC): an excursion asked over 3,000 minutes returned a 15-minute path with no word.",
+    "fix": "In store.load_plan drop or mark a final trade date whose last bar ends before 17:00 New York. In time_exit, when the chosen bar is the frame's last bar and ends more than one bar before the moment, name it end_of_data and keep the note. In studies leave such paths out as path_incomplete or count them apart.",
+    "changes_stored_results": "The last one to three trades of any plan that trades the last stored date; a few study rows."
+   },
+   {
+    "id": "F5",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Trade mfe and the exit bar's mark high count favourable prices reached after the stop",
+    "where": "backend/strata/futures/engine.py:282-295 and 594",
+    "wrong_because": "The contract defines mfe as the most favourable running result while open. The exit bar's high values the stopped contract at the bar's best price whatever the order, so the figure is an upper bound presented as the value. Trailing-drawdown account rules and MFE statistics read it.",
+    "reproduction": "<scratch>/review/futures/mfe_check.py (plan A, raw 1m bars, no strata import): 22 of 51 stopped trades report MFE above what the 1m bars allow up to and including the minute of the stop; trade 1 reports $480.50 against at most $92.75; trade 12 $650.50 against $52.75; excess sums to $6,070.50.",
+    "fix": "With stored finer bars compute the exit bar's high from them up to the fill. Without them give mfe from the bars before the exit bar plus the fill, and mfe_upper as now; say which one an account rule used.",
+    "changes_stored_results": "mfe and the exit bar's mark on stopped trades; pnl unchanged. Account-rule results that follow unrealised peaks."
+   },
+   {
+    "id": "F6",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "time_profile groups buckets by New York clock while the window is in another zone",
+    "where": "backend/strata/futures/studies.py:652 and 658-660",
+    "wrong_because": "Across a clock change the same hour of a Tokyo or London window gets two New York labels and two different hours share one label, so each bucket's mean range and next-bucket correlation average two different parts of the session.",
+    "reproduction": "<scratch>/review/futures/profile_check.py (real NQ 5m, 60-minute buckets): 6-hour Asia window prints 7 buckets; '20:00' mixes hour 0 and hour 1 of the session, '19:00' has 30 dates and '01:00' 37. London prints 6 buckets for 5 hours. Right is 6 and 5 buckets, one hour of the window each.",
+    "fix": "Group by the bucket's index in the window; label it with the window's own zone clock and give the New York clock as a range.",
+    "changes_stored_results": "Every time_profile whose window is not in New York time and whose period crosses a clock change."
+   },
+   {
+    "id": "F7",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A 67-date result carries no short-history note and no interval",
+    "where": "backend/strata/futures/run.py:15,204 and 215",
+    "wrong_because": "The threshold is 60 trade dates and the stored sample is 67 (one unfinished, two early closes), so the note never appears on the full sample. Backtests give no interval at all, so a net figure whose sign is not established reads as a result.",
+    "reproduction": "<scratch>/review/futures/profile_check.py: 67 dates -> no 'Short history' note; period from 2026-10-01 (52 dates) -> note present. boot.py (moving-block bootstrap over trade dates, blocks of 5, 2,000 draws): plan C headline 'net $5,848' has interval -2,349 to 11,641; plan D -14,255 has -36,838 to 11,362.",
+    "fix": "State the trade-date count and 'one quarter, one contract' on every result under about 250 dates. Give backtests the moving-block interval studies have (net and average trade) and put it in the headline. A random-direction plan should say another seed gives another result.",
+    "changes_stored_results": "Notes and headline only."
+   },
+   {
+    "id": "F8",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Risk per contract counts one tick of slippage twice",
+    "where": "backend/strata/futures/engine.py:475 and 512 (design rule 5 says the same)",
+    "wrong_because": "The stop is placed from the already slipped entry, so a full stop loses stop*multiplier + 1 tick + 2 commissions, not + 2 ticks. Sizing takes fewer contracts than the stated rule allows and r of a full stop is not -1.",
+    "reproduction": "<scratch>/review/futures/synth_dll.py (SYNTHETIC): risk 214.50, realised loss at the stop 209.50, r -0.977; risk_dollars 419 fits 2 contracts (2 x 209.50), engine takes 1. Real plan A trade 1: risk 414.50, loss 409.50.",
+    "fix": "Use one tick of slippage in the per-contract risk, in engine.py, engine_ref.py and design rule 5.",
+    "changes_stored_results": "risk, r, average_r on every trade with a stop; contract counts of some risk-sized plans."
+   },
+   {
+    "id": "F9",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "gross_pnl is after slippage and total_costs includes slippage, so gross minus costs is not net",
+    "where": "backend/strata/futures/engine.py:694 and backend/strata/futures/run.py:153",
+    "wrong_because": "Slippage is inside the fill prices and so inside gross, then counted again in total_costs. The headline 'net X after Y of costs' invites the subtraction.",
+    "reproduction": "<scratch>/review/futures/run_plans.py plan A: gross -8,655, costs 882 (commission 297, slippage 585), net -8,952 = gross - 297. Gross minus costs gives -9,537.",
+    "fix": "Report gross before slippage, or name it 'gross after slippage' and write 'after $297 commission and $585 slippage (inside the prices)'.",
+    "changes_stored_results": "Wording, or the gross_pnl figure if redefined; net unchanged."
+   },
+   {
+    "id": "F10",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "One contract with two 50% targets leaves entirely at the first target",
+    "where": "backend/strata/futures/engine.py:173-174",
+    "wrong_because": "Each target closes at least one contract, so the second target is never used, while the reading still describes two targets.",
+    "reproduction": "<scratch>/review/futures/synth_dll.py (SYNTHETIC): fills are the entry and ('target', 110.25, 1), pnl 195.50; the +20 target never fills.",
+    "fix": "Add a note, or refuse, when a target's fraction of the entry size is under one contract.",
+    "changes_stored_results": "None; a note is added."
+   },
+   {
+    "id": "F11",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Sessions headline calls the mean highest excursion 'mean rise from the open'",
+    "where": "backend/strata/futures/run.py:189",
+    "wrong_because": "It reads as the average change of the session, which has the opposite sign here.",
+    "reproduction": "<scratch>/review/futures/studies_check.py: headline 'ny_morning: mean rise from the open 179.5 points, mean fall 200.7'; mean_change_points is -11.76.",
+    "fix": "Write 'on average the high was 179.5 points above the open and the low 200.7 below; mean change -11.8'.",
+    "changes_stored_results": "Headline wording only."
+   },
+   {
+    "id": "F12",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "account_path under the optimistic convention pairs trades by id",
+    "where": "backend/strata/futures/tools.py:204-210 and backend/strata/futures/run.py:134",
+    "wrong_because": "With a daily loss limit or risk_percent the optimistic run can hold a different list of trades, so ids need not refer to the same trade. Not reproduced: I did not build a failing case.",
+    "fix": "Store the optimistic trade list whole when its length or entry times differ from the conservative one, and pair by entry_time.",
+    "changes_stored_results": "Optimistic account paths of such plans, if the case occurs."
+   }
+  ],
+  "sound": [
+   "Third calculation from raw Parquet, own trade dates and clocks (third.py): plan A NQ 5m 06:30 Pacific random 20/40 with 1m resolution of ambiguous bars, 66 of 66 trades equal, net -8,952.00 both",
+   "Plan B NQ 1m every 60 min RTH, 2 contracts, stop 15, target 60, trail 20 after 10, 45 minutes: 456 of 456 trades equal, -42,474.00",
+   "Plan C MNQ priced from NQ bars (multiplier 2, tick value 0.50, commission 0.60), risk $300, percent stop and target, break-even +2 ticks, London window across both clock changes: 201 of 201, 5,848.00",
+   "Plan D ES overnight from the 18:00 open, Sunday opens and weekends, 4,000 minutes, one open trade: 65 of 65, -14,255.00",
+   "Studies from raw bars (study_third.py): opening range 64 of 64 rows equal (29.6875%); first passage 1,338 of 1,338 rows equal",
+   "Look-ahead (perturb.py): bars after a mid-sample cut changed; trades, entries, stops and skips before the cut identical for on_break (ATR stop, target, trail), on_move fade (daily ATR, break-even, adverse add, loss limit) and risk-percent sizing",
+   "Look-ahead in studies: rows before the cut identical for session_conditional (sigma), level_break (ATR), time_to_move, time_profile",
+   "Entries fill at the next bar's open; trail and break-even move only at a bar's close and act from the next bar; a gap through a stop fills at the open less a tick",
+   "Rolls (SYNTHETIC): a +50 roll gap enters no result; flat 25.50, reopen 25.50 then 145.50 on the new contract; a study path does not cross the roll",
+   "Sessions on the real frame: trade date starts 18:00 New York (22:00Z, 23:00Z from 2026-11-02); London window 07:00Z then 08:00Z from 2026-10-26; no bars in the 17:00-18:00 break; 62 of 67 dates have 276 bars",
+   "Same-day daily loss limit by hand (SYNTHETIC): -214.50 and -194.50, later entries skipped as expected",
+   "Degenerate figures: zero trades and one losing trade give None or 0 where they should, no division error",
+   "Not attacked: providers.py and importers.py parsing, quality.py, the volume roll rule, located rolls on a provider-rolled series, relationship and session_conditional figures, the result store"
+  ]
+ },
+ "review:lab-account": {
+  "summary": "15 defects reproduced by running code (5 high, 5 medium, 5 low); full text in <scratch>/review/lab-account/REVIEW.md, scripts and outputs beside it.\nLab: the same strategy can get its holdout evaluated repeatedly (an unread key changes its hash; `aborted()` re-arms it), and the user can spend a holdout on a candidate that failed validation.\nLab statistics: the family p-value is the best configuration's and every member inherits it; a class can rest on 2 validation or holdout trades; Benjamini-Hochberg and \"program\" trial counts are per registry, and tonight's nine teams wrote nine (19,972 rows, findings report 248 to 7,059).\nAccount: Monte Carlo ignores the calendar (100% pass where the history gives 0% under max_calendar_days); an overnight position under 24 hours is decided on its exit day alone. The simulator's core event order matched every hand case.\nNo stored class flips tonight, but stored `val_p_bh` and `configurations_tested_program` figures are understated.",
+  "findings": [
+   {
+    "id": "H1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "One strategy can have its holdout evaluated any number of times",
+    "where": "backend/strata/lab/strategy.py:81 (normalise keeps unread keys); backend/strata/lab/registry.py:52, :250, :310, :325",
+    "wrong_because": "The protocol allows one holdout evaluation per frozen candidate. A key the evaluator never reads (\"note\", or \"signal\" with a fixed direction) changes both the spec hash and the skeleton, so the identical strategy registers as a new candidate with an unspent holdout. Separately, `spent = allowed > aborted` and `registry.aborted()` is public, so one call re-arms a holdout already seen; dropping the tail of access.jsonl does the same and `verify()` stays intact.",
+    "reproduction": "<scratch>/review/lab-account/lab_d.py (SYNTHETIC): three spellings of one strategy -> three candidates, each \"holdout ALLOWED, trades 51, mean_bp 26.7794\", vectors identical, 3 allowed accesses, chain intact. Right: the second and third refused. lab_a.py section 2: first ALLOWED, second refused, after registry.aborted(...) third ALLOWED; after truncating access.jsonl 5 -> 3 lines verify intact True and ALLOWED again.",
+    "fix": "normalise refuses unknown keys and removes keys the chosen entry/direction does not read. authorize treats a holdout as spent when an ok holdout row exists in registry.jsonl for that spec hash in any family; an aborted line counts only when no ok holdout row follows its allowed line. Before allowing a holdout, compare the candidate's development vector with those of candidates whose holdout was seen: identical or near-identical means spent.",
+    "changes_stored_results": "No stored figure changes. Any holdout already evaluated tonight should be checked for a twin candidate (same development vector under another hash)."
+   },
+   {
+    "id": "H2",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "spend_holdout accepts a candidate whose validation was not significant",
+    "where": "backend/strata/lab/investigate.py:50 and :657",
+    "wrong_because": "The gate is the class name \"Promising but unvalidated\", which classify gives both to 'passed validation, holdout not evaluated' and to 'validation same sign but not significant'. The comment at line 658 says the second case is refused; it is not. The holdout is burned (also for every later parameter variant) and its figures are shown.",
+    "reproduction": "<scratch>/review/lab-account/lab_b.py (SYNTHETIC): candidate with validation 2.539 bp, p 0.1039, class 'Promising but unvalidated ... not significant'; spend_holdout printed ALLOWED with holdout 99 trades, -1.786 bp, interval [-6.827, 3.214]. Right: refused.",
+    "fix": "Gate on evidence recomputed at that moment: val_p_bh < VALIDATION_P, at least VALIDATION_YEARS_POSITIVE positive years, holdout not spent. Do not gate on the class name.",
+    "changes_stored_results": "None by itself; it decides which holdouts may still be spent."
+   },
+   {
+    "id": "H3",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "Benjamini-Hochberg and 'program-wide' counts are per registry; the nine teams wrote nine registries, and the adjustment is frozen when a finding is concluded",
+    "where": "backend/strata/lab/stats.py:194 (validation_bh), :186 (program_deflated); backend/strata/lab/leaderboard.py:139; backend/strata/lab/registry.py:250",
+    "wrong_because": "The protocol adjusts across all candidates put forward and reports the program-wide trial count. Both are computed from one Registry object. Each research team used its own folder, so each finding is adjusted against 1 to 5 candidates and reports its team's row count as the program's. The skeleton and holdout-spent rules do not cross registries either. The adjustment is also never redone when later candidates arrive.",
+    "reproduction": "<scratch>/review/lab-account/lab_g.py (read-only over scratchpad/lab_run/*/registry): 9 registries, 19,972 rows, 24 candidates, 16 with a validation p; findings report 248 to 7,059 as program trials. D-intermarket c-a8499818027da59c: raw p 0.0250, team p_bh 0.049995, program p_bh 0.2000. E2 c-a637f0453db72581: 0.0060 against 0.0480. Below 0.05: 2 by team, 1 over the program. lab_b.py end: p_bh 0.04 at conclusion becomes 0.2 after four later candidates; stored finding not reclassified.",
+    "fix": "One registry per program (refuse a second one, or pass the list of all registries to validation_bh, the trial counts, the skeleton rule and the holdout-spent rule). Store with each finding how many candidates were in its adjustment and reclassify all findings whenever a candidate is added.",
+    "changes_stored_results": "Yes: every stored configurations_tested_program (248 to 7,059, should be 19,972) and every stored val_p_bh. No class flips tonight: D's finding is Rejected and E2's Inconclusive on other grounds; E2's 0.006 becomes 0.048."
+   },
+   {
+    "id": "H4",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "The family-wise p-value is the best configuration's and every member of the family inherits it",
+    "where": "backend/strata/lab/leaderboard.py:203 and classify (family_p gate); backend/strata/lab/stats.py:159",
+    "wrong_because": "SPA answers 'does the best of K beat zero'. classify applies that one p to whichever configuration is being judged, so in a family with one real effect any noise configuration with an unadjusted p < 0.05 counts as passing development after the family-wise correction.",
+    "reproduction": "<scratch>/review/lab-account/lab_a.py section 4 (SYNTHETIC, 1 true column + 199 noise, 1,500 sessions): family SPA p 0.0; 7 of 199 noise columns have own p < 0.05 and pass; classify of the best noise column printed 'Exploratory: not taken to validation'. Max-statistic adjusted p from the same bootstrap: true column 0.0, smallest noise column 0.927, 0 noise columns below 0.05.",
+    "fix": "reality_check returns a per-configuration adjusted p (share of resampled maxima at or above that configuration's own studentised statistic; step-down optional) and evidence_from uses the candidate's own value.",
+    "changes_stored_results": "Possibly: any finding at Exploratory or above whose configuration is not its family's best needs its family p recomputed."
+   },
+   {
+    "id": "H5",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "'Survived historical validation' can be awarded on two validation trades and two holdout trades",
+    "where": "backend/strata/lab/leaderboard.py:77 and :88; backend/strata/lab/stats.py:47",
+    "wrong_because": "The 100-trade minimum is checked on development only. With few trades the bootstrap p is 1/(draws+1) whenever all trades are positive, a year with one winning trade counts as a positive year, and a holdout interval from two trades is wide enough to contain almost any validation estimate.",
+    "reproduction": "lab_a.py section 3: validation with 2 trades (+5, +6 bp) -> p 0.000115; 5 trades -> 0.022; holdout with 2 trades (+1, +10) -> interval [1.0, 10.0]; classify printed ('Survived historical validation', ...). Right: too few trades to say.",
+    "fix": "A minimum trade count on validation and on holdout (and per counted year), below which the class stops at 'Promising but unvalidated' with that reason; bootstrap_mean returns p None below about 20 trades. The protocol leaves the number open: write the chosen one in docs/LAB.md.",
+    "changes_stored_results": "Only if a stored finding passed validation on few trades; none of tonight's findings I read did."
+   },
+   {
+    "id": "M1",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Options plans cannot be classified from the registry, and their stored vector is per session with zeros",
+    "where": "backend/strata/lab/options.py:69, :74; backend/strata/lab/leaderboard.py:201",
+    "wrong_because": "options.run_plan stores 0.0 on sessions without a trade (stats.py defines NaN as no trade), copies the net row into the 'excess over drift' row, and records no mean_bp, mean_bp_2x or by_year. evidence_from therefore returns dev_mean_bp None and classify says Rejected for any plan; the excess p is the same test with another seed; the options validation split is one year so 2 positive years is impossible. The 2x slippage stress changes the spec hash, so it is refused on validation for a registered candidate.",
+    "reproduction": "<scratch>/review/lab-account/lab_f.py (real option prices, development): 126 trades, net -563.95 = trade sum = engine net_pnl; bootstrap 'trades' 241; vector[1] equals vector[0]; validation at 2x slippage -> ProtocolError 'not a registered candidate'. lab_a.py section 7 (SYNTHETIC +4,020 USD, 150 trades): ('Rejected', ['not positive on development after costs']).",
+    "fix": "NaN on no-trade sessions; mean per trade (USD) and by_year in the metrics; excess row NaN and dev_excess_p None for options; classify reads a unit-free mean; stress multiplier kept outside the hashed spec and recorded on the row; the years rule for the one-year options validation written into the protocol notes.",
+    "changes_stored_results": "Yes for options findings: E1 and E2 filled Evidence by hand (dev_mean_bp 981 and 811.28 are not bp of notional), so their evidence fields are not registry figures."
+   },
+   {
+    "id": "M2",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "verify() does not notice an edited or dropped last line, or any change to a stored vector",
+    "where": "backend/strata/lab/registry.py:114, :131, :157",
+    "wrong_because": "Each line carries only the hash of the line before it, so the last line is covered by nothing and a truncated file is a valid chain. Vector files are not hashed anywhere, yet the family test, Benjamini-Hochberg and the holdout interval are computed from them.",
+    "reproduction": "lab_a.py section 1: last line's mean_bp edited 1.0 -> 99.0, verify intact True; last line dropped, intact True; vector overwritten -5 -> +50, intact True and bootstrap mean reads 50.0. Right: all three reported broken.",
+    "fix": "Each line carries its own hash; a head file (last seq and hash) is written with every append and checked by verify; each row stores the sha256 of its vector block and verify recomputes it.",
+    "changes_stored_results": "No."
+   },
+   {
+    "id": "M3",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Monte Carlo leaves out days without trades, so max_calendar_days is not simulated",
+    "where": "backend/strata/account/montecarlo.py:196 and :234",
+    "wrong_because": "Simulated days are consecutive weekdays built only from historical days that traded. A strategy that trades once a week reaches in 10 simulated weekdays what took 64 calendar days, so a calendar limit never bites. The assumption is printed but the pass rate is still given as a figure.",
+    "reproduction": "<scratch>/review/lab-account/acct_a.py section 7 (SYNTHETIC, +$300 every Monday, target $3,000, max_calendar_days 30): historical pass_rate 0.0 with {'max_calendar_days': 95}; monte_carlo block_days pass_percent 100.0, failed_by_rule {}. Right: 0%.",
+    "fix": "With max_calendar_days in the rules, resample exchange sessions including the empty ones (blocks over the full session calendar between the first and last day), or return status not_run with the reason. Same for the parametric method (it needs a trading frequency).",
+    "changes_stored_results": "Any stored Monte Carlo run under rules with max_calendar_days on a strategy that does not trade every session."
+   },
+   {
+    "id": "M4",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "A position held overnight for under 24 hours is counted wholly on its exit day and the outcome is called decided",
+    "where": "backend/strata/account/tools.py:51; backend/strata/account/simulate.py:156",
+    "wrong_because": "The adapter sets trade_date to the exit's session date and the only warning is for trades longer than 86,400 seconds. The daily loss limit of the entry day never sees the position's unrealised loss, which mae alone cannot place in time.",
+    "reproduction": "<scratch>/review/lab-account/acct_b.py (a): realised -800 on 03-03, then a trade entered 15:30 on 03-03 and closed 10:00 on 03-04 with mae -700, daily limit 1,000 (fail). Printed decided True, status unresolved, no note. Right: not decided (the day may have stood at -1,500).",
+    "fix": "The adapter passes the entry's session date; compile_path counts trades whose entry and exit trade dates differ; under a daily loss limit or drawdown an account that took one is reported not decided with that reason unless per-day marks are given.",
+    "changes_stored_results": "Stored account simulations of backtests with overnight option positions under a daily loss limit."
+   },
+   {
+    "id": "M5",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "Validation figures are returned to the assistant mid-investigation and new families may be opened afterwards",
+    "where": "backend/strata/lab/investigate.py:521 (return of lab_validate), :380 and :406 (run_family, twin check per investigation)",
+    "wrong_because": "The full validation report (trades, mean, p, by-year) comes back before the investigation is closed, and the next family can be chosen after reading it. Budgets are per investigation and the number of investigations is unlimited. Benjamini-Hochberg counts the looks; it does not correct choices made after them.",
+    "reproduction": "lab_b.py: lab_validate returned {'trades': 175, 'mean_bp': 2.539, 'p_one_sided': 0.1039, 'by_year': ...}; a second family was then run and validated in the same investigation (allowed).",
+    "fix": "lab_validate returns only that the evaluation was recorded and the figures appear at lab_conclude; or refuse a new family once any validation of the investigation was evaluated. Count investigations and candidates program-wide.",
+    "changes_stored_results": "No."
+   },
+   {
+    "id": "L1",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Pass-rate interval has zero width at 0% and 100%",
+    "where": "backend/strata/account/passrate.py:89",
+    "wrong_because": "When every resolved start agrees the bootstrap standard error is 0, so the 95% interval is a point although the history holds about 6 independent blocks.",
+    "reproduction": "<scratch>/review/lab-account/acct_c.py case 8 and acct_a.py section 5: 27 resolved starts all passed, effective_blocks 6.0 -> low 100.0, high 100.0; all losses -> 0.0, 0.0.",
+    "fix": "When all resolved starts agree, give a one-sided bound from the number of blocks (6 blocks: 0.05^(1/6) = 60.7% lower bound) and say so in `method`.",
+    "changes_stored_results": "Stored pass rates of exactly 0% or 100%: the interval only."
+   },
+   {
+    "id": "L2",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "The iid refusal rule does not measure dependence in the size of results",
+    "where": "backend/strata/account/montecarlo.py:54 and :214",
+    "wrong_because": "`dependence` tests the linear autocorrelation of P&L and runs of signs. Volatility clustering with independent signs passes it, and iid_trades is then marked appropriate.",
+    "reproduction": "acct_b.py (b) (SYNTHETIC regime-switching sizes): 10 of 30 histories 'not material', iid_appropriate True, lag-1 autocorrelation of |pnl| 0.82 to 0.91. Seed 9: iid pass 52.0%, block_days(20) 65.9%, historical 72.5%.",
+    "fix": "Add lag-1 autocorrelation and Ljung-Box of |pnl| (daily and per trade), and of trades per day, to the measurements that set `material`.",
+    "changes_stored_results": "No."
+   },
+   {
+    "id": "L3",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "stability() reports a losing configuration as stable and accepts a single neighbour",
+    "where": "backend/strata/lab/robust.py:91 and :93",
+    "wrong_because": "ratio_ok is true for any own mean at or below twice the neighbours' median, negative included; one neighbour is enough; zero-trade neighbours count as losses here but are skipped in investigate.regions, so the two implementations of one rule can disagree.",
+    "reproduction": "lab_a.py section 6: own mean -3.0 bp, neighbours +4 and +5 -> {'stable': True, 'share_positive': 1.0, 'neighbours': 2}; two-value axis with one neighbour -> True.",
+    "fix": "One implementation used by both; require own mean > 0; a stated minimum number of neighbours, with the count shown.",
+    "changes_stored_results": "No class changes (classify rejects a non-positive mean first); the stored stability field can read True for a loser."
+   },
+   {
+    "id": "L4",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "Candidate ids collide across families",
+    "where": "backend/strata/lab/registry.py:251",
+    "wrong_because": "The id is c-<spec hash> without the family. Registering the same spec in a second family overwrites the first family's entry in candidates(): its frozen flag is lost and evidence_from no longer finds its validation or holdout.",
+    "reproduction": "lab_a.py section 5: famA [('c-a22ae9b3321749df', True)] before; after registering the same spec in famB, famA candidates [] and candidate_of(famA) None.",
+    "fix": "Include the family in the id, or refuse a spec that is already a candidate in any family.",
+    "changes_stored_results": "No."
+   },
+   {
+    "id": "L5",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "The deflated Sharpe ratio is in no finding",
+    "where": "backend/strata/lab/stats.py:186",
+    "wrong_because": "The protocol lists 'Deflated Sharpe ratio with trials = every configuration the program evaluated'. program_deflated exists but nothing calls it: not conclude, not leaderboard.build, not the tools.",
+    "reproduction": "grep -rn 'program_deflated\\|deflated(' backend/strata printed only its definition (stats.py:147, :186, :191).",
+    "fix": "Compute it in leaderboard.build with the program's trial count (see H3) and store it with the finding.",
+    "changes_stored_results": "Adds a figure; changes none."
+   }
+  ],
+  "sound": [
+   "Split boundaries and embargo on the real calendar (lab_e.py): validation trades 2022-01-10..2024-12-31 (5 sessions dropped), holdout 2025-01-10..2026-12-10 (2025-01-09 closure handled), development view holds 0 sessions after 2021-12-31; options periods start 2025-01-10 and 2026-01-09.",
+   "Look-ahead guards in normalise (lab_c.py): 9 specs whose signal, filter, stop or target would need bars after the fill were all refused; a clock entry at 09:30 is refused.",
+   "Costs on both sides, real data (lab_e.py): 1,504 QQQ development trades, largest difference from gross - c - c*rel - stop surcharge = 0.00e+00.",
+   "Entry does not use the bar it trades on, real data: 0 of 1,504 trades had a direction other than sign(first 30 minutes) or a fill other than the open of a bar >= 30.",
+   "Recorded metrics against plain loops on real data: trades, mean, win rate, profit factor, Sharpe, max drawdown, worst day, CVaR 5% all identical; excess over drift 1.5436 recorded against 1.5450 by loop (0.001 bp, from sessions with missing minutes).",
+   "Hansen SPA recentring and studentising read against the paper's g_c definition: matches (not re-simulated; the earlier review measured its size).",
+   "Options run on real development prices (lab_f.py): vector sum = sum of trade pnl = engine net_pnl (-563.95), 0 entries outside the split, 0 exits after its last day.",
+   "Trailing end-of-day threshold: an intraday high of +3,000 did not move it; it moved to closing balance - amount at day end; failure next day at 48,500 as computed by hand.",
+   "stops_rising_at 0: daily thresholds 48,000 / 49,500 / 50,000 / 50,000, locked at the starting balance as by hand.",
+   "Intraday trailing with marks and with mae/mfe: high-first and low-first orders followed; ambiguous single bar reported not decided with both readings; a case I first expected to survive is correctly not decided.",
+   "Target and daily loss on one day: target-then-loss passes at the first exit, loss-then-target fails; one trade with mae past the limit that closes at the target fails; exit-only trade under path rules is not decided.",
+   "Consistency 50% and minimum days: blocked once, passes on the day the hand calculation gives; min days 3 passes on day 3 at 51,300.",
+   "Daily limit stop_for_day: forced close at the bar's worst (48,700) with the at-limit balance (49,000) beside it, later trade skipped.",
+   "Position limit: 2 rejections and balance 50,300 as by hand, overlapping trades counted while open.",
+   "Futures day boundary: the simulator follows the supplied trade_date (a Sunday 18:30 New York trade counted with Monday's), fails or survives as by hand.",
+   "Naive loop against simulate() on 300 random paths (static drawdown and target): 0 disagreements.",
+   "Degenerate inputs: zero trades -> no_trades; one trade -> rate None with range [0, 100]; all losses and all wins counted correctly (interval aside, see L1).",
+   "Monte Carlo refusal with fewer than 20 days or measured dependence returns not_run unless overridden (read and exercised); block_days against the historical rate on a regime history: 59.85% against 59.09%."
+  ]
+ },
+ "review:engine": {
+  "summary": "Full review: <scratch>/review/engine/REVIEW.md (scripts r*.py and outputs r*.out beside it).\nOne high finding, reproduced on real SPY data: where the stored strike ladder has a hole, \"at the money\", percent, fixed and N-strike legs trade a strike up to $28 from the one asked for, and the audit confirms it.\nOne medium: the audit withholds a correct 94-trade run when a waiting exit reaches the closing minute of the expiration with fresh prints.\nTwo low reproduced or suspected engine-configuration issues (dollar trailing stop after a stage; roll order), one suspected index-hindsight issue.\nTwo-pass tick (single strategy), recost against new runs, early closes, DST, end-of-day audit and every drawdown held up.",
+  "findings": [
+   {
+    "id": "E1",
+    "severity": "high",
+    "confidence": "reproduced",
+    "title": "A hole in the stored strike ladder is filled with a strike far from the one asked for, and the audit confirms the trade",
+    "where": "backend/strata/engine/selection.py:138-141 and 158-162 (_listed_choice, since 7.1.0), backend/strata/engine/selection.py:182-185 (_listed_nearest, new in 45f7cd7)",
+    "wrong_because": "Both functions only test that the target lies between the lowest and highest stored strike, then take the nearest stored strike however far away, and count strike offsets by position in the stored list. The stored ladders are not contiguous: 101 of 1,456 SPY 0DTE (session, right) ladders miss a whole-dollar strike inside their band (2025-04-10 calls 490-496 then 524-566; 2026-11-20 puts 685, 690, 695, 700 then $1 steps). The audit uses the same rule, so the result is confirmed with no note. For fixed strikes this is a regression of 45f7cd7: the older path (selection.py:352-357) refused a fixed strike with no stored strike within half a spacing.",
+    "reproduction": "REAL data, sandbox review-engine, real audit, every run 'confirmed'. <scratch>/review/engine/r11_atm_hole_real.py: SPY 2025-04-10 buy the at-the-money call: at 13:15 underlying 514.61, strike traded 524 (9.39 away, P&L -107); also 12:15 (516.27), 12:45 (517.86), 14:15 (520.93) all the 524 call; the put side of the same session correctly skips 6 entries as not stored. 2026-11-20 at-the-money put at 14:15: underlying 697.90, strike 700. Call 0.5% out of the money 2025-04-10 13:15: 524 against a target of 517.18. r3b_listed_hole_real.py: fixed 652 put on 2026-03-19 traded 650, fixed 653 traded 655, fixed 702 call on 2025-12-04 traded 700, fixed 688 put on 2026-11-20 traded 690 (+86, +72, +80). r14_offset_over_hole_real.py: 'put 16 strikes below the money' on 2026-11-20 sold the 685 put with SPY at 712.63 (28 dollars below) and the 690 put at 713.83 (24 below). Synthetic check with hand prices, r3_listed_hole.py: index 500-510 and 515, fixed 512 buys the 510 call, fixed 513 the 515 call, both confirmed. Right in every case: no trade, with the store-gap reason. r10_holes_vs_spot.py: the underlying was more than half a spacing inside a hole for at least one minute on 5 SPY ladders (2025-03-31 19 min, 2025-04-10 165 min, 2026-11-20 35 and 92 min); its QQQ (11) and IWM (6) counts include half-dollar ladders and are not established.",
+    "fix": "In _listed_choice and _listed_nearest take the stored strikes either side of the target (lo = max(lk <= want), hi = min(lk >= want)); with step the usual spacing, refuse when hi - lo > step + 1e-9 and the target is more than step/2 from both, with a reason holding the words 'stored strike range' so the record gives STRIKE_NOT_STORED and counts it in coverage.entries_strike_not_stored. A fixed strike must be in lk (within half a spacing, as before 45f7cd7). An offset in strikes must be refused when a gap wider than step lies between the base and the target index. Make the same test independently in the audit's strike rule, and add tests on a ladder with a hole for at the money, percent, fixed and N strikes.",
+    "changes_stored_results": "Yes. Any plan backtest of engine 7.1.0 or later that entered while the underlying or the target was inside a hole holds trades at the wrong strike; after the fix they become skips, so trade counts and every figure of those runs change. On SPY the sessions found are 2025-03-31, 2025-04-10 and 2026-11-20; fixed and percent strikes only since 7.2.0. I did not scan the stored library for affected results."
+   },
+   {
+    "id": "E2",
+    "severity": "medium",
+    "confidence": "reproduced",
+    "title": "The audit withholds a correct run when a waiting exit reaches the closing minute of the expiration with fresh prints",
+    "where": "backend/strata/plan/audit.py:1430 (rule-b scan `range(max(m_start, 570), close_m + 1)`), against _close_of_expiration at backend/strata/plan/audit.py:1557",
+    "wrong_because": "The scan for the first minute at which every leg has a recent price includes the closing minute of a leg's last session, so the audit expects a 'delayed' exit at 16:00 priced from the 15:59 bars. The engine settles the position at that close, which is what the audit's own ruling R1 says of an exit at the close of a leg's last session. One trade in 94 fails and the whole result shows no figure, although its trades are right.",
+    "reproduction": "REAL data. <scratch>/review/engine/r5b_withheld_why.py: SPY 0DTE call spread (sell at the money, buy +3 strikes), entry 10:00, exit 15:59, 2024-10-28 to 2025-03-14: status withheld, check 'exits' failed 1 of 94: 'trade 48 (custom_exit, settlement): recorded as settlement, but the stored bars make it delayed: the first minute ... is 2025-01-06 16:00'. r5c_raw_0106.py: on 2025-01-06 the 601 call has bars at 15:50, 15:51, 15:59 only (420 s old at 15:59), the 598 call prints at 15:59; both legs settled worthless (close 595.40). The same plan's 2025-01-24 and 2025-02-07 trades, where the wing had no print in the last minute, pass. Right: confirmed, with that trade a settlement.",
+    "fix": "On a session that is the last session of a live leg, end the rule-b scan at close_m - 1 (for example `last = close_m - 1 if any(spec[i][3] == d for i in live) else close_m`), so that reaching that close is settlement (amendment A1 / ruling R1). If the opposite is wanted, the engine must sell at that minute instead; one of the two has to change. Add a synthetic test: two-leg 0DTE, exit 15:59, one leg silent 15:52-15:58, both printing in the 15:59 bar, expected confirmed with kind settlement.",
+    "changes_stored_results": "No figure changes. Runs of this shape stored as withheld would be confirmed when asked again. Whether the disagreement predates 45f7cd7 was not checked."
+   },
+   {
+    "id": "E3",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "The listed strikes are the whole session's index, so a contract known only from a later print changes an earlier entry",
+    "where": "backend/strata/engine/engine.py:1212-1241 (_listed_strikes), used by backend/strata/engine/selection.py:269-280",
+    "wrong_because": "The set of listed strikes carries no time: it is every index row of the session. If a row can exist only because the contract printed later that day, a 10:00 choice depends on a 15:00 event. Reproduced only by construction on a synthetic store; not shown on real data. The real SPY index holds 21,221 'empty' rows (contracts requested that never traded), which suggests the list is the download request and not the prints, but I could not establish how the rows of a session are chosen.",
+    "reproduction": "SYNTHETIC. <scratch>/review/engine/r12_perturb.py: base store gives one trade (505 call, in 3.50, out 4.00, +50.00); adding a 505.5 call whose only print is at 15:00 gives status empty with the skip 'the chosen contract had not traded in the five minutes before the entry'. Right: the same trade as the base. The four price-only perturbations in the same script leave the trade unchanged.",
+    "fix": "State in the data layer how the index rows of a session are chosen and assert that nothing of that session's trading decides them (a listing taken before the open, or the provider's contract list as of the date). If rows can come from prints, keep for each contract its first print time and treat a never-requested contract as listed only from then.",
+    "changes_stored_results": "Unknown; none if the index is populated from the request alone."
+   },
+   {
+    "id": "E4",
+    "severity": "low",
+    "confidence": "reproduced",
+    "title": "A trailing stop in dollars after an exit stage is armed by the stage's own realised cash",
+    "where": "backend/strata/engine/rules.py:188-193",
+    "wrong_because": "45f7cd7 made the dollar target and stop compare the profit of the units still open, but the trailing stop still compares the whole position's peak P&L, which holds the cash the stage realised, against `activate * units left`. Halving the units halves the threshold while the peak stays, so the stop arms and fires although no unit ever gained the activation amount. The engineers' note says this was left unchanged; the wrong exit is real.",
+    "reproduction": "SYNTHETIC, hand quotes, engine-configuration path. <scratch>/review/engine/r13_trailing_after_stage.py: 4 calls at 1.00, stage sells 2 at 1.50 at 11:00, trailing stop activate 80 a unit and trail 30 a unit, 1.15 at 12:00. Printed: 'exit trailing_stop at 12:00, pnl 130.00', 'peak P&L 200.00 gave back 70.00 >= trail 60.00'. Right: no trailing stop (the best gain of a unit was 50); the control without the stage never arms it (expiration, -400.00).",
+    "fix": "In dollars mode keep a peak of the open units' profit per unit (open_pnl / pos.units, the quantity the commit already computes for the target), arm at `activate` and exit on a give-back of `trail`, both per unit open. Add the hand case as a test.",
+    "changes_stored_results": "Engine-configuration results that combine exits.stages with a dollar trailing stop: exit time, reason and P&L of trades after a stage. Plans have no stages. I did not count the stored engine results that combine the two."
+   },
+   {
+    "id": "E5",
+    "severity": "low",
+    "confidence": "suspected",
+    "title": "A roll's re-entry still depends on strategy order under the two-pass tick",
+    "where": "backend/strata/engine/rules.py:406-418 (_roll, called from check_exits in exit_phase)",
+    "wrong_because": "A roll closes and reopens inside the exit pass, before the exits of later strategies have run, so under an account-wide position or capital limit its re-entry can be rejected for a place that a later strategy frees at the same minute. That is the order dependence the two-pass tick was meant to remove. Read only; not reproduced by running.",
+    "reproduction": "Not reproduced: no script. Found by reading the exit phase.",
+    "fix": "Split the roll: close in the exit pass, record the intended re-entry, and open it at the start of that strategy's entry phase. Add a two-strategy test in both orders.",
+    "changes_stored_results": "Engine-configuration runs with rolls, several strategies and an account-wide limit only; no plan backtest."
+   }
+  ],
+  "sound": [
+   "Two-pass tick, one engine strategy (r7_two_pass.py, real SPY Sep-Oct 2025): five plans with an exit and an entry at the same minute, including a daily loss limit and capital 700, give identical trades with phases and with on_snapshot whole. Not run: several strategies mixed with a strategy without phases.",
+   "recost and cost_grid against new runs (r1_recost_vs_rerun.py, r8_recost_more.py, real data): four plans (time exit, hold to expiration on capital 3,000, 3-unit put credit spread, 2-unit cheap far call) at 0/0, 0.70/3%, 1.00/5%/$0.02 and 0/0/$0.05: every trade equals the new run's, both directions; slippage and commission columns equal; recost at own costs reproduces the record exactly.",
+   "recostable / affordable_at: a 3-entries-a-day plan on capital 2,500 is refused at 29.7% of the account in use; I found no way to get a filled cell past the 25% guard, the refusal on buying-power skips, sizes from a budget, targets, stops or a daily loss limit.",
+   "Independent recomputation from raw Parquet (r5_raw_recompute.py): 94 trades 2024-10-28 to 2025-03-14 across both daylight-saving changes and the early closes 2024-11-29 and 2024-12-24: entry print, exit print and P&L equal on all 94, every entry and exit at 12:30 / 12:55 New York time.",
+   "Early closes and bars outside the session (r4_dump.py, r9_drawdown_and_early.py): session_bounds gives 13:00 on five early-close dates; SPY, QQQ and IWM hold no option bar at or after the close or before the open on their 7 early-close sessions; an exit_at_close 0DTE on 2024-11-29 is settled at 13:00 against 602.55.",
+   "Audit by price mode (r6_eod_tamper.py, real data): on an end-of-day run of 62 trades an entry price x1.5 or exit price x0.5 with cash and P&L kept consistent fails the prices check; legs relabelled trade_print fail entries and exits 62 of 62; on a modeled run the same errors fail maximum_loss and costs_conformance (a modeled fill has no stored price to compare with, as the check says). Not tested: a wrong price on a trade outside the 200-trade sample.",
+   "Largest fall (r9_drawdown_and_early.py): figures, insight.series, compare.view on the account basis and on the entry-date basis, and hand cases (two losses 150, one loss 100, a first-day loss of 454) all start at the starting capital and equal a naive loop.",
+   "Look-ahead in prices (r12_perturb.py, synthetic): a bar starting at the entry minute, a bar starting at the exit minute, and changed or added later prints leave the trade unchanged (505 call, 3.50 in, 4.00 out, +50).",
+   "Dollar target and stop after a stage: read only beyond the engineers' two tests; open_pnl is the entry cash times units left over original units plus the open value, which is right for one entry lot.",
+   "Not attacked: the 20,000 skip-signal cap, the dividend disclosure block, the Holm adjustment in compare.view."
+  ]
+ }
+}

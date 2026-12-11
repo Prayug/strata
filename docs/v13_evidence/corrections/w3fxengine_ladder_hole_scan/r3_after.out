@@ -1,0 +1,6 @@
+fixed 512                          audit=stub: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []
+fixed 512                          audit=real: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []
+2.4% otm (target 512.00)           audit=stub: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []
+2.4% otm (target 512.00)           audit=real: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []
+fixed 513 (tie-free, nearer 515)   audit=stub: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []
+fixed 513 (tie-free, nearer 515)   audit=real: status empty, trades [], skips [('the strike the plan asks for lies outside the strikes stored for this ', 1)], failed checks []

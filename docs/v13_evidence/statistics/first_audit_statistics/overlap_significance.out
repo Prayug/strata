@@ -1,0 +1,19 @@
+300 simulated histories of 2500 sessions each; nominal rate of a 5% test: 5.0%
+
+A/B. a study: 'close below its 50-session average' against the other sessions, outcome 'close h sessions later is higher'
+   h   V12 plan two_proportions p<0.05   Wilson 95% misses the true 50%   research week-resampling p<0.05 (iid p<0.05)
+   1     8.0%                             7.3%                            8.0% ( 10.0%)   [150 histories]
+   5    29.0%                            31.7%                            2.0% ( 28.0%)   [150 histories]
+  10    47.0%                            46.0%                            6.7% ( 44.7%)   [150 histories]
+  20    55.7%                            60.3%                            3.3% ( 50.0%)   [150 histories]
+
+C. a backtest: one trade every session, held h sessions; true average profit is zero
+   h   V12 mean_interval p<0.05   p<0.01   (the page then says 'would come up fewer than 1 time in 100 by chance')
+   1     4.0%                       0.0%
+   2    17.0%                       5.0%
+   5    38.0%                      26.3%
+  10    59.0%                      43.7%
+
+D. a backtest: two entries a session (10:00 and 12:00), both closed at the close; true average profit is zero
+       V12 mean_interval p<0.05:  15.3%   p<0.01:   3.7%
+./run.sh  300  5.71s user 0.46s system 97% cpu 6.315 total

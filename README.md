@@ -14,6 +14,7 @@ limits stated next to every number.
 
 ## Contents
 - [Quick start](#quick-start)
+- [What V13 changes](#what-v13-changes)
 - [What V12.1 changes](#what-v121-changes)
 - [What V12 changes](#what-v12-changes)
 - [What V11 changes](#what-v11-changes)
@@ -96,6 +97,81 @@ main path through each; *Advanced* adds the specialist tools. The calculations a
    option contract's own prints underneath; press `?` for the keyboard shortcuts.
 5. **Market Explorer**, **Strategy Builder**, **Backtests** and **Data** remain for working
    by hand. Everything the lab runs appears there too.
+
+## What V13 changes
+V13 adds futures, an account-rule simulator and a research laboratory, makes stored results permanent and self-describing,
+and corrects what three reviews, ten simulated users and two independent recalculations found wrong. Several corrections
+change what an options backtest reports; the engine is now **7.2.3** (`backend/strata/config.py`, whose history comment
+lists every correction that changes a result). The full account is [docs/V13_REPORT.md](docs/V13_REPORT.md); every defect,
+its correction, its test and its effect on stored results is in [docs/V13_AUDIT.md](docs/V13_AUDIT.md); the evidence is in
+`docs/v13_evidence/` (see its README).
+
+What you can now do:
+
+- **Ask with tools that calculate.** The assistant has 19 tools ([docs/MCP.md](docs/MCP.md)): futures plans go through
+  `run_study`, `run_backtest` and `run_backtests`; `account_simulate`, `account_pass_rate` and `account_monte_carlo` follow
+  accounts under rules; `lab` runs and reads the research laboratory. Every answer carries the address of its page.
+- **Results that are reused and never rewritten.** The same question on the same data and code is answered from the stored
+  record (an options backtest: 10-12 s before, 0.06 s now). A stored record is never replaced: running it again stores a
+  new record beside it, because the engine version, the data's version and a fingerprint of the calculation code are part
+  of a result's id. When read, every result says whether a later correction can change its figures: "out of date" in the
+  library, one plain sentence per correction and "Run it again" on its page (`stale`, worked out in
+  `backend/strata/plan/affected.py`). Older engine runs carry `notices` (for example a maximum drawdown that left out the
+  fall from the starting capital: 50 of 152 runs).
+- **Futures** (/futures, [docs/FUTURES.md](docs/FUTURES.md)): studies of price paths and sessions, and backtests with stops,
+  targets, ticks, commissions and a daily loss limit, on NQ, ES, RTY, YM and their micros; each result calculated twice and
+  given figures only when the two agree. The stored bars are a **sample**: delayed bars collected once on 2026-12-11 from a
+  public chart service that Strata never fetches itself, 67 trade dates of the front contract (2026-09-10 to 2026-12-11).
+  Micros are priced from their mini's bars. Deep history is your own purchase, imported on the Futures page or with
+  `strata futures import`.
+- **The account-rule simulator** (/account, [docs/ACCOUNT.md](docs/ACCOUNT.md)): would a backtest's trades have survived a
+  balance, a profit target, a static or trailing drawdown and a daily loss limit? One account, the pass rate over every
+  start day (with its bounds), and Monte Carlo accounts. All simulations on recorded trades.
+- **The Discover page and the research record** (/discover, [docs/LAB.md](docs/LAB.md)): the laboratory runs strategy ideas on
+  SPY, QQQ and IWM shares under a fixed protocol (development 2016-2021, validation 2022-2024, a holdout 2025-2026 that can
+  be spent once, from this page only) and records every configuration. Tonight's programme: 168 hypothesis families,
+  18,944 configurations, 190 findings: 2 Exploratory, 40 Inconclusive, 148 Rejected, no holdout spent. No convincing edge
+  was found ([report](docs/v13_evidence/lab/RESEARCH_REPORT.md)).
+- **Pages:** one navigation frame; a home page that says what this data folder holds; "Change and run again" shows every
+  number of the plan as a field; "Ask about this" from a result page; per-group tables on grouped studies; each trade row
+  says what closed it; a not-found page instead of a developer error.
+- **The Mac application** (version 13.0): the engine, its workers and the tool server refuse to calculate when the code on
+  disk changed after they started, and the window offers a restart; a failed update puts the copy back and says which step
+  failed; a missing data disk is said in words; "Install the Research Tools" adds the MCP package; a failed interface build
+  can be tried again.
+
+What changes in an options backtest (re-run a stored one to see it; the old record stays):
+
+- **A strike must be listed near where it was asked for.** An at-the-money, percent or fixed strike is the listed strike
+  nearest the target only when it lies within half the ladder's usual (median) spacing; otherwise the moment is skipped
+  with the reason "a nearer strike may exist that is not stored". Before, a gap in the stored ladder was filled with a far
+  strike and the audit agreed (SPY 2025-03-31 09:35: SPY at 548.69, the 550 traded as at the money; 21 of 28 stored plan
+  backtests in a copy of the library hold that one trade and now say so). Known cost: on ladders mixing $0.50 and $1
+  rungs a listed strike can be refused (IWM 2024-03-01).
+- **Settlement at the close.** An option expiring that day is settled against the official close rounded to the cent (a
+  float32 close of 687.01001 had paid a $0.01 settlement as worthless), and the audit no longer withholds a correct run
+  whose waiting exit reached the closing minute.
+- **Targets and stops on recorded prices.** Every price-based exit (target, stop, trailing stop, stages, a threshold on the
+  position's profit) is checked on the recorded prices before slippage, against the entry at recorded prices; slippage
+  and commissions are charged on the fills only. Before, a short spread entered at 0.08 that was down 25% could count as
+  down 100% after slippage, so stops fired early and targets late. The same plan at other costs now has the same exits.
+  A stored result with a target or stop and non-zero slippage is marked out of date.
+- **Late exits are reported as late.** A price exit still waits until every leg has a trade at most five minutes old, but
+  the trade now says when the level was reached, when it was carried out and which leg it waited for ("stop reached at
+  13:43 ..., carried out 11 minutes later: the 575 put had not traded"), and the result counts such exits. Never "at the
+  planned time" again for those.
+- Also: the age of a price is measured from the start of its bar; a skipped strike that was never downloaded has its own
+  reason; a backtest with no costs says so in its headline; an end-of-day or modeled backtest is audited against its own
+  kind of price instead of being always withheld; the average slippage per option share is reported in cents.
+
+Statistics: chance figures of overlapping trades are worked out on per-session sums; studies whose outcome spans several
+sessions get block ranges (three times the window) and no z-test; small counts get the exact test; comparisons of up to
+12 backtests are Holm-adjusted. On synthetic data where nothing is there, the old ranges missed 46-53% of the time, the
+new ones 4-6%.
+
+Not done, and stated where it applies: dividends on shares held in a position are not paid (the amount is stated);
+the single options backtest still takes about 10 s against a 3-5 s target; the options research ran on the engine before
+tonight's corrections and is provisional. The full list is section 3 of [docs/V13_REPORT.md](docs/V13_REPORT.md).
 
 ## What V12.1 changes
 V12.1 adds no research feature and changes no calculation. It makes Strata open like any other Mac application: no
@@ -404,7 +480,8 @@ refuses the application's own data folder).
 - "auto" chooses between recorded trades and end-of-day quotes from the sessions of the plan's period, whatever its
   entry conditions; a plan that enters on few sessions can name its prices itself.
 - A plan run again on unchanged data is the same result under the same id, so the record keeps only the latest
-  conversation and batch name it was run in.
+  conversation and batch name it was run in. (Since V13 the stored record is no longer replaced: an identical request is
+  answered from it and noted in `<id>.asked.jsonl`.)
 - A fetch of missing prices that is ended by force in the middle of a download was not exercised.
 - Whether a result depends on its parameter choices is said as a caution; testing nearby settings means asking for
   those backtests.
@@ -1289,13 +1366,21 @@ counted as "condition false".
   plus configurable slippage, commissions and fees. Option data made of trade prints is flagged
   and filled at the last trade with an explicit, separately configured slippage; no spread is
   invented.
+- **Listed strikes.** An at-the-money, percent or fixed strike is the listed strike nearest the
+  target, and only when it lies within half the ladder's median spacing (engine 7.2.2); otherwise
+  the moment is skipped as "a nearer strike may exist that is not stored". It is never filled from
+  a far strike across a gap in the stored ladder, nor from a traded neighbour.
 - **Exact expirations.** `0DTE` means the contract expiring that day. If none is listed the
   trade is skipped and reported; it never rolls to a later expiry. Other targets can be nearest,
   exact, at-least or at-most.
 - **Exits.** Time and underlying-based rules are evaluated on the underlying clock; premium-based
-  rules need a fresh quote. An exit requested without a fresh quote is deferred to the next one
-  and recorded with both timestamps. If a loss-side and a profit-side rule fire together, the
-  loss is recorded and the trade is flagged.
+  rules need a fresh quote. Since engine 7.2.3 a premium-based rule (target, stop, trailing stop, a
+  threshold on the position's profit) is checked on the recorded prices before slippage, against the
+  entry at recorded prices; slippage and commissions are charged on the fills only. An exit requested
+  without a fresh quote is deferred to the next one and recorded with both timestamps; a price exit
+  that waited for a leg also records the minute its level was reached on the legs' last known prices
+  and the leg it waited for. If a loss-side and a profit-side rule fire together, the loss is
+  recorded and the trade is flagged.
 - **An exit at the close.** A clock exit at or after the session's close (16:00, or 13:00 on an
   early close) is carried out at the close. A contract that expires that day is then sold at its
   intrinsic value against the underlying's last price, which is the engine's rule and not a traded
@@ -1328,7 +1413,10 @@ counted as "condition false".
 - **Calendar.** NYSE holidays, early closes and DST via `zoneinfo`. Storage is UTC; rules use
   New York time.
 - **Reproducibility.** A run is keyed by the configuration, every dataset version it reads, the
-  event calendar and the engine version. Identical requests return the stored result.
+  event calendar, the engine version and (in a checkout of the code, as the Mac application runs)
+  a fingerprint of the calculation code. Identical requests return the stored result. Since V13 a
+  research plan's stored result is never replaced: a run on other data or code is stored beside it
+  under a new id, and the older one says, when read, which later corrections can change it.
 
 ## Optimisation & overfitting controls
 - **Search.** Grid (seeded subsample if it exceeds the budget), random, or Bayesian (GP with a
@@ -1415,7 +1503,7 @@ alongside builder runs. JSON `BacktestConfig` files work the same way.
 
 ## Testing & validation
 ```bash
-cd backend && .venv/bin/python -m pytest          # 610 tests (12 opt-in live ones skip), a few minutes, no network
+cd backend && .venv/bin/python -m pytest          # over 4,400 tests (4,209 passed, 273 skipped at 45f7cd7), ~9 min, no network
 cd backend && .venv/bin/strata validate           # fourteen steps on real observations, ~15 seconds
 cd backend && .venv/bin/strata bench --check      # performance against the recorded baseline
 cd backend && STRATA_LIVE=1 .venv/bin/python -m pytest tests/test_live.py -rs   # opt-in, per provider
@@ -1578,6 +1666,13 @@ backend/strata/
   desktop.py   V12.1: what the Mac application asks the Python side (`python -m strata.desktop where | interface |
                diagnostics | updates | update | stamp`), each answered as one line of JSON
   validate.py  the `strata validate` command
+  plan/        V11-V12: the research plan (schema, study and backtest calculators, the audit, toolkit = the assistant's
+               tools, library); V13: affected (which later corrections can change a stored result: `stale`, `notices`)
+  futures/     V13: contracts, sessions, store and importers, the bar-by-bar engine and a separately written reference,
+               price-path studies, plans and tools (docs/FUTURES.md, FUTURES_DESIGN.md)
+  account/     V13: account rules, one account, the pass rate over every start, Monte Carlo (docs/ACCOUNT.md)
+  lab/         V13: the research laboratory: protocol, registry, strategies, statistics, leaderboard, merge and
+               reclassify, investigations (docs/LAB.md); api/lab_api, futures_api, account_api serve their pages
 backend/tests/ unit suite, test_live.py (opt-in), test_reproducibility.py, e2e_seed.py
 frontend/src/  pages/lab (research workspace, Canvas, Research and Graph views), pages/explore
                (Patterns, Findings, MlLab), pages/build (Ide, CodeEditor), pages/validate (Forward,
@@ -1586,9 +1681,11 @@ frontend/src/  pages/lab (research workspace, Canvas, Research and Graph views),
                pages/lab/Coverage.tsx: the coverage block, stage rail, data check, fills, budget
                V7 pages/lab: Ticket (the reading under the command line), Experiment (the grid),
                Performance (tear sheet, fills, execution check), ReplayView
+               V13 pages/v13: Discover (the research record), Futures and its result page, Account
 benchmarks/    baseline.json, history.jsonl (backend), frontend.jsonl (browser render times),
                dataset_latest.json + dataset_history.jsonl (the stored history, V7)
-docs/          V7_REPORT.md and v7_evidence/ (what was measured, file by file)
+docs/          V7_REPORT.md and v7_evidence/ (what was measured, file by file); V13_REPORT.md, V13_AUDIT.md and
+               v13_evidence/ (V13: the report, every defect and its correction, the evidence)
 frontend/e2e/  browser tests            .github/workflows/ci.yml
 macos/         V12.1: the Mac application. Sources/ (Swift: Engine = finding, starting, watching and stopping the
                engine; Proc = processes; App, Window, Panels = menus, the window, logs and updates; Scrub = cleaning
@@ -1685,5 +1782,14 @@ scripts/       setup.sh · dev.sh · init_db.sh · docker-entrypoint.sh
 - **The built-in interpreter** understands common phrasings, not arbitrary English. When it
   cannot read part of a request it quotes that part rather than guessing.
 - **Margin** is strategy-based Reg-T, not portfolio margin. Special dividends and mergers are
-  not modelled.
+  not modelled. Ordinary dividends on shares held in a position are not paid either; the amount
+  left out is stated on the result (`dividends_left_out`).
+- **A price exit waits for every leg.** A target or stop is carried out only at a minute when every
+  leg has a trade at most five minutes old; on thin wings that can be much later than the level was
+  reached (one condor result: 10 of 622 trades late, longest 82 minutes). The result says how late.
+- **Futures history is a sample**: 67 trade dates of one front contract (2026-09-10 to 2026-12-11),
+  delayed bars collected once. Every futures figure describes that quarter only. Longer history
+  needs your own purchase and an import.
+- **The ladder-gap rule can refuse a listed strike** on ladders mixing $0.50, $1 and $2.50 rungs (the
+  moment is skipped, never traded on another strike).
 - **Scale.** Application state uses SQLite; single user.

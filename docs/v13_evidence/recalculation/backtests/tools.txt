@@ -1,0 +1,331 @@
+{
+  "instructions": "Strata is a historical market research engine for SPY, QQQ and IWM: recorded prices and option prices, and tools that\ncalculate from them. It answers two kinds of request. A STUDY is a question about what the price did (how often, how\nmuch, when, one group against another): `run_study`. A BACKTEST is an options strategy tested on history as simulated\ntrades (the legs, when it is entered and closed, its size, an account and costs): `run_backtest`. You do the\nunderstanding; the tools do every calculation. Everything is a simulation on recorded history. Nothing here can place an\norder or reach a broker.\n\nHow to work:\n1. Read the user's request and decide what it asks to be calculated. If you have not written a plan in this conversation,\n   call `plan_guide` first. Call `describe_data` when unsure whether the data exists.\n2. If the request cannot be calculated from what is stored, or the plan language has no place for a part of it, say so\n   plainly and stop. Never run something close instead. A butterfly is not a single call; a comparison is not one merged\n   condition; an average is not a frequency.\n3. If the request can honestly mean two materially different calculations, or lacks a number it needs, ask ONE short\n   question and wait. If one reading is clearly the natural one, use it and state it in the plan's `assumptions`.\n4. Write the plan and run it. Then read the `reading` that comes back: it is exactly what was calculated. If it does not say\n   what the user asked, the plan is wrong: fix it and run again before you answer.\n5. Answer first, in one or two sentences, with the figures the tool returned and no others. Then: how the request was read\n   (the reading and any assumptions), what supports it (counts, the sessions or trades), and what limits it (sample size,\n   period covered, anything left out). Never state a number that a tool did not return.\n6. A result with status `withheld` is unconfirmed: two independent calculations disagreed, or a check of a backtest failed.\n   Say that, and why (its `check` says it in words). It has no figures: its values are under `unconfirmed`, which are not\n   an answer; do not present any of them, or anything worked out from them, as the answer.\n7. When the user changes one part of an earlier request, change that part of the plan and keep the rest; say what changed.\n   A correction to one part does not confirm the others: if anything else was uncertain, it still is.\n8. For several backtests (strategies to compare, or one strategy under several costs), use `run_backtests` once, not\n   `run_backtest` many times. `compare_results` then gives the comparison over the sessions all of them traded, paired\n   tests, and the net result at other commissions and slippage without more runs (where costs cannot change the trades).\n9. A confirmed result carries `analysis`: what to be careful about (costs, single trades that decide the result, the\n   years, the size of the sample, the market's own drift, chance, late exits). Report what matters of it in plain words.\n   A profitable past result is not an edge and not proof that a rule works: say what happened in the tested period.\n",
+  "tools": [
+    {
+      "name": "describe_data",
+      "description": "What Strata has stored and can calculate from: the instruments, the first and last date of their daily bars, one-minute bars and option prices, and what is NOT stored. Call it when unsure whether a request can be answered at all.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "plan_guide",
+      "description": "How to write a research plan: every field, the rules, and worked examples. Read it before writing your first plan of that kind. topic: \"study\" (a question about what the price did) or \"backtest\" (an options strategy tested on history); \"all\" gives both and is twice as long, so name the one you need.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "study",
+              "backtest",
+              "all"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "check_plan",
+      "description": "Check a plan without running it. Returns the plain-English sentence that says exactly what would be calculated (`reading`), or the list of what is wrong and how to write it. Use it to show the user how a request was read before a long or uncertain run.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "object",
+            "description": "A research plan: one JSON object, written as `plan_guide` describes."
+          },
+          "question": {
+            "type": "string",
+            "description": "The user's request in their own words. Optional; the check does not use it."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "name": "run_study",
+      "description": "Run a study plan: which sessions meet the conditions and what is measured on them (how often, how much on average, the distribution, the typical path, the time of day, which of two levels is reached first, the list of days, a comparison between groups). It is calculated twice by two independent programs; the figures are returned only if both agree session for session, else the result is `withheld`. Returns `result_id`, `reading` (what was calculated, in words), `headline`, `figures`, the count of each condition, and notes. Report only figures this returns. A result whose status is `withheld` is not an answer. Its top level holds only what is free of its values: what the plan asked (`reading`, `parts`, `assumptions`, `conventions`), the `headline`, notes without a number, `check` (why, in words: `differ_in` for a study, `failed` with each check's name and `in_words` for a backtest) and `next`. Every value of it (counts of sessions or trades, the figures of either calculation, the differences, the failed checks' details and examples, notes with a number) is under the one key `unconfirmed`: those are not an answer, so do not report them as one. get_trades and get_trade hand over the trades of a withheld backtest the same way, under `unconfirmed`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "object",
+            "description": "A research plan: one JSON object, written as `plan_guide` describes."
+          },
+          "question": {
+            "type": "string",
+            "description": "The user's request in their own words; kept with the result."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "name": "run_backtest",
+      "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by the plan's exit rules, on the recorded option prices, after costs. The entry moments are worked out twice from the plan's own conditions (when the two disagree nothing is run); the compiled settings are read back against the plan, and every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). The stored option prices, and the strikes that need the listed chain, are read for a sample of at most 200 trades spread over the period, and for none when the prices are theoretical; a delta strike on recorded intraday prices cannot be checked (no delta is stored), and a strike set in dollars from another leg is checked on every trade. The listed expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). `check.coverage` says how many trades there are, for how many the prices were read (`prices_read_for`), and on how many trades every leg's strike and every leg's expiration were checked (`strikes_checked`, `expirations_checked`). If a check fails the result is `withheld`. Returns `result_id`, `reading` (what was tested, in words), `headline`, `figures`, the period actually tested, how many entry moments became trades and why the others did not, and notes. Report only figures this returns. A result whose status is `withheld` is not an answer. Its top level holds only what is free of its values: what the plan asked (`reading`, `parts`, `assumptions`, `conventions`), the `headline`, notes without a number, `check` (why, in words: `differ_in` for a study, `failed` with each check's name and `in_words` for a backtest) and `next`. Every value of it (counts of sessions or trades, the figures of either calculation, the differences, the failed checks' details and examples, notes with a number) is under the one key `unconfirmed`: those are not an answer, so do not report them as one. get_trades and get_trade hand over the trades of a withheld backtest the same way, under `unconfirmed`. In `figures`, money is dollars for whole trades after costs. `average_entry_cash_per_unit` and `average_exit_cash_per_unit` are the cash to open, and to close or settle, ONE unit of the position (all legs together, at the fills, before commissions): positive is received, negative is paid, so an average debit of 1.25 a share is -125 and an average payout at expiration of 0.80 a share is 80. `underlying_change_per_100_shares` is what 100 shares held from the first to the last close of the tested period gained or lost (price alone, no dividends), for a comparison with holding the shares.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "object",
+            "description": "A research plan: one JSON object, written as `plan_guide` describes."
+          },
+          "question": {
+            "type": "string",
+            "description": "The user's request in their own words; kept with the result."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "name": "run_backtests",
+      "description": "Run 2 to 24 backtest plans in one call: strategies to compare, or one strategy under several assumptions (costs, exit times, periods). Each plan is checked, run and audited exactly as run_backtest does and stored as its own result; several run at once (as many as there are calculation workers), and identical plans are run once. A plan that is refused or fails gets its `error` and does not stop the others. Returns, for each plan in order, its `label`, `result_id`, `status`, `headline` and a few `figures` (trades, net_pnl, win_rate_percent, total_costs, max_drawdown_dollars; none for a withheld result), and `comparison` (as compare_results gives it) when two or more confirmed results came out. get_result gives one result in full with its `analysis`. Prefer this to several run_backtest calls.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A research plan: one JSON object, written as `plan_guide` describes."
+            },
+            "description": "The backtest plans, 2 to 24."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A short name for each plan, in the same order (optional)."
+          },
+          "question": {
+            "type": "string",
+            "description": "The user's request in their own words; kept with every result."
+          }
+        },
+        "required": [
+          "plans"
+        ]
+      }
+    },
+    {
+      "name": "compare_results",
+      "description": "Set 2 to 12 stored results of the same kind side by side: their figures, the difference between two studies with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both. For confirmed backtests `comparison` adds, without new runs: each result's figures over every session it traded (`scopes.full`) and over only the sessions all of them traded (`scopes.common`, the like-for-like one); for each pair, the average difference a session with its 95% range, a paired t-test and a sign test; and a `cost_grid`: the net result at other commissions and slippage. Other costs are recalculated from the recorded prices only for a backtest whose trades costs cannot change (a fixed number of contracts, no profit target, stop or daily loss limit, prices from recorded trades, never near the account's limit); for any other backtest other costs need a new run.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `result_id`s to compare."
+          }
+        },
+        "required": [
+          "result_ids"
+        ]
+      }
+    },
+    {
+      "name": "get_rows",
+      "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable. `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "description": "The `result_id` a run_study or run_backtest call returned."
+          },
+          "which": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "date",
+              "date_desc",
+              "value",
+              "value_desc"
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "measure": {
+            "type": "integer",
+            "description": "For a study with several measures: which one (1 = the first)."
+          }
+        },
+        "required": [
+          "result_id"
+        ]
+      }
+    },
+    {
+      "name": "get_bars",
+      "description": "The recorded prices of one session of one instrument: the session's open, high, low, close and previous close, and its bars between two moments (`start`, `end`: \"10:30\", \"open\", \"close\"; New York time) at `step_minutes` (default 5). For looking at what happened on a particular day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "step_minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "symbol",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "chart_data",
+      "description": "The data of the one chart that shows a result best (bars, a histogram, lines, or a table), ready to draw. `group`: one group of a comparison or split.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "description": "The `result_id` a run_study or run_backtest call returned."
+          },
+          "group": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "integer",
+            "description": "For a study with several measures: which one (1 = the first)."
+          }
+        },
+        "required": [
+          "result_id"
+        ]
+      }
+    },
+    {
+      "name": "get_result",
+      "description": "A stored result again: its plan, what was calculated, and its figures. A result whose status is `withheld` is not an answer. Its top level holds only what is free of its values: what the plan asked (`reading`, `parts`, `assumptions`, `conventions`), the `headline`, notes without a number, `check` (why, in words: `differ_in` for a study, `failed` with each check's name and `in_words` for a backtest) and `next`. Every value of it (counts of sessions or trades, the figures of either calculation, the differences, the failed checks' details and examples, notes with a number) is under the one key `unconfirmed`: those are not an answer, so do not report them as one. get_trades and get_trade hand over the trades of a withheld backtest the same way, under `unconfirmed`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "description": "The `result_id` a run_study or run_backtest call returned."
+          }
+        },
+        "required": [
+          "result_id"
+        ]
+      }
+    },
+    {
+      "name": "list_research",
+      "description": "What has already been researched here: results of earlier plans, the application's saved strategies, finished backtests and studies, and recorded findings. `kind`: all | result | strategy | backtest | study | finding. `search`: words to look for.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_research",
+      "description": "One item from list_research in full, by its `ref` (for example result:1a2b3c4d5e6f, run:..., strategy:..., finding:12).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "get_trades",
+      "description": "The trades of a backtest, one row each: entry and exit time, the legs with their strikes and prices, why it was closed, and its profit or loss after costs. `which`: all | winners | losers. `sort`: date | date_desc | best | worst. Takes a `result_id`, or a `run:...` reference from list_research. Of a withheld backtest the top level holds only `result_id`, `status` \"withheld\", a `warning` and what was asked (`which`, `sort`, `offset`, `limit`); the trades, their total and every other value are under `unconfirmed`: they are unconfirmed values, there only to look into the failed check, and not an answer: do not report them, or any figure worked out from them, as one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "description": "The `result_id` a run_study or run_backtest call returned."
+          },
+          "which": {
+            "type": "string"
+          },
+          "sort": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "result_id"
+        ]
+      }
+    },
+    {
+      "name": "get_trade",
+      "description": "One trade of a backtest in full: every leg with its fills, the cash in and out, the costs, why it was opened and closed, and the independent recalculation of its profit or loss. A leg's `exit_basis` says how its exit price was arrived at: null (the price the run used at the exit time: a recorded trade price on recorded prices, a theoretical price on theoretical prices), \"expiration_value\" (the whole leg was closed at its expiration, at the contract's value there; not a trade), \"partly_expiration_value\" (part of the leg was closed earlier at the prices the run used, the rest at its expiration at the contract's value there: the exit price is the average over the contracts), \"assignment_value\" (the whole leg was closed by early assignment, at its intrinsic value against the session's close; not a trade), \"partly_assignment_value\" (part of the leg was closed earlier at the prices the run used, the rest by early assignment at its intrinsic value: the exit price is the average over the contracts). Of a withheld backtest the top level holds only `result_id`, `status` \"withheld\", a `warning` and `trade_number` (the number asked for), whether or not it has a trade of that number; the trade is under `unconfirmed` (null when there is none), as for get_trades.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "result_id": {
+            "type": "string",
+            "description": "The `result_id` a run_study or run_backtest call returned."
+          },
+          "trade": {
+            "type": "integer",
+            "description": "The trade's number in get_trades."
+          }
+        },
+        "required": [
+          "result_id",
+          "trade"
+        ]
+      }
+    }
+  ]
+}

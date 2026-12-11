@@ -1,0 +1,7 @@
+K= 2 strategies,  1 pairs: pages with at least one 'unlikely to be chance alone' = 9/100 = 9% (expected about 5% if the page controlled its error rate); such sentences per page on average 0.09 (5% of 1 = 0.05)
+K= 5 strategies, 10 pairs: pages with at least one 'unlikely to be chance alone' = 32/100 = 32% (expected about 5% if the page controlled its error rate); such sentences per page on average 0.54 (5% of 10 = 0.50)
+K=12 strategies, 66 pairs: pages with at least one 'unlikely to be chance alone' = 76/100 = 76% (expected about 5% if the page controlled its error rate); such sentences per page on average 3.37 (5% of 66 = 3.30)
+
+an example sentence shown for two strategies that differ only by noise:
+   Over the 250 sessions both traded, Strategy 0 made $19.83 a session less than Strategy 1 on average. That is unlikely to be chance alone: with no real difference, one this large would come up about 3 times in 100 (its 95% range, -$37.57 to -$2.09 a session, does not include zero).
+notes of the page: ['The paired tests treat sessions as independent; volatile days cluster, so the real uncertainty is larger.', 'A past difference between rules is not evidence that it will continue.']

@@ -1,0 +1,7 @@
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3037: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+<repo>/backend/.venv/lib/python3.12/site-packages/numpy/lib/_function_base_impl.py:3038: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[None, :]
+profit_factor | one winning trade: 1000.0 no losing trade | 200 trades: 3.0
+calmar | one winning trade: 1000.0 no drawdown | 200 trades: 4.0
+expectancy -8.62  expectancy_std_err 5.28  -> expectancy/std_err = -1.63   t_stat -0.73 (sessions)  -> the s.e. that t_stat uses = 11.89

@@ -1,0 +1,11 @@
+ refused : time 09:45, direction follow first_n(30) -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ ACCEPTED: time 10:00, direction follow first_n(30) -> {'entry': {'type': 'time', 'at': 30}, 'exit': {'at': 330}} filters [] signal_minutes 30
+ refused : time 09:59, follow first_n(30) -> a feature of this spec is known only from minute 30, after the entry at minute 29: that would be look-ahead
+ refused : time 09:45, follow rel_strength(30) vs QQQ -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ refused : time 09:45, filter first_n_bp(30) -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ refused : time 09:45, filter or_width_bp(30) -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ refused : time 09:45, stop = 1 x opening range(30) -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ refused : time 09:45, stop or_edge(30) -> a feature of this spec is known only from minute 30, after the entry at minute 15: that would be look-ahead
+ refused : time 09:45, target = 2 x opening range(60) -> a feature of this spec is known only from minute 60, after the entry at minute 15: that would be look-ahead
+ ACCEPTED: vwap_dev from 09:31 with filter first_n_bp(60) -> {'entry': {'type': 'vwap_dev', 'bp': 20.0, 'from': 1, 'side': 'both', 'until': 360}, 'exit': {'at': 330}} filters [{'feature': 'first_n_bp', 'minutes': 60, 'min': 0}] signal_minutes None
+ refused : time 09:30 (fill on the first bar's open) with gap filter -> a clock entry fills at the open of a bar from 09:31 to 15:59
