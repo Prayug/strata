@@ -3,7 +3,7 @@
 Written 2026-12-11 from the night's records: the lead's log, the engineers' reports, docs/V13_AUDIT.md and docs/v13_evidence/.
 The work ran from 03:34 PST. First written at about 07:25; brought up to date at about 09:20 with what happened after: engine 7.2.4,
 the second adversarial review, eleven held-out simulated users, the last fix passes, the speed change of commit 31281de and a live
-test of the assistant. Five lines addressed to the lead mark the few facts that did not exist yet when this was written. Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
+test of the assistant. Completed at about 10:00 with the final checks, the installation and the last speed measurements (sections 4, 12 and 14). Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
 here is a forecast, and nothing in Strata can place an order.
 
 Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its order. Section 15 lists what went wrong during the night.
@@ -186,7 +186,12 @@ From the held-out users' round (docs/V13_AUDIT.md section 4.15; reasons in its s
   hidden session, the twelve-way chart, the spread exits and the one-line out-of-date notice are gone from the pages it read, with no
   console errors. Not checked by it: the Account page through its form (only the server's answer), the twelve-way chart after a toggle
   in a screenshot, the year-chart labels in a browser. It edited no browser test; it lists the specs whose expected texts change.
-LEAD TO FILL: what fixes/w8-e2e.md says (the final browser run: passed / failed, specs added or changed, anything left).
+- The final browser run (fixes/w8-e2e.md, 09:12-09:17): the whole suite on a copy of the final tree, 140 passed, 0 failed, 0 skipped.
+  Two older tests were brought up to date, each with a comment naming the correction it follows (the daily-record line of a session
+  without minute bars; a spread's exit shown as a credit or a debit), and four were added for the held-out users' blockers (a
+  measure in basis points never printed with "%"; the one-line out-of-date notice at both of its levels; a futures account that was
+  wiped out). That run found no fault in the product. The build server then ran the same suite on its own browser and passed
+  (section 14).
 
 The regression of five older engine tests (section 15) is corrected (docs/V13_AUDIT.md section 6, item 2).
 
@@ -201,10 +206,10 @@ engineers were loading; the load is given where the source gives it.
 
 | operation | your target | before | after | met? |
 |---|---|---|---|---|
-| opening Strata (engine start to first page, warm) | < 3 s | 867 ms (worst 6.00 s); 2.78 s on the first start after an update | not re-measured | met on the median, not on the worst |
-| opening saved research | < 300 ms | 124 ms inside the running page; 394 ms loading the result page directly | not re-measured | met in the page, not on a direct load |
-| switching between trades | < 200 ms | 129 ms first trade, 33 ms next, 9 ms back | not re-measured | met |
-| simple study, first call in a fresh process | < 1 s | 1.25-1.68 s | not re-measured | not met |
+| opening Strata (engine start to first page, warm) | < 3 s | 867 ms (worst 6.00 s); 2.78 s on the first start after an update | 1.28 s (worst 1.55 s, n=5); 2.26 s (worst 2.38 s) on the first start after an update; the page then needs about 0.8 s more to show its content (below) | met; the warm median is 0.4 s slower than before (below) |
+| opening saved research | < 300 ms | 124 ms inside the running page; 394 ms loading the result page directly | 133 ms inside the running page (worst 192 ms, n=5); 839-849 ms loading the result page directly | met in the page; a direct load is not, and is slower than before (below) |
+| switching between trades | < 200 ms | 129 ms first trade, 33 ms next, 9 ms back | 124 ms first trade, 35 ms next, 17 ms back (n=5 and 10) | met |
+| simple study, first call in a fresh process | < 1 s | 1.25-1.68 s | 0.96 s in the engine's own process (worst 0.98 s), 1.19 s through a worker (worst 1.21 s); n=5 | met in the engine's own process only |
 | simple study, data already read | < 1 s | 63-68 ms | - | met |
 | complex (intraday) study | < 3 s | 1.29-1.78 s first call; 180-251 ms after | - | met |
 | single 0DTE options backtest, 713 sessions | 3-5 s | 14.1 s (n=3) | 10.6 s (n=3), output identical on 22 plans; after 31281de: 7.4-8.3 s the first in a fresh process, 5.7-6.1 s in a warm process (load 4-8), against 10.1-12.1 s and 8.5-10.3 s just before it | **not met** |
@@ -220,7 +225,7 @@ intraday equity); the real gain needs that marking vectorised with every side ef
 to land in one night. Caching prepared option chains per worker was measured and rejected: a SPY same-day chain is 4.6 MB per session,
 3.3 GB for one symbol's 728 sessions (fixes/w2-PERF-engine.md).
 
-The second speed change landed as commit 31281de (08:03, not yet pushed when this was written). It does two things: minutes on which no
+The second speed change landed as commit 31281de (08:03; pushed at 09:17). It does two things: minutes on which no
 entry or exit rule can act skip the rule phases (positions, equity and margin are still marked every minute), and a session's option
 chain is built without its two sorts. The engine version did not change, because no result changes: 32 real plans compared whole, 32
 of 32 identical (30 confirmed and 2 withheld on both sides); 1,165 chains compared array by array, equal; a new test file
@@ -232,7 +237,28 @@ is lost in the noise: 479.5 s to 453.3 s, with the engine inside the jobs 706.0 
 sides) 208.2 s to 257.1 s, so the difference in wall time is the machine's load (STAGE_B.md says so). Not done: chains shared between
 related configurations, more than 2 workers (each peaks at 0.9-1.1 GB), vectorised marking of a held position. Cancellation was not
 re-measured.
-LEAD TO FILL: the final speed measurements on the installed build (a single backtest, the batch, and the cells above that say "not re-measured").
+The final measurements (09:35-09:38, commit eab4b7f, machine load 3.3 to 4.2; the script and the sandbox of the 04:20 profile; n=5,
+backtests n=3; docs/v13_evidence/performance/raw_final.json and measure_final.log). The engine answers 0.49 s after it is started
+(worst 0.70 s; 1.46 s on the first start after an update) and has served the first Library page at 1.28 s (2.26 s after an update).
+A simple study, first in a fresh process: 0.96 s in the engine's own process, 1.19 s through a worker; a related one 63-76 ms; the
+identical one 16 ms. An intraday study: 1.00-1.05 s first (1.23-1.28 s through a worker), 135-176 ms related, 15 ms identical. A
+single 0DTE options backtest: 7.45 s first in a process (worst 8.03 s; 7.66 s in a worker), 5.88-5.93 s for a related plan, 0.062 s
+for the identical one. In the page: a stored result in 133 ms, its first trade in 124 ms, the next in 35 ms, one already seen in
+17 ms. The batches of 20 and 100 configurations were not measured again; their figures above stand.
+
+These measurements showed two waits that come after the engine is up. Both are small against the backtest, and both are felt at
+every start:
+
+- **The first Library listing after a start takes about 0.8 s** (8 to 11 ms afterwards). For every stored result Strata works out
+  whether a later correction applies to it, and for backtests that means reading the stored record and looking for strike-ladder
+  gaps (profiled at 09:45 on 41 stored results: 0.89 s of the 1.20 s the listing took under the profiler). This is new tonight and is
+  why the warm start is 0.4 s slower than at 04:20. On a copy of your library (82 stored results) the first listing took 0.86 s.
+- **A full page load shows its content only after about 0.82 s**, although every file and every answer has arrived within about
+  0.05 s (traced request by request at 09:40). Home and the Library behaved the same at 04:20 (0.82 s); a result opened by its
+  address took 0.37 s then and takes 0.84 s now, so tonight's work added one wait to that page. Moving between pages inside the
+  running application is not affected (133 ms).
+
+An engineer was set on each at 09:45, working in a copy of the code; section 14 says what landed.
 
 ## 5. What the simulated users found and what was done
 
@@ -416,14 +442,22 @@ Yahoo answered 429, Stooq showed a bot check, CME was blocked, and no free sourc
 
 ## 12. What you can do right now
 
-First check that your Strata.app runs tonight's code: http://127.0.0.1:8765/api/health should report engine 7.2.4 (section 14 says
-whether the installation was done). If it reports 7.1.0, the application has not been restarted on the new code and what follows does
-not apply yet.
+**First: quit Strata and open it again.** Strata 13.0 is installed in /Applications (section 14), but the copy that stayed open
+through the night is still the earlier application, with an engine that has been running since 10 December (7.1.0), and what follows
+needs the new one. The lead did not quit it for you: when you quit, Strata asks once whether it should keep collecting data while
+it is closed, and it saves your answer as a setting, so the answer is yours. After reopening, http://127.0.0.1:8765/api/health should
+report engine 7.2.4. If it still reports 7.1.0 (possible if you choose to keep collecting, because the engine then stays running),
+choose Restart Strata in the application's menu. Until then the open window can show pages that are new in V13 and fail on them,
+because the old engine does not know their requests.
 
 - Open **Library**: rows marked "out of date" say why on their page; "Run it again" stores a new result beside the old one. Start with
   the 21 backtests holding the SPY 2025-03-31 ladder-gap trade (docs/V13_AUDIT.md section 2.3 lists their ids).
 - Open **Discover** (/discover): the research record, 177 findings after merging repeats (the registry holds 190), in class order
   with their reasons, development and validation figures, and holdout status. Open "SPY/QQQ relative-volume pair" and "QQQ noise band" first.
+  The night's record was copied into your data folder (data/lab) so that the page shows it. It is a record merged from several
+  teams' registries and is read-only by design: the box for a question of your own is disabled there and says why. To investigate
+  on a record of your own, quit Strata and move data/lab aside (for example to data/lab-night); Strata then starts an empty record,
+  and the night's findings are no longer listed. Section 13, item 13, says what that choice costs.
 - Open **Futures** (/futures): read what the sample can and cannot support, "Load the sample", then ask, for example: "On NQ, how often
   did price go up 40 points before down 20 after 06:30 Pacific?" or "Which session moves NQ the most?". Expect "Short history" on every
   answer.
@@ -471,11 +505,19 @@ Nothing below was decided for you. Each item says what each choice would change.
     the replay.
 11. **Studies spanning 2016** (data-time-7): answering open/high/low on minute sessions only would restructure every pre-2016 gap or
     range study; today the result discloses the mix.
+12. **What quitting Strata does to the data collector.** Strata asks this once, the first time you quit with the collector on: keep
+    collecting while it is closed (the engine stays running) or stop when you quit. The lead did not answer it, which is why your
+    open copy was not restarted (section 12).
+13. **Which research record Discover works on.** Tonight's merged record (in data/lab) can be read but not added to. A record of
+    your own starts empty: it would not count the 18,944 configurations already tried tonight, so anything you then test after having
+    read tonight's findings would be judged against too few attempts. Keeping the night's record keeps that count honest but leaves
+    the question box disabled. Letting an own record sit beside a read-only reference record, with the attempts counted together, is
+    new work.
 
 ## 14. Commits and the build server
 
-All of tonight's work up to 06badb3 is pushed and the build server passed on it; one later commit (the speed change) was local when this
-was written.
+Everything is pushed. The build server passed on eab4b7f, the last commit of code; the commits after it change this document, the
+evidence, and whatever the last lines of this section name.
 
 - Pushed at 05:02 (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the build failure you knew of, then green),
   45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
@@ -489,16 +531,51 @@ was written.
   suite_0750.log). Browser tests the build server's way on a copy of the 07:48 tree: 132 passed, 0 failed, 0 skipped
   (fixes/w6-e2e.md).
 - The build server on 06badb3 (run 48820534100): passed.
-- Committed locally at about 08:03, not pushed when this was written: 31281de (options engine speed, section 4).
+- Committed at about 08:03: 31281de (options engine speed, section 4); pushed at 09:17 with the commits below.
 - After 06badb3 the tree changed again: engine 7.2.4 and the second review's corrections, the held-out users' corrections and the
   integration (fixes/w7a-*, w7c-*, w7-*, w8-backend.md, w8-frontend.md). Those changes were tested file by file by their engineers
-  (w8-backend: 280 and 969 tests passed, 0 failed; w8-frontend: its test files passed and the type check was clean); no full suite had
-  run on them when this was written.
+  (w8-backend: 280 and 969 tests passed, 0 failed; w8-frontend: its test files passed and the type check was clean); the full runs on that
+  tree are below.
 - The second review (21 findings; 4 high): docs/V13_AUDIT.md section 4.14; 18 corrected, 3 not (section 3).
 - The live test of the assistant (four real turns, every figure exact): section 6.
-LEAD TO FILL: the commits made after 31281de (hashes and one line each) and the build server's result on the last push.
-LEAD TO FILL: the final full backend run's counts (passed / skipped / failed), the type check, the production build, the final browser run's counts, the macOS lifecycle test, the look-ahead tests.
-LEAD TO FILL: the installation: Strata.app rebuilt and installed, the version /api/health reports, data and research still present (and whether the laboratory record was copied to data/lab), whether the futures sample files were copied to data/imports/futures_sample/.
+- Committed at 09:16 and pushed at 09:17 (06badb3..eab4b7f, with 31281de): 5a70115 (options engine 7.2.4: sizing by the loss at the
+  stop counts slippage; price exits recorded as they happened), 5fb3563 (futures: an account that falls through zero says so; an
+  import asks before replacing stored bars), a568cf0 (account rules: a survival answer when there is no profit target; an unreadable
+  rule file is never overwritten), 84dee28 (research laboratory: refused investigations say so; dates on charts; holdout figures kept
+  from the assistant), d2ba157 (results: never filed under data or code that did not make them; units on measures that are not
+  percents), 027254d (pages after the held-out users), 756af5a (the report, the audit and the README), eab4b7f (browser tests).
+- The build server on eab4b7f (run 48834465823): passed. Its jobs: backend tests, performance benchmarks, reproducibility and
+  look-ahead, frontend type check and build, browser tests (on its own Chromium, which the local runs do not use). The optional job
+  that reaches live data providers is skipped by design.
+- The final checks, on the final tree with nothing edited during a run: the full backend suite 4,904 passed, 273 skipped, 0 failed
+  (09:07-09:15); the type check clean (09:07); the production build made at 09:19 by the application's own interface step, equal file
+  for file to a fresh build of eab4b7f made beside it (0 of 149 files differ; the served folder also keeps 80 files of earlier builds
+  on purpose, so that a window opened before an update can still load them); the browser suite 140 passed, 0 failed, 0 skipped
+  (09:12-09:17); the Mac application's lifecycle test 57 of 57 scenarios passed (09:20-09:34: a test copy of the application built
+  from the same sources, on its own ports and its own test data; among the scenarios a cold start, saved research and status, quit
+  and reopen, a second copy, diagnostics that hide credentials, an update whose swap fails). The look-ahead and reproducibility tests
+  (tests/test_lookahead_repro.py, tests/test_reproducibility.py) are part of the full suite and ran again as the build server's own job.
+- **The installation (09:19-09:35).**
+  - Backups first: the installed application copied to ~/Strata-backups/Strata-12.1-20261210.1331.app.backup (named so that macOS
+    does not list a second Strata); the data folder cloned to backups/data-before-v13 inside the repository folder (11,955 files, the
+    data folder's own count; the folder is not tracked by git and holds no credentials).
+  - `macos/build.sh --install` built Strata 13.0 (build 20261211.0934; its source stamp 0fea31e074e50e7a equals the sources') and
+    put it in /Applications. Your open copy was not quit, signalled or restarted (section 12 says why); the script said: "Strata is
+    open now (process 70759). Quit it and open it again to use the new build."
+  - Added to your data folder, as new folders only; nothing that existed was changed: data/imports/futures_sample/ (the 50 sample
+    files, 17 MB, which "Load the sample" on the Futures page reads), data/lab/ (the night's merged research record: 2,753 files,
+    266 MB, identical to the record the research report describes), data/cache/lab/006073c4ed9624c4/calendar.npz (the session dates
+    for the findings' charts). Deleting those three removes everything that was added.
+  - **Not verified: the first start of the installed 13.0 application on your real data folder**, because that needs the quit above.
+    Verified instead: the same sources as a test application (the 57 lifecycle scenarios), and the final code as a server on a copy
+    of your data folder with the additions (09:21): /api/health reports 7.2.4 and code unchanged since the start; Claude Code found
+    (2.1.339), signed in, ready; the Library lists 361 entries (among the first 200: 35 marked as changed by a later correction, 6 as
+    made with an earlier engine); the 41 stored studies and backtests among those 200 all opened; the research record shows 168
+    families, 18,944 configurations, 24 candidates, 20 validated, 0 holdouts spent, 177 findings listed of 190 recorded; a finding
+    opened with its session dates; the Futures page saw the 50 sample files.
+  - To go back to the earlier application: quit Strata, move /Applications/Strata.app to the Trash, copy the backup to
+    /Applications/Strata.app. The earlier application would then run the new code all the same, because Strata.app runs the code in
+    this repository folder; going back to the earlier code as well means checking out the commit it was built from (6411a65).
 
 ## 15. Incidents
 
@@ -546,3 +623,8 @@ LEAD TO FILL: the installation: Strata.app rebuilt and installed, the version /a
   03:59, the users' round at 05:50 on the integrated build).
 - **A fix workflow was stopped right after its browser-test engineer started** (06:45), before any edit, so that the browser tests would
   run on a tree whose engine was not mid-edit.
+- **Your open Strata was left running while the new files went in.** The interface was rebuilt for the installation at 09:19 and the
+  application in /Applications was replaced at 09:34, with the earlier application still open, because quitting it was not the
+  lead's to do (section 12). Until you quit and reopen it, that window is the earlier application with an engine from 10 December,
+  serving the new interface's files: pages that are new in V13 can fail there, and old ones may meet answers in a shape they do not
+  expect. Nothing is written wrongly by this; it ends with the restart.
