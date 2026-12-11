@@ -192,8 +192,8 @@ def test_stale_is_null_for_a_current_result_and_says_how_many_sessions_were_stor
     kit.store.rebuild_manifest(SYM)
     AF.clear()
     got = kit.call("get_result", {"result_id": first["result_id"]})
-    # users r2 C-3: `level` is "affected" when running it again would change it (here: a session stored after its open period)
-    assert got["stale"] == {"engine": AF.current(), "current": AF.current(), "can_rerun": True, "level": "affected",
+    # users r2 C-3, V13 fix9 contract C-C: a session stored after its open period and no correction applies: level "data"
+    assert got["stale"] == {"engine": AF.current(), "current": AF.current(), "can_rerun": True, "level": "data",
                             "reasons": [f"Its period has no end date, and 1 session was stored after its last one ({DAYS[59].isoformat()})."]}
     assert "stale_next" in got and files(kit) == kept, "staleness is never written into the record"
     listed = kit.call("list_research", {"kind": "result"})

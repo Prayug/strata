@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import numpy as np
 import polars as pl
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +34,11 @@ jobs: JobManager | None = None
 STARTED = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")  # when this server process came up
 
 standby = False  # True while another machine holds the data directory: this copy has not opened the database
+
+# V13 fix9: the research library's list is worked out once in the background after this process first answered /api/health over
+# a socket (a real start: never for the in-process test client, a tool server or a pool worker, which do not serve this app)
+library_warm = {"due": False}
+_library_warm_once = __import__("threading").Lock()
 
 
 @asynccontextmanager
@@ -77,6 +82,7 @@ async def lifespan(app: FastAPI):
             st["sched"] = Scheduler(jobs)  # does nothing unless the collector is switched on in its settings
             st["sched"].start()
         standby = False
+        library_warm["due"] = os.environ.get("STRATA_LIBRARY_WARM", "1") != "0"
 
     def wait_then_start():
         # standby: the database is not opened until the copy that holds the data directory has gone
@@ -97,6 +103,12 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=wait_then_start, name="strata-standby", daemon=True).start()
     yield
     stop.set()
+    library_warm["due"] = False
+    try:
+        from strata.plan import library as _library
+        _library.stop_warm()  # V13 fix9: a warm-up of the research library still running ends after the record it is on
+    except Exception:  # noqa: BLE001  (stopping must go on)
+        pass
     shutdown.mark()  # every stream that never ends by itself ends now
     try:
         from strata.ai import claude_code
@@ -288,9 +300,16 @@ def store() -> MarketStore:
 
 # ======================================================================= meta
 @app.get("/api/health")
-def health():
+def health(request: Request, background_tasks: BackgroundTasks):
     """Answers in every state. `standby` describes the copy of Strata that holds the data directory when this one may not open it."""
     from strata.core import instance
+    if library_warm["due"] and not standby:
+        from strata.api import peer
+        if not peer.in_process(request):
+            with _library_warm_once:  # two first answers at once: one of them starts it
+                due, library_warm["due"] = library_warm["due"], False
+            if due:
+                background_tasks.add_task(_warm_library)  # run after this answer has been sent
     s_ = instance.status()
     if standby and not s_.get("standby"):
         s_ = {"standby": True, "starting": True, "message": "The other copy of Strata has gone: this one is starting."}
@@ -299,6 +318,15 @@ def health():
     # can tell its own server from another, and code changed since from code that is running
     return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None,
             "pid": os.getpid(), "started": STARTED, "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
+
+
+def _warm_library() -> None:
+    """V13 fix9: start the library's warm-up (a daemon thread: it never delays the server's stop; strata.plan.library.warm)."""
+    try:
+        from strata.plan import library as L
+        L.start_warm()
+    except Exception as e:  # noqa: BLE001  (a warm-up that cannot start changes nothing: the first request works it out)
+        print(f"[strata] warming the research library did not start: {type(e).__name__}", flush=True)
 
 
 @app.get("/api/meta")

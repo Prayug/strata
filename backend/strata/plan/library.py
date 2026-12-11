@@ -40,7 +40,7 @@ NY = I.NY
 GROUP_GAP_SECONDS = 30 * 60
 MAX_SESSIONS_SHOWN = 10
 RECORDS_KEPT = 8
-GROUP_ID = re.compile(r"^[cst][0-9A-Za-z_-]{1,64}$")
+GROUP_ID = re.compile(r"^[cstr][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,7}$")
 USES_LABEL = re.compile(r"of result ([0-9a-f]{12})\b")
 KINDS = ("study", "backtest", "conversation", "notebook", "run")
@@ -340,7 +340,8 @@ def _db_entries() -> list[dict]:
                 syms = (json.loads(r["summary"] or "{}") or {}).get("symbols")
             except (ValueError, AttributeError):
                 syms = None
-            out.append({"ref": f"run:{r['id']}", "kind": "run", "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
+            out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"])),
+                        "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
                         "symbol": syms[0] if isinstance(syms, list) and syms and isinstance(syms[0], str) else None, "status": None,
                         "created": r["created_at"] or "", "source": "older_run", "source_label": SOURCE_LABELS["older_run"], "href": f"/results/{r['id']}",
                         "group": "", "seq": None, "uses": [], "consulted": [], "_reading": "", "_id": str(r["id"]), "_origin": None})
@@ -348,6 +349,37 @@ def _db_entries() -> list[dict]:
         return out
     finally:
         con.close()
+    return out
+
+
+_run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns), `stale` of that older run)
+
+
+def _run_stale(run_id: str) -> dict | None:
+    """`stale` of an older run (V13 fix9, contract C-D): level "affected" with the notices its own page shows (/api/runs/<id>,
+    plan/affected.py `notices`, the same function on the same stored file), exactly when that page says it may be out of date;
+    None otherwise. The final walk found 147 of 269 older runs saying so on their page while the Library listed them as not out
+    of date. Worked out once per stored file (kept until its size or time changes), so only the first listing reads the files."""
+    from strata.api.results import run_dir
+    from strata.plan import affected as AF
+    try:
+        p = run_dir(run_id) / "result.json"
+        st = p.stat()
+    except (OSError, ValueError):  # a run id that is not one (InvalidRunId is a ValueError) or a run with no stored result
+        return None
+    sig = (st.st_size, st.st_mtime_ns)
+    hit = _run_stale_memo.get(str(p))
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    try:
+        result = json.loads(p.read_text())
+        said = AF.notices(result) if isinstance(result, dict) else []
+    except Exception:  # noqa: BLE001  (as the run's page: a notice that cannot be worked out is left out)
+        said, result = [], None
+    meta = result.get("meta") if isinstance(result, dict) and isinstance(result.get("meta"), dict) else {}
+    out = ({"engine": meta.get("engine_version"), "current": AF.current(), "reasons": list(said), "can_rerun": False, "level": "affected"}
+           if said else None)
+    _run_stale_memo[str(p)] = (sig, out)
     return out
 
 
@@ -431,7 +463,8 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
 def _group_all(items: list[dict]) -> list[dict]:
     """Give every entry its group and return the groups (CONTRACT C). Results that share origin.conversation (or else
     origin.session) form one group, with the conversation's own entry; a notebook is a group with the results made in it;
-    results without origin, and older runs, are grouped by time (a gap of more than 30 minutes starts a new group)."""
+    results without origin, and older runs, are grouped by time (a gap of more than 30 minutes starts a new group); a result made
+    from a page goes with the result it was run again from (V13 fix9), and stands alone when it was run again from none."""
     members: dict[str, list[dict]] = {}
     how: dict[str, str] = {}
 
@@ -441,10 +474,13 @@ def _group_all(items: list[dict]) -> list[dict]:
         how.setdefault(gid, h)
 
     timed: dict[str, list[dict]] = {"result": [], "run": []}
+    by_page: list[dict] = []
     for e in items:
         o = e.get("_origin")
         if e["kind"] in ("conversation", "notebook"):
             put("c" + e["_id"], e, "conversation")
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") == "page":
+            by_page.append(e)  # V13 fix9: grouped below by the result it was run again from, never by the browser's session
         elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
             put("c" + str(o["conversation"]), e, "conversation")
         elif o and o.get("session") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["session"])):
@@ -460,6 +496,25 @@ def _group_all(items: list[dict]) -> list[dict]:
                 gid = "t" + e["_id"]
             put(gid, e, "time")
             last = t if t is not None else last
+    # A result made from a page belongs with the result it was run again from: the first of its chain of page results, or the
+    # group of the result the chain started from when that one was not made from a page (a group grouped by time says its
+    # results were saved within half an hour of each other and that where they came from was not recorded, neither true of a
+    # page's result: those page results then form their own group under that result's id); one with no parent stands alone.
+    # The final walk: grouped by the browser's session, an unrelated SPY study said "Part of Strategy A, gross (no commission,
+    # no slippage)" and the Library filed six unrelated results under that title.
+    results = {e["_id"]: e for e in items if e["kind"] in ("study", "backtest")}
+    paged = {id(e) for e in by_page}
+    for e in by_page:
+        root, seen = e, {e["_id"]}
+        while (up := results.get(root.get("_again") or "")) is not None and up["_id"] not in seen and id(up) in paged:
+            root = up
+            seen.add(up["_id"])
+        if up is not None and up["_id"] not in seen and up.get("group") and how.get(up["group"]) != "time":
+            put(up["group"], e, how[up["group"]])  # the chain started from a result of a conversation or session
+        elif up is not None and up["_id"] not in seen:
+            put("r" + up["_id"], e, "session")
+        else:
+            put("r" + root["_id"], e, "session")
     groups = []
     for gid, es in members.items():
         es.sort(key=lambda e: ((e["seq"] if e["seq"] is not None else 10 ** 9) if how[gid] != "time" else 0, str(e["created"]), e["_id"]))
@@ -629,6 +684,7 @@ def subtitles() -> dict[str, str]:
 
 
 def _all() -> tuple[list[dict], list[dict]]:
+    _await_warm()  # V13 fix9: while the start-up's warm-up fills the memos, wait for it rather than do the same work beside it
     items = [_result_entry(h) for h in heads()] + _db_entries()
     subs = subtitles()
     for e in items:
@@ -896,12 +952,112 @@ def stale_of(rid: str, rec: dict | None = None) -> dict | None:
     """`stale` of a stored result: None when the current engine on the data as it is now would calculate it, otherwise
     {"engine", "current", "reasons", "can_rerun"}. Each record is read for it once per process (records never change)."""
     from strata.plan.toolkit import stale_with_level
+    _await_warm()  # V13 fix9: a result's page asked during the warm-up waits for it (it would work out the same facts beside it)
     try:  # plan/affected.py's `stale`, with its `level` (C-3)
         return stale_with_level(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
     except Exception:  # noqa: BLE001  (a record that cannot be judged is shown without the mark, never hidden)
         import logging
         logging.getLogger("strata.plan").exception("staleness of %s", rid)
         return None
+
+
+# ----------------------------------------------------------------------------- the warm-up after a start (V13 fix9)
+# The first listing after a start used to take about a second: every record's staleness facts (plan/affected.py facts_of, the
+# strike ladders of review E1 among them), the parsed heads and the subtitles were worked out by that request. The serving engine
+# now works them out once, in a background thread, right after it first answered /api/health (strata.api.app): with the same
+# functions, into the same memos a request fills, so an answer is the same whoever filled them. A request that arrives meanwhile
+# waits for the warm-up (at most WARM_WAIT_SECONDS) instead of repeating its work. A warm-up that fails, or is stopped because the
+# server stops (strata.api.app's lifespan), leaves no memo behind (_forget_warm), and a request then works everything out as it did
+# before. Nothing is written anywhere.
+WARM_WAIT_SECONDS = 60.0
+_warm_cv = threading.Condition()
+_warm: dict = {"thread": None, "runs": 0, "failed": 0}  # the thread warming now (or None); how many warm-ups ran, and failed
+_warm_stop = threading.Event()
+
+
+def _await_warm(timeout: float | None = None) -> None:
+    """Return at once unless another thread is warming the memos; then wait until it is done (or `timeout` seconds passed)."""
+    if _warm["thread"] is None:
+        return
+    me = threading.current_thread()
+    with _warm_cv:
+        if _warm["thread"] is None or _warm["thread"] is me:
+            return
+        _warm_cv.wait_for(lambda: _warm["thread"] is None, WARM_WAIT_SECONDS if timeout is None else timeout)
+
+
+def warm() -> bool:
+    """Work out what the library's list needs, record by record: each record's staleness facts (`stale_of`, as `_result_entry`
+    asks for them) and its subtitle facts (`_record_facts`, as `subtitles` reads them), then the list itself (thrown away; the memos
+    stay). True when it ran to the end. False when another warm-up is running, when it failed, or when the server began to stop
+    (`stop_warm`, looked at between two records): its memos are then cleared, as if it had never run."""
+    me = threading.current_thread()
+    with _warm_cv:
+        if _warm["thread"] is not None and _warm["thread"] is not me:
+            return False
+        if _warm["thread"] is None:
+            _warm_stop.clear()  # called directly (start_warm claims the slot for its thread, and clears this, before starting it)
+        _warm["thread"] = me
+        _warm["runs"] += 1
+    ok = False
+    try:
+        for h in heads():
+            if _warm_stop.is_set():
+                break
+            stale_of(str(h["result_id"]))
+        root = results_dir()
+        for p in (sorted(root.glob("*.json")) if root.is_dir() else []):
+            if _warm_stop.is_set():
+                break
+            if not p.name.endswith(".head.json") and (sig := _stat(p)) is not None:
+                _record_facts(p, sig)
+        if not _warm_stop.is_set():
+            _all()
+            ok = True
+    except Exception:  # noqa: BLE001  (a warm-up that fails must not stop anything: requests work it out as before)
+        import logging
+        logging.getLogger("strata.plan").exception("warming the library failed; the first request works it out")
+        _warm["failed"] += 1
+    finally:
+        if not ok:
+            try:
+                _forget_warm()
+            except Exception:  # noqa: BLE001
+                pass
+        with _warm_cv:
+            _warm["thread"] = None
+            _warm_cv.notify_all()
+    return ok
+
+
+def _forget_warm() -> None:
+    """Every memo the list fills, emptied: what a warm-up that did not finish worked out is not kept."""
+    clear_cache()
+    _facts_of_file.clear()
+    _subs.clear()
+
+
+def stop_warm() -> None:
+    """The server is stopping: a warm-up still running ends after the record it is on (it is a daemon thread in any case)."""
+    _warm_stop.set()
+
+
+def start_warm() -> threading.Thread | None:
+    """Start `warm` in a daemon thread (it never delays the server's stop); None when one is running already."""
+    t = threading.Thread(target=warm, name="strata-library-warm", daemon=True)
+    with _warm_cv:
+        if _warm["thread"] is not None:
+            return None
+        _warm["thread"] = t
+        _warm_stop.clear()
+    try:
+        t.start()
+    except Exception:  # noqa: BLE001  (no thread could be started: nothing is warmed, requests work it out as before)
+        with _warm_cv:
+            _warm["thread"] = None
+            _warm_cv.notify_all()
+        return None
+    return t
 
 
 def _asked_again(rid: str) -> list[dict]:

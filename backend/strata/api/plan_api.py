@@ -100,10 +100,13 @@ def plan_check(req: PlanReq):
 
 def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[dict]:
     """Run a study's or an options backtest's plan that was changed from the stored result `source`, so that the new result
-    names it in its origin (`run_again_from`), as the toolkit's own run_again does after missing prices are fetched. Like
-    run_again it always calculates (an identical stored record is not returned in its place) and stores the new result beside
-    any other, never over it. None when this cannot be done here (a futures plan, a plan that is not an object, a toolkit
-    without the hook): the caller then runs the plan the ordinary way, without the link."""
+    names it in its origin (`run_again_from`), as the toolkit's own run_again does after missing prices are fetched. A new
+    result is stored beside any other, never over it. V13 fix9 (contract C-E): when an identical current record is stored (the
+    same plan on the same data by the same engine version and code), that record is returned (`reused`) instead of
+    calculating for seconds and storing a copy at a new address (the final walk: /r/f33b51e694ad, then /r/923a6edf7263, equal but
+    for id and time); its own link is not rewritten, and a record made on data that changed during its run is never reused.
+    None when this cannot be done here (a futures plan, a plan that is not an object, a toolkit without the hook): the caller
+    then runs the plan the ordinary way, without the link."""
     from strata.plan import schema as S
     from strata.plan import toolkit as TK
     run, safely = getattr(kit, "_run", None), getattr(kit, "_safely", None)
@@ -115,11 +118,19 @@ def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[
         kind = "backtest" if isinstance(node, S.Backtest) else "study" if isinstance(node, S.Study) else None
         if kind is None:
             raise TK.ToolError("invalid_arguments", "Only a study or an options backtest is run again this way.")
-        return run(node, kind, question, TK._uses_of(plan), again=source)
+        return run(node, kind, question, TK._uses_of(plan), again=source, reuse=True)
     by = getattr(kit, "made_by", None)  # a person's button on a page, not the website's assistant (users r2 A9)
     with (by("page") if by else contextlib.nullcontext()):
         out = safely(go)
     return kit._answer(out["record"]) if "record" in out else out
+
+
+def _page_answer(out: dict) -> dict:
+    """The answer of a run asked from a page (contract C-E): `reused` is true when a stored identical record is returned in place
+    of a new calculation, with the toolkit's sentence (`reused_note`) and when that record was made (`reused_created`)."""
+    if isinstance(out, dict) and out.get("reused") and out.get("reused") is not True:
+        out = {**out, "reused": True, "reused_note": out["reused"]}
+    return out
 
 
 @router.post("/api/plan/run")
@@ -136,14 +147,14 @@ def plan_run(req: RunReq):
     if source and RESULT_ID.match(source):
         out = _run_from(_kit(), plan, req.question, source)
         if out is not None:
-            return _tool(out)
+            return _tool(_page_answer(out))
     name = "run_backtest" if isinstance(plan, dict) and plan.get("kind") in ("backtest", "futures_backtest") else "run_study"
     args: dict = {"plan": plan}
     if req.question:
         args["question"] = req.question
     kit = _kit()
     with kit.made_by("page"):  # a person's button on a page, not the website's assistant (users r2 A9)
-        return _tool(kit.call(name, args))
+        return _tool(_page_answer(kit.call(name, args)))
 
 
 @router.get("/api/plan/guide")

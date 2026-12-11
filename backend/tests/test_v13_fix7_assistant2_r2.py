@@ -41,7 +41,8 @@ def test_stale_level_is_affected_when_a_named_correction_applies_and_older_when_
     assert named["level"] == "affected"
     data = "Its period has no end date, and 3 sessions were stored after its last one (2026-12-04)."
     added = T.with_stale_level({"engine": "7.2.4", "current": "7.2.4", "reasons": [data], "can_rerun": True}, [])
-    assert added["level"] == "affected"  # running it again would change it: more sessions
+    # V13 fix9 contract C-C: running it again would change it (more sessions), but no correction applies: its own level, "data"
+    assert added["level"] == "data"
     assert T.with_stale_level(None, []) is None
 
 

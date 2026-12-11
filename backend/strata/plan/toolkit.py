@@ -641,12 +641,13 @@ class Toolkit:
         return origin
 
     def _store(self, rec: dict, uses: list[str], batch: dict | None = None, again: str | None = None, node=None, key: str = "",
-               question: Any = None) -> dict:
+               question: Any = None, reuse: bool | None = None) -> dict:
         """Store one NEW result and its listing entry, with its provenance, and return the record as stored (V13).
 
         A stored record is never replaced. When its id is taken (the same plan, data and code were stored by another writer
         meanwhile), the stored one is returned if it may be reused; otherwise (it is withheld, reuse is switched off, or this is
-        a run_again) this result is stored under a new id, the plan's id with the identity and a count, beside the old one."""
+        a run_again that always calculates) this result is stored under a new id, the plan's id with the identity and a count,
+        beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
         from strata.config import ENGINE_VERSION
         origin = self._origin(uses, batch, again)
         rec["engine_version"] = ENGINE_VERSION
@@ -666,10 +667,10 @@ class Toolkit:
             head_now = {"result_id": rid, "kind": rec.get("kind"), **head}
             if self.results.create(rid, rec, head_now):
                 return rec
-            if again is None and not _reuse_off():
+            if (again is None if reuse is None else reuse) and not _reuse_off():
                 old = self._reusable(rid)
                 if old is not None:
-                    return self._reused(old, question, uses, batch)
+                    return self._reused(old, question, uses, batch, again)
             n += 1
             if node is None or n > 1000:
                 raise ToolError("internal", "A result of this id is already stored and no other id could be given to this one; nothing was replaced.")
@@ -717,12 +718,17 @@ class Toolkit:
             return None
         return rec
 
-    def _reused(self, rec: dict, question: Any, uses: list[str], batch: dict | None) -> dict:
-        """Hand back a stored record for an identical request. Nothing of it is changed: the repeat is noted beside it."""
+    def _reused(self, rec: dict, question: Any, uses: list[str], batch: dict | None, again: str | None = None) -> dict:
+        """Hand back a stored record for an identical request. Nothing of it is changed: the repeat is noted beside it (with the
+        result it was asked again from, when a page's "run again" asked it: the stored record's own link is never rewritten)."""
         entry = {"created": _now(), "question": _text(question, self.limits.text_chars)}
         if self.origin is not None:
             with self._lock:
                 entry["origin"] = {**self.origin, "session": self.session, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
+                if again:
+                    entry["origin"]["run_again_from"] = again
+            if getattr(self._by, "who", None):
+                entry["origin"]["by"] = self._by.who  # asked again by a person's button on a page, as `_origin` says of a stored one
         with contextlib.suppress(OSError):
             self.results.note_asked_again(rec["result_id"], entry)
         return {**rec, "_reused": True}
@@ -1115,6 +1121,7 @@ class Toolkit:
         out = _with_page(self._brief(rec), rec)
         if rec.get("_reused"):
             out["reused"] = REUSED_NOTE.format(created=rec.get("created"))
+            out["reused_created"] = rec.get("created")  # when the stored record was made (a page says it: contract C-E)
         if rec.get("_not_linked"):
             out["not_linked"] = rec["_not_linked"]  # R2-7: the result it was to be run again from was not named
         return out
@@ -1148,7 +1155,8 @@ class Toolkit:
                                      "folder (--results-dir; by default plan_results in the data folder). If Strata runs as the MCP server, it can instead be "
                                      "started again with a larger `--results-mb`. Results already stored can still be read.")
 
-    def _run(self, node, kind: str, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict:
+    def _run(self, node, kind: str, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None,
+             reuse: bool | None = None) -> dict:
         """Run one checked plan, store its result with its provenance, and return the stored record.
 
         V13 (saved-results-1): the id is the plan's, the data's and the code's (`_identity`). When a record of that id is stored
@@ -1159,15 +1167,21 @@ class Toolkit:
         again on the data as it is now, up to DATA_CHANGE_TRIES runs in all; if the data never stays the same through a run, the
         last calculation is stored marked `data_changed_during_run`, under an id of its own, said so in its notes, and never
         reused. (R2-7) `again` must name a stored result of the same kind with a plan; otherwise the plan is run as an ordinary
-        request, without the link, and the answer says so (`_not_linked`)."""
+        request, without the link, and the answer says so (`_not_linked`).
+
+        V13 fix9 (contract C-E): `reuse` None reuses only when this is not a run again (the toolkit's run_again after missing prices
+        were fetched always calculates); True (a page's "Change and run again" or "Run it again") returns an identical current
+        record (same plan, data, engine version and code: `_stored_identical`, `_reusable`) instead of calculating and storing a
+        copy beside it. The rules of R2-1 are unchanged: a record made on data that changed during its run is never reused."""
         not_linked = ""
         if again is not None:
             again, not_linked = self._again_source(again, kind)
+        reuse = again is None if reuse is None else reuse
         key = self._identity(node)
-        if again is None:
+        if reuse:
             old = self._stored_identical(node, key)
             if old is not None:
-                return self._linked(self._reused(old, question, uses, batch), not_linked)
+                return self._linked(self._reused(old, question, uses, batch, again), not_linked)
         self._room_for_a_result()
         seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         changed = False
@@ -1179,10 +1193,10 @@ class Toolkit:
                 break
             if tries == DATA_CHANGE_TRIES:
                 changed = True
-            elif again is None:  # the data as it is now may have been calculated meanwhile by another request
+            elif reuse:  # the data as it is now may have been calculated meanwhile by another request
                 old = self._stored_identical(node, key)
                 if old is not None:
-                    return self._linked(self._reused(old, question, uses, batch), not_linked)
+                    return self._linked(self._reused(old, question, uses, batch, again), not_linked)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
@@ -1195,7 +1209,7 @@ class Toolkit:
             key = f"{key}|data changed during the run"  # never an id a request is looked up under (`_stored_identical`)
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
-        return self._linked(self._store(rec, uses, batch, again, node=node, key=key, question=question), not_linked)
+        return self._linked(self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse), not_linked)
 
     def _again_source(self, source: str, kind: str) -> tuple[str | None, str]:
         """(source, "") when `source` names a stored result of this kind ("study" or "backtest") with a plan, the only thing a
@@ -1871,15 +1885,17 @@ class Toolkit:
 # either calculation, the differences with their values, the failed checks' details and examples, notes that hold a
 # number) is under ONE key, `unconfirmed`, whose first field says what it is. The stored record is unchanged.
 def with_stale_level(st: dict | None, engine_reasons: list[str]) -> dict | None:
-    """`stale` with its `level` (users r2 B1, contract C-3): "affected" when a named correction of plan/affected.py applies to the
-    record (its reasons hold more than the engine-version sentence), or sessions were stored after its open-ended period (running it
-    again would change it too); "older" when only the engine-version sentence does: made by an earlier engine, no named correction
-    applies. A page shows one line by level and the sentences behind it."""
+    """`stale` with its `level` (users r2 B1, contract C-3; V13 fix9 contract C-C), in this precedence: "affected" when a named
+    correction of plan/affected.py applies to the record (its engine reasons hold more than the version sentence); "data" when no
+    correction applies but sessions were stored after the last one of its open-ended period (running it again would change it, yet
+    nothing was corrected: the final walk found three such studies told "a correction made since applies"); "older" when only the
+    engine-version sentence does: made by an earlier engine, no named correction applies. A page shows one line by level and the
+    sentences behind it."""
     if not st:
         return st
     named = len(engine_reasons) > 1                       # engine_reasons()[0] is the version sentence; every later one is a correction
     data_added = len(st.get("reasons") or []) > len(engine_reasons)
-    return {**st, "level": "affected" if named or data_added else "older"}
+    return {**st, "level": "affected" if named else "data" if data_added else "older"}
 
 
 def stale_with_level(path: Path, store=None, rec: dict | None = None) -> dict | None:
