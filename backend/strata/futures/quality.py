@@ -1,0 +1,125 @@
+"""The data-quality report of one futures dataset (design section 2.3). It counts; it never repairs."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import numpy as np
+import polars as pl
+
+from strata.futures import sessions
+from strata.futures import types as T
+
+
+def _ny_minutes(frame: pl.DataFrame) -> pl.DataFrame:
+    loc = pl.col("ts").dt.convert_time_zone(T.NY)
+    return frame.with_columns((loc.dt.hour().cast(pl.Int32) * 60 + loc.dt.minute().cast(pl.Int32)).alias("_m"), loc.dt.weekday().alias("_wd"), loc.dt.hour().alias("_h"))
+
+
+def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, duplicates_dropped: int | None = None,
+           rolls: pl.DataFrame | None = None) -> dict:
+    n = frame.height
+    out: dict = {"series": info.series_id, "provider": info.provider, "res": info.res, "kind": info.kind, "bars": n,
+                 "first": None, "last": None, "trade_dates": 0, "warnings": [], "usable_for": []}
+    if n == 0:
+        out["warnings"].append("no bars")
+        return out
+    bs = info.bar_seconds
+    daily = bs >= 86400
+    out["first"], out["last"] = frame["ts"].min().isoformat(), frame["ts"].max().isoformat()
+    per = frame.group_by("trade_date").len()
+    out["trade_dates"] = per.height
+    out["first_trade_date"], out["last_trade_date"] = str(frame["trade_date"].min()), str(frame["trade_date"].max())
+    out["bars_per_trade_date"] = {"median": float(per["len"].median()), "min": int(per["len"].min()), "max": int(per["len"].max())}
+    out["duplicates_dropped"] = duplicates_dropped
+    out["null_prices"] = int(frame.select(pl.any_horizontal([pl.col(c).is_null() for c in T.PRICE_COLUMNS]).sum()).item())
+    bad = frame.filter((pl.col("high") < pl.col("low")) | (pl.col("open") > pl.col("high")) | (pl.col("open") < pl.col("low"))
+                       | (pl.col("close") > pl.col("high")) | (pl.col("close") < pl.col("low"))
+                       | pl.any_horizontal([pl.col(c) <= 0 for c in T.PRICE_COLUMNS]))
+    out["bad_bars"] = {"count": bad.height, "examples": [r.isoformat() for r in bad["ts"].head(5).to_list()]}
+    tick = spec.tick_size
+    offs = frame.select(pl.any_horizontal([((pl.col(c) / tick) - (pl.col(c) / tick).round(0)).abs() > 1e-6 for c in T.PRICE_COLUMNS]).sum()).item()
+    out["off_tick"] = {"count": int(offs), "share": round(offs / n, 6)}
+    vol = frame["volume"]
+    out["volume_null"] = int(vol.is_null().sum())
+    out["zero_volume_share"] = round(float((vol == 0).sum()) / n, 6) if vol.null_count() < n else None
+    if not daily:
+        f = _ny_minutes(frame)
+        out["in_break"] = int(f.filter((pl.col("_m") >= 17 * 60) & (pl.col("_m") < 18 * 60)).height) if spec.calendar != "always" else None
+        out["outside_week"] = int(f.filter(((pl.col("_wd") == 5) & (pl.col("_m") >= 17 * 60)) | (pl.col("_wd") == 6)
+                                           | ((pl.col("_wd") == 7) & (pl.col("_m") < 18 * 60))).height) if spec.calendar != "always" else None
+        byh = f.group_by("_h").agg(pl.col("volume").sum()).sort("volume", descending=True)
+        top = int(byh["_h"][0]) if byh.height and vol.null_count() < n else None
+        out["timezone_check"] = {"busiest_ny_hour": top, "ok": top in (9, 10, 15) if top is not None else None}
+        if top is not None and top not in (9, 10, 15) and spec.calendar != "always":
+            out["warnings"].append(f"the busiest New York hour is {top}:00, not 09:00-10:00 or 15:00-16:00: the time zone may be read wrongly")
+    st = sessions.session_table(frame)
+    closed = st.filter(pl.col("status") == "closed")
+    out["weekdays_without_bars"] = [{"date": str(d), "label": "nyse_holiday" if h else "unexplained"}
+                                    for d, h in zip(closed["trade_date"].to_list(), closed["nyse_holiday"].to_list())]
+    if not daily:
+        short = st.filter(pl.col("status") == "short")
+        out["short_sessions"] = [{"date": str(d), "last_bar_ends_ny": (t + timedelta(seconds=bs)).astimezone(sessions.NYZ).strftime("%H:%M")}
+                                 for d, t in zip(short["trade_date"].to_list(), short["last_ts"].to_list())]
+        ts = frame["ts"].dt.epoch("s").to_numpy()
+        td = frame["trade_date"].to_numpy()
+        same = td[1:] == td[:-1]
+        dt = np.diff(ts)
+        missing = (dt // bs - 1)
+        # a gap inside one trade date that is not the 17:00-18:00 break (the break falls between trade dates)
+        sel = same & (missing > 5)
+        out["gaps_inside_sessions"] = {"count": int(sel.sum()), "largest_bars": int(missing[sel].max()) if sel.any() else 0,
+                                       "largest_at": frame["ts"][int(np.argmax(np.where(sel, missing, -1)))].isoformat() if sel.any() else None}
+        out["missing_bars_inside_sessions"] = int(np.where(same & (missing > 0), missing, 0).sum())
+    c = frame["close"].to_numpy()
+    runs, cur = 0, 1
+    for k in range(1, len(c)):
+        cur = cur + 1 if c[k] == c[k - 1] else 1
+        if cur == 20:
+            runs += 1
+    out["flat_runs"] = runs
+    if info.kind == "contract" and info.front_from:
+        back = frame.filter(pl.col("trade_date") < info.front_from)
+        out["back_month_share"] = round(back.height / n, 4)
+        out["front_from"] = str(info.front_from)
+        if back.height:
+            out["warnings"].append(f"{back.height} of {n} bars ({back.height / n:.0%}) are from before {info.front_from}, when {info.series_id} was not "
+                                   "the front contract: thin back-month trading, not front-month history")
+    if rolls is not None and rolls.height:
+        out["rolls"] = [{k: (str(v) if isinstance(v, date) else v) for k, v in r.items()} for r in rolls.iter_rows(named=True)]
+        un = rolls.filter(pl.col("how") == "unlocated").height
+        out["warnings"].append(f"{rolls.height} roll windows: {rolls.height - un} rolls located by their size, {un} unlocated (each day of those windows is its own segment)")
+    if out["bad_bars"]["count"]:
+        out["warnings"].append(f"{out['bad_bars']['count']} bars with high below low, open or close outside the range, or a price at or below 0")
+    if out["off_tick"]["count"]:
+        out["warnings"].append(f"{out['off_tick']['count']} bars ({out['off_tick']['share']:.2%}) have a price off the {tick} tick grid")
+    if not daily and out.get("in_break"):
+        out["warnings"].append(f"{out['in_break']} bars start in the 17:00-18:00 New York break")
+    if not daily and out.get("outside_week"):
+        out["warnings"].append(f"{out['outside_week']} bars fall outside the trading week (Friday 17:00 to Sunday 18:00 New York)")
+    unexplained = sum(1 for w in out["weekdays_without_bars"] if w["label"] == "unexplained")
+    if unexplained:
+        out["warnings"].append(f"{unexplained} weekdays without bars that are not NYSE holidays")
+    if daily:
+        out["usable_for"].append(f"whole-day studies, {out['first_trade_date']} to {out['last_trade_date']}; nothing inside a day"
+                                 + ("; daily_basis unknown (which hours a bar covers is not stated)" if info.daily_basis in (None, "unknown") else ""))
+    else:
+        sizes = [k for k, v in T.BAR_SIZES.items() if v >= bs and v % bs == 0 and v < 86400]
+        span_from = str(info.front_from) if info.kind == "contract" and info.front_from and str(info.front_from) > out["first_trade_date"] else out["first_trade_date"]
+        out["usable_for"].append(f"bar sizes {', '.join(sizes)}; trade dates {span_from} to {out['last_trade_date']}"
+                                 + (" (front-month part)" if span_from != out["first_trade_date"] else ""))
+    return out
+
+
+def report_dataset(store, key) -> dict:
+    """The report of one stored dataset (`store` a FuturesStore)."""
+    from strata.futures import specs
+    ref = T.SeriesRef(key.provider, key.symbol)
+    frame, info = store.load(ref, key.res)
+    rolls = store.rolls(ref, key.res) if info.kind == "provider_continuous" else None
+    rep = report(frame, info, specs.get(info.root, store.m), rolls=rolls)
+    rep["dataset"] = key.id
+    d = store.m.descriptor(key)
+    for k in ("dropped_outside_hours", "dropped_bad_prices", "source_symbol", "delayed", "daily_basis", "adjustment"):
+        if k in d:
+            rep[k] = d[k]
+    return rep
