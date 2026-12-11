@@ -157,12 +157,20 @@ class RuleStrategy(Strategy):
             pnl = pos.gross_pnl(use_mid=ex.trigger_price == "mid")
             pct = pnl / pos.basis * 100
             pos.peak_pnl = max(pos.peak_pnl, pnl)
+            # A dollar target or stop is so many dollars a unit OPEN: after an exit stage closed some units it is compared with the
+            # profit of the units still open (their share of the entry cash plus their value now), not with the whole position's,
+            # which holds the cash the stage already realised (V13 fix: a profitable stage loosened the stop and tightened the
+            # target by that cash over the units left). Without a stage both are the same number.
+            orig = int(pos.meta.get("original_units") or pos.units)
+            open_pnl = pnl if pos.units >= orig else (pos.entry_cash * pos.units / orig
+                                                       + (pos.mark_value if ex.trigger_price == "mid" else pos.close_value))
+            said = f"P&L {pnl:+,.2f}" if open_pnl == pnl else f"P&L of the {pos.units} units open {open_pnl:+,.2f} (whole position {pnl:+,.2f})"
             if ex.profit_target.enabled:
                 thr = ex.profit_target.value if ex.profit_target.mode == "pct" else ex.profit_target.value * u
-                val = pct if ex.profit_target.mode == "pct" else pnl
-                tgt_thr = thr / 100 * pos.basis if ex.profit_target.mode == "pct" else thr
+                val = pct if ex.profit_target.mode == "pct" else open_pnl
+                tgt_thr = thr / 100 * pos.basis if ex.profit_target.mode == "pct" else thr + (pnl - open_pnl)  # in whole-position terms
                 if reached(val, thr):
-                    hits.append(("profit_target", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) >= target {ex.profit_target.value:g}{'%' if ex.profit_target.mode == 'pct' else ' $/unit'}"))
+                    hits.append(("profit_target", f"{said} ({pct:+.1f}% of premium) >= target {ex.profit_target.value:g}{'%' if ex.profit_target.mode == 'pct' else ' $/unit'}"))
             tight = pos.meta.get("stop_pct_after_stage")
             if tight is not None:  # an exit stage tightened the premium stop for what is left of the position
                 stop_thr = -tight / 100 * pos.basis
@@ -170,10 +178,10 @@ class RuleStrategy(Strategy):
                     hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{tight:g}% (set by exit stage {pos.meta.get('stop_stage', '')})"))
             elif ex.stop_loss.enabled:
                 thr = ex.stop_loss.value if ex.stop_loss.mode == "pct" else ex.stop_loss.value * u
-                val = pct if ex.stop_loss.mode == "pct" else pnl
-                stop_thr = -thr / 100 * pos.basis if ex.stop_loss.mode == "pct" else -thr
+                val = pct if ex.stop_loss.mode == "pct" else open_pnl
+                stop_thr = -thr / 100 * pos.basis if ex.stop_loss.mode == "pct" else -thr + (pnl - open_pnl)
                 if reached(-val, thr):
-                    hits.append(("stop_loss", f"P&L {pnl:+,.2f} ({pct:+.1f}% of premium) <= stop -{ex.stop_loss.value:g}{'%' if ex.stop_loss.mode == 'pct' else ' $/unit'}"))
+                    hits.append(("stop_loss", f"{said} ({pct:+.1f}% of premium) <= stop -{ex.stop_loss.value:g}{'%' if ex.stop_loss.mode == 'pct' else ' $/unit'}"))
             if pos.meta.get("breakeven_after_stage") and pnl <= 0 and not any(r == "stop_loss" for r, _ in hits):
                 stop_thr = 0.0 if stop_thr is None else max(stop_thr, 0.0)
                 hits.append(("stop_loss", f"total P&L {pnl:+,.2f} is back at or below zero (breakeven stop set by exit stage {pos.meta.get('stop_stage', '')})"))
@@ -739,12 +747,25 @@ class RuleStrategy(Strategy):
                 lots.append(pos)
 
     def on_snapshot(self, ctx: Context):
+        self.exit_phase(ctx)
+        self.entry_phase(ctx)
+
+    def exit_phase(self, ctx: Context):
         ctx.seq = self.tracker
         for pos in list(ctx.positions()):
             if pos.entry_ts == ctx.t:
                 continue
             self.check_exits(ctx, pos)
+
+    def entry_phase(self, ctx: Context):
+        ctx.seq = self.tracker
         self.check_adds(ctx)
         self.check_entry(ctx)
         if self.cfg.hedge.enabled:
             self._hedge(ctx)
+
+    def phases(self):
+        # a subclass that redefines on_snapshot (the day explainer, the signal scanner) is run as it wrote it
+        if type(self).on_snapshot is not RuleStrategy.on_snapshot:
+            return None
+        return self.exit_phase, self.entry_phase

@@ -352,7 +352,8 @@ def _held_a_session(**kw):
 def test_with_every_pair_stored_the_coverage_block_is_written_with_zeros_and_the_check_passes(store):
     rec = B.run(_held_a_session(), store, auditor=stub_audit)
     assert rec["status"] == "confirmed"
-    assert rec["coverage"] == {"pairs_needed": 2, "pairs_missing": 0, "trades_affected": 0, "missing": [], "truncated": False}
+    assert rec["coverage"] == {"pairs_needed": 2, "pairs_missing": 0, "trades_affected": 0, "missing": [], "truncated": False,
+                               "entries_strike_not_stored": 0}  # V13: the moments skipped because their strike was never downloaded
     c = next(c for c in rec["check"]["checks"] if c["name"] == "coverage")
     assert c["ok"] and c["detail"] == "every one of the 2 contract-days these trades were held through is in the store's index"
 
@@ -363,7 +364,8 @@ def test_a_pair_never_downloaded_withholds_the_result_and_says_which(store):
     _unindex(store, tue, occ)
     rec = B.run(_held_a_session(), store, auditor=stub_audit)
     assert rec["status"] == "withheld" and not rec["figures"]
-    assert rec["coverage"] == {"pairs_needed": 2, "pairs_missing": 1, "trades_affected": 1, "missing": [[tue.isoformat(), occ]], "truncated": False}
+    assert rec["coverage"] == {"pairs_needed": 2, "pairs_missing": 1, "trades_affected": 1, "missing": [[tue.isoformat(), occ]], "truncated": False,
+                               "entries_strike_not_stored": 0}
     [c] = [c for c in rec["check"]["checks"] if not c["ok"]]
     assert c["name"] == "coverage"
     assert c["detail"] == "1 contract-day that these trades were held through is not stored, so their exits cannot be judged: fetch them and run again"

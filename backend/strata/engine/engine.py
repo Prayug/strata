@@ -6,7 +6,8 @@ Per session:
   3. for every option snapshot time t (union across symbols, ascending):
        a. mark every open leg to the latest quote at or before t (stale quotes flagged,
           missing quotes keep the last observed mark - never a theoretical price)
-       b. run each strategy's on_snapshot(ctx): exits first, then entries
+       b. run every strategy's exits, then every strategy's entries (Strategy.phases; a strategy
+          without phases has its on_snapshot called whole, after the exits)
        c. recompute margin; liquidate on a margin deficit
   4. after the close: settle expiring legs (cash or physical), model early assignment,
      record the daily account state
@@ -106,6 +107,13 @@ class Strategy:
 
     def on_snapshot(self, ctx: "Context") -> None: ...
 
+    def phases(self):
+        """(exits, entries): two callables whose succession is exactly on_snapshot, when the strategy's snapshot is "its exits,
+        then its entries". The engine then runs EVERY strategy's exits at a tick before ANY strategy's entries, so that a position
+        another strategy closes at that very minute frees its place under the account-wide limits whatever the order of the
+        strategies. None (the default): on_snapshot is called whole, after the exits of the strategies that do give phases."""
+        return None
+
     def on_day_end(self, ctx: "Context") -> None: ...
 
     def on_position_closed(self, ctx: "Context", pos: Position) -> None: ...
@@ -127,6 +135,8 @@ class Diagnostics:
     ambiguous_exits: int = 0
     expired_orders: int = 0
     skipped_signals: list = field(default_factory=list)  # every signal that did not become a trade, with the reason
+    signal_cap: int | None = 20000  # at most so many kept (None: every one, as a research plan needs to account for each moment)
+    signals_not_kept: int = 0  # signals beyond the cap: counted, so that nobody reads their absence as "never reached"
     no_option_data: dict = field(default_factory=dict)  # symbol -> sessions with a signal clock but no stored option data
     excluded_sessions: dict = field(default_factory=dict)  # reason -> [dates]
     picks: list = field(default_factory=list)  # contract selections of filled entries: what was aimed at, what was chosen, and whether it sat on the edge of the stored strikes
@@ -153,8 +163,10 @@ class Diagnostics:
     def skip_signal(self, t: int, signal_t: int, kind: str, reason: str, strategy: str = ""):
         """Record one signal that could not be executed (kept individually so a report can
         list every skipped signal, not just a count)."""
-        if len(self.skipped_signals) < 20000:
+        if self.signal_cap is None or len(self.skipped_signals) < self.signal_cap:
             self.skipped_signals.append({"t": int(t), "signal_t": int(signal_t), "kind": kind, "reason": reason[:300], "strategy": strategy})
+        else:
+            self.signals_not_kept += 1
 
     def to_dict(self):
         d = self.__dict__.copy()
@@ -434,7 +446,7 @@ class _DayChains(dict):
 class Backtester:
     def __init__(self, cfg: BacktestConfig, store: MarketStore | None = None, strategies: list[Strategy] | None = None,
                  progress=None, should_cancel=None, record_paths: bool = True, signals_only: bool = False, extra_symbols: set[str] | None = None,
-                 sessions: set | None = None, resume: dict | None = None, keep_open: bool = False):
+                 sessions: set | None = None, resume: dict | None = None, keep_open: bool = False, keep_every_skip: bool = False):
         from strata.engine.rules import RuleStrategy
 
         self.cfg = cfg
@@ -463,6 +475,8 @@ class Backtester:
         self.should_cancel = should_cancel
         self.record_paths = record_paths
         self.diag = Diagnostics()
+        if keep_every_skip:  # a research plan gives every moment that is not a trade its own reason (strata.plan.backtest)
+            self.diag.signal_cap = None
         self.events_log: list[dict] = []
         self.chains: dict[str, DayChain | None] = _DayChains()
         self.series: dict[str, UnderlyingSeries] = {}
@@ -474,7 +488,7 @@ class Backtester:
         self.path_cols = {k: array("d") for k in ["pos", "t", "spot", "pnl_mark", "pnl_close", "delta", "gamma", "theta", "vega"]}
         self.leg_cols = {k: array("d") for k in ["pos", "t", "leg", "bid", "ask", "mid", "iv", "delta"]}
         self.intraday_equity = {"t": array("d"), "equity": array("d")}
-        self.events = Events(self.store.read_events())
+        self.events = Events(self.store.read_events({s.symbol for s in self.strategies}))
         self.splits: dict[str, dict[date, float]] = {}
         self.dividends: dict[str, dict[date, float]] = {}
         self.partial_today: dict[str, str] = {}  # symbol -> why, for today's session when its option record is stored only in part
@@ -1490,6 +1504,7 @@ class Backtester:
         for s in self.strategies:
             ctx.strategy = s
             s.on_start(ctx)
+        phased = [(s, s.phases()) for s in self.strategies]
         if self._resume is not None:
             self.restore(self._resume)
         last_t = 0
@@ -1579,9 +1594,18 @@ class Backtester:
                 ctx.is_last_tick = ti == len(clock) - 1
                 ctx._feat.clear()
                 self.mark_all(t)
-                for s in self.strategies:
+                # every strategy's exits first, then every strategy's entries (see Strategy.phases): an entry must not depend
+                # on whether the strategy that closes a position at this same minute comes before or after it in the list
+                for s, ph in phased:
+                    if ph is not None:
+                        ctx.strategy = s
+                        ph[0](ctx)
+                for s, ph in phased:
                     ctx.strategy = s
-                    s.on_snapshot(ctx)
+                    if ph is None:
+                        s.on_snapshot(ctx)
+                    else:
+                        ph[1](ctx)
                 self.margin_check(t)
                 self._peak_equity = max(self._peak_equity, self.account.equity())
                 self._day_max_bp = max(self._day_max_bp, self.account.bp_used())

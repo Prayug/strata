@@ -83,7 +83,7 @@ class _Host:
         self.iv_cache: dict = {}
         self.iv_hist: dict = {}
         self.regime_settings = {0: cfg.regime}
-        self.events = Events(store.read_events())
+        self.events = Events(store.read_events(cfg.symbol))
         meta = store.symbol_meta(cfg.symbol)
         syms = {cfg.symbol} | extra_symbols(cfg.condition)
         for st_ in cfg.sequence:
@@ -103,6 +103,17 @@ class _Host:
         if store.option_days(cfg.symbol):
             self.iv_hist[cfg.symbol] = IvHistory.load(store, cfg.symbol)
 
+
+
+def vix_prev_session(vser, ser, di: int) -> float | None:
+    """The VIX close dated the instrument's PREVIOUS SESSION (session `di` of `ser`), not the VIX file's previous row: the VIX
+    has rows on days the stock market was closed (Thanksgiving, 35 rows in all), and on the session after one the previous row
+    is that closed day. None when the VIX has no row on that date (as engine.py and the plan engine look it up)."""
+    if vser is None or di < 1:
+        return None
+    prev = ser.days[di - 1]
+    pj = int(np.searchsorted(vser.days, prev))
+    return float(vser.d_c[pj]) if pj < len(vser.days) and vser.days[pj] == prev else None
 
 def _rounded(df):
     """Prices rounded to 4 decimals as they are loaded (V11). The daily record is stored in single precision (280.68 is held
@@ -301,10 +312,7 @@ def run_study(cfg: StudyConfig | dict, store: MarketStore | None = None, max_ses
                 return True
             resl = "1d" if path_res >= 86400 else f"{path_res // 60}m"
             res_count[resl] = res_count.get(resl, 0) + 1
-            vix = None
-            if vser is not None:
-                pi = vser.prev_day_index(d)
-                vix = float(vser.d_c[pi]) if pi >= 0 else None
+            vix = vix_prev_session(vser, ser, di)
             trend, _vol = ctx.regime(cfg.symbol)
             rows.append({
                 "date": d.isoformat(), "entry_price": round(entry_px, 4), "reference": round(ref, 4), "target_level": _f(tgt), "stop_level": _f(stp),

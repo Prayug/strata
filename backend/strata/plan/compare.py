@@ -19,10 +19,11 @@ import json
 import math
 import re
 import statistics
+from bisect import bisect_right
 from itertools import combinations
 
 from strata.plan import stats
-from strata.plan.insight import SETTLED, confirmed, day_words, drawdown_dollars, histogram, money, pct, times_in_100
+from strata.plan.insight import SETTLED, confirmed, day_words, drawdown_dollars, histogram, money, pct, times_in_100, trade_slippage
 
 GRID_SLIPPAGE = [0, 1, 2, 3, 5]
 GRID_COMMISSION = [0, 0.35, 0.7, 1.0]
@@ -78,12 +79,10 @@ def recostable(record: dict) -> tuple[bool, str]:
     trades = _trades(record)
     if not trades:
         return False, "The backtest made no trade."
-    cap = _num((((record.get("_raw") or {}).get("config") or {}).get("capital") or {}).get("initial_capital"))
-    if cap is None:
-        cap = _num((plan.get("account") or {}).get("capital"))
-    used, booked, j = 0.0, 0.0, 0
-    closed = sorted(trades, key=lambda t: (_num(t.get("exit_ts")) or 0))
-    for t in sorted(trades, key=lambda t: (_num(t.get("entry_ts")) or 0)):
+    if _skipped_for_money(record):
+        return False, ("The run itself skipped entries because the account did not have the buying power for them, so other costs "
+                       "would change which trades the account can afford.")
+    for t in trades:
         if t.get("stage_exits"):
             return False, "Some positions were closed in stages, which the recalculation does not follow."
         for l in t.get("legs") or []:
@@ -97,24 +96,83 @@ def recostable(record: dict) -> tuple[bool, str]:
                 return False, "Some exits have no recorded trade price to recalculate from."
             if (l.get("exit_basis") or "") == "partly_expiration_value":
                 return False, "Some legs were closed partly before and partly at expiration, which the recalculation does not follow."
+    ok, why, used = _account_use(record, [float(t.get("pnl") or 0) for t in trades])
+    if not ok:
+        return False, why
+    return True, (f"Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and the positions "
+                  f"open at any entry never used more than {pct(used)} of the account, so the costs can be recalculated from the recorded "
+                  "prices without a new run.")
+
+
+def _skipped_for_money(record: dict) -> bool:
+    """Whether the run skipped any entry because the account could not afford it (the record's own words for the engine's
+    "insufficient buying power", plan.backtest.plain_reason)."""
+    for s in ((record.get("entries") or {}).get("skipped") or []):
+        why = str((s or {}).get("reason") or "").lower() if isinstance(s, dict) else ""
+        if "buying power" in why or "could not afford" in why:
+            return True
+    return False
+
+
+def _account_use(record: dict, pnls: list[float]) -> tuple[bool, str, float]:
+    """Walk the trades in entry order on the account they leave behind, with each trade's net profit taken from `pnls` (in the
+    order of the record's trades: its own, or recalculated at other costs): at each entry, the buying power of EVERY position
+    open at that moment (this one included) as a share of the capital plus the profit of the trades closed before it.
+    (ok, why, the largest share in percent). Not ok when the account runs out or the share reaches BUYING_POWER_SHARE: other
+    costs could then change which trades the account can afford."""
+    plan = record.get("plan") or {}
+    trades = _trades(record)
+    cap = _num((((record.get("_raw") or {}).get("config") or {}).get("capital") or {}).get("initial_capital"))
+    if cap is None:
+        cap = _num((plan.get("account") or {}).get("capital"))
+    risks = []
+    for t in trades:
         risk = _num(t.get("max_risk"))
         if risk is None:
             risk = abs(_num(t.get("entry_cash")) or 0) or None
         if risk is None or cap is None:
-            return False, "The buying power the trades used is not recorded, so it cannot be shown that costs would not change them."
-        start = _num(t.get("entry_ts")) or 0
-        while j < len(closed) and (_num(closed[j].get("exit_ts")) or 0) <= start:  # the account before this entry: capital + closed trades
-            booked += float(closed[j].get("pnl") or 0)
+            return False, "The buying power the trades used is not recorded, so it cannot be shown that costs would not change them.", 0.0
+        risks.append(risk)
+    ins = [_num(t.get("entry_ts")) or 0 for t in trades]
+    outs = [_num(t.get("exit_ts")) or 0 for t in trades]
+    order = sorted(range(len(trades)), key=lambda i: ins[i])
+    closed = sorted(range(len(trades)), key=lambda i: outs[i])
+    in_sorted = [ins[i] for i in order]
+    out_sorted = [outs[i] for i in closed]
+    cum_in, cum_out = [0.0], [0.0]
+    for i in order:
+        cum_in.append(cum_in[-1] + risks[i])
+    for i in closed:
+        cum_out.append(cum_out[-1] + risks[i])
+    used, booked, j = 0.0, 0.0, 0
+    for i in order:
+        start = ins[i]
+        while j < len(closed) and outs[closed[j]] <= start:  # capital + the trades closed before it
+            booked += pnls[closed[j]]
             j += 1
         account = cap + booked
         if account <= 0:
-            return False, "The account ran out of money, so other costs would change which trades happen."
-        used = max(used, 100 * risk / account)
+            return False, "The account ran out of money, so other costs would change which trades happen.", used
+        # every position entered by this moment and not yet closed, this one included
+        open_risk = cum_in[bisect_right(in_sorted, start)] - cum_out[bisect_right(out_sorted, start)]
+        used = max(used, 100 * open_risk / account)
     if used >= BUYING_POWER_SHARE:
-        return False, (f"A trade used {pct(used)} of the account; above {BUYING_POWER_SHARE:.0f}% other costs could change which trades the account "
-                       "can afford.")
-    return True, (f"Every trade is a fixed number of contracts priced from recorded trades, closed by time or at expiration, and no trade used more "
-                  f"than {pct(used)} of the account, so the costs can be recalculated from the recorded prices without a new run.")
+        return False, (f"The positions open at one entry used {pct(used)} of the account; above {BUYING_POWER_SHARE:.0f}% other costs could "
+                       "change which trades the account can afford."), used
+    return True, "", used
+
+
+def affordable_at(record: dict, commission_per_contract: float, slippage_percent: float, slippage_dollars: float,
+                  pnls: list[float] | None = None) -> tuple[bool, str]:
+    """Whether the recorded trades would all still have been taken at these costs: the account walked at THESE costs (a small
+    account that the record's own costs keep afloat can run out at higher ones). `pnls` = the trades recalculated at these
+    costs, when already worked out."""
+    if pnls is None:
+        pnls = [recost_trade(t, commission_per_contract, slippage_percent, slippage_dollars)["pnl"] for t in _trades(record)]
+    ok, why, _ = _account_use(record, pnls)
+    if ok:
+        return True, ""
+    return False, f"At {_cost_words({'commission_per_contract': commission_per_contract, 'slippage_percent': slippage_percent, 'slippage_dollars': slippage_dollars})}: {why[0].lower()}{why[1:]}"
 
 
 # ----------------------------------------------------------------------------- recalculating
@@ -126,7 +184,7 @@ def fill(price: float, side: int, slippage_percent: float, slippage_dollars: flo
 
 def trade_row(t: dict) -> dict:
     """A stored trade in the shape `recost` returns."""
-    pnl, comm, slip = float(t.get("pnl") or 0), float(t.get("commissions") or 0), float(t.get("slippage") or 0)
+    pnl, comm, slip = float(t.get("pnl") or 0), float(t.get("commissions") or 0), trade_slippage(t)  # as the record's figures count it
     return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
             "commissions": comm, "slippage": slip}
 
@@ -164,17 +222,31 @@ def recost(record: dict, commission_per_contract: float, slippage_percent: float
     ok, why = recostable(record)
     if not ok:
         raise ValueError(why)
-    return [recost_trade(t, float(commission_per_contract), float(slippage_percent), float(slippage_dollars)) for t in _trades(record)]
+    rows = [recost_trade(t, float(commission_per_contract), float(slippage_percent), float(slippage_dollars)) for t in _trades(record)]
+    ok, why = affordable_at(record, float(commission_per_contract), float(slippage_percent), float(slippage_dollars), [r["pnl"] for r in rows])
+    if not ok:
+        raise ValueError(why + " It needs a new run.")
+    return rows
 
 
 def rows_of(record: dict, costs: dict | None = None) -> tuple[list[dict], bool]:
     """The trades of a record as rows, recalculated at `costs` when given and possible: (rows, recosted)."""
+    rows, done, _ = _rows_why(record, costs)
+    return rows, done
+
+
+def _rows_why(record: dict, costs: dict | None) -> tuple[list[dict], bool, str]:
+    """(rows, recosted, why not) for `rows_of` and the comparison's notes."""
     if costs:
-        ok, _ = recostable(record)
+        ok, why = recostable(record)
         if ok:
             c = {**costs_setting(record), **{k: v for k, v in costs.items() if v is not None}}
-            return recost(record, c["commission_per_contract"] or 0, c["slippage_percent"] or 0, c["slippage_dollars"] or 0), True
-    return [trade_row(t) for t in _trades(record)], False
+            try:
+                return recost(record, c["commission_per_contract"] or 0, c["slippage_percent"] or 0, c["slippage_dollars"] or 0), True, ""
+            except ValueError as e:  # the account at these costs could not have taken every recorded trade
+                why = str(e)
+        return [trade_row(t) for t in _trades(record)], False, why
+    return [trade_row(t) for t in _trades(record)], False, ""
 
 
 def per_session(x) -> dict[str, float]:
@@ -213,32 +285,61 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
     mi = stats.mean_interval(diffs)
     na, nb = a_label or a_id, b_label or b_id
     n = len(common)
-    if not n:
-        verdict = f"{na} and {nb} have no session in common, so they cannot be compared session by session."
-    elif not a_better and not b_better:
-        verdict = (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} and {nb} made exactly the same on every one, "
-                   "so there is no difference to test.")
-    elif mi is None:
-        verdict = f"{na} and {nb} share only {n} session{'s' if n != 1 else ''}, too few to compare."
-    else:
-        m = mi["mean"]
-        lead = (f"Over the {n:,} sessions both traded, {na} made {money(abs(m))} a session {'more' if m >= 0 else 'less'} than {nb} "
-                "on average."
-                if round(m, 2) else f"Over the {n:,} sessions both traded, {na} and {nb} made the same on average.")
-        if mi["low"] <= 0 <= mi["high"]:
-            verdict = (f"{lead} That could well be chance: the difference is within what chance alone gives (its 95% range, "
-                       f"{money(mi['low'])} to {money(mi['high'])} a session, includes zero).")
-        else:
-            verdict = (f"{lead} That is unlikely to be chance alone: with no real difference, one this large would come up "
-                       f"{times_in_100(mi['p_value'])} (its 95% range, {money(mi['low'])} to {money(mi['high'])} a session, "
-                       "does not include zero).")
-        if n < 30:
-            verdict += " Fewer than 30 sessions are too few to say much."
+    fixed = n > 1 and len(set(rounded)) == 1 and rounded[0] != 0  # the same amount on every session: a cost, not chance
+    if fixed and mi:
+        mi = {**mi, "t": None, "p_value": None, "low": mi["mean"], "high": mi["mean"]}
     top = sorted(common, key=lambda d: (-abs(a[d] - b[d]), d))[:10]
-    return {"a": a_id, "b": b_id, "n": n, "mean_difference": mi["mean"] if mi else (diffs[0] if n == 1 else None),
-            "interval_95": [mi["low"], mi["high"]] if mi else None, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
-            "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": sign_test(a_better, b_better), "verdict": verdict,
-            "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top]}
+    out = {"a": a_id, "b": b_id, "n": n, "mean_difference": mi["mean"] if mi else (diffs[0] if n == 1 else None),
+           "interval_95": [mi["low"], mi["high"]] if mi else None, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
+           "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed else sign_test(a_better, b_better),
+           "same_every_session": fixed, "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top]}
+    out["verdict"] = _pair_verdict(out, na, nb)
+    return out
+
+
+def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, tests: int = 1) -> str:
+    """The sentence of a pair. With `tests` pairs on one page, the chance figure is the Holm-adjusted `p_adjusted`: twelve
+    strategies make 66 pairs, and an uncorrected 5% test named a winner on three pages in four of pure noise."""
+    n, iv, m = pr["n"], pr.get("interval_95"), pr.get("mean_difference")
+    if not n:
+        return f"{na} and {nb} have no session in common, so they cannot be compared session by session."
+    if not pr["a_better"] and not pr["b_better"]:
+        return (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} and {nb} made exactly the same on every one, "
+                "so there is no difference to test.")
+    if pr.get("same_every_session"):
+        return (f"Over the {n:,} sessions both traded, {na} made exactly {money(abs(m))} a session {'more' if m >= 0 else 'less'} than "
+                f"{nb} on every one: a fixed difference (such as a cost), not a matter of chance, so no test is made.")
+    if iv is None:
+        return f"{na} and {nb} share only {n} session{'s' if n != 1 else ''}, too few to compare."
+    lead = (f"Over the {n:,} sessions both traded, {na} made {money(abs(m))} a session {'more' if m >= 0 else 'less'} than {nb} "
+            "on average."
+            if round(m, 2) else f"Over the {n:,} sessions both traded, {na} and {nb} made the same on average.")
+    rng = f"its 95% range, {money(iv[0])} to {money(iv[1])} a session"
+    if iv[0] <= 0 <= iv[1]:
+        verdict = f"{lead} That could well be chance: the difference is within what chance alone gives ({rng}, includes zero)."
+    elif tests > 1 and p_adjusted is not None and p_adjusted >= 0.05:
+        verdict = (f"{lead} On its own the difference looks unlikely to be chance ({rng}, does not include zero), but {tests} pairs were "
+                   f"compared here, and allowing for that, one this large somewhere among them would come up {times_in_100(p_adjusted)} "
+                   "with no real difference: it could be chance.")
+    else:
+        p = p_adjusted if tests > 1 and p_adjusted is not None else pr.get("p_value")
+        verdict = (f"{lead} That is unlikely to be chance alone: with no real difference, one this large would come up "
+                   f"{times_in_100(p)}" + (f" allowing for the {tests} pairs compared" if tests > 1 else "") + f" ({rng}, does not include zero).")
+    if n < 30:
+        verdict += " Fewer than 30 sessions are too few to say much."
+    return verdict
+
+
+def holm(ps: list[float | None]) -> list[float | None]:
+    """Holm's step-down adjustment of the p-values of one page (None stays None and is not counted)."""
+    idx = sorted((i for i, p in enumerate(ps) if p is not None), key=lambda i: ps[i])
+    m = len(idx)
+    out: list[float | None] = [None] * len(ps)
+    run = 0.0
+    for rank, i in enumerate(idx):
+        run = max(run, min(1.0, (m - rank) * float(ps[i])))
+        out[i] = run
+    return out
 
 
 # ----------------------------------------------------------------------------- the figures of one scope
@@ -445,29 +546,41 @@ def cost_grid(records: list[dict], oks: dict | None = None, common: list[str] | 
     ok = [r for r in records if (oks or {}).get(r.get("result_id"), recostable(r))[0]]
     if not ok:
         return None
-    net, shared = {}, {}
+    net, shared, empty = {}, {}, {}
     keep = {str(d) for d in common} if common is not None else None
     for r in ok:
         dollars = costs_setting(r)["slippage_dollars"] or 0.0
         ts = _trades(r)
         inside = [keep is not None and str(t.get("entry_date")) in keep for t in ts]
-        cells_all, cells_common = [], []
+        cells_all, cells_common, why_not = [], [], []
         for c in GRID_COMMISSION:
             row_all, row_common = [], []
             for s in GRID_SLIPPAGE:
                 pnl = [recost_trade(t, c, s, dollars)["pnl"] for t in ts]
+                fine, why = affordable_at(r, c, s, dollars, pnl)
+                if not fine:  # the account at these costs could not have taken every recorded trade: no figure without a new run
+                    row_all.append(None)
+                    row_common.append(None)
+                    why_not.append(why)
+                    continue
                 row_all.append(sum(pnl))
                 row_common.append(sum(x for x, k in zip(pnl, inside) if k))
             cells_all.append(row_all)
             cells_common.append(row_common)
         net[r["result_id"]] = cells_all
         shared[r["result_id"]] = cells_common
+        if why_not:
+            empty[r["result_id"]] = f"{len(why_not)} of the cells are left empty, because they need a new run. {why_not[0]}"
     extra = any(costs_setting(r)["slippage_dollars"] for r in ok)
     out = {"slippage_percent": list(GRID_SLIPPAGE), "commission": list(GRID_COMMISSION), "net": net,
             "how": ("Recalculated from the recorded prices of each trade at each commission and slippage, without running the tests again"
                     + (", keeping each test's own slippage in dollars a share." if extra else "."))}
     if keep is not None:
         out["common"] = shared
+    if empty:
+        out["empty"] = empty
+        out["how"] += (" A cell is left empty where the account, walked at those costs, could not have taken every recorded trade"
+                       " (it would have run short of buying power or out of money): that needs a new run.")
     return out
 
 
@@ -491,13 +604,14 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
     oks = {r["result_id"]: recostable(r) for r in recs}
     for r in recs:
         ok, why = oks[r["result_id"]]
-        rs, done = rows_of(r, costs)
+        rs, done, why_not = _rows_why(r, costs)
         rows[r["result_id"]] = rs
         items.append({"id": r["result_id"], "label": labels[r["result_id"]], "name": names[r["result_id"]], "what": plan_line(r),
                       "sessions": len({str(x["date"]) for x in rs}), "headline": r.get("headline"), "costs_setting": costs_setting(r),
                       "recost": {"ok": ok, "why": why}, "recosted": done})
         if costs and not done:
-            notes.append(f"{names[r['result_id']]} is shown at its own costs: {why[0].lower()}{why[1:]}")
+            why_not = why_not or why
+            notes.append(f"{names[r['result_id']]} is shown at its own costs: {why_not[0].lower()}{why_not[1:]}")
     every = sorted({str(x["date"]) for rs in rows.values() for x in rs})
     sets_of = [{str(x["date"]) for x in rs} for rs in rows.values()]
     common = sorted(set.intersection(*sets_of)) if sets_of else []
@@ -505,8 +619,35 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
                                + (f", from {day_words(every[0])} to {day_words(every[-1])})." if every else ")."))
     com = _scope(rows, common, (f"Only the {len(common):,} sessions on which every compared test made a trade"
                                 + (f", from {day_words(common[0])} to {day_words(common[-1])}." if common else ".")))
+    # The full scope's largest fall is the result's own (from its account, day by day), when the trades are its own: a running
+    # total of profit by ENTRY date moves a position held past its entry session to that day and gave another number under
+    # the same name. The shared-sessions scope and figures at recalculated costs can only be by entry date, and say so.
+    held = False
+    for r, it in zip(recs, items):
+        own = _num((r.get("figures") or {}).get("max_drawdown_dollars"))
+        f = full["items"][it["id"]]
+        held = held or any(str(t.get("exit_time") or "")[:10] > str(t.get("entry_date") or "") for t in _trades(r))
+        if own is not None and not it["recosted"]:
+            f["max_drawdown_dollars"], f["drawdown_basis"] = own, "account"
+        else:
+            f["drawdown_basis"] = "entry_date"
+        com["items"][it["id"]]["drawdown_basis"] = "entry_date"
+    if held:
+        notes.append("Some positions were held past the session they were entered on. Over the shared sessions (and at recalculated costs) "
+                     "each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, not of the "
+                     "account day by day.")
     ps = {i: per_session(rs) for i, rs in rows.items()}
     pairs = [paired(ps[a], ps[b], a, b, names[a], names[b]) for a, b in combinations(ids, 2)]
+    tested = [p for p in pairs if p["p_value"] is not None]
+    if len(tested) > 1:  # several pairs on one page: each chance figure allows for all of them (Holm)
+        for p, adj in zip(tested, holm([p["p_value"] for p in tested])):
+            p["p_adjusted"] = adj
+            p["verdict"] = _pair_verdict(p, names[p["a"]], names[p["b"]], adj, len(tested))
+        notes.append(f"{len(tested)} pairs were tested; the chances given for them allow for that (Holm's adjustment), so a pair is called "
+                     "unlikely to be chance only when it stands out among all of them.")
+    else:
+        for p in tested:
+            p["p_adjusted"] = p["p_value"]
     if any(s != sets_of[0] for s in sets_of[1:]):
         notes.append(f"The tests did not trade on the same sessions; on the {len(common):,} sessions all of them traded the comparison is like for like.")
     if len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) > 1:

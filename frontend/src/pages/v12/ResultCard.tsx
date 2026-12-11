@@ -47,6 +47,15 @@ function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?:
   const open = <Link className="v12-action v12-card-open" to={`/r/${c.id}`} data-testid="card-open">Open</Link>;
   // one of several backtests run at once: they share their question, so the name it was given there is its title
   const title = c.batch?.label || c.question;
+  // a backtest that made no trade (status "empty": every check passed) is no withheld result: `why` is its own headline
+  if ((c.status as string) === "empty") {
+    return (
+      <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="empty">
+        {titled && title && <p className="v12-card-title" data-testid="card-title">{title}</p>}
+        <p className="v12-card-why" data-testid="card-empty">No trades: {c.why || "no session met the entry conditions."} {open}</p>
+      </div>
+    );
+  }
   if (c.status !== "confirmed") {
     return (
       <div className={compact ? "v12-card compact" : "v12-card"} data-testid="result-card" data-status="withheld">

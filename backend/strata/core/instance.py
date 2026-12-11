@@ -93,6 +93,49 @@ def kernel_id() -> str:
     return _kernel
 
 
+_machine: str | None = None
+
+
+def machine_id() -> str:
+    """A stable identity of this COMPUTER (unlike kernel_id, the same across restarts), hashed; "" where none can be trusted.
+
+    The kernel identity changes at every boot, so the lease this same installation left before a restart looked like another
+    machine's: about 5 s of claim wait at every first start, and 10-20 s of "in use by another copy" when the Mac restarted with
+    Strata open (V13, api-db-security-7). A lease from this computer and a different boot belongs to a boot that has ended.
+    Not used inside a container (containers from one image share /etc/machine-id across hosts), nor when a test names its kernel
+    without naming its machine (such a test plays two computers on one: STRATA_INSTANCE_MACHINE names the machine too)."""
+    global _machine
+    forced = os.environ.get("STRATA_INSTANCE_MACHINE")
+    if forced is not None:
+        return forced
+    if os.environ.get("STRATA_INSTANCE_KERNEL") or in_container():
+        return ""
+    if _machine is None:
+        raw = ""
+        try:
+            if sys.platform.startswith("linux"):
+                raw = Path("/etc/machine-id").read_text().strip()
+            elif sys.platform == "darwin":
+                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
+                for line in out.splitlines():
+                    if "IOPlatformUUID" in line:
+                        raw = line.split("=", 1)[-1].strip().strip('"')
+                        break
+        except (OSError, subprocess.SubprocessError):
+            raw = ""
+        import hashlib
+        _machine = f"{sys.platform}:{hashlib.sha256(raw.encode()).hexdigest()[:24]}" if raw else ""
+    return _machine
+
+
+def _earlier_boot_of_this_machine(cur: dict | None) -> bool:
+    """Whether a lease of another kernel was written by this same computer in a boot that has since ended."""
+    if not cur or cur.get("kernel") == kernel_id():
+        return False
+    me = machine_id()
+    return bool(me) and cur.get("machine") == me and not cur.get("container")
+
+
 def in_container() -> bool:
     return Path("/.dockerenv").exists() or bool(os.environ.get("STRATA_IN_CONTAINER"))
 
@@ -172,7 +215,8 @@ def _write(st: _State, cur: dict | None, released: bool = False) -> None:
         if h.get("pid") != os.getpid() and _alive(h.get("pid")) and ROLES.get(h.get("role"), 0) >= ROLES.get(st.role, 0):
             holder = h
     st.seq = max(st.seq, int((cur or {}).get("seq") or 0) if (cur or {}).get("kernel") == kernel_id() else 0) + 1
-    rec = {"kernel": kernel_id(), "seq": st.seq, "beat": time.time(), "holder": holder, "released": bool(released and holder is me)}
+    rec = {"kernel": kernel_id(), "machine": machine_id(), "container": in_container(), "seq": st.seq, "beat": time.time(), "holder": holder,
+           "released": bool(released and holder is me)}
     st.root.mkdir(parents=True, exist_ok=True)
     tmp = st.root / f".{FILE}.{os.getpid()}.{threading.get_ident()}.tmp"
     tmp.write_text(json.dumps(rec))
@@ -209,8 +253,9 @@ def _take(st: _State, cur: dict | None) -> bool:
     longer than one heartbeat: a holder that is alive writes its record back in that time, and then this process stands down."""
     mine = bool(cur and cur.get("kernel") == kernel_id())
     fresh_directory = cur is None and not (st.root / "app.db").exists()  # nothing was ever opened here: nobody to object
+    ended_boot = _earlier_boot_of_this_machine(cur)  # this computer before its restart: that boot cannot object
     _write(st, cur if mine else None)
-    if not mine and not fresh_directory:
+    if not mine and not fresh_directory and not ended_boot:
         time.sleep(HEARTBEAT + CLAIM_MARGIN + random.random() * 0.5)
         again = _read(st.root)
         if again is None or again.get("kernel") != kernel_id():
@@ -229,7 +274,7 @@ def _decide(st: _State) -> tuple[bool, bool]:
     """(owned, still checking). Called with the state lock held."""
     now = time.monotonic()
     cur = _read(st.root)
-    if cur is None or cur.get("kernel") == kernel_id():
+    if cur is None or cur.get("kernel") == kernel_id() or _earlier_boot_of_this_machine(cur):
         return _take(st, cur), False
     seq = int(cur.get("seq") or 0)
     st.holder = cur.get("holder") or {}

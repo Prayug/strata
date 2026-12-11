@@ -80,7 +80,10 @@ def trade_bootstrap(pnls: list[float], initial: float, n_sims: int = 2000, seed:
     }
 
 
-def block_bootstrap(daily_returns: list[float], initial: float, n_sims: int = 2000, block: int = 10, seed: int = 7, horizon: int | None = None) -> dict:
+def block_bootstrap(daily_returns: list[float], initial: float, n_sims: int = 2000, block: int = 10, seed: int = 7, horizon: int | None = None,
+                    risk_free: float = 0.0) -> dict:
+    """Paths of resampled blocks of daily returns. The Sharpe ratio of each path subtracts `risk_free` (a yearly rate) as the
+    headline Sharpe ratio does; the equity paths use the returns as they are."""
     r = np.asarray([x for x in daily_returns if x is not None and math.isfinite(x)], float)
     if r.size < block * 2:
         return {"error": f"need at least {2 * block} daily returns"}
@@ -91,7 +94,8 @@ def block_bootstrap(daily_returns: list[float], initial: float, n_sims: int = 20
     peak = np.maximum.accumulate(eq, axis=1)
     mdd = (eq / peak - 1).min(axis=1)
     sd = paths_r.std(axis=1, ddof=1)
-    sharpe = np.where(sd > 0, paths_r.mean(axis=1) / sd * math.sqrt(252), np.nan)
+    rf_d = (1 + risk_free) ** (1 / 252) - 1
+    sharpe = np.where(sd > 0, (paths_r.mean(axis=1) - rf_d) / sd * math.sqrt(252), np.nan)
     years = h / 252
     cagr = (eq[:, -1] / initial) ** (1 / years) - 1
     q = lambda x: {k: float(v) for k, v in zip(["p05", "p25", "p50", "p75", "p95"], np.nanquantile(x, [0.05, 0.25, 0.5, 0.75, 0.95]))}

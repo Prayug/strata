@@ -32,9 +32,12 @@ from strata.core import calendar as cal
 from strata.plan import agree, prices as P, render, schema as S, stats, validate as V
 from strata.plan.validate import PlanError, Problem
 
+# V13: says what the audit checks on every trade and what only on a sample, and that the reasons of skipped entries are the engine's own
 METHOD = ("The entry moments were worked out twice by two independently written programs and compared; the engine configuration was read "
-          "back and compared with the plan; every trade was checked against the plan by an independent audit, which also read the "
-          "stored option prices for a sample of the trades when the prices are recorded ones.")  # no digit: it is shown with a withheld result
+          "back and compared with the plan; an independent audit checked every trade's entry moment, its exit and its profit, worked out "
+          "again from its fills unless a leg was exercised into shares, against the plan, and checked the strike rule and read the stored option prices (spread over the period) "
+          "for a sample of the trades when the prices are recorded ones. The entry moments that gave no trade are counted with the engine's own reasons, "
+          "which the audit does not verify.")  # no digit: it is shown with a withheld result
 # V11, after the evaluation: the method of a backtest withheld because its two calculations of the entry moments disagree. Nothing
 # is compiled, read back, run or audited then, so it says only what was done. No digit: it is shown with a withheld result.
 METHOD_MOMENTS = ("The entry moments were worked out twice by two independently written programs and compared; they disagree, so nothing "
@@ -1083,6 +1086,11 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None,
 
 
 # ----------------------------------------------------------------------------- the engine's reasons in plain words
+UNKNOWN_SKIP = "not taken, for a reason the engine did not keep (its record of skipped entries was full)"
+STRIKE_NOT_STORED = ("the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known "
+                     "whether it traded)")
+
+
 def plain_reason(kind: str, why: str, max_open: int) -> str:
     """The engine's reason for not taking a moment, in the words of the record. An unknown reason keeps the engine's own text."""
     w = (why or "").lower()
@@ -1107,6 +1115,10 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return "no recorded price within five minutes"
     if "expiration" in w:
         return "no contract with that expiration"
+    if "stored strike range" in w:
+        # the strike asked for lies beyond the strikes downloaded for that session: a gap in the store, not a fact of the market
+        # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix.
+        return STRIKE_NOT_STORED
     if kind == "contract_not_stored" or "strike" in w or "out of the money" in w:
         return "no strike near enough"
     if "stale_quote" in w or "future_quote" in w or "no deltas" in w or "no prices" in w:
@@ -1181,7 +1193,7 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
     cash_in, cash_out = per_unit_cash(trades)
     underlying = underlying or {}
     wins, losses = [p for p in pnl if p > 0], [p for p in pnl if p < 0]
-    mi = stats.mean_interval(pnl)
+    mi = stats.trade_mean_interval(trades)  # trades that overlap are tested on their per-session sums (plan/stats.py)
     comm = sum(float(t.get("commissions") or 0) for t in trades)
     slip = sum(_leg_slippage(l) for t in trades for l in t.get("legs") or [])
     dd, ddp = _drawdown(equity, plan.account.capital)
@@ -1210,7 +1222,7 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
         "median_pnl": statistics.median(pnl) if pnl else None, "best_pnl": max(pnl) if pnl else None, "worst_pnl": min(pnl) if pnl else None,
         "average_winner": sum(wins) / len(wins) if wins else None, "average_loser": sum(losses) / len(losses) if losses else None,
         "profit_factor": (sum(wins) / -sum(losses)) if losses else None,
-        "average_pnl_interval_95": [mi["low"], mi["high"]] if mi else None, "t_stat": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
+        "average_pnl_interval_95": [mi["low"], mi["high"]] if mi and mi["low"] is not None else None, "t_stat": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
         "total_costs": comm + slip if trades else None, "commissions": comm if trades else None, "slippage": slip if trades else None,
         "return_percent": 100 * sum(pnl) / plan.account.capital if trades else None,
         "max_drawdown_dollars": dd, "max_drawdown_percent": ddp,
@@ -1326,8 +1338,11 @@ def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, sk
         return f"{head}: no trade: all {n_moments} entry moments were skipped" + (f", most often because {top['reason']} ({top['count']})." if top else ".")
     net = f["net_pnl"]
     word = "net profit" if net > 0 else "net loss" if net < 0 else "net result"
+    gap = sum(s["count"] for s in skipped if s["reason"] == STRIKE_NOT_STORED)
+    gap_words = (f" {gap:,} entry moment{'s were' if gap != 1 else ' was'} left out because the strike asked for was never downloaded for that "
+                 "session (see the notes).") if gap else ""
     return (f"{head}: {f['trades']:,} trade{'s' if f['trades'] != 1 else ''}, {f['win_rate_percent']:.1f}% profitable, {word} of {money(abs(net)) if net else '$0.00'} "
-            f"after {money(f['total_costs'])} of costs (average {money(f['average_pnl'])} a trade).")
+            f"after {money(f['total_costs'])} of costs (average {money(f['average_pnl'])} a trade).{gap_words}")
 
 
 def early_closes(plan: S.Backtest, cov: dict, pre: list[tuple[dict, str]], absent: list[dict], opened: list[dict]) -> dict:
@@ -1337,6 +1352,42 @@ def early_closes(plan: S.Backtest, cov: dict, pre: list[tuple[dict, str]], absen
     not_taken = sum(1 for _, why in pre if "closes early" in why) + len(absent)
     moved = sum(1 for t in opened if (t.get("plan_check") or {}).get("exit_moved_to_close"))
     return {"policy": early_policy(plan), "sessions_in_period": len(days), "entries_not_taken": not_taken, "exits_moved_to_close": moved}
+
+
+def dividends_left_out(plan: S.Backtest, trades: list[dict], store) -> dict:
+    """The record's "dividends_left_out" block (V13, section 8). The engine pays no dividend on shares held in a position, so a
+    trade's profit leaves out what the holder of its shares received (long) or owed (short) on every ex-dividend date it held them
+    over: shares held at the close of the session before the ex-date, as a holder of record. Worked out here from the store's
+    corporate actions so that the record says how much is missing; no figure includes it."""
+    out = {"counted_in_figures": False, "trades": 0, "ex_dates": 0, "dollars": 0.0, "examples": []}
+    stock = [(t, l) for t in trades for l in (t.get("legs") or []) if l.get("kind") == "stock" and l.get("contracts")]
+    if not stock or store is None:
+        return out
+    try:
+        ca = store.read_corporate_actions(plan.symbol)
+    except Exception:  # noqa: BLE001 - no corporate actions stored: nothing can be said, and nothing is invented
+        return {**out, "unknown": "the store holds no corporate actions for this symbol"}
+    divs = sorted((r["ex_date"], float(r["amount"])) for r in ca.iter_rows(named=True) if r.get("action") == "dividend" and r.get("amount"))
+    hit: set = set()
+    for t, l in stock:
+        t0, t1 = int(t.get("entry_ts") or 0), int(l.get("exit_ts") or t.get("exit_ts") or 0)
+        if not t0 or not t1:
+            continue
+        sign = 1 if l.get("side") == "buy" else -1
+        shares = abs(float(l["contracts"])) * float(l.get("multiplier") or 1.0)
+        for ex, amt in divs:
+            prev = cal.prev_trading_day(ex)  # the holder of record is who held the shares at that session's close
+            prev_close = int(cal.session_bounds(prev)[1].timestamp())
+            if t0 <= prev_close < t1:
+                usd = sign * shares * amt
+                out["dollars"] += usd
+                hit.add((t.get("id"), ex))
+                if len(out["examples"]) < EXAMPLES:
+                    out["examples"].append({"trade": t.get("id"), "ex_date": ex.isoformat(), "shares": sign * shares, "per_share": amt, "dollars": round(usd, 2)})
+    out["trades"] = len({k[0] for k in hit})
+    out["ex_dates"] = len({k[1] for k in hit})
+    out["dollars"] = round(out["dollars"], 2)
+    return out
 
 
 MISSING_LISTED = 5000  # the most missing (session, contract) pairs a record lists
@@ -1515,7 +1566,7 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
             if diffs:
                 raise CompileDefect(diffs)
             t2 = time.time()
-            res = run_backtest(cfg, store, record_paths=False, sessions={date.fromisoformat(d) for g in groups.values() for d in g})
+            res = run_backtest(cfg, store, record_paths=False, sessions={date.fromisoformat(d) for g in groups.values() for d in g}, keep_every_skip=True)
             engine_seconds += time.time() - t2
             trades = [_clean(t) for t in res.trades]
             unresolved = [_clean(t) for t in getattr(res, "unresolved", None) or []]
@@ -1577,9 +1628,12 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         if why == "no contract with that expiration":  # said with what the store's index holds (V12 convention, section 7)
             why = index_reason(plan, cov.get("stored"), k[0], date.fromisoformat(k[1])) or why
         reasons[why].append(k[1])
+    lost = int(diag.get("signals_not_kept") or 0)
     for k in by_moment:
         if k not in accounted:
-            reasons["the engine never reached this moment (no underlying price bar ends at that minute)"].append(k[1])
+            # with skipped signals the engine did not keep, a moment without one may be one of them: its reason is not known, and
+            # it is not said to be a moment the engine never reached
+            reasons[UNKNOWN_SKIP if lost else "the engine never reached this moment (no underlying price bar ends at that minute)"].append(k[1])
     skipped = sorted(({"reason": r, "count": len(v), "examples": sorted(set(v))[:EXAMPLES]} for r, v in reasons.items()), key=lambda x: -x["count"])
     entries["trades"] = len(trades)
     entries["skipped"] = skipped
@@ -1589,12 +1643,15 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     if absent:  # the entry times that do not exist on an early close are moments of the plan, each skipped with its reason
         entries["moments"] = n_in
         entries["entry_times_not_on_early_closes"] = len(absent)
-    checks.append(_check("every entry moment is a trade or skipped with a reason", n_in == n_open + n_skip and not outside, n_in,
-                         abs(n_in - n_open - n_skip) + len(outside),
+    unknown = sum(s["count"] for s in skipped if s["reason"] == UNKNOWN_SKIP)  # a moment without a known reason is not accounted for
+    checks.append(_check("every entry moment is a trade or skipped with a reason", n_in == n_open + n_skip and not outside and not unknown, n_in,
+                         abs(n_in - n_open - n_skip) + len(outside) + unknown,
                          f"{len(mlist)} moments" + (f" and {len(absent)} entry time{'s' if len(absent) != 1 else ''} that do not exist on an early-close session" if absent else "")
                          + f" = {len(trades)} trades + " + (f"{len(unresolved)} without an exit price + " if unresolved else "") + f"{n_skip} skipped"
-                         + (f"; {len(outside)} trades were not entered at one of the plan's moments" if outside else ""), outside))
+                         + (f"; {len(outside)} trades were not entered at one of the plan's moments" if outside else "")
+                         + (f"; the reason of {unknown} skipped moment{'s' if unknown != 1 else ''} was not kept by the engine" if unknown else ""), outside))
     rec["early_closes"] = early_closes(plan, cov, pre, absent, trades + unresolved)
+    rec["dividends_left_out"] = dividends_left_out(plan, trades, store)
     blocked = sum(s["count"] for s in skipped if s["reason"].startswith("a position was already open"))
     if plan.entry.max_open is None:
         checks.append(_check("no moment was skipped because a position was still open (the plan gives no `max_open`, so positions must never overlap)", blocked == 0,
@@ -1626,10 +1683,15 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         rec["coverage"] = contract_days(plan, trades, unresolved, store, cov)
         c = rec["coverage"]
         m = c["pairs_missing"]
+        # the moments that gave no trade because their strike was never downloaded are a gap of the store too: counted here, so that the
+        # statement about the trades' contract-days is not read as "the store held everything the plan needed"
+        c["entries_strike_not_stored"] = n_unstrike = sum(x["count"] for x in skipped if x["reason"] == STRIKE_NOT_STORED)
+        unstrike_words = (f"; {n_unstrike:,} entry moment{'s' if n_unstrike != 1 else ''} gave no trade because the strike asked for was never downloaded "
+                          "for that session (see the skipped entries)") if n_unstrike else ""
         checks.append(_check("coverage", m == 0, c["pairs_needed"], m,
-                             f"{m:,} contract-day{'s' if m != 1 else ''} that these trades were held through {'are' if m != 1 else 'is'} not stored, so their exits "
-                             "cannot be judged: fetch them and run again" if m else
-                             f"every one of the {c['pairs_needed']:,} contract-days these trades were held through is in the store's index",
+                             (f"{m:,} contract-day{'s' if m != 1 else ''} that these trades were held through {'are' if m != 1 else 'is'} not stored, so their exits "
+                              "cannot be judged: fetch them and run again" if m else
+                              f"every one of the {c['pairs_needed']:,} contract-days these trades were held through is in the store's index") + unstrike_words,
                              [f"{d} {o}" for d, o in c["missing"][:EXAMPLES]]))
     # a leg that does not ask for an exact expiration got the stored expiration the plan's rule gives, and no other (V12)
     if cov.get("stored") is not None and inexact(plan) and (trades or unresolved):
@@ -1697,6 +1759,17 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         notes.append(f"On {unstored} of the {len(mlist)} entry moments the store holds no option trades of the expiration the plan asks for, so "
                      f"{'they give' if unstored != 1 else 'it gives'} no trade: the result covers only the sessions on which it does, and which "
                      "sessions those are was decided by what was downloaded, not by the plan.")
+    unstrike = sum(x["count"] for x in skipped if x["reason"] == STRIKE_NOT_STORED)
+    if unstrike:  # the same convention for a strike that lies outside the band of strikes downloaded for that session
+        notes.append(f"On {unstrike} of the {len(mlist)} entry moments the strike the plan asks for lies outside the strikes stored for that session "
+                     "(never downloaded), so no trade was taken: those sessions are left out because of what was downloaded, not because of the "
+                     "plan or the market. They are often the sessions on which the price moved most, since the band of strikes was downloaded "
+                     "around an earlier price; fetch those contracts and run again to include them.")
+    dv = rec.get("dividends_left_out") or {}
+    if dv.get("trades"):
+        notes.append(f"Dividends are not counted: {dv['trades']} trade{'s' if dv['trades'] != 1 else ''} held shares over an ex-dividend date "
+                     f"({dv['ex_dates']} ex-date{'s' if dv['ex_dates'] != 1 else ''}), and the dividends left out of the profit come to "
+                     f"{money(dv['dollars'])} (received on shares held long, owed on shares held short). Every figure is without them.")
     if cov.get("note"):
         notes = [cov["note"]] + notes
     if status == "withheld":
@@ -1766,10 +1839,13 @@ def _engine_notes(trades: list[dict], unresolved: list[dict]) -> list[str]:
 
 def _exit_note(trades: list[dict]) -> str | None:
     """How many exits were not made at the planned minute from a trade recorded in the minute before it (engine 7.1.0's
-    `exit_kind`), by kind. A settlement counts here only when an exit had been decided before it (`exit_requested_ts`)."""
+    `exit_kind`), by kind. A settlement counts here only when an exit had been decided BEFORE it: one due at the very minute the
+    contract expired (an exit at the close of expiration day) is that expiration, as planned. The test is the analysis's own
+    (strata.plan.insight.settled_as_planned), so that the note and the analysis cannot disagree (V13 fix)."""
+    from strata.plan.insight import settled_as_planned
     older = [t for t in trades if t.get("exit_kind") == "older_trade"]
     late = [t for t in trades if t.get("exit_kind") == "delayed"]
-    waited = [t for t in trades if t.get("exit_kind") == "settlement" and t.get("exit_requested_ts") is not None]
+    waited = [t for t in trades if t.get("exit_kind") == "settlement" and t.get("exit_requested_ts") is not None and not settled_as_planned(t)]
     k = len(older) + len(late) + len(waited)
     if not k:
         return None

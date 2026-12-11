@@ -393,13 +393,12 @@ def test_the_sign_in_route_opens_the_window_for_strata_s_own_page_or_no_browser(
 
 @pytest.mark.parametrize("origin", ["http://127.0.0.1:9999", "http://localhost:3000", "http://localhost:5173", "https://testserver"])
 def test_the_sign_in_route_refuses_a_page_of_another_program_of_this_computer(client, signin, origin):
-    """http://localhost:5173 is in the default STRATA_CORS_ORIGINS, but it is any Vite project's development page, not
-    Strata's; https://testserver is this server's host under another scheme."""
-    from strata.config import get_settings
-    if origin == "http://localhost:5173":
-        assert origin in get_settings().cors_origins
+    """http://localhost:5173 is any Vite project's development page, not Strata's (V13: no longer in the default
+    STRATA_CORS_ORIGINS, and a page of this computer on another port is refused by the general guard before the route);
+    https://testserver is this server's host under another scheme, which the route itself refuses."""
     r = client.post("/api/ask/sign-in", headers={"Origin": origin})
-    assert r.status_code == 403 and "only opened for Strata's own page" in r.json()["detail"]
+    assert r.status_code == 403
+    assert ("only opened for Strata's own page" if origin == "https://testserver" else "another site") in r.json()["detail"]
     assert opened(signin.opener) == [] and not (signin.data / "claude_code" / CC.SIGN_IN_FILE).exists()
 
 

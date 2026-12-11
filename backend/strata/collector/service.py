@@ -358,6 +358,40 @@ RECOVERABILITY = [
 ]
 
 
+def refresh_vol_index(store: MarketStore, syms: list[str], last_done: date, rep: dict) -> dict:
+    """Keep the volatility index of the collected instruments current. Studies and backtests with a volatility-index condition
+    leave out every session after the index's last stored day, and the legacy engine reads its last close, so a record that
+    stops while the instruments go on is wrong by omission one more session each day. Only an index already stored is
+    continued (the first download of it is the quick start's), from the source that publishes it (Cboe)."""
+    from strata.data.providers import sources as S
+    out: dict = {}
+    wanted = sorted({(store.symbol_meta(s).vol_index or "VIX") for s in syms})
+    for v in wanted:
+        if v not in S.Cboe.FILES or not store.datasets(v, "underlying", res="1d"):
+            continue
+        before = store.read_daily(v)
+        last = before["date"].max() if not before.is_empty() else None
+        if last is not None and last >= last_done:
+            out[v] = {"last": last.isoformat(), "fetched": False}
+            continue
+        try:
+            r = S.get_source("cboe", store).ingest("vix_daily", [v])
+            rep["requests"] += 1
+        except S.SourceError as e:
+            rep["errors"].append(f"{v} daily (cboe): {str(e)[:160]}")
+            out[v] = {"last": last.isoformat() if last else None, "fetched": False, "error": str(e)[:160]}
+            continue
+        after = store.read_daily(v)
+        last = after["date"].max() if not after.is_empty() else None
+        out[v] = {"last": last.isoformat() if last else None, "fetched": True, "rows": (r.get("symbols", {}).get(v) or {}).get("daily_bars")}
+        behind = len(cal.trading_days(last + timedelta(days=1), last_done)) if last is not None and last < last_done else 0
+        if behind:
+            out[v]["sessions_behind"] = behind
+            rep["notes"].append(f"{v}: the record ends on {last}, {behind} session{'s' if behind != 1 else ''} before the last completed one ({last_done}); "
+                                f"the source has not published {'them' if behind != 1 else 'it'} yet. Studies with a {v} condition leave those sessions out.")
+    return out
+
+
 def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: MarketStore | None = None, today: date | None = None) -> dict:
     """One collection cycle. Returns the report that is also stored in the collection history."""
     from strata.data.catalog import invalidate
@@ -534,6 +568,9 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                 store.rebuild_manifest(sym)
             except Exception:  # noqa: BLE001
                 pass
+        if should_cancel and should_cancel():
+            raise S.Cancelled()
+        rep["vol_index"] = refresh_vol_index(store, syms, last_done, rep)
         invalidate(store)
         if rep["errors"]:
             status = "partial"
@@ -598,29 +635,24 @@ def cleanup(store: MarketStore, dry_run: bool = True) -> dict:
     number of days); daily history and imported or purchased data are never touched."""
     cfg = load_config()["cleanup"]
     today = datetime.now(cal.ET).date()
-    removed, freed = [], 0
+    removed, freed, files = [], 0, 0
     for key in store.datasets():
         keep = cfg["keep_underlying_1m_days"] if (key.dtype == "underlying" and key.res == "1m") else cfg["keep_option_trade_days"] if (key.dtype == "options" and key.obs == "trade") else 0
         if not keep or key.provider not in ("yahoo", "yahoo_options"):
             continue
         cut = today - timedelta(days=int(keep))
-        base = store.dataset_dir(key) / "data"
-        for f in sorted(base.glob("**/*.parquet")) if base.exists() else []:
-            try:
-                d = date.fromisoformat(f.stem[:10])
-            except ValueError:
-                continue
-            if d < cut:
-                freed += f.stat().st_size
-                removed.append({"dataset": key.id, "file": f.name})
-                if not dry_run:
-                    f.unlink()
-        if not dry_run and removed:
+        # underlying 1-minute bars are kept in yearly files: their old rows are removed inside the file; an option session's
+        # file goes together with its rows in the index (a pair the index lists is read as downloaded and never fetched again)
+        r = store.remove_sessions_before(key, cut, dry_run=dry_run)
+        files += r["files"]
+        freed += r["bytes"]
+        removed += r["sample"]
+        if not dry_run and r["files"]:
             try:
                 store.commit(key)
             except Exception:  # noqa: BLE001
                 pass
-    return {"dry_run": dry_run, "files": len(removed), "bytes": freed, "policy": cfg, "sample": removed[:8],
+    return {"dry_run": dry_run, "files": files, "bytes": freed, "policy": cfg, "sample": removed[:8],
             "note": "Nothing is deleted while clean-up is disabled." if not cfg["enabled"] and not dry_run else "Only rolling 1-minute bars and option trade bars from the free sources are eligible."}
 
 

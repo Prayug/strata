@@ -13,6 +13,12 @@ from strata.core import calendar as cal
 from strata.data.providers.base import Provider, ProviderError, et_ms_of_day_to_utc, frame_from_rows
 
 
+def _key(name: str) -> str:
+    """The key the user saved under Settings (the credential store, then the environment): what Settings reports as set (V13)."""
+    from strata.api.settings import get_secret
+    return get_secret(name) or ""
+
+
 def _snap_last(ticks: list[tuple[int, dict]], snaps: list[int]) -> list[tuple[int, dict]]:
     """For each snapshot time, the last tick at or before it (with its own timestamp kept
     as quote_ts so staleness is measurable)."""
@@ -129,7 +135,7 @@ class Polygon(Provider):
     def __init__(self, store=None):
         super().__init__(store)
         s = get_settings()
-        self.key, self.base = s.polygon_api_key, s.polygon_base_url.rstrip("/")
+        self.key, self.base = _key("POLYGON_API_KEY") or s.polygon_api_key, s.polygon_base_url.rstrip("/")
 
     def configured(self) -> bool:
         return bool(self.key)
@@ -199,7 +205,7 @@ class Databento(Provider):
 
     def __init__(self, store=None):
         super().__init__(store)
-        self.key = get_settings().databento_api_key
+        self.key = _key("DATABENTO_API_KEY") or get_settings().databento_api_key
 
     def configured(self) -> bool:
         if not self.key:
@@ -265,7 +271,7 @@ class Orats(Provider):
     def __init__(self, store=None):
         super().__init__(store)
         s = get_settings()
-        self.key, self.base = s.orats_api_key, s.orats_base_url.rstrip("/")
+        self.key, self.base = _key("ORATS_API_KEY") or s.orats_api_key, s.orats_base_url.rstrip("/")
 
     def configured(self) -> bool:
         return bool(self.key)

@@ -11,8 +11,10 @@ permission-restricted file) and stay there.
     strata restore /Volumes/disk/strata-backups/strata-backup-20261125-171500
 
 `restore` verifies every file against the manifest before anything is touched, refuses to
-write into a data directory that already holds data unless told to (`--force`), and keeps
-the database it replaces beside the new one.
+write into a data directory that already holds data unless told to (`--force`), refuses while
+a server or the collector daemon works on that directory, keeps the database it replaces
+beside the new one, and moves every other file it replaces to `before-restore-<stamp>/`
+under the same relative path, so nothing is overwritten without a copy.
 """
 from __future__ import annotations
 
@@ -25,6 +27,10 @@ from pathlib import Path
 
 SKIP_DIRS = {"cache", "uploads", "tmp"}
 SECRET_NAMES = {"secrets.json", ".env"}
+# The state of the processes that were running when the backup was taken, not data: an old lease, an old lock description and
+# an old heartbeat written back by a restore would describe processes that are not there. Left out of backups, and not copied
+# back from an older backup that holds them.
+RUNTIME_NAMES = {"instance.json", "server.lock", "collector.heartbeat"}
 
 
 def _sha(p: Path) -> str:
@@ -43,6 +49,8 @@ def _files(root: Path, market: bool) -> list[Path]:
             continue
         if p.name.startswith("app.db"):
             continue  # the database is copied through SQLite, not as a file that may be mid-write
+        if len(rel.parts) == 1 and p.name in RUNTIME_NAMES:
+            continue
         if not market and rel.parts[0] == "market":
             continue
         out.append(p)
@@ -50,7 +58,7 @@ def _files(root: Path, market: bool) -> list[Path]:
 
 
 def backup(dest: str | Path, market: bool = True, data_dir: Path | None = None, progress=None) -> dict:
-    from strata.config import ENGINE_VERSION, get_settings
+    from strata.config import get_settings
     root = Path(data_dir or get_settings().data_dir)
     if not root.exists():
         raise ValueError(f"there is no data directory at {root}")
@@ -59,6 +67,15 @@ def backup(dest: str | Path, market: bool = True, data_dir: Path | None = None, 
     if root.resolve() == out.resolve() or root.resolve() in out.resolve().parents:
         raise ValueError("the backup folder must be outside the data directory it is a backup of")
     out.mkdir(parents=True, exist_ok=False)
+    try:
+        return _backup(root, out, market, progress)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)  # a partial folder without a manifest is no backup: leave nothing behind
+        raise
+
+
+def _backup(root: Path, out: Path, market: bool, progress) -> dict:
+    from strata.config import ENGINE_VERSION
     files = _files(root, market)
     manifest: dict = {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "engine_version": ENGINE_VERSION, "source": str(root), "market_data": market, "files": {}, "database": None,
                       "credentials": "not included: they stay in the credential store of the machine they were entered on"}
@@ -76,18 +93,28 @@ def backup(dest: str | Path, market: bool = True, data_dir: Path | None = None, 
             raise RuntimeError(f"the copied database failed its integrity check: {ok}")
         manifest["database"] = {"file": "app.db", "bytes": (out / "app.db").stat().st_size, "sha256": _sha(out / "app.db"), "integrity_check": ok}
     total = 0
+    skipped: list[str] = []
     for i, p in enumerate(files):
         rel = p.relative_to(root)
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(p, out / rel)
-        size = p.stat().st_size
+        try:
+            shutil.copy2(p, out / rel)
+        except FileNotFoundError:
+            # listed, then removed before its turn (a run deleted, a dataset version replaced while the application works):
+            # the backup goes on with what still exists and says what it left out
+            (out / rel).unlink(missing_ok=True)
+            skipped.append(rel.as_posix())
+            continue
+        size = (out / rel).stat().st_size  # what was copied, which the checksum below is of
         total += size
         manifest["files"][rel.as_posix()] = {"bytes": size, "sha256": _sha(out / rel)}
         if progress and i % 200 == 0:
             progress(i / max(1, len(files)), f"{i:,} of {len(files):,} files")
     manifest["bytes"] = total + ((manifest["database"] or {}).get("bytes") or 0)
+    manifest["skipped"] = skipped
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
-    return {"path": str(out), "files": len(files), "bytes": manifest["bytes"], "database": bool(manifest["database"]), "market_data": market}
+    return {"path": str(out), "files": len(manifest["files"]), "bytes": manifest["bytes"], "database": bool(manifest["database"]), "market_data": market,
+            "skipped": skipped}
 
 
 def verify(src: str | Path) -> dict:
@@ -122,8 +149,26 @@ def verify(src: str | Path) -> dict:
     return {"ok": not bad and not missing, "files": len(items), "damaged": bad[:50], "missing": missing[:50], "not_in_manifest": extra[:50], "created": m.get("created"), "engine_version": m.get("engine_version"), "market_data": m.get("market_data")}
 
 
+def _in_use(root: Path) -> str | None:
+    """Why the data directory cannot be restored into right now, or None. A server holds `server.lock` (strata.core.single) for as
+    long as it lives; the collector daemon touches `collector.heartbeat` at least every few minutes while it runs."""
+    import time
+    beat = root / "collector.heartbeat"
+    try:
+        if time.time() - beat.stat().st_mtime < 300:
+            return ("the collector daemon is working on it (collector.heartbeat was written in the last five minutes). Stop it, "
+                    "then restore.")
+    except OSError:
+        pass
+    return None
+
+
 def restore(src: str | Path, data_dir: Path | None = None, force: bool = False) -> dict:
+    """Restore a verified backup into a data directory. Refused while a server or the collector daemon works on the directory: the
+    server would go on with jobs and an open write-ahead log that no longer match the database under it. The server lock is held
+    for the whole restore, so no server can start in the middle of the copy."""
     from strata.config import get_settings
+    from strata.core import single
     src = Path(src).expanduser()
     root = Path(data_dir or get_settings().data_dir)
     chk = verify(src)
@@ -132,13 +177,31 @@ def restore(src: str | Path, data_dir: Path | None = None, force: bool = False) 
     m = json.loads((src / "MANIFEST.json").read_text())
     has_data = root.exists() and any(p.name not in ("cache",) for p in root.iterdir())
     if has_data and not force:
-        raise ValueError(f"{root} already holds data. Restoring would replace files in it: pass --force to do that (the current database is kept beside the restored one), or restore into an empty directory with --data-dir.")
+        raise ValueError(f"{root} already holds data. Restoring would replace files in it: pass --force to do that (every file it replaces is kept under before-restore-<time>/ and the current database beside the restored one), or restore into an empty directory with --data-dir.")
+    why = _in_use(root) if root.exists() else None
+    if why:
+        raise ValueError(f"{root} is in use: {why}")
+    held = False
+    if root.exists():
+        try:
+            held = single.acquire(root)  # raises Taken when a server holds the folder; False when the guard is off here
+        except single.Taken as e:
+            raise ValueError(f"{root} is in use, so nothing was restored. {e}") from None
+    try:
+        return _restore(src, root, m)
+    finally:
+        if held:
+            single.release(root)
+
+
+def _restore(src: Path, root: Path, m: dict) -> dict:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     root.mkdir(parents=True, exist_ok=True)
     kept = None
     if m.get("database"):
         cur = root / "app.db"
         if cur.exists():
-            kept = root / f"app.db.before-restore-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+            kept = root / f"app.db.before-restore-{stamp}"
             con = sqlite3.connect(f"file:{cur}?mode=ro", uri=True)
             dst = sqlite3.connect(kept)
             try:
@@ -149,10 +212,25 @@ def restore(src: str | Path, data_dir: Path | None = None, force: bool = False) 
             for extra in (root / "app.db-wal", root / "app.db-shm"):
                 extra.unlink(missing_ok=True)
         shutil.copy2(src / "app.db", cur)
-    n = 0
-    for rel in m.get("files") or {}:
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src / rel, root / rel)
+    # Every other file the restore would replace is MOVED aside first (a rename on the same volume), under the same relative path,
+    # unless it already holds exactly the backup's bytes. Before V13 only the database was kept and the rest were overwritten.
+    aside = root / f"before-restore-{stamp}"
+    n = moved = 0
+    files = m.get("files") or {}
+    for rel, info in files.items():
+        if len(Path(rel).parts) == 1 and Path(rel).name in RUNTIME_NAMES:
+            continue  # an older backup's lease / lock / heartbeat: not data
+        target = root / rel
+        if target.is_file() and not target.is_symlink():
+            if target.stat().st_size == info.get("bytes") and _sha(target) == info.get("sha256"):
+                n += 1
+                continue  # already the backup's version: nothing to replace
+            (aside / rel).parent.mkdir(parents=True, exist_ok=True)
+            target.replace(aside / rel)
+            moved += 1
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / rel, target)
         n += 1
     return {"restored_to": str(root), "files": n, "database": bool(m.get("database")), "previous_database_kept_as": str(kept) if kept else None, "market_data": m.get("market_data"),
+            "replaced_files_moved": moved, "replaced_files_kept_in": str(aside) if moved else None,
             "note": "Credentials are not part of a backup. Enter provider keys again in Settings on this machine."}

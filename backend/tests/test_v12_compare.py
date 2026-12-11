@@ -102,7 +102,8 @@ def test_the_paired_test_on_known_differences():
 
 def test_a_clear_difference_is_said_to_be_unlikely_to_be_chance_and_an_identical_pair_has_nothing_to_test():
     a = {f"2024-02-{d:02d}": 10.0 + d % 3 for d in range(1, 29)}
-    b = {d: v - 8.0 for d, v in a.items()}
+    # (V13: the differences vary around $8.00; exactly $8.00 on every session is a fixed amount, not a test: see test_v13_fix_b_compare.py)
+    b = {d: v - 8.0 + (0.5 if int(d[-2:]) % 2 else -0.5) for d, v in a.items()}
     p = C.paired(a, b, "a", "b", "Strategy A", "Strategy B")
     assert "unlikely to be chance alone" in p["verdict"] and "Strategy A made $8.00 a session more than Strategy B" in p["verdict"]
     same = C.paired(a, dict(a), "a", "b", "Strategy A", "Strategy B")

@@ -53,8 +53,8 @@ def portfolio_analysis(cfg: BacktestConfig, combined: BacktestResult, singles: l
     for r in single_rows:
         r["contribution_pct"] = r["combined_pnl"] / total if abs(total) > 1e-9 else None
     comb_eq = d["equity"].to_numpy().astype(float)
-    _, comb_mdd, _ = drawdown(comb_eq)
-    _, naive_mdd, _ = drawdown(naive)
+    _, comb_mdd, _ = drawdown(comb_eq, init)
+    _, naive_mdd, _ = drawdown(naive, init)
     concurrent = {names[i]: d[f"s{i}_open"].to_list() for i in range(len(names)) if f"s{i}_open" in d.columns}
     skipped = combined.diagnostics.get("skipped_entries", {})
     capital_skips = {k: v for k, v in skipped.items() if "buying power" in k or "concurrent" in k or "capital" in k}

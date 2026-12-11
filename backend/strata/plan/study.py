@@ -55,6 +55,26 @@ def _r6(a):
     return np.round(a, 6)
 
 
+VOLUME_SPAN, VOLUME_FLOOR = 10, 20  # section 3: a daily volume under 1/20 of the median of the 21 sessions around it
+BAR_VOLUME_MAX = 1.5  # section 3: bars whose volumes sum to more than 1.5 times the daily volume give no vwap / volume_between
+
+
+def _sound_volume(vol: np.ndarray) -> np.ndarray:
+    """The daily volumes with no value where a row cannot be right (section 3, `volume`): 20 times the volume is below the
+    median of the stored volumes of sessions i - 10 .. i + 10 (those that exist and have one, its own included). The
+    daily record holds rows like IWM 2019-07-30 with 1,200 shares against about 19.5 million traded."""
+    n = len(vol)
+    pad = np.concatenate([np.full(VOLUME_SPAN, np.nan), vol, np.full(VOLUME_SPAN, np.nan)])
+    win = np.lib.stride_tricks.sliding_window_view(pad, 2 * VOLUME_SPAN + 1)[:n]
+    has = ~np.isnan(win).all(axis=1)
+    med = np.full(n, np.nan)
+    if has.any():
+        med[has] = np.nanmedian(win[has], axis=1)
+    with np.errstate(invalid="ignore"):
+        bad = vol * VOLUME_FLOOR < med
+    return np.where(bad, np.nan, vol)
+
+
 def _shift(a: np.ndarray, k: int) -> np.ndarray:
     """out[i] = a[i + k], NaN where i + k is outside the history."""
     if k == 0:
@@ -168,18 +188,25 @@ class Tables:
         self.dates = d["date"].to_numpy().astype("datetime64[D]")
         self.iso = d["date"].cast(pl.String).to_numpy().astype(object)
         self.d_open, self.d_high, self.d_low, self.d_close = (_r4(d[c].cast(pl.Float64).fill_null(np.nan).to_numpy()) for c in ("open", "high", "low", "close"))
-        self.d_vol = d["volume"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+        self.d_vol = _sound_volume(d["volume"].cast(pl.Float64).fill_null(np.nan).to_numpy())
         early = sorted({e for y in d["date"].dt.year().unique().to_list() for e in cal.early_closes(y)})
         self.C = np.where(d["date"].is_in(pl.Series(early, dtype=pl.Date).implode()).to_numpy(), 780, 960).astype(np.int64)
         cal_df = pl.DataFrame({"d": d["date"]}).with_columns(
             wd=pl.col("d").dt.weekday(), mo=pl.col("d").dt.month(), yr=pl.col("d").dt.year(), dom=pl.col("d").dt.day(),
-            q=pl.col("d").dt.quarter()).with_columns(
-            tdom=pl.int_range(pl.len()).over(["yr", "mo"]) + 1, mlen=pl.len().over(["yr", "mo"]))
+            q=pl.col("d").dt.quarter())
+        # the place in the EXCHANGE month (section 3), from the calendar's trading days of the month, not from the stored rows:
+        # the last stored session is not the month's last when the month is still in progress, nor the first stored row
+        # its month's first. A row whose date is not a trading day of the calendar has no value.
+        place: dict = {}
+        for y, mth in {(dd.year, dd.month) for dd in self.dates_pl.to_list()}:
+            month_days = cal.trading_days(date(y, mth, 1), date(y + mth // 12, mth % 12 + 1, 1) - timedelta(days=1))
+            place.update({dd: (k + 1, len(month_days) - k - 1) for k, dd in enumerate(month_days)})
+        tdom_left = np.array([place.get(dd, (np.nan, np.nan)) for dd in self.dates_pl.to_list()], dtype=float).reshape(n, 2)
         self.cal = {
             "weekday": cal_df["wd"].to_numpy().astype(float), "month": cal_df["mo"].to_numpy().astype(float),
             "year": cal_df["yr"].to_numpy().astype(float), "day_of_month": cal_df["dom"].to_numpy().astype(float),
-            "quarter": cal_df["q"].to_numpy().astype(float), "trading_day_of_month": cal_df["tdom"].to_numpy().astype(float),
-            "trading_days_left_in_month": (cal_df["mlen"] - cal_df["tdom"]).to_numpy().astype(float),
+            "quarter": cal_df["q"].to_numpy().astype(float), "trading_day_of_month": tdom_left[:, 0],
+            "trading_days_left_in_month": tdom_left[:, 1],
         }
 
         # The minute frame: the OBSERVATIONS of section 2, sorted by (session index, minute of day). Bars with a null price
@@ -220,6 +247,13 @@ class Tables:
         self.start = np.searchsorted(self.bs, idx, "left").astype(np.int64)
         self.end = np.searchsorted(self.bs, idx, "right").astype(np.int64)
         self.whole = self.end > self.start
+        # section 3: the bars' volumes of a whole session are not used (no vwap, no volume_between) when they sum to more
+        # than 1.5 times the daily record's volume: a feed whose minute volumes are several times the real figure (seen on
+        # Yahoo's one-minute bars) would otherwise give every VWAP and window volume of the session. Unchecked when the
+        # daily volume has no value.
+        bar_vol = _seg(np.add, self.bv, self.start, self.end, self.whole)
+        with np.errstate(invalid="ignore"):
+            self.vol_ok = self.whole & ~(bar_vol > BAR_VOLUME_MAX * self.d_vol)
         nb = len(self.bs)
 
         first_open = np.full(n, np.nan)
@@ -452,7 +486,7 @@ class Evaluator:
         if isinstance(v, S.WindowVolume):
             def wv():
                 F, T, ok, lo, hi = self.window(v.from_, v.to)
-                ok = ok & t.whole
+                ok = ok & t.vol_ok  # a whole session whose bar volumes can be used
                 out = _seg(np.add, t.bv, lo, hi, ok)
                 out[ok & (hi <= lo)] = 0.0
                 return out
@@ -531,7 +565,7 @@ class Evaluator:
         T = t.moment(v.at)
         hi = self._idx(T)
         lo = t.start
-        ok = t.whole & (T >= 0) & (hi > lo)
+        ok = t.vol_ok & (T >= 0) & (hi > lo)  # a whole session whose bar volumes can be used
         out = np.full(self.n, np.nan)
         if not ok.any():
             return out
@@ -596,6 +630,18 @@ class Evaluator:
         r = self._cond(c)
         self.memo[k] = r
         return r
+
+    def known(self, c) -> np.ndarray:
+        """Per session, whether every condition inside `c` has a value (section 6): a leaf when its truth is not unknown; an
+        `all`, `any` or `not` when each part is known, whatever the three-valued result; an `on_day` when its condition is
+        known looked at from that session (false when that session does not exist)."""
+        if isinstance(c, (S.All, S.AnyOf)):
+            return np.logical_and.reduce([self.known(x) for x in c.of])
+        if isinstance(c, S.Not):
+            return self.known(c.of)
+        if isinstance(c, S.OnDay):
+            return _shift(self.known(c.condition).astype(float), c.day) == 1.0
+        return ~np.isnan(self.cond(c))
 
     def _cond(self, c) -> np.ndarray:
         t, n = self.t, self.n
@@ -791,7 +837,12 @@ class Evaluator:
         if cs:
             x = np.array(cs)
             sel = per & (x == 1.0).all(axis=0)
-            ne = per & ~(x == 0.0).any(axis=0) & np.isnan(x).any(axis=0)
+            # Evaluable: selected, or every condition (each one inside an all / any / not as well) has a value. A session on
+            # which one condition is false and another unknown is NOT evaluable: it could never have been selected, and
+            # counting it would fill the baseline with sessions filtered by the complement of one condition only (with a
+            # daily condition and a minute one, the decades before the minute bars).
+            known = np.logical_and.reduce([self.known(c) for c in where])
+            ne = per & ~sel & ~known
         else:
             sel, ne = per.copy(), np.zeros(self.n, dtype=bool)
         return per, conds, sel, ne

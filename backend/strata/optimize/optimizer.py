@@ -157,10 +157,31 @@ def evaluate_config(cfg_dict: dict) -> dict:
         return {"ok": False, "error": f"{type(e).__name__}: {e}", "runtime": time.time() - t0}
 
 
+# Profit factor has no value when no trade lost, and Calmar none when the account never fell: the best case of each, not the
+# worst. Ranked as missing (-inf) the best configuration came last; +inf is not usable by the search and the averages, so such a
+# configuration scores this cap, above any profit factor or Calmar ratio met in practice, and its row says why (`objective_note`).
+UNBOUNDED_SCORE = 1000.0
+
+
+def unbounded_note(r: dict, objective: str) -> str | None:
+    """'no losing trade' / 'no drawdown' when the objective is missing because the configuration is as good as it gets."""
+    m = r.get("metrics") or {} if r.get("ok") else {}
+    if m.get(objective) is not None:
+        return None
+    gain = (m.get("net_pnl") or 0) > 0
+    if objective == "profit_factor" and (m.get("trades") or 0) > 0 and gain:
+        return "no losing trade"
+    if objective == "calmar" and m.get("max_drawdown") == 0 and (m.get("cagr") or 0) > 0 and gain:
+        return "no drawdown"
+    return None
+
+
 def objective_value(r: dict, objective: str, min_trades: int) -> float:
     if not r.get("ok"):
         return -math.inf
     v = r["metrics"].get(objective)
+    if v is None and unbounded_note(r, objective):
+        return UNBOUNDED_SCORE
     if v is None or not math.isfinite(v):
         return -math.inf
     return float(v)
@@ -412,13 +433,18 @@ def run_optimization(oc: OptimizationConfig, data_dir: str, progress=None, shoul
     return analyse(oc, space, main_rows, scores_arr, stab, best_i, oos, wf, time.time() - t0)
 
 
+def _or_nan(v) -> float:
+    return np.nan if v is None else float(v)
+
+
 def analyse(oc, space, rows, scores, stab, best_i, oos, wf, runtime) -> dict:
     n = len(rows)
     configs = []
     for i, r in enumerate(rows):
         res = r["result"]
         configs.append({"i": i, "params": r["params"], "ok": res.get("ok"), "error": res.get("error"), "metrics": res.get("metrics"),
-                        "objective": scores[i] if np.isfinite(scores[i]) else None, "stability": stab[i] if np.isfinite(stab[i]) else None})
+                        "objective": scores[i] if np.isfinite(scores[i]) else None, "objective_note": unbounded_note(res, oc.objective),
+                        "stability": stab[i] if np.isfinite(stab[i]) else None})
     out: dict = {"objective": oc.objective, "method": oc.method, "validation": oc.validation, "n_configs": n,
                  "total_trials": n + oc.prior_trials, "runtime_seconds": round(runtime, 2),
                  "params": [p.model_dump() | {"grid": p.grid()} for p in space], "configs": configs, "best_index": best_i, "warnings": []}
@@ -448,8 +474,9 @@ def analyse(oc, space, rows, scores, stab, best_i, oos, wf, runtime) -> dict:
         p = pbo_cscv(M, 10)
         out["pbo"] = {"pbo": p.get("pbo"), "combinations": p.get("combinations"), "is_vs_oos": p.get("is_vs_oos"), "logits": p.get("logits"), "reason": p.get("reason")}
     # pareto (return vs drawdown)
-    cg = np.array([(r["result"].get("metrics") or {}).get("cagr") or np.nan for r in rows], float)
-    dd = np.array([(r["result"].get("metrics") or {}).get("max_drawdown") or np.nan for r in rows], float)
+    # (an explicit None test: a CAGR or a drawdown of exactly 0 is a value, and no drawdown is the best on its axis)
+    cg = np.array([_or_nan((r["result"].get("metrics") or {}).get("cagr")) for r in rows], float)
+    dd = np.array([_or_nan((r["result"].get("metrics") or {}).get("max_drawdown")) for r in rows], float)
     out["pareto"] = pareto_front(cg, dd)
     # sensitivity: marginal objective per parameter value
     sens = []

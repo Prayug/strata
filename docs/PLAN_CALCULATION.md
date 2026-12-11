@@ -85,11 +85,11 @@ exist.
 | `open` (day k) | session `i + k`: the first bar's open on a whole minute session, else the daily record's open |
 | `close` (day k) | session `i + k`: the daily record's close |
 | `high`, `low` (day k) | session `i + k`: on a whole minute session, the highest bar high (lowest bar low) together with the session's `close`; else the daily record's high (low) |
-| `volume` (day k) | session `i + k`: the daily record's volume |
+| `volume` (day k) | session `i + k`: the daily record's volume; no value when 20 times it is below the median of the daily record's volumes of sessions `i + k - 10` to `i + k + 10` (those that exist and have one, its own included): such a row cannot be right (the record holds rows like IWM 2019-07-30, 1,200 shares on a day the minute bars sum to 19.5 million). It comes from the daily record's provider and counts prints outside the 09:30-16:00 bars, so it is larger than a `volume_between` from the open to the close (by about 10-15% on the stored sessions) |
 | `price` at `T` (day k) | session `i + k`. `T == 570`: its `open`. `T` is the close: its `close`. Otherwise (whole minute session only) the close of the last bar with `m < T`; no value if there is none |
 | `highest`, `lowest` from `F` to `T` (day k) | session `i + k`; the window must exist. If `F == 570` and `T` is the close: the session's `high` (`low`). Otherwise (whole minute session only): the highest high (lowest low) of the window's observations; no value if it has none |
-| `vwap` at `T` (day k) | whole minute session only: over the bars with `m < T`, the volume-weighted average of each bar's typical price `(high + low + close) / 3`, with weight `w` = the bar's volume rounded to a whole number with `numpy.round` (1 when that is not positive; a null volume counts as 0, so its weight is 1). It is worked out exactly, in whole numbers: with `H`, `L`, `C` the bar's (already rounded) high, low and close in ten-thousandths of a unit (`round(price * 10000)`, a whole number), `N = sum((H + L + C) * w)` and `D = 3 * sum(w)`; the VWAP in ten-thousandths is `N / D` rounded to the nearest whole number, an exact tie (`2 * (N mod D) == D`) going to the even one; the value is that whole number divided by 10000. The sums are exact whatever their size (whole numbers wider than 64 bits where needed). No value when no bar has `m < T` |
-| `volume_between` `F`, `T` (day k) | whole minute session only; the window must exist: the summed volume of the bars with `F <= m < T` (0 when it holds no bar) |
+| `vwap` at `T` (day k) | whole minute session only: over the bars with `m < T`, the volume-weighted average of each bar's typical price `(high + low + close) / 3`, with weight `w` = the bar's volume rounded to a whole number with `numpy.round` (1 when that is not positive; a null volume counts as 0, so its weight is 1). It is worked out exactly, in whole numbers: with `H`, `L`, `C` the bar's (already rounded) high, low and close in ten-thousandths of a unit (`round(price * 10000)`, a whole number), `N = sum((H + L + C) * w)` and `D = 3 * sum(w)`; the VWAP in ten-thousandths is `N / D` rounded to the nearest whole number, an exact tie (`2 * (N mod D) == D`) going to the even one; the value is that whole number divided by 10000. The sums are exact whatever their size (whole numbers wider than 64 bits where needed). No value when no bar has `m < T`, or when the session's bar volumes cannot be used (below) |
+| `volume_between` `F`, `T` (day k) | whole minute session only; the window must exist: the summed volume of the bars with `F <= m < T` (0 when it holds no bar). No value when the session's bar volumes cannot be used: the volumes of all its bars (570 <= m < C) sum to more than 1.5 times its `volume` (not checked when `volume` has no value). A feed's minute volumes several times the real figure (seen on Yahoo's one-minute bars) would otherwise give the session's every VWAP and window volume |
 | `change` | `percent`: `(to / from - 1) * 100`; `points`: `to - from`; no value when either side has none, or `from` is 0 for percent |
 | `level` | `base * (1 + percent / 100)` or `base + points`, rounded to 4 decimals |
 | `math` | `add`, `multiply`, `min`, `max` over all the values; `subtract` and `divide` first by second (no value when dividing by 0); `abs`, `negate` of one; no value if any input has none |
@@ -100,7 +100,7 @@ exist.
 | `first_time` event, `F` to `T` (day k) | whole minute session only; the window must exist: the minute of the first of the window's observations at which the event holds (section 4); no value when it never holds or the level has no value |
 | `streak` of `X`, `ending_day` e | with `c[j]` the truth of `X` looked at from session `j`: the number of consecutive sessions `j = i + e, i + e - 1, ...` with `c[j]` true, stopping at the first that is false or unknown or before the first session. No value when session `i + e` does not exist |
 | `rolling` stat of `v` over `n` sessions, `ending_day` e | the statistic of `v` looked at from each of the sessions `i + e - n + 1 ... i + e`: `mean`, `max`, `min`, `sum`, `median`, `std` (sample standard deviation, n - 1). No value when any of those sessions does not exist or any of the n values is missing |
-| `calendar` (day k) | of session `i + k`: `weekday` 1 (Monday) to 5; `month`; `year`; `day_of_month`; `quarter`; `trading_day_of_month` (1 for the month's first session in `D`); `trading_days_left_in_month` (0 for its last) |
+| `calendar` (day k) | of session `i + k`: `weekday` 1 (Monday) to 5; `month`; `year`; `day_of_month`; `quarter`; `trading_day_of_month` (1 for the month's first trading day); `trading_days_left_in_month` (0 for its last); both counted on the exchange calendar (`strata.core.calendar`: the trading days of that month), not over the sessions of `D`, so a month still in progress or only partly stored is counted whole; no value for a date that is not a trading day of the calendar (before V13 both were counted over `D`) |
 
 "Looked at from session j" means evaluated with `j` in the place of `i`: inside a `streak`, a `rolling` or an `on_day`,
 `day` offsets count from the session being looked at.
@@ -134,10 +134,15 @@ rounded to 4 decimals): `at_or_above`: `high >= L`; `above`: `high > L`; `at_or_
 
 - **Period**: the sessions of `D` with `start <= date <= end` (either end open). Values may reach outside the period
   (the previous close of the period's first session is used).
-- **Selected**: sessions of the period on which every condition in `where` is true. **Not evaluable**: sessions on
-  which no condition is false and at least one is unknown; they are counted and left out. The other sessions of the
-  period are **evaluable**: it is known whether they meet the conditions. Every condition is also counted by itself
-  (true, false, unknown over the period), in the order written, and cumulatively.
+- **Selected**: sessions of the period on which every condition in `where` is true. **Not evaluable**: sessions that
+  are not selected and on which some condition is unknown; they are counted and left out. "Some condition" goes into
+  `all`, `any` and `not`: such a condition is known only when each of its parts is (whatever its own truth: an `all`
+  with one part false and another unknown is false, and the session is still not evaluable), and an `on_day` k only when
+  its condition is known looked at from session `i + k`. So a session on which one condition is false and another
+  unknown is not evaluable: it could never have been selected, and it is not compared with the sessions that could
+  (before V13 such sessions were evaluable). The other sessions of the period are **evaluable**: every condition is
+  known on them, or they are selected. Every condition is also counted by itself (true, false, unknown over the
+  period), in the order written, and cumulatively.
 - `frequency`: over the selected sessions, `k` = outcome true, `n` = outcome true or false; `percent = 100 * k / n`.
   Sessions whose outcome is unknown are counted apart and are in neither figure. **Baseline**: the same `k / n` over
   every evaluable session of the period, selected or not (so a condition that needs one-minute bars is compared with

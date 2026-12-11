@@ -132,8 +132,10 @@ def cmd_serve(a):
             sys.exit(4)
     # a page keeps a live-update stream open for as long as it is shown; when stopping, wait at most a few seconds for such connections
     log_config = serve_log_config()
+    # proxy_headers=False: Strata is not served behind a proxy, and uvicorn's default (on, trusting 127.0.0.1) let any local
+    # client, a DNS-rebinding page included, name its own address in X-Forwarded-For; the guards must see the real peer.
     uvicorn.run("strata.api.app:app", host=a.host, port=a.port, reload=a.reload, reload_dirs=[pkg] if a.reload else None, workers=1, timeout_graceful_shutdown=5,
-                **({"log_config": log_config} if log_config else {}))
+                proxy_headers=False, **({"log_config": log_config} if log_config else {}))
 
 
 def cmd_backtest(a):
@@ -517,7 +519,8 @@ def cmd_eval_nl(a):
 def cmd_backup(a):
     from strata import backup as BK
     out = BK.backup(a.dest, market=not a.no_market, progress=lambda f, m: print(f"\r  {f:5.1%} {m:40s}", end="", flush=True))
-    print(f"\rbackup written to {out['path']}: {out['files']:,} files, {out['bytes'] / 2 ** 20:,.1f} MB" + ("" if out["market_data"] else " (market data not included)") + ". Credentials are never part of a backup.")
+    print(f"\rbackup written to {out['path']}: {out['files']:,} files, {out['bytes'] / 2 ** 20:,.1f} MB" + ("" if out["market_data"] else " (market data not included)") + ". Credentials are never part of a backup."
+          + (f" {len(out['skipped'])} files were removed while the backup ran and are not in it (listed in MANIFEST.json under skipped)." if out.get("skipped") else ""))
 
 
 def cmd_restore(a):
@@ -531,7 +534,8 @@ def cmd_restore(a):
     except ValueError as e:
         print(f"not restored: {e}")
         sys.exit(1)
-    print(f"restored {r['files']:,} files into {r['restored_to']}" + (f"; the previous database is kept as {r['previous_database_kept_as']}" if r["previous_database_kept_as"] else "") + f". {r['note']}")
+    print(f"restored {r['files']:,} files into {r['restored_to']}" + (f"; the previous database is kept as {r['previous_database_kept_as']}" if r["previous_database_kept_as"] else "")
+          + (f"; the {r['replaced_files_moved']:,} files it replaced were moved to {r['replaced_files_kept_in']}" if r.get("replaced_files_moved") else "") + f". {r['note']}")
 
 
 def cmd_ingest(a):

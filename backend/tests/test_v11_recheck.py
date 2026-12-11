@@ -501,9 +501,10 @@ def test_condition_counts_cumulative_and_not_evaluable(daily):
     assert r["selected"] == [DI[1], DI[4], DI[5], DI[6]] and r["not_evaluable"] == [DI[0]]
     # the percentage is of the evaluable sessions: 12 less the 1 not evaluable
     assert r["measure"] == {"type": "count", "selected": 4, "in_period": 12, "not_evaluable": 1, "evaluable": 11, "percent": 100 * 4 / 11}
-    # a false condition written after an unknown one: the session is not evaluable only when nothing is false
+    # a false condition written after an unknown one: still not evaluable (V13: every condition must be known, or the
+    # session selected; before V13 a false condition made it evaluable)
     r = run(daily, where=[UP, {"type": "weekday", "days": ["fri"]}], measure={"type": "count"})
-    assert r["not_evaluable"] == []  # 0 is a Monday: false
+    assert r["not_evaluable"] == [DI[0]]  # 0 is a Monday: false, but UP is unknown on it
 
 
 def test_three_valued_all_any_not(daily):
@@ -552,11 +553,13 @@ def test_weekday_month_on_day_and_offsets_off_the_ends(daily):
 def test_calendar_values(daily):
     fields = ["weekday", "month", "year", "day_of_month", "quarter", "trading_day_of_month", "trading_days_left_in_month"]
     got = rows_of(daily, *[{"type": "calendar", "field": f} for f in fields])
-    # 2020-01-06 (Mon): the third session of January 2020 in D (01-02, 01-03, 01-06), two left (01-07, 01-08)
-    assert got[DI[4]] == [1.0, 1.0, 2020.0, 6.0, 1.0, 3.0, 2.0]
-    # 2019-12-31: second of December, none left; 2020-04-02: second of April, last; 2021-07-09: third, last
-    assert got[DI[1]] == [2.0, 12.0, 2019.0, 31.0, 4.0, 2.0, 0.0]
-    assert got[DI[8]][5:] == [2.0, 0.0] and got[DI[11]][5:] == [3.0, 0.0] and got[DI[9]][5:] == [1.0, 2.0]
+    # V13: the place in the EXCHANGE month (the calendar's trading days), not among the rows of D (before V13: 3 and 2 left)
+    # 2020-01-06 (Mon): January 2020 trades on 21 days (Jan 1 and MLK Jan 20 closed): the third (01-02, 01-03, 01-06), 18 left
+    assert got[DI[4]] == [1.0, 1.0, 2020.0, 6.0, 1.0, 3.0, 18.0]
+    # 2019-12-31: the 21st and last of December 2019 (Dec 25 closed); 2020-04-02: second of April 2020's 21 (Good Friday
+    # Apr 10 closed), 19 left; 2021-07-09: sixth of July 2021's 21 (Jul 5 closed), 15 left; 2021-07-02: second, 19 left
+    assert got[DI[1]] == [2.0, 12.0, 2019.0, 31.0, 4.0, 21.0, 0.0]
+    assert got[DI[8]][5:] == [2.0, 19.0] and got[DI[11]][5:] == [6.0, 15.0] and got[DI[9]][5:] == [2.0, 19.0]
     assert col(daily, {"type": "calendar", "field": "weekday", "day": -1})[DI[0]] is None
 
 
@@ -977,7 +980,8 @@ def _vwap_store(tmp, firsts: list[dict]):
     given; the VWAP at 09:32 uses the bars at 570 and 571 only."""
     daily, bars = [], []
     for d, over in zip(VD, firsts):
-        daily.append((d, 100.0, 200.0, 50.0, 100.0, 1e6))
+        # V13: a daily volume at least the bars' sum / 1.5, or the bar volumes are not used (section 3)
+        daily.append((d, 100.0, 200.0, 50.0, 100.0, 1e9))
         bars += _bars(d, 570, 959, 100.0, over)
     return _write(tmp, daily, bars)
 

@@ -106,9 +106,13 @@ def study_block(res: dict, start: str | None = None, end: str | None = None) -> 
     signal = (res.get("config") or {}).get("entry_time") == "signal" or bool((res.get("config") or {}).get("sequence"))
     # condition sessions against all other evaluated sessions (for a signal-timed study the baseline is measured
     # from the open on every session, so the two samples are compared as they are)
-    p_iid = two_prop_p(k, n, bk, bn) if signal else two_prop_p(k, n, bk - k, bn - n) if bn - n > 0 else None
+    # A signal-timed (or sequence) study measures its qualifying sessions from the moment the rule fires and the baseline from
+    # every session's OPEN: a touch within a shorter window is rarer whatever the signal, so a test of one against the other
+    # rejects by construction (a pure-noise signal at 14:30 gave p < 0.0001). Until the baseline is measured over the same clock
+    # window, no test is made for such a study, and the check that would give one says why.
+    p_iid = None if signal else two_prop_p(k, n, bk - k, bn - n) if bn - n > 0 else None
     pval, clusters, deff, p_wk = p_iid, None, None, None
-    if n >= 10 and pairs:
+    if n >= 10 and pairs and not signal:
         # Observations in the same week are not independent draws (large moves cluster), so the test resamples whole
         # calendar weeks. The larger of the two p-values is used: clustering may weaken the evidence, never strengthen it.
         from strata.research import robust as R
@@ -173,7 +177,23 @@ def study_robustness(res: dict, trials: int = 1) -> dict:
     only = f"the most recent {cap['n']} qualifying sessions only (from {cap['from']})" if cap else ""
     years = [y for y in res.get("by_year", []) if y["n"] >= 5 and y.get("probability") is not None]
     pb = st.get("baseline_probability")
-    above = sum(1 for y in years if pb is not None and y["probability"] > pb)
+    # The test before this is two-sided, so a condition that reaches the target LESS often, every year, is as consistent as one
+    # that reaches it more often: count the years on the side of the whole period's difference, each against its own year's
+    # baseline where the stored baseline sessions give one (the pooled baseline otherwise).
+    side = 1 if (full.get("lift") or 0) >= 0 else -1
+    yb: dict[str, list[int]] = {}
+    bs = res.get("baseline_sessions") or {}
+    for d, o in zip(bs.get("dates") or [], bs.get("outcomes") or ""):
+        if o != "a":
+            c = yb.setdefault(str(d)[:4], [0, 0])
+            c[0] += o == "t"
+            c[1] += 1
+
+    def _base(y: dict) -> float | None:
+        c = yb.get(str(y["year"]))
+        return c[0] / c[1] if c and c[1] >= 5 else pb
+    above = sum(1 for y in years if _base(y) is not None and (y["probability"] - _base(y)) * side > 0)
+    own_base = any((yb.get(str(y["year"])) or [0, 0])[1] >= 5 for y in years)
     adj = bonferroni(full["p_value"], trials)
     checks = []
     n = full["n"]
@@ -204,22 +224,32 @@ def study_robustness(res: dict, trials: int = 1) -> dict:
                        "detail": f"p = {full['p_value']:.4f}" + (f" for {only}," if cap else "") + " against "
                                  + (("all sessions of the same period, the qualifying ones included" if cap else "all sessions, the qualifying ones included") if full.get("baseline_includes_qualifying") else
                                     "all other sessions of the same period" if cap else "all other sessions") + how + (f"; {adj:.4f} after allowing for the {trials} configurations tested in this session (Bonferroni)" if trials > 1 else "")})
+    elif full.get("baseline_includes_qualifying"):
+        checks.append({"name": "Different from the baseline", "ok": False,
+                       "detail": "no test: the qualifying sessions are observed from the moment the rule fires and the baseline from every "
+                                 "session's open, so the baseline has a longer window to reach the target whatever the rule is, and the two "
+                                 "rates cannot be compared as they are"})
     if oos and ins and oos["n"] and ins["n"] and oos["lift"] is not None and ins["lift"] is not None:
         same = (oos["lift"] > 0) == (ins["lift"] > 0)
         checks.append({"name": "Holds in later data", "ok": same and oos["n"] >= 10,
                        "detail": (f"on {only}: from {cap['from']} to {_day_before(cut)}" if cap else "first 70% of history") + f": {ins['probability'] * 100:.1f}% of {ins['n']} vs baseline {ins['baseline_probability'] * 100:.1f}%; last 30% (from {cut}): {oos['probability'] * 100:.1f}% of {oos['n']} vs baseline {oos['baseline_probability'] * 100:.1f}%"
                                  + ("" if oos["n"] >= 10 else " - too few later sessions to judge")})
     if years:
-        checks.append({"name": "Consistent across years", "ok": above / len(years) >= 0.6, "detail": f"above the overall baseline in {above} of {len(years)} years with at least 5 qualifying sessions"})
+        checks.append({"name": "Consistent across years", "ok": above / len(years) >= 0.6,
+                       "detail": f"{'above' if side > 0 else 'below'} {'its own year' + chr(39) + 's' if own_base else 'the overall'} baseline in {above} of {len(years)} "
+                                 "years with at least 5 qualifying sessions"})
     if full.get("end_return_diff_pct") is not None and (res.get("config") or {}).get("target") and (res.get("config") or {}).get("measure", "touch") == "touch":
         up = ((res["config"]["target"].get("value") or 0) >= 0) if res["config"]["target"].get("kind") != "expr" else True
-        d_ = full["end_return_diff_pct"] * (1 if up else -1)
+        # the direction that goes with the finding: a target reached less often than the baseline goes with sessions that end on
+        # the other side of the entry, not with sessions that end towards the target
+        d_ = full["end_return_diff_pct"] * (1 if up else -1) * side
         ok_dir = d_ > 0 and (full["end_return_p_value"] is not None and full["end_return_p_value"] < 0.05)
         checks.append({"name": "Direction, not just a wider range", "ok": ok_dir,
                        "detail": (f"on {only}, " if cap else "") + f"qualifying sessions end {full['avg_end_return_pct']:+.2f}% from the entry on average versus {full['other_sessions_avg_end_return_pct']:+.2f}% on other sessions"
                                  + (" of the same period" if cap else "")
                                  + (f" (p = {full['end_return_p_value']:.3f})" if full["end_return_p_value"] is not None else "")
-                                 + ("" if ok_dir else ". A target is touched more often when ranges are wider, so a higher touch rate alone does not show a directional edge")})
+                                 + ("" if ok_dir else (". A target is touched more often when ranges are wider, so a higher touch rate alone does not show a directional edge" if side > 0 else
+                                                       ". A target is touched less often when ranges are narrower, so a lower touch rate alone does not show a directional effect"))})
     if st.get("ambiguous"):
         checks.append({"name": "Order of target and stop known", "ok": st["ambiguous"] / max(st["qualifying_sessions"], 1) < 0.1, "detail": f"{st['ambiguous']} of {st['qualifying_sessions']} observations are ambiguous (both levels inside one bar)"})
     if n < 30:
@@ -256,6 +286,13 @@ def backtest_robustness(result: dict, trades: list[dict], trials: int = 1) -> di
     data and the removal of the few best trades?"""
     pnl = [t["pnl"] for t in trades]
     full = mean_test(pnl)
+    from strata.plan.stats import trade_mean_interval  # the one test that allows for trades that overlap
+    dep = trade_mean_interval(trades) if trades else None
+    if dep and dep["method"] == "sessions":
+        # several entries in a session, or positions open at later entries: the trades move together, and a t-test over them
+        # states several times the certainty the data holds. Test the per-session sums instead (or give no test at all).
+        full = {**full, "method": "sessions", "overlap": dep["overlap"], "withheld": dep.get("withheld"), "p_value": dep["p_value"],
+                "ci95": [dep["low"], dep["high"]] if dep["low"] is not None else [None, None]}
     adj = bonferroni(full["p_value"], trials)
     ds = sorted(t["entry_date"] for t in trades)
     cut = split_date(ds, 0.7)
@@ -270,7 +307,10 @@ def backtest_robustness(result: dict, trades: list[dict], trials: int = 1) -> di
     checks.append({"name": "Sample size", "ok": n >= 30, "detail": f"{n} trades" + ("" if n >= 30 else " - fewer than 30, so the average is fragile")})
     if full["p_value"] is not None:
         checks.append({"name": "Average trade different from zero", "ok": adj is not None and adj < 0.05 and full["mean"] > 0,
-                       "detail": f"mean {full['mean']:+,.2f} per trade, 95% interval {full['ci95'][0]:+,.2f} to {full['ci95'][1]:+,.2f}, p = {full['p_value']:.4f}" + (f" ({adj:.4f} after allowing for {trials} configurations tested)" if trials > 1 else "")})
+                       "detail": f"mean {full['mean']:+,.2f} per trade, 95% interval {full['ci95'][0]:+,.2f} to {full['ci95'][1]:+,.2f}, p = {full['p_value']:.4f}" + (f" ({adj:.4f} after allowing for {trials} configurations tested)" if trials > 1 else "")
+                       + (" - the trades overlap, so each session's trades are tested together as one draw" if full.get("method") == "sessions" else "")})
+    elif full.get("withheld"):
+        checks.append({"name": "Average trade different from zero", "ok": False, "detail": f"no test: {full['withheld']}"})
     if ins["n"] >= 3 and oos["n"] >= 3:
         same = (ins["mean"] > 0) == (oos["mean"] > 0)
         checks.append({"name": "Holds in later data", "ok": same and oos["mean"] > 0 and oos["n"] >= 10,

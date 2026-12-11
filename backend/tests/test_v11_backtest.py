@@ -251,7 +251,9 @@ def test_a_percentage_out_of_the_money_is_the_listed_strike_nearest_it_or_no_tra
     assert [l["strike"] for l in rec["_trades"][0]["legs"]] == [495.0]
     gap = make_store(tmp_path / "gap", drop=lambda d, k, r, m: k == 495 and r == "P" and m == 630)  # the 495 put last traded at 10:00
     rec = run(gap, p)
-    assert rec["_trades"] == [] and skipped(rec).get("no recorded price within five minutes", {}).get("count") == 1, rec["entries"]["skipped"]
+    # V13: a percentage out of the money is chosen over the listed strikes like "at the money", so the skip has the same words
+    assert rec["_trades"] == [] and skipped(rec).get("the chosen contract had not traded in the five minutes before the entry", {}).get("count") == 1, \
+        rec["entries"]["skipped"]
     # without the option the engine takes the neighbour that did trade, as it always has
     cfg = B.compile(p, B.moments(p, gap)["moments"], gap)
     cfg["execution"]["exact_strike_offsets"] = False

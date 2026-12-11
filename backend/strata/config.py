@@ -5,6 +5,17 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.2.0: the corrections of the V13 audit (docs/V13_AUDIT.md names each one and the stored results it can change).
+#        A backtest: at one minute every group's exits come before any group's entries (before, the order of the groups
+#        decided whether an entry was taken); a percent-out-of-the-money or fixed strike is the listed strike nearest it
+#        or no trade; the maximum drawdown counts the fall from the starting capital; the chance figures of trades that
+#        overlap are worked out on per-session sums; a dollar target or stop after a staged exit is measured on the units
+#        still open; an option bar stamped outside the session is not used; an end-of-day or modeled backtest is audited
+#        by its own kind of price (before, always withheld).
+#        A study: a session on which a condition could not be checked is in neither the count nor the baseline; an
+#        outcome that spans several sessions gets ranges from resampled blocks and no z-test; small expected counts
+#        get the exact test. Records stored by 7.1.0 or earlier keep their figures and say so when read; asking again
+#        stores a new record beside the old one.
 # 7.1.0: how a backtest executes and what its records say (V12): every trade records its exit kind (on_time, older_trade,
 #        delayed, settlement, unavailable), the instant its exit was decided and the age of each leg's recorded prices; a research
 #        plan's position left without an exit price when the stored data ends is reported apart and in no figure; "at the money"
@@ -14,7 +25,7 @@ from pathlib import Path
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.1.0"
+ENGINE_VERSION = "7.2.0"
 
 
 def _load_dotenv() -> None:
@@ -52,7 +63,9 @@ class Settings:
     data_dir: Path = field(default_factory=_data_dir)
     max_workers: int = int(os.environ.get("STRATA_MAX_WORKERS") or max(1, min((os.cpu_count() or 2) - 2, 8)))
     risk_free_rate: float = float(os.environ.get("STRATA_RISK_FREE_RATE", "0.04"))
-    cors_origins: tuple[str, ...] = tuple(o for o in os.environ.get("STRATA_CORS_ORIGINS", "http://localhost:5199,http://127.0.0.1:5199,http://localhost:5173").split(",") if o)
+    # Strata's own development page (port 5199) only. http://localhost:5173 was listed too: it is the default port of every Vite
+    # project, so another project's page could read and change everything here (V13, api-db-security-8 / ai-bridge-4).
+    cors_origins: tuple[str, ...] = tuple(o for o in os.environ.get("STRATA_CORS_ORIGINS", "http://localhost:5199,http://127.0.0.1:5199").split(",") if o)
     thetadata_url: str = os.environ.get("THETADATA_BASE_URL", "http://127.0.0.1:25510")
     polygon_api_key: str = os.environ.get("POLYGON_API_KEY", "")
     polygon_base_url: str = os.environ.get("POLYGON_BASE_URL", "https://api.polygon.io")

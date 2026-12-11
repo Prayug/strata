@@ -167,6 +167,24 @@ def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, cho
     return float(lk[hit[0]]), ""
 
 
+def _listed_nearest(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float) -> tuple[float | None, str]:
+    """The listed-strike rule for a percentage out of the money and a fixed strike: the strike LISTED in the store's index for the
+    session, this expiration and right, nearest the target (on an exact tie the lower one; the audit accepts either). (strike, "")
+    or (None, why). A target beyond the listed band by more than half a strike spacing is not stored: no neighbour is taken."""
+    sm = leg.strike
+    if lk is None or lk.size == 0:
+        return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
+    if sm.method == "pct_otm":
+        want = spot * (1 + sm.value / 100.0) if leg.right == "C" else spot * (1 - sm.value / 100.0)
+        what = f"{sm.value:g}% out of the money is strike {want:.2f}, which"
+    else:
+        want, what = float(sm.value), f"strike {sm.value:g}"
+    half = (float(np.median(np.diff(lk))) if lk.size > 1 else 1.0) / 2 + 1e-9
+    if not (float(lk[0]) - half <= want <= float(lk[-1]) + half):
+        return None, f"leg {leg.id}: {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
+    return float(lk[int(np.argmin(np.abs(lk - want)))]), ""
+
+
 def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None) -> str | None:
     """Engine 7.1.0, the listed-strike rule when the session's chain has no recent trade at all at the entry minute (no contract of
     the expirations in play has printed in the last five minutes, or none has printed yet): the contract each leg asks for is
@@ -187,14 +205,16 @@ def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec],
     for leg in order:
         if leg.kind == "stock":
             continue
-        if leg.strike.method not in ("atm_offset", "leg_offset") or leg.strike.unit not in ("points", "strikes"):
+        by_offset = leg.strike.method in ("atm_offset", "leg_offset") and leg.strike.unit in ("points", "strikes")
+        if not by_offset and leg.strike.method not in ("pct_otm", "fixed"):
             return None
         e = _choose_expiration(alive, today_n, leg) if alive.size else None
         if e is None:
             if leg.expiration is not None:
                 return f"leg {leg.id}: no {leg.expiration} expiration in the stored chain"
             return f"leg {leg.id}: no {'exact ' if leg.dte_mode == 'exact' or leg.dte == 0 else ''}{leg.dte}DTE expiration in the stored chain"
-        target, _why = _listed_choice(leg, int(e), listed.get((int(e), leg.right == "C")), spot, chosen)
+        lk = listed.get((int(e), leg.right == "C"))
+        target, _why = _listed_choice(leg, int(e), lk, spot, chosen) if by_offset else _listed_nearest(leg, int(e), lk, spot)
         if target is None:
             return None
         mine = rows[(ch.exp[rows] == e) & (ch.is_call[rows] == (leg.right == "C")) & (np.abs(ch.strike[rows] - target) <= 1e-6)] if rows.size else rows
@@ -245,9 +265,12 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         base = np.arange(s.start, s.stop)
         m = (ch.exp[base] == e) & (ch.is_call[base] == (leg.right == "C"))
         idx_all = base[m]
-        if listed is not None and leg.strike.method in ("atm_offset", "leg_offset") and leg.strike.unit in ("points", "strikes"):
+        by_offset = leg.strike.method in ("atm_offset", "leg_offset") and leg.strike.unit in ("points", "strikes")
+        if listed is not None and (by_offset or leg.strike.method in ("pct_otm", "fixed")):
             lk = listed.get((int(e), leg.right == "C"))
-            target, why = _listed_choice(leg, int(e), lk, spot, chosen)
+            # V13: a percentage out of the money and a fixed strike are the LISTED strike nearest their target too, never the nearest
+            # strike that happens to have traded by the entry (which depended on what had printed in the minutes before)
+            target, why = _listed_choice(leg, int(e), lk, spot, chosen) if by_offset else _listed_nearest(leg, int(e), lk, spot)
             if target is None:
                 return None, why, details
             rows = idx_all[np.abs(ch.strike[idx_all] - target) <= 1e-6]

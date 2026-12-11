@@ -33,6 +33,28 @@ def _perm(a: list[float], b: list[float], n: int = 2000, seed: int = 7) -> float
     return (cnt + 1) / (n + 1)
 
 
+def _perm_max(a: list[str], b: list[str], n: int = 2000, seed: int = 7) -> float:
+    """Permutation p-value for 'the most different category' of a categorical feature (`a` the group's categories, `b` the
+    rest's): each shuffle picks its own most different category again (a max-statistic test), so the p-value allows for having
+    looked at every category. Testing only the category that differed most, as if named in advance, called the weekday row
+    'significant' for 19% of random groups."""
+    if len(a) < 3 or len(b) < 3:
+        return float("nan")
+    cats = sorted(set(a) | set(b))
+    lab = np.array([cats.index(x) for x in a + b])
+    X = np.eye(len(cats))[lab]
+    na = len(a)
+    obs = float(np.max(np.abs(X[:na].mean(axis=0) - X[na:].mean(axis=0))))
+    rng = np.random.default_rng(seed)
+    cnt = 0
+    for _ in range(n):
+        idx = rng.permutation(len(lab))
+        g, r = X[idx[:na]].mean(axis=0), X[idx[na:]].mean(axis=0)
+        if float(np.max(np.abs(g - r))) >= obs - 1e-12:
+            cnt += 1
+    return (cnt + 1) / (n + 1)
+
+
 def day_context(store, symbol: str, days: list[str]) -> dict[str, dict]:
     """For each session: the gap at the open, the previous session's move, the session's own open-to-close move, the
     weekday and the VIX close of the day before (the application's own definitions, profile._daily)."""
@@ -84,7 +106,8 @@ def compare(group: list[dict], rest: list[dict], what: str = "trades", group_nam
                 best = (c, diff, a, b)
         if best is not None:
             c, diff, a, b = best
-            rows.append({"feature": k, "label": label, "category": c, "group": float(np.mean(a)), "rest": float(np.mean(b)), "n_group": len(a), "n_rest": len(b), "p": _perm(a, b), "kind": "share"})
+            p = _perm_max([str(g.get(k)) for g in group if g.get(k) is not None], [str(r.get(k)) for r in rest if r.get(k) is not None])
+            rows.append({"feature": k, "label": label, "category": c, "group": float(np.mean(a)), "rest": float(np.mean(b)), "n_group": len(a), "n_rest": len(b), "p": p, "kind": "share"})
     for r in rows:
         r["known_at_entry"] = r["feature"] not in AFTER_ENTRY
     rows.sort(key=lambda r: (not r["known_at_entry"], r["p"] if math.isfinite(r["p"]) else 9, -abs(r["group"] - r["rest"])))

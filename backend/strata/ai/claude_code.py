@@ -48,6 +48,7 @@ SERVER_STOP_GRACE_SECONDS = 1.0  # a stopping server may be gone within a second
 WATCH_SECONDS = 1.0              # how often the watcher looks for new results
 STORE_RETRY_SECONDS = 0.5        # between tries to write a finished turn when the database is busy
 STOP_STORE_WAIT_SECONDS = 5.0    # how long the server's stop waits for a turn's own write that is under way
+ANSWERED_EXIT_SECONDS = 10.0     # how long a program that has given its complete answer may take to end by itself
 VERSION_SECONDS, AUTH_SECONDS, AUTH_TTL = 10.0, 15.0, 60.0
 QUESTION_CHARS = 20_000
 TOOL_NUMBERS_PER_TURN = 50_000
@@ -556,43 +557,133 @@ _HEX_ID = re.compile(r"\b[0-9a-f]{12}\b")
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
 _CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\.?)?")
 _MONTH_DAY = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b")
-_NUMBER = re.compile(r"(?<![\w.])([-−])?(\$)?([-−])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%)?(?![\w])")
+_NUMBER = re.compile(r"(?<![\w.])([-−])?(\$)?([-−])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%|[kK]\b|M\b|[xX×](?![\w]))?(?![\w])")
+# A sign said in words just before an amount ("lost $5,256", "down 310", "made $310"): without it a figure is unsigned.
+_HEDGE = r"(?:(?:about|around|roughly|nearly|almost|approximately|over|under|some|another|a further|only|just)\s+)?"
+_MINUS_WORDS = re.compile(r"\b(?:lost|lose|loses|losing|a\s+loss\s+of|loss\s+of|down(?:\s+by)?|fell(?:\s+by)?|dropped(?:\s+by)?|declined(?:\s+by)?)\s+"
+                          + _HEDGE + r"$", re.IGNORECASE)
+_PLUS_WORDS = re.compile(r"\b(?:made|make|makes|gained|gains|earned|earns|won|a\s+profit\s+of|profit\s+of|up(?:\s+by)?|rose(?:\s+by)?)\s+"
+                         + _HEDGE + r"$", re.IGNORECASE)
+_SCALE = {"k": 1e3, "m": 1e6}
+# JSON keys whose number names something, not a figure of a result (ids, the order of a trade or row, a session counter)
+_NOT_FIGURE_KEYS = frozenset({"result_id", "id", "ids", "batch", "seq", "session", "trade", "row", "index", "uses", "consulted"})
+# JSON keys whose number is a percentage (the toolkit's figures say so in their names: win_rate_percent, return_percent, ...)
+_PCT_KEY = re.compile(r"percent|pct|points|interval|_rate\b|^rate$", re.IGNORECASE)
+_FRAC_KEY = re.compile(r"fraction|share|probability", re.IGNORECASE)
+# JSON keys of a study's statistics, whose unit is the measured value's (a percentage when it is a change in percent)
+_STAT_KEY = re.compile(r"^(?:mean|median|std|min|max|low|high|p\d+|percentiles|mean_interval_95)$", re.IGNORECASE)
 
 
 def numbers_in_text(text: str) -> list[tuple[str, float, int, bool, bool]]:
     """(as written, absolute value, decimals written, is a percentage, is a whole number) for each number in `text`, without ids,
     dates and clock times."""
+    return [(raw, v, d, pct, whole) for raw, v, d, pct, whole, _ in _figures_in_text(text)]
+
+
+def _figures_in_text(text: str) -> list[tuple[str, float, int, bool, bool, int]]:
+    """numbers_in_text with the sign the text gives each number (-1 by a minus sign, or, for a number that is not a percentage,
+    a word of loss just before it; +1 by a word of gain; 0 when it says none), and 15k / $1.2M read as 15,000 / 1,200,000
+    (2.4x as 2.4; a lower-case m is left alone, since 15m is a bar size)."""
     t = _HEX_ID.sub(" ", str(text or ""))
     t = _DATE.sub(" ", t)
     t = _CLOCK.sub(" ", t)
     t = _MONTH_DAY.sub(" ", t)
     out = []
     for m in _NUMBER.finditer(t):
-        whole, frac = m.group(4), m.group(5) or ""
+        whole, frac, unit = m.group(4), m.group(5) or "", m.group(6) or ""
+        decimals = len(frac) - 1 if frac else 0
         v = float(whole.replace(",", "") + frac)
-        out.append((m.group(0).strip(), v, len(frac) - 1 if frac else 0, bool(m.group(6)), not frac))
+        scale = _SCALE.get(unit.lower(), 1.0)
+        if scale != 1.0:  # 15k is 15,000 written to the nearest thousand: its precision is that of the thousands
+            v, decimals = v * scale, decimals - (3 if unit.lower() == "k" else 6)
+        before = t[max(0, m.start() - 40):m.start()]
+        sign = -1 if m.group(1) or m.group(3) else 0
+        if not sign and unit != "%":  # "lost 36% of its trades" is no negative percentage: words sign amounts only
+            sign = -1 if _MINUS_WORDS.search(before) else 1 if _PLUS_WORDS.search(before) else 0
+        out.append((m.group(0).strip(), v, decimals, unit == "%", not frac and scale == 1.0, sign))
     return out
 
 
-def numbers_in(obj: Any, out: list[float] | None = None, cap: int = TOOL_NUMBERS_PER_TURN) -> list[float]:
+def new_pool() -> dict[str, list[float]]:
+    """The numbers a figures check compares an answer with, by kind: `pct` percentages (JSON keys named so, and numbers written
+    with %), `frac` fractions (keys named so), `stat` a study's statistics (mean, median, percentiles...: in the unit of the
+    value measured, a percentage or not), `num` every other number, `withheld` the values of withheld results (what is
+    under `unconfirmed`: two calculations disagreed or a check failed, so they are not an answer), and `any` numbers of turns
+    stored before kinds were kept (absolute values, matched as before). Signed: a number a string writes without a sign or a
+    word of loss is positive."""
+    return {"pct": [], "frac": [], "stat": [], "num": [], "withheld": [], "any": []}
+
+
+def as_pool(numbers: Any) -> dict[str, list[float]]:
+    """A pool from what a turn stored: a pool, or the flat list of absolute values of a turn stored before kinds were kept."""
+    pool = new_pool()
+    if isinstance(numbers, dict):
+        for k in pool:
+            pool[k] = [float(x) for x in numbers.get(k) or [] if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    elif isinstance(numbers, (list, tuple)):
+        pool["any"] = [abs(float(x)) for x in numbers if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    return pool
+
+
+def merge_pools(*pools: Any) -> dict[str, list[float]]:
+    out = new_pool()
+    for p in pools:
+        for k, v in as_pool(p).items():
+            out[k].extend(v)
+    return out
+
+
+def compact_pool(pool: dict[str, list[float]], cap: int = TOOL_NUMBERS_PER_TURN) -> dict[str, list[float]]:
+    """A pool as it is stored with its turn: each kind sorted without repeats, at most `cap` numbers in all."""
+    out, left = new_pool(), cap
+    for k in out:
+        vals = sorted(set(pool.get(k) or []))[:max(0, left)]
+        out[k], left = vals, left - len(vals)
+    return out
+
+
+def _pool_size(pool: dict[str, list[float]]) -> int:
+    return sum(len(v) for v in pool.values())
+
+
+def numbers_in(obj: Any, out: Any = None, cap: int = TOOL_NUMBERS_PER_TURN) -> Any:
     """Every number in a tool result: its JSON numbers, and the numbers written inside its strings (headlines, notes). Read
-    breadth first, so that when a very long result reaches the cap its top-level figures and headline are already in."""
-    out = [] if out is None else out
-    stack = deque([obj])
-    while stack and len(out) < cap:
-        x = stack.popleft()
+    breadth first, so that when a very long result reaches the cap its top-level figures and headline are already in.
+
+    With a pool (new_pool) as `out`, each number goes in by kind, and with its sign; numbers that name something (ids, trade
+    and row numbers) are left out, and everything under `unconfirmed` goes to `withheld` only. With a list, or none, the flat
+    list of absolute values (the form of turns stored before kinds were kept)."""
+    if not isinstance(out, dict):
+        flat = [] if out is None else out
+        pool = new_pool()
+        numbers_in(obj, pool, cap)
+        for k in pool:
+            flat.extend(abs(x) for x in pool[k])
+        return list(dict.fromkeys(flat))[:cap] if out is None else flat
+    pool = out
+    stack: deque = deque([(obj, "", False)])
+    while stack and _pool_size(pool) < cap:
+        x, key, withheld = stack.popleft()
         if isinstance(x, bool) or x is None:
             continue
         if isinstance(x, (int, float)):
             if x == x and abs(x) != float("inf"):
-                out.append(abs(float(x)))
+                kind = ("withheld" if withheld else "pct" if _PCT_KEY.search(key) else "frac" if _FRAC_KEY.search(key)
+                        else "stat" if _STAT_KEY.match(key) else "num")
+                pool[kind].append(abs(float(x)) if withheld else float(x))
         elif isinstance(x, str):
-            out.extend(v for _, v, _, _, _ in numbers_in_text(x))
+            for _, v, _, pct, _, sign in _figures_in_text(x):
+                kind = "withheld" if withheld else "pct" if pct else "num"
+                pool[kind].append(v if withheld else -v if sign < 0 else v)  # written without a sign, an amount is read as positive
         elif isinstance(x, dict):
-            stack.extend(x.values())
+            for k, v in x.items():
+                k = str(k)
+                if k in _NOT_FIGURE_KEYS:
+                    continue
+                stack.append((v, k, withheld or k == "unconfirmed"))
         elif isinstance(x, (list, tuple)):
-            stack.extend(x)
-    return out[:cap]
+            stack.extend((v, key, withheld) for v in x)
+    return pool
 
 
 def _has(pool: list[float], x: float, tol: float) -> bool:
@@ -600,23 +691,45 @@ def _has(pool: list[float], x: float, tol: float) -> bool:
     return i < len(pool) and pool[i] <= x + tol
 
 
-def figures_check(text: str, tool_numbers: list[float]) -> dict:
+def figures_check(text: str, tool_numbers: Any) -> dict:
     """Which numbers of the answer appear among the numbers of the conversation's tool results, allowing for rounding to the
     precision the answer writes. Whole numbers below 10, years 1990-2100, clock times and result ids are not checked. It
-    informs the reader; it never changes the answer."""
-    pool = sorted(set(tool_numbers))
-    checked, missing = 0, []
-    for raw, v, decimals, pct, whole in numbers_in_text(text):
+    informs the reader; it never changes the answer.
+
+    A percentage is looked for among percentages (and fractions, as v/100), not among every number; a figure the answer gives
+    a sign (a minus, or "lost", "down", "made" just before it) must have that sign; 15k and 2.4x are read. A figure found only
+    among the values of a withheld result is listed under `withheld` (and counts as not found): those values failed a check
+    and are not a result. `tool_numbers` is a pool (new_pool) or the flat list of a turn stored before kinds were kept. What
+    the check cannot tell is which result or which quantity a figure belongs to: it says a figure occurs, not that it is
+    stated of the right thing."""
+    pool = as_pool(tool_numbers)
+    signed = {k: sorted(set(pool[k])) for k in ("pct", "frac", "stat", "num")}
+    absolute = {k: sorted({abs(x) for x in pool[k]}) for k in ("pct", "frac", "stat", "num", "withheld", "any")}
+    checked, missing, withheld = 0, [], []
+    for raw, v, decimals, pct, whole, sign in _figures_in_text(text):
         if whole and v < 10:
             continue
         if whole and 1990 <= v <= 2100 and not pct and "$" not in raw and "," not in raw:
             continue
         checked += 1
         tol = 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, v)
-        ok = _has(pool, v, tol) or (pct and _has(pool, v / 100.0, tol / 100.0))
-        if not ok and raw not in missing:
+        lists, x = (absolute, v) if sign == 0 else (signed, sign * v)
+        if pct:
+            ok = _has(lists["pct"], x, tol) or _has(lists["stat"], x, tol) or _has(lists["frac"], x / 100.0, tol / 100.0)
+        else:
+            ok = any(_has(lists[k], x, tol) for k in ("num", "pct", "frac", "stat"))
+        ok = ok or _has(absolute["any"], v, tol) or (pct and _has(absolute["any"], v / 100.0, tol / 100.0))
+        if ok:
+            continue
+        if _has(absolute["withheld"], v, tol) or (pct and _has(absolute["withheld"], v / 100.0, tol / 100.0)):
+            if raw not in withheld:
+                withheld.append(raw)
+        if raw not in missing:
             missing.append(raw)
-    return {"checked": checked, "not_found": missing[:12]}
+    out = {"checked": checked, "not_found": missing[:12]}
+    if withheld:
+        out["withheld"] = withheld[:12]
+    return out
 
 
 # ----------------------------------------------------------------------------- conversations in the database
@@ -750,15 +863,44 @@ def _descendants(pid: int) -> list[int]:
     return found
 
 
+def _started(pid: int) -> str | None:
+    """When a process started, as `ps` says it (None when it cannot be told): with its pid, what tells it from a later process
+    that was given the same number."""
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=3,
+                             stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return out or None
+
+
 def _note_outside(run: dict, pgid: int) -> None:
-    """Remember the program's descendants that left its process group (a group signal does not reach them)."""
+    """Remember the program's descendants that left its process group (a group signal does not reach them), each with when it
+    started, so that a number the system has since given to another process is never signalled (see _same_process)."""
     for p in _descendants(pgid):
         try:
             if os.getpgid(p) != pgid:
                 with run["lock"]:
+                    known = p in run["outside"]
+                if known:
+                    continue
+                when = _started(p)
+                with run["lock"]:
                     run["outside"].add(p)
+                    if when:
+                        run.setdefault("outside_started", {})[p] = when
         except (ProcessLookupError, PermissionError, OSError):
             continue
+
+
+def _same_process(pid: int, started: dict | None) -> bool:
+    """Is `pid` still the process that was noted? False when its start time is known and differs (it ended and the number was
+    given to another process) or when it has gone; True when no start time was noted (nothing better can be told)."""
+    want = (started or {}).get(pid)
+    if not want:
+        return True
+    now = _started(pid)
+    return now is not None and now == want
 
 
 def _note_now(run: dict) -> None:
@@ -767,12 +909,15 @@ def _note_now(run: dict) -> None:
         _note_outside(run, proc.pid)
 
 
-def _signal_all(pgid: int, outside: set[int], sig: int) -> None:
+def _signal_all(pgid: int, outside: set[int], sig: int, started: dict | None = None) -> None:
     try:
         os.killpg(pgid, sig)
     except (ProcessLookupError, PermissionError, OSError):
         pass
     for p in list(outside):
+        if not _same_process(p, started):
+            outside.discard(p)  # gone, or the number now names another process of the user's: never signalled
+            continue
         try:
             os.kill(p, sig)
         except (ProcessLookupError, PermissionError, OSError):
@@ -810,14 +955,15 @@ def _end_all(run: dict, grace: float) -> None:
         _note_outside(run, pgid)
     with run["lock"]:
         outside = set(run["outside"])
-    _signal_all(pgid, outside, signal.SIGTERM)
+        started = dict(run.get("outside_started") or {})
+    _signal_all(pgid, outside, signal.SIGTERM, started)
     end = time.monotonic() + grace
     while time.monotonic() < end:
         proc.poll()  # reap the program itself, so that it does not count as alive
         if not _alive(pgid, outside):
             return
         time.sleep(0.05)
-    _signal_all(pgid, outside, signal.SIGKILL)
+    _signal_all(pgid, outside, signal.SIGKILL, started)
     proc.poll()
 
 
@@ -826,11 +972,14 @@ def _terminate(run: dict, reason: str, grace: float | None = None) -> bool:
     after the grace period (5 seconds; 1 when the server is stopping). Returns at once; the force comes from a timer.
 
     Once the program has given its complete answer (`run["answered"]`), nothing that comes later turns that answer into a
-    stopped one: a Stop pressed then does nothing and returns False, and the time limit or a stopping server still ends what
-    is left of the program without recording a reason. Returns whether the turn is being stopped for `reason`."""
+    stopped one: a Stop pressed then returns False (the answer is not stopped) and ends what is left of the program, as the
+    time limit or a stopping server does, without recording a reason. Returns whether the turn is being stopped for `reason`."""
     with run["lock"]:
         answered = run["answered"]
         if answered and reason == "stopped":
+            proc = run["proc"]
+            if proc is not None and proc.poll() is None:  # a program that lingers after its answer: the conversation is freed
+                threading.Thread(target=_end_all, args=(run, STOP_GRACE_SECONDS), name="claude-code-stop", daemon=True).start()
             return False
         if not answered and run["stop_reason"] is None:
             run["stop_reason"] = reason
@@ -844,21 +993,42 @@ def _terminate(run: dict, reason: str, grace: float | None = None) -> bool:
 
 
 def _run_turn(run: dict, question: str) -> None:
-    """The background thread of one turn. Whatever the program or _execute does (an Exception included) ends as a finished
-    turn: stored, or, when it cannot be written, kept in run["unsaved"] until a reading or the server's stop writes it.
-    The first event and _finish itself are not guarded: an unexpected error raised there would leave the turn never
-    marked finished (see the known limits in the README)."""
+    """The background thread of one turn. Whatever the program, _execute or _finish does (an Exception included) ends as a
+    finished turn: stored, or, when it cannot be written, kept in run["unsaved"] until a reading or the server's stop writes
+    it. Before, an error raised in _finish (a closed standard output under its print, say) left the turn "running" for the
+    life of the process: Stop did nothing, follow-ups were refused, and two such turns refused every question."""
     turn = run["turn"]
-    _emit(run, {"type": "start", "turn": turn["n"], "model": turn["model"]})
-    err, tool_numbers = None, []
+    err, tool_numbers = None, new_pool()
     try:
+        _emit(run, {"type": "start", "turn": turn["n"], "model": turn["model"]})
         err, tool_numbers = _execute(run, question)
     except Exception as e:  # noqa: BLE001  (never a traceback to the page)
         err = _error("failed", f"{type(e).__name__}: {e}")
     _finish(run, err, tool_numbers)
 
 
-def _execute(run: dict, question: str) -> tuple[dict | None, list[float]]:
+def _signed_in_unless_stopped(run: dict, program: str) -> bool | None | str:
+    """signed_in(program), given up as soon as the turn is stopped ("stopped"): `claude auth status` may take up to
+    AUTH_SECONDS, and a Stop pressed meanwhile is acted on at once. The check goes on in its own thread and its answer is
+    remembered as usual."""
+    hit = _auth.get(program)
+    if hit is not None and hit[1] > time.monotonic():
+        return hit[0]
+    box: dict = {}
+    t = threading.Thread(target=lambda: box.setdefault("said", signed_in(program)), name="claude-code-auth", daemon=True)
+    t.start()
+    while t.is_alive():
+        with run["lock"]:
+            if run["stop_reason"]:
+                return "stopped"
+        t.join(timeout=0.05)
+    with run["lock"]:
+        if run["stop_reason"]:
+            return "stopped"
+    return box.get("said")
+
+
+def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
     turn, sid, data_dir = run["turn"], run["sid"], run["data_dir"]
     if _offline():
         return {"kind": "failed",
@@ -872,8 +1042,13 @@ def _execute(run: dict, question: str) -> tuple[dict | None, list[float]]:
         effort = _arg_setting("claude_code.effort", "")
     except ValueError as e:
         return {"kind": "failed", "message": str(e), "what_to_do": "Correct the setting under Settings, then ask again."}, []
-    if signed_in(program) is False:
-        return _error("not_signed_in"), []
+    said = _signed_in_unless_stopped(run, program)
+    if said == "stopped":
+        with run["lock"]:
+            reason = run["stop_reason"]
+        return _error(reason, minutes=_max_seconds() / 60), new_pool()
+    if said is False:
+        return _error("not_signed_in"), new_pool()
     s = db.get_session(sid) or {}
     state = dict(s.get("state") or {})
     claude_session = state.get("claude_session") or str(uuid.uuid4())
@@ -909,7 +1084,7 @@ def _execute(run: dict, question: str) -> tuple[dict | None, list[float]]:
     except (BrokenPipeError, OSError):
         pass
     st = {"saw_partial": False, "result": None, "limit": None, "auth_failed": False, "diagnostics": deque(maxlen=20),
-          "tools_down": False, "tools_pending": False, "steps": {}, "numbers": [], "text": [], "started_session": False}
+          "tools_down": False, "tools_pending": False, "steps": {}, "numbers": new_pool(), "text": [], "started_session": False}
     with run["lock"]:
         run["st"] = st  # read when the turn is judged, here or by the server's stop
     try:
@@ -948,10 +1123,14 @@ def _execute(run: dict, question: str) -> tuple[dict | None, list[float]]:
         return _error("timeout", minutes=limit / 60), st["numbers"]
     if isinstance(res, dict) and not res.get("is_error") and res.get("subtype") == "success":
         return None, st["numbers"]  # an answer written while the tools were still starting is judged in _judged
-    said = " ".join([str((res or {}).get("result") or "")] + list(st["diagnostics"]) + list(stderr_tail)).lower()
-    if (st["limit"] and st["limit"].get("status") == "rejected") or re.search(r"usage limit|limit reached|rate.?limit", said):
+    # The reason is read from what the program itself says: its last usage line, its result line, its own error output. Never
+    # from the bridge's diagnostics (they name every retried request, "rate_limit" included), and never from a bare word such
+    # as "authentication" in passing: one retried request used to make any later failure a usage limit.
+    said = str((res or {}).get("result") or "").lower()
+    err_out = " ".join(stderr_tail).lower()
+    if (st["limit"] and st["limit"].get("status") == "rejected") or re.search(r"usage limit|limit reached", said) or "usage limit" in err_out:
         return _error("usage_limit", reset=_reset_words((st["limit"] or {}).get("resetsAt"))), st["numbers"]
-    if st["auth_failed"] or re.search(r"not (logged|signed) in|please run /login|invalid api key|authentication", said):
+    if st["auth_failed"] or re.search(r"not (logged|signed) in|please run /login|invalid api key", said + " " + err_out):
         _auth.pop(program, None)
         return _error("not_signed_in"), st["numbers"]
     last = ""
@@ -1063,6 +1242,7 @@ def _line(run: dict, st: dict, line: str, sid: str, state: dict) -> None:
             with run["lock"]:
                 if run["stop_reason"] is None:  # a stop that came before the answer was complete stands
                     run["answered"] = True
+                    run.setdefault("answered_at", time.monotonic())
         _note_now(run)  # the program is still there: what it started can still be found from it
 
 
@@ -1088,7 +1268,8 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
         out = raw
     failed = bool(block.get("is_error")) or (isinstance(out, dict) and "error" in out
                                              and not out.get("result_id") and not out.get("results"))
-    if not failed:
+    # the guide's text is not a result: its examples are not figures an answer may be checked against
+    if not failed and not (hit is not None and hit[0]["tool"] == "plan_guide"):
         numbers_in(out, st["numbers"])
     if hit is None:
         return
@@ -1212,16 +1393,23 @@ def _watch(run: dict) -> None:
     last_scan = last_tree = 0.0
     exited_at = None
     told = False  # the server's stop has been passed on (an answered turn records no reason, so the reason cannot say so)
+    ended_lingering = False
     while True:
         with run["lock"]:
             if run["proc_done"] or run["finished"]:
                 return
-            proc, reason = run["proc"], run["stop_reason"]
+            proc, reason, answered_at = run["proc"], run["stop_reason"], run.get("answered_at")
         now = time.monotonic()
         try:
             if _server_stopping() and reason is None and not told:
                 told = True
                 _terminate(run, "server_stopped")
+            if (answered_at is not None and not ended_lingering and proc is not None and proc.poll() is None
+                    and now - answered_at > ANSWERED_EXIT_SECONDS):
+                # the answer is complete and the program has not ended by itself: end it (the turn stays the answer it is),
+                # so that the conversation is not held "running" until the time limit
+                ended_lingering = True
+                _end_all(run, STOP_GRACE_SECONDS)
             if proc is not None and proc.poll() is not None:
                 exited_at = exited_at or now
                 if now - exited_at > 3.0:  # the program ended but its output is still held open by something it started
@@ -1238,12 +1426,12 @@ def _watch(run: dict) -> None:
         time.sleep(0.2)
 
 
-def _earlier_numbers(run: dict) -> list[float]:
-    """The numbers stored with the conversation's other turns (the tool results of its earlier turns)."""
+def _earlier_numbers(run: dict) -> dict[str, list[float]]:
+    """The numbers stored with the conversation's other turns (the tool results of its earlier turns), as one pool."""
     try:
-        return [x for m in _turn_messages(run["sid"]) if m["id"] != run["msg_id"] for x in (m["content"].get("_numbers") or [])]
+        return merge_pools(*[m["content"].get("_numbers") for m in _turn_messages(run["sid"]) if m["id"] != run["msg_id"]])
     except Exception:  # noqa: BLE001
-        return []
+        return new_pool()
 
 
 def _no_tool_while_pending(st: dict | None) -> bool:
@@ -1252,13 +1440,13 @@ def _no_tool_while_pending(st: dict | None) -> bool:
     return bool(st) and bool(st["tools_pending"]) and not any(s["status"] == "done" for s, _ in list(st["steps"].values()))
 
 
-def _judged(run: dict, text: str, err: dict | None, tool_numbers: list[float], earlier: list[float]) -> tuple[dict | None, dict | None]:
+def _judged(run: dict, text: str, err: dict | None, tool_numbers: Any, earlier: Any) -> tuple[dict | None, dict | None]:
     """(error, figures check) a finished turn is kept with. An answer written while the tools were still starting, with no
     tool used in this turn, is kept only when every figure it states is among the earlier turns' results (a follow-up that
     rewords or reasons about them, or an answer that states no figure); otherwise it is refused as "tools_not_ready"."""
     if err is None and _no_tool_while_pending(run.get("st")) and figures_check(text, earlier)["not_found"]:
         err = _error("tools_not_ready")
-    fc = figures_check(text, earlier + tool_numbers) if err is None and text.strip() else None
+    fc = figures_check(text, merge_pools(earlier, tool_numbers)) if err is None and text.strip() else None
     return err, fc
 
 
@@ -1266,11 +1454,62 @@ def _status(err: dict | None) -> str:
     return "done" if err is None else "stopped" if err.get("kind") in ("stopped", "server_stopped") else "failed"
 
 
-def _finish(run: dict, err: dict | None, tool_numbers: list[float]) -> None:
+def _finish(run: dict, err: dict | None, tool_numbers: Any) -> None:
+    """Judge, store and end a turn. Always ends with the turn marked finished and its "done" event, whatever raises on the way:
+    the one-turn-per-conversation rule and the limit of turns at once rest on that mark."""
+    try:
+        _finish_turn(run, err, tool_numbers)
+    except Exception as e:  # noqa: BLE001
+        _finish_failed(run, e)
+    finally:
+        with run["lock"]:
+            if not run["finished"]:
+                try:
+                    final = json.loads(json.dumps(_public(run["turn"]), default=str))
+                except Exception:  # noqa: BLE001
+                    final = {"n": run["turn"].get("n"), "status": run["turn"].get("status")}
+                run["events"].append({"type": "done", "turn": final})
+                run["finished"] = True
+
+
+def _finish_failed(run: dict, e: Exception) -> None:
+    """_finish_turn raised. A turn already stored stays as stored; otherwise it is stored as failed, with a plain message."""
+    if run.get("stored"):
+        return
+    turn = run["turn"]
+    err = _error("failed", f"Strata could not complete this turn ({type(e).__name__}).")
+    with run["lock"]:
+        turn["error"], turn["status"] = err, "failed"
+        turn["seconds"] = turn.get("seconds") or round(time.monotonic() - run["t0"], 1)
+        for step in turn["steps"]:
+            if step.get("status") == "running":
+                step["status"] = "failed"
+        stored = {**turn, "steps": [dict(x) for x in turn["steps"]]}
+    try:
+        with run["store_lock"]:
+            ok = _store_turn(run, stored)
+            with run["lock"]:
+                if ok:
+                    run["stored"] = True
+                else:
+                    run["unsaved"] = stored
+    except Exception:  # noqa: BLE001
+        with run["lock"]:
+            run["unsaved"] = stored
+    try:
+        _emit(run, {"type": "error", "error": err})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _finish_turn(run: dict, err: dict | None, tool_numbers: Any) -> None:
     turn = run["turn"]
     with run["lock"]:
         text = turn["text"]
-    err, fc = _judged(run, text, err, tool_numbers, _earlier_numbers(run))
+    try:
+        err, fc = _judged(run, text, err, tool_numbers, _earlier_numbers(run))
+    except Exception:  # noqa: BLE001  (the figures check informs the reader; when it cannot be made, the answer stands without it)
+        fc = None
     with run["lock"]:
         turn["seconds"] = round(time.monotonic() - run["t0"], 1)
         turn["error"] = err
@@ -1280,7 +1519,7 @@ def _finish(run: dict, err: dict | None, tool_numbers: list[float]) -> None:
                 step["status"] = "failed"
         if fc is not None:
             turn["figures_check"] = fc
-    stored = {**turn, "_numbers": sorted(set(tool_numbers))[:TOOL_NUMBERS_PER_TURN]}
+    stored = {**turn, "_numbers": compact_pool(as_pool(tool_numbers))}
     # the write and its mark are one step for the server's stop (stop_all): it never writes over a turn stored here
     with run["store_lock"]:
         ok = _store_turn(run, stored)
@@ -1292,11 +1531,10 @@ def _finish(run: dict, err: dict | None, tool_numbers: list[float]) -> None:
     if err is not None:
         _emit(run, {"type": "error", "error": err})
         if err.get("kind") in ("failed", "tools_unavailable", "not_signed_in", "usage_limit", "timeout"):
-            print(f"[strata] Claude Code: turn {turn.get('n')} of conversation {run.get('sid')} ended as {err.get('kind')}: {scrub(err.get('message') or '')}", flush=True)
-    with run["lock"]:
-        final = json.loads(json.dumps(_public(turn), default=str))
-        run["events"].append({"type": "done", "turn": final})
-        run["finished"] = True
+            try:  # the server's output may be a pipe whose reader has gone: the turn is stored, and ends all the same
+                print(f"[strata] Claude Code: turn {turn.get('n')} of conversation {run.get('sid')} ended as {err.get('kind')}: {scrub(err.get('message') or '')}", flush=True)
+            except (OSError, ValueError):
+                pass
 
 
 def _store_turn(run: dict, stored: dict, tries: int = 3) -> bool:
@@ -1397,13 +1635,13 @@ def _store_at_stop(run: dict, was_running: bool, deadline: float) -> None:
             turn["seconds"] = round(time.monotonic() - run["t0"], 1)
             answered = run["answered"]
             st = run.get("st")
-            numbers = list(st["numbers"]) if st else []
+            numbers = merge_pools(st["numbers"]) if st else new_pool()
         if answered:
             err, fc = _judged(run, turn["text"], None, numbers, _earlier_numbers(run))
             for s in turn["steps"]:
                 if s.get("status") == "running":
                     s["status"] = "failed"
-            stored = {**turn, "status": _status(err), "error": err, "_numbers": sorted(set(numbers))[:TOOL_NUMBERS_PER_TURN]}
+            stored = {**turn, "status": _status(err), "error": err, "_numbers": compact_pool(numbers)}
             if fc is not None:
                 stored["figures_check"] = fc
         else:

@@ -1305,9 +1305,65 @@ def conventions(p: S.Node, coverage: dict | None = None) -> list[str]:
         out.append("The VIX is taken from its daily record; the default is its close on the previous session, which is what was known before the open.")
     if any(isinstance(n, S.At) and n.clock is not None and n.zone != S.NY for _, n in V.walk(p)):
         out.append("Times said in another zone are converted to New York time session by session, daylight saving included.")
+    if isinstance(p, S.Study) and _reads_session_range(p):
+        out.append("A session's open, high and low come from its one-minute bars when it has them, and from the daily record on the sessions "
+                   "before the bars begin. The two records differ: the daily record's high and low include prints the bars do not show (often "
+                   "at the previous close), and its open is at times the previous close, so a gap, a range or a touch of a level is met somewhat "
+                   "more often on sessions without bars. A figure over both kinds of session mixes the two; a period that starts on the first "
+                   "session with bars keeps to one.")
+    if isinstance(p, S.Study) and _reads_across_sessions(p):
+        out.append("On an ex-dividend date the price opens lower by about the dividend, and prices here are not adjusted for dividends: a gap "
+                   "or a change from an earlier session that spans an ex-dividend date includes that drop.")
     if isinstance(p, S.Backtest):
         out += _bt_conventions(p, coverage)
     return out
+
+
+def _whole_session(n) -> bool:
+    return n.from_.anchor == "open" and n.from_.minutes == 0 and n.to.anchor == "close" and n.to.minutes == 0
+
+
+def _reads_session_range(p: S.Node) -> bool:
+    """Whether the plan reads a session's open, high or low, which section 3 takes from the minute bars on a whole minute
+    session and from the daily record elsewhere (a whole-session highest/lowest or touches is the session's high or low)."""
+    for _, n in V.walk(p):
+        if isinstance(n, S.SessionValue) and n.type in ("open", "high", "low"):
+            return True
+        if isinstance(n, S.Price) and n.at.anchor == "open" and n.at.minutes == 0:
+            return True
+        if isinstance(n, (S.Extreme, S.Touches)) and _whole_session(n):
+            return True
+    return False
+
+
+def _reads_across_sessions(p: S.Node) -> bool:
+    """Whether the plan reads a price of another session (a previous close, a gap, a change over several sessions)."""
+    for _, n in V.walk(p):
+        if isinstance(n, (S.SessionValue, S.Price, S.Extreme)) and n.day != 0 and getattr(n, "type", "") != "volume":
+            return True
+        if isinstance(n, S.PeriodClose):
+            return True
+    return False
+
+
+def ex_dividend_note(p: S.Node, selected: list[str], store=None) -> list[str]:
+    """For a study that reads a price of another session: how many of its selected sessions (ISO dates) are ex-dividend
+    dates of the instrument in the store's reference/corporate_actions, whose change from the previous session includes
+    the dividend (prices are not adjusted for it). Nothing when none is, or when the store holds no dividends for it."""
+    if not selected or not isinstance(p, S.Study) or not _reads_across_sessions(p):
+        return []
+    import polars as pl
+    from strata.data.store import MarketStore
+    try:
+        ca = (store or MarketStore()).read_corporate_actions(p.symbol)
+    except (AttributeError, OSError, pl.exceptions.PolarsError):
+        return []  # a store without a reference folder (a test's stand-in) has no dividends to name
+    ex = {d.isoformat() for d, a in zip(ca["ex_date"].to_list(), ca["action"].to_list()) if a == "dividend" and d is not None}
+    n = sum(1 for d in selected if d in ex)
+    if not n:
+        return []
+    return [f"{n:,} of the {len(selected):,} selected sessions {'is an ex-dividend date' if n == 1 else 'are ex-dividend dates'} of {p.symbol}: "
+            f"on {'it' if n == 1 else 'them'} the change from the previous session includes the drop of about the dividend."]
 
 
 def _bt_conventions(p: S.Backtest, coverage: dict | None = None) -> list[str]:

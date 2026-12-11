@@ -24,6 +24,7 @@ everything after that is ordinary Python over those.
 from __future__ import annotations
 
 import math
+import statistics
 from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Callable, Optional
@@ -97,7 +98,7 @@ class Session:
     """One session of the instrument: its row of the daily record (prices rounded to 4 decimals; None where the record
     holds nothing) and, when it is a whole minute session, its bars (None otherwise)."""
 
-    __slots__ = ("date", "closing_minute", "daily_open", "daily_high", "daily_low", "daily_close", "daily_volume", "bars",
+    __slots__ = ("date", "closing_minute", "daily_open", "daily_high", "daily_low", "daily_close", "daily_volume", "bars", "bar_volumes_usable",
                  "trading_day_of_month", "trading_days_left_in_month")
 
 
@@ -128,15 +129,32 @@ def _read_sessions(store: MarketStore, symbol: str) -> list[Session]:
         s.daily_low, s.daily_close = _number(price["low"][k]), _number(price["close"][k])
         s.daily_volume = _number(volume[k])
         s.bars = None
+        s.bar_volumes_usable = False
         sessions.append(s)
-    # the place of each session in its month, counted in D: 1 for the month's first session, 0 left for its last
-    months = [(s.date.year, s.date.month) for s in sessions]
-    sessions_in_month = Counter(months)
-    seen: Counter = Counter()
-    for s, month in zip(sessions, months):
-        seen[month] += 1
-        s.trading_day_of_month = seen[month]
-        s.trading_days_left_in_month = sessions_in_month[month] - seen[month]
+    # a daily volume that cannot be right has no value: 20 times it is below the median of the volumes of the 21 sessions
+    # i - 10 .. i + 10 (those that exist and have one, its own included)
+    stored = [s.daily_volume for s in sessions]
+    for k, s in enumerate(sessions):
+        around = [v for v in stored[max(0, k - 10):k + 11] if v is not None]
+        if s.daily_volume is not None and around and s.daily_volume * 20 < statistics.median(around):
+            s.daily_volume = None
+    # the place of each session in its exchange month, counted day by day on the calendar (not over D, which may hold only
+    # part of the first and the latest month): 1 for the month's first trading day, 0 left for its last; none for a date
+    # that is not a trading day
+    for s in sessions:
+        s.trading_day_of_month = s.trading_days_left_in_month = None
+        if not cal.is_trading_day(s.date):
+            continue
+        before = after = 0
+        day = s.date.replace(day=1)
+        while day.month == s.date.month:
+            if day != s.date and cal.is_trading_day(day):
+                if day < s.date:
+                    before += 1
+                else:
+                    after += 1
+            day += timedelta(days=1)
+        s.trading_day_of_month, s.trading_days_left_in_month = before + 1, after
     _attach_bars(store, symbol, sessions)
     return sessions
 
@@ -172,6 +190,8 @@ def _attach_bars(store: MarketStore, symbol: str, sessions: list[Session]) -> No
         m = m[used]
         if m[0] <= 585 and m[-1] + 1 >= s.closing_minute - 15:
             s.bars = Bars(m.astype(np.int64), open_[a:b][used], high[a:b][used], low[a:b][used], close[a:b][used], volume[a:b][used])
+            # the bars' volumes are not used when their sum is more than 1.5 times the daily volume (unchecked without one)
+            s.bar_volumes_usable = s.daily_volume is None or not math.fsum(s.bars.volume.tolist()) > 1.5 * s.daily_volume
 
 
 def _read_vol_index(store: MarketStore, symbol: str) -> dict:
@@ -495,8 +515,8 @@ class Interpreter:
 
     def _vwap(self, node: S.Vwap, j: int) -> Optional[float]:
         bars = self.sessions[j].bars
-        if bars is None:
-            return None  # whole minute session only
+        if bars is None or not self.sessions[j].bar_volumes_usable:
+            return None  # whole minute session only, with bar volumes that can be used
         T = self.moment(node.at, j)
         if T is None:
             return None
@@ -508,8 +528,8 @@ class Interpreter:
 
     def _volume_between(self, node: S.WindowVolume, j: int) -> Optional[float]:
         bars = self.sessions[j].bars
-        if bars is None:
-            return None  # whole minute session only
+        if bars is None or not self.sessions[j].bar_volumes_usable:
+            return None  # whole minute session only, with bar volumes that can be used
         window = self.window(j, node.from_, node.to)
         if window is None:
             return None  # the window must exist
@@ -678,9 +698,9 @@ class Interpreter:
         if node.field == "quarter":
             return float((s.date.month - 1) // 3 + 1)
         if node.field == "trading_day_of_month":
-            return float(s.trading_day_of_month)
+            return None if s.trading_day_of_month is None else float(s.trading_day_of_month)
         if node.field == "trading_days_left_in_month":
-            return float(s.trading_days_left_in_month)
+            return None if s.trading_days_left_in_month is None else float(s.trading_days_left_in_month)
         raise ValueError(f"unknown calendar field {node.field!r}")
 
     def _period_close(self, node: S.PeriodClose, i: int) -> Optional[float]:
@@ -713,6 +733,19 @@ class Interpreter:
             t = self._truth_rules[node.type](node, j) if self.exists(j) else None
             self._truth_memo[key] = t
         return t
+
+    def known(self, node, i: int) -> bool:
+        """Whether every condition inside `node`, looked at from session i, has a truth (section 6): an `all`, `any` or
+        `not` is known when each of its parts is, whatever its own three-valued truth; an `on_day` when its condition is
+        known from session i + k, which must exist; any other condition when its truth is not unknown."""
+        if node.type in ("all", "any"):
+            return all(self.known(part, i) for part in node.of)
+        if node.type == "not":
+            return self.known(node.of, i)
+        if node.type == "on_day":
+            j = i + node.day
+            return self.exists(j) and self.known(node.condition, j)
+        return self.truth(node, i) is not None
 
     def _compare(self, node: S.Compare, j: int) -> Optional[bool]:
         left, right = self.value(node.left, j), self.value(node.right, j)
@@ -824,7 +857,7 @@ class Chosen:
 
 def _choose(calc: Interpreter, period: S.Period, where: list) -> tuple[Chosen, list[dict]]:
     """The sessions of the period, the count of every condition over them, the selected sessions (every condition
-    true) and the sessions that are not evaluable (no condition false, at least one unknown)."""
+    true) and the sessions that are not evaluable (not selected, and some condition, at any depth, has no value)."""
     in_period = [i for i, s in enumerate(calc.sessions)
                  if (period.start is None or s.date >= period.start) and (period.end is None or s.date <= period.end)]
     counts = [{"true": 0, "false": 0, "unknown": 0, "cumulative_true": 0} for _ in where]
@@ -839,8 +872,8 @@ def _choose(calc: Interpreter, period: S.Period, where: list) -> tuple[Chosen, l
                 count["cumulative_true"] += 1  # this condition and every one written before it
         if all(t is True for t in truths):
             selected.append(i)
-        elif not any(t is False for t in truths):
-            not_evaluable.append(i)
+        elif not all(calc.known(condition, i) for condition in where):
+            not_evaluable.append(i)  # not selected, and some condition has no value: it is not known whether it would be
     return Chosen(in_period, selected, not_evaluable), counts
 
 

@@ -29,7 +29,8 @@ ZONES = {  # what people and models write for a zone; anything else must be an I
     "ct": "America/Chicago", "cst": "America/Chicago", "cdt": "America/Chicago", "central": "America/Chicago", "chicago": "America/Chicago", "us/central": "America/Chicago",
     "mt": "America/Denver", "mst": "America/Denver", "mdt": "America/Denver", "mountain": "America/Denver", "denver": "America/Denver", "us/mountain": "America/Denver",
     "pt": "America/Los_Angeles", "pst": "America/Los_Angeles", "pdt": "America/Los_Angeles", "pacific": "America/Los_Angeles", "los angeles": "America/Los_Angeles", "us/pacific": "America/Los_Angeles",
-    "london": "Europe/London", "uk": "Europe/London", "bst": "Europe/London", "gmt": "Europe/London", "utc": "UTC",
+    # "gmt" is Greenwich Mean Time, UTC+0 all year (as the IANA zone GMT), not London's clock, which is on BST in summer
+    "london": "Europe/London", "uk": "Europe/London", "bst": "Europe/London", "gmt": "UTC", "utc": "UTC",
     "cet": "Europe/Berlin", "cest": "Europe/Berlin", "frankfurt": "Europe/Berlin", "paris": "Europe/Paris",
     "sgt": "Asia/Singapore", "singapore": "Asia/Singapore", "hkt": "Asia/Hong_Kong", "hong kong": "Asia/Hong_Kong",
     "jst": "Asia/Tokyo", "tokyo": "Asia/Tokyo", "ist": "Asia/Kolkata", "india": "Asia/Kolkata", "aest": "Australia/Sydney", "sydney": "Australia/Sydney",
@@ -279,7 +280,8 @@ class Rolling(Node):
 class Calendar(Node):
     """A calendar fact about a session: weekday (1 Monday to 5 Friday), month (1 to 12), year, day_of_month, quarter
     (1 to 4), or the session's place in its month (trading_day_of_month: 1 for the first session of the month;
-    trading_days_left_in_month: 0 for the last)."""
+    trading_days_left_in_month: 0 for the last), counted on the exchange calendar, so a month still in progress counts
+    the sessions still to come."""
     type: Literal["calendar"] = "calendar"
     field: Literal["weekday", "month", "year", "day_of_month", "quarter", "trading_day_of_month", "trading_days_left_in_month"]
     day: int = Field(0, ge=-260, le=260)

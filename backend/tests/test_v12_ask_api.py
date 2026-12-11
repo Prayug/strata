@@ -132,8 +132,13 @@ def test_a_changing_request_sent_by_a_page_of_another_site_is_refused(client, cc
         assert client.post("/api/ask", json={"text": "q"}, headers={"Origin": origin}).status_code == 403
     assert client.get(f"/api/ask/{sid}").json()["running"] is True, "nothing was stopped"
     assert client.get(f"/api/ask/{sid}", headers={"Origin": "https://evil.example"}).status_code == 200, "a read changes nothing (and the browser keeps the answer from that page)"
-    for origin in ("http://localhost:5199", "http://127.0.0.1:8765", "http://[::1]:5199", "http://testserver"):
-        assert client.post("/api/plan/results/0123456789ab/fill", headers={"Origin": origin}).status_code == 404, origin  # served: no such result
+    # V13: "this computer's own pages" are this server's own address (Origin equal to Host) and the listed development page;
+    # a page of this computer on another port is another program's and is refused (api-db-security-8)
+    for origin, host in (("http://localhost:5199", None), ("http://127.0.0.1:8765", "127.0.0.1:8765"), ("http://testserver", None)):
+        h = {"Origin": origin, **({"host": host} if host else {})}
+        assert client.post("/api/plan/results/0123456789ab/fill", headers=h).status_code == 404, origin  # served: no such result
+    for origin in ("http://127.0.0.1:8765", "http://[::1]:5199", "http://localhost:5173"):
+        assert client.post("/api/plan/results/0123456789ab/fill", headers={"Origin": origin}).status_code == 403, origin
     assert client.post(f"/api/ask/{sid}/stop", headers={"Origin": "http://localhost:5199"}).json() == {"stopped": True}
     _done(client, sid)
 

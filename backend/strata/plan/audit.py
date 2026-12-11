@@ -629,7 +629,7 @@ def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" =
             why = f"opened on {d}, an early-close session, which the plan's early_close skip_day leaves out"
         elif _is_new(t):
             n_new += 1
-            why = _entry_prints(t, sig, fill)
+            why = _entry_prints(t, sig, fill, data.prices if data is not None else "intraday")
             if not why and data is not None and data.prices == "intraday":
                 # ruling R11: the entry prints against the stored bars on EVERY trade, not only the price sample
                 why, unread = _entry_bars(t, data, fill)
@@ -662,10 +662,28 @@ def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" =
                  f"without a trade (the run's own count of skipped entries explains them).")
 
 
-def _entry_prints(t: dict, sig: int, fill: int) -> str:
-    """'' or the problem with a 7.1.0 record's entry timing, from the record alone."""
+# what an option leg's price must come from in each price mode: the audit takes the mode from the run, not from the record
+SOURCE_OF = {"intraday": "trade_print", "end_of_day": "quote", "modeled": "model"}
+
+
+def _source_problem(l: dict, prices: str, when: str) -> str:
+    """'' or why an option leg of a run on end-of-day quotes or modeled prices is not priced the way that mode prices it. Such a leg
+    has no trade print, so it carries no print time or age (its price is checked against the stored quotes by `prices`)."""
+    want = SOURCE_OF.get(prices)
+    if want and l.get("price_source") != want:
+        return f"leg {l.get('id')} is priced from {l.get('price_source')!r}, but a run on {prices} prices prices it from {want!r}"
+    if l.get(f"{when}_print_ts") is not None or l.get(f"{when}_print_age_seconds") is not None:
+        return f"leg {l.get('id')} carries an {when} print time or age on {prices} prices, where no trade print is used"
+    return ""
+
+
+def _entry_prints(t: dict, sig: int, fill: int, prices: str = "intraday") -> str:
+    """'' or the problem with a 7.1.0 record's entry timing, from the record alone. The print time and age are demanded only of a run
+    on trade prints (intraday): a run on end-of-day quotes or modeled prices has none (V13 fix: every such run used to be withheld)."""
     if fill != sig:
         return f"filled {fill - sig} seconds after its moment: an entry of engine 7.1.0 is filled at the moment or not at all"
+    if prices != "intraday":
+        return next((w for w in (_source_problem(l, prices, "entry") for l in _opt_legs(t)) if w), "")
     for l in _opt_legs(t):
         ts, age = l.get("entry_print_ts"), l.get("entry_print_age_seconds")
         if ts is None or age is None:
@@ -1464,8 +1482,9 @@ def _expected_kind(res: dict, d0: date, m0: int) -> tuple[str, int | None]:
     return "unavailable", None
 
 
-def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int) -> list[str]:
-    """What the record itself says about its exit kind, without the stored bars (checked on every trade)."""
+def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int, prices: str = "intraday") -> list[str]:
+    """What the record itself says about its exit kind, without the stored bars (checked on every trade). The exit print time and age
+    are demanded only on trade prints (intraday); on end-of-day quotes or modeled prices a leg carries none (see _entry_prints)."""
     probs = []
     opts = _opt_legs(t)
     settled = [l for l in opts if l.get("exit_reason") in SETTLED]
@@ -1476,6 +1495,10 @@ def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int) -> list[str]:
         lx = int(l.get("exit_ts") or exit_ts)
         if lx != exit_ts:
             probs.append(f"leg {l.get('id')} closed at {_ny(lx):%Y-%m-%d %H:%M}, the position at {_ny(exit_ts):%Y-%m-%d %H:%M}: legs are closed together")
+        if prices != "intraday":
+            if w := _source_problem(l, prices, "exit"):
+                probs.append(w)
+            continue
         if pts is None or age is None:
             probs.append(f"leg {l.get('id')} carries no exit_print_ts / exit_print_age_seconds")
             continue
@@ -1674,7 +1697,7 @@ def _exit_new(plan: S.Backtest, t: dict, data: _Data, policy: str, in_sample: bo
             elif not timed and (dd, dm) > (td, t_eff):
                 probs.append(f"decided by {rule or 'a rule'} on {dd} {_hhmm(dm)}, after the plan's time exit {td} {_hhmm(t_eff)} should have decided it")
     # 2. the kind against the record's own timing (every trade)
-    probs += _kind_record(t, T, kind, exit_ts)
+    probs += _kind_record(t, T, kind, exit_ts, data.prices)
     probs += _close_of_expiration(t, T, kind, exit_ts, opts)
     # 3. sessions stored only in part that the position was open on
     d0, dX = _ny(e_ts).date(), _ny(exit_ts).date()

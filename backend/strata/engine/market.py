@@ -260,8 +260,15 @@ def expand_trade_bars(bars: pl.DataFrame, ticks: list[int], ser: "UnderlyingSeri
     if bars is None or bars.is_empty() or not ticks:
         return pl.DataFrame(), {}
     T = np.asarray(sorted(ticks), np.int64)
-    b = bars.sort(["occ", "ts"])
-    close_t = int(cal.session_bounds(d)[1].timestamp())
+    open_dt, close_dt = cal.session_bounds(d)
+    open_t, close_t = int(open_dt.timestamp()), int(close_dt.timestamp())
+    # only bars that START inside the regular session: a bar stamped at or after the close (options trade until 16:15) would
+    # otherwise be clamped to end AT the close and priced there with an age of 0 s, a print made after the decision (V13 fix);
+    # one stamped before the open is not a print of the session either. The present store holds neither.
+    t0 = bars["ts"].dt.epoch("s")
+    b = bars.filter((t0 >= open_t) & (t0 < close_t)).sort(["occ", "ts"])
+    if b.is_empty():
+        return pl.DataFrame(), {}
     # every column once, as arrays in (contract, time) order: the per-contract work below is then a handful of array
     # operations for the whole session instead of a data-frame slice per contract (measured on SPY: 0.21 s -> 0.02 s a session)
     occ = b["occ"].to_numpy()

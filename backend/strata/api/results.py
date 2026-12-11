@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -40,7 +41,19 @@ def dumps(o) -> str:
     return json.dumps(_clean(o), separators=(",", ":"))
 
 
+class InvalidRunId(ValueError):
+    """A run id that cannot be one this server made. The routes answer it with 404."""
+
+
+# Ids this server makes are 12 hex characters (db.create_run); a few older hand-made folders have names like "t_auto". A route
+# hands its path segment straight to run_dir, and uvicorn decodes "%2e%2e" to "..": `run_dir("..")` was the data folder itself,
+# and DELETE /api/runs/%2e%2e removed it. So the id is checked here, where it becomes a path.
+_RUN_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
+
+
 def run_dir(rid: str) -> Path:
+    if not isinstance(rid, str) or not _RUN_ID.fullmatch(rid):
+        raise InvalidRunId(f"not a run id: {str(rid)[:80]!r}")
     return get_settings().results_dir / rid
 
 
@@ -53,7 +66,7 @@ def save_backtest(rid: str, res: BacktestResult, extra: dict | None = None) -> d
     cap = res.config.capital
     metrics = compute_metrics(res.trades, res.daily, cap.initial_capital, cap.risk_free_rate)
     payload = {
-        "meta": res.meta, "metrics": metrics, "series": series_payload(res.trades, res.daily, cap.initial_capital, cap.cash_benchmark_rate),
+        "meta": res.meta, "metrics": metrics, "series": series_payload(res.trades, res.daily, cap.initial_capital, cap.cash_benchmark_rate, risk_free=cap.risk_free_rate),
         "breakdowns": breakdowns(res.trades),
         "distributions": {m: distribution(res.trades, m) for m in ("dollars", "pct", "risk")},
         "diagnostics": res.diagnostics, "config": res.config.model_dump(mode="json"),
@@ -95,6 +108,17 @@ def load_run_result(run: dict) -> dict:
     return load_result(run["id"])
 
 
+def has_result_files(run: dict) -> bool:
+    """Whether a finished run's stored result is still on disk (the file load_run_result reads). A cached answer is only handed
+    back when it is: after results/ was tidied by hand or a partial restore, the same request is calculated again instead of
+    returning a run that /api/runs/{id} reports as "result files missing" (V13, api-db-security-10)."""
+    try:
+        d = run_dir(run["id"])
+    except InvalidRunId:
+        return False
+    return (d / (f"{run['kind']}.json" if run.get("kind") in ("study", "discovery") else "result.json")).is_file()
+
+
 def _spark(xs: list, n: int = 60) -> list:
     if not xs:
         return []
@@ -116,6 +140,9 @@ def load_trades(rid: str) -> list[dict]:
 
 def delete_results(rid: str) -> None:
     d = run_dir(rid)
+    # a second check that cannot be argued with: only ever a folder directly inside results/ (not results/ itself, not a link out)
+    if d.is_symlink() or d.resolve().parent != get_settings().results_dir.resolve():
+        raise InvalidRunId(f"not a run folder: {rid!r}")
     if d.exists():
         shutil.rmtree(d)
 

@@ -38,6 +38,7 @@ import shutil
 import os
 import re
 import threading
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -513,9 +514,11 @@ class MarketStore:
         return any((self.dataset_dir(k) / "data" / "daily.parquet").exists() for k in self.datasets(sym, "underlying", res="1d"))
 
     def read_bars(self, sym: str, res: str, start: date | None = None, end: date | None = None, provider: str | None = None, with_provider: bool = False) -> pl.DataFrame:
-        """Intraday bars at one resolution. A session's bars always come from a single
-        provider: the highest-ranked one that stores that session."""
-        frames, taken = [], None
+        """Intraday bars at one resolution. A session's bars always come from a single provider: the highest-ranked one whose
+        bars span that session (first bar within 15 minutes of the open, last bar ending within 15 minutes of the close);
+        when none does, the one holding the most bars (the higher-ranked on a tie). A fragment from the preferred provider,
+        such as an interrupted download, never shadows a whole session from another."""
+        held = []
         for k in self._underlying_sets(sym, res, provider):
             d = self.dataset_dir(k) / "data"
             files = sorted(f for f in d.glob("*.parquet") if f.stem.isdigit()) if d.exists() else []
@@ -527,17 +530,42 @@ class MarketStore:
                 df = df.filter(pl.col("_d") >= start)
             if end:
                 df = df.filter(pl.col("_d") <= end)
-            if taken is not None:
-                df = df.filter(~pl.col("_d").is_in(taken.implode()))
-            if df.is_empty():
-                continue
-            days = df["_d"].unique()
-            taken = days if taken is None else pl.concat([taken, days])
-            frames.append(df.drop("_d").with_columns(pl.lit(k.provider).alias("provider")))
-        if not frames:
+            if not df.is_empty():
+                held.append((k.provider, df))
+        if not held:
             return pl.DataFrame(schema={**BAR_SCHEMA, **({"provider": pl.String} if with_provider else {})})
+        owner = self._session_owners(held, res) if len(held) > 1 else None
+        frames = []
+        for rank, (prov, df) in enumerate(held):
+            if owner is not None:
+                df = df.join(owner.filter(pl.col("_r") == rank).select("_d"), on="_d", how="semi")
+            if not df.is_empty():
+                frames.append(df.drop("_d").with_columns(pl.lit(prov).alias("provider")))
         out = pl.concat(frames).sort("ts")
         return out if with_provider else out.drop("provider")
+
+    @staticmethod
+    def _session_owners(held: list[tuple[str, pl.DataFrame]], res: str) -> pl.DataFrame:
+        """(_d, _r): which of the providers in `held` (by rank) gives each session its bars."""
+        from strata.core import calendar as cal
+        secs = INTRADAY_RES[res]
+        per = pl.concat([df.group_by("_d").agg(pl.col("ts").min().alias("_f"), pl.col("ts").max().alias("_l"), pl.len().alias("_n")).with_columns(pl.lit(r, dtype=pl.Int32).alias("_r"))
+                         for r, (_, df) in enumerate(held)])
+        shared = per.group_by("_d").agg(pl.len().alias("_k")).filter(pl.col("_k") > 1)["_d"]
+        single = per.filter(~pl.col("_d").is_in(shared.implode())).select("_d", "_r")
+        if shared.is_empty():
+            return single
+        many = per.filter(pl.col("_d").is_in(shared.implode()))
+        days = many["_d"].unique().to_list()
+        b = {x: cal.session_bounds(x) for x in days}
+        cmap = pl.DataFrame({"_d": days, "_open": [b[x][0] for x in days], "_close": [b[x][1] for x in days]}).with_columns(
+            pl.col("_open").dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")), pl.col("_close").dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")))
+        many = many.join(cmap, on="_d").with_columns(
+            ((pl.col("_f") <= pl.col("_open") + pl.duration(minutes=15)) & (pl.col("_l") + pl.duration(seconds=secs) >= pl.col("_close") - pl.duration(minutes=15))).alias("_whole"))
+        # whole sessions first, by rank; among fragments the most bars, then rank
+        many = many.with_columns(pl.when(pl.col("_whole")).then(0).otherwise(pl.col("_n")).alias("_m"))
+        pick = many.sort(["_d", "_whole", "_m", "_r"], descending=[False, True, True, False]).group_by("_d", maintain_order=True).first()
+        return pl.concat([single, pick.select("_d", "_r")])
 
     def read_minutes(self, sym: str, start: date | None = None, end: date | None = None, provider: str | None = None) -> pl.DataFrame:
         return self.read_bars(sym, "1m", start, end, provider)
@@ -568,7 +596,7 @@ class MarketStore:
                 pl.col("_open").dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")), pl.col("_close").dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")))
             secs = INTRADAY_RES[res]
             b = b.join(cmap, on="_d").with_columns(pl.min_horizontal(pl.col("ts") + pl.duration(seconds=secs), pl.col("_close")).alias("end"), pl.lit(secs, dtype=pl.Int32).alias("res"))
-            b = b.filter(pl.col("ts") < pl.col("_close"))
+            b = b.filter((pl.col("ts") >= pl.col("_open")) & (pl.col("ts") < pl.col("_close")))  # regular session only, as the built-in sources store
             # A session's bars at this resolution are used only if they span the session (start at the
             # open and reach the close, within 15 minutes). A fragment - e.g. a single bar - would give a
             # wrong session high, low and close, so such a session falls through to coarser bars.
@@ -676,6 +704,7 @@ class MarketStore:
                 st[d if isinstance(d, str) else d.isoformat()] = {"written": _now(), **v}
             self.dataset_dir(key).mkdir(parents=True, exist_ok=True)
             self._save_sessions(key)
+            self._dirty(key)  # sessions.json is part of the dataset's version (a session marked partial is not priced)
 
     def complete_sessions(self, key: DatasetKey) -> set[date]:
         return {date.fromisoformat(d) for d, v in self._sessions(key).items() if v.get("status") == "complete"}
@@ -768,6 +797,70 @@ class MarketStore:
             self._opt_cache.clear()
         return {"dataset": key.id, "bars_written": written, "pairs_indexed": len(index_rows)}
 
+    def remove_sessions_before(self, key: DatasetKey, cut: date, dry_run: bool = False) -> dict:
+        """Remove every session dated before `cut` from one intraday dataset (the retention clean-up), keeping what describes the
+        dataset in step with its files: rows of yearly underlying files are dropped and the file rewritten (or removed when
+        nothing is left), option day files are removed together with their rows in index.parquet (a pair the index lists
+        is read as downloaded) and their entries in sessions.json. Returns {"files", "bytes", "sessions", "sample"}."""
+        base = self.dataset_dir(key)
+        data = base / "data"
+        out: dict = {"files": 0, "bytes": 0, "sessions": 0, "sample": []}
+        if not data.exists():
+            return out
+        gone: set[date] = set()
+        with self._lock:
+            if key.dtype == "underlying":
+                for f in sorted(x for x in data.glob("*.parquet") if x.stem.isdigit() and int(x.stem) <= cut.year):
+                    df = pl.read_parquet(f).with_columns(_et_date().alias("_d"))
+                    old = df.filter(pl.col("_d") < cut)
+                    if old.is_empty():
+                        continue
+                    gone |= set(old["_d"].unique().to_list())
+                    size = f.stat().st_size
+                    out["files"] += 1
+                    out["sample"].append({"dataset": key.id, "file": f.name, "rows": old.height})
+                    if dry_run:
+                        out["bytes"] += int(size * old.height / max(1, df.height))
+                        continue
+                    left = df.filter(pl.col("_d") >= cut).drop("_d")
+                    if left.is_empty():
+                        f.unlink()
+                        out["bytes"] += size
+                    else:
+                        _atomic_parquet(left.sort("ts"), f, compression="zstd")
+                        out["bytes"] += max(0, size - f.stat().st_size)
+                        self._note(key, f, rows=left.height)
+            else:
+                for f in sorted(data.glob("*/*.parquet")):
+                    try:
+                        d = date.fromisoformat(f.stem)
+                    except ValueError:
+                        continue
+                    if d >= cut:
+                        continue
+                    gone.add(d)
+                    out["files"] += 1
+                    out["bytes"] += f.stat().st_size
+                    out["sample"].append({"dataset": key.id, "file": f.name})
+                    if not dry_run:
+                        f.unlink()
+                ip = base / "index.parquet"
+                if not dry_run and ip.exists():
+                    idx = pl.read_parquet(ip)
+                    kept = idx.filter(pl.col("date") >= cut)
+                    gone |= set(idx.filter(pl.col("date") < cut)["date"].unique().to_list())
+                    if kept.height != idx.height:
+                        _atomic_parquet(kept, ip, compression="zstd")
+            out["sessions"] = len(gone)
+            if not dry_run and gone:
+                st = self._sessions(key)
+                for d in gone:
+                    st.pop(d.isoformat(), None)
+                self._save_sessions(key)
+                self._dirty(key)
+                self._opt_cache.clear()
+        return out
+
     def option_bar_index(self, sym: str, provider: str | None = None, dataset: DatasetKey | None = None) -> pl.DataFrame:
         ds = dataset or self.option_dataset(sym, "trade", provider)
         ip = self.dataset_dir(ds) / "index.parquet" if ds is not None else None
@@ -799,6 +892,7 @@ class MarketStore:
             if p.exists():
                 df = pl.concat([pl.read_parquet(p), df]).unique(subset=["occ"], keep="last")
             _atomic_parquet(df.sort(["expiration", "right", "strike"]), p, compression="zstd")
+            self._dirty(key)
         return p
 
     def read_contracts(self, key: DatasetKey) -> pl.DataFrame:
@@ -807,11 +901,14 @@ class MarketStore:
 
     # ---------- derived / reference ----------
     def write_iv_history(self, sym: str, df: pl.DataFrame, dataset: DatasetKey | None = None) -> Path | None:
-        p = self.iv_path(sym, dataset)
+        ds = dataset or self.option_dataset(sym, "quote")
+        p = self.iv_path(sym, ds)
         if p is None:
             return None
         p.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_parquet(df, p)
+        with self._lock:
+            _atomic_parquet(df, p)
+            self._dirty(ds)  # derived/iv.parquet is part of the dataset's version
         return p
 
     def read_iv_history(self, sym: str, dataset: DatasetKey | None = None) -> pl.DataFrame:
@@ -833,9 +930,19 @@ class MarketStore:
             _atomic_parquet(df.sort("date"), p)
         return p
 
-    def read_events(self) -> pl.DataFrame:
+    def read_events(self, symbols: str | Iterable[str] | None = None) -> pl.DataFrame:
+        """The scheduled-events table. The table is one for the whole store, and the sandbox generator writes its SIMULATED
+        schedule (source 'synthetic') into it: given the instrument(s) a calculation is about, those rows are kept only when
+        every one of them is a sandbox instrument, so a simulated release date is never applied to real prices. Without
+        instruments (a plain listing) every row is returned with its source."""
         p = self._p("reference", "events", "events.parquet")
-        return pl.read_parquet(p) if p.exists() else pl.DataFrame(schema=EVENT_SCHEMA)
+        df = pl.read_parquet(p) if p.exists() else pl.DataFrame(schema=EVENT_SCHEMA)
+        if symbols is None or df.is_empty() or "source" not in df.columns:
+            return df
+        syms = {symbols} if isinstance(symbols, str) else set(symbols)
+        if syms and all(self.is_synthetic(s) for s in syms):
+            return df
+        return df.filter(pl.col("source").is_null() | (pl.col("source") != "synthetic"))
 
     def write_corporate_actions(self, sym: str, df: pl.DataFrame) -> Path:
         df = self._conform(df, CORP_ACTION_SCHEMA, ["ex_date", "action"])
@@ -883,15 +990,20 @@ class MarketStore:
                 rel = str(f.relative_to(base))
                 st = f.stat()
                 old = prev_files.get(rel)
-                if old and old.get("bytes") == st.st_size and old.get("mtime") == int(st.st_mtime):
+                # a file is taken as unchanged only when its size and its modification time to the nanosecond are: a rewrite of the
+                # same size within the same second (a corrected price) must be hashed again. An entry from an older manifest has
+                # only whole seconds, so it is hashed again once.
+                if old and old.get("bytes") == st.st_size and old.get("mtime_ns") == st.st_mtime_ns:
                     entries[rel] = old
                     continue
-                entries[rel] = {"sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "bytes": st.st_size, "mtime": int(st.st_mtime),
+                entries[rel] = {"sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "bytes": st.st_size, "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns,
                                 "rows": pq.read_metadata(f).num_rows if f.suffix == ".parquet" else None, "provenance": prov.get(rel) or {"provider": key.provider}}
             version = hashlib.sha256("".join(f"{k}:{v['sha256']}" for k, v in sorted(entries.items())).encode()).hexdigest()[:16]
-            if prev.get("version") == version:
+            if prev.get("version") == version and all("mtime_ns" in v for v in prev_files.values()):
                 (base / "DIRTY").unlink(missing_ok=True)
                 return prev
+            # the same content under a manifest written before times were kept to the nanosecond is written once as a new
+            # manifest of the SAME version, so that every file is not hashed again at each later commit
             seq = int(prev.get("seq", 0)) + 1
             man = {"dataset": key.id, "seq": seq, "version": version, "parent": prev.get("version"), "created": _now(), "descriptor": self.descriptor(key), "files": entries}
             md = base / "manifests"
@@ -905,18 +1017,29 @@ class MarketStore:
     def rebuild_manifest(self, sym: str) -> dict:
         """Commit every dataset of a symbol; returns the combined symbol version."""
         heads = {k.id: self.commit(k).get("version", "none") for k in self.datasets(sym)}
-        return {"symbol": sym, "version": self._combine(heads), "datasets": heads}
+        return {"symbol": sym, "version": self._symbol_version(sym, heads), "datasets": heads}
 
     @staticmethod
     def _combine(heads: dict[str, str]) -> str:
         return hashlib.sha256(json.dumps(heads, sort_keys=True).encode()).hexdigest()[:16] if heads else "none"
+
+    def _corporate_actions_version(self, sym: str) -> str | None:
+        p = self._p("reference", "corporate_actions", f"{sym}.parquet") if safe_name(sym) else None
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p is not None and p.exists() else None
+
+    def _symbol_version(self, sym: str, heads: dict[str, str]) -> str:
+        """The symbol's version: its datasets' versions and, when any are recorded, its corporate actions (split factors change
+        adjusted prices, so a newly recorded split must change every cache key). Without corporate actions the version is the
+        one earlier releases gave."""
+        ca = self._corporate_actions_version(sym)
+        return self._combine(heads if ca is None or not heads else {**heads, "reference/corporate_actions": ca})
 
     def manifest(self, sym: str) -> dict:
         keys = self.datasets(sym)
         heads = {k.id: (self.head(k).get("version") or None) for k in keys}
         if not heads or any(v is None for v in heads.values()) or any((self.dataset_dir(k) / "DIRTY").exists() for k in keys):
             return {}  # something was written since the last manifest: the caller commits first
-        return {"symbol": sym, "version": self._combine(heads), "datasets": heads}
+        return {"symbol": sym, "version": self._symbol_version(sym, heads), "datasets": heads}
 
     def dataset_version(self, sym: str) -> str:
         """Content version of everything stored for a symbol (part of every cache key)."""

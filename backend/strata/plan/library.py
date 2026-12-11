@@ -230,9 +230,10 @@ def heads() -> list[dict]:
 
 def public_head(h: dict) -> dict:
     """A head as it may be shown: a withheld result's stored headline may hold values (one stored by older code did), so it is
-    replaced by the toolkit's own words for a withheld result."""
+    replaced by the toolkit's own words for a withheld result. A backtest that made no trade (status "empty": every check
+    passed, no session met its entry conditions) keeps its own headline, which says so: it is not withheld."""
     out = dict(h)
-    if out.get("status") != "confirmed":
+    if out.get("status") not in ("confirmed", "empty"):
         out["headline"] = WITHHELD_SUMMARY
     return out
 
@@ -262,7 +263,7 @@ def _result_entry(h: dict) -> dict:
     else:
         uses, consulted, seq = _uses_from_plan(rid), [], None
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
-    status = h.get("status") if h.get("status") in ("confirmed", "withheld") else "withheld"
+    status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest",
             "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
@@ -821,12 +822,15 @@ def _batch_of(rec: dict) -> dict | None:
 
 def card_of(rec: dict) -> dict:
     """A result's card (what an investigation shows of it): the question, the answer in a few words, at most one small
-    picture, and for a withheld result only why it is withheld."""
+    picture, for a withheld result only why it is withheld, and for a backtest that made no trade (status "empty", every
+    check passed) its own headline, which says why there was none."""
     rid = rec.get("result_id")
     base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "",
             "symbol": rec.get("symbol"), "status": "confirmed" if I.confirmed(rec) else "withheld",
             "answer": {"lead": "", "short": [], "figure": None}, "line": None, "picture": None, "why": None,
             "batch": _batch_of(rec), "row": None}
+    if rec.get("status") == "empty":
+        return {**base, "status": "empty", "why": str(rec.get("headline") or "No trade was made.")}
     if not I.confirmed(rec):
         return {**base, "why": I.withheld_reason(rec)}
     ans = I.answer(rec)

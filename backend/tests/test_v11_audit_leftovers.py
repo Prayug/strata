@@ -274,9 +274,10 @@ def test_a_backtest_keeps_its_wording_byte_for_byte():
     neg = [{"pnl": random.gauss(-15.78, 68.0), "entry_date": f"2025-{1 + i % 12:02d}-{1 + i % 27:02d}"} for i in range(688)]
     pos = [{"pnl": random.gauss(55.0, 500.0), "entry_date": f"2025-{1 + i % 12:02d}-{1 + i % 27:02d}"} for i in range(338)]
     a = ANS.reliability(ST.backtest_robustness({}, neg, trials=3), 3, "r")
-    assert a["headline"] == "Not luck, and not an edge: the average result is reliably below zero (likely between -$18.81 and -$8.78 per trade)."
+    # (these trades share 108 entry dates, several a date, so since V13 the range is of the per-session sums: plan.stats.trade_mean_interval)
+    assert a["headline"] == "Not luck, and not an edge: the average result is reliably below zero (likely between -$18.85 and -$8.87 per trade)."
     a = ANS.reliability(ST.backtest_robustness({}, pos, trials=3), 3, "r")
-    assert a["headline"] == ("Taken alone the average result is above zero (likely between +$7.10 and +$115.39 per trade, an interval that does not allow for the 3 "
+    assert a["headline"] == ("Taken alone the average result is above zero (likely between +$7.91 and +$115.26 per trade, an interval that does not allow for the 3 "
                              "variations tried), but after allowing for them it is not more than chance would produce, so it may just have been luck.")
     assert a["happened"][0].startswith("Yes - Enough trades:") or a["happened"][0].startswith("No - Enough trades:")
     assert a["limits"][-1] == "The p-value in the details is how often a result at least this good would appear if the strategy had no edge. It is not the probability that the strategy works."
@@ -408,11 +409,12 @@ def test_a_signal_timed_study_names_the_sessions_its_p_value_is_measured_against
     from strata.research import stats as ST
     res = _study(40, 30, 440, 190, signal=True)
     rob = ST.study_robustness(res, 1)
-    bk = res["baseline_sessions"]["outcomes"].count("t")
-    # what is computed (and not changed): the test against every session, the 40 qualifying ones included
-    assert rob["full"]["p_independent"] == ST.two_prop_p(30, 40, bk, 440) != ST.two_prop_p(30, 40, bk - 30, 400)
+    # V13: the baseline of a signal-timed study is observed from every session's open, the qualifying sessions from the moment
+    # the rule fires, so a test of one against the other rejects by construction: no test is made, and the check says why
+    # (it pinned a p-value against every session before; see tests/test_v13_fix_b_research_years.py)
+    assert rob["full"]["p_independent"] is None and rob["full"]["p_value"] is None
     d = [c["detail"] for c in rob["checks"] if c["name"] == "Different from the baseline"][0]
-    assert d.startswith(f"p = {rob['full']['p_value']:.4f} against all sessions, the qualifying ones included, ") and "other sessions" not in d
+    assert d.startswith("no test: ") and "from every session's open" in d
     # a study timed from the open is measured against the other sessions, as it says
     rob = ST.study_robustness(_study(40, 30, 440, 190), 1)
     d = [c["detail"] for c in rob["checks"] if c["name"] == "Different from the baseline"][0]

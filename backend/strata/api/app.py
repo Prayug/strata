@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -148,8 +149,11 @@ async def remote_access_guard(request: Request, call_next):
     """Strata is a local application. A request that does not come from this machine - or that
     arrives under a non-local Host name (DNS rebinding) - is refused unless it carries the
     access token configured in STRATA_API_TOKEN. With no token configured, remote access is off."""
-    client = request.client.host if request.client else ""
-    in_process = client == "testclient"  # Starlette's in-process test client: there is no socket, so no remote peer
+    from strata.api import peer
+    client = peer.client_host(request)
+    # Starlette's in-process test client: there is no socket, so no remote peer. Recognised by the scope, not by the name
+    # "testclient" alone, which an X-Forwarded-For header could supply (strata.api.peer says how).
+    in_process = peer.in_process(request)
     # Inside a container the computer's own browser arrives from the container network's gateway, not from loopback, and
     # cannot be told apart from another machine by its address. When the port is PUBLISHED ON LOOPBACK ONLY (the compose
     # file does this: "127.0.0.1:8000:8000") nothing but the computer itself can reach it, and the compose file says so
@@ -173,7 +177,9 @@ CROSS_SITE = "This request was sent by a page of another site, so it was refused
 
 
 def _own_origin(origin: str, request: Request) -> bool:
-    """Whether a browser's Origin header names a page of this computer, this server's own address, or an allowed origin."""
+    """Whether a browser's Origin header names this server's own address or an origin allowed in STRATA_CORS_ORIGINS. A page of
+    this computer on another port is NOT Strata's: it is another program's (any project's development server, and whatever
+    scripts it loads), and used to be let through to change data (V13, api-db-security-8 / ai-bridge-4)."""
     from urllib.parse import urlsplit
     try:
         u = urlsplit(origin)
@@ -181,7 +187,7 @@ def _own_origin(origin: str, request: Request) -> bool:
         return False
     if u.scheme not in ("http", "https") or not u.netloc:
         return False  # "null" (a sandboxed frame, a file) and anything that is not a web page's address
-    return _local_host_header(u.netloc) or u.netloc.lower() == (request.headers.get("host") or "").lower() or origin in get_settings().cors_origins
+    return u.netloc.lower() == (request.headers.get("host") or "").lower() or origin in get_settings().cors_origins
 
 
 @app.middleware("http")
@@ -205,6 +211,19 @@ def _busy(request: Request, exc: Exception):
 from strata.core.instance import Busy as _Busy  # noqa: E402
 
 app.add_exception_handler(_Busy, _busy)
+
+from strata.api.results import InvalidRunId as _InvalidRunId  # noqa: E402
+
+# a path segment that cannot be a run id (for example "%2e%2e", which arrives as "..") names no run: 404, and nothing is read or removed
+app.add_exception_handler(_InvalidRunId, lambda request, exc: JSONResponse({"detail": "run not found"}, status_code=404))
+
+from pydantic import ValidationError as _ValidationError  # noqa: E402
+
+# A configuration that does not validate, raised inside a handler (saving a strategy, a portfolio, an optimisation, an entry-timing
+# study), was a bare "500 Internal Server Error". It is the request that is wrong: 422 with the reason, as POST /api/backtests does.
+app.add_exception_handler(_ValidationError, lambda request, exc: JSONResponse({"detail": str(exc)}, status_code=422))
+
+MAX_UPLOAD_MB = int(os.environ.get("STRATA_MAX_UPLOAD_MB", "2048"))  # POST /api/data/import refuses a larger file (413)
 
 from strata.api.research_api import router as research_router  # noqa: E402
 
@@ -384,7 +403,10 @@ def candles(sym: str, start: Optional[date] = None, end: Optional[date] = None, 
         if end:
             d = d.filter(pl.col("date") <= end)
         d = d.tail(limit)
-        return {"tf": tf, "served": "1d", "bars": [[int(datetime(x.year, x.month, x.day).timestamp()), o, h, l, c, v] for x, o, h, l, c, v in d.select(["date", "open", "high", "low", "close", "volume"]).rows()]}
+        # midnight UTC of the session date, which is what the pages read back (toISOString): a naive datetime here was the
+        # server's local midnight, and east of Greenwich every daily bar was labelled with the day before (V13, api-db-security-9)
+        import calendar as _calendar
+        return {"tf": tf, "served": "1d", "bars": [[_calendar.timegm((x.year, x.month, x.day, 0, 0, 0)), o, h, l, c, v] for x, o, h, l, c, v in d.select(["date", "open", "high", "low", "close", "volume"]).rows()]}
     want = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "60m": 3600}.get(tf)
     if want is None:
         raise HTTPException(422, f"unknown timeframe {tf}")
@@ -421,7 +443,11 @@ def chain_snapshot(sym: str, day: Optional[date] = None, time: str = "10:00"):
         raise HTTPException(404, f"no option data for {sym}")
     d = max([x for x in days if not day or x <= day], default=days[0])
     ch = DayChain(s.read_option_day(sym, d))
-    t = int(datetime.combine(d, datetime.strptime(time, "%H:%M").time(), tzinfo=cal.ET).timestamp())
+    try:
+        hm = datetime.strptime(time, "%H:%M").time()
+    except ValueError:
+        raise HTTPException(422, f"time must be HH:MM (Eastern), for example 10:00; it is {time[:20]!r}") from None
+    t = int(datetime.combine(d, hm, tzinfo=cal.ET).timestamp())
     si = max(ch.snapshot_at(t), 0)
     sl = ch.rows(si)
     rows = [ch.row_dict(i) for i in range(sl.start, sl.stop)]
@@ -470,16 +496,33 @@ def ingest(req: IngestReq):
 
 @app.post("/api/data/import")
 async def import_data(file: UploadFile = File(...), kind: str = Form(...), symbol: str = Form(""), tz: str = Form("America/New_York"), meta: str = Form("{}")):
+    # Checked before anything is written, and the upload is removed whenever it is not handed to an import job (which removes it
+    # when it ends). Before V13 every upload stayed in cache/uploads for ever, refused ones too, with no limit (api-db-security-13/14).
+    try:
+        meta_d = json.loads(meta or "{}")
+    except ValueError:
+        raise HTTPException(422, "meta must be a JSON object") from None
+    if not isinstance(meta_d, dict):
+        raise HTTPException(422, "meta must be a JSON object")
+    limit = MAX_UPLOAD_MB * 2 ** 20
     up = get_settings().cache_dir / "uploads"
     up.mkdir(parents=True, exist_ok=True)
     name = Path(file.filename or "upload").name
     dest = up / f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{name}"
-    with dest.open("wb") as f:
-        while chunk := await file.read(1 << 20):
-            f.write(chunk)
-    payload = {"path": str(dest), "kind": kind, "symbol": symbol.upper() or None, "tz": tz, "meta": json.loads(meta or "{}")}
-    rid = db.create_run("import", f"import {kind} {symbol}", payload)
-    jobs.submit(rid, "import", payload)
+    try:
+        size = 0
+        with dest.open("wb") as f:
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_MB:,} MB; import a large file with Data > Import from a path instead")
+                f.write(chunk)
+        payload = {"path": str(dest), "kind": kind, "symbol": symbol.upper() or None, "tz": tz, "meta": meta_d}
+        rid = db.create_run("import", f"import {kind} {symbol}", payload)
+        jobs.submit(rid, "import", payload)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
     return {"id": rid}
 
 
@@ -674,13 +717,44 @@ class SettingsReq(BaseModel):
     secrets: dict[str, Optional[str]] = {}
 
 
+def _check_claude_code_setting(request: Request, k: str, v: Any) -> Any:
+    """claude_code.path names a program this server will execute (status runs `<path> --version`, a question runs it with the
+    question on standard input), so it is taken only from this server's own page or Strata's development page, never from a
+    page of another program of this computer, and only as an executable file called `claude`. claude_code.max_minutes is the
+    1-600 the Settings page offers. (V13, ai-bridge-4)"""
+    if k == "claude_code.path":
+        from strata.api.ask_api import _sign_in_origin
+        origin = request.headers.get("origin")
+        if origin is not None and not _sign_in_origin(origin, request):
+            raise HTTPException(403, "The program Strata runs can only be chosen on Strata's own page.")
+        s = str(v or "").strip()
+        if s:
+            p = Path(s).expanduser()
+            if p.name not in ("claude", "claude.exe"):
+                raise HTTPException(422, f"The Claude Code program is a file called claude; {p.name[:60]!r} is not.")
+            if not (p.is_file() and os.access(p, os.X_OK)):
+                raise HTTPException(422, f"No executable file exists at {s[:200]}.")
+        return s
+    if k == "claude_code.max_minutes":
+        try:
+            m = float(v)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "The time limit of a question is a number of minutes from 1 to 600.") from None
+        if not (1 <= m <= 600) or m != int(m):
+            raise HTTPException(422, "The time limit of a question is a whole number of minutes from 1 to 600.")
+        return int(m)
+    return v
+
+
 @app.put("/api/settings")
-def settings_put(req: SettingsReq):
+def settings_put(req: SettingsReq, request: Request):
     """Keys are write-only: they are stored server-side and never sent back to the browser."""
     from strata.api.settings import DEFAULTS, SECRETS, set_secret, set_setting
-    for k, v in req.settings.items():
+    for k in req.settings:
         if k not in DEFAULTS:
             raise HTTPException(422, f"unknown setting {k}")
+    checked = {k: _check_claude_code_setting(request, k, v) for k, v in req.settings.items()}  # all checked before any is stored
+    for k, v in checked.items():
         set_setting(k, v)
     for k, v in req.secrets.items():
         if k not in SECRETS:
@@ -1043,8 +1117,11 @@ def backtest_intraday(rid: str, max_points: int = 4000):
     if not p.exists():
         return {"t": [], "equity": []}
     df = pl.read_parquet(p)
-    step = max(1, df.height // max_points)
-    df = df.gather_every(step)
+    # Thinned to at most max_points, evenly, always keeping the first and the LAST point: gather_every(height // max_points) kept
+    # rows 0, step, 2*step, ... so it served more than max_points and dropped the final equity (V13, api-db-security-15).
+    n, cap = df.height, max(2, int(max_points))
+    if n > cap:
+        df = df.gather(np.unique(np.linspace(0, n - 1, cap).round().astype(np.int64)))
     return {"t": df["t"].cast(pl.Int64).to_list(), "equity": df["equity"].to_list()}
 
 
@@ -1059,10 +1136,14 @@ class MCReq(BaseModel):
 @app.post("/api/backtests/{rid}/montecarlo")
 def backtest_mc(rid: str, req: MCReq):
     from strata.analytics.montecarlo import block_bootstrap, trade_bootstrap
-    res = load_result(rid)
+    try:
+        res = load_result(rid)
+    except FileNotFoundError:
+        raise HTTPException(404, "no stored backtest result for this run") from None
     init = res["config"]["capital"]["initial_capital"]
     if req.method == "block":
-        return J(block_bootstrap(res["series"]["daily_return"], init, min(req.n_sims, 20000), max(2, req.block), req.seed))
+        return J(block_bootstrap(res["series"]["daily_return"], init, min(req.n_sims, 20000), max(2, req.block), req.seed,
+                                 risk_free=float(res["config"]["capital"].get("risk_free_rate") or 0.0)))  # as the headline Sharpe
     return J(trade_bootstrap([t["pnl"] for t in load_trades(rid)], init, min(req.n_sims, 20000), req.seed, req.ruin_pct))
 
 
@@ -1110,7 +1191,11 @@ def optimization_apply(rid: str, index: int = Body(..., embed=True)):
     """Return the base config with the chosen configuration's parameters applied."""
     from strata.optimize.optimizer import apply_params
     p = run_dir(rid) / "optimization.json"
+    if not p.is_file():
+        raise HTTPException(404, "no stored optimisation result for this run")
     out = json.loads(p.read_text())
+    if not 0 <= index < len(out["configs"]):
+        raise HTTPException(422, f"index must be from 0 to {len(out['configs']) - 1}")
     params = out["configs"][index]["params"]
     return J(apply_params(out["config"]["base"], params))
 

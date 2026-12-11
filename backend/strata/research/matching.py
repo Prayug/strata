@@ -235,12 +235,14 @@ def _verdict(o: dict, binary: bool) -> dict:
     if excl and same:
         verdict = "persists"
         tail = "persists after matching"
-    elif same:
-        verdict = "not_distinguishable"
-        tail = "is no longer distinguishable from zero after matching"
-    else:
+    elif excl or (lo is None and not same):
+        # only an interval that excludes zero on the OTHER side shows a reversal: when the control explains the whole
+        # difference, the matched estimate is noise around zero and has the opposite sign half the time
         verdict = "reverses"
         tail = "changes sign after matching"
+    else:
+        verdict = "not_distinguishable"
+        tail = "is no longer distinguishable from zero after matching"
     by = ", ".join(c["label"] for c in o["controls"])
     s = (f"The plain difference of {r * scale:+.1f}{unit} becomes {e * scale:+.1f}{unit} against sessions matched on {by}"
          + (f" (95% interval {lo * scale:+.1f} to {hi * scale:+.1f})" if lo is not None else "") + f": the difference {tail}.")

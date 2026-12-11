@@ -3,24 +3,35 @@ daily constant-maturity ATM implied volatility used for IV rank / IV percentile.
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 import polars as pl
 
 from strata.config import get_settings
+from strata.core import calendar as cal
 from strata.core.pricing import implied_vol_vec
 from strata.data.store import MarketStore
 
 
+def expiry_close(e: date) -> datetime:
+    """The moment a contract dated `e` stops trading, in UTC: the close of its session (13:00 New York on a shortened
+    session), or of the session before when the market is closed on that date (as the engine counts it)."""
+    d = e if cal.is_trading_day(e) else cal.prev_trading_day(e)
+    return cal.session_bounds(d)[1].astimezone(timezone.utc)
+
+
 def ensure_iv(df: pl.DataFrame, r: float | None = None) -> pl.DataFrame:
     """Fill the iv column from observed mid quotes where the provider did not supply it.
-    Uses calendar time to the 16:00 ET expiration close."""
+    Uses calendar time to the expiration session's close (16:00 New York, 13:00 on a shortened session)."""
     r = get_settings().risk_free_rate if r is None else r
     if "iv" in df.columns and df["iv"].null_count() == 0:
         return df
-    exp_close = pl.col("expiration").cast(pl.Datetime("us")).dt.replace_time_zone("America/New_York").dt.offset_by("16h").dt.convert_time_zone("UTC")
-    tmp = df.with_columns(((exp_close - pl.col("ts")).dt.total_seconds() / (365 * 86400)).alias("_T"), ((pl.col("bid") + pl.col("ask")) / 2).alias("_mid"))
+    exps = [e for e in df["expiration"].unique().to_list() if e is not None]
+    closes = pl.DataFrame({"expiration": exps, "_exp_close": [expiry_close(e) for e in exps]},
+                          schema={"expiration": df.schema["expiration"], "_exp_close": pl.Datetime("us", "UTC")})
+    tmp = df.join(closes, on="expiration", how="left", maintain_order="left")
+    tmp = tmp.with_columns(((pl.col("_exp_close") - pl.col("ts")).dt.total_seconds() / (365 * 86400)).alias("_T"), ((pl.col("bid") + pl.col("ask")) / 2).alias("_mid"))
     need = tmp["iv"].is_null().to_numpy() if "iv" in tmp.columns else np.ones(tmp.height, bool)
     S = tmp["underlying_price"].to_numpy().astype(float)
     ivs = implied_vol_vec(tmp["_mid"].to_numpy().astype(float), S, tmp["strike"].to_numpy().astype(float), tmp["_T"].to_numpy().astype(float), r, 0.0, (tmp["right"] == "C").to_numpy())
@@ -92,11 +103,10 @@ def derive_iv_history(store: MarketStore, sym: str, full: bool = False, dataset=
             continue
         dpts = []
         for exp, v in pts:
-            secs = (pl.Series([exp]).cast(pl.Datetime("us")).dt.replace_time_zone("America/New_York").dt.offset_by("16h").dt.convert_time_zone("UTC")[0] - last_ts).total_seconds()
+            secs = (expiry_close(exp) - last_ts).total_seconds()  # the expiration session's own close (13:00 on a shortened session)
             dpts.append((secs / 86400.0, v))
         front = next((v for dd, v in dpts if dd > 0.05), None)
         rows.append({"date": d, "atm_iv_30d": constant_maturity_iv(dpts, 30.0), "atm_iv_front": front, "close": spot})
     out = pl.concat([prev.select(list(schema)), pl.DataFrame(rows, schema=schema)]).unique("date", keep="last").sort("date") if rows else prev
-    p.parent.mkdir(parents=True, exist_ok=True)
-    out.write_parquet(p)
+    store.write_iv_history(sym, out, dataset)  # atomic, and marks the dataset changed (the series is part of its version)
     return out

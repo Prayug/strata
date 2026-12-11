@@ -650,8 +650,8 @@ def import_path_for(request, path: str) -> str:
         raise HTTPException(404, "no file or folder exists at that path") from None
     if not (_stat.S_ISREG(mode) or _stat.S_ISDIR(mode)):
         raise HTTPException(422, "that path is not an ordinary file or folder")
-    client = request.client.host if request is not None and request.client else ""
-    if client not in ("127.0.0.1", "::1", "localhost", "testclient"):
+    from strata.api import peer
+    if not peer.local_peer(request):
         base = (get_settings().data_dir / "imports").resolve()
         if base != real and base not in real.parents:
             raise HTTPException(403, f"over a remote connection only files inside the import folder can be imported ({base}); copy the file there first")

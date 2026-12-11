@@ -348,19 +348,39 @@ function CompareLine({ ids }: { ids: string[] }) {
   );
 }
 
+/** The server's figures check (claude_code.figures_check): which figures of the answer occur in the calculated results. It
+    matches a figure by value, kind (a percentage among percentages) and stated sign, not by which result or quantity it belongs
+    to, so it is worded as "found", never as "checked". `withheld` (turns stored since V13): figures found only among the
+    values of a withheld result, which failed a check and are not a result. */
 function FiguresCheck({ fc }: { fc: Turn["figures_check"] }) {
   if (!fc) return null;
-  const nf = (fc.not_found ?? []).filter((x) => String(x).trim());
-  if (nf.length) {
+  const wh = ((fc as { withheld?: string[] }).withheld ?? []).filter((x) => String(x).trim());
+  const nf = (fc.not_found ?? []).filter((x) => String(x).trim() && !wh.includes(x));
+  if (wh.length || nf.length) {
     return (
-      <p className="v12-turn-check warn" data-testid="figures-check">
-        {plural(nf.length, "figure")} in this answer {nf.length === 1 ? "is" : "are"} not in a calculated result, so Claude worked{" "}
-        {nf.length === 1 ? "it" : "them"} out or stated {nf.length === 1 ? "it" : "them"} unchecked: {nf.join(", ")}.
-      </p>
+      <>
+        {wh.length > 0 && (
+          <p className="v12-turn-check warn" data-testid="figures-check-withheld">
+            {plural(wh.length, "figure")} in this answer {wh.length === 1 ? "is" : "are"} taken from a withheld result, which failed a check
+            and has no confirmed figures: {wh.join(", ")}.
+          </p>
+        )}
+        {nf.length > 0 && (
+          <p className="v12-turn-check warn" data-testid="figures-check">
+            {plural(nf.length, "figure")} in this answer {nf.length === 1 ? "is" : "are"} not in a calculated result, so Claude worked{" "}
+            {nf.length === 1 ? "it" : "them"} out or stated {nf.length === 1 ? "it" : "them"} unchecked: {nf.join(", ")}.
+          </p>
+        )}
+      </>
     );
   }
   if (!fc.checked) return null;
-  return <p className="v12-turn-check" data-testid="figures-check">Figures checked against the calculated results: {int(fc.checked)}</p>;
+  return (
+    <p className="v12-turn-check" data-testid="figures-check">
+      {plural(fc.checked, "figure")} of this answer {fc.checked === 1 ? "occurs" : "occur"} in the calculated results (matched by value and
+      sign, not by which result {fc.checked === 1 ? "it comes" : "they come"} from).
+    </p>
+  );
 }
 
 /** Under a finished turn: how long it took and by whom, its steps folded into one line, and (last turn) the plan's usage. */

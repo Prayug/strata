@@ -24,11 +24,14 @@ import json
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time as _time
 from dataclasses import dataclass
 import calendar as _cal
+import contextlib
 import copy
+import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -208,12 +211,20 @@ class ResultStore:
         return self.root / f"{rid}{part}.json"
 
     def save(self, rid: str, record: dict, head: dict) -> None:
+        """Write a result and its listing entry, each through a temporary file of this writer's own (two runs of one plan at
+        once, in one process or in two, write the same id: each file is replaced whole, and the last complete writer wins)."""
         self.root.mkdir(parents=True, exist_ok=True)
         for part, obj in (("", record), (".head", head)):
             p = self._path(rid, part)
-            tmp = p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(obj, default=str, separators=(",", ":")))
-            tmp.replace(p)
+            fd, name = tempfile.mkstemp(dir=self.root, prefix=f".{rid}{part}.", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(json.dumps(obj, default=str, separators=(",", ":")))
+                os.replace(name, p)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(name)
+                raise
 
     def size(self) -> int:
         """Bytes held by the folder's *.json files (results and their listing entries); a missing folder holds nothing."""
@@ -452,6 +463,11 @@ class Toolkit:
             return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
         except V.PlanError as e:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
+        except Exception as e:  # noqa: BLE001  (a tool call is answered in words, never as a protocol error carrying a path)
+            import logging
+            logging.getLogger("strata.plan").exception("tool %s failed", name)
+            return ToolError("internal", f"`{name}` failed inside Strata ({type(e).__name__}); nothing was changed by this call. "
+                                         "Call it again; if it fails again, say so rather than answering without it.").body()
 
     # ------------------------------------------------------------------ provenance (V12, CONTRACT B)
     def _note_read(self, name: str, args: dict) -> None:
@@ -495,13 +511,11 @@ class Toolkit:
 
     # ------------------------------------------------------------------ what is stored
     def _fingerprint(self, *symbols: str) -> str:
+        # the content version of what is stored (it commits a dataset written since its last manifest), never the HEAD file's
+        # times: between a write and its commit the same plan on different data must not get the same result id
         h = hashlib.sha256()
         for sym in symbols:
-            for k in self.store.datasets(sym):
-                d = self.store.dataset_dir(k)
-                head = d / "HEAD"
-                st = head.stat() if head.exists() else d.stat()
-                h.update(f"{k.id}:{st.st_mtime_ns}:{st.st_size};".encode())
+            h.update(f"{sym}:{self.store.dataset_version(sym)};".encode())
         return h.hexdigest()[:16]
 
     def _mark(self, symbol: str) -> str:
@@ -854,7 +868,10 @@ class Toolkit:
         seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
-        rid = RS.plan_id(node, self._mark(node.symbol))
+        # the id is the plan's, the data's and the calculation's: a result calculated by an older engine is never written over
+        # by the same plan run again after the engine changed (it stays readable, under its own id and engine_version)
+        from strata.config import ENGINE_VERSION
+        rid = RS.plan_id(node, self._mark(node.symbol) + "|engine " + ENGINE_VERSION)
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
@@ -955,7 +972,9 @@ class Toolkit:
         withheld = sum(1 for x in items if x["status"] == "withheld")
         out["next"] = ("Each result is stored under its `result_id`: get_result gives one in full with its `analysis`. "
                        + ("`comparison` sets the confirmed ones side by side (over every session each traded, and over the sessions all of them traded); "
-                          "compare_results gives the same for any other set. " if "comparison" in out else "")
+                          "compare_results gives the same for any other set. " if "scopes" in (out.get("comparison") or {}) else "")
+                       + (f"There is no comparison: {out['comparison']['note']} compare_results takes at most 12 of these result ids at a time. "
+                          if "note" in (out.get("comparison") or {}) else "")
                        + ("Some plans were not run: each says why under `error`; correct them and run them again. " if failed else "")
                        + ("A withheld result is unconfirmed and has no figures to report. " if withheld else "")
                        + "A profitable result over the tested period is not evidence that the rule will make money in future.")
@@ -986,7 +1005,7 @@ class Toolkit:
         scopes = {k: {"sessions": s["sessions"], "first": s["first"], "last": s["last"], "what": s["what"],
                       "results": {i: {f: _round(x) for f, x in fig.items() if f not in ("equity", "monthly", "histogram")} for i, fig in s["items"].items()}}
                   for k, s in v["scopes"].items()}
-        pairs = [{k: _round(p.get(k)) for k in ("a", "b", "n", "mean_difference", "interval_95", "t", "p_value", "a_better", "b_better", "ties", "sign_p_value", "verdict")}
+        pairs = [{k: _round(p.get(k)) for k in ("a", "b", "n", "mean_difference", "interval_95", "t", "p_value", "p_adjusted", "a_better", "b_better", "ties", "sign_p_value", "verdict")}
                  for p in v["pairs"]]
         grid = v.get("cost_grid")
         out = {"results": [{"result_id": it["id"], "label": it["label"], "costs": it["costs_setting"], "costs_can_be_recalculated": it["recost"]["ok"],
@@ -1062,6 +1081,8 @@ class Toolkit:
         raw = (rec.get("_raw") or {}).get("first") or {}
         if not group:
             return raw.get("measure") or {}, raw.get("selected") or [], raw.get("not_evaluable") or [], None, plan.measure
+        if not isinstance(group, str):
+            raise ToolError("invalid_arguments", f"`group` is the label of one group of the result, written as text, not {json.dumps(group, default=str)[:60]}.")
         want = group.strip().lower()
         for i, (g, r) in enumerate(zip(plan.groups, raw.get("groups") or [])):
             if g.label.strip().lower() == want:

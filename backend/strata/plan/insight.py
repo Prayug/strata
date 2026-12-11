@@ -94,9 +94,22 @@ def _num(x) -> float | None:
 
 
 # ----------------------------------------------------------------------------- one trade
+def trade_slippage(trade: dict) -> float:
+    """The slippage of a trade as the record's figures and headline count it (plan.backtest._leg_slippage: each fill's distance
+    from the price it was taken from, the print, or the ask when buying and the bid when selling). The engine's own trade
+    `slippage` measures a quote leg from the MIDDLE of the quote, half the spread included, which gave one result two cost
+    totals. A trade whose legs do not carry their fills (older records) keeps its stored figure; for trade prints the two agree."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    opts = [l for l in legs if l.get("kind") == "option"]
+    if not opts or any(l.get("entry_price") is None for l in opts) or len(opts) != len(legs):
+        return float(trade.get("slippage") or 0)
+    from strata.plan.backtest import _leg_slippage
+    return sum(_leg_slippage(l) for l in opts)
+
+
 def before_costs(trade: dict) -> float:
     """What a trade made at the recorded prices: its net profit with its commissions and slippage added back."""
-    return float(trade.get("pnl") or 0) + float(trade.get("commissions") or 0) + float(trade.get("slippage") or 0)
+    return float(trade.get("pnl") or 0) + float(trade.get("commissions") or 0) + trade_slippage(trade)
 
 
 def exit_kind(trade: dict) -> tuple[str, str]:
@@ -342,7 +355,7 @@ def costs(trades: list[dict]) -> dict:
     """before_costs - slippage - commissions = net, summed over the trades."""
     net = sum(float(t.get("pnl") or 0) for t in trades)
     comm = sum(float(t.get("commissions") or 0) for t in trades)
-    slip = sum(float(t.get("slippage") or 0) for t in trades)
+    slip = sum(trade_slippage(t) for t in trades)
     before = net + comm + slip
     return {"before_costs": before, "slippage": slip, "commissions": comm, "net": net,
             "profitable_before_costs": round(before, 2) > 0, "profitable_after_costs": round(net, 2) > 0}
@@ -416,6 +429,52 @@ def _only(trades: list[dict]) -> str | None:
     return None
 
 
+def _skew(xs: list[float]) -> float | None:
+    n = len(xs)
+    if n < 3:
+        return None
+    m = sum(xs) / n
+    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / n)
+    return None if sd == 0 else sum((x - m) ** 3 for x in xs) / n / sd ** 3
+
+
+def trade_test(trades: list[dict], fig: dict) -> dict:
+    """The 95% range and chance figure of the average trade, and what limits them.
+
+    Trades that do not overlap use the record's own figures. Trades that move together (several entries in a session, or a
+    position open at a later entry) are tested on their per-session sums (plan.stats.trade_mean_interval); a record stored
+    before that was done carries the plain t-test over trades, so for it the figure is worked out again here from its trades.
+    `tail` is a caution when the profits are strongly left-skewed with fewer than 10 losing trades (a seller of options that
+    has not yet met a full-size loss): a t range is then narrowest exactly when the average is most flattering (with a true
+    average of zero it sat wholly above zero in 7-14% of histories, not 2.5%), so neither the range nor a chance figure is
+    stated as a conclusion."""
+    from strata.plan import stats as st
+    pnl = [float(t.get("pnl") or 0) for t in trades]
+    ov = st.overlap(trades)
+    out = {"method": "trades", "dependence": None, "withheld": None, "tail": None, "skew": _skew(pnl),
+           "interval_95": fig.get("average_pnl_interval_95"), "p_value": _num(fig.get("p_value")), "t_stat": fig.get("t_stat")}
+    if not ov["independent"]:
+        r = st.trade_mean_interval(trades) or {}
+        bits = []
+        if ov["crowded"]:
+            bits.append(f"{ov['crowded']:,} session{'s' if ov['crowded'] != 1 else ''} had more than one entry")
+        if ov["lag"]:
+            bits.append(f"positions were still open at up to {ov['lag']:,} later entry session{'s' if ov['lag'] != 1 else ''}")
+        out.update(method="sessions", withheld=r.get("withheld"), p_value=r.get("p_value"), t_stat=r.get("t"),
+                   interval_95=[r["low"], r["high"]] if r.get("low") is not None else None,
+                   dependence=(f"These trades are not independent draws ({' and '.join(bits)}): trades exposed to the same market "
+                               "moves rise and fall together, so the range and chance figure below treat each session's trades as "
+                               "one draw and allow for positions that overlap."))
+    losers = sum(1 for x in pnl if x < 0)
+    sk, worst, mx = out["skew"], min(pnl) if pnl else 0.0, _num(fig.get("largest_max_loss"))
+    if len(pnl) >= 3 and losers < 10 and ((sk is not None and sk < -1) or (losers == 0 and mx is not None and mx > 10 * abs(sum(pnl) / len(pnl)))):
+        out["tail"] = (f"Most trades won small amounts and only {losers:,} lost, the worst {money(worst)}"
+                       + (f", against a largest possible loss of {money(abs(mx))} a trade" if mx is not None else "") +
+                       ". A rule like this makes its money until a rare large loss arrives; a sample with too few of them shows a "
+                       "high average with a small spread, so its 95% range and any chance figure overstate how sure the result is.")
+    return out
+
+
 def backtest(record: dict) -> dict:
     """The findings of a backtest (CONTRACT D). A withheld record gets one finding saying so, with no number."""
     if not confirmed(record):
@@ -463,8 +522,10 @@ def backtest(record: dict) -> dict:
         what = "profit of the winning trades" if s > 0 or not conc["worst_share"] else "loss of the losing trades"
         shares = "; ".join(f"the {which} {k}% of trades ({_trades_word(v['trades'])}) account for {pct(v['share_percent'])}"
                            for k, v in sh.items() if v)
-        text = (f"Without its single {which} trade the result would be {money(one)}; without its {which} three, {money(three)}. "
-                f"Of the summed {what}, {shares}.")
+        # with three trades or fewer, leaving out three leaves nothing: that clause would always read $0.00
+        text = (f"Without its single {which} trade the result would be {money(one)}"
+                + (f"; without its {which} three, {money(three)}. " if n > 3 else ". ")
+                + f"Of the summed {what}, {shares}.")
         if flips1:
             text += " Removing one trade changes whether the test made or lost money."
         elif flips3:
@@ -487,18 +548,34 @@ def backtest(record: dict) -> dict:
                             {"years": years, "every_year_same_sign": same}))
 
     # sample
-    iv = fig.get("average_pnl_interval_95")
+    test = trade_test(trades, fig)
+    iv, tail = test["interval_95"], test["tail"]
     avg = net / n
-    sample = {"trades": n, "average": avg, "interval_95": iv, "contains_zero": None, "too_few": n < SMALL_SAMPLE}
+    sample = {"trades": n, "average": avg, "interval_95": iv, "contains_zero": None, "too_few": n < SMALL_SAMPLE,
+              "method": test["method"]}
     text = f"{n:,} trade{'s' if n != 1 else ''}, {money(avg)} a trade on average."
+    if test["dependence"]:
+        text += f" {test['dependence']}"
     if isinstance(iv, list) and len(iv) == 2 and all(_num(x) is not None for x in iv):
         zero = iv[0] <= 0 <= iv[1]
         sample["contains_zero"] = zero
-        text += (f" The 95% range for the average trade is {money(iv[0])} to {money(iv[1])}"
-                 + ("; it includes zero, so the test cannot tell a gain from a loss." if zero else "; it does not include zero."))
+        text += f" The 95% range for the average trade is {money(iv[0])} to {money(iv[1])}"
+        if zero:
+            text += "; it includes zero, so the test cannot tell a gain from a loss."
+        elif tail:
+            text += ", but it assumes the losses in the sample are typical of the rule, which the sample cannot show (see below)."
+        else:
+            text += "; it does not include zero."
+    elif test["withheld"]:
+        text += f" No range is given for the average trade: {test['withheld']}."
     if n < SMALL_SAMPLE:
         text += f" Fewer than {SMALL_SAMPLE} trades are too few to say much."
-    out.append(_finding("sample", "caution" if (n < SMALL_SAMPLE or sample["contains_zero"]) else "plain", "How many trades", text, sample))
+    out.append(_finding("sample", "caution" if (n < SMALL_SAMPLE or sample["contains_zero"] or tail or test["dependence"])
+                        else "plain", "How many trades", text, sample))
+    if tail:
+        out.append(_finding("tail", "caution", "Rare large losses may be missing from the sample", tail,
+                            {"losers": sum(1 for x in pnl if x < 0), "skew": test["skew"],
+                             "worst_pnl": min(pnl), "largest_max_loss": _num(fig.get("largest_max_loss"))}))
 
     # drift
     ch = _num(fig.get("underlying_change_percent"))
@@ -526,11 +603,16 @@ def backtest(record: dict) -> dict:
                             {"underlying_change_percent": ch, "rose": up, "periods": len(spots), "only": only}))
 
     # chance
-    p = _num(fig.get("p_value"))
-    if p is not None:
+    p = test["p_value"]
+    if p is not None and not tail:
         text = (f"If the true average trade were zero, an average this far from zero or further would come up {times_in_100(p)} by chance.")
+        if test["method"] == "sessions":
+            text += " The trades overlap, so this treats each session's trades together as one draw."
         out.append(_finding("chance", "plain" if p < 0.05 else "caution", "Could chance alone give this", text,
-                            {"p_value": p, "t_stat": fig.get("t_stat")}))
+                            {"p_value": p, "t_stat": test["t_stat"], "method": test["method"]}))
+    elif test["withheld"] and not tail:
+        out.append(_finding("chance", "caution", "Could chance alone give this",
+                            f"No chance figure is given: {test['withheld']}.", {"p_value": None, "method": test["method"]}))
 
     # exits: an exit priced from an earlier trade at the planned time was still made on time; one made later was not, and that
     # includes an exit closed at the session's close because nothing traded at the planned time or after it
@@ -709,6 +791,41 @@ def _fmt_measure(m, x) -> str:
     return RS.fmt(x, V.kind(m.value), RS._signed(m.value))
 
 
+def _study_span(record: dict) -> int:
+    """How many sessions the outcome of a study's measures spans (its own and its groups'), from the stored plan."""
+    from strata.plan import stats as st
+    plan = record.get("plan") or {}
+    return max([st.horizon(plan.get("measure"))] + [st.horizon(g.get("measure")) for g in plan.get("groups") or [] if isinstance(g, dict)])
+
+
+def _overlap_why(span: int) -> str | None:
+    """Why a study whose outcome spans several sessions gets no chance figure. A record stored before V13 still carries the
+    z-test that takes those sessions as independent; it is not repeated as a conclusion."""
+    from strata.plan import stats as st
+    if span < st.OVERLAP_SPAN:
+        return None
+    return (f"the outcome spans {span} sessions, so neighbouring sessions share most of it and are not independent draws; "
+            "a test that takes them as independent would overstate the certainty several times over")
+
+
+def _overlaps(fig: dict, span: int) -> bool:
+    return bool(fig.get("interval_method") or fig.get("interval_withheld") or _overlap_why(span))
+
+
+def _range_words(fig: dict, iv, span: int, say, what: str) -> str:
+    if fig.get("interval_withheld"):
+        return f" No 95% range is given for the {what}: {fig['interval_withheld']}."
+    if not (isinstance(iv, list) and len(iv) == 2 and all(_num(x) is not None for x in iv)):
+        return ""
+    text = f" The 95% range for the {what} is {say(iv[0])} to {say(iv[1])}"
+    if fig.get("interval_method"):
+        return text + f"; it allows for neighbouring sessions sharing the outcome ({fig['interval_method'].split(', because')[0]})."
+    if _overlap_why(span):  # stored before V13: the range takes overlapping sessions as independent
+        return text + (f", but it takes each session as independent although the outcome spans {span} sessions and neighbouring "
+                       "sessions share it, so the real range is wider.")
+    return text + "."
+
+
 def study(record: dict) -> dict:
     """The findings of a study (CONTRACT D). A withheld record gets one finding saying so, with no number."""
     if not confirmed(record):
@@ -723,34 +840,49 @@ def study(record: dict) -> dict:
     grouped = bool(allf.get("groups")) or allf.get("split") is not None
     # a study by groups (or split into bands) answers with its groups; the plan's own measure over every session is then not
     # the answer, and its figures are left to the measure views
+    span = _study_span(record)
     if t == "frequency" and fig.get("n") is not None and not grouped:
         n = int(fig["n"])
         iv = fig.get("interval_95")
         sample = {"n": n, "k": fig.get("k"), "percent": fig.get("percent"), "interval_95": iv, "too_few": n < SMALL_SAMPLE}
         text = f"Counted on {n:,} session{'s' if n != 1 else ''}."
-        if isinstance(iv, list) and len(iv) == 2:
-            text += f" The 95% range for the share is {pct(iv[0])} to {pct(iv[1])}."
+        text += _range_words(fig, iv, span, lambda v: pct(v), "share")
         if n < SMALL_SAMPLE:
             text += f" Fewer than {SMALL_SAMPLE} sessions are too few to say much."
-        out.append(_finding("sample", "caution" if n < SMALL_SAMPLE else "plain", "How many sessions", text, sample))
+        out.append(_finding("sample", "caution" if n < SMALL_SAMPLE or _overlaps(fig, span) else "plain", "How many sessions", text, sample))
         b = fig.get("baseline") or {}
         other = fig.get("against_other_sessions")
         other_n = int(_num((other or {}).get("other_n")) or 0)
+        smaller = min(n, other_n)
+        withheld = (other or {}).get("p_value_withheld") or (_overlap_why(span) if other else None)
         if other and other_n < SMALL_SAMPLE:
             # the sessions the conditions left out are too few to compare with (often the sessions on which the outcome
             # cannot happen at all, such as a flat first candle): no comparison, and none with every session either
             pass
-        elif other and _num(other.get("p_value")) is not None:
-            pv = float(other["p_value"])
+        elif other and (_num(other.get("p_value")) is not None or withheld):
+            pv = _num(other.get("p_value"))
             text = (f"On the {other_n:,} other sessions with a value it was {pct(other['other_percent'])}, "
                     f"{abs(other['difference_points']):.1f} points {'lower' if other['difference_points'] > 0 else 'higher'} "
                     f"than {pct(fig.get('percent'))}.")
-            if other_n < OTHER_ENOUGH:
+            # the size of BOTH sides decides whether a chance figure means anything (as for two groups): a pooled z-test on
+            # one qualifying session against thousands gave p 1e-08 where the exact chance was 0.03
+            if n < SMALL_SAMPLE:
+                text += (f" With fewer than {SMALL_SAMPLE} sessions meeting the conditions, the sample is too small to say whether the "
+                         "difference is more than chance.")
+            elif other_n < OTHER_ENOUGH:
                 text += f" Fewer than {OTHER_ENOUGH} other sessions are too few to draw a conclusion from the difference."
+            elif withheld:
+                text += f" No chance figure is given: {withheld}."
+            elif n < OTHER_ENOUGH:
+                text += (f" If both had one underlying rate, a difference this large or larger would come up {times_in_100(pv)} by chance; "
+                         f"with fewer than {OTHER_ENOUGH} sessions meeting the conditions, take that with caution.")
             else:
                 text += f" If both had one underlying rate, a difference this large or larger would come up {times_in_100(pv)} by chance."
-            out.append(_finding("baseline", "caution" if other_n < OTHER_ENOUGH else "plain", "Against the other sessions", text,
-                                dict(other)))
+            numbers = dict(other)
+            if withheld:
+                numbers["p_value"], numbers["p_value_withheld"] = None, withheld
+            out.append(_finding("baseline", "caution" if smaller < OTHER_ENOUGH or withheld else "plain", "Against the other sessions", text,
+                                numbers))
         elif b.get("n") and b.get("n") != n:
             out.append(_finding("baseline", "plain", "Against every session",
                                 f"On all {b['n']:,} sessions with a value it was {pct(b.get('percent'))}, "
@@ -768,11 +900,10 @@ def study(record: dict) -> dict:
         iv = fig.get("mean_interval_95")
         sample = {"n": n, "mean": fig.get("mean"), "median": fig.get("median"), "interval_95": iv, "too_few": n < SMALL_SAMPLE}
         text = f"Measured on {n:,} session{'s' if n != 1 else ''}."
-        if isinstance(iv, list) and len(iv) == 2:
-            text += f" The 95% range for the average is {_value_text(record, 0, iv[0])} to {_value_text(record, 0, iv[1])}."
+        text += _range_words(fig, iv, span, lambda v: _value_text(record, 0, v), "average")
         if n < SMALL_SAMPLE:
             text += f" Fewer than {SMALL_SAMPLE} sessions are too few to say much."
-        out.append(_finding("sample", "caution" if n < SMALL_SAMPLE else "plain", "How many sessions", text, sample))
+        out.append(_finding("sample", "caution" if n < SMALL_SAMPLE or _overlaps(fig, span) else "plain", "How many sessions", text, sample))
     # the other measures
     if len(ms) > 1 and t == "frequency":
         cmp = [m for m in ms[1:] if (m.get("figure") or {}).get("type") == "frequency" and m["figure"].get("percent") is not None]
@@ -794,9 +925,12 @@ def study(record: dict) -> dict:
         text = " ".join(said)
         small = [g for g in gf if g["small"]]
         diff = allf.get("difference") or {}
-        if _num(diff.get("p_value")) is not None and len(gf) == 2:
+        dwhy = diff.get("p_value_withheld") or (_overlap_why(span) if diff else None)
+        if (_num(diff.get("p_value")) is not None or dwhy) and len(gf) == 2:
             if min(g["n"] for g in gf) < OTHER_ENOUGH:
                 text += f" With fewer than {OTHER_ENOUGH} sessions in a group, no conclusion is drawn from the difference."
+            elif dwhy:
+                text += f" No chance figure is given for the difference: {dwhy}."
             else:
                 text += (f" If both groups had one underlying rate, a difference of {abs(diff['difference_points']):.1f} points "
                          f"or more would come up "
@@ -949,10 +1083,13 @@ def _answer_backtest(record: dict) -> dict:
     bw = f"The best trade {'made' if best >= 0 else 'lost'} {money(abs(best))}"
     bw += f" and the worst {'lost' if worst < 0 else 'made'} {money(abs(worst))}." if n > 1 else "."
     points.append(bw)
-    iv = fig.get("average_pnl_interval_95")
+    test = trade_test(trades, fig)
+    iv = test["interval_95"]
     if isinstance(iv, list) and len(iv) == 2 and all(_num(x) is not None for x in iv):
         points.append(f"The 95% range for the average trade is {money(iv[0])} to {money(iv[1])}"
-                      + ("; it includes zero." if iv[0] <= 0 <= iv[1] else "."))
+                      + ("; it includes zero." if iv[0] <= 0 <= iv[1] else
+                         (", but the sample has too few large losses to rely on it." if test["tail"] else "."))
+                      + (" It treats each session's overlapping trades as one draw." if test["method"] == "sessions" else ""))
     return {"lead": lead, "points": points[:4]}
 
 
@@ -1174,13 +1311,18 @@ def _study_short(record: dict) -> dict:
             other = fig.get("against_other_sessions") or {}
             on = int(_num(other.get("other_n")) or 0)
             iv = fig.get("interval_95")
-            if on >= OTHER_ENOUGH and _num(other.get("p_value")) is not None:
+            span = _study_span(record)
+            # both sides must be large enough (a handful of qualifying sessions makes a z-test meaningless), and an outcome
+            # spanning several sessions gets no chance figure at all
+            if min(on, n) >= OTHER_ENOUGH and _num(other.get("p_value")) is not None and not _overlap_why(span):
                 d = fig["percent"] - other["other_percent"]
                 short.append(f"On the {on:,} sessions the conditions left out it was {pct(other['other_percent'])}, "
                              f"{abs(d):.1f} points {'lower' if d > 0 else 'higher'}; chance alone would give a gap this large "
                              f"{times_in_100(other['p_value'])}.")
-            elif isinstance(iv, list) and len(iv) == 2:
-                short.append(f"The 95% range for the share is {pct(iv[0])} to {pct(iv[1])}.")
+            else:
+                said = _range_words(fig, iv, span, lambda x: pct(x), "share").strip()
+                if said:
+                    short.append(said)
         if n < SMALL_SAMPLE:
             short.append(f"Fewer than {SMALL_SAMPLE} sessions are too few to say much.")
     elif t == "statistics" and fig.get("n"):

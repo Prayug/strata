@@ -108,7 +108,7 @@ class Research:
                 if w.size >= 20 and np.isfinite(r[i]) and w.max() > w.min():
                     rank[i] = (r[i] - w.min()) / (w.max() - w.min()) * 100
             d = d.with_columns(pl.Series("iv_rank_prev", rank))
-        ev = self.store.read_events()
+        ev = self.store.read_events(sym)
         if not ev.is_empty():
             evd = ev.group_by("date").agg(pl.col("event_type").unique().alias("events"))
             d = d.join(evd, on="date", how="left")

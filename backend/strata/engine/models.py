@@ -111,6 +111,9 @@ class EntryRules(Strict):
 
 
 class Threshold(Strict):
+    """A profit target or stop loss. "pct": the whole position's profit as a percentage of its entry premium. "dollars": `value`
+    dollars a unit, compared with the profit of the units still open (after an exit stage closed some, their share of the entry
+    cash plus their value now; the cash the stage realised is not counted)."""
     enabled: bool = False
     mode: Literal["pct", "dollars"] = "pct"
     value: float = 50.0

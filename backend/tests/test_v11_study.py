@@ -266,8 +266,10 @@ def test_on_day_and_streak_and_rolling_looked_at_from_each_session(store):
 
 
 def test_calendar_values_and_vix(store):
-    assert values(store, {"type": "calendar", "field": "trading_day_of_month"}) == [1, 2, 1, 2, 3, 1, 2, 3]
-    assert values(store, {"type": "calendar", "field": "trading_days_left_in_month"}) == [1, 0, 2, 1, 0, 2, 1, 0]
+    # V13: counted on the exchange calendar, not over the stored rows (before V13: [1, 2, 1, 2, 3, 1, 2, 3] and [1, 0, 2, 1, 0, 2, 1, 0]).
+    # December 2015 trades on 22 days (Dec 25 closed), November 2024 on 20 (Thanksgiving Nov 28 closed), March 2025 on 21.
+    assert values(store, {"type": "calendar", "field": "trading_day_of_month"}) == [21, 22, 18, 19, 20, 5, 6, 7]
+    assert values(store, {"type": "calendar", "field": "trading_days_left_in_month"}) == [1, 0, 2, 1, 0, 16, 15, 14]
     assert values(store, {"type": "calendar", "field": "weekday"}) == [3, 4, 2, 3, 5, 5, 1, 2]
     assert values(store, {"type": "calendar", "field": "quarter", "day": 1}) == [4, 4, 4, 4, 1, 1, 1, None]
     # VIX of the previous SESSION's date: 4's previous session is 2024-11-27 (no VIX row); the holiday row of 11-28 is not used
@@ -642,7 +644,9 @@ def _vwap_store(tmp_path, bars, close=100.0):
     """One whole minute session on VD: `bars` is [(HH:MM, price, volume)], each bar with high = low = close = price."""
     study.clear_cache()
     st = make_store(tmp_path, "SPY", settlement="physical", exercise="american")
-    st.write_daily("SPY", _daily({VD: (close, close, close, close, 1e6)}))
+    # V13: the daily volume must be at least the bars' sum / 1.5, or the bar volumes are not used (section 3); the weights
+    # here go past 2**64
+    st.write_daily("SPY", _daily({VD: (close, close, close, close, 1e30)}))
     rows = [{"ts": _ts(VD, hm), "open": p, "high": p, "low": p, "close": p, "volume": None if v is None else float(v)} for hm, p, v in bars]
     st.write_minutes("SPY", pl.DataFrame(rows, schema={"ts": pl.Datetime("us", "UTC"), "open": pl.Float64, "high": pl.Float64,
                                                        "low": pl.Float64, "close": pl.Float64, "volume": pl.Float64}))

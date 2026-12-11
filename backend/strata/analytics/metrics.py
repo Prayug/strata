@@ -28,8 +28,12 @@ def max_streak(signs: list[int], target: int) -> int:
     return best
 
 
-def drawdown(equity: np.ndarray) -> tuple[np.ndarray, float, int]:
-    peak = np.maximum.accumulate(equity)
+def drawdown(equity: np.ndarray, initial: float | None = None) -> tuple[np.ndarray, float, int]:
+    """Drawdown of each end-of-session value from the highest value before it.
+
+    `equity` holds the account AFTER each session; the capital it started with is not one of its rows. Pass it as
+    `initial` so that a fall before the first new high counts (an account that only lost has a drawdown, not 0)."""
+    peak = _peaks(equity, initial)
     dd = equity / peak - 1
     # longest drawdown duration in sessions
     longest = cur = 0
@@ -37,6 +41,12 @@ def drawdown(equity: np.ndarray) -> tuple[np.ndarray, float, int]:
         cur = cur + 1 if v < 0 else 0
         longest = max(longest, cur)
     return dd, float(dd.min()) if dd.size else 0.0, longest
+
+
+def _peaks(equity: np.ndarray, initial: float | None) -> np.ndarray:
+    if initial is None or not equity.size:
+        return np.maximum.accumulate(equity)
+    return np.maximum.accumulate(np.r_[float(initial), equity])[1:]
 
 
 def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf: float = 0.0) -> dict:
@@ -50,7 +60,10 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
     eq_prev = np.r_[initial, eq[:-1]]
     rets = eq / eq_prev - 1
     days = daily["date"].to_list()
-    years = max((days[-1] - days[0]).days / 365.25, 1 / 365.25) if len(days) > 1 else 1 / 252
+    # The growth below runs from the starting capital (before the first session) to the last close, so it covers every
+    # session of the test: annualise over the sessions, with the same 252 a year as the Sharpe ratio. (Calendar days from
+    # the first row to the last leave the first session out, which matters most for short tests.)
+    years = len(days) / TRADING_DAYS
     final = eq[-1]
     m["net_pnl"] = final - initial
     m["total_return"] = final / initial - 1
@@ -63,9 +76,9 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
     downside = np.minimum(ex, 0)
     dsd = math.sqrt((downside ** 2).mean()) if rets.size else 0
     m["sortino"] = ex.mean() / dsd * math.sqrt(TRADING_DAYS) if dsd > 0 else None
-    dd, mdd, dd_len = drawdown(eq)
+    dd, mdd, dd_len = drawdown(eq, initial)
     m["max_drawdown"] = mdd
-    m["max_drawdown_dollars"] = float((eq - np.maximum.accumulate(eq)).min())
+    m["max_drawdown_dollars"] = float((eq - _peaks(eq, initial)).min())
     m["longest_drawdown_sessions"] = dd_len
     m["calmar"] = m["cagr"] / abs(mdd) if mdd < 0 else None
     q = np.quantile(rets, 0.05) if rets.size else 0
@@ -105,8 +118,15 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
         m["avg_mae"] = float(np.mean([t["mae"] for t in trades]))
         m["ambiguous_trades"] = sum(1 for t in trades if "ambiguous_exit" in t["flags"] or "intrabar_ambiguous" in t["flags"])
         m["flagged_trades"] = sum(1 for t in trades if t["flags"])
-        # t-stat of mean trade P&L (does the edge survive noise?)
-        m["t_stat"] = (pnls.mean() / (pnls.std(ddof=1) / math.sqrt(n))) if n > 1 and pnls.std(ddof=1) > 0 else None
+        # t-stat of mean trade P&L (does the edge survive noise?). Trades entered on one session, or held across later entries,
+        # move together: they are then tested on their per-session sums (plan.stats.trade_mean_interval), or not at all when too
+        # few non-overlapping stretches remain; `t_stat_method` says which ("trades" or "sessions").
+        from strata.plan.stats import trade_mean_interval
+        tm = trade_mean_interval(trades) if all("entry_date" in t for t in trades) else None
+        if tm is not None:
+            m["t_stat"], m["t_stat_method"] = tm["t"], tm["method"]
+        else:
+            m["t_stat"] = (pnls.mean() / (pnls.std(ddof=1) / math.sqrt(n))) if n > 1 and pnls.std(ddof=1) > 0 else None
     bp = (daily["bp_used_max"] if "bp_used_max" in daily.columns else daily["bp_used"]).to_numpy().astype(float)
     m["max_bp_used"] = float(np.nanmax(bp)) if bp.size else 0
     m["avg_capital_utilization"] = float(np.nanmean(bp / eq)) if bp.size else 0
@@ -139,25 +159,27 @@ def compute_metrics(trades: list[dict], daily: pl.DataFrame, initial: float, rf:
     return {k: (_f(v) if isinstance(v, (int, float, np.floating, np.integer)) and not isinstance(v, bool) else v) for k, v in m.items()}
 
 
-def series_payload(trades: list[dict], daily: pl.DataFrame, initial: float, rf: float = 0.04) -> dict:
-    """Chart-ready series for the results dashboard."""
+def series_payload(trades: list[dict], daily: pl.DataFrame, initial: float, rf: float = 0.04, risk_free: float = 0.0) -> dict:
+    """Chart-ready series for the results dashboard. `rf` is the rate of the cash line; `risk_free` the rate the headline Sharpe
+    ratio subtracts (compute_metrics' `rf`), which the rolling Sharpe ratio subtracts too, so that the two agree."""
     if daily.is_empty():
         return {}
     eq = daily["equity"].to_numpy().astype(float)
     dates = [d.isoformat() for d in daily["date"].to_list()]
-    dd, _, _ = drawdown(eq)
+    dd, _, _ = drawdown(eq, initial)
     b = daily["benchmark"].to_numpy().astype(float)
     first = b[np.isfinite(b)][0] if np.isfinite(b).any() else np.nan
     bench_eq = initial * b / first
     years = np.array([(d - daily["date"][0]).days / 365.25 for d in daily["date"].to_list()])
     cash_eq = initial * (1 + rf) ** years
     rets = eq / np.r_[initial, eq[:-1]] - 1
+    rf_d = (1 + risk_free) ** (1 / TRADING_DAYS) - 1
     win = 63
     rs = [None] * len(rets)
     for i in range(win, len(rets)):
         w = rets[i - win + 1:i + 1]
         s = w.std(ddof=1)
-        rs[i] = _f(w.mean() / s * math.sqrt(TRADING_DAYS)) if s > 0 else None
+        rs[i] = _f((w.mean() - rf_d) / s * math.sqrt(TRADING_DAYS)) if s > 0 else None
     # monthly returns
     dfm = daily.with_columns(pl.col("date").dt.strftime("%Y-%m").alias("ym")).group_by("ym", maintain_order=True).agg(pl.col("equity").last())
     me = dfm["equity"].to_numpy()

@@ -588,17 +588,17 @@ def test_s3_math(calc, tmp_path):
 
 
 @calcs()
-def test_s3_calendar_fields_count_sessions_in_D(calc, tmp_path):
-    # §3 calendar: D is Thu 2024-09-26 .. Fri 2024-10-04. trading_day_of_month is "1 for the month's first session in D", so
-    # 09-26 (the first September session in D) is 1, though the calendar month began earlier; trading_days_left_in_month is
-    # 0 for the last session of the month in D (09-30, and 10-04 where D ends).
+def test_s3_calendar_fields_count_the_exchange_month(calc, tmp_path):
+    # §3 calendar: D is Thu 2024-09-26 .. Fri 2024-10-04. Since V13 trading_day_of_month and trading_days_left_in_month are
+    # counted on the exchange calendar, not over D (before V13: 09-26 was 1, 10-04 had 0 left). September 2024 trades on
+    # 20 days (Labor Day 09-02 closed): 09-26 is the 18th, 2 left. October 2024 trades on 23 days: 10-04 is the 4th, 19 left.
     days = weekdays(7, date(2024, 9, 26))  # 09-26, 09-27, 09-30, 10-01, 10-02, 10-03, 10-04
     st = build(tmp_path, [plain(d, 100) for d in days])
     fields = ["weekday", "month", "year", "day_of_month", "quarter", "trading_day_of_month", "trading_days_left_in_month"]
     got = columns(calc, st, [{"type": "calendar", "field": f} for f in fields])
-    want = {"2024-09-26": [4, 9, 2024, 26, 3, 1, 2], "2024-09-27": [5, 9, 2024, 27, 3, 2, 1], "2024-09-30": [1, 9, 2024, 30, 3, 3, 0],
-            "2024-10-01": [2, 10, 2024, 1, 4, 1, 3], "2024-10-02": [3, 10, 2024, 2, 4, 2, 2], "2024-10-03": [4, 10, 2024, 3, 4, 3, 1],
-            "2024-10-04": [5, 10, 2024, 4, 4, 4, 0]}
+    want = {"2024-09-26": [4, 9, 2024, 26, 3, 18, 2], "2024-09-27": [5, 9, 2024, 27, 3, 19, 1], "2024-09-30": [1, 9, 2024, 30, 3, 20, 0],
+            "2024-10-01": [2, 10, 2024, 1, 4, 1, 22], "2024-10-02": [3, 10, 2024, 2, 4, 2, 21], "2024-10-03": [4, 10, 2024, 3, 4, 3, 20],
+            "2024-10-04": [5, 10, 2024, 4, 4, 4, 19]}
     assert {k: [float(x) for x in v] for k, v in got.items()} == {k: [float(x) for x in v] for k, v in want.items()}
 
 
@@ -1002,7 +1002,8 @@ _C2 = cmp("next_close", ">", 100)
 
 def _two_conditions(tmp_path):
     # closes 101, 100, 102, 101, 103.  C1 (close > previous close): U F T F T.  C2 (next close > 100): F T T T U.
-    # Selected: D2 (T, T). Not evaluable: D4 (T, U). D0 (U, F) is evaluable: a condition is false.
+    # Selected: D2 (T, T). Not evaluable: D4 (T, U) and, since V13, D0 (U, F): C1 is unknown on it (before V13 a false
+    # condition made it evaluable).
     return build(tmp_path, [plain(d, c) for d, c in zip(D, [101, 100, 102, 101, 103])])
 
 
@@ -1013,15 +1014,15 @@ def test_s6_condition_counts_and_not_evaluable(calc, tmp_path):
     st = _two_conditions(tmp_path)
     r = run(calc, st, plan({"type": "count"}, where=[_C1, _C2]))
     assert r["conditions"] == [{"true": 2, "false": 2, "unknown": 1, "cumulative_true": 2}, {"true": 3, "false": 1, "unknown": 1, "cumulative_true": 1}]
-    assert r["selected"] == [iso(D[2])] and r["not_evaluable"] == [iso(D[4])]
+    assert r["selected"] == [iso(D[2])] and r["not_evaluable"] == [iso(D[0]), iso(D[4])]
 
 
 @calcs()
 def test_s6_count(calc, tmp_path):
-    # §6/§8 count: selected 1, in the period 5, not evaluable 1, evaluable 5 - 1 = 4, percent 100 * 1 / 4 = 25.
+    # §6/§8 count: selected 1, in the period 5, not evaluable 2 (D0, D4), evaluable 5 - 2 = 3, percent 100 * 1 / 3.
     st = _two_conditions(tmp_path)
     m = run(calc, st, plan({"type": "count"}, where=[_C1, _C2]))["measure"]
-    assert m == {"type": "count", "selected": 1, "in_period": 5, "not_evaluable": 1, "evaluable": 4, "percent": 25.0}
+    assert m == {"type": "count", "selected": 1, "in_period": 5, "not_evaluable": 2, "evaluable": 3, "percent": 100 * 1 / 3}
 
 
 @calcs()

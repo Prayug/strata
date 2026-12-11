@@ -113,14 +113,14 @@ def figures(m: dict, measure: S.Node, brief: bool = False) -> dict:
             if rest:
                 out["against_other_sessions"] = {"other_k": b["k"] - m["k"], "other_n": b["n"] - m["n"], "other_percent": 100 * (b["k"] - m["k"]) / (b["n"] - m["n"]),
                                                  "difference_points": rest["difference_points"], "p_value": rest["p_value"]}
-        return out
+        return stats.allow_for_overlap(out, m, stats.horizon(measure))  # an outcome over several sessions: block range, no z-test
     if t == "statistics":
         out = {k: m.get(k) for k in ("type", "n", "mean", "median", "std", "min", "max", "percentiles", "share_positive", "share_negative", "share_zero", "no_value", "baseline")}
         mi = stats.mean_interval([v for _, v in (m.get("values") or [])])
         if mi:
             out["mean_interval_95"] = [mi["low"], mi["high"]]
             out["t_against_zero"] = mi["t"]
-        return out
+        return stats.allow_for_overlap(out, m, stats.horizon(measure))
     if t == "time_distribution":
         vals = sorted(v for _, v in (m.get("values") or []))
         out = {"type": t, "n": m["n"], "no_value": m.get("no_value", 0), "buckets": [b for b in m.get("buckets") or []]}
@@ -375,7 +375,7 @@ def _run_one(plan: S.Study, store=None, calculators: tuple[Callable, Callable] |
     out["status"] = "confirmed" if (a.get("selected") or (a.get("measure") or {}).get("type") == "count" or plan.groups) else "empty"
     out["headline"] = headline(plan, a)
     out["figures"] = _all_figures(plan, a)
-    out["notes"] = notes(plan, a)
+    out["notes"] = notes(plan, a) + render.ex_dividend_note(plan, a.get("selected") or [], store)
     out["_raw"] = {"first": a}
     return out
 
@@ -620,6 +620,7 @@ def _all_figures(plan: S.Study, a: dict) -> dict:
                 tm = stats.two_means([v for _, v in m1.get("values") or []], [v for _, v in m2.get("values") or []])
                 if tm:
                     out["difference"] = {"between": [g1.label, g2.label], "difference_of_means": tm["difference"], "p_value": tm["p_value"]}
+            stats.withhold_difference(out.get("difference"), max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
     return out
 
 

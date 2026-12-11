@@ -178,6 +178,7 @@ each reason with its count and up to five example dates, and a check fails when 
 | the position would still be open when the stored option prices end (date) | |
 | two of the plan's entry times fall on the same minute of that session | |
 | no contract with that expiration | an `exact` pick whose day is not a trading day (a weekend, a holiday Friday), on either source: the calendar decided it, not what was downloaded, so the note about sessions the store does not hold leaves it out; also any other moment for which the engine finds no contract of the expiration and the index does not say why |
+| the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded) | intraday trades: the strike the rule asks for (at the money, or so many strikes from it) lies beyond the band of strikes in the store's index for that session and expiration. A gap of the store, not a fact of the market: the band is downloaded around one price, so these are often the sessions that moved most. Counted in `coverage.entries_strike_not_stored`, said in the coverage check, a note and the headline (V13) |
 | no strike near enough | a dollar offset to a strike that is not listed (section 5) |
 | no recorded price within five minutes | a leg had no usable price at the moment |
 | no usable recorded price for the contract (no bid, or a crossed quote) | |
@@ -237,8 +238,11 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
 - A dollar offset (`atm` with `points`, `from_leg` with `points`) to a strike that is not listed, or that is listed but
   has no usable price: no trade, counted as "no strike near enough". With whole-dollar strikes, `atm` +2.5 is never
   traded.
-- A percentage out of the money whose nearest listed strike has no usable price: no trade, counted (as "no recorded
-  price within five minutes"), not the next strike that did trade.
+- A percentage out of the money, or a `fixed` strike, is the strike listed in the store's index for the session nearest
+  its target, whatever its status (V13; before, the engine chose among the strikes that had traded by the entry, and a
+  neighbour could be taken). When that contract has not traded in the five minutes before the entry: no trade, counted as
+  "the chosen contract had not traded in the five minutes before the entry", not the next strike that did trade. A
+  target beyond the listed strikes by more than half a strike spacing is counted as a strike never downloaded (section 4).
 - `atm` and `strikes` offsets (engine 7.1.0) are counted over the strikes listed in the store's index for the session,
   whatever their status. When the contract so chosen has not traded in the five minutes before the entry, no trade is
   taken and the moment is counted as "the chosen contract had not traded in the five minutes before the entry", in the
@@ -368,7 +372,9 @@ never closed at different minutes.
   make a number.
 
 Each trade records how it was closed (`exit_kind`), with the minute T (`exit_requested_ts`), the sessions between T and
-the fill (`exit_sessions_late`), and each leg's print and its age (`exit_print_ts`, `exit_print_age_seconds`):
+the fill (`exit_sessions_late`), and each leg's print and its age (`exit_print_ts`, `exit_print_age_seconds`). On
+end-of-day quotes and modeled prices no trade print is used: a leg carries no print time or age (its `price_source` is
+`quote` or `model`), and the audit demands none there (V13; until then every such backtest was withheld):
 
 | `exit_kind` | the position was closed |
 |---|---|
@@ -418,6 +424,11 @@ A trade still open when the stored prices end fails a check (section 10); such m
   at the underlying's price at that minute, which can differ from the official close. The audit checks each against that
   price, and that the shares were closed on the session the options were settled; a note counts the two kinds.
 - Shares alone are not a position: a plan needs at least one option leg.
+- Dividends are not paid on shares in a position: no figure includes them. A holder of record (shares held at the close
+  of the session before an ex-dividend date) would have received the dividend on long shares and owed it on short ones.
+  The record's `dividends_left_out` block counts the trades and ex-dates concerned and the dollars left out, from the
+  store's corporate actions, and a note says it (V13). A covered call held over an ex-date is understated by about that
+  amount.
 - For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined.
 
 Shares held through many trades, with calls sold against them, are tested as the calls alone; the figure

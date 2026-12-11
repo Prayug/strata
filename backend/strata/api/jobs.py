@@ -11,6 +11,7 @@ import asyncio
 import multiprocessing as mp
 import os
 import signal
+import sys
 import threading
 import time
 import traceback
@@ -36,19 +37,71 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
 
     _db.update_run(run_id, status="running", started_at=_db.now())
     q.put({"id": run_id, "status": "running", "progress": 0.0, "message": "started"})
+    _watch_server(run_id, cancel_ev)
     try:
         summary = execute(run_id, kind, payload, progress, cancel_ev.is_set)
-        _db.update_run(run_id, status="done", progress=1.0, summary=summary, finished_at=_db.now(), message="complete")
+        # error=None: a record must never read done with an error text (V13, api-db-security-5)
+        _db.update_run(run_id, status="done", progress=1.0, summary=summary, finished_at=_db.now(), message="complete", error=None)
         q.put({"id": run_id, "status": "done", "progress": 1.0, "message": "complete"})
     except Exception as e:  # noqa: BLE001
         from strata.engine.engine import BacktestCancelled
         if isinstance(e, BacktestCancelled) or cancel_ev.is_set():
-            _db.update_run(run_id, status="cancelled", finished_at=_db.now(), message="cancelled")
-            q.put({"id": run_id, "status": "cancelled", "message": "cancelled"})
+            why = SERVER_GONE if _server_gone[0] else "cancelled"
+            _db.update_run(run_id, status="cancelled", finished_at=_db.now(), message=why)
+            q.put({"id": run_id, "status": "cancelled", "message": why})
         else:
-            err = f"{type(e).__name__}: {e}"
-            _db.update_run(run_id, status="error", error=err + "\n" + traceback.format_exc()[-4000:], finished_at=_db.now(), message=err[:300])
+            # A provider's error can carry the request it failed on, and an older provider sends its key in the address: the
+            # text is scrubbed of credentials before it is stored, sent or logged, as settings.redact promises (V13,
+            # api-db-security-16). The traceback goes to the server's log in full; the row keeps it with the home folder
+            # written as ~, since the error is returned by /api/runs and /api/jobs.
+            from strata.api.settings import redact
+            err = redact(f"{type(e).__name__}: {e}")
+            tb = redact(traceback.format_exc())
+            print(f"[strata] job {run_id} ({kind}) failed:\n{tb}", file=sys.stderr, flush=True)
+            home = os.path.expanduser("~")
+            tb_row = tb.replace(home + os.sep, "~" + os.sep) if home and home != os.sep else tb
+            _db.update_run(run_id, status="error", error=err + "\n" + tb_row[-4000:], finished_at=_db.now(), message=err[:300])
             q.put({"id": run_id, "status": "error", "message": err[:300]})
+
+
+SERVER_GONE = "Strata's server stopped while this was running. Run it again."
+SERVER_POLL = 0.5  # seconds between a worker's looks at whether its server is still there
+_server_gone = [False]
+
+
+def _watch_server(run_id: str, cancel_ev, wait: float | None = None) -> threading.Thread | None:
+    """A worker outlived a server that was killed (or reloaded under `strata serve --reload`): nobody could see or cancel it,
+    the next server marked its run interrupted while it went on, and the record ended as done with that error text. The worker
+    now watches its server (the parent process). When the server has gone it asks the job to stop, as a cancel does, and
+    ends itself and the processes it started if the job has not stopped after CANCEL_WAIT. (V13, api-db-security-5)"""
+    parent = mp.parent_process()
+    if parent is None:  # run in-process (a test calling _worker directly): there is no server to watch
+        return None
+    wait = CANCEL_WAIT if wait is None else wait
+
+    def watch():
+        while parent.is_alive():
+            time.sleep(SERVER_POLL)
+        _server_gone[0] = True
+        cancel_ev.set()
+        time.sleep(wait)
+        try:  # the job did not stop by itself: record why, then end this process and what it started
+            from strata.api import db as _db
+            row = _db.get_run(run_id) or {}
+            if row.get("status") in ("queued", "running"):
+                _db.update_run(run_id, status="cancelled", finished_at=_db.now(), message=SERVER_GONE)
+        except Exception:  # noqa: BLE001  (the next server's start marks the run in any case)
+            pass
+        for pid in _descendants(os.getpid()):
+            try:
+                os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+            except OSError:
+                pass
+        os._exit(3)
+
+    t = threading.Thread(target=watch, name="strata-server-watch", daemon=True)
+    t.start()
+    return t
 
 
 def _alive(pid: int, proc_dir: str = "/proc") -> bool:
@@ -253,30 +306,52 @@ class JobManager:
 
     # ---------------- internals
     def _scheduler(self):
+        # One failure (a database locked past its timeout, a full disk, a process that cannot be started) used to end this
+        # thread for the life of the server, and every later job then sat at "queued" without a word. A failed round is now
+        # written to the server's log and the next round goes on (V13, api-db-security-6).
         while not self._stop:
-            with self.lock:
-                for rid, (proc, ev, started) in list(self.running.items()):
-                    if not proc.is_alive():
-                        proc.join(0.1)
-                        del self.running[rid]
-                        if rid in self.cancelling:  # cancel() records how it ended
-                            continue
-                        st = self.state.get(rid, {})
-                        if st.get("status") in ("queued", "running"):  # died without reporting
-                            run = db.get_run(rid) or {}
-                            self.state[rid] = {**st, "status": run.get("status", "error"), "message": run.get("message") or "worker exited"}
-                            if run.get("status") in (None, "running", "queued"):
-                                db.update_run(rid, status="error", error=f"worker exited with code {proc.exitcode}", finished_at=db.now())
-                                self.state[rid]["status"] = "error"
-                            self._publish(rid)
-                while self.pending and len(self.running) < self.max_concurrent:
-                    rid, kind, payload = self.pending.popleft()
-                    ev = self.ctx.Event()
-                    proc = self.ctx.Process(target=_worker, args=(rid, kind, payload, str(get_settings().data_dir), self.q, ev), daemon=False)
-                    proc.start()
-                    self.running[rid] = (proc, ev, time.time())
-                    self.state[rid] = {**self.state.get(rid, {}), "status": "running", "message": "starting"}
+            try:
+                self._schedule_once()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
             self._tick.wait(0.2)
+
+    def _start(self, rid: str, kind: str, payload: dict) -> None:
+        """Start one popped job's worker. If it cannot be started the run is recorded as an error with the reason, rather than
+        left out of every queue while its record says queued."""
+        ev = self.ctx.Event()
+        proc = self.ctx.Process(target=_worker, args=(rid, kind, payload, str(get_settings().data_dir), self.q, ev), daemon=False)
+        try:
+            proc.start()
+        except Exception as e:  # noqa: BLE001
+            err = f"the job's process could not be started: {type(e).__name__}: {e}"
+            self.state[rid] = {**self.state.get(rid, {}), "status": "error", "message": err[:300]}
+            try:
+                db.update_run(rid, status="error", error=err, finished_at=db.now(), message=err[:300])
+            finally:
+                self._publish(rid)
+            return
+        self.running[rid] = (proc, ev, time.time())
+        self.state[rid] = {**self.state.get(rid, {}), "status": "running", "message": "starting"}
+
+    def _schedule_once(self):
+        with self.lock:
+            for rid, (proc, ev, started) in list(self.running.items()):
+                if not proc.is_alive():
+                    proc.join(0.1)
+                    del self.running[rid]
+                    if rid in self.cancelling:  # cancel() records how it ended
+                        continue
+                    st = self.state.get(rid, {})
+                    if st.get("status") in ("queued", "running"):  # died without reporting
+                        run = db.get_run(rid) or {}
+                        self.state[rid] = {**st, "status": run.get("status", "error"), "message": run.get("message") or "worker exited"}
+                        if run.get("status") in (None, "running", "queued"):
+                            db.update_run(rid, status="error", error=f"worker exited with code {proc.exitcode}", finished_at=db.now())
+                            self.state[rid]["status"] = "error"
+                        self._publish(rid)
+            while self.pending and len(self.running) < self.max_concurrent:
+                self._start(*self.pending.popleft())
 
     def _reader(self):
         while not self._stop:
@@ -284,7 +359,10 @@ class JobManager:
                 msg = self.q.get(timeout=0.5)
             except Exception:  # noqa: BLE001
                 continue
-            self._on_msg(msg)
+            try:
+                self._on_msg(msg)
+            except Exception:  # noqa: BLE001  (a progress write that failed once must not end progress for the life of the server)
+                traceback.print_exc()
 
     def _on_msg(self, msg: dict):
         rid = msg["id"]

@@ -9,6 +9,20 @@ from strata.api.results import dumps, run_dir, save_backtest
 from strata.config import get_settings
 
 
+def _remove_upload(path: str | None) -> None:
+    """An uploaded file (POST /api/data/import) is a copy kept in cache/uploads only for its import job: removed when the job ends,
+    well or not. Only a file in that folder is ever removed: the job's path is input too (V13, api-db-security-14)."""
+    if not path:
+        return
+    from pathlib import Path
+    p, up = Path(path), (get_settings().cache_dir / "uploads").resolve()
+    try:
+        if p.resolve().parent == up and p.is_file():
+            p.unlink()
+    except OSError:
+        pass
+
+
 def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict:
     if kind == "backtest":
         from strata.engine.engine import run_backtest
@@ -223,8 +237,11 @@ def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict
         return out
     if kind == "import":
         from strata.data.importers import import_file
-        out = import_file(payload["path"], payload["kind"], payload.get("symbol"), tz=payload.get("tz", "America/New_York"),
-                          column_map=payload.get("column_map") or {}, meta=payload.get("meta") or {}, progress=progress)
+        try:
+            out = import_file(payload["path"], payload["kind"], payload.get("symbol"), tz=payload.get("tz", "America/New_York"),
+                              column_map=payload.get("column_map") or {}, meta=payload.get("meta") or {}, progress=progress)
+        finally:
+            _remove_upload(payload.get("path"))
         from strata.data.catalog import invalidate
         invalidate()
         return out

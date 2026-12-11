@@ -138,7 +138,10 @@ function FirstMeasure({ m, rest, rangeSaid }: { m: MeasureView; rest: MeasureVie
 }
 
 function FrequencyMeasure({ m, f, rest, rangeSaid }: { m: MeasureView; f: FrequencyFigure; rest: MeasureView[]; rangeSaid: boolean }) {
-  const ago = f.against_other_sessions && ok(f.against_other_sessions.p_value) ? f.against_other_sessions : null;
+  // an outcome that spans several sessions has no chance figure (neighbouring sessions share it); the record says why
+  const withheld: string | null = typeof (f.against_other_sessions as any)?.p_value_withheld === "string"
+    ? (f.against_other_sessions as any).p_value_withheld : null;
+  const ago = f.against_other_sessions && (ok(f.against_other_sessions.p_value) || withheld) ? f.against_other_sessions : null;
   // the sessions the conditions left out: too few of them (for example only the flat first candles, on which the outcome
   // cannot happen) make every comparison with them, and with every session, meaningless
   const leftOutTooFew = !!ago && ago.other_n < TOO_FEW;
@@ -170,11 +173,23 @@ function FrequencyMeasure({ m, f, rest, rangeSaid }: { m: MeasureView; f: Freque
   }
   if (ago && !leftOutTooFew) {
     const d = f.percent - ago.other_percent;
-    said.push(ago.other_n < ENOUGH
-      ? `On the ${plural(ago.other_n, "session")} the conditions left out it was ${pct(ago.other_percent)}. `
-        + `That group is small, so the difference of ${points(d)} says little.`
-      : `On the ${plural(ago.other_n, "session")} the conditions left out it was ${pct(ago.other_percent)}; a difference of `
-        + `${points(d)} or more would come up ${chanceWords(ago.p_value)} by chance if both had the same underlying rate.`);
+    const head = `On the ${plural(ago.other_n, "session")} the conditions left out it was ${pct(ago.other_percent)}`;
+    const chance = `${head}; a difference of ${points(d)} or more would come up ${chanceWords(ago.p_value)} by chance if both had `
+      + "the same underlying rate.";
+    // both sides decide whether a chance figure means anything, as for two groups: a handful of qualifying sessions is
+    // too few, however many other sessions there are
+    said.push(f.n < TOO_FEW
+      ? `${head}. Fewer than ${TOO_FEW} sessions met the conditions, too few to say whether the difference of ${points(d)} is more than chance.`
+      : ago.other_n < ENOUGH
+        ? `${head}. That group is small, so the difference of ${points(d)} says little.`
+        : withheld
+          ? `${head}, a difference of ${points(d)}. No chance figure is given: ${withheld}.`
+          : f.n < ENOUGH
+            ? `${chance} With fewer than ${ENOUGH} sessions meeting the conditions, take that with caution.`
+            : chance);
+  }
+  if (!f.interval_95 && typeof (f as any).interval_withheld === "string") {
+    said.push(`No 95% range is given: ${(f as any).interval_withheld}.`);
   }
   const range = f.interval_95 && !rangeSaid
     ? `The thin line across the first bar is its 95% range: ${pct(f.interval_95[0])} to ${pct(f.interval_95[1])}.` : "";

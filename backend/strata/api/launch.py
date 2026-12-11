@@ -10,6 +10,7 @@ import hashlib
 import json
 
 from strata.api import db
+from strata.api.results import has_result_files
 from strata.config import ENGINE_VERSION
 
 STUDY_OUTPUT = "paths-1"
@@ -35,7 +36,7 @@ def launch_backtest(jobs, cfg: BacktestConfig, name: str = "", strategy_id: str 
     key, vers, synth = backtest_cache_key(cfg)
     if not force:
         hit = db.find_cached(key)
-        if hit:
+        if hit and has_result_files(hit):
             return {"id": hit["id"], "cached": True}
     name = name or cfg.label or " + ".join(s.name for s in cfg.strategies)
     rid = db.create_run("backtest", name, cfg.model_dump(mode="json"), strategy_id, key, cfg.config_hash(), vers, ENGINE_VERSION, synth)
@@ -58,7 +59,7 @@ def launch_study(jobs, cfg, name: str = "", force: bool = False) -> dict:
     key = hashlib.sha256(("study" + body + json.dumps(vers, sort_keys=True) + s.events_version() + ENGINE_VERSION + STUDY_OUTPUT).encode()).hexdigest()[:24]
     if not force:
         hit = db.find_cached(key)
-        if hit:
+        if hit and has_result_files(hit):
             return {"id": hit["id"], "cached": True}
     rid = db.create_run("study", name or cfg.label or f"{cfg.symbol} market study", cfg.model_dump(mode="json"), None, key,
                         hashlib.sha256(body.encode()).hexdigest()[:16], vers, ENGINE_VERSION, bool(s.is_synthetic(cfg.symbol)))
@@ -76,7 +77,7 @@ def launch_research(jobs, spec: dict, name: str = "", force: bool = False) -> di
     key = fingerprint(spec, s)
     if not force:
         hit = db.find_cached(key)
-        if hit and (hit.get("summary") or {}).get("outcome") == "completed":
+        if hit and (hit.get("summary") or {}).get("outcome") == "completed" and has_result_files(hit):
             return {"id": hit["id"], "cached": True}
     cfg = spec["study"] if kind == "study" else spec["backtest"]
     sym = (cfg.get("symbol") if kind == "study" else cfg["strategies"][0]["symbol"])
