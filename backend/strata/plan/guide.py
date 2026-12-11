@@ -87,6 +87,8 @@ WHAT A RESULT ALREADY HOLDS (do not write another plan for these)
   statistics: mean, median, spread, percentiles, extremes, the share above zero, a 95% interval for the mean. So "how much
   on average and how often up" is one statistics. Two groups: their difference and its p-value. "Is it luck?" is answered
   from these. A split also gives the overall figure.
+  A percent change times a constant (100: basis points) is not a percent: set the statistics measure's "unit" ("bp",
+  "$ per $10,000"). Never tell the user to read "%" as another unit.
   "List those days": the tool `get_rows` (which: "hits", "misses" ...) on the result, not a new plan.
 
 RULES

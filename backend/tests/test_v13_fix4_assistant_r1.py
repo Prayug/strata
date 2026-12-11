@@ -49,9 +49,16 @@ def _trade(reason: str) -> dict:
 
 
 def test_a_trade_closed_by_its_stop_says_the_stop_fired_and_a_clock_exit_still_says_the_planned_time():
-    stop = I.exit_detail(_trade("stop_loss"))
+    # a stop as engine 7.2.3 and later record it (its price_exit says the level was reached at the fill minute); the same trade
+    # without price_exit is a record from before 7.2.3, which does not say when the level was reached, so it is never said to have
+    # "fired" at the fill minute (review 2, R2-3; tests/test_v13_fix7_words_exits.py)
+    ts = _trade("stop_loss")["exit_ts"]
+    stop = I.exit_detail({**_trade("stop_loss"), "trigger_basis": "recorded",
+                          "price_exit": {"reason": "stop_loss", "condition_ts": ts, "carried_out_ts": ts, "late": False, "waited_for": []}})
     assert stop["note"].startswith("Closed when the plan's stop fired, 10:04,") and "planned time" not in stop["note"]
     assert stop["fired_rule"] == "the plan's stop"
+    old = I.exit_detail(_trade("stop_loss"))
+    assert old["note"].startswith("Carried out by the plan's stop, 10:04,") and "fired" not in old["note"]
     clock = I.exit_detail(_trade("time_exit"))
     assert clock["note"].startswith("Closed at the planned time, 10:04,") and clock["fired_rule"] is None
     row = L.trade_row({**_trade("profit_target"), "id": 1, "pnl": 3.0})
@@ -62,10 +69,12 @@ def test_a_trade_closed_by_its_stop_says_the_stop_fired_and_a_clock_exit_still_s
 def test_the_instructions_ask_for_plain_words_counts_result_ids_and_the_futures_import_form_within_5_kb():
     ins = T.INSTRUCTIONS
     assert len(ins.encode()) < 5_000
-    assert '"29 of 64 days"' in ins and "Every figure you\n   quote must be on a page you link" in ins
+    # users r2 (fix7): the assistant claimed figures were on pages it cannot see; it links the page and never says a figure is on it
+    assert '"29 of 64 days"' in ins and "never say a figure is on a page" in ins and "Every figure you" not in ins
     assert "never of plans, tools, checkers, field names or error text" in ins
     assert "You cannot see Strata's pages" in ins and "Import form on the Futures page" in ins
-    assert "three lines" in ins                                   # "just the number" gets a short answer
+    assert "Asked for a short answer or\n   just the number, give at most three sentences" in ins  # users r2 B2: "short answer please"
+    assert "Say any statistical term you use in\n   plain words" in ins
     # the honesty rules are all still there
     for rule in ("Never run something close instead", "under `unconfirmed`", "Never state a number that a tool did not return",
                  "not proof that a rule works", "never a named firm's", "Nothing here can place an\norder or reach a broker"):
@@ -172,11 +181,12 @@ def test_the_drift_note_of_a_plan_that_trades_every_session_does_not_ask_for_the
 
 
 # ----------------------------------------------------------------------------- ALL_ISSUES 184: a year of one session is no year's rate
-def test_the_year_by_year_range_leaves_out_years_of_fewer_than_five_sessions_and_says_so():
+def test_the_year_by_year_range_leaves_out_years_of_too_few_sessions_and_says_so():
+    # the cutoff was 5; users_r2 A3 made it the one cutoff YEAR_MIN_SESSIONS (20) that the page and the short view use too
     yrs = [{"year": 1997, "k": 1, "n": 1, "percent": 100.0}, {"year": 1998, "k": 0, "n": 1, "percent": 0.0},
            {"year": 2001, "k": 30, "n": 60, "percent": 50.0}, {"year": 2002, "k": 40, "n": 50, "percent": 80.0}]
     lo, hi, few = I._year_range(yrs)
-    assert (lo["year"], hi["year"]) == (2001, 2002) and few == ", over the years with at least 5 sessions (1997, 1998 had fewer)"
+    assert (lo["year"], hi["year"]) == (2001, 2002) and few == ", over the years with at least 20 sessions (1997, 1998 had fewer)"
     assert I._year_range(yrs[:3]) is None and I._year_range(yrs[2:])[2] == ""
 
 

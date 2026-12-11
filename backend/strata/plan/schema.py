@@ -464,6 +464,11 @@ class Statistics(Node):
     type: Literal["statistics"] = "statistics"
     value: Value
     percentiles: list[float] = Field(default_factory=lambda: [10, 25, 75, 90], max_length=12)
+    # V13 (users r2, A1): the unit of a value the plan has scaled ("bp" for a percent change times 100, "$ per $10,000"), printed
+    # after every figure of the measure. A percent change that is multiplied or divided by a constant is no longer a percent.
+    unit: str | None = Field(default=None, description="The unit of a scaled value, at most 16 characters: \"bp\" for a percent "
+                             "change times 100, \"$ per $10,000\". Set it whenever the value multiplies or divides a percent change "
+                             "by a constant; never \"%\".")
 
     @field_validator("percentiles")
     @classmethod
@@ -471,6 +476,19 @@ class Statistics(Node):
         if any(p <= 0 or p >= 100 for p in v):
             raise ValueError("percentiles lie strictly between 0 and 100")
         return sorted(set(v))
+
+    @field_validator("unit")
+    @classmethod
+    def _unit(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = " ".join(str(v).split())
+        if not v or len(v) > 16:
+            raise ValueError("`unit` is a short label of 1 to 16 characters, such as \"bp\" or \"$ per $10,000\"")
+        if "%" in v or "percent" in v.lower() or not v.isprintable():
+            raise ValueError("`unit` names the unit of a scaled value (\"bp\", \"$ per $10,000\"); a percent change that is not "
+                             "scaled needs no unit, and a scaled one is not a percent")
+        return v
 
 
 class TimeDistribution(Node):

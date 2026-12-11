@@ -866,7 +866,9 @@ def split(s: S.Node) -> str:
     if isinstance(s, S.GroupBy):
         return f"separately for each {s.type}"
     k = V.kind(s.value)
-    edges = [unit(S.Number(value=e), k) for e in s.edges]
+    # a calendar year is a label, never a quantity: "below 2020", not "below 2,020" (users_r2 A17)
+    is_year = isinstance(s.value, S.Calendar) and s.value.field == "year"
+    edges = [str(int(e)) if is_year and float(e) == int(e) else unit(S.Number(value=e), k) for e in s.edges]
     cuts = [f"below {edges[0]}"] + [f"{a} up to {b} ({a} included)" for a, b in zip(edges, edges[1:])] + [f"{edges[-1]} or more"]
     with _phrase(s.value):
         v = value(s.value)

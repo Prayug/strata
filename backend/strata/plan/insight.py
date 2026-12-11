@@ -35,7 +35,10 @@ RULE_EXITS = {"profit_target": "the plan's profit target", "stop_loss": "the pla
               "underlying_up": "the plan's exit on a rise of the underlying", "underlying_down": "the plan's exit on a fall of the underlying",
               "daily_loss_limit": "the plan's daily loss limit"}
 SMALL_SAMPLE = 30
-OTHER_ENOUGH = 100     # a comparison group smaller than this is called small, and no conclusion is drawn from it
+# ONE cutoff for every sentence that names a year's rate (a year range, a best or worst year): the analysis used 5, the page 20 and
+# the short view 30, so the same result named three different ranges (users_r2 A3). The page and the result module import this.
+YEAR_MIN_SESSIONS = 20
+OTHER_ENOUGH = 100    # a comparison group smaller than this is called small, and no conclusion is drawn from it
 ORDINALS = ("first", "second", "third", "fourth", "fifth")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -235,6 +238,86 @@ def late_exit(trade: dict) -> dict | None:
             "settled": settled, "words": words}
 
 
+UNRECORDED_REACH = "whether its level was reached earlier is not recorded before engine 7.2.3"
+
+
+def reach_not_recorded(trade: dict) -> bool:
+    """A target, stop or trailing stop of a record made before engine 7.2.3 (no `price_exit`, no `trigger_basis` "recorded"). Those
+    engines also held a price exit while a leg had no recent trade, but did not record the minute its level was reached, so the
+    exit is never called "on time" nor said to have "fired" at the fill minute (review 2, R2-3): only when it was carried out."""
+    return (str(trade.get("exit_reason") or "") in PRICE_RULE_WORDS and not isinstance(trade.get("price_exit"), dict)
+            and trade.get("trigger_basis") != "recorded")
+
+
+def _when(x) -> float | None:
+    """Unix seconds from a number or an ISO time (a naive one is New York time); None when it is neither."""
+    v = _num(x)
+    if v is not None or not isinstance(x, str) or not x:
+        return v
+    try:
+        d = datetime.fromisoformat(x.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=NY)).timestamp()
+
+
+def unfilled_exit(trade: dict) -> dict | None:
+    """A target, stop or trailing stop whose condition was met on the legs' last known prices but that was never carried out,
+    because a leg had no recent trade while the condition stood and the trade ended by another rule or by settlement (engine
+    7.2.4, the trade's `price_exit_unfilled`; review 2, E2-4). None when the trade does not hold it (every record made before
+    7.2.4: not recorded, nothing is guessed)."""
+    pu = trade.get("price_exit_unfilled")
+    if not isinstance(pu, dict):
+        return None
+    reason = str(pu.get("reason") or "")
+    rule = PRICE_RULE_WORDS.get(reason, "price rule")
+    reached = _clock(_when(pu.get("condition_ts")), trade.get("entry_date"))
+    closed = _clock(_num(trade.get("exit_ts")), trade.get("entry_date"))
+    legs = [str(x) for x in pu.get("waited_for") or []]
+    who = " and ".join(legs) if legs else "a leg"
+    beyond = _num(pu.get("beyond_level_dollars")) if rule == "stop" else None
+    words = (f"{rule} reached {reached or 'earlier'} on last known prices, never carried out (the {who} had no recent trade while it "
+             f"stood)" + (f"; closed at {closed}" if closed else ""))
+    return {"reason": reason, "rule": rule, "reached_time": reached, "closed_time": closed, "waited_for": legs,
+            "level_pnl": _num(pu.get("level_pnl")), "beyond_level_dollars": round(beyond, 2) if beyond is not None else None, "words": words}
+
+
+BEYOND_CENT = 0.005   # a fill past the maximum loss by less than half a cent is rounding of the stored prices, not a fill past it
+
+
+def beyond_max_loss(trade: dict) -> dict | None:
+    """A trade closed at prices past its own maximum loss (users_r2 A13): {"beyond_dollars", "max_loss", "exit_debit_per_share",
+    "width"} or None. Before commissions, a defined-risk position can lose at most its maximum loss; a close that lost more was
+    priced from legs' recorded trades that were not simultaneous (and the slippage charged on each), a price no single order for
+    the whole position could have had. The fill is NOT changed or capped here: the trade is said and counted as it was recorded.
+    A settlement is left out (it cannot pass the maximum loss; the audit fails a record where it does)."""
+    ml, gross = _num(trade.get("max_loss")), _num(trade.get("gross_pnl"))
+    if gross is None and _num(trade.get("pnl")) is not None:
+        gross = float(trade["pnl"]) + float(_num(trade.get("commissions")) or 0.0)
+    if ml is None or ml <= 0 or gross is None or str(trade.get("exit_reason") or "") in SETTLED:
+        return None
+    beyond = -gross - ml
+    if beyond <= BEYOND_CENT:
+        return None
+    out = {"beyond_dollars": round(beyond, 2), "max_loss": round(ml, 2), "exit_debit_per_share": None, "width": None}
+    units, cash_in, cash_out = _num(trade.get("units")) or 1.0, _num(trade.get("entry_cash")), _num(trade.get("exit_cash"))
+    mults = {float(l.get("multiplier") or 100) for l in trade.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option"}
+    if trade.get("credit") and cash_in is not None and cash_out is not None and cash_out < 0 and len(mults) == 1:
+        per = mults.pop() * units
+        # a credit position's maximum loss is its width less the credit: the width per share is (max_loss + credit) / shares
+        out["exit_debit_per_share"], out["width"] = round(-cash_out / per, 4), round((ml + cash_in) / per, 2)
+    return out
+
+
+def _beyond_words(b: dict) -> str:
+    """'bought back for $5.12 a share on a $5.00-wide spread, $11.57 past its maximum loss of $278.53 before commissions', or
+    'closed $11.57 past its maximum loss of $278.53 before commissions' when the width is not known."""
+    if b.get("width") and b.get("exit_debit_per_share") is not None and b["exit_debit_per_share"] > b["width"]:
+        return (f"bought back for ${b['exit_debit_per_share']:,.2f} a share on a ${b['width']:,.2f}-wide spread, "
+                f"{money(b['beyond_dollars'])} past its maximum loss of {money(b['max_loss'])} before commissions")
+    return f"closed {money(b['beyond_dollars'])} past its maximum loss of {money(b['max_loss'])} before commissions"
+
+
 def exit_words(trade: dict) -> str:
     """The trade's exit in a few words, the rule first and then how it was carried out: "stop, reached 13:43, carried out 11 minutes
     later: the 575 put had not traded", "profit target, on time". What a trade table prints; the page derives nothing."""
@@ -245,9 +328,17 @@ def exit_words(trade: dict) -> str:
     if le:  # the price rule whose level was reached names it, also when the position ended in a settlement (exit_reason "expiration")
         return f"{EXIT_REASON_LABELS.get(str(le['reason']), le['rule'])}, {le['words']}"
     kind, label = exit_kind(trade)
-    if kind == "settlement" and r in SETTLED:
-        return rule
-    return f"{rule}, {label}"
+    if kind == "on_time" and reach_not_recorded(trade):
+        at = _clock(_num(trade.get("exit_ts")), trade.get("entry_date"))
+        words = f"{rule}, carried out{f' {at}' if at else ''} ({UNRECORDED_REACH})"
+    elif kind == "settlement" and r in SETTLED:
+        words = rule
+    else:
+        words = f"{rule}, {label}"
+    ue = unfilled_exit(trade)  # a stop or target reached and never carried out comes first: the trade then ended another way
+    words = f"{ue['words']} ({words})" if ue else words
+    b = beyond_max_loss(trade)  # said on the row, never capped (users_r2 A13)
+    return f"{words}; {_beyond_words(b)}" if b else words
 
 
 def late_exits_finding(record: dict) -> dict | None:
@@ -255,8 +346,11 @@ def late_exits_finding(record: dict) -> dict | None:
     median and the longest wait, and the loss beyond the stop levels (engine 7.2.3, `figures.late_price_exits`). Nothing for a
     record made before 7.2.3 (`recorded` false means not known, not none) or when none was late."""
     lp = (record.get("figures") or {}).get("late_price_exits")
-    if not isinstance(lp, dict) or not lp.get("recorded") or not lp.get("count"):
+    never = _num((lp or {}).get("never_carried_out")) if isinstance(lp, dict) else None  # engine 7.2.4; absent before: not recorded
+    if not isinstance(lp, dict) or not lp.get("recorded") or not (lp.get("count") or never):
         return None
+    if not lp.get("count"):  # none carried out late, but some reached and never carried out
+        return _finding("late_price_exits", "caution", "Targets and stops carried out late", _never_words(record, lp, more=False).lstrip(), dict(lp))
     ex = lp.get("example") or {}
     n, of = int(lp["count"]), int(lp.get("price_exits") or 0)
     text = (f"{n:,} of the {of:,} target{'s' if of != 1 else ''} and stops were carried out later than the minute their level was "
@@ -270,7 +364,60 @@ def late_exits_finding(record: dict) -> dict | None:
         text += (f" The {st:,} late stop{'s' if st != 1 else ''} lost {money(float(lp.get('loss_beyond_stop_dollars') or 0))} more than "
                  f"{'their' if st != 1 else 'its'} stop level{'s' if st != 1 else ''} (at recorded prices).")
     text += " These trades are as the stored prices allow: no price is invented for a leg that did not trade."
+    if never:
+        text += _never_words(record, lp)
     return _finding("late_price_exits", "caution", "Targets and stops carried out late", text, dict(lp))
+
+
+def beyond_max_loss_finding(trades: list[dict]) -> dict | None:
+    """The trades closed at prices past their maximum loss, counted with their dollars (users_r2 A13). None when there are none.
+    The figures include them as recorded: nothing is capped or rounded, and the finding says how much they weigh."""
+    hit = [(t, b) for t in trades for b in [beyond_max_loss(t)] if b]
+    if not hit:
+        return None
+    total = sum(b["beyond_dollars"] for _, b in hit)
+    worst_t, worst = max(hit, key=lambda x: x[1]["beyond_dollars"])
+    wide = sum(1 for _, b in hit if b.get("width") and b.get("exit_debit_per_share") is not None and b["exit_debit_per_share"] > b["width"])
+    n = len(hit)
+    text = (f"{n:,} of the {len(trades):,} trade{'s' if len(trades) != 1 else ''} {'was' if n == 1 else 'were'} closed at prices past "
+            f"{'its' if n == 1 else 'their'} maximum loss, {money(total)} beyond it in all before commissions"
+            + (f" ({wide:,} bought back for more than the spread's width)" if wide else "")
+            + f"; the largest was the trade entered {day_words(str(worst_t.get('entry_date')))}, {_beyond_words(worst)}. "
+            "A defined-risk position cannot lose more than its maximum loss as one order: these closes were priced from the legs' "
+            "recorded trades, which were not at the same moment, with slippage charged on each leg. They are in every figure as "
+            "recorded (no fill is capped or changed): together they lost that much more than the positions' own maximum losses allow.")
+    return _finding("beyond_max_loss", "caution", "Closes priced past the maximum loss", text,
+                    {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "beyond_width": wide,
+                     "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
+
+
+def _never_words(record: dict, lp: dict, more: bool = True) -> str:
+    """The targets and stops reached on the legs' last known prices and never carried out (engine 7.2.4: `never_carried_out`,
+    `never_carried_out_stops`, `never_carried_out_beyond_stop_dollars` of `figures.late_price_exits`, and each trade's
+    `price_exit_unfilled`; review 2, E2-4): how many, how many were stops, how those trades ended, the dollars beyond the stop
+    levels. Called only when the count is above zero; a record without the keys gets nothing (not recorded is not none)."""
+    from strata.plan.library import EXIT_REASON_LABELS
+    n = int(_num(lp.get("never_carried_out")) or 0)
+    st = int(_num(lp.get("never_carried_out_stops")) or 0)
+    other = n - st
+    parts = ([f"{st:,} stop{'s' if st != 1 else ''}"] if st else []) + ([f"{other:,} target{'s' if other != 1 else ''} or trailing stop{'s' if other != 1 else ''}"] if other else [])
+    text = (f" {n:,}{' more' if more else ''} target{'s' if n != 1 else ''} or stop{'s' if n != 1 else ''} {'was' if n == 1 else 'were'} reached on the legs' last known prices and never carried out ({' and '.join(parts)}), "
+            "because a leg had no recent trade while the level stood")
+    ended: dict = defaultdict(int)
+    for t in _trades(record):
+        if isinstance(t.get("price_exit_unfilled"), dict):
+            r = str(t.get("exit_reason") or "")
+            ended[EXIT_REASON_LABELS.get(r, r.replace("_", " ") or "not recorded")] += 1
+    if ended:
+        text += ": " + ("the trade ended by " if n == 1 else "the trades ended by ") + ", ".join(
+            f"{k} ({c:,})" for k, c in sorted(ended.items(), key=lambda kv: (-kv[1], kv[0])))
+    text += "."
+    if st:
+        beyond = _num(lp.get("never_carried_out_beyond_stop_dollars"))
+        if beyond is not None:
+            text += (f" The {'trade' if st == 1 else 'trades'} whose stop was never carried out ended {money(beyond)} beyond "
+                     f"{'its stop level' if st == 1 else 'their stop levels'} (at recorded prices).")
+    return text
 
 
 TRIGGER_BASIS_WORDS = "Targets and stops are checked on recorded prices; slippage is charged on the fills."
@@ -389,7 +536,15 @@ def exit_detail(trade: dict) -> dict:
     wanted = f"The plan asked to close at {asked_at}. " if asked_at else ""
     rule = RULE_EXITS.get(str(trade.get("exit_reason") or ""))
     at_planned = f"Closed when {rule} fired" if rule else "Closed at the planned time"
-    if kind == "on_time":
+    unrecorded = reach_not_recorded(trade)
+    if unrecorded:  # engine before 7.2.3: when the level was reached is not known, so never "fired" at the fill minute (R2-3)
+        at_planned = f"Carried out by {rule}"
+    if kind == "on_time" and unrecorded:
+        label = "carried out; when its level was reached is not recorded"
+        price = "a trade recorded in that minute" if recorded or age is not None else "the contract's last trade of the five minutes before"
+        note = (f"{at_planned}{when} at {price}. This result was made by an engine before 7.2.3, which also held a target or stop while "
+                "a leg had no recent trade but did not record the minute its level was reached: whether it was reached earlier is not known.")
+    elif kind == "on_time":
         if recorded or age is not None:
             note = f"{at_planned}{when} at a trade recorded in that minute."
         else:
@@ -443,10 +598,22 @@ def exit_detail(trade: dict) -> dict:
         note = "No exit price exists: the stored prices end before this position could be closed. It is in none of the figures."
     else:
         note = "No exit price existed; this older result closed the position at its last known price and counted it."
+    ue = unfilled_exit(trade)
+    if ue:  # engine 7.2.4: a stop or target reached on last known prices that was never carried out (review 2, E2-4)
+        reached = f" at {ue['reached_time']}" if ue["reached_time"] else ""
+        note += (f" Before that, the {ue['rule']} was reached{reached} on the legs' last known prices, but the "
+                 f"{' and '.join(ue['waited_for']) or 'a leg'} had no recent trade while it stood, so it was never carried out."
+                 + (f" The trade ended {money(ue['beyond_level_dollars'])} beyond the stop's level (at recorded prices)."
+                    if ue.get("beyond_level_dollars") else ""))
+    bx = beyond_max_loss(trade)
+    if bx:  # users_r2 A13: said in the trade's own words, the fill left as recorded
+        note += (f" It was {_beyond_words(bx)}: the legs' recorded trades were not at the same moment, and slippage is "
+                 "charged on each leg, so no single order for the whole position could have filled at this price. The fill is shown "
+                 "as recorded and is not capped.")
     return {"kind": kind, "label": label, "requested_time": asked_at, "filled_time": filled_at,
             "delay_seconds": int(delay) if delay else 0, "price_age_seconds": int(age) if age is not None else None,
             "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": note, "fired_rule": rule,
-            "late_price_exit": late_exit(trade)}
+            "late_price_exit": late_exit(trade), "unfilled_price_exit": ue, "beyond_max_loss": bx}
 
 
 def exit_kinds(trades: list[dict]) -> list[dict]:
@@ -519,18 +686,51 @@ def concentration(pnl: list[float]) -> dict | None:
     return out
 
 
-YEAR_MIN = 5   # a year with fewer selected sessions is no year's rate: "0.0% in 1998 to 100.0% in 1997" came from one session each (users_r1)
+# a year with fewer selected sessions is no year's rate: "0.0% in 1998 to 100.0% in 1997" came from one session each (users_r1)
+YEAR_MIN = YEAR_MIN_SESSIONS
 
 
 def _year_range(yrs: list[dict]) -> tuple[dict, dict, str] | None:
-    """(lowest, highest, words naming the years left out) over the years with at least YEAR_MIN sessions; None under two such years."""
-    full = [y for y in yrs if y["n"] >= YEAR_MIN]
+    """(lowest, highest, words naming the years left out) over the years with at least YEAR_MIN_SESSIONS sessions; None under two
+    such years (one such year is said by _year_sentence on its own)."""
+    full = [y for y in yrs if y["n"] >= YEAR_MIN_SESSIONS]
     if len(full) < 2:
         return None
     lo = min(full, key=lambda y: (y["percent"], y["year"]))
     hi = max(full, key=lambda y: (y["percent"], -y["year"]))
-    few = [str(y["year"]) for y in yrs if y["n"] < YEAR_MIN]
-    return lo, hi, (f", over the years with at least {YEAR_MIN} sessions ({', '.join(few)} had fewer)" if few else "")
+    few = [str(y["year"]) for y in yrs if y["n"] < YEAR_MIN_SESSIONS]
+    return lo, hi, (f", over the years with at least {YEAR_MIN_SESSIONS} sessions ({', '.join(few)} had fewer)" if few else "")
+
+
+def _points(a: float, b: float) -> float:
+    """a - b in percentage points, worked out from the two figures AS SHOWN (one decimal): "46.1% ... 46.2%: 0.2 points higher"
+    came from the unrounded 46.14 and 46.25 (users_r2 A17). The reader can check every difference against the figures beside it."""
+    return round(round(a, 1) - round(b, 1), 1)
+
+
+def _gap_words(a: float, b: float) -> str:
+    """'5.2 points higher' / 'lower' / 'the same to one decimal' for a against b, from the figures as shown."""
+    d = _points(a, b)
+    return f"{abs(d):.1f} points {'higher' if d > 0 else 'lower'}" if d else "the same to one decimal"
+
+
+def _year_sentence(yrs: list[dict], counts: bool = True) -> str | None:
+    """The year-by-year sentence of a frequency, or None. Two or more years with YEAR_MIN_SESSIONS sessions: the range between
+    them; exactly one: that year alone, never "from 57.1% in 2008 to 57.1% in 2008" (users_r2 A17); none: nothing."""
+    kn = (lambda y: f" ({y['k']:,} of {y['n']:,})") if counts else (lambda y: "")  # noqa: E731
+    rng = _year_range(yrs)
+    if rng:
+        lo, hi, few = rng
+        if pct(lo["percent"]) == pct(hi["percent"]):
+            return f"By calendar year it was {pct(lo['percent'])} in each year{few}."
+        return (f"By calendar year it ranged from {pct(lo['percent'])} in {lo['year']}{kn(lo)} to "
+                f"{pct(hi['percent'])} in {hi['year']}{kn(hi)}{few}.")
+    full = [y for y in yrs if y["n"] >= YEAR_MIN_SESSIONS]
+    if len(full) == 1:
+        y, rest = full[0], len(yrs) - 1
+        tail = (f"; the other {rest} year{'s' if rest != 1 else ''} had fewer, too few to give a year's rate" if rest else "")
+        return f"Only {y['year']} had {YEAR_MIN_SESSIONS} sessions or more: {pct(y['percent'])}{kn(y)}{tail}."
+    return None
 
 
 def _trades_word(n: int) -> str:
@@ -940,10 +1140,16 @@ def backtest(record: dict) -> dict:
     # targets and stops that waited for a leg (engine 7.2.3) are counted apart: their own finding gives the waits (users r1 A2)
     late_px = sum(1 for t in trades if exit_kind(t)[0] == "delayed" and late_exit(t))  # a late one settled stays under the settled ones
     late -= late_px
+    # targets and stops of a record made before engine 7.2.3: when their level was reached is not recorded, so they are not counted
+    # as made at the planned time (review 2, R2-3)
+    unrec = sum(1 for t in trades if exit_kind(t)[0] == "on_time" and reach_not_recorded(t))
 
     def was(k: int) -> str:
         return f"{k:,} {'was' if k == 1 else 'were'}"
     bits = []
+    if unrec:
+        bits.append(f"{was(unrec)} {'a target or stop' if unrec == 1 else 'targets or stops'} carried out at the minute shown on the trade; "
+                    f"{'whether its level was' if unrec == 1 else 'whether their levels were'} reached earlier is not recorded before engine 7.2.3")
     if late_px:
         bits.append(f"{late_px:,} {'was a target or stop' if late_px == 1 else 'were targets or stops'} carried out later than the minute "
                     "the level was reached, because a leg had not traded (see \"Targets and stops carried out late\")")
@@ -959,7 +1165,7 @@ def backtest(record: dict) -> dict:
     if none:
         bits.append(f"{none:,} {'has' if none == 1 else 'have'} no exit price")
     if bits:
-        on = count.get("on_time", 0)
+        on = count.get("on_time", 0) - unrec
         # a record made before each price's age was kept cannot say "in that minute": its on-time exits are within five minutes
         recorded = any(t.get("exit_kind") in EXIT_LABELS for t in trades)
         head = (f"Of {n:,} exits, {was(on)} made at the planned time at "
@@ -970,14 +1176,24 @@ def backtest(record: dict) -> dict:
         text = f"{head}. {'; '.join(bits)[:1].upper()}{'; '.join(bits)[1:]}."
         out.append(_finding("exits", "caution" if (late + late_px + waited + none + at_close) * 20 > n or older * 5 > n else "plain", "How the exits were made", text,
                             {"kinds": kinds, "settled_as_planned": as_planned, "closed_at_the_close_later_than_planned": at_close,
-                             "price_exits_carried_out_late": late_px}))
+                             "price_exits_carried_out_late": late_px, "price_exits_reach_not_recorded": unrec}))
     lx = late_exits_finding(record)
     if lx is not None:
         out.append(lx)
+    bx = beyond_max_loss_finding(trades)
+    if bx is not None:
+        out.append(bx)
 
     # one setting of the rule: nothing here says whether a neighbouring choice would have done the same
     chosen = _choices(record)
-    if chosen:
+    ob = (record.get("origin") or {}).get("batch") if isinstance(record.get("origin"), dict) else None
+    of = ob.get("of") if isinstance(ob, dict) and isinstance(ob.get("of"), int) else 0
+    if chosen and of > 1:  # run as one of several settings together (users r2 A10, C-6): its neighbours WERE run
+        out.append(_finding("choices", "caution", "One of several settings",
+                            f"This is one of {of} settings run together ({'; '.join(chosen)}). If it was picked as the best of them after "
+                            "seeing the results, part of its result is likely luck: the best of many looks good by chance. Compare them "
+                            "all before reading much into this one.", {"choices": chosen, "batch_size": of}))
+    elif chosen:
         out.append(_finding("choices", "plain", "One setting of the rule",
                             f"This is the result of one setting: {'; '.join(chosen)}. Neighbouring settings were not run, so it does not show "
                             "whether the outcome depends on these exact choices. Running a few of them and comparing is how to find out.",
@@ -1088,7 +1304,7 @@ def study_measures(record: dict) -> list[dict]:
         groups = [{"label": g.get("label"), "figure": g.get("measure") or {}} for g in p.get("groups") or [] if isinstance(g, dict)]
         out.append({"index": i, "label": label, "type": t, "status": p["status"], "headline": p["headline"], "figure": fig,
                     "by_year": by_y, "by_weekday": by_w, "values": values,
-                    "value_kind": _value_kind(record, i) if t == "statistics" else None,
+                    **(_value_kind(record, i) if t == "statistics" else {"value_kind": None, "unit_label": None}),
                     "groups": groups or None, "difference": _named_test(p.get("difference")) if groups else None})
     return out
 
@@ -1103,15 +1319,18 @@ def _named_test(diff: dict | None) -> dict | None:
     return {**diff, "test": TEST_NAMES.get(str(diff.get("method"))) if diff.get("p_value") is not None else None}
 
 
-def _value_kind(record: dict, index: int) -> str | None:
-    """What sort of number a statistics measure's value is ("percent", "price", "points", "time", "count", "volume", "vix",
-    "number"), so that a page writes each session's value in its unit. None when the plan cannot be read."""
+def _value_kind(record: dict, index: int) -> dict:
+    """{"value_kind", "unit_label"} of a statistics measure: what sort of number its value is ("percent", "price", "points",
+    "time", "count", "volume", "vix", "number") and the unit printed after a plain number ("bp", "$ per $10,000"; None: the bare
+    number), so that a page writes each session's value in its unit. A percent change the plan scales by a constant is a
+    "number", never a "percent" (contract C-1, users r2 A1; result.measure_unit). Both None when the plan cannot be read."""
     plan = _plan(record)
     try:
-        from strata.plan import validate as V
-        return V.kind(plan.measures()[index].value)
+        from strata.plan import result as RS
+        k, label = RS.measure_unit(plan.measures()[index], record.get("plan"))
+        return {"value_kind": k, "unit_label": label}
     except Exception:  # noqa: BLE001
-        return None
+        return {"value_kind": None, "unit_label": None}
 
 
 def _value_text(record: dict, index: int, x) -> str:
@@ -1120,15 +1339,16 @@ def _value_text(record: dict, index: int, x) -> str:
         return "n/a"
     plan = _plan(record)
     try:
-        return _fmt_measure(plan.measures()[index], x)
+        return _fmt_measure(plan.measures()[index], x, record.get("plan"))
     except Exception:  # noqa: BLE001
         return f"{float(x):,.4g}"
 
 
-def _fmt_measure(m, x) -> str:
-    """A value of the statistics measure `m` (a plan node) in its own unit."""
-    from strata.plan import result as RS, validate as V
-    return RS.fmt(x, V.kind(m.value), RS._signed(m.value))
+def _fmt_measure(m, x, plan=None) -> str:
+    """A value of the statistics measure `m` (a plan node) in the unit a reader is shown: a percent change the plan scales by a
+    constant is a number with its unit ("+14.79 bp"), never a percent (result.fmt_measure; users r2 A1, contract C-1)."""
+    from strata.plan import result as RS
+    return RS.fmt_measure(x, m, plan)
 
 
 def _study_span(record: dict) -> int:
@@ -1152,13 +1372,17 @@ def _overlaps(fig: dict, span: int) -> bool:
     return bool(fig.get("interval_method") or fig.get("interval_withheld") or _overlap_why(span))
 
 
-def _range_words(fig: dict, iv, span: int, say, what: str) -> str:
+def _range_words(fig: dict, iv, span: int, say, what: str, method: bool = True) -> str:
+    """The 95% range in a sentence. `method` False (the short view's large sentence) leaves out how the blocks were drawn: the lead
+    says the plain meaning, and the method stays in the small print of the "How many sessions" finding (users_r2 B2)."""
     if fig.get("interval_withheld"):
         return f" No 95% range is given for the {what}: {fig['interval_withheld']}."
     if not (isinstance(iv, list) and len(iv) == 2 and all(_num(x) is not None for x in iv)):
         return ""
     text = f" The 95% range for the {what} is {say(iv[0])} to {say(iv[1])}"
     if fig.get("interval_method"):
+        if not method:
+            return text + "; it allows for neighbouring sessions sharing the outcome."
         return text + f"; it allows for neighbouring sessions sharing the outcome ({fig['interval_method'].split(', because')[0]})."
     if _overlap_why(span):  # stored before V13: the range takes overlapping sessions as independent
         from strata.plan import stats as st
@@ -1203,9 +1427,10 @@ def study(record: dict) -> dict:
             pass
         elif other and (_num(other.get("p_value")) is not None or withheld):
             pv = _num(other.get("p_value"))
-            text = (f"On the {other_n:,} other sessions with a value it was {pct(other['other_percent'])}, "
-                    f"{abs(other['difference_points']):.1f} points {'lower' if other['difference_points'] > 0 else 'higher'} "
-                    f"than {pct(fig.get('percent'))}.")
+            # the selected sessions are the subject: "it was 52.8% of 6,673: 5.2 points lower" was read as the selected days
+            # being lower, when the subject was the others (users_r2 A17)
+            text = (f"Here it was {pct(fig.get('percent'))}, against {pct(other['other_percent'])} on the {other_n:,} other "
+                    f"sessions with a value: {_gap_words(fig['percent'], other['other_percent'])}.")
             # the size of BOTH sides decides whether a chance figure means anything (as for two groups): a pooled z-test on
             # one qualifying session against thousands gave p 1e-08 where the exact chance was 0.03
             if n < SMALL_SAMPLE:
@@ -1231,12 +1456,12 @@ def study(record: dict) -> dict:
                                 f"against {pct(fig.get('percent'))} here.", dict(b)))
         yrs = [y for y in first.get("by_year") or [] if y["n"]]
         rng = _year_range(yrs)
-        if rng:
-            lo, hi, few = rng
-            out.append(_finding("years", "plain", "Year by year",
-                                f"By calendar year it ranged from {pct(lo['percent'])} in {lo['year']} ({lo['k']:,} of {lo['n']:,}) to "
-                                f"{pct(hi['percent'])} in {hi['year']} ({hi['k']:,} of {hi['n']:,}){few}.",
-                                {"years": yrs, "lowest": lo, "highest": hi}))
+        said = _year_sentence(yrs)
+        if said:
+            full = [y for y in yrs if y["n"] >= YEAR_MIN_SESSIONS]
+            lo, hi = (rng[0], rng[1]) if rng else (full[0], full[0])
+            out.append(_finding("years", "plain", "Year by year", said,
+                                {"years": yrs, "lowest": lo, "highest": hi, "min_sessions": YEAR_MIN_SESSIONS}))
     elif t == "statistics" and fig.get("n") is not None and not grouped:
         n = int(fig["n"])
         iv = fig.get("mean_interval_95")
@@ -1252,9 +1477,9 @@ def study(record: dict) -> dict:
         if cmp and fig.get("percent") is not None:
             bits = []
             for m in cmp:
-                d = fig["percent"] - m["figure"]["percent"]
-                rel = "higher than" if round(d, 1) > 0 else "lower than" if round(d, 1) < 0 else "the same as"
-                gap = f" {abs(d):.1f} points" if round(d, 1) else ""
+                d = _points(fig["percent"], m["figure"]["percent"])
+                rel = "higher than" if d > 0 else "lower than" if d < 0 else "the same as"
+                gap = f" {abs(d):.1f} points" if d else ""
                 bits.append(f"{pct(fig['percent'])} is{gap} {rel} the {pct(m['figure']['percent'])} of the other measure, {m['label']}")
             out.append(_finding("measures", "plain", "Against the other measures", "; ".join(bits) + ".",
                                 {"first": fig.get("percent"), "others": [m["figure"]["percent"] for m in cmp]}))
@@ -1279,7 +1504,8 @@ def study(record: dict) -> dict:
             elif dwhy:
                 text += f" No chance figure is given for the difference: {dwhy}."
             else:
-                text += (f" If both groups had one underlying rate, a difference of {abs(diff['difference_points']):.1f} points "
+                # the difference as the two shares above show it (users_r2 A17: differences from the rounded figures shown)
+                text += (f" If both groups had one underlying rate, a difference of {abs(_points(gf[0]['percent'], gf[1]['percent'])):.1f} points "
                          f"or more would come up "
                          f"{times_in_100(diff['p_value'])} by chance.")
         nums = {"lowest": lo["label"], "highest": hi["label"]}
@@ -1395,7 +1621,7 @@ def study_groups(record: dict) -> list[dict]:
         if t == "statistics" and m.get("n"):
             own = plan.groups[i].measure if plan is not None and allf.get("groups") and i < len(plan.groups) else None
             try:
-                row["value"] = _fmt_measure(own, m.get("mean")) if own is not None else _value_text(record, 0, m.get("mean"))
+                row["value"] = _fmt_measure(own, m.get("mean"), record.get("plan")) if own is not None else _value_text(record, 0, m.get("mean"))
             except Exception:  # noqa: BLE001
                 row["value"] = _value_text(record, 0, m.get("mean"))
         out.append(row)
@@ -1469,6 +1695,11 @@ def _answer_backtest(record: dict) -> dict:
     start = tested.get("start") or (min(t["entry_date"] for t in trades) if trades else None)
     end = tested.get("end") or (max(t["entry_date"] for t in trades) if trades else None)
     span = f"from {day_words(start)} to {day_words(end)}"
+    dated = [str(t["entry_date"]) for t in trades if t.get("entry_date")]
+    if dated:
+        # "Over N trades from ..." runs from the first trade to the last, not the tested period's first and last sessions: "from 18
+        # Jan 2024" read wrong when no trade was made on 18 Jan (users r2 D3)
+        span = f"from {day_words(min(dated))} to {day_words(max(dated))}"
     if not trades:
         why = skipped_words(record)
         return {"lead": f"The rule made no trade {span}" + (f": {why}." if why else "."), "points": []}
@@ -1539,10 +1770,9 @@ def _answer_study(record: dict) -> dict:
             points.append(f"The 95% range for the share is {pct(iv[0])} to {pct(iv[1])}.")
         # the rate on every session with a value, conditions or not, is left out here: when the conditions leave out only
         # sessions on which the outcome cannot happen it reads as a finding and is none (see study(), "baseline")
-        rng = _year_range([y for y in first.get("by_year") or [] if y["n"]])
-        if rng:
-            lo, hi, few = rng
-            points.append(f"By calendar year it ranged from {pct(lo['percent'])} in {lo['year']} to {pct(hi['percent'])} in {hi['year']}{few}.")
+        said = _year_sentence([y for y in first.get("by_year") or [] if y["n"]], counts=False)
+        if said:
+            points.append(said)
         if fig["n"] < SMALL_SAMPLE:
             points.append(f"Fewer than {SMALL_SAMPLE} sessions are too few to say much.")
         return {"lead": lead, "points": points[:4]}
@@ -1636,8 +1866,18 @@ def _of(k, n) -> str:
 
 def _range_sentences(freq: list[dict], word: str) -> tuple[list[str], dict, dict]:
     """The lowest and highest share among groups (rows of study_groups), over the groups with at least SMALL_SAMPLE
-    sessions when there are two or more of them; the smaller ones are named as too few to say much."""
-    big = [g for g in freq if not g["small"]]
+    sessions when there are two or more of them; the smaller ones are named as too few to say much. Calendar years use the one
+    year cutoff, YEAR_MIN_SESSIONS (the short view said "years of 30 sessions or more" beside the page's 20: users_r2 A3)."""
+    cut = YEAR_MIN_SESSIONS if word == "years" else SMALL_SAMPLE
+    small = lambda g: (g["n"] or 0) < cut  # noqa: E731
+    big = [g for g in freq if not small(g)]
+    if word == "years" and len(big) == 1:
+        # one year alone is no range ("from 57.1% in 2008 ... to 57.1% in 2008": users_r2 A17)
+        g, left = big[0], len(freq) - 1
+        said = [f"Only {g['label']} had {cut} sessions or more: {pct(g['percent'])} ({_of(g['k'], g['n'])})."]
+        if left:
+            said.append(f"The other {left} have fewer than {cut} sessions each, too few to say much.")
+        return said, g, g
     pool = big if len(big) >= 2 else freq
     lo = min(pool, key=lambda g: g["percent"])
     hi = max(pool, key=lambda g: g["percent"])
@@ -1645,13 +1885,13 @@ def _range_sentences(freq: list[dict], word: str) -> tuple[list[str], dict, dict
            f"to {pct(hi['percent'])} ({hi['label']}, {_of(hi['k'], hi['n'])})")
     left = len(freq) - len(pool)
     if left:
-        said = [f"Across the {len(pool)} {word} with {SMALL_SAMPLE} sessions or more, the share ran {rng}.",
-                f"The other {left} have fewer than {SMALL_SAMPLE} sessions each, too few to say much."]
+        said = [f"Across the {len(pool)} {word} with {cut} sessions or more, the share ran {rng}.",
+                f"The other {left} have fewer than {cut} sessions each, too few to say much."]
     else:
         said = [f"Across {len(freq)} {word} the share ran {rng}."]
-        n_small = sum(1 for g in freq if g["small"])
+        n_small = sum(1 for g in freq if small(g))
         if n_small:
-            said.append(f"{n_small} of them {'has' if n_small == 1 else 'have'} fewer than {SMALL_SAMPLE} sessions, too few to say much.")
+            said.append(f"{n_small} of them {'has' if n_small == 1 else 'have'} fewer than {cut} sessions, too few to say much.")
     return said, lo, hi
 
 
@@ -1667,8 +1907,7 @@ def _group_short(record: dict) -> list[str]:
         if len(freq) == 2:
             a, b = freq
             diff = (record.get("figures") or {}).get("difference") or {}
-            d = _num(diff.get("difference_points"))
-            d = abs(d) if d is not None else abs(a["percent"] - b["percent"])
+            d = abs(_points(a["percent"], b["percent"]))   # from the two shares as shown (users_r2 A17)
             s = f"The difference is {d:.1f} points"
             p = _num(diff.get("p_value"))
             if min(a["n"], b["n"]) < OTHER_ENOUGH:
@@ -1711,15 +1950,23 @@ def _study_short(record: dict) -> dict:
         others = [m for m in ms[1:] if (m.get("figure") or {}).get("type") == "frequency" and m["figure"].get("n")]
         for m in others[:2]:
             g = m["figure"]
-            d = round(g["percent"] - fig["percent"], 1)
             name = f"A {ORDINALS[m['index']] if m['index'] < len(ORDINALS) else 'further'} measure"
             # the measure named, not only numbered: "A second measure ... came to 43.1%" left the reader to guess which (#195)
             said = (words[m["index"]].get("outcome") or "") if m["index"] < len(words) else ""
             where = "on the same sessions" if int(g["n"]) == n else f"on {int(g['n']):,} sessions"
             if said and len(said) <= 100:
                 where += f", how often {said},"
-            gap = f"{abs(d):.1f} points {'higher' if d > 0 else 'lower'}" if d else "the same to one decimal"
-            short.append(f"{name} {where} came to {pct(g['percent'])} ({_of(g['k'], g['n'])}): {gap}.")
+            # each measure against ITS OWN baseline (every session with a value): "54.3%: 3.7 points higher" was read as better
+            # than ordinary days, when it was higher than the first measure (users_r2 A17); without a baseline, the comparison
+            # with the first measure says that it is one
+            gb = g.get("baseline") or {}
+            if _num(gb.get("percent")) is not None and gb.get("n"):
+                gap = (f"against {pct(gb['percent'])} on every session with a value ({int(gb['n']):,}): "
+                       f"{_gap_words(g['percent'], gb['percent'])}")
+            else:
+                gap = f"{_gap_words(g['percent'], fig['percent'])} than the first measure's {pct(fig['percent'])}"
+                gap = gap.replace("the same to one decimal than", "the same to one decimal as")
+            short.append(f"{name} {where} came to {pct(g['percent'])} ({_of(g['k'], g['n'])}), {gap}.")
         if not others:
             other = fig.get("against_other_sessions") or {}
             on = int(_num(other.get("other_n")) or 0)
@@ -1728,12 +1975,12 @@ def _study_short(record: dict) -> dict:
             # both sides must be large enough (a handful of qualifying sessions makes a z-test meaningless), and an outcome
             # spanning several sessions gets no chance figure at all
             if min(on, n) >= OTHER_ENOUGH and _num(other.get("p_value")) is not None and not _overlap_why(span):
-                d = fig["percent"] - other["other_percent"]
-                short.append(f"On the {on:,} sessions the conditions left out it was {pct(other['other_percent'])}, "
-                             f"{abs(d):.1f} points {'lower' if d > 0 else 'higher'}; chance alone would give a gap this large "
-                             f"{times_in_100(other['p_value'])}.")
+                # the selected sessions are the subject of the comparison (users_r2 A17)
+                short.append(f"That is {_gap_words(fig['percent'], other['other_percent'])} than the "
+                             f"{pct(other['other_percent'])} on the {on:,} sessions the conditions left out; chance alone would give "
+                             f"a gap this large {times_in_100(other['p_value'])}.".replace("the same to one decimal than", "the same to one decimal as"))
             else:
-                said = _range_words(fig, iv, span, lambda x: pct(x), "share").strip()
+                said = _range_words(fig, iv, span, lambda x: pct(x), "share", method=False).strip()
                 if said:
                     short.append(said)
         if n < SMALL_SAMPLE:

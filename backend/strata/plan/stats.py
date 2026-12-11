@@ -316,8 +316,9 @@ def block_weeks(span: int) -> int:
 def block_mean_interval(values: list[float], dates: list[str], span: int, reps: int = BLOCK_REPS, seed: int = 7) -> dict:
     """A 95% interval for the mean of `values` that takes whole calendar blocks of `block_weeks(span)` weeks as the independent
     draws: mean +- t(G - 1) x the cluster-robust standard error sqrt(G / (G - 1) x sum over blocks of (block sum - block count x
-    mean)^2) / n, with G the blocks holding an observation. On a driftless walk it missed the true rate 5.2-6.3% of the time
-    (a percentile of resampled blocks missed 8-17%). `low`/`high` are None, with `withheld` saying why, when fewer than
+    mean)^2) / n, with G the blocks holding an observation. On a driftless walk it missed the true rate 4.4-7.2% of the time,
+    about 7% for some outcomes of 5 to 10 sessions (second review E2-7, and fix 7: blocks of four times the window instead of
+    three left 5.3-7.1%, so the length was kept; a percentile of resampled blocks missed 8-17%). `low`/`high` are None, with `withheld` saying why, when fewer than
     MIN_PERIODS blocks hold an observation, when the outcome has no bound (a streak), or when the blocks show no spread.
     `reps` and `seed` are kept for callers of the resampled version; the interval no longer draws at random."""
     from datetime import date as _date

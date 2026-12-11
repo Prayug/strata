@@ -87,6 +87,55 @@ def _signed(v: S.Node) -> bool:
     return V.kind(v) in (V.PERCENT, V.POINTS) and not (isinstance(v, S.Math) and v.op == "abs")
 
 
+# a plan (its assumptions, title or group labels) that calls a value basis points: "basis points", "basis-point", "bp", "bps"
+_BASIS_POINTS = re.compile(r"\bbasis[- ]points?\b|\bbps?\b", re.I)
+
+
+def _plan_texts(plan) -> list[str]:
+    """The words of a plan (a schema node or its stored JSON) that may name the unit of its values."""
+    if plan is None:
+        return []
+    d = plan if isinstance(plan, dict) else plan_json(plan)
+    out = [str(a) for a in d.get("assumptions") or []] + [str(d.get("title") or "")]
+    return out + [str(g.get("label") or "") for g in d.get("groups") or [] if isinstance(g, dict)]
+
+
+def measure_unit(measure: S.Node, plan=None) -> tuple[str, str | None]:
+    """(kind, unit label) of a statistics measure's value as a reader is shown it (users r2, A1, contract C-1). A bare percent
+    change is "percent". A percent change the plan multiplies or divides by a constant is "number", with the unit the measure
+    declares (`unit`), or "bp" when the factor is 100 and the plan or its assumptions call it basis points, or no label (the bare
+    number). It is worked out from the plan whenever a result is read, so a result stored before the plan had `unit` reads the
+    same way. Any other value: its kind and no label."""
+    v = getattr(measure, "value", None)
+    if v is None:
+        return V.NUMBER, None
+    k, label = V.shown_kind(v), getattr(measure, "unit", None)
+    if k == V.NUMBER and V.kind(v) == V.PERCENT and not label:
+        s, texts = V.percent_scale(v), _plan_texts(plan)
+        if s is not None and abs(s - 100.0) < 1e-9 and any(_BASIS_POINTS.search(t) for t in texts):
+            label = "bp"
+        elif s is not None and s > 0 and float(s * 100).is_integer():
+            # a percent change times s is, exactly, the dollars made on $(100 s): times 100 is dollars per $10,000. Said so only
+            # when the plan names that sum ("buy $10,000 of shares"), never guessed
+            money = f"${int(s * 100):,}"
+            if any(re.search(re.escape(money) + r"(?![\d,])", t) for t in texts):
+                label = f"$ per {money}"
+    return k, (label or None) if k == V.NUMBER else None
+
+
+def fmt_measure(x, measure: S.Node, plan=None) -> str:
+    """A figure of a statistics measure in the unit a reader is shown (measure_unit): "+14.79 bp", "$1,203.10", "-0.40%"."""
+    if x is None:
+        return "n/a"
+    k, label = measure_unit(measure, plan)
+    v = getattr(measure, "value", None)
+    sg = _signed(v) if v is not None else False
+    if k == V.NUMBER and V.kind(v) == V.PERCENT:  # a scaled percent change: two decimals, its sign, and its unit
+        text = _zero_unsigned(f"{float(x):+,.2f}" if sg else f"{float(x):,.2f}")
+        return f"{text} {label}" if label else text
+    return fmt(x, k, sg)
+
+
 def plan_json(plan: S.Node) -> dict:
     return plan.model_dump(mode="json", by_alias=True, exclude_none=True)
 
@@ -151,8 +200,9 @@ def figures(m: dict, measure: S.Node, brief: bool = False) -> dict:
 
 
 # ----------------------------------------------------------------------------- the sentence that states the figures
-def state(m: dict, measure: S.Node, who: str = "") -> str:
-    """One sentence that states the figures of a measure. `who` names the sessions ("qualifying sessions", "Mondays")."""
+def state(m: dict, measure: S.Node, who: str = "", plan=None) -> str:
+    """One sentence that states the figures of a measure. `who` names the sessions ("qualifying sessions", "Mondays"). `plan`
+    (the whole plan) is read for the unit of a scaled value (measure_unit)."""
     t = m.get("type")
     of = who or "sessions"
     if t == "frequency":
@@ -162,8 +212,8 @@ def state(m: dict, measure: S.Node, who: str = "") -> str:
     if t == "statistics":
         if not m["n"]:
             return f"There is no {of[:-1] if of.endswith('s') else of} with a value."
-        k, sg = V.kind(measure.value), _signed(measure.value)
-        f = lambda x: fmt(x, k, sg)  # noqa: E731
+        sg = _signed(measure.value)
+        f = lambda x: fmt_measure(x, measure, plan)  # noqa: E731
         tail = f"; it is above zero on {pct(100 * m['share_positive'])} of them" if sg and m.get("share_positive") is not None else ""
         return (f"Across {m['n']:,} {of}, {render.value(measure.value)} averages {f(m['mean'])} (median {f(m['median'])}; from {f(m['min'])} to {f(m['max'])}){tail}.")
     if t == "time_distribution":
@@ -222,10 +272,9 @@ def _key_figure(m: dict) -> str:
     return ""
 
 
-def _group_figure(m: dict, measure: S.Node) -> str:
+def _group_figure(m: dict, measure: S.Node, plan=None) -> str:
     if m.get("type") == "statistics" and m.get("n"):
-        k, sg = V.kind(measure.value), _signed(measure.value)
-        return f"average {fmt(m['mean'], k, sg)}, median {fmt(m['median'], k, sg)} ({m['n']:,} sessions)"
+        return f"average {fmt_measure(m['mean'], measure, plan)}, median {fmt_measure(m['median'], measure, plan)} ({m['n']:,} sessions)"
     return _key_figure(m)
 
 
@@ -235,7 +284,7 @@ def headline(plan: S.Study, a: dict) -> str:
     if plan.groups:
         bits = []
         for g, r in zip(plan.groups, a.get("groups") or []):
-            bits.append(f"{g.label}: {_group_figure(r['measure'], g.measure or plan.measure)}")
+            bits.append(f"{g.label}: {_group_figure(r['measure'], g.measure or plan.measure, plan)}")
         diff = ""
         ms = [r["measure"] for r in a.get("groups") or []]
         if len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
@@ -243,7 +292,7 @@ def headline(plan: S.Study, a: dict) -> str:
         return f"{sym}. " + "; ".join(bits) + "." + diff
     if plan.split_by is not None:
         rows = a.get("split") or []
-        shown = [f"{r['group']}: {_group_figure(r['measure'], plan.measure)}" for r in rows if r.get("selected")]
+        shown = [f"{r['group']}: {_group_figure(r['measure'], plan.measure, plan)}" for r in rows if r.get("selected")]
         if not shown:
             return f"{sym}: no session in the period meets the conditions."
         if len(shown) > 8:
@@ -252,7 +301,68 @@ def headline(plan: S.Study, a: dict) -> str:
     m = a["measure"]
     if not a.get("selected") and m.get("type") != "count":
         return f"{sym}: no session in the period meets the conditions."
-    return f"{sym}. {state(m, plan.measure, who)}"
+    return f"{sym}. {state(m, plan.measure, who, plan)}"
+
+
+def _scaled(measure: S.Node) -> bool:
+    """A statistics measure whose value is a percent change scaled by a constant (shown as a number, not a percent)."""
+    v = getattr(measure, "value", None)
+    return isinstance(measure, S.Statistics) and v is not None and V.kind(v) == V.PERCENT and V.shown_kind(v) != V.PERCENT
+
+
+def read_units(rec: dict) -> dict:
+    """A stored study as it is READ: the sentences of each statistics measure whose value is a scaled percent change (the
+    record's headline and each measure's headline under `more`) said again from the stored figures in the unit measure_unit
+    gives, instead of with "%" (users r2, A1). The stored file is not rewritten and no figure changes: a copy is returned (the
+    record itself when nothing applies: a backtest, a withheld or empty study, a plan with no scaled measure)."""
+    if not isinstance(rec, dict) or rec.get("kind") != "study" or rec.get("status") != "confirmed":
+        return rec
+    try:
+        plan = S.Study.model_validate(rec.get("plan") or {})
+        ms = plan.measures()
+        if not any(_scaled(m) for m in ms):
+            return rec
+        more = [m for m in rec.get("more") or [] if isinstance(m, dict)]
+        if len(more) != len(ms) - 1:
+            return rec
+        lead = f"{plan.symbol}. "
+        head = str(rec.get("headline") or "")
+        olds = [str(m.get("headline") or "") for m in more]
+        for h in reversed(olds):  # the record's headline is the first measure's followed by the others' (run_study)
+            tail = h[len(lead):] if h.startswith(lead) else h
+            if tail and head.endswith(" " + tail):
+                head = head[:-len(tail) - 1]
+        raws = [(rec.get("_raw") or {}).get("first")] + [(m.get("_raw") or {}).get("first") for m in more]
+        news = []
+        for m, raw, old in zip(ms, raws, [head] + olds):
+            sub = plan.model_copy(update={"measure": m, "more_measures": []})
+            news.append(headline(sub, raw) if _scaled(m) and isinstance(raw, dict) and raw.get("measure") else old)
+    except Exception:  # noqa: BLE001  a record this cannot read is shown as it was stored
+        return rec
+    out = dict(rec)
+    out["headline"] = " ".join([news[0]] + [h[len(lead):] if h.startswith(lead) else h for h in news[1:]])
+    if more:
+        out["more"] = [{**m, "headline": h} for m, h in zip(more, news[1:])]
+    return out
+
+
+def head_units(h: dict, record_path) -> dict:
+    """A stored HEAD (the short file the Library list and list_research read) as it is read: a confirmed study whose headline was
+    stored with "%" on a scaled percent change gets the headline read_units says for its record (users r2 A1, contract C-1: the
+    Library card said "+14.79%" for dollars per $10,000 while the result page said "+14.79 $ per $10,000"). A head holds no plan, so
+    the record itself is read, only for a confirmed study whose headline holds "%"; callers keep the answer with the parsed head.
+    The head file is not rewritten and no figure changes; anything that cannot be read leaves the head as it was stored."""
+    if not isinstance(h, dict) or h.get("kind") != "study" or h.get("status") != "confirmed" or "%" not in str(h.get("headline") or ""):
+        return h
+    try:
+        from pathlib import Path
+        rec = json.loads(Path(record_path).read_text())
+    except (OSError, ValueError):
+        return h
+    if not isinstance(rec, dict) or rec.get("headline") != h.get("headline"):
+        return h  # the head does not say what its record says: left as it is
+    said = read_units(rec).get("headline")
+    return {**h, "headline": said} if isinstance(said, str) and said and said != h.get("headline") else h
 
 
 # ----------------------------------------------------------------------------- notes
@@ -675,6 +785,35 @@ def _observables(node: S.Node, out: list, seen: set) -> None:
         if isinstance(child, (S.Compare, S.Between, S.Touches, S.Before, S.Race, S.Statistics, S.TimeDistribution, S.Buckets, S.Path, S.Rows, S.All, S.AnyOf, S.Not, S.OnDay,
                               S.Frequency, S.Streak, S.Rolling)) and not isinstance(node, (S.Streak, S.Rolling, S.OnDay)):
             _observables(child, out, seen)
+
+
+def not_evaluable_why(plan: S.Study, ev: S.Study, by_date: dict, dates: list, group: int | None = None) -> dict[str, str]:
+    """{date: why} for sessions the conditions left out (users r2, B5): each condition that cannot be checked on that session
+    and the values it has none of there, read from the observations of the evidence plan `ev` (evidence_plan, every_session):
+    "condition 1 (the price at 10:00 is above the open) has no value for the price at 10:00". A condition whose missing value is
+    not among the columns listed (more than `max_columns` of them, or a value of the previous session) is said to lack a value
+    without naming it. Nothing is calculated here that the two calculations did not give."""
+    g = plan.groups[group] if group is not None else None
+    where = list(plan.where) + (list(g.where) if g is not None else [])
+    cols = [c.value for c in ev.measure.columns] if isinstance(ev.measure, S.Rows) else []
+    keys = [json.dumps(plan_json(v), sort_keys=True) for v in cols]
+    needs = []
+    for c in where:
+        obs: list = []
+        _observables(c, obs, set())
+        needs.append([keys.index(k) for k in (json.dumps(plan_json(v), sort_keys=True) for v in obs) if k in keys])
+    out: dict[str, str] = {}
+    for d in dates:
+        row = list(by_date.get(d) or [])
+        row += [None] * (len(cols) - len(row))
+        bits = []
+        for i, (c, idx) in enumerate(zip(where, needs), start=1):
+            missing = [render.value(cols[j]) for j in idx if row[j] is None]
+            if missing:
+                bits.append(f"condition {i} ({render.condition(c)}) has no value for {'; '.join(missing)}")
+        out[str(d)] = ("; ".join(bits) if bits else
+                       "one of the conditions needs a value that this session does not have (it is not among the columns listed)")
+    return out
 
 
 def evidence_plan(plan: S.Study, group: int | None = None, max_columns: int = 8, every_session: bool = False) -> S.Study:

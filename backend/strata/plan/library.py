@@ -47,6 +47,7 @@ KINDS = ("study", "backtest", "conversation", "notebook", "run")
 SOURCE_LABELS = {
     "claude_code": "Claude Code, through the MCP server",
     "website": "the website's own research assistant",
+    "website_page": "you, from a page of this website",  # origin.by "page": a button on a page (users r2 A9); `source` stays "website"
     "command_line": "the strata.plan command line",
     "not_recorded": "not recorded: results stored before Strata kept where they came from do not say",
     "older_notebook": "a notebook in the website",
@@ -131,6 +132,8 @@ def _cached(rid: str) -> tuple[dict, dict]:
         raise LibraryError("not_found", f"The stored result {rid} cannot be read.") from None
     if not isinstance(rec, dict):
         raise LibraryError("not_found", f"The stored result {rid} cannot be read.")
+    from strata.plan import result as RS
+    rec = RS.read_units(rec)  # users r2 A1 (C-1): a scaled percent change is said in its unit, worked out when the record is read
     derived: dict = {}
     with _lock:
         _records[key] = (*sig, rec, derived)
@@ -170,6 +173,8 @@ def _head(p: Path) -> dict | None:
         return None
     if not isinstance(h, dict) or not RESULT_ID.match(str(h.get("result_id") or "")):
         return None
+    from strata.plan import result as RS
+    h = RS.head_units(h, p.with_name(p.name.replace(".head.json", ".json")))  # users r2 A1 (C-1): the card says the unit, as the page does
     _heads[key] = (*sig, h)
     return h
 
@@ -248,6 +253,8 @@ def _source_of(origin: Any) -> tuple[str, str]:
     via = origin.get("via")
     if via == "mcp":
         return "claude_code", ASKED_FROM_WEBSITE if origin.get("conversation") else SOURCE_LABELS["claude_code"]
+    if via == "website" and origin.get("by") == "page":
+        return "website", SOURCE_LABELS["website_page"]
     if via in ("website", "command_line"):
         return via, SOURCE_LABELS[via]
     return "not_recorded", SOURCE_LABELS["not_recorded"]
@@ -271,7 +278,8 @@ def _result_entry(h: dict) -> dict:
             "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
-            "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None}
+            "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
+            "_plan_kind": str(h.get("kind") or "")}
 
 
 def _db():
@@ -413,6 +421,8 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
         note = "Made in one Claude Code session, through the MCP server."
     elif source == "command_line":
         note = "Made in one run of the strata.plan command line."
+    elif asked and all((e.get("_origin") or {}).get("by") == "page" for e in asked):
+        note = "Made by you, from a page of this website."  # never "the website's research assistant" for a button (users r2 A9)
     else:
         note = "Made in one session of the website's research assistant."
     return short_question(first_q) or time_title(started, ended), note
@@ -467,7 +477,9 @@ def _group_all(items: list[dict]) -> list[dict]:
             first = head or es[0]
             kind_words = {"conversation": "A conversation with Claude Code", "notebook": "A notebook"}.get(first["kind"], None)
             if kind_words is None:
+                by_page = all((e.get("_origin") or {}).get("by") == "page" for e in es)
                 kind_words = "One Claude Code session" if source == "claude_code" else ("One run of the command line" if source == "command_line"
+                                                                                        else "Made by you, from a page of this website" if by_page
                                                                                         else "One session of the website's research assistant")
             title = first["title"][:90] + ("..." if len(first["title"]) > 90 else "")
             label = f"{kind_words}: {title}" if title else kind_words
@@ -579,8 +591,11 @@ def subtitle_between(me: dict, other: dict | None) -> str:
 
 def _sibling(me: dict, pool: list[dict]) -> dict | None:
     """The other stored result of the same kind and symbol with the most plan parts in common (a plan that differs in at least
-    one part preferred to an identical run; then the nearest in time)."""
+    one part preferred to an identical run; then the nearest in time). An identical plan is a sibling only when it was stored EARLIER:
+    "the same plan as X, run again" is said of the later run alone, never of both (users r2 A9: two results each claimed to be a
+    re-run of the other)."""
     best, key = None, None
+    mine = (_seconds(me["created"]) or 0, me["id"])
     for o in pool:
         if o["id"] == me["id"] or o["kind"] != me["kind"] or o["symbol"] != me["symbol"] or o.get("asset_class") != me.get("asset_class"):
             continue
@@ -588,6 +603,8 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
         if not same or 2 * same < len(me["parts"]):   # a plan sharing under half its parts is no sibling: its subtitle would list everything
             continue
         differs = me["parts"] != o["parts"]
+        if not differs and (_seconds(o["created"]) or 0, o["id"]) >= mine:
+            continue  # a later (or same-instant, higher id) identical run is not what this one was run again from
         k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
         if key is None or k > key:
             best, key = o, k
@@ -669,12 +686,16 @@ def _neighbours(rid: str) -> dict:
     order = _ordered(items, me["group"])
     i = next((k for k, e in enumerate(order) if e["ref"] == me["ref"]), None)
     by_id = {e["_id"]: e for e in items if e["kind"] in ("study", "backtest")}
+    src = by_id.get(me.get("_again") or "")
+    # a result run again (after the prices it was missing were fetched, or changed on its page), and the result it was run again
+    # from: only between results of the same kind of plan (V13 fix7, review 2 R2-7: before, any id could be stored as the source,
+    # and a link is stored for good, so one that names a result of another kind is not drawn)
     return {"group": g, "previous": order[i - 1] if i else None, "next": order[i + 1] if i is not None and i + 1 < len(order) else None,
             "uses": [_public(by_id[u]) for u in me["uses"] if u in by_id],
             "used_by": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"])) if rid in e["uses"]],
-            # a result run again after the prices it was missing were fetched, and the result it was run again from
-            "run_again_from": _public(by_id[me["_again"]]) if me.get("_again") in by_id else None,
-            "run_again_as": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"]), reverse=True) if e.get("_again") == rid]}
+            "run_again_from": _public(src) if src is not None and src.get("_plan_kind") == me.get("_plan_kind") else None,
+            "run_again_as": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"]), reverse=True)
+                             if e.get("_again") == rid and e.get("_plan_kind") == me.get("_plan_kind")]}
 
 
 # ----------------------------------------------------------------------------- one result
@@ -758,8 +779,33 @@ def _base_view(rec: dict) -> dict:
                            "slippage_per_share": I.slippage_charged(rec, trades),
                            "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
                            "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
-                           "insight": I.backtest(rec), "recost": {"ok": ok, "why": why}}
+                           "insight": I.backtest(rec), "recost": {"ok": ok, "why": why},
+                           "drawdown_dates": drawdown_dates(rec)}
     return out
+
+
+def drawdown_dates(rec: dict) -> dict | None:
+    """The dates of the largest fall in dollars (users r2 A6), worked out when the record is read from its stored daily account
+    (`_raw.equity`), walked as plan/backtest._drawdown walks it: the day of the peak it fell from (None when that peak is the
+    starting capital, before the first day), the day of its low, and the first later day back at or above that peak (None when
+    the account never got back). Nothing is stored. None when the walk does not give the stored max_drawdown_dollars (to the
+    cent): the dates would then be of another fall than the figure shown, so none are given."""
+    import math
+    raw = [(str(d), float(v)) for d, v in ((rec.get("_raw") or {}).get("equity") or []) if I._num(v) is not None]
+    stored = I._num((rec.get("figures") or {}).get("max_drawdown_dollars"))
+    if not raw or stored is None or stored <= 0:
+        return None
+    cap = I._capital(rec)
+    peak, peak_d, dd, best = (float(cap) if cap is not None else -math.inf), None, 0.0, None
+    for d, v in raw:
+        if v > peak:
+            peak, peak_d = v, d
+        if peak - v > dd:
+            dd, best = peak - v, (peak_d, d, peak)
+    if best is None or abs(dd - stored) > 0.01:
+        return None
+    p, t, level = best
+    return {"peak_date": p, "trough_date": t, "recovered_date": next((d for d, v in raw if d > t and v >= level), None)}
 
 
 # the engine's exit reasons in a user's words (the page shows `label`; it derives nothing): the rule that closed each trade
@@ -798,7 +844,34 @@ def result_view(rid: str) -> dict:
     if "view" not in derived:
         derived["view"] = _base_view(rec)
     return {**derived["view"], "neighbours": _neighbours(rid), "stale": stale_of(rid, rec), "asked_again": _asked_again(rid),
-            "subtitle": subtitles().get(rid, "")}
+            "subtitle": subtitles().get(rid, ""), "batch": batch_view(rec)}
+
+
+COMPARE_MOST = 12  # a comparison takes 2 to 12 backtests (plan/compare.py)
+
+
+def batch_view(rec: dict) -> dict | None:
+    """Contract C-6 (users r2 A10): {"size", "stored", "compare"} when the result was run as one of several settings together
+    (`run_backtests`), else None. `size` = the settings of that call, `stored` = how many of them are stored, `compare` = the page
+    comparing it with the others (the confirmed backtests of the call; at most 12, those nearest to it in the call's order)."""
+    b = _batch_of(rec)
+    if not b:
+        return None
+    rid = rec.get("result_id")
+    members = []
+    for h in heads():
+        hb = (h.get("origin") or {}).get("batch") if isinstance(h.get("origin"), dict) else None
+        if isinstance(hb, dict) and hb.get("id") == b["id"]:
+            members.append((hb.get("index") if isinstance(hb.get("index"), int) else 10 ** 6, h))
+    members.sort(key=lambda x: (x[0], str(x[1].get("result_id"))))
+    comparable = [(i, h["result_id"]) for i, h in members if h.get("kind") == "backtest" and h.get("status") == "confirmed"
+                  and isinstance(h.get("result_id"), str)]
+    me = b["index"] if b["index"] is not None else 10 ** 6
+    pick = sorted(comparable, key=lambda x: (x[1] != rid, abs(x[0] - me), x[0]))[:COMPARE_MOST]
+    ids = [r for _, r in sorted(pick)]
+    size = b["of"] if b["of"] is not None else len(members)
+    return {"size": size, "stored": len(members),
+            "compare": ("/compare?ids=" + ",".join(ids)) if len(ids) >= 2 and rid in ids else None}
 
 
 # ----------------------------------------------------------------------------- staleness (V13, plan/affected.py)
@@ -822,9 +895,9 @@ def _market_store():
 def stale_of(rid: str, rec: dict | None = None) -> dict | None:
     """`stale` of a stored result: None when the current engine on the data as it is now would calculate it, otherwise
     {"engine", "current", "reasons", "can_rerun"}. Each record is read for it once per process (records never change)."""
-    from strata.plan import affected as AF
-    try:
-        return AF.stale_at(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
+    from strata.plan.toolkit import stale_with_level
+    try:  # plan/affected.py's `stale`, with its `level` (C-3)
+        return stale_with_level(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
     except Exception:  # noqa: BLE001  (a record that cannot be judged is shown without the mark, never hidden)
         import logging
         logging.getLogger("strata.plan").exception("staleness of %s", rid)
@@ -954,12 +1027,13 @@ def _study_card(rec: dict, ans: dict) -> tuple[dict, dict | None]:
             and _num(ms[0]["figure"].get("percent")) is not None:
         # a share with nothing drawn beside it: whether it held year by year is the support a reader looks for first
         every = [y for y in ms[0].get("by_year") or [] if isinstance(y, dict) and _num(y.get("percent")) is not None]
-        years = [y for y in every if int(y.get("n") or 0) >= CARD_MIN_GROUP]
+        # a year is drawn at the server's ONE year cutoff, the one the analysis and the answer say (users r2 A3, contract C-2)
+        years = [y for y in every if int(y.get("n") or 0) >= I.YEAR_MIN_SESSIONS]
         if len(years) >= CARD_MIN_YEARS:
             whole = float(ms[0]["figure"]["percent"])
             named = figure is not None and figure.get("value") == I.pct(whole)   # the card's own figure is this share
             # a year of fewer sessions has no bar, and the caption says so: the line is over every year, drawn or not
-            only = f" (years of {CARD_MIN_GROUP} sessions or more)" if len(years) < len(every) else ""
+            only = f" (years of {I.YEAR_MIN_SESSIONS} sessions or more)" if len(years) < len(every) else ""
             picture = {"type": "bars", "orientation": "vertical",
                        "caption": f"{'The ' + I.pct(whole) if named else 'The first share'} year by year{only}. The line marks all years together.",
                        "reference": {"value": whole, "label": f"all years {I.pct(whole)}"},
@@ -1249,6 +1323,8 @@ def trade_row(t: dict) -> dict:
             # the exit in words, the rule first and then how it was carried out; a target or stop that waited for a leg says when it was
             # reached, how much later it was carried out and which leg had not traded (engine 7.2.3; users r1 A2)
             "exit_words": I.exit_words(t), "exit_late": d["late_price_exit"],
+            # a target or stop reached on last known prices and never carried out (engine 7.2.4, review 2 E2-4); None on older records
+            "exit_unfilled": d.get("unfilled_price_exit"),
             # why it closed, beside how fresh the exit price was: the price rule that fired (None for a clock exit or a settlement)
             "exit_reason": t.get("exit_reason"), "exit_rule": d["fired_rule"],
             "exit_sessions_late": d["sessions_late"], "exit_price_age_seconds": d["price_age_seconds"],
@@ -1697,9 +1773,15 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
     subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)
+    by = {r.get("result_id"): r for r in recs}
     for it in out.get("items") or [] if isinstance(out, dict) else []:
         if isinstance(it, dict) and it.get("id"):
             it["subtitle"] = subs.get(str(it["id"]), "")
+            # where it comes from (users r2 A5): the page says "original" / "run again of X", the engine and the day from these, as
+            # stored (None when the record predates the field: the page then leaves it out)
+            r = by.get(it["id"]) or {}
+            it["created"], it["engine_version"] = r.get("created"), r.get("engine_version")
+            it["run_again_from"] = (r.get("origin") or {}).get("run_again_from") if isinstance(r.get("origin"), dict) else None
     return out
 
 

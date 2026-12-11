@@ -318,6 +318,56 @@ def _same(ks: list[str]) -> str:
     return real[0] if real else NUMBER
 
 
+def percent_scale(v: S.Node) -> float | None:
+    """The constant a percent value has been multiplied by: 1.0 for a bare percent change, 100.0 for "the percent change times
+    100", 0.5 for "divided by 2"; None when the value is not a percent, or mixes percents on different scales. A plain number
+    that is not a constant (a percent divided by its own size: a sign) does not change the scale. `kind` keeps calling such a
+    value a percent, for the checks of a plan; this says whether a reader may be shown it with "%" (users r2, A1)."""
+    if kind(v) != PERCENT:
+        return None
+    if isinstance(v, S.Change):
+        return 1.0
+    if isinstance(v, S.Rolling):
+        return percent_scale(v.value)
+    if not isinstance(v, S.Math):
+        return 1.0
+    if v.op in ("abs", "negate"):
+        return percent_scale(v.of[0])
+    if v.op in ("multiply", "divide"):
+        scale = None
+        for i, x in enumerate(v.of):
+            if kind(x) == PERCENT:
+                s = percent_scale(x)
+                if s is None or scale is not None:
+                    return None
+                scale = s if v.op == "multiply" or i == 0 else None
+                if scale is None:  # a constant divided by a percent is not a percent on any scale
+                    return None
+        if scale is None:
+            return None
+        for i, x in enumerate(v.of):
+            if isinstance(x, S.Number) and kind(x) == NUMBER:
+                c = float(x.value)
+                if v.op == "multiply":
+                    scale *= c
+                elif i > 0 and c:
+                    scale /= c
+        return scale
+    # add, subtract, min, max: every percent among them on one scale; a constant takes the unit of the others
+    scales = {percent_scale(x) for x in v.of if kind(x) == PERCENT}
+    return scales.pop() if len(scales) == 1 and None not in scales else None
+
+
+def shown_kind(v: S.Node) -> str:
+    """The kind a value is shown to a reader as: `kind`, except that a percent change scaled by a constant other than 1 is a
+    plain number (its unit is the measure's `unit`, or "bp"; see result.measure_unit), never a percent (users r2, A1)."""
+    k = kind(v)
+    if k != PERCENT:
+        return k
+    s = percent_scale(v)
+    return PERCENT if s is not None and abs(s - 1.0) < 1e-12 else NUMBER
+
+
 def kind_word(k: str) -> str:
     return KIND_WORDS.get(k, "a calendar number (" + k.split(":")[-1].replace("_", " ") + ")")
 

@@ -195,6 +195,19 @@ differ with each side's inputs, are kept apart as unconfirmed values and not as 
 one key `unconfirmed`). A study with several measures that is withheld on any one of them is withheld as a whole; its
 check lists the differences of every such measure, each with the number of its measure.
 
+A stored result is filed under the plan, the stored data it read, the engine version and (in a checkout) a fingerprint of
+the calculation code, and an identical request later is answered from it. Two rules keep that filing true (V13 fix7):
+- When the stored data changes while a plan is being calculated, what the calculation read is neither state of the data, so
+  it is calculated again on the data as it is now (at most three runs in all). If the data changes through every run, the
+  last result is kept marked `data_changed_during_run`, under an id of its own, says so in its notes, and is never returned
+  for a later request.
+- The code fingerprint is the one worked out when the process loaded its code, never read again from the files later; a
+  calculation worker refuses a job ("Strata's files changed after its engine started ... Nothing was calculated") when the
+  code on disk is not the code that fingerprint names. A result therefore never carries the fingerprint of code that did not
+  calculate it.
+A run "changed from" an earlier result names it (`run_again_from`) only when that result is stored and of the same kind;
+otherwise the plan runs as an ordinary request and the answer says the link was not made (`not_linked`).
+
 ## 8. What both calculations return
 
 `calculate(plan: Study, store: MarketStore | None = None) -> dict`, the same shape from `strata.plan.study` and

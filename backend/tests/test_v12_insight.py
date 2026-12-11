@@ -120,7 +120,8 @@ def test_years_samples_drift_and_chance_are_said_with_their_numbers():
 
 def test_the_answer_of_a_backtest_states_the_result_before_and_after_costs():
     a = I.answer(_backtest(FOUR))
-    assert a["lead"] == ("Over 4 trades from 18 Jan 2024 to 31 Dec 2025 this made $340.00 after costs. "
+    # the lead runs from the first trade to the last (V13 fix8, users r2 D3), not from the tested period's first and last sessions
+    assert a["lead"] == ("Over 4 trades from 19 Jan 2024 to 4 Mar 2025 this made $340.00 after costs. "
                          "Before costs it made $364.60; costs took $24.60.")
     assert a["points"][0] == "2 of 4 trades (50.0%) made money."
     assert "The best trade made $300.00 and the worst lost $50.00." in a["points"]
@@ -302,8 +303,10 @@ def test_the_short_answer_of_a_study_is_its_figure_one_comparison_and_the_wordin
     a = I.answer(_freq_study())
     assert a["figure"] == {"value": "60.0%", "caption": "60 of 100 sessions"}
     # w5 (#195): the second measure is named, not only numbered
+    # users_r2 A17: a measure without a baseline of its own says it is compared with the first measure ("22.0 points lower"
+    # alone read as lower than ordinary days)
     assert a["short"] == ["A second measure on the same sessions, how often the close is below the price 5 minutes after the open, came to 38.0% "
-                          "(38 of 100): 22.0 points lower."]
+                          "(38 of 100), 22.0 points lower than the first measure's 60.0%."]
     assert a["counted"] == ("Sessions on which the close is above the price 5 minutes after the open, out of the sessions on which "
                             "the price 5 minutes after the open is above the open.")
     assert a["lead"].startswith("On 60 of 100 qualifying sessions (60.0%), the close is above")   # kept for older readers
@@ -325,8 +328,9 @@ def test_the_sessions_left_out_are_compared_only_when_there_are_enough_of_them(o
 def test_a_study_without_a_second_measure_says_its_range_or_its_comparison_in_short():
     rec = _freq_study(250)
     rec["more"], rec["plan"]["more_measures"] = [], []
-    assert I.answer(rec)["short"] == ["On the 250 sessions the conditions left out it was 50.0%, 10.0 points lower; chance alone would "
-                                      "give a gap this large about 4 times in 100."]
+    # users_r2 A17: the selected sessions are the subject ("it was 50.0%, 10.0 points lower" read as the selected days lower)
+    assert I.answer(rec)["short"] == ["That is 10.0 points higher than the 50.0% on the 250 sessions the conditions left out; chance alone "
+                                      "would give a gap this large about 4 times in 100."]
     rec = _freq_study(26)
     rec["more"], rec["plan"]["more_measures"] = [], []
     assert I.answer(rec)["short"] == ["The 95% range for the share is 50.2% to 69.1%."]
@@ -445,7 +449,8 @@ def test_every_real_backtest_adds_up_to_the_cent():
 def test_the_real_follow_the_candle_backtest_is_answered_in_plain_words():
     r = _load("a056957201e7")
     a = I.answer(r)
-    assert a["lead"] == ("Over 706 trades from 18 Jan 2024 to 4 Dec 2026 this lost $2,351.90 after costs. Before costs it made $5,988.00; "
+    # the first trade was entered on 19 Jan 2024, the tested period's first session was 18 Jan: the lead says the trades' span (users r2 D3)
+    assert a["lead"] == ("Over 706 trades from 19 Jan 2024 to 4 Dec 2026 this lost $2,351.90 after costs. Before costs it made $5,988.00; "
                          "costs took $8,339.90.")
     assert a["points"][0] == "247 of 706 trades (35.0%) made money."
     f = {x["id"]: x for x in I.backtest(r)["findings"]}
@@ -479,8 +484,10 @@ def test_the_real_first_candle_study_answers_with_its_figure_and_leaves_out_the_
     r = _load("48f1880a8146")
     a = I.answer(r)
     assert a["figure"] == {"value": "50.9%", "caption": "1,385 of 2,720 sessions"}
+    # users_r2 A17: the second measure against ITS OWN baseline (every session with a value), not against the first measure:
+    # "3.1 points higher" read as better than ordinary days, when ordinary days were 53.9%
     assert a["short"] == ["A second measure on the same sessions, how often the close is above the price 5 minutes after the open, came to 54.0% "
-                          "(1,470 of 2,720): 3.1 points higher."]
+                          "(1,470 of 2,720), against 53.9% on every session with a value (2,746): 0.1 points higher."]
     assert a["counted"].startswith("Sessions on which either (") and a["counted"].endswith("differs from the open.")
     # the 26 sessions with a flat first candle are too few to compare with (the outcome cannot happen on them)
     assert "baseline" not in {f["id"] for f in I.study(r)["findings"]}

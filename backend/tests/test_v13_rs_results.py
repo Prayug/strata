@@ -84,7 +84,8 @@ def test_a_changed_engine_or_code_is_calculated_again_and_stored_beside_the_old_
     kept = files(kit)
     monkeypatch.setattr(C, "ENGINE_VERSION", C.ENGINE_VERSION + "-next")
     newer = kit.call("run_study", {"plan": PLAN, "question": "q"})
-    monkeypatch.setattr(T, "_code", ["another-code-fingerprint"])
+    # the fingerprint is worked out once, when the toolkit is imported (V13 fix7, review 2 R2-2): another code is another value of it
+    monkeypatch.setattr(T, "_CODE_AT_IMPORT", "another-code-fingerprint")
     other_code = kit.call("run_study", {"plan": PLAN, "question": "q"})
     assert asked == ["study"] * 3
     assert len({first["result_id"], newer["result_id"], other_code["result_id"]}) == 3
@@ -191,7 +192,8 @@ def test_stale_is_null_for_a_current_result_and_says_how_many_sessions_were_stor
     kit.store.rebuild_manifest(SYM)
     AF.clear()
     got = kit.call("get_result", {"result_id": first["result_id"]})
-    assert got["stale"] == {"engine": AF.current(), "current": AF.current(), "can_rerun": True,
+    # users r2 C-3: `level` is "affected" when running it again would change it (here: a session stored after its open period)
+    assert got["stale"] == {"engine": AF.current(), "current": AF.current(), "can_rerun": True, "level": "affected",
                             "reasons": [f"Its period has no end date, and 1 session was stored after its last one ({DAYS[59].isoformat()})."]}
     assert "stale_next" in got and files(kit) == kept, "staleness is never written into the record"
     listed = kit.call("list_research", {"kind": "result"})

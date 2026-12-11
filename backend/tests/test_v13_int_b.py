@@ -96,7 +96,10 @@ def test_compare_results_of_studies_whose_outcome_spans_sessions_gives_no_indepe
 # ----------------------------------------------------------------------------- futures records are stored like every result
 def test_a_futures_record_is_created_never_written_over_and_the_stored_one_is_returned(tmp_path):
     from strata.futures import tools as FT
-    rec = {"result_id": "0123456789ab", "kind": "backtest", "asset_class": "future", "status": "confirmed", "question": "first", "symbol": "NQ"}
+    # the record names the code that calculated it: store_record follows the toolkit's reuse rule (V13 fix7, review 2 R2-9), and a
+    # record of other code is never handed back for this one
+    rec = {"result_id": "0123456789ab", "kind": "backtest", "asset_class": "future", "status": "confirmed", "question": "first", "symbol": "NQ",
+           "code_fingerprint": T.code_fingerprint()}
     got = FT.store_record(dict(rec), tmp_path)
     before = (tmp_path / "0123456789ab.json").read_bytes()
     again = FT.store_record({**rec, "question": "second"}, tmp_path)

@@ -6,6 +6,7 @@ the same way the research agent does it. A route never runs a plan that is not e
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 from typing import Any, Optional
 
@@ -18,7 +19,7 @@ from strata.api.research_api import J
 router = APIRouter()
 
 STATUS = {"not_found": 404, "invalid_plan": 422, "invalid_arguments": 422, "unknown_tool": 422, "unsupported": 422, "unconfirmed": 409, "busy": 503,
-          "timeout": 504, "memory": 507, "limit": 422}
+          "timeout": 504, "memory": 507, "limit": 422, "code_changed": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
 
 
 def _store():
@@ -115,7 +116,9 @@ def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[
         if kind is None:
             raise TK.ToolError("invalid_arguments", "Only a study or an options backtest is run again this way.")
         return run(node, kind, question, TK._uses_of(plan), again=source)
-    out = safely(go)
+    by = getattr(kit, "made_by", None)  # a person's button on a page, not the website's assistant (users r2 A9)
+    with (by("page") if by else contextlib.nullcontext()):
+        out = safely(go)
     return kit._answer(out["record"]) if "record" in out else out
 
 
@@ -138,7 +141,9 @@ def plan_run(req: RunReq):
     args: dict = {"plan": plan}
     if req.question:
         args["question"] = req.question
-    return _tool(_kit().call(name, args))
+    kit = _kit()
+    with kit.made_by("page"):  # a person's button on a page, not the website's assistant (users r2 A9)
+        return _tool(kit.call(name, args))
 
 
 @router.get("/api/plan/guide")

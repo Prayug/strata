@@ -64,7 +64,8 @@ def test_subtitle_names_what_differs_from_the_closest_sibling_in_the_plans_words
 
 def test_compare_page_and_result_page_addresses_and_the_rule_to_link_them():
     assert T._with_page({"a": 1}, {"result_id": "abcdefabcdef"})["page"] == "/r/abcdefabcdef"
-    assert "Every figure you\n   quote must be on a page you link" in T.INSTRUCTIONS
+    # users r2 (fix7): the page is linked, and no figure is claimed to be on it (the assistant cannot see the pages)
+    assert "Link the result's `page` (compare_results' `page` for a\n   comparison), but never say a figure is on a page" in T.INSTRUCTIONS
     src = open(T.__file__).read()
     assert 'out["page"] = ("/compare?ids=" + ",".join(' in src
 

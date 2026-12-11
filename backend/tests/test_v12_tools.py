@@ -150,9 +150,14 @@ def test_a_result_run_again_names_the_one_it_was_run_again_from_and_never_itself
     # V13 (saved-results, w2-RS): running again always calculates and stores a NEW record beside the old one, which stays exactly as it was
     assert same["result_id"] != a["result_id"] and stored(tk, same["result_id"])[0]["origin"]["run_again_from"] == a["result_id"]
     assert "run_again_from" not in stored(tk, a["result_id"])[0]["origin"] and stored(tk, a["result_id"])[1] == old
-    other = tk.run_again({**old, "result_id": "0123456789ab"})  # as if the data had changed since: the ids differ
+    # as if the data had changed since: the ids differ. V13 fix7 (review 2, R2-7): the result named must be a stored result of the
+    # same kind, so the record is stored under that id first; an id that names no stored result is not linked (the plan still runs)
+    tk.results.create("0123456789ab", {**old, "result_id": "0123456789ab"}, {**stored(tk, a["result_id"])[0], "result_id": "0123456789ab"})
+    other = tk.run_again({**old, "result_id": "0123456789ab"})
     head, rec = stored(tk, other["result_id"])
     assert head["origin"]["run_again_from"] == rec["origin"]["run_again_from"] == "0123456789ab"
+    unlinked = tk.run_again({**old, "result_id": "fedcba987654"})
+    assert "run_again_from" not in stored(tk, unlinked["result_id"])[0]["origin"]
     assert rec["question"] == "a call at ten" and head["origin"]["uses"] == [] and head["origin"]["via"] == "mcp"
     n = len(list(tk.results.root.glob("*.head.json")))
     assert tk.run_again({"result_id": "0123456789ab", "plan": {"kind": "study", "symbol": "SPY", "measure": {"type": "count"}}})["error"]["kind"] == "invalid_arguments"

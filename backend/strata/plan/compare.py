@@ -323,11 +323,26 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
            "interval_95": iv, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
            "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed or lag else sign_test(a_better, b_better),
            "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else "t",
-           "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top]}
+           "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top],
+           # the sessions only one of the two traded, which the paired test leaves out (users r2 A5: the one session that made the
+           # difference between two totals was hidden behind "made exactly the same on every one")
+           "alone": {"a": {"sessions": len(set(a) - set(b)), "net": round(sum(a[d] for d in set(a) - set(b)), 2) + 0.0},
+                     "b": {"sessions": len(set(b) - set(a)), "net": round(sum(b[d] for d in set(b) - set(a)), 2) + 0.0}}}
     if withheld:
         out["withheld"] = withheld
     out["verdict"] = _pair_verdict(out, na, nb)
     return out
+
+
+def _alone_words(pr: dict, na: str, nb: str) -> str:
+    """" Their totals differ only on ...": said after "made exactly the same on every one" when one of the two traded sessions the
+    other did not (users r2 A5); "" when they traded the same sessions."""
+    al = pr.get("alone") or {}
+    parts = [f"{nm} on {x['sessions']:,} session{'s' if x['sessions'] != 1 else ''} the other did not trade ({money(x['net'])})"
+             for nm, x in ((na, al.get("a") or {}), (nb, al.get("b") or {})) if x.get("sessions")]
+    if not parts:
+        return ""
+    return " Their totals differ only by what was traded alone: " + " and ".join(parts) + "."
 
 
 def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, tests: int = 1) -> str:
@@ -338,7 +353,7 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
         return f"{na} and {nb} have no session in common, so they cannot be compared session by session."
     if not pr["a_better"] and not pr["b_better"]:
         return (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} and {nb} made exactly the same on every one, "
-                "so there is no difference to test.")
+                "so there is no difference to test." + _alone_words(pr, na, nb))
     if pr.get("same_every_session"):
         return (f"Over the {n:,} sessions both traded, {na} made exactly {money(abs(m))} a session {'more' if m >= 0 else 'less'} than "
                 f"{nb} on every one: a fixed difference (such as a cost), not a matter of chance, so no test is made.")
@@ -709,5 +724,43 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
         notes.append("The paired tests treat sessions as independent; volatile days cluster, so the real uncertainty is larger.")
     notes.append("A past difference between rules is not evidence that it will continue.")
     limit = common_limit({i: set(per_session(rs)) for i, rs in rows.items()}, names)
+    unc = uncommon(ps, common, names, labels)
     return {"items": items, "scopes": {"full": full, "common": com}, "pairs": pairs, "cost_grid": cost_grid(recs, oks, common),
-            "notes": notes, "sets": _sets(recs), "common_limit": limit, "same_on_common": same_on(ps, common, names)}
+            "notes": notes, "sets": _sets(recs), "common_limit": limit, "same_on_common": same_on(ps, common, names),
+            "uncommon": unc, "uncommon_words": uncommon_words(unc, ps, common, names)}
+
+
+def uncommon(ps: dict[str, dict[str, float]], common: list[str], names: dict[str, str], labels: dict[str, str]) -> list[dict]:
+    """Contract C-4 (users r2 A5): for each compared result that traded sessions outside the ones all of them traded, how many and
+    their net profit: [{"id", "label", "sessions", "net"}]. With two results these are the sessions only that one traded. The
+    default view is over the shared sessions, and leaves exactly these out."""
+    keep = set(common)
+    out = []
+    for i, per in ps.items():
+        own = [d for d in per if d not in keep]
+        if own:
+            out.append({"id": i, "label": names.get(i) or labels.get(i) or i, "sessions": len(own),
+                        "net": round(sum(per[d] for d in own), 2) + 0.0, "dates": sorted(own)[:5]})
+    return out
+
+
+def uncommon_words(unc: list[dict], ps: dict[str, dict[str, float]], common: list[str], names: dict[str, str]) -> str | None:
+    """One sentence on the sessions the shared-sessions view leaves out (C-4), or None when every result traded the same sessions.
+    It never says that no session made a difference when the totals differ."""
+    if not unc:
+        return None
+    n = len(common)
+    who = []
+    for u in unc:
+        when = ("on " + ", ".join(day_words(d) for d in u["dates"])) if u["sessions"] <= 3 else ""
+        who.append(f"{u['label']} traded {u['sessions']:,} session{'s' if u['sessions'] != 1 else ''} that not all the others did"
+                   + (f" ({when})" if when else "") + f", for {money(u['net'])}")
+    lead = (f"Outside the {n:,} session{'s' if n != 1 else ''} all of them traded, " if n else "No session was traded by all of them: ")
+    totals = {i: round(sum(per.values()), 2) for i, per in ps.items()}
+    shared = {i: round(sum(per.get(d, 0.0) for d in common), 2) for i, per in ps.items()}
+    tail = ""
+    if len(set(shared.values())) == 1 and len(set(totals.values())) > 1:
+        tail = " On the shared sessions they made the same, so their totals differ only by these."
+    elif len(set(totals.values())) > 1:
+        tail = " The comparison over the shared sessions leaves these out."
+    return lead + "; ".join(who) + "." + tail

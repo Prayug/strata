@@ -780,10 +780,26 @@ def test_a_share_with_nothing_drawn_beside_it_is_drawn_year_by_year_when_the_yea
         ("2021", 60.0, "24 of 40 sessions."), ("2022", 50.0, "20 of 40 sessions."), ("2023", 75.0, "30 of 40 sessions.")]
     whole = 100 * 75 / 125
     assert p["reference"] == {"value": pytest.approx(whole), "label": "all years 60.0%"}
-    assert p["caption"] == "The 60.0% year by year (years of 30 sessions or more). The line marks all years together."
+    # V13 fix 8 (users r2 contract C-2): the card uses the server's one year cutoff, 20 sessions (insight.YEAR_MIN_SESSIONS), as
+    # the analysis and the answer do; it said 30 (the group cutoff). The years drawn here are the same (40, 40, 40; not 5).
+    assert p["caption"] == "The 60.0% year by year (years of 20 sessions or more). The line marks all years together."
     # every year big enough: the caption has no such remark
     rec = study_record("a00000000001", hits=hits[:-1], misses=misses[:-4])
     assert L.card_of(rec)["picture"]["caption"] == "The 61.7% year by year. The line marks all years together."   # 74 of 120
+
+
+def test_a_card_draws_a_year_at_the_same_cutoff_the_analysis_uses(folder):
+    """V13 fix 8 (users r2 contract C-2): three years of 25 sessions each are drawn on the card, as the analysis's year sentence
+    counts them (at least insight.YEAR_MIN_SESSIONS = 20); with the old card cutoff of 30 there was no picture at all."""
+    hits, misses = [], []
+    for year, k in ((2021, 10), (2022, 15), (2023, 20)):
+        days = _sessions(year, 25)
+        hits += days[:k]
+        misses += days[k:]
+    rec = study_record("a00000000001", hits=hits, misses=misses)
+    p = L.card_of(rec)["picture"]
+    assert p is not None and p["type"] == "bars" and [x["label"] for x in p["items"]] == ["2021", "2022", "2023"]
+    assert L.I.YEAR_MIN_SESSIONS == 20
 
 
 def test_a_share_over_too_few_years_of_thirty_sessions_has_no_picture(folder):
