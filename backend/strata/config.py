@@ -5,6 +5,14 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.2.4: the second adversarial review of V13 (review2/engine2, fixes/w7-eng.md; plan/affected.py names what each changes). Sizing by
+#        the loss at the stop counts the money a unit loses when its stop fires: the stop's level at recorded prices plus the slippage
+#        of the entry fills and of the closing fills at the stop's prices (before, value% of the premium after slippage: for a credit
+#        position the higher the slippage the more units, $600 of budget lost $1,200 at $0.01 a share); every dollar figure of such a
+#        backtest with slippage changes. A late price exit keeps the first minute each rule was met, so the record of a stop names
+#        the minute the STOP was met (before, the minute any target or stop was), and names every leg it waited for. A target or
+#        stop met on the legs' last known prices that is never carried out (another rule or settlement ends the trade first) is
+#        recorded (price_exit_unfilled) and counted in late_price_exits.
 # 7.2.3: targets and stops on recorded prices (users r1 A1, fixes/w5-ENG-exits.md). Every price-based exit of a position (profit
 #        target, stop, trailing stop, exit stage, leg rule, a custom exit on the position's profit, the side a multiple presumes) compares
 #        the position's value at the recorded prices a fill starts from with its entry at the recorded prices its entry fills started
@@ -55,7 +63,7 @@ from pathlib import Path
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.2.3"
+ENGINE_VERSION = "7.2.4"
 
 
 def _load_dotenv() -> None:

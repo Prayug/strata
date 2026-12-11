@@ -1282,9 +1282,17 @@ def _price_exit_timing(plan: S.Backtest, t: dict, data: "_Data", sample: bool) -
     lvl = _rule_level(rule, basis_u, kind, credit)[0]
     d = _ny(C).date()
     opts = _opt_legs(t)
+    stock = [l for l in (t.get("legs") or []) if l.get("kind") == "stock"]
 
     def gain(minute: int) -> tuple[float | None, list[str]]:
         g, stale = 0.0, []
+        # review2 E2-3 (engine 7.2.4 audit): the shares count, as in the engine's check of the legs' last known prices: each stock leg
+        # at the underlying's last traded price at that minute against its recorded entry price (before, the options alone were judged)
+        for l in stock:
+            s_, e = data.spot(d, minute), _rec_in(l)
+            if s_ is None or e is None:
+                return None, []
+            g += _qty(l, units) * (s_ - e)
         for l in opts:
             exp, k, right = _d(l["expiration"]), float(l["strike"]), l["right"]
             p = data.last_price(d, exp, k, right, minute)
@@ -1305,10 +1313,22 @@ def _price_exit_timing(plan: S.Backtest, t: dict, data: "_Data", sample: bool) -
     if not _met(kind, g, lvl):
         probs.append(f"the record says the {kind} was met at {d} {_hhmm(m)}, but at the legs' last known prices then the "
                      f"{'gain' if kind == 'target' else 'loss'} was {g if kind == 'target' else -g:.2f} a unit, short of {lvl:.2f}")
+    named = set(pe.get("waited_for") or [])
     if not stale:
         probs.append(f"the record says the {kind} at {d} {_hhmm(m)} waited for a leg, but every leg had traded in the five minutes before")
-    elif sorted(stale) != sorted(pe.get("waited_for") or []):
-        probs.append(f"the legs without a recent trade at {_hhmm(m)} were {', '.join(stale)}; the record names {', '.join(pe.get('waited_for') or [])}")
+    elif not set(stale) <= named:
+        probs.append(f"the legs without a recent trade at {_hhmm(m)} were {', '.join(stale)}; the record names {', '.join(sorted(named))}")
+    else:
+        # engine 7.2.4 (review2 E2-6): waited_for names every leg without a recent trade at ANY minute of the wait, from the minute the
+        # condition was met to the minute before it was carried out; each leg named must have been one of them at some minute
+        seen, m_d = set(stale), _minute(D) if _ny(D).date() == d else 960
+        for mm in range(m + 1, m_d):
+            if named <= seen:
+                break
+            seen |= set(gain(mm)[1])
+        if not named <= seen:
+            probs.append(f"the record says the {kind} waited for {', '.join(sorted(named - seen))}, which had a recent trade at every minute "
+                         f"from {_hhmm(m)} to {_hhmm(m_d)}")
     e_d, e_m = _ny(int(t["entry_ts"])).date(), _minute(int(t["entry_ts"]))
     if (d, m - 1) > (e_d, e_m) and m - 1 > 570:
         g0, _ = gain(m - 1)
@@ -1753,8 +1773,12 @@ def _kind_record(t: dict, T: int | None, kind: str, exit_ts: int, prices: str = 
         # rulings R4 and R12: no exit was decided (the position simply reached expiration), so no session can be late
         probs.append(f"exit_sessions_late {t.get('exit_sessions_late')!r} recorded with no exit decided (exit_requested_ts is null): "
                      "it must be null (ruling R12, enforcing R4)")
-    if kind in ("on_time", "older_trade", "delayed") and settled:
-        probs.append(f"recorded as {kind}, but leg {settled[0].get('id')} was settled (the kind is then settlement)")
+    # engine 7.2.4 (review2 E2-5, docs/PLAN_BACKTEST.md): a leg settled at its own expiration on a session BEFORE the one on which a
+    # rule decided to close the rest is not part of that exit; the kind is that of the rule's exit. A leg settled on the session of the
+    # decision or later still makes the kind settlement
+    settling = [l for l in settled if not (T is not None and l.get("exit_ts") and _ny(int(l["exit_ts"])).date() < _ny(T).date())]
+    if kind in ("on_time", "older_trade", "delayed") and settling:
+        probs.append(f"recorded as {kind}, but leg {settling[0].get('id')} was settled (the kind is then settlement)")
     if kind == "on_time":
         if T is None or exit_ts != T:
             probs.append("recorded as on time, but it was not closed at the minute its exit was decided")
@@ -2333,7 +2357,9 @@ def _size(plan: S.Backtest, trades, per, info) -> dict:
                  "rounded down (one unit with at_least_one). The risk of one unit is recomputed from the legs' strikes and entry "
                  "prices; because the plan does not say whether it is measured before or after slippage and commissions, any count "
                  "between the one from the recorded prices without costs and the one from the fills with opening and closing "
-                 "commissions passes; a dollar of rounding in the account value is allowed when reinvesting.")
+                 "commissions passes; a dollar of rounding in the account value is allowed when reinvesting. Sized by the loss at the "
+                 "stop, the risk of one unit is the stop's level on the recorded entry prices plus the slippage of the entry fills and "
+                 "of the closing fills at the stop's prices (or the maximum loss when smaller), plus the commissions at most.")
 
 
 def _unit_risks(plan: S.Backtest, t: dict) -> tuple[float, float, str] | None:
@@ -2357,11 +2383,41 @@ def _unit_risks(plan: S.Backtest, t: dict) -> tuple[float, float, str] | None:
         x = plan.exits
         if x.stop_loss is None:
             return 0.0, 0.0, "sized on the loss at the stop, but the plan has no stop"
+        at_stop = _loss_at_stop_unit(plan, t, b[2])
+        if at_stop is not None:
+            # engine 7.2.4 (review2 E2-1): the money one unit loses when the stop fires: its level at recorded prices plus the slippage
+            # of the entry fills and of the closing fills at the stop's prices; that or the position's maximum loss, whichever is
+            # smaller, plus the commissions at most. value% of the premium after slippage (the sizing until 7.2.4) is refused
+            return min(at_stop, lo), at_stop + comm, ""
         credit = b[2] > 0
         stops = [_rule_level(x.stop_loss, abs(cash), "stop", credit)[0] for cash in (a[2], b[2])]
         # the loss at the stop, or that capped at the position's maximum loss: either reading of "the loss at the stop"
         lo, hi = min(min(stops), lo), max(stops) + comm
     return lo, hi, ""
+
+
+def _loss_at_stop_unit(plan: S.Backtest, t: dict, fill_cash: float) -> float | None:
+    """The loss of one unit when its stop fires, for a record whose stops are on recorded prices (engine 7.2.3 and later), worked out
+    from the record's own prices: the stop's level on the premium at the recorded prices the entry fills started from, plus the slippage
+    those fills paid (recorded cash less the cash at the fills), plus the slippage the closing fills are charged at the stop's prices
+    (the plan's dollars a share on every contract share, and its percentage of the value bought back or sold at the stop). None for an
+    older record (its stops were on prices after slippage) or when a recorded entry price is missing."""
+    if not _recorded(t):
+        return None
+    rec, shares = 0.0, 0.0
+    for l in t.get("legs") or []:
+        p = _rec_in(l)
+        if p is None:
+            return None
+        rec -= _signed(l) * _mult(l) * p
+        if l.get("kind", "option") == "option":
+            shares += abs(_signed(l)) * _mult(l)
+    basis = abs(rec) if abs(rec) > 1e-9 else max(_num(t.get("max_risk")) or 0.0, 1.0) / max(int(t.get("units") or 0), 1)
+    level = _rule_level(plan.exits.stop_loss, basis, "stop", rec > 0)[0]
+    if level <= 0:
+        return None
+    c = plan.costs
+    return level + max(0.0, rec - fill_cash) + c.slippage_dollars * shares + c.slippage_percent / 100 * abs(level + rec)
 
 
 # ----------------------------------------------------------------------------- 8. profit and loss

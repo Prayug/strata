@@ -125,12 +125,15 @@ def test_without_the_store_a_hole_cannot_be_decided_and_is_only_may_be_affected(
 
 
 def test_the_7_2_2_entries_do_not_apply_to_its_own_records():
-    # V13 fix 5: the engine is 7.2.3 now; its only entry (users-r1-A1) needs a target or stop with slippage, which this record has not
+    # V13 fix 5: the engine is 7.2.3 now; its only entry (users-r1-A1) needs a target or stop with slippage, which this record has not.
+    # V13 fix 7: the engine is 7.2.4; its entries (review2-E2-1: sized by the loss at the stop with slippage; users-r1-A2: a price exit
+    # with no price_exit record) do not apply to this record either
     from strata.config import ENGINE_VERSION
-    assert ENGINE_VERSION == "7.2.3"
+    assert ENGINE_VERSION == "7.2.4"
     AF.clear()
-    assert AF.stale(_bt(550.0, 548.69, engine="7.2.2"), _Store())["reasons"] == ["It was calculated by engine 7.2.2; the current engine is 7.2.3."]
-    assert AF.stale(_bt(550.0, 548.69, engine="7.2.3"), _Store()) is None
+    assert AF.stale(_bt(550.0, 548.69, engine="7.2.2"), _Store())["reasons"] == ["It was calculated by engine 7.2.2; the current engine is 7.2.4."]
+    assert AF.stale(_bt(550.0, 548.69, engine="7.2.3"), _Store())["reasons"] == ["It was calculated by engine 7.2.3; the current engine is 7.2.4."]
+    assert AF.stale(_bt(550.0, 548.69, engine="7.2.4"), _Store()) is None
 
 
 # ----------------------------------------------------------------------------- the audit's partial sessions (users r1, A15)

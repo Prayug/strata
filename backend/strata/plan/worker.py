@@ -8,12 +8,15 @@ multiplied without bound. So every study and every backtest of the toolkit runs 
   concurrency  at most `workers` calculations at once; a further one waits `wait_seconds` for a free worker, then is refused
   credentials  a worker's environment is cleared of every key, token and secret before it loads anything, and it is told to
                stay offline; it is given the market store's folder and nothing else
+  code         a worker runs a job only when the code on disk is the code of the server that sent it (`code_refusal`), so a
+               result never carries the fingerprint of code that did not calculate it
 
 A worker keeps what it has loaded, so the second question about an instrument is fast. `Inline` runs the same jobs in the
 calling process, without the limits; it is what the tests of everything else use.
 """
 from __future__ import annotations
 
+import hashlib
 import multiprocessing as mp
 import os
 import re
@@ -27,10 +30,52 @@ from pathlib import Path
 MEMORY_EXIT = 86
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 KEEP = frozenset({"STRATA_SECRET_STORE"})  # where credentials are KEPT (a word, not a credential): see scrub_environment
+CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
+NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py"})  # read-time only
+
+
+def calculation_code() -> str:
+    """In a development tree (the package runs from a git checkout, as the installed application does) a hash of the calculation
+    sources AS THEY ARE ON DISK NOW; "" outside a checkout. The toolkit puts the value it worked out when it was imported on
+    every result (strata.plan.toolkit.code_fingerprint); a worker compares that value with this one before each job."""
+    from strata.config import REPO_ROOT
+    if not (REPO_ROOT / ".git").exists():
+        return ""
+    root = Path(__file__).resolve().parents[1]
+    h = hashlib.sha256()
+    for pkg in CODE_PACKAGES:
+        for f in sorted((root / pkg).rglob("*.py")):
+            rel = f.relative_to(root).as_posix()
+            if rel in NOT_CALCULATION:
+                continue
+            try:
+                h.update(rel.encode() + b"\0" + f.read_bytes() + b"\0")
+            except OSError:
+                continue
+    return h.hexdigest()[:16]
+
+
+def code_refusal(expected: str | None) -> str:
+    """The sentence that refuses a job in a worker whose code is not the code of the server that sent it; "" when it is.
+
+    V13 fix7 (R2-2): a worker is a new process (spawn), started when first needed and again after one is killed, and it imports
+    what is on disk at that moment; the owner's application runs from a working tree that is edited while it runs. Before each
+    job (a worker imports the calculation modules lazily, so the files at the job's start are what it runs) two checks, both
+    of the contents, never the times: the code the engine started with (STRATA_ENGINE_CODE, `strata.desktop.code_check`, as
+    api/jobs.py does), and the calculation sources against `expected`, the fingerprint the server puts on the result (None: not
+    sent, nothing to compare). Either one different refuses with the same CODE_CHANGED sentence: nothing is calculated."""
+    from strata.desktop import CODE_CHANGED, code_check
+    chk = code_check()
+    if not chk["same"]:
+        return chk["sentence"]
+    if expected is not None and calculation_code() != expected:
+        return CODE_CHANGED
+    return ""
 
 
 class JobError(Exception):
-    """A calculation that did not produce a result. `kind`: busy | timeout | memory | invalid_plan | unsupported | internal."""
+    """A calculation that did not produce a result. `kind`: busy | timeout | memory | invalid_plan | unsupported | internal |
+    code_changed (the worker's code is not the server's: `code_refusal`)."""
 
     def __init__(self, kind: str, message: str, problems: list | None = None):
         super().__init__(message)
@@ -130,9 +175,10 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
             return
         if msg is None:
             return
-        name, payload = msg
+        name, payload, code = (tuple(msg) + (None,))[:3]  # code: the fingerprint the server puts on the result (R2-2)
         try:
-            out = ("ok", jobs.run(name, payload, root))
+            refusal = code_refusal(code)
+            out = ("error", {"kind": "code_changed", "message": refusal}) if refusal else ("ok", jobs.run(name, payload, root))
         except BaseException as e:  # a worker never dies of a job's error; it reports it
             out = ("error", jobs.describe(e))
         try:
@@ -164,8 +210,10 @@ class Inline:
 class Pool:
     """A fixed number of worker processes, started when first needed and replaced when one is killed."""
 
-    def __init__(self, root: Path | str | None = None, workers: int = 2, memory_mb: int = 4096, wait_seconds: float = 30.0):
+    def __init__(self, root: Path | str | None = None, workers: int = 2, memory_mb: int = 4096, wait_seconds: float = 30.0,
+                 code: str | None = None):
         self.root = str(root) if root is not None else None
+        self.code = code  # the fingerprint of the server's calculation code; None: the toolkit's (`_server_code`)
         self.workers, self.memory_mb, self.wait_seconds = max(1, int(workers)), int(memory_mb), float(wait_seconds)
         self._ctx = mp.get_context("spawn")
         self._free = threading.BoundedSemaphore(self.workers)
@@ -215,7 +263,7 @@ class Pool:
                 slot = self._idle.pop()
             p, conn = self._worker(slot)
             try:
-                conn.send((name, payload))
+                conn.send((name, payload, self._server_code()))  # the worker refuses the job when its code is not this one
                 ready = conn.poll(seconds)
             except (BrokenPipeError, OSError):
                 ready = True  # the worker is gone: the read below finds out why
@@ -239,6 +287,13 @@ class Pool:
                 with self._lock:
                     self._idle.append(slot)
             self._free.release()
+
+    def _server_code(self) -> str:
+        """The code fingerprint this server puts on the results it stores: the one the toolkit worked out when it was imported."""
+        if self.code is not None:
+            return self.code
+        from strata.plan.toolkit import code_fingerprint
+        return code_fingerprint()
 
     def close(self) -> None:
         for slot in list(self._procs):

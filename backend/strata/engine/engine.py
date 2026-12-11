@@ -2200,10 +2200,17 @@ def exit_kind(p: Position) -> tuple[str, int | None]:
         return "unavailable", None
     kinds = set()
     t_day = _et_day(T) if T is not None else None
+    settled_before = False
     for l in p.legs:
         if l.kind != "option" or not l.closed_qty:
             continue
         if getattr(l, "exit_basis", None) is not None or l.exit_reason in SETTLED_LEG_REASONS:
+            # engine 7.2.4 (review2 E2-5): a leg settled at its own expiration on a session BEFORE the one on which a rule decided to
+            # close the rest is not part of that exit: the kind is the kind of the exit the rule made (before, a 0 DTE leg settled days
+            # earlier made a stop on the far leg a "settlement", which the audit, judging the rule's exit, called on time)
+            if T is not None and l.exit_ts and _et_day(int(l.exit_ts)) < t_day:
+                settled_before = True
+                continue
             kinds.add("settlement")
             continue
         fill = int(l.exit_ts or 0)
@@ -2216,7 +2223,7 @@ def exit_kind(p: Position) -> tuple[str, int | None]:
             kinds.add("delayed")
         else:
             kinds.add("older_trade" if (l.exit_age or 0) > 0 else "on_time")
-    kind = next((k for k in EXIT_KIND_ORDER if k in kinds), "on_time")
+    kind = next((k for k in EXIT_KIND_ORDER if k in kinds), "settlement" if settled_before else "on_time")
     late = cal.trading_days_between(t_day, _et_day(p.exit_ts)) if T is not None and p.exit_ts else None
     return kind, late
 
@@ -2236,6 +2243,28 @@ def _price_exit(p: Position) -> dict | None:
     out["late_seconds"] = max(0, int(p.exit_ts) - int(pe["condition_ts"]))
     out["late"] = out["late_seconds"] > 0
     return out
+
+
+def _price_exit_unfilled(p: Position) -> dict | None:
+    """A target, stop or trailing stop met on the legs' last known prices that was never carried out (engine 7.2.4, review2 E2-4): its
+    condition still stood when the trade ended by another rule or by settlement on that session, because a leg had no recent trade
+    again (a price exit is carried out only when every leg has one). `reason` (the stop first when several stood), `condition_ts` (the
+    first minute it was met, ISO, New York), `waited_for` (every leg without a recent trade during the wait), `level_pnl` (the rule's
+    level, whole position at recorded prices; None for a trailing stop), `beyond_level_dollars` (for a stop, how much worse than its
+    level the trade ended at recorded prices, before costs; 0 when not worse, and 0 for any other rule). None for every other trade."""
+    pc = p.price_cross
+    if p.price_exit or not pc or not p.exit_ts or p.unresolved or pc.get("date") != _et_day(p.exit_ts).isoformat():
+        return None
+    rules = pc.get("rules") or {}
+    reason = next((r for r in ("stop_loss", "trailing_stop", "profit_target") if r in rules), None)
+    if reason is None:
+        return None
+    e = rules[reason]
+    level = e.get("level_pnl")
+    ended = p.trigger_pnl(bool(pc.get("use_mid")), 0.0)  # every leg is closed: its entry and exits at recorded prices
+    beyond = max(0.0, float(level) - ended) if reason == "stop_loss" and level is not None else 0.0
+    return {"reason": reason, "condition_ts": cal.to_et(int(e["ts"]) * 1_000_000_000).isoformat(), "waited_for": list(e.get("waited_for") or []),
+            "level_pnl": _num(level) if level is not None else None, "beyond_level_dollars": round(beyond, 6)}
 
 
 def trade_record(p: Position, bt: Backtester) -> dict:
@@ -2321,7 +2350,7 @@ def trade_record(p: Position, bt: Backtester) -> dict:
         # on this position's option fills over the option shares filled (entry and exits)
         "trigger_basis": "recorded", "entry_rec_cash": _num(p.entry_rec_cash), "trigger_premium": p.trigger_basis,
         "fill_slippage": p.opt_fill_slip, "fill_shares": p.opt_fill_shares,
-        "price_exit": _price_exit(p),
+        "price_exit": _price_exit(p), "price_exit_unfilled": _price_exit_unfilled(p),
     }
     if p.unresolved:
         # no exit price exists: every value that would need one is null (no old mark stands in for it)

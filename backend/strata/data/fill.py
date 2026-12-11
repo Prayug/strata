@@ -14,6 +14,7 @@ What it never does:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from contextlib import contextmanager
@@ -452,7 +453,10 @@ def rerun(record: dict, store) -> dict:
     """Run the stored plan again with the stored question, the way the website runs a backtest (`/api/plan/run`). The new
     result names this one in its origin (`run_again_from`), so each one's page leads to the other."""
     from strata.ai.toolagent import toolkit
-    return toolkit(store).run_again(record)
+    kit = toolkit(store)
+    by = getattr(kit, "made_by", None)  # a person's button on a page started this, not the website's assistant (users r2 A9)
+    with (by("page") if by else contextlib.nullcontext()):
+        return kit.run_again(record)
 
 
 def run_job(payload: dict, progress: Callable | None = None, should_cancel: Callable | None = None, store=None) -> dict:

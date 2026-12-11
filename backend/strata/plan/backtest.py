@@ -1822,6 +1822,12 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
             first = ("This is a limit of the recorded prices, not a fault in the plan's wording: an option with no stored price on that session (it did not "
                      "trade, or its strike is outside the strikes stored for that day) has no price to close it at, and none is guessed. A strike nearer "
                      "the money, a nearer expiration, or holding to expiration meets this less often or not at all.")
+        elif [c["name"] for c in bad] == ["each trade was a credit or a debit as the plan's multiple of the entry price implies"]:
+            # users_r2 D7: not a defect: with slippage charged on each leg a small credit becomes a debit (or the reverse), and the
+            # plan's target or stop multiple then means the opposite of what it says
+            first = ("This is about the plan, not a fault in the calculation: on some entries the position opened for a debit while the "
+                     "plan's target or stop is a multiple meant for a credit (or the reverse). With slippage charged on each leg, a credit "
+                     "smaller than the slippage becomes a debit. The check lists the trades; a larger credit or a smaller slippage avoids it.")
         else:
             first = "A failed check is a defect to report, not a result."
         rec["figures"], rec["unconfirmed_figures"] = {}, f
@@ -1856,12 +1862,22 @@ def late_price_exits(trades: list[dict]) -> dict:
     waits = sorted(float(pe.get("late_seconds") or 0) / 60 for _, pe in late)
     beyond = sum(float(pe.get("beyond_level_dollars") or 0) for _, pe in late if pe.get("reason") == "stop_loss")
     ex = max(late, key=lambda x: float(x[1].get("late_seconds") or 0)) if late else None
-    return {"recorded": any(t.get("trigger_basis") == "recorded" for t in trades), "price_exits": len(pes), "count": len(late),
-            "stops": sum(1 for _, pe in late if pe.get("reason") == "stop_loss"),
-            "median_wait_minutes": round(float(statistics.median(waits)), 2) if waits else None, "longest_wait_minutes": round(waits[-1], 2) if waits else None,
-            "loss_beyond_stop_dollars": round(beyond, 2),
-            "example": {"trade": ex[0].get("id"), "entry_date": ex[0].get("entry_date"), "reason": ex[1].get("reason"),
-                        "waited_for": ex[1].get("waited_for")} if ex else None}
+    out = {"recorded": any(t.get("trigger_basis") == "recorded" for t in trades), "price_exits": len(pes), "count": len(late),
+           "stops": sum(1 for _, pe in late if pe.get("reason") == "stop_loss"),
+           "median_wait_minutes": round(float(statistics.median(waits)), 2) if waits else None, "longest_wait_minutes": round(waits[-1], 2) if waits else None,
+           "loss_beyond_stop_dollars": round(beyond, 2),
+           "example": {"trade": ex[0].get("id"), "entry_date": ex[0].get("entry_date"), "reason": ex[1].get("reason"),
+                       "waited_for": ex[1].get("waited_for")} if ex else None}
+    # engine 7.2.4 (review2 E2-4): a target or stop met on the legs' last known prices and never carried out (the trade ended by another
+    # rule or by settlement while it stood; each trade's `price_exit_unfilled`). Only when every trade carries the field (7.2.4 and
+    # later): an older record has none of these keys, which means "not recorded", never zero
+    if all("price_exit_unfilled" in t for t in trades):
+        nc = [t["price_exit_unfilled"] for t in trades if isinstance(t.get("price_exit_unfilled"), dict)]
+        stops = [u for u in nc if u.get("reason") == "stop_loss"]
+        out["never_carried_out"] = len(nc)
+        out["never_carried_out_stops"] = len(stops)
+        out["never_carried_out_beyond_stop_dollars"] = round(sum(float(u.get("beyond_level_dollars") or 0) for u in stops), 2)
+    return out
 
 
 def fill_slippage_per_share(trades: list[dict]) -> float | None:

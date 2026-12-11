@@ -329,6 +329,25 @@ def _price_exit_slipped(rec: dict) -> bool | None | str:
             "with slippage charged on the fills only. Running it again gives the corrected result; its trades and every figure can change.")
 
 
+def _sized_at_stop_slipped(rec: dict) -> bool | None:
+    """review2 E2-1 (engine 7.2.4): a backtest sized by the loss at the stop with slippage above zero. From 7.2.3 the stop fired at its
+    level on recorded prices while the sizing still took value% of the premium after slippage, which left out the slippage of the entry
+    and of the closing fills: the position was larger than the budget allows. None when the record does not say its costs."""
+    z = _plan(rec).get("size") if isinstance(_plan(rec).get("size"), dict) else {}
+    if z.get("basis") != "stop_loss" or not str(z.get("type") or "").startswith("risk"):
+        return False
+    c = _plan(rec).get("costs")
+    if not isinstance(c, dict):
+        return None
+    return bool(float(c.get("slippage_percent") or 0) or float(c.get("slippage_dollars") or 0))
+
+
+def _price_exit_unrecorded(rec: dict) -> bool:
+    """users r1 A2 (engine 7.2.3): a backtest with at least one trade closed by a price rule (target, stop, trailing stop) whose record
+    has no price_exit. Before 7.2.3 such a rule was held while a leg had no fresh trade, and nothing says when its level was reached."""
+    return any(t.get("exit_reason") in ("profit_target", "stop_loss", "trailing_stop") and not t.get("price_exit") for t in _trades(rec))
+
+
 @dataclass(frozen=True)
 class Fix:
     key: str                      # the audit finding it corrects
@@ -414,6 +433,15 @@ FIXES: tuple[Fix, ...] = (
         "An entry skipped because no stored contract had a recent price, while the contract asked for lies beyond the strikes stored "
         "for the session, is now counted as a strike not stored instead of as no recorded price within five minutes; no trade or "
         "figure changes, only how its skipped entries are counted."),
+    # 7.2.3, users r1 A2 (decided by review2 LEAD item 7): a price exit with no record of when its level was reached. "May be" only:
+    # whether the rule waited for a leg is not in an older record
+    Fix("users-r1-A2", "7.2.3", ("backtest",), lambda rec: None if _price_exit_unrecorded(rec) else False,
+        "Before engine 7.2.3 a target or stop was held while a leg had no fresh trade, and the record does not say when its level was "
+        "reached."),
+    # 7.2.4, the second adversarial review (fixes/w7-eng.md E2-1)
+    Fix("review2-E2-1", "7.2.4", ("backtest",), _sized_at_stop_slipped,
+        "It is sized by the loss at the stop and has slippage: its position sizes were too large (the loss at the stop left the "
+        "slippage out); every dollar figure changes."),
     # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md); these are the only entries a futures record is tested against
     Fix("futures-F1", "7.2.1", ("future",), _futures_loss_limit_overnight,
         "Its daily loss limit now counts a trade carried overnight against the trade date it is in, so trades and figures can differ."),
@@ -485,6 +513,11 @@ def _stored_sessions(store, symbol: str, which: str) -> list[str]:
     try:
         if which == "options":
             days = sorted({d.isoformat() for d in store.option_days(symbol, obs="trade")})
+        elif which == "eod_options":  # the end-of-day option quotes a backtest on them reads (the one dataset backtest.option_sessions names)
+            from strata.plan.backtest import option_sessions
+            days = sorted({d.isoformat() if isinstance(d, date) else str(d)[:10] for d in option_sessions(store, symbol, "end_of_day")[1]})
+            if not days:
+                return []  # no end-of-day quotes stored now: nothing is known of data added since, never another source's sessions
         if not days:
             df = store.read_daily(symbol)
             days = [d.isoformat() if isinstance(d, date) else str(d)[:10] for d in df["date"].to_list()]
@@ -495,10 +528,23 @@ def _stored_sessions(store, symbol: str, which: str) -> list[str]:
     return days
 
 
+def _source(rec: dict) -> str:
+    """Which stored sessions a record's period was cut to (review2 R2-4): a backtest's own price source (`prices.used`: the recorded
+    intraday option trades, the end-of-day option quotes, or prices modeled from the underlying's bars), a study's daily bars. Before,
+    every backtest was measured against the intraday trades, so an end-of-day backtest tested to the last stored end-of-day quote was
+    told hundreds of sessions had been stored after it."""
+    if rec.get("source"):
+        return str(rec["source"])  # worked out already (facts_of)
+    if rec.get("kind") != "backtest":
+        return "daily"
+    used = (rec.get("prices") or {}).get("used") if isinstance(rec.get("prices"), dict) else None
+    return {"end_of_day": "eod_options", "modeled": "daily"}.get(str(used or _plan(rec).get("prices")), "options")
+
+
 def sessions_after(store, rec: dict, sp: dict | None) -> int:
     if store is None or sp is None or not sp.get("open") or rec.get("asset_class") == "future" or not rec.get("symbol"):
         return 0
-    days = _stored_sessions(store, str(rec["symbol"]), "options" if rec.get("kind") == "backtest" else "daily")
+    days = _stored_sessions(store, str(rec["symbol"]), _source(rec))
     return sum(1 for d in days if d > sp["last"])
 
 
@@ -545,7 +591,8 @@ def facts_of(path: Path, rec: dict | None = None, store=None) -> dict | None:
     if not isinstance(rec, dict):
         return None
     f = {"engine": rec.get("engine_version") or None, "current": current(), "engine_reasons": engine_reasons(rec, store), "span": span(rec),
-         "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec)}
+         "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
+         "source": _source(rec)}
     with _kept_lock:
         _kept[str(path)] = (*sig, f)
     return f
@@ -555,7 +602,7 @@ def stale_of_facts(f: dict | None, store=None) -> dict | None:
     if f is None:
         return None
     reasons = list(f["engine_reasons"])
-    n = sessions_after(store, {"symbol": f["symbol"], "kind": f["kind"], "asset_class": f["asset_class"]}, f["span"])
+    n = sessions_after(store, {"symbol": f["symbol"], "kind": f["kind"], "asset_class": f["asset_class"], "source": f.get("source")}, f["span"])
     if n:
         reasons.append(f"Its period has no end date, and {n:,} session{'s were' if n != 1 else ' was'} stored after its last one "
                        f"({f['span']['last']}).")

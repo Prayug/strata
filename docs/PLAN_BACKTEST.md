@@ -321,7 +321,17 @@ keeps each trade's premium at recorded prices (`entry_rec_cash`, `trigger_premiu
   (`beyond_level_dollars`). Its exit kind is "delayed" and its reason says so ("stop reached at 13:43 on the legs' last known
   prices, carried out 11 minutes later: the 575 put had not traded"), never "at the planned time". The result counts them
   (`figures.late_price_exits`: how many, the median and the longest wait, the total loss beyond the stop levels). A wait never
-  reaches back into an earlier session. Whether such a leg should instead be valued at its last price, or the short leg closed
+  reaches back into an earlier session. From engine 7.2.4 the first minute is kept for each rule on its own and is forgotten the
+  first minute that rule is not met, so the record of a stop names the minute the stop was met (before, the first minute any target
+  or stop was), and `waited_for` names every leg that had no recent trade at any minute of the wait.
+- **A target or stop met on last known prices and never carried out is recorded** (engine 7.2.4). When the trade ends by another
+  rule or by settlement while such a condition still stands (the leg never traded again that session), the trade carries
+  `price_exit_unfilled`: the rule (`reason`, the stop first when several stood), the minute it was first met (`condition_ts`), the
+  legs waited for (`waited_for`), the rule's level (`level_pnl`, whole position at recorded prices) and, for a stop, how much worse
+  than its level the trade ended at recorded prices before costs (`beyond_level_dollars`; 0 when not worse and for every other
+  rule). The close instant that values an expiring leg that never traded again at its settlement is the trade's end, not a leg
+  trading again. `figures.late_price_exits` counts them: `never_carried_out`, `never_carried_out_stops` and
+  `never_carried_out_beyond_stop_dollars`. A record made before 7.2.4 has none of these keys: absent means not recorded, never zero. Whether such a leg should instead be valued at its last price, or the short leg closed
   alone, would change how trades are executed; it is not done.
 
 A position BOUGHT at a recorded entry price of $1.00 a share ($100 a unit), whatever its fill after slippage:
@@ -428,7 +438,10 @@ end-of-day quotes and modeled prices no trade print is used: a leg carries no pr
 | `unavailable` | not at all: no exit price exists (the `_unresolved` list) |
 
 When the legs end in different ways, the kind is the first that applies in this order: unavailable, settlement, delayed,
-older_trade, on_time. A late exit is not a failure in itself: one that is labelled as what it is and is the earliest the
+older_trade, on_time. A leg settled at its own expiration on a session BEFORE the one on which a rule decided to close the rest
+(the near leg of a diagonal or calendar that expired days earlier) is not part of that exit: the kind is that of the exit the rule
+made (engine 7.2.4; before, such a trade was called a settlement while the audit judged the rule's exit on time, and the result was
+withheld). A leg settled on the session of the decision or later still makes the kind `settlement`. The audit uses the same rule. A late exit is not a failure in itself: one that is labelled as what it is and is the earliest the
 rules allow passes the audit's `exits` check. A delayed, older-trade or settled-after-waiting exit is never counted,
 described or labelled as on time; a note counts each kind (section 11). Records made before 7.1.0 carry none of these
 fields, and no reader guesses them.
@@ -492,8 +505,14 @@ Units are rounded down.
 - **The risk of one unit** (`basis` `"max_loss"`, the default) is its maximum loss at expiration, worked out from the
   strikes and the entry fills (slippage included, commissions not). It needs one expiration for every leg and no more
   calls sold than bought (100 shares count as one); otherwise the plan is refused.
-- `basis` `"stop_loss"` (risk sizes only, and only with a stop): the loss at the stop, `percent` of the premium or the
-  stop's dollars, capped at the maximum loss. The real loss can be larger when the price jumps through the stop.
+- `basis` `"stop_loss"` (risk sizes only, and only with a stop): the loss at the stop, capped at the maximum loss. From engine
+  7.2.4 that is the money one unit loses when its stop fires: the stop's level at recorded prices (`percent` of the premium at the
+  recorded prices the entry fills start from, or the stop's dollars), plus the slippage the entry fills paid, plus the slippage the
+  closing fills are charged at the stop's prices (the dollars a share on every contract share, and the percentage of the value
+  bought back or sold at the stop); commissions are not counted. Before 7.2.4 it was `percent` of the premium after slippage,
+  which for a position sold for a credit is smaller, so slippage bought more units: a $600 budget at $0.01 a share bought 100
+  units of a spread sold at 0.09 / 0.01 that lost $1,200 at its stop (now 50 units, $600). The audit's range for the risk of one
+  unit uses the same formula and refuses the old size. The real loss can be larger when the price jumps through the stop.
 - Premium sizes are for positions that cost money to open. A plan whose legs are all sold is refused; a moment at which
   the position takes in a credit is skipped.
 - `at_least_one`: one unit when the budget covers less than one. Otherwise such a moment is skipped ("the size came to

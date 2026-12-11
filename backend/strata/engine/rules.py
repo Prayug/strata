@@ -272,13 +272,41 @@ class RuleStrategy(Strategy):
                 return
             val += pos.shares * s
         pnl = pos.trigger_pnl(use_mid, val)
-        hits = self._price_rules(pos, pnl, self._open_pnl(pos, pnl, use_mid, val), commit=False)[0]
+        hits, tgt_thr, stop_thr, _ = self._price_rules(pos, pnl, self._open_pnl(pos, pnl, use_mid, val), commit=False)
         if not hits:
             pos.price_cross = None
             return
-        if pos.price_cross is None:  # the legs named are the ones without a recent trade at that first minute
-            reasons = {r for r, _ in hits}
-            pos.price_cross = {"ts": int(ctx.t), "day": ctx.today_num, "reason": next(r for r in PRIORITY if r in reasons), "waited_for": waited, "pnl": pnl}
+        # engine 7.2.4 (review2 E2-2, E2-6): the first minute is kept PER RULE, and a rule's entry is dropped at the first minute it is
+        # not met, so the record of a stop names the minute the STOP was met (before, the first minute any target or stop was: a target
+        # met at 11:00 and a stop reached when the leg traded at 11:21 was reported as "stop reached at 11:00"). waited_for gathers every
+        # leg without a recent trade at any minute of that rule's wait (before, only those of its first minute)
+        reasons = {r for r, _ in hits}
+        pc = pos.price_cross if pos.price_cross is not None else {"day": ctx.today_num, "date": str(ctx.today)[:10], "use_mid": use_mid, "rules": {}}
+        rules = pc["rules"]
+        for r in [r for r in rules if r not in reasons]:
+            del rules[r]
+        for r in reasons:
+            if r not in PRICE_EXITS:
+                continue
+            e = rules.get(r)
+            if e is None:
+                level = stop_thr if r == "stop_loss" else tgt_thr if r == "profit_target" else None
+                rules[r] = {"ts": int(ctx.t), "waited_for": list(waited), "pnl": pnl, "level_pnl": level}
+            else:
+                e["waited_for"] += [w for w in waited if w not in e["waited_for"]]
+        pos.price_cross = pc if rules else None
+
+    @staticmethod
+    def _settles_unprinted(ctx: Context, pos: Position) -> bool:
+        """Whether an open option leg expiring this session has no trade within the recent-price age: at the close instant its value
+        is then its settlement value, not a price it traded at."""
+        max_age = ctx.bt.max_age
+        for l in pos.legs:
+            if l.is_open and l.kind == "option" and l.exp == ctx.today_num:
+                lk = l.lk_ts
+                if not (isinstance(lk, (int, float)) and math.isfinite(lk)) or ctx.t - lk > max_age:
+                    return True
+        return False
 
     def _record_price_exit(self, ctx: Context, pos: Position, chosen: str, hits: list, pnl: float, tgt_thr, stop_thr) -> list:
         """Write what the record says of a price exit decided now (Position.price_exit), and, when its condition had been met earlier on
@@ -286,6 +314,7 @@ class RuleStrategy(Strategy):
         cross = pos.price_cross
         if cross is not None and cross.get("day") != ctx.today_num:
             cross = None
+        cross = (cross or {}).get("rules", {}).get(chosen)  # only the rule carried out now: another rule's minute is not this one's
         first = int(cross["ts"]) if cross and int(cross["ts"]) < ctx.t else int(ctx.t)
         level = stop_thr if chosen == "stop_loss" else tgt_thr if chosen == "profit_target" else None
         pe = {"reason": chosen, "condition_ts": first, "decided_ts": int(ctx.t), "waited_for": list(cross["waited_for"]) if first < ctx.t else [],
@@ -326,8 +355,18 @@ class RuleStrategy(Strategy):
             # engine 7.2.3: at recorded prices (see _price_rules)
             pnl = pos.trigger_pnl(use_mid)
             hits, tgt_thr, stop_thr, pct = self._price_rules(pos, pnl, self._open_pnl(pos, pnl, use_mid, None), commit=True)
-            if not hits:
+            if pos.price_cross is not None and ctx.is_last_tick and self._settles_unprinted(ctx, pos):
+                pass  # the close instant values an expiring leg that never traded again at its settlement: that is the trade's end, not a
+                # leg trading again, so a condition standing on the last known prices still stands for the record (review2 E2-4)
+            elif not hits:
                 pos.price_cross = None
+            elif pos.price_cross is not None:  # a rule no longer met loses its first minute (E2-2); one still met keeps it
+                met = {r for r, _ in hits}
+                rules = pos.price_cross.get("rules", {})
+                for r in [r for r in rules if r not in met]:
+                    del rules[r]
+                if not rules:
+                    pos.price_cross = None
         elif self._has_price_rules():
             self._note_cross(ctx, pos, use_mid)
         front = pos.front_dte(ctx.today_num)
@@ -573,6 +612,30 @@ class RuleStrategy(Strategy):
             ctx.log("roll_failed", f"roll re-entry rejected: {why}", pos)
 
     # ------------------------------------------------------------------ entries
+    @staticmethod
+    def _loss_at_stop(ctx: Context, sl, cash: float, rec_cash: float, contracts: float, bpr: float = 1.0) -> float:
+        """The money one unit loses when its stop fires, for sizing by the loss at the stop (engine 7.2.4). Since 7.2.3 the stop fires
+        when the loss at RECORDED prices reaches its level (value% of the recorded premium, or the dollars); the money lost then is that
+        level plus the slippage the entry fills paid (recorded cash less the cash after slippage) plus the slippage the closing fills are
+        charged at the stop's prices: the per-share slippage on every contract share, and the percentage of the value bought back or
+        sold at the stop. Until 7.2.3 the sizing used value% of the premium AFTER slippage, which for a position sold for a credit is
+        smaller, so the higher the slippage the more units were bought for the same budget (review E2-1: $600 budget, $0.01 a share,
+        100 units that lost $1,200 at the stop). No commission is counted, as in the maximum-loss basis. At zero slippage the figure is
+        the level itself, to the bit, as before."""
+        ex = ctx.bt.ex
+        basis = abs(rec_cash) if abs(rec_cash) > 1e-9 else max(bpr, 1.0)  # the premium Position.trigger_basis measures against
+        level = basis * sl.value / 100 if sl.mode == "pct" else float(sl.value)
+        if level <= 0:
+            return level
+        entry_slip = max(0.0, rec_cash - cash)
+        # the value of the open legs at recorded prices when the stop fires: trigger P&L = rec_cash + value = -level
+        at_stop_value = abs(level + rec_cash)
+        pct, per = ex.extra_slippage_pct / 100.0, ex.slippage_per_contract
+        exit_slip = per * contracts + pct * at_stop_value
+        if not ex.slippage_percent_first:
+            exit_slip += pct * per * contracts  # execution.fill_price scales the per-share slippage by the percentage too
+        return level + entry_slip + exit_slip
+
     def _units(self, ctx: Context, sel) -> tuple[int, str]:
         s = self.cfg.sizing
         if s.daily_loss_stop:
@@ -616,6 +679,8 @@ class RuleStrategy(Strategy):
         mult = ctx.bt.metas[self.symbol].multiplier
         spot = ctx.price()
         cash = 0.0
+        rec_cash = 0.0  # the same entry at the recorded prices the fills start from, before slippage (engine 7.2.4: the stop's level)
+        contracts = 0.0  # shares of option contracts in one unit (contracts x multiplier): what per-share slippage is charged on
         legs = []
         shares = 0.0
         from strata.engine.engine import fill_price
@@ -623,10 +688,14 @@ class RuleStrategy(Strategy):
             if x.row < 0:
                 shares += x.leg.sign * x.leg.quantity
                 cash -= x.leg.sign * x.leg.quantity * spot
+                rec_cash -= x.leg.sign * x.leg.quantity * spot
                 continue
-            px = fill_price(float(ch.bid[x.row]), float(ch.ask[x.row]), x.leg.sign, ctx.bt.ex)
+            b_, a_ = float(ch.bid[x.row]), float(ch.ask[x.row])
+            px = fill_price(b_, a_, x.leg.sign, ctx.bt.ex)
             q = x.leg.sign * x.leg.quantity
             cash -= q * mult * px
+            rec_cash -= q * mult * recorded_price(b_, a_, x.leg.sign, ctx.bt.ex)
+            contracts += abs(q) * mult
             legs.append(MLeg(bool(ch.is_call[x.row]), float(ch.strike[x.row]), q, mult, float(ch.mid[x.row])))
         R = requirement(legs, shares, spot, ctx.bt.cfg.capital.margin_model)
         bpr = max(R - cash, 1e-9)
@@ -649,7 +718,7 @@ class RuleStrategy(Strategy):
             risk = maxloss
             sl = self.cfg.exits.stop_loss
             if s.risk_basis == "stop" and sl.enabled:
-                at_stop = abs(cash) * sl.value / 100 if sl.mode == "pct" else float(sl.value)
+                at_stop = self._loss_at_stop(ctx, sl, cash, rec_cash, contracts, bpr)
                 if at_stop > 0:
                     risk = min(at_stop, maxloss)
         else:
