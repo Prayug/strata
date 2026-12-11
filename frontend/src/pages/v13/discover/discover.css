@@ -28,3 +28,15 @@
 .v12 .dv-family { padding: 16px 0; border-top: 1px solid var(--rule); }
 .v12 .dv-family h3 { font-family: var(--serif); font-size: 18px; color: var(--paper); margin-bottom: 6px; }
 @media (max-width: 720px) { .v12 .dv-rows li { grid-template-columns: 1fr; gap: 4px; } .v12 .dv-classes { grid-template-columns: 1fr 1fr; } }
+/* final walk D4/D7: the read-only record said at the top; the key to the terms of the teams' notes */
+.v12 .dv-read-only { font-size: 14px; line-height: 1.6; color: var(--paper-2); border-left: 2px solid var(--amber); padding: 4px 0 4px 14px; }
+.v12 .dv-read-only b { color: var(--paper); font-weight: 600; }
+.v12 .dv-notes-key { margin: 0 0 16px; }
+.v12 .dv-notes-key dl { margin: 8px 0 0; }
+.v12 .dv-notes-key dl > div { margin: 4px 0; }
+.v12 .dv-notes-key dt { display: inline; color: var(--paper-2); }
+.v12 .dv-notes-key dt::after { content: ": "; }
+.v12 .dv-notes-key dd { display: inline; margin: 0; }
+/* V13 fix9: a split table's row labels wrap, so the Validation column fits at 1100 px (the options table cut it off) */
+.v12 .dv-split-wrap table.v12-table td:first-child { white-space: normal; min-width: 13em; }
+.v12 .dv-split-wrap table.v12-table td { overflow-wrap: anywhere; }

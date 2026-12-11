@@ -17,7 +17,13 @@ export interface Summary {
   investigation_limits?: { defaults: Limits; hard_caps: Limits; max_grid: number };
   /** why nothing can be added to this lab record (a merged program record), or null */
   read_only?: string | null;
+  /** contract C-B: what the owner can do about a read-only record, in plain words, or null */
+  read_only_help?: string | null;
 }
+
+/** contract C-A: the unit of a lab figure: basis points of the amount traded (a share rule) or dollars (an options plan) */
+export type LabUnit = "bp" | "usd";
+export type ValidationState = "ok" | "refused" | "none";
 
 export interface FindingRow {
   id: string; class: LabClass; title: string; family: string; team: string | null; investigation: string | null; symbol?: string | null;
@@ -31,6 +37,8 @@ export interface FindingRow {
   also_recorded_as?: string[];
   /** trials_family / trials_program are the registry's distinct configurations now; these are what the finding recorded when written */
   trials_family_when_written?: number | null; trials_program_when_written?: number | null;
+  /** contract C-A: the row's figures in their own unit (dev_mean_bp/val_mean_bp are null for an options row), and validation's state */
+  unit?: LabUnit; dev_mean?: number | null; val_mean?: number | null; validation?: ValidationState; validation_reason?: string | null;
 }
 export interface FindingsResponse { findings: FindingRow[]; total: number; trials_program: number; total_recorded?: number; merged?: number }
 
@@ -43,9 +51,14 @@ export interface SplitFigures {
   placebo: { p: number | null; mean_bp: number | null; range_95: [number, number] | null; draws: number | null } | null;
   mean_bp_2x: number | null; mean_bp_4x: number | null; mean_bp_optimistic: number | null; win_rate: number | null; profit_factor: number | null;
   max_drawdown_bp: number | null; worst_day_bp: number | null; exits: Record<string, number> | null; time: string | null; data_fingerprint: string | null;
+  /** contract C-A: the same figures in their own unit. An options split (usd) has the backtest's own per-trade interval and two-sided
+   * t-test p (`p_value`), its worst TRADE (`worst_kind`), and no drift, placebo or cost-stress figures (null) */
+  unit?: LabUnit; mean?: number | null; ci?: [number | null, number | null] | null; p_value?: number | null; p_kind?: "one_sided_bootstrap" | "two_sided_t";
+  mean_2x?: number | null; mean_4x?: number | null; excess_mean?: number | null; excess_ci?: [number | null, number | null] | null;
+  worst?: number | null; worst_kind?: "day" | "trade"; max_drawdown?: number | null; net_total?: number | null; headline?: string | null;
 }
 export interface Heatmap { x: string; y: string | null; x_values: unknown[]; y_values: unknown[]; z: (number | null)[][]; metric: string; marked?: unknown; fixed?: Record<string, unknown> }
-export interface Cumulative { split: string; evaluation: string; sessions: number; x: (string | number)[]; x_kind: "date" | "session_index"; y_bp: number[] }
+export interface Cumulative { split: string; evaluation: string; sessions: number; x: (string | number)[]; x_kind: "date" | "session_index"; y_bp: number[] | null; unit?: LabUnit; y?: number[] }
 export interface FindingFull {
   record: Record<string, any>;
   splits: SplitFigures[];
@@ -56,6 +69,11 @@ export interface FindingFull {
   holdout: { available: boolean; confirm: string | null; status: string | null; candidate?: string | null };
   /** the server's: validation's mean has the opposite sign of development's */
   reversed_in_validation?: boolean;
+  unit?: LabUnit; validation?: ValidationState; validation_reason?: string | null; read_only?: string | null;
+  /** whether "Run it again" can run here, and why not ("read_only": nothing is run or recorded on a read-only record) */
+  rerun?: { available: boolean; reason: "read_only" | "options" | "no_evaluation" | null; detail: string | null };
+  /** how the list shows it: its own row, or merged into another finding's row */
+  listed?: { row: string | null; merged_into: string | null; also_recorded_as: string[] };
   search?: { family_now: number | null; program_now: number; family_when_written: number | null; program_when_written: number | null;
              /** the family-wise test over the family's development rows as the registry holds them now (the same source as family_now) */
              family_wise_now?: { spa_p: number | null; rc_p: number | null; own_p: number | null; trials: number | null; level: number; configurations: number; error?: string | null } | null };
@@ -86,6 +104,9 @@ export interface InvestigationFull {
   read_only?: string | null;
 }
 
+/** One evaluation's rerun as the page reports it: `result` when it ran, `error` when it could not be run (a refusal or a failed request,
+ * which is not a failed reproduction). */
+export interface RerunOutcome { id: string; result?: Rerun; error?: string }
 export interface Rerun {
   rerun_of: string; new_id: string; seconds: number; same_data: boolean; same_code: boolean; figures: Record<string, [unknown, unknown]>;
   vectors_identical: boolean; figures_identical: boolean; reproduced: boolean;
@@ -106,7 +127,7 @@ export function useRerun() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      const out: { id: string; result?: Rerun; error?: string }[] = [];
+      const out: RerunOutcome[] = [];
       for (const id of ids) {
         try { out.push({ id, result: await api.post<Rerun>(`/api/lab/rerun/${encodeURIComponent(id)}`) }); }
         catch (e: any) { out.push({ id, error: e?.message ?? String(e) }); }

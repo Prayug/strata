@@ -12,6 +12,13 @@ export const bpRange = (r: (number | null)[] | null | undefined, d = 1) =>
   r && ok(r[0]) && ok(r[1]) ? `${bp(r[0], d).replace(" bp", "")} to ${bp(r[1], d)}` : DASH;
 /** A p-value as a reader needs it: two significant figures, never "0". */
 export const pval = (p: number | null | undefined) => (ok(p) ? (p < 0.001 ? "below 0.001" : p < 0.1 ? p.toFixed(3) : p.toFixed(2)) : DASH);
+/** "+$30.42", "−$7.10": an options plan's figure, dollars (contract C-A). */
+export const usd = (x: number | null | undefined, d = 2) => (ok(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}` : DASH);
+/** A lab figure in the unit the server gives ("bp" or "usd"); never assumes bp for a figure that carries another unit. */
+export const fig = (x: number | null | undefined, unit: string | null | undefined, d = 1) => (unit === "usd" ? usd(x, Math.max(d, 2)) : bp(x, d));
+/** A range in the unit the server gives: "−9.2 to +25.0 bp", "+$11.82 to +$49.02". */
+export const figRange = (r: (number | null)[] | null | undefined, unit: string | null | undefined, d = 1) =>
+  unit === "usd" ? (r && ok(r[0]) && ok(r[1]) ? `${usd(r[0], Math.max(d, 2))} to ${usd(r[1], Math.max(d, 2))}` : DASH) : bpRange(r, d);
 /** Dollars per $10,000 traded, the same number as the bp. */
 export const per10k = (x: number | null | undefined) => (ok(x) ? `${x < 0 ? "−" : ""}$${Math.abs(x).toFixed(2)} per $10,000 traded` : DASH);
 
@@ -46,11 +53,17 @@ function customWords(s: any): string {
   const mode = p.mode === "follow" ? "following the move (mode follow)" : p.mode === "fade" ? "trading against the move (mode fade)" : null;
   const other = typeof p.other === "string" ? p.other : null;
   const thr = p.thr ?? p.threshold;
+  // V13 fix9: the signal's own registered window (its params' from/until, minutes after 09:30) is what it trades; the entry's from/until
+  // are the harness's outer bounds. A rule read "between 09:31 and 15:30" for a signal registered from 30 (10:00)
+  const from = typeof p.from === "number" ? p.from : e.from ?? 1;
+  const until = typeof p.until === "number" ? p.until : e.until ?? 360;
   delete p.mode; delete p.other; delete p.thr; delete p.threshold;
+  if (typeof p.from === "number") delete p.from;
+  if (typeof p.until === "number") delete p.until;
   const rest = Object.entries(p).map(([k, v]) => `${k} ${typeof v === "number" ? num(v, 2) : String(v)}`);
   const bits = [other ? `compared with ${other}` : "", mode ?? "", thr != null ? `threshold ${typeof thr === "number" ? num(thr, 2) : String(thr)}` : "",
     rest.length ? `other settings ${rest.join(", ")}` : ""].filter(Boolean);
-  return `A research team's own signal (“${e.name ?? "unnamed"}”) on ${s.symbol}${bits.length ? `, ${bits.join("; ")}` : ""}. The signal decides each session's entry minute and the side of the trade (long or short), between ${specTime(e.from ?? 1)} and ${specTime(e.until ?? 360)}`;
+  return `A research team's own signal (“${e.name ?? "unnamed"}”) on ${s.symbol}${bits.length ? `, ${bits.join("; ")}` : ""}. The signal decides each session's entry minute and the side of the trade (long or short), between ${specTime(from)} and ${specTime(until)}${typeof e.params?.from === "number" || typeof e.params?.until === "number" ? " (the signal's registered setting)" : ""}`;
 }
 
 /** The exact rule in one or two plain sentences, from the spec the registry stores. The JSON is shown beside it. */

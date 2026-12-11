@@ -140,6 +140,16 @@ class Lab:
                     "recorded here (research is evaluated in a team's registry and merged again)")
         return None
 
+    def read_only_help(self) -> str | None:
+        """What the owner can do about a read-only record, in plain words (V13 fix9, contract C-B), or None when it can be added to.
+        The page said only "a merged program record" under 177 rows; the report told the owner to move the folder aside."""
+        if not self.read_only():
+            return None
+        return (f"This research record was put together from several research teams' own records, so it can be read here but nothing new can "
+                f"be added to it. To ask questions of your own, quit Strata, then move the folder {self.root} aside (for example rename it "
+                f"to {self.root.name}-night) and start Strata again: it then starts an empty record of your own, and the findings listed "
+                f"here are no longer shown.")
+
     def events(self, inv: str) -> list[dict]:
         f = self.folder(inv) / "events.jsonl"
         if not f.exists():
@@ -769,6 +779,10 @@ def rerun(lab: Lab, eval_id: str) -> dict:
     """Evaluate a recorded configuration again (recorded too) and say whether every figure and the per-session vector came
     out the same. Holdout is never run again."""
     from strata.lab import strategy as St
+    ro = lab.read_only()
+    if ro:
+        # V13 fix9: a rerun records a new evaluation, which a read-only record never takes; refused before anything is evaluated
+        raise LabError("refused", f"Not run again: {ro}.")
     reg = lab.registry
     try:
         old = reg.get(eval_id)

@@ -81,3 +81,87 @@ test("the question box starts a conversation whose text tells the assistant to u
   expect(sent.text).toMatch(/^Investigate this with Strata's research lab, in its bounded discovery mode/);
   expect(sent.text).toContain("Do QQQ's opening-range breaks hold after a quiet day?");
 });
+
+/* Final walk on the owner's data (fix pass w9discover). The payloads are SYNTHETIC, made up for the test: they describe no market. */
+async function stubWith(page: Page, summary: Record<string, unknown>, rows: Record<string, unknown>[]) {
+  await page.route("**/api/lab/summary", (r) => r.fulfill({ json: { ...SUMMARY, ...summary } }));
+  await page.route("**/api/lab/findings?*", (r) => r.fulfill({ json: { findings: rows, total: rows.length, trials_program: 412 } }));
+  await page.route("**/api/lab/findings/*", (r) => r.fulfill({ json: FULL }));
+  await page.route("**/api/lab/investigations", (r) => r.fulfill({ json: { investigations: [] } }));
+}
+
+test("a record that can only be read says so at the top in plain words, and the question box does not invite a question", async ({ page }) => {
+  // final walk D4: read-only was said only under every row, in jargon, while the section's lede still invited a question
+  const help = "This research record was put together from several research teams' own records. To ask questions of your own, quit Strata, then move the folder aside.";
+  await stubWith(page, { read_only: "this copy's lab record is a merged program record", read_only_help: help }, [row("f-good", "Promising but unvalidated", "Synthetic: a planted gap-down drift.")]);
+  await page.goto("/discover");
+  const top = page.getByTestId("dv-read-only-top");
+  await expect(top).toContainText(help);
+  const topY = (await top.boundingBox())!.y, listY = (await page.getByTestId("dv-findings").boundingBox())!.y;
+  expect(topY).toBeLessThan(listY);
+  await expect(page.getByTestId("dv-ask-read-only")).toContainText(help);
+  await expect(page.getByTestId("dv-ask-read-only")).not.toContainText("merged program record");  // the server's plain words replace its jargon
+  await expect(page.getByTestId("dv-ask-lede-read-only")).toBeVisible();
+  await expect(page.getByText("Describe an idea or a question")).toHaveCount(0);
+  await expect(page.getByLabel("What should the lab investigate?")).toBeDisabled();
+});
+
+test("each row prints its figures in the unit the server gives; a validated options row is not 'not validated'; a refused validation says so", async ({ page }) => {
+  // final walk D2/D3/D6/D13 (contract C-A): options rows were "not validated" whenever val_mean_bp was null; no unit was defined
+  const opt = { ...row("o-1", "Inconclusive", "Synthetic: an options structure."), dev_mean_bp: null, dev_ci_bp: null, val_mean_bp: null, dev_trades: 180, val_trades: 226,
+    unit: "usd", dev_mean: 30.42, val_mean: 12.5, validation: "ok", validation_reason: null };
+  const refused = { ...row("r-1", "Rejected", "Synthetic: a refused validation."), unit: "bp", dev_mean: -1.5, val_mean: null, val_trades: null, validation: "refused",
+    validation_reason: "the signal reads the session's close" };
+  const old = { ...row("v-1", "Inconclusive", "Synthetic: a server without the unit fields."), dev_mean_bp: null, dev_ci_bp: null, val_mean_bp: null, val_trades: 145 };
+  await stubWith(page, {}, [opt, refused, old]);
+  await page.goto("/discover");
+  const rows = page.getByTestId("dv-finding-row");
+  await expect(rows.nth(0)).toContainText("development +$30.42 per trade over 180 trades");
+  await expect(rows.nth(0)).toContainText("validation +$12.50 per trade over 226");
+  await expect(rows.nth(0)).not.toContainText(" bp");
+  await expect(rows.nth(0)).not.toContainText("not validated");
+  await expect(rows.nth(1)).toContainText("validation refused: the signal reads the session's close");
+  await expect(rows.nth(2)).toContainText("validated over 145 trades");
+  await expect(rows.nth(2)).not.toContainText("not validated");
+  const note = page.getByTestId("dv-units-note");
+  await expect(note).toContainText("simulated trades");
+  await expect(note).toContainText("1 bp is $1 on $10,000");
+  await expect(note).toContainText("dollars per trade");
+});
+
+test("Back from a finding keeps the class filter, the search and the place in the list", async ({ page }) => {
+  // final walk D9: Back put the list at the top with every class shown
+  const many = Array.from({ length: 60 }, (_, i) => row(`f-${i}`, i % 2 ? "Rejected" : "Inconclusive", `Synthetic idea number ${i}`));
+  await stubWith(page, {}, many);
+  await page.goto("/discover");
+  await page.getByTestId("dv-class-filter").selectOption("Rejected");
+  await page.getByTestId("dv-search").fill("idea");
+  await expect(page).toHaveURL(/class=Rejected/);
+  await expect(page).toHaveURL(/q=idea/);
+  const link = page.getByRole("link", { name: "Synthetic idea number 51" });
+  await link.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => document.getElementById("main")!.scrollTop);
+  expect(before).toBeGreaterThan(500);
+  await link.click();
+  await expect(page).toHaveURL(/finding=f-51/);
+  await page.goBack();
+  await expect(page.getByTestId("dv-class-filter")).toHaveValue("Rejected");
+  await expect(page.getByTestId("dv-search")).toHaveValue("idea");
+  await expect(page.getByTestId("dv-finding-row")).toHaveCount(30);
+  await expect.poll(() => page.evaluate(() => document.getElementById("main")!.scrollTop)).toBeGreaterThan(before - 5);
+});
+
+test("the teams' notes are shown as written, with a key to only the terms that occur in them", async ({ page }) => {
+  // final walk D7: "OFFICER JUDGMENT", "first officer", "review M1" were shown with nothing saying what they are
+  const noted = { ...row("n-1", "Rejected", "Synthetic: a noted idea."), reasons: ["OFFICER JUDGMENT: the first officer kept the harness's class (review M1)."] };
+  await stubWith(page, {}, [noted]);
+  await page.goto("/discover");
+  const key = page.getByTestId("dv-notes-key");
+  await expect(key).toContainText("shown as written");
+  await key.getByText("What the terms in these notes mean").click();
+  await expect(key).toContainText("OFFICER JUDGMENT");
+  await expect(key).toContainText("harness");
+  await expect(key).toContainText("H1 to H5, M1, E1");
+  await expect(key).not.toContainText("SPA");  // a term that does not occur is not defined
+  await expect(page.getByTestId("dv-finding-row")).toContainText("OFFICER JUDGMENT: the first officer kept the harness's class (review M1).");
+});

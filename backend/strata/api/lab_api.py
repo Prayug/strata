@@ -105,9 +105,63 @@ def _answer_cached(name: str, args: tuple, fn):
         raise HTTPException(STATUS.get(e.kind, 400), e.message) from None
 
 
+# ----------------------------------------------------------------------------- units of a lab figure
+def unit_of(record_or_row: dict | None) -> str:
+    """The unit of a finding's or an evaluation's figures (V13 fix9, contract C-A): "usd" for an options plan, whose per-session
+    vector is the net profit in dollars of the trades entered that session (strata.lab.options), and "bp" of the amount traded for
+    a share rule. A page showed an options finding's dollars as basis points ("ended at +5475 bp" for $5,475.05)."""
+    if not isinstance(record_or_row, dict):
+        return "bp"
+    if record_or_row.get("asset") == "options":
+        return "usd"
+    rules = record_or_row.get("rules") if "rules" in record_or_row else record_or_row.get("spec")
+    return "usd" if isinstance(rules, dict) and rules.get("kind") == "options_plan" else "bp"
+
+
+def options_mean(metrics: dict | None) -> float | None:
+    """An options evaluation's net profit per trade in dollars, as its own backtest recorded it (`figures.average_pnl`)."""
+    fig = (metrics or {}).get("figures") or {}
+    v = fig.get("average_pnl")
+    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+
+def first_sentence_of_error(text: Any) -> str | None:
+    """A refusal as a reader can take it: the protocol's sentence without the class name before it and the detail dict after it
+    ("ProtocolError: The custom signal 'x' changed its entries ...: it reads the future ({'perturbed_sessions': ...})")."""
+    if not text:
+        return None
+    s = re.sub(r"^[A-Za-z]+Error:\s*", "", str(text)).split(" ({", 1)[0].strip()
+    return s or None
+
+
+def validation_state(reg, record: dict) -> tuple[str, str | None]:
+    """Whether a finding's configuration reached validation (V13 fix9, contract C-A): "ok" when the record holds a validation
+    evaluation, "refused" when one was attempted for the same configuration and the protocol refused it before it produced a figure
+    (a failed registry row of the family on validation with the same spec hash, its reason), "none" otherwise. Three candidates read
+    "It was not taken to validation" when their validation had been attempted and refused (a signal that read the future)."""
+    if (record.get("validation") or {}).get("id"):
+        return "ok", None
+    dev_id = (record.get("development") or {}).get("id")
+    fam = record.get("family")
+    if not dev_id or not fam:
+        return "none", None
+    try:
+        h = reg.get(dev_id).get("spec_hash")
+        fam_row = reg.get(dev_id).get("family") or fam
+    except KeyError:
+        return "none", None
+    if not h:
+        return "none", None
+    for r in reg.rows(family=fam_row, split="validation"):
+        if r.get("spec_hash") == h and r.get("status") != "ok":
+            return "refused", first_sentence_of_error(r.get("error")) or f"the evaluation ended with status {r.get('status')!r}"
+    return "none", None
+
+
 # ----------------------------------------------------------------------------- charts of one finding
 def _cumulative(lab: I.Lab, row: dict | None) -> dict | None:
-    """The cumulative net return (bp, sessions without a trade add 0) of one evaluation, at most 500 points."""
+    """The cumulative net result of one evaluation (sessions without a trade add 0), at most 500 points, in its own unit: bp of the
+    amount traded for a share rule, dollars for an options plan (`unit`; `y_bp` only when the unit is bp)."""
     if not row or row.get("status") != "ok":
         return None
     v = np.nan_to_num(np.asarray(lab.registry.vector(row)[0], float))
@@ -117,8 +171,10 @@ def _cumulative(lab: I.Lab, row: dict | None) -> dict | None:
     idx = np.unique(np.linspace(0, v.size - 1, min(v.size, MAX_POINTS)).round().astype(int))
     cal = lab.calendar(row.get("data_fingerprint", ""), row["split"])
     dates = [cal[i] for i in idx] if cal and len(cal) == v.size else None
+    unit = unit_of(row)
+    y = [round(float(cum[i]), 2) for i in idx]
     return {"split": row["split"], "evaluation": row["id"], "sessions": int(v.size), "x": dates if dates else [int(i) for i in idx], "x_kind": "date" if dates else "session_index",
-            "y_bp": [round(float(cum[i]), 2) for i in idx]}
+            "unit": unit, "y": y, "y_bp": y if unit == "bp" else None}
 
 
 def _per_year(record: dict) -> list[dict]:
@@ -176,6 +232,8 @@ def _split_figures(lab: I.Lab, row: dict | None) -> dict | None:
     (the same calculation `leaderboard.evidence_from` makes), and the placebo is reported as not run."""
     if not row or row.get("status") != "ok":
         return None
+    if unit_of(row) == "usd":
+        return _options_split_figures(lab, row)
     from strata.lab import stats as LS
     m = row.get("metrics") or {}
     rep = m.get("report") or {}
@@ -199,7 +257,38 @@ def _split_figures(lab: I.Lab, row: dict | None) -> dict | None:
             "placebo": {"p": pl.get("p"), "mean_bp": pl.get("placebo_mean_bp"), "range_95": pl.get("placebo_95"), "draws": pl.get("draws")} if pl else None,
             "mean_bp_2x": m.get("mean_bp_2x"), "mean_bp_4x": m.get("mean_bp_4x"), "mean_bp_optimistic": m.get("mean_bp_optimistic"),
             "win_rate": m.get("win_rate"), "profit_factor": m.get("profit_factor"), "max_drawdown_bp": m.get("max_drawdown_bp"), "worst_day_bp": m.get("worst_day_bp"),
-            "exits": m.get("exits"), "time": row.get("time"), "data_fingerprint": row.get("data_fingerprint")}
+            "exits": m.get("exits"), "time": row.get("time"), "data_fingerprint": row.get("data_fingerprint"),
+            # contract C-A: the same figures under unit-free names, with their unit
+            "unit": "bp", "mean": m.get("mean_bp"), "ci": net.get("ci"), "p_kind": "one_sided_bootstrap", "mean_2x": m.get("mean_bp_2x"), "mean_4x": m.get("mean_bp_4x"),
+            "excess_mean": m.get("excess_mean_bp"), "excess_ci": exc.get("ci"), "worst": m.get("worst_day_bp"), "worst_kind": "day", "max_drawdown": m.get("max_drawdown_bp")}
+
+
+def _options_split_figures(lab: I.Lab, row: dict) -> dict:
+    """One options evaluation's figures in dollars, each from the record's own backtest (`metrics.figures`, written by Strata's plan
+    engine): net profit per trade with the engine's 95% interval and its two-sided t-test, the share of winning trades, the profit
+    factor, the worst trade and the deepest fall in dollars. An options row's vector is dollars per session with no drift row and no
+    cost-stress figures, so the excess over drift and the doubled and quadrupled costs are not given (None): the page says so instead
+    of labelling dollars as basis points (V13 fix9; the vector's session bootstrap was shown as "+7.24 to +38.06 bp")."""
+    m = row.get("metrics") or {}
+    fig = m.get("figures") or {}
+    num = lambda k: float(fig[k]) if isinstance(fig.get(k), (int, float)) and math.isfinite(fig[k]) else None
+    ci = fig.get("average_pnl_interval_95")
+    period = row.get("period") or {}
+    try:
+        sessions = int(np.asarray(lab.registry.vector(row), float).shape[-1])
+    except (OSError, KeyError, ValueError):
+        sessions = None
+    bounds = P.SPLITS["options"].get(row["split"]) if not period else None
+    wr = num("win_rate_percent")
+    return {"split": row["split"], "evaluation": row["id"], "trades": m.get("trades") if m.get("trades") is not None else fig.get("trades"), "sessions": sessions,
+            "first": period.get("start") or (bounds[0].isoformat() if bounds else None), "last": period.get("end") or (bounds[1].isoformat() if bounds else None),
+            "period_basis": "evaluation_period" if period else ("protocol_split" if bounds else None),
+            "mean_bp": None, "ci_bp": None, "p_one_sided": None, "excess_mean_bp": None, "excess_ci_bp": None, "excess_p": None, "placebo": None,
+            "mean_bp_2x": None, "mean_bp_4x": None, "mean_bp_optimistic": None, "win_rate": None if wr is None else wr / 100, "profit_factor": num("profit_factor"),
+            "max_drawdown_bp": None, "worst_day_bp": None, "exits": fig.get("exit_reasons"), "time": row.get("time"), "data_fingerprint": row.get("data_fingerprint"),
+            "unit": "usd", "mean": options_mean(m), "ci": list(ci) if isinstance(ci, (list, tuple)) and len(ci) == 2 else None,
+            "p_value": num("p_value"), "p_kind": "two_sided_t", "mean_2x": None, "mean_4x": None, "excess_mean": None, "excess_ci": None,
+            "worst": num("worst_pnl"), "worst_kind": "trade", "max_drawdown": num("max_drawdown_dollars"), "net_total": m.get("net_usd"), "headline": m.get("headline")}
 
 
 def _safe_heatmap(lab: I.Lab, record: dict) -> dict | None:
@@ -329,9 +418,42 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": reg.trials(),
               "family_when_written": d.get("configurations_tested_family"), "program_when_written": d.get("configurations_tested_program"),
               "family_wise_now": _family_wise_now(lab, d, rows["development"])}
-    rev = reversed_in_validation(((d.get("development") or {}).get("metrics") or {}).get("mean_bp"), ((d.get("validation") or {}).get("metrics") or {}).get("mean_bp"))
+    unit = unit_of(d)
+    dm = (d.get("development") or {}).get("metrics") or {}
+    vm = (d.get("validation") or {}).get("metrics") or {}
+    rev = reversed_in_validation(options_mean(dm), options_mean(vm)) if unit == "usd" else reversed_in_validation(dm.get("mean_bp"), vm.get("mean_bp"))
+    vstate, vreason = validation_state(reg, d)
     return {"record": d, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
-                                                       "status": d.get("holdout_status"), "candidate": cand}}
+                                                       "status": d.get("holdout_status"), "candidate": cand},
+            "unit": unit, "validation": vstate, "validation_reason": vreason, "read_only": lab.read_only(), "rerun": rerun_state(lab, rows),
+            "listed": listed_as(lab, fid)}
+
+
+def rerun_state(lab: I.Lab, rows: dict) -> dict:
+    """Whether "Run it again" can run on this finding here, and if not why (V13 fix9): the same checks `investigate.rerun` makes, so the
+    page offers the button only when the server would evaluate and record. A merged program record is read-only (nothing is run or
+    recorded there); an options plan is reproduced with the plan engine, not here; a holdout is never run again."""
+    ro = lab.read_only()
+    if ro:
+        return {"available": False, "reason": "read_only", "detail": ro}
+    ids = [r for s, r in rows.items() if s != "holdout" and r and r.get("status") == "ok"]
+    if not ids:
+        return {"available": False, "reason": "no_evaluation", "detail": None}
+    if any(r.get("asset") != "underlying" for r in ids):
+        return {"available": False, "reason": "options", "detail": None}
+    return {"available": True, "reason": None, "detail": None}
+
+
+def listed_as(lab: I.Lab, fid: str) -> dict:
+    """How the Discover list shows this finding (V13 fix9): its own row, or merged into another finding's row (the same configuration
+    and figures recorded twice), and the other ids its row stands for. A merged repeat opened by its own address now says so."""
+    rows = listing(lab, limit=1_000_000)["findings"]
+    for r in rows:
+        if r["id"] == fid:
+            return {"row": fid, "merged_into": None, "also_recorded_as": list(r.get("also_recorded_as") or [])}
+        if fid in (r.get("also_recorded_as") or []):
+            return {"row": r["id"], "merged_into": r["id"], "also_recorded_as": [x for x in [r["id"], *r["also_recorded_as"]] if x != fid]}
+    return {"row": None, "merged_into": None, "also_recorded_as": []}
 
 
 def superseded(source: str | None) -> bool:
@@ -381,7 +503,9 @@ def summary(lab: I.Lab) -> dict:
            # what an investigation may use when the assistant starts one (the page states them before a question is sent)
            "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID},
            # why nothing can be added to this record (the page disables the question box and says so), or None
-           "read_only": lab.read_only()}
+           "read_only": lab.read_only(),
+           # contract C-B: what the owner can do about it, in plain words (None when the record can be added to)
+           "read_only_help": lab.read_only_help()}
     if not lab.exists():
         return out
     reg = lab.registry
@@ -495,6 +619,7 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
     fam_trials: dict[str, int] = {}
     rows: list[dict] = []
     seen: dict[tuple, dict] = {}
+    failed: dict | None = None  # validation rows that ended without figures, by (family, spec hash): read once, when first needed
     for f in out["findings"]:
         try:
             d = json.loads((lab.root / "findings" / f"{f['id']}.json").read_text())
@@ -514,7 +639,33 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
             fam_trials[fam] = reg.trials(fam)
         f["trials_family"] = fam_trials.get(fam) if fam else None
         f["trials_program"] = out.get("trials_program")
-        f["reversed_in_validation"] = reversed_in_validation(f.get("dev_mean_bp"), f.get("val_mean_bp"))
+        # contract C-A: each row's figures with their own unit (an options row's dev_mean_bp/val_mean_bp are null: its figures are
+        # dollars per trade from the record's own backtest), and whether validation was reached, refused (with the reason) or not tried
+        unit = unit_of(d)
+        dm, vm = ((d.get("development") or {}).get("metrics") or {}), ((d.get("validation") or {}).get("metrics") or {})
+        f["unit"] = unit
+        f["dev_mean"] = options_mean(dm) if unit == "usd" else f.get("dev_mean_bp")
+        f["val_mean"] = (options_mean(vm) if unit == "usd" else f.get("val_mean_bp")) if (d.get("validation") or {}).get("id") else None
+        f["dev_trades"] = f.get("dev_trades") if f.get("dev_trades") is not None else dm.get("trades")
+        f["val_trades"] = f.get("val_trades") if f.get("val_trades") is not None else (vm.get("trades") if (d.get("validation") or {}).get("id") else None)
+        if (d.get("validation") or {}).get("id"):
+            f["validation"], f["validation_reason"] = "ok", None
+        else:
+            if failed is None:
+                failed = {}
+                for r in reg.rows(split="validation"):
+                    if r.get("status") != "ok" and r.get("spec_hash"):
+                        failed.setdefault((r.get("family"), r["spec_hash"]), r)
+            hit = None
+            try:
+                dev_row = reg.get((d.get("development") or {}).get("id")) if (d.get("development") or {}).get("id") else None
+            except KeyError:
+                dev_row = None
+            if dev_row and dev_row.get("spec_hash"):
+                hit = failed.get((dev_row.get("family"), dev_row["spec_hash"]))
+            f["validation"] = "refused" if hit else "none"
+            f["validation_reason"] = (first_sentence_of_error(hit.get("error")) or f"the evaluation ended with status {hit.get('status')!r}") if hit else None
+        f["reversed_in_validation"] = reversed_in_validation(f.get("dev_mean"), f.get("val_mean"))
         # the same configuration (spec hash) on each split, the same class and the same figures: one row. A configuration evaluated
         # twice on the same data has two evaluation ids and identical figures (cand-D-relvol-pair and its family's finding)
         ids = tuple(_spec_of(reg, (d.get(s) or {}).get("id")) for s in ("development", "validation", "holdout"))
@@ -613,7 +764,9 @@ def lab_holdout(fid: str, body: HoldoutBody):
     return _answer(run)
 
 
-@router.post("/rerun/{evaluation_id}")
+# a merged record's evaluation ids carry their team ("A2-timeofday/e0001711"): the route takes the slash (V13 fix9: every rerun of
+# such a finding answered 405 "Method Not Allowed", which the page showed as a failed reproduction)
+@router.post("/rerun/{evaluation_id:path}")
 def lab_rerun(evaluation_id: str):
     def run():
         lab = _lab()

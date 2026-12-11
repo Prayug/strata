@@ -7,8 +7,8 @@ import { Bars } from "@/pages/v12/charts/Bars";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { seriesColor, T, alpha } from "@/pages/v12/theme";
 import { int, share, num, dateRange, when, plural } from "@/pages/v12/format";
-import { useFinding, useRerun, useSpendHoldout, type FindingFull, type SplitFigures, type Heatmap } from "./api";
-import { bp, bpRange, pval, per10k, ruleWords, axisWords, axisValue, SPLIT_WORD, trades } from "./words";
+import { useFinding, useRerun, useSpendHoldout, type FindingFull, type SplitFigures, type Heatmap, type RerunOutcome } from "./api";
+import { bp, bpRange, fig, figRange, pval, per10k, ruleWords, axisWords, axisValue, SPLIT_WORD, trades } from "./words";
 
 const LEG = "Figures shown are one leg: everything in this section is the leg the team's finding names, not the market-neutral pair (the harness cannot evaluate the pair; its own figures are in the first table of “How did it do on each part of the history?” and in the reasons). ";
 
@@ -24,9 +24,13 @@ const NEXT: Record<string, string> = {
 
 export function FindingView({ id }: { id: string }) {
   const q = useFinding(id);
+  // final walk D9: the list keeps its filter and search in the address and its place in the tab's storage when a finding is opened
+  // (Discover.tsx, key "strata.discover.list"); this link goes back to that same address, where the list gives the place back
+  let back = "/discover";
+  try { const s = JSON.parse(sessionStorage.getItem("strata.discover.list") ?? "{}").search; if (typeof s === "string" && s.startsWith("?") && !s.includes("finding=")) back += s; } catch { /* storage refused: the whole list */ }
   return (
     <Page testid="discover-finding">
-      <p className="dv-back"><Link to="/discover">← Everything the lab has tried</Link></p>
+      <p className="dv-back"><Link to={back} data-testid="dv-back">← Everything the lab has tried</Link></p>
       {q.isError ? <Problem error={q.error} what="Go back to the list and open another finding, or check that Strata's engine is running." />
         : <Loading loading={q.isLoading} text="Reading the finding and its figures…">{q.data && <Body f={q.data} />}</Loading>}
     </Page>
@@ -40,6 +44,9 @@ function Body({ f }: { f: FindingFull }) {
   const ho = f.splits.find((s) => s.split === "holdout");
   const synthetic = !!r.synthetic_data || String(dev?.data_fingerprint ?? "").startsWith("synthetic:");
   const reasons: string[] = r.classification_reasons ?? [];
+  // contract C-A: every figure in its own unit, as the server gives it (an options plan's figures are dollars per trade)
+  const unit = f.unit ?? dev?.unit ?? "bp";
+  const usdUnit = unit === "usd";
   return (
     <>
       <Prose>
@@ -48,14 +55,24 @@ function Body({ f }: { f: FindingFull }) {
         <p className="dv-small">The hypothesis as its family registered it before the test; the one configuration these figures belong to is under “The rule” below.</p>
         {synthetic && <p className="dv-synth" data-testid="dv-synthetic">This finding was calculated on SYNTHETIC bars: its figures describe no market.</p>}
         {f.pair && <PairNote f={f} />}
+        {f.listed?.merged_into && <p className="dv-small" data-testid="dv-merged-into">The list shows this finding as one row with{" "}
+          <Link className="v12-action" to={`/discover?finding=${encodeURIComponent(f.listed.merged_into)}`}>{f.listed.merged_into}</Link>: both record the same
+          configuration on each part of the history, with the same class and the same figures.</p>}
+        {!f.listed?.merged_into && (f.listed?.also_recorded_as.length ?? 0) > 0 && <p className="dv-small" data-testid="dv-also-recorded">Also recorded as{" "}
+          {f.listed!.also_recorded_as.map((x, i) => <span key={x}>{i ? ", " : ""}<Link className="v12-action" to={`/discover?finding=${encodeURIComponent(x)}`}>{x}</Link></span>)}{" "}
+          (the same configuration and figures, listed as this one row).</p>}
         <p className="lede mt-4" data-testid="dv-answer">
           {r.classification}{reasons.length ? `, because ${reasons.map(tidyReason).join("; ")}` : ""}.{" "}
           {f.pair?.development && <>On development the pair{f.pair.pair ? ` (${f.pair.pair})` : ""} made {bp(f.pair.development.mean_bp)} per trade after costs over {trades(f.pair.development.trades)}, 95% interval {bpRange(f.pair.development.ci)}; the leg whose figures follow:{" "}</>}
-          {dev && <>On development{dev.first && dev.last ? ` (${dateRange(dev.first, dev.last)}${dev.period_basis === "protocol_split" ? ", the split's bounds" : ""})` : ""} {f.pair ? "the one leg" : "the rule"} made {bp(dev.mean_bp)} per trade after costs over {trades(dev.trades)}, 95% interval {bpRange(dev.ci_bp)}.</>}{" "}
-          {val ? <>On validation it made {bp(val.mean_bp)} over {trades(val.trades)} (interval {bpRange(val.ci_bp)}).</> : <>It was not taken to validation.</>}{" "}
-          {ho ? <>On its one holdout evaluation: {bp(ho.mean_bp)} over {trades(ho.trades)}.</> : null}
+          {dev && <>On development{dev.first && dev.last ? ` (${dateRange(dev.first, dev.last)}${dev.period_basis === "protocol_split" ? ", the split's bounds" : ""})` : ""} {f.pair ? "the one leg" : "the rule"} made {fig(dev.mean ?? dev.mean_bp, unit)} per trade after costs over {trades(dev.trades)}, 95% interval {figRange(dev.ci ?? dev.ci_bp, unit)}.</>}{" "}
+          {val ? <>On validation it made {fig(val.mean ?? val.mean_bp, unit)} per trade over {trades(val.trades)} (interval {figRange(val.ci ?? val.ci_bp, unit)}).</>
+            : f.validation === "refused" ? <span data-testid="dv-validation-refused">Its validation was attempted and refused before it produced a figure: {f.validation_reason ?? "the record gives no reason"}.</span>
+            : <>It was not taken to validation.</>}{" "}
+          {ho ? <>On its one holdout evaluation: {fig(ho.mean ?? ho.mean_bp, unit)} over {trades(ho.trades)}.</> : null}
         </p>
-        <p className="dv-small">Figures are basis points of the amount traded, after the protocol's costs: 1 bp is $1 per $10,000. This is what the recorded history did under these rules; it is not a forecast.</p>
+        <p className="dv-small" data-testid="dv-unit">{usdUnit
+          ? "This is an options plan: its figures are dollars of net profit per trade, after the plan's commissions and slippage, from the plan engine's own backtest of each part of the history. "
+          : "Figures are basis points of the amount traded, after the protocol's costs: 1 bp is $1 per $10,000. "}These are simulated trades on recorded history; this is what the recorded history did under these rules, not a forecast.</p>
         {r.execution_assumptions && <p className="dv-small" data-testid="dv-execution"><b>How trades are filled and what they cost.</b> {r.execution_assumptions}
           {r.rules && (!r.rules.kind || r.rules.kind === "intraday") ? " Fills are at recorded bar prices (an open, a stop or target level, the last close), not at a bid or an ask, so the cost per side is the whole allowance for the spread, commission and slippage: nothing else is charged." : ""}</p>}
       </Prose>
@@ -75,37 +92,40 @@ function Body({ f }: { f: FindingFull }) {
       <Section q="How did it do on each part of the history?" lede="Development is where the rule was chosen; validation was seen once, after it was registered; the holdout is evaluated at most once, by your decision." testid="dv-splits">
         {f.pair && <PairTable f={f} />}
         {f.pair && <Prose><p className="dv-small" data-testid="dv-leg-caption"><b>One leg, not the pair.</b> {LEG}</p></Prose>}
-        <SplitTable splits={f.splits} />
-        <Prose><p className="dv-small">{drift(dev, val)}</p></Prose>
+        {usdUnit ? <OptionsSplitTable splits={f.splits} /> : <SplitTable splits={f.splits} />}
+        <Prose><p className="dv-small">{usdUnit
+          ? "For an options plan the record holds no figure against the market's drift, no random-entry placebo and no doubled or quadrupled costs in this form; the interval and the p-value are the plan engine's own (Student's t over the trades)."
+          : drift(dev, val)}</p></Prose>
       </Section>
 
       {f.charts.per_year.length > 0 && (
         <Section q="Was it the same every year?" lede={(f.pair ? LEG : "") + yearsLede(f)} testid="dv-years">
-          <Bars kind="number" signed valueLabel="Mean per trade (bp)" format={(v) => bp(v)}
+          <Bars kind="number" signed valueLabel={`Mean per trade (${usdUnit ? "$" : "bp"})`} format={(v) => fig(v, unit)}
             items={f.charts.per_year.map((y) => ({ key: `${y.split}-${y.year}`, label: `${y.year} · ${SPLIT_WORD[y.split] ?? y.split} · ${trades(y.trades)}`, value: y.mean_bp }))} />
         </Section>
       )}
 
       {f.charts.cumulative.length > 0 && (
-        <Section q="How did the result build up?" lede={`${f.pair ? LEG : ""}The running total of net basis points over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing). Each part of the history starts from zero.`} testid="dv-cumulative">
+        <Section q="How did the result build up?" lede={`${f.pair ? LEG : ""}The running total of net ${usdUnit ? "dollars" : "basis points"} over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing). Each part of the history starts from zero.`} testid="dv-cumulative">
           {/* users r2 A15: a series without a session calendar carries session numbers, which a time axis reads as seconds after
               1 January 1970 ("31 Dec 1969, 19:08"); only dated series are drawn, and the others are said in words */}
           {f.charts.cumulative.some((c) => c.x_kind === "date") && (
-            <TimeSeries kind="number" format={(v) => bp(v, 0)} axisFormat={(v) => num(v, 0)} zeroLine xLabel="Session date"
+            <TimeSeries kind="number" format={(v) => fig(v, unit, 0)} axisFormat={(v) => num(v, 0)} zeroLine xLabel="Session date"
               series={f.charts.cumulative.map((c, i) => ({ c, i })).filter(({ c }) => c.x_kind === "date").map(({ c, i }) => ({ id: c.split, name: SPLIT_WORD[c.split] ?? c.split, color: seriesColor(i) ?? T.neutral,
-                                                            points: c.x.map((x, j) => [x, c.y_bp[j]] as [string | number, number]) }))} />
+                                                            points: c.x.map((x, j) => [x, (c.y ?? c.y_bp ?? [])[j]] as [string | number, number]) }))} />
           )}
           {f.charts.cumulative.filter((c) => c.x_kind !== "date").map((c) => (
-            <Prose key={c.split}><p className="dv-small" data-testid="dv-cumulative-undated">{SPLIT_WORD[c.split] ?? c.split}: no session calendar is stored with this record, so its running total is not drawn against dates; over its {int(c.sessions)} sessions it ended at {bp(c.y_bp[c.y_bp.length - 1], 0)}.</p></Prose>
+            <Prose key={c.split}><p className="dv-small" data-testid="dv-cumulative-undated">{SPLIT_WORD[c.split] ?? c.split}: no session calendar is stored with this record, so its running total is not drawn against dates; over its {int(c.sessions)} sessions it ended at {fig((c.y ?? c.y_bp ?? []).at(-1), c.unit ?? unit, 0)}.</p></Prose>
           ))}
         </Section>
       )}
 
       <Section q="Does it survive worse execution?" testid="dv-costs" lede={f.pair ? LEG : undefined}>
         <Prose>
-          {dev ? <p>At the protocol's costs it made {bp(dev.mean_bp)} per trade on development; at doubled costs {bp(dev.mean_bp_2x)}; at four times the costs {bp(dev.mean_bp_4x)}.
+          {usdUnit ? <p data-testid="dv-costs-options">The record holds no doubled- or quadrupled-cost evaluation of this options plan in the form this page shows, so this section has no figures.</p>
+            : dev ? <p>At the protocol's costs it made {bp(dev.mean_bp)} per trade on development; at doubled costs {bp(dev.mean_bp_2x)}; at four times the costs {bp(dev.mean_bp_4x)}.
             {val ? <> On validation: {bp(val.mean_bp)}, {bp(val.mean_bp_2x)} and {bp(val.mean_bp_4x)}.</> : null}
-            {" "}{(dev.mean_bp_2x ?? -1) > 0 ? "It stays positive at doubled costs on development." : "It does not stay positive at doubled costs on development, so it cannot be more than exploratory."}
+            {" "}{typeof dev.mean_bp_2x !== "number" ? "" : dev.mean_bp_2x > 0 ? "It stays positive at doubled costs on development." : "It does not stay positive at doubled costs on development, so it cannot be more than exploratory."}
             {dev.mean_bp_optimistic != null && dev.mean_bp_optimistic !== dev.mean_bp ? <> If every bar that touched both stop and target had reached the target first, development would read {bp(dev.mean_bp_optimistic)} (the recorded figure assumes the stop).</> : null}</p>
             : <p>No development figures are recorded for this finding.</p>}
         </Prose>
@@ -130,7 +150,7 @@ function Body({ f }: { f: FindingFull }) {
       <Section q="Why this class, and what would change it?" testid="dv-why">
         <Prose>
           <p>{r.classification}{reasons.length ? `: ${reasons.map(tidyReason).join("; ")}.` : "."}</p>
-          <p>{NEXT[r.classification] ?? ""}</p>
+          <NextSteps f={f} />
         </Prose>
       </Section>
 
@@ -139,7 +159,7 @@ function Body({ f }: { f: FindingFull }) {
 
       <Section q="Under what assumptions?">
         <Prose><p className="dv-small">{r.execution_assumptions}</p>
-          <p className="dv-small">Recorded {when(r.written)}. Data fingerprint {dev?.data_fingerprint ?? "—"}. “Run it again” above reproduces it from this page.</p>
+          <p className="dv-small">Recorded {when(r.written)}. Data fingerprint {dev?.data_fingerprint ?? "—"}.{f.rerun?.available === false ? "" : " “Run it again” above reproduces it from this page."}</p>
           {r.reproduce && <details className="dv-details"><summary>For developers: the command recorded with it</summary>
             <p className="dv-small">Its folder is where the finding was first written and may no longer exist on this Mac.</p><pre>{r.reproduce}</pre></details>}</Prose>
       </Section>
@@ -219,7 +239,58 @@ function SplitTable({ splits }: { splits: SplitFigures[] }) {
     row("Evaluation", (s) => s.evaluation),
   ];
   const cols: Column<Row>[] = [{ key: "what", label: "" }, ...splits.map((s) => ({ key: s.split, label: SPLIT_WORD[s.split] ?? s.split, right: true }))];
-  return <Table columns={cols} rows={rows} maxHeight={null} rowKey={(r) => r.what} testid="dv-split-table" />;
+  return <div className="dv-split-wrap"><Table columns={cols} rows={rows} maxHeight={null} rowKey={(r) => r.what} testid="dv-split-table" /></div>;
+}
+
+/** An options plan's splits (contract C-A): dollars per trade, each from the record's own backtest (the plan engine's figures). */
+function OptionsSplitTable({ splits }: { splits: SplitFigures[] }) {
+  if (!splits.length) return <Prose><p>No evaluation of this finding is recorded with figures.</p></Prose>;
+  type Row = { what: string } & Record<string, string>;
+  const row = (what: string, fn: (s: SplitFigures) => string): Row => ({ what, ...Object.fromEntries(splits.map((s) => [s.split, fn(s)])) }) as Row;
+  const rows: Row[] = [
+    row("Period", (s) => (s.first && s.last ? `${dateRange(s.first, s.last)}${s.period_basis === "protocol_split" ? " (the split's bounds)" : ""}` : "—")),
+    row("Trades", (s) => int(s.trades)),
+    row("Net per trade, after costs", (s) => fig(s.mean, "usd")),
+    row("95% interval (Student's t over the trades)", (s) => figRange(s.ci, "usd")),
+    row("Chance of a mean this far from zero if the true mean were zero (two-sided)", (s) => pval(s.p_value)),
+    row("Net over the part of the history", (s) => fig(s.net_total, "usd")),
+    row("Winning trades", (s) => share(s.win_rate)),
+    row("Worst trade", (s) => fig(s.worst, "usd")),
+    row("Deepest fall from a peak", (s) => (s.max_drawdown == null ? "—" : fig(-Math.abs(s.max_drawdown), "usd"))),
+    row("Evaluation", (s) => s.evaluation),
+  ];
+  const cols: Column<Row>[] = [{ key: "what", label: "" }, ...splits.map((s) => ({ key: s.split, label: SPLIT_WORD[s.split] ?? s.split, right: true }))];
+  return <div className="dv-split-wrap"><Table columns={cols} rows={rows} maxHeight={null} rowKey={(r) => r.what} testid="dv-split-table" /></div>;
+}
+
+/** What would move this finding, each line only where the record's own figures make it true (V13 fix9: a finding of 1,050 development
+ * trades was told "More trades on development (at least 100)"). What the record cannot decide is left out. */
+function NextSteps({ f }: { f: FindingFull }) {
+  const r = f.record;
+  const cls: string = r.classification;
+  const dev = f.splits.find((s) => s.split === "development");
+  if (cls !== "Inconclusive" && cls !== "Exploratory") return <p data-testid="dv-next">{NEXT[cls] ?? ""}</p>;
+  const items: string[] = [];
+  if (cls === "Inconclusive") {
+    if (typeof dev?.trades === "number" && dev.trades < 100) items.push(`more trades on development (it has ${int(dev.trades)}; the protocol asks for at least 100)`);
+    const fw = f.search?.family_wise_now;
+    // the class rule reads this configuration's own family-wise adjusted p (lab_api._family_wise_now); the family best's SPA otherwise
+    if (fw && typeof fw.own_p === "number") {
+      if (fw.own_p >= fw.level) items.push(`passing the family-wise correction (this configuration's adjusted p is ${pval(fw.own_p)} over the family's configurations as the registry holds them now; the protocol asks below ${fw.level})`);
+    } else if (fw && typeof fw.spa_p === "number" && fw.spa_p >= fw.level) items.push(`a family whose best configuration passes the family-wise correction (this family's is ${pval(fw.spa_p)}; the protocol asks below ${fw.level})`);
+    if (dev && !dev.placebo && dev.unit !== "usd") items.push("a random-entry placebo run on development (it was not run for this evaluation, which caps it at Inconclusive)");
+  } else {
+    const st = f.charts.stability_now;
+    const rec = r.sensitivity?.stability;
+    const stable = typeof rec?.stable === "boolean" ? rec.stable : typeof st?.stable === "boolean" ? st.stable : null;
+    if (!f.pair && stable === false) items.push("passing the neighbourhood rule (a plateau, not a spike)");
+    const twoX = f.pair ? f.pair.mean_bp_2x : dev?.mean_bp_2x;
+    if (typeof twoX === "number" && twoX <= 0) items.push(`staying positive at doubled costs (on development it made ${bp(twoX)} there)`);
+    if (f.validation !== "ok") items.push("then a registered candidate evaluated once on validation");
+  }
+  if (!items.length) return <p data-testid="dv-next">The record's own figures do not show what would move it: the reasons above say what holds it in this class.</p>;
+  const tail = cls === "Inconclusive" ? " Searching the same family harder does not help: every configuration tried is counted." : "";
+  return <p data-testid="dv-next">What would move it, from its own figures: {items.join("; ")}.{tail}</p>;
 }
 
 function drift(dev?: SplitFigures, val?: SplitFigures): string {
@@ -337,22 +408,33 @@ function HeatTable({ h, rules }: { h: Heatmap; rules: any }) {
   );
 }
 
+/** "Run it again": runs only where the server would evaluate and record (f.rerun). A request that could not run (a refusal, a failed
+ * request) is said as "could not be run again", never as a failed reproduction (V13 fix9: a 405 read "Not everything reproduced"). */
 function Rerun({ f }: { f: FindingFull }) {
   const run = useRerun();
   const ids = f.splits.filter((s) => s.split !== "holdout").map((s) => s.evaluation);
-  const all = run.data?.every((x) => x.result?.reproduced);
+  const st = f.rerun ?? { available: true, reason: null, detail: null };
+  const ran = (run.data ?? []).filter((x) => x.result);
+  const failed = (run.data ?? []).filter((x) => !x.result);
+  const why = st.reason === "read_only"
+    ? `It cannot be run again here, and nothing is run: a rerun is recorded as a new evaluation, and this research record is read-only: ${st.detail ?? "it can be read but not added to"}.`
+    : st.reason === "options" ? "It cannot be run again from this page: an options plan is reproduced with the plan engine (the result it records), not by the lab's rerun."
+    : st.reason === "no_evaluation" ? "There is no recorded evaluation with figures to run again." : "";
   return (
-    <Section q="Does it reproduce?" lede="Evaluates the same rule again on the same stored history and compares every figure and every session's result. Each rerun is recorded in the registry as one more evaluation; a holdout is never run again." testid="dv-rerun">
+    <Section q="Does it reproduce?" lede={st.available
+      ? "Evaluates the same rule again on the same stored history and compares every figure and every session's result. Each rerun is recorded in this research record as one more evaluation; a holdout is never run again."
+      : "A rerun evaluates the same rule again on the same stored history and compares every figure and every session's result."} testid="dv-rerun">
       <Prose>
-        <button className="v12-action" onClick={() => run.mutate(ids)} disabled={run.isPending || !ids.length} data-testid="dv-rerun-button">
+        {!st.available && <p data-testid="dv-rerun-unavailable">{why}</p>}
+        <button className="v12-action" onClick={() => run.mutate(ids)} disabled={!st.available || run.isPending || !ids.length} data-testid="dv-rerun-button">
           {run.isPending ? "Evaluating again…" : "Run it again"}
         </button>
         {run.data && (
           <div className="mt-3" data-testid="dv-rerun-result" role="status">
-            <p>{all ? "Every figure and every session's result reproduced." : "Not everything reproduced; see below."}</p>
+            <p>{rerunHead(ran, failed)}</p>
             <ul className="dv-list">
-              {run.data.map((x) => (
-                <li key={x.id}>{x.error ? `${x.id}: ${x.error}` : x.result && (
+              {run.data.map((x: RerunOutcome) => (
+                <li key={x.id}>{x.error ? `${x.id}: could not be run again (${x.error}); nothing was compared.` : x.result && (
                   `${x.id} → ${x.result.new_id}: ${x.result.figures_identical ? "the same figures" : `figures differ (${Object.entries(x.result.figures).filter(([, v]) => v[0] !== v[1]).map(([k]) => k).join(", ")})`}, ` +
                   `${x.result.vectors_identical ? "the same result in every session" : "session results differ"}; ${x.result.same_data ? "same data" : "the data changed since"}; ` +
                   `${x.result.same_code ? "same lab code" : "the lab's code has changed since (its fingerprint covers every lab file)"}; ${num(x.result.seconds, 2)} s.`)}</li>
@@ -363,6 +445,14 @@ function Rerun({ f }: { f: FindingFull }) {
       </Prose>
     </Section>
   );
+}
+
+function rerunHead(ran: RerunOutcome[], failed: RerunOutcome[]): string {
+  const repro = ran.filter((x) => x.result?.reproduced).length;
+  if (!ran.length) return "It could not be run again, so nothing was compared; see below.";
+  const a = repro === ran.length ? `Ran again: every figure and every session's result reproduced (${plural(ran.length, "evaluation")}).`
+    : `Ran again: ${repro} of ${plural(ran.length, "evaluation")} reproduced every figure and session; see below.`;
+  return failed.length ? `${a} ${plural(failed.length, "other evaluation")} could not be run again; see below.` : a;
 }
 
 function Holdout({ f }: { f: FindingFull }) {
