@@ -1,7 +1,7 @@
 """Submitting backtests and market studies to the job system, with result caching.
 
 A run is reused only when its configuration, the versions of every dataset it reads, the
-event calendar and the engine version are all identical. Shared by the REST API and the
+event calendar, the engine version and the calculation code (in a development tree) are all identical. Shared by the REST API and the
 AI research agent so both go through exactly the same execution path.
 """
 from __future__ import annotations
@@ -18,6 +18,15 @@ from strata.data.store import MarketStore
 from strata.engine.models import BacktestConfig
 
 
+def _code() -> str:
+    """V13 (macos-app-1, w2-M P8): the calculation sources' fingerprint, the one plan results carry in their ids
+    (plan/toolkit.code_fingerprint), so a cached run is reused only by the code that calculated it. ENGINE_VERSION is not moved
+    for every change to those sources. "" outside a git checkout (ENGINE_VERSION alone), so a packaged build's keys are unchanged."""
+    from strata.plan.toolkit import code_fingerprint
+    code = code_fingerprint()
+    return f"|code {code}" if code else ""
+
+
 def backtest_cache_key(cfg: BacktestConfig, store: MarketStore | None = None) -> tuple[str, dict, bool]:
     s = store or MarketStore()
     syms = {x.symbol for x in cfg.strategies}
@@ -28,7 +37,7 @@ def backtest_cache_key(cfg: BacktestConfig, store: MarketStore | None = None) ->
         syms |= x.symbols()
     vers = {k: s.dataset_version(k) for k in sorted(syms)}
     synthetic = any(s.is_synthetic(k) for k in syms)
-    h = hashlib.sha256((cfg.canonical_json() + json.dumps(vers, sort_keys=True) + s.events_version() + ENGINE_VERSION).encode()).hexdigest()[:24]
+    h = hashlib.sha256((cfg.canonical_json() + json.dumps(vers, sort_keys=True) + s.events_version() + ENGINE_VERSION + _code()).encode()).hexdigest()[:24]
     return h, vers, synthetic
 
 
@@ -56,7 +65,7 @@ def launch_study(jobs, cfg, name: str = "", force: bool = False) -> dict:
     body = json.dumps(cfg.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     # STUDY_OUTPUT changes when a study's stored result gains fields (V8: the price paths behind movement answers), so that a
     # result computed before is not reused without them; the measured outcomes themselves are unchanged
-    key = hashlib.sha256(("study" + body + json.dumps(vers, sort_keys=True) + s.events_version() + ENGINE_VERSION + STUDY_OUTPUT).encode()).hexdigest()[:24]
+    key = hashlib.sha256(("study" + body + json.dumps(vers, sort_keys=True) + s.events_version() + ENGINE_VERSION + STUDY_OUTPUT + _code()).encode()).hexdigest()[:24]
     if not force:
         hit = db.find_cached(key)
         if hit and has_result_files(hit):
@@ -75,6 +84,8 @@ def launch_research(jobs, spec: dict, name: str = "", force: bool = False) -> di
     s = MarketStore()
     kind = "study" if spec["kind"] == "study" else "backtest"
     key = fingerprint(spec, s)
+    if _code():
+        key = hashlib.sha256((key + _code()).encode()).hexdigest()[:24]
     if not force:
         hit = db.find_cached(key)
         if hit and (hit.get("summary") or {}).get("outcome") == "completed" and has_result_files(hit):

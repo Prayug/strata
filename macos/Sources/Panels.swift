@@ -174,8 +174,10 @@ final class UpdatesWindow: NSObject {
     private var acting = false   // an update was started from here and has not reported back
     private(set) var last: [String: Any]?
 
-    private let titles = ["copy": "This copy of Strata", "engine": "The engine", "interface": "The interface", "app": "The application"]
-    private let labels = ["update": "Update Strata…", "restart": "Restart Strata", "rebuild": "Rebuild the Application…"]
+    private let titles = ["copy": "This copy of Strata", "engine": "The engine", "interface": "The interface", "app": "The application",
+                          "tools": "Claude Code's research tools"]
+    private let labels = ["update": "Update Strata…", "restart": "Restart Strata", "rebuild": "Rebuild the Application…",
+                          "retry_interface": "Try Building Again", "install_tools": "Install the Research Tools"]
 
     private func build() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 380), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -320,7 +322,41 @@ final class UpdatesWindow: NSObject {
             app.restartStrata(nil)
         case "update": update(app)
         case "rebuild": rebuild(app)
+        case "retry_interface":
+            helperStep(["interface", "--retry"], waitingFor: "Building the interface…", seconds: 1500) { json in
+                let state = json["state"] as? String ?? ""
+                if state == "built" || state == "current" {
+                    if Engine.shared.shown.phase == .running { app.main.reload() }
+                    return ("The interface is built.", "")
+                }
+                return ("The interface could not be built.", json["detail"] as? String ?? json["error"] as? String ?? "")
+            }
+        case "install_tools":
+            helperStep(["install-tools"], waitingFor: "Installing the research tools…", seconds: 1800) { json in
+                (json["ok"] as? Bool == true ? "The research tools are installed." : "The research tools could not be installed.",
+                 json["sentence"] as? String ?? json["error"] as? String ?? "")
+            }
         default: break
+        }
+    }
+
+    /// One helper command run from this window (V13: Try Building Again, Install the Research Tools), its answer told in words.
+    private func helperStep(_ args: [String], waitingFor text: String, seconds: Double, said: @escaping ([String: Any]) -> (String, String)) {
+        busy = true
+        waiting(text)
+        DispatchQueue.global().async {
+            let r = Helper.run(args, seconds: seconds)
+            onMain {
+                self.busy = false
+                var title = "That could not be done.", detail = ""
+                switch r {
+                case .success(let reply): (title, detail) = said(reply.json)
+                case .failure(let why): detail = why
+                }
+                Log.say("\(args.joined(separator: " ")): \(title) \(detail)")
+                Ask.tell("helper_step", title: title, text: detail)
+                self.check()
+            }
         }
     }
 
@@ -352,12 +388,17 @@ final class UpdatesWindow: NSObject {
                 if app.closing { return }  // the application is closing: the log has how the update ended
                 var sentence = "The update could not be run."
                 var rebuild = false
+                var failedSteps = ""
                 switch r {
                 case .success(let reply):
                     sentence = reply.json["sentence"] as? String ?? reply.json["error"] as? String ?? sentence
                     rebuild = reply.json["rebuild_app"] as? Bool == true
                     self.last = reply.json
                     for step in reply.json["steps"] as? [Any] ?? [] { Log.say("update: \(step)") }
+                    // every step that failed, with what it said, is shown (it used to reach launcher.log only: macos-app-2, -6)
+                    failedSteps = (reply.json["steps"] as? [[String: Any]] ?? []).filter { $0["ok"] as? Bool == false }
+                        .map { "\($0["name"] as? String ?? "A step") failed: \(($0["detail"] as? String ?? "").isEmpty ? "no reason was given" : $0["detail"] as! String)" }
+                        .joined(separator: "\n")
                 case .failure(let why):
                     sentence += " " + why
                 }
@@ -368,7 +409,7 @@ final class UpdatesWindow: NSObject {
                                        buttons: ["Rebuild the Application", "Later"])
                     if n == 0 { self.rebuild(app, ask: false) }
                 } else {
-                    Ask.tell("update_done", title: sentence, text: "")
+                    Ask.tell("update_done", title: failedSteps.isEmpty ? sentence : "A step of the update failed", text: failedSteps.isEmpty ? "" : sentence + "\n\n" + failedSteps)
                 }
             }
         }
@@ -407,7 +448,8 @@ final class UpdatesWindow: NSObject {
                     return
                 }
                 // the new build takes this one's place once this one has closed, and is opened then
-                let swap = Proc.start("/bin/bash", [script, "--swap", dest, "--after-pid", "\(getpid())", "--open"], env: Config.childEnv(),
+                // when the swap fails, build.sh opens this build again and leaves the reason in the note it shows (macos-app-3)
+                let swap = Proc.start("/bin/bash", [script, "--swap", dest, "--after-pid", "\(getpid())", "--open", "--note", Config.rebuildNote], env: Config.childEnv(),
                                       cwd: Config.checkout, output: .appendTo(Config.launcherLog))
                 if case .failure(let why) = swap {
                     Ask.tell("rebuild_failed", title: "The application could not be replaced", text: why)

@@ -1,8 +1,9 @@
 """V12.1 routes for the Mac application (macos/) and the Status page.
 
   GET /api/desktop    which process answers and whether the application started it; what happens to the engine and to the
-                      collection of historical data when Strata is closed, in sentences; and what is running right now (so
-                      that Quit and Restart can ask before they end it)
+                      collection of historical data when Strata is closed, in sentences; what is running right now (so
+                      that Quit and Restart can ask before they end it); and whether Strata's files changed after this
+                      server started (`code`, V13)
 
 Nothing here starts, stops or changes anything. The choice itself is the setting `app.when_closed` (PUT /api/settings).
 """
@@ -15,8 +16,13 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from strata.api.research_api import J
+from strata.desktop import engine_code_state, remember_engine_code
 
 router = APIRouter()
+
+# The fingerprint of the code this server loaded, taken as the server starts (this module is imported with the routes) and
+# inherited by every worker and tool server it starts; see strata.desktop.code_check (V13, macos-app-1).
+remember_engine_code()
 
 CHOICES = ("stop", "keep")
 LABELS = {"stop": "Stop when I quit Strata", "keep": "Keep collecting after I quit Strata"}
@@ -113,4 +119,4 @@ def activity() -> dict:
 def desktop() -> JSONResponse:
     from strata.api import app as A
     return J({"desktop": os.environ.get("STRATA_DESKTOP") == "1", "platform": sys.platform, "pid": os.getpid(), "started": A.STARTED,
-              "when_closed": when_closed(), "activity": activity()})
+              "when_closed": when_closed(), "activity": activity(), "code": engine_code_state()})

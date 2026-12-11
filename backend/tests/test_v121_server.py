@@ -379,7 +379,8 @@ def _closed(c) -> dict:
 
 def test_the_desktop_route_has_its_shape(desk):
     d = desk.get("/api/desktop").json()
-    assert set(d) == {"desktop", "platform", "pid", "started", "when_closed", "activity"}
+    assert set(d) == {"desktop", "platform", "pid", "started", "when_closed", "activity", "code"}
+    assert set(d["code"]) == {"started", "now", "changed", "sentence"}  # V13, macos-app-1
     assert d["desktop"] is False and d["platform"] == sys.platform and d["pid"] == os.getpid() and d["started"].endswith("Z")
     w = d["when_closed"]
     assert set(w) == {"value", "chosen", "options", "collector_enabled", "engine", "collecting", "ask", "applies"}

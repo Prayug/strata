@@ -46,6 +46,7 @@ enum Config {
     static let logDir = home + "/Library/Logs/" + supportName
     static let recordFile = supportDir + "/launcher.json"
     static let lockFile = supportDir + "/launcher.lock"
+    static let rebuildNote = supportDir + "/rebuild-failed.txt"   // written by build.sh --swap when the new build was not put in place
     static let launcherLog = logDir + "/launcher.log"
     static let engineLog = logDir + "/engine.log"
     static let showNotification = Notification.Name(bundleID + ".show")

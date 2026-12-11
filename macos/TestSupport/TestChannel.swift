@@ -103,6 +103,7 @@ enum TestChannel {
             out["overlay_detail"] = m.overlay.detailText
             out["overlay_buttons"] = m.overlay.buttonNames
             out["banner"] = m.banner.isHidden ? "" : (m.banner.text ?? "")
+            out["banner_restart"] = !m.banner.isHidden && m.banner.offersRestart
             out["zoom"] = Double(m.web.pageZoom)
         }
         return out

@@ -51,6 +51,7 @@ struct Shown {
     var started = ""
     var dataDir = ""
     var notice: String?
+    var codeChanged = false     // Strata's files changed after this engine started (V13): the banner offers Restart
     var generation = 0          // goes up each time the engine becomes usable: the page is loaded again
     var keepWhenClosed = false  // the owner chose "keep collecting after I quit" (as last read from the engine)
 }
@@ -71,6 +72,8 @@ final class Engine {
     private var phaseNow: Phase = .working("Starting Strata…", "")
     private var notice: String?        // about the interface (it could not be rebuilt)
     private var stallNotice: String?   // the engine is alive but has stopped answering
+    private var codeNotice: String?    // Strata's files changed after the engine started (V13, macos-app-1)
+    private var ticks = 0
     private var generation = 0
     private var record: Record?
     private var everHealthy = false
@@ -429,7 +432,10 @@ final class Engine {
             switch whereNow() {
             case .failure(let why):
                 if isQuitting { return }
-                if why.contains("No module named") {
+                if why.hasPrefix("Strata's data folder ") {
+                    // a folder named in .env that is not there (a disk not connected): nothing is started or created (macos-app-4)
+                    fail("Strata's data folder is not there", why)
+                } else if why.contains("No module named") {
                     fail("Strata's Python environment does not find Strata",
                          "The Python environment in \(Config.tilde(Config.checkout))/backend/.venv cannot load Strata's code. That happens when the folder was "
                          + "moved or renamed after it was set up. Run scripts/setup.sh in that folder once (the one step that needs a terminal), "
@@ -797,6 +803,8 @@ final class Engine {
 
     private func watch() {
         missed = 0
+        ticks = 0
+        codeNotice = nil  // an engine (re)started or found: what was said of the one before does not apply to it
         if enginePid > 0 { watchExit(of: enginePid) }
         timer?.cancel()
         let t = DispatchSource.makeTimerSource(queue: work)
@@ -890,6 +898,9 @@ final class Engine {
                 watchExit(of: h.pid)
             }
             let was = health
+            if was?.pid != h.pid || was?.started != h.started { ticks = 0 }  // another engine: its code is looked at at once
+            ticks += 1
+            if ticks % 12 == 1 { lookAtCode(h.pid) }  // about once a minute: has the code on disk changed under the engine?
             health = h
             if (was?.standby != nil) != (h.standby != nil) || phaseNow != .running {
                 showStandbyOrRun()
@@ -925,6 +936,25 @@ final class Engine {
             Log.say("the engine that was started outside this application has gone: starting one")
             phase(.working("Starting Strata…", "The engine that was running had been started outside this application and has stopped. Strata starts its own."))
             bringUpNow("the engine started elsewhere has gone")
+        }
+    }
+
+    /// The engine's workers and Claude Code tool servers import the code that is on disk when they start, so after an edit,
+    /// a pull or an update they would not run the code the engine runs. The engine knows which code it started with
+    /// (GET /api/desktop `code`); when the files differ, its owner is told above the page and offered Restart (V13, macos-app-1).
+    private func lookAtCode(_ pid: pid_t) {
+        guard let r = Engine.request("GET", port: port, path: "/api/desktop", timeout: 3), r.status == 200,
+              let code = r.json["code"] as? [String: Any] else { return }  // an older engine says nothing about it
+        let changed = code["changed"] as? Bool == true
+        let text: String? = changed
+            ? (owned ? (code["sentence"] as? String ?? "Strata's files changed after it started: restart Strata to use them.")
+                     : "Strata's files changed after its engine was started from a terminal: restart it there to use them.")
+            : nil
+        if text != codeNotice {
+            Log.say(changed ? "Strata's files changed after the engine (process \(pid)) started: \(code["started"] as? String ?? "?") then, \(code["now"] as? String ?? "?") now"
+                            : "the code on disk is the engine's again")
+            codeNotice = text
+            publish()
         }
     }
 
@@ -1050,7 +1080,8 @@ final class Engine {
         s.version = health?.version ?? ""
         s.started = health?.started ?? ""
         s.dataDir = dataDir
-        s.notice = stallNotice ?? notice
+        s.notice = stallNotice ?? notice ?? codeNotice
+        s.codeChanged = codeNotice != nil && stallNotice == nil && notice == nil
         s.generation = generation
         let hint = keepHint
         keepHint = nil

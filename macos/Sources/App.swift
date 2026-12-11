@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         main = MainWindow()
         main.overlay.onAction = { [weak self] name in self?.overlayAction(name) }
         main.banner.onLogs = { LogWindow.shared.show() }
+        main.banner.onRestart = { [weak self] in self?.restartStrata(nil) }
         Engine.shared.onChange = { [weak self] s in
             self?.main.engineChanged(s)
             #if STRATA_TEST
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 }
             }
         }
+        showRebuildNote()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in
             Engine.shared.wokeUp()
         }
@@ -218,6 +220,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc func openStrata(_ sender: Any?) { main.show() }
+
+    /// A Rebuild whose swap failed opened this (earlier) build again and left the reason in a note (build.sh --swap --note,
+    /// V13 macos-app-3): it is said once, then removed.
+    private func showRebuildNote() {
+        let path = Config.rebuildNote
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(atPath: path)
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if said.isEmpty { return }
+        Log.say("FAILED: rebuilding the application: \(said)")
+        DispatchQueue.main.async { Ask.tell("rebuild_swap_failed", title: "The application could not be replaced", text: said) }
+    }
 
     @objc func restartStrata(_ sender: Any?) {
         if closing { NSSound.beep(); return }

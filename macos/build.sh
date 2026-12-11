@@ -7,7 +7,10 @@
 #
 # Used by the application itself (Check for Updates, Rebuild the Application):
 #   macos/build.sh --stage                                 build only
-#   macos/build.sh --swap DEST --after-pid PID [--open]    put the staged build at DEST once process PID has ended
+#   macos/build.sh --swap DEST --after-pid PID [--open] [--note FILE]
+#                                                          put the staged build at DEST once process PID has ended. When that
+#                                                          fails, the copy at DEST (the earlier build) is opened all the same
+#                                                          and the reason is written to FILE, which the application shows
 #
 # Used by the lifecycle tests: a copy with another name and identity, which carries the test channel
 #   macos/build.sh --test OUT.app --test-dir DIR --support-name NAME [--ports "P1 P2"] [--env K=V]... [--time K=SECONDS]...
@@ -24,11 +27,11 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(cd "$HERE/.." && pwd -P)"
 OUT="$HERE/build.noindex"   # .noindex: Spotlight leaves this folder alone, so a search for Strata finds the installed one only
 APP=""
-VERSION="12.1"
+VERSION="13.0"
 BUNDLE_ID="local.strata-research.Strata"
 NAME="Strata"
 
-MODE=build; DEST=""; AFTER_PID=""; OPEN=0; REGISTER=1; TEST_DIR=""; SUPPORT_NAME=""; PORTS=""; HIDDEN=0; REAL_DATA=0; CHECKOUT="$ROOT"; ENVS=(); TIMES=()
+MODE=build; DEST=""; AFTER_PID=""; OPEN=0; NOTE=""; REGISTER=1; TEST_DIR=""; SUPPORT_NAME=""; PORTS=""; HIDDEN=0; REAL_DATA=0; CHECKOUT="$ROOT"; ENVS=(); TIMES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --install) MODE=install; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then DEST="$2"; shift; fi ;;
@@ -36,6 +39,7 @@ while [ $# -gt 0 ]; do
     --swap) MODE=swap; DEST="$2"; shift ;;
     --after-pid) AFTER_PID="$2"; shift ;;
     --open) OPEN=1 ;;
+    --note) NOTE="$2"; shift ;;
     --no-register) REGISTER=0 ;;
     --out) OUT="$2"; shift ;;
     --test) MODE=test; APP="$2"; shift ;;
@@ -84,9 +88,9 @@ pip_undo() {
 put_in_place() {
   local src="$1" dest="$2" dir base id want left
   dir="$(dirname "$dest")"; base="$(basename "$dest")"
-  case "$base" in *.app) ;; *) echo "build.sh: $dest is not an application" >&2; return 1 ;; esac
+  case "$base" in *.app) ;; *) FAIL_WHY="$dest is not an application"; echo "build.sh: $dest is not an application" >&2; return 1 ;; esac
   want="$(bundle_id_of "$src")"
-  case "$want" in local.strata-research.*) ;; *) echo "build.sh: $src is not a build of Strata; nothing was replaced" >&2; return 1 ;; esac
+  case "$want" in local.strata-research.*) ;; *) FAIL_WHY="$src is not a build of Strata"; echo "build.sh: $src is not a build of Strata; nothing was replaced" >&2; return 1 ;; esac
   mkdir -p "$dir"
   # what an interrupted earlier run left: the copy it had moved aside comes back when there is none in place
   for left in "$dir"/."$base".old.*; do
@@ -97,7 +101,7 @@ put_in_place() {
   done
   if [ -e "$dest" ]; then
     id="$(bundle_id_of "$dest")"
-    if [ "$id" != "$want" ]; then echo "build.sh: $dest is another application (${id:-no identifier}); nothing was replaced" >&2; return 1; fi
+    if [ "$id" != "$want" ]; then FAIL_WHY="$dest is another application"; echo "build.sh: $dest is another application (${id:-no identifier}); nothing was replaced" >&2; return 1; fi
   fi
   if [ -e "$dest" ]; then  # with a copy in place, what earlier runs left next to it is only in the way
     for left in "$dir"/."$base".old.* "$dir"/."$base".new.*; do
@@ -107,18 +111,22 @@ put_in_place() {
     done
   fi
   PIP_TMP="$dir/.$base.new.$$"; PIP_OLD="$dir/.$base.old.$$"; PIP_DEST="$dest"
-  trap 'pip_undo' EXIT
+  trap 'pip_undo; swap_exit' EXIT
   trap 'pip_undo; exit 130' INT TERM HUP
   rm -rf "$PIP_TMP"
-  /usr/bin/ditto "$src" "$PIP_TMP"
+  if ! /usr/bin/ditto "$src" "$PIP_TMP"; then
+    FAIL_WHY="the new copy could not be written next to $dest (ditto failed: no permission there, or the disk is full)"
+    return 1
+  fi
   if [ -e "$dest" ]; then mv "$dest" "$PIP_OLD"; fi
   if ! mv "$PIP_TMP" "$dest"; then
+    FAIL_WHY="the new copy could not be renamed into place at $dest"
     pip_undo
-    trap - EXIT INT TERM HUP
+    trap - INT TERM HUP; trap 'swap_exit' EXIT  # swap_exit does nothing outside --swap
     return 1
   fi
   PIP_DEST=""
-  trap - EXIT INT TERM HUP
+  trap - INT TERM HUP; trap 'swap_exit' EXIT
   rm -rf "$PIP_OLD"
   touch "$dest"
   if [ "$REGISTER" = 1 ]; then
@@ -126,23 +134,48 @@ put_in_place() {
   fi
 }
 
+# --swap runs after the application has quit, so nobody sees what it prints. Whatever ends it before the new build is in
+# place (a copy that fails, a folder that cannot be written, the application that does not close), the earlier build at
+# DEST is opened again and the reason is left in the note file for it to show (V13, macos-app-3). STRATA_BUILD_OPENER
+# replaces /usr/bin/open for the tests only.
+SWAP_DONE=0; FAIL_WHY=""
+OPENER="${STRATA_BUILD_OPENER:-/usr/bin/open}"
+swap_exit() {
+  [ "$MODE" = swap ] && [ "$SWAP_DONE" = 0 ] || return 0
+  SWAP_DONE=1
+  local why="${FAIL_WHY:-the swap was interrupted}"
+  echo "build.sh: the new application was not put in place: $why" >&2
+  if [ -n "$NOTE" ]; then
+    mkdir -p "$(dirname "$NOTE")" 2>/dev/null || true
+    printf 'The rebuilt Strata application could not replace the one at %s: %s. You are using the earlier build. Choose Check for Updates, then Rebuild the Application, to try again.\n' "$DEST" "$why" > "$NOTE" 2>/dev/null || true
+  fi
+  if [ "$OPEN" = 1 ] && [ -n "$DEST" ] && [ -d "$DEST" ]; then /usr/bin/env -i "$OPENER" "$DEST" || true; fi
+}
+
 if [ "$MODE" = swap ]; then
+  set -o errtrace
+  trap 'FAIL_WHY="${FAIL_WHY:-line $LINENO: $BASH_COMMAND ended with code $?}"' ERR
+  trap 'swap_exit' EXIT
   [ -d "$APP" ] || { echo "build.sh: there is no staged build at $APP" >&2; exit 1; }
   [ -n "$DEST" ] || { echo "build.sh: --swap needs the place of the application" >&2; exit 2; }
   if [ -n "$AFTER_PID" ]; then
     n=0
     while kill -0 "$AFTER_PID" 2>/dev/null && [ "$n" -lt 600 ]; do /bin/sleep 0.2; n=$((n + 1)); done
-    if kill -0 "$AFTER_PID" 2>/dev/null; then echo "build.sh: process $AFTER_PID is still running; nothing was replaced" >&2; exit 1; fi
+    if kill -0 "$AFTER_PID" 2>/dev/null; then
+      FAIL_WHY="the application (process $AFTER_PID) had not closed after two minutes"
+      echo "build.sh: process $AFTER_PID is still running; nothing was replaced" >&2; exit 1
+    fi
   fi
   if same_place "$APP" "$DEST"; then
     echo "build.sh: the new application was built where it runs from, at $DEST"
   else
-    put_in_place "$APP" "$DEST"
+    put_in_place "$APP" "$DEST"  # not in an `if` or `||`: inside those, set -e would not stop it at a failed copy
     rm -rf "$APP"
     echo "build.sh: the new application is in place at $DEST"
   fi
+  SWAP_DONE=1
   # opened with an empty environment, the way the Finder opens it
-  if [ "$OPEN" = 1 ]; then /usr/bin/env -i /usr/bin/open "$DEST"; fi
+  if [ "$OPEN" = 1 ]; then /usr/bin/env -i "$OPENER" "$DEST"; fi
   exit 0
 fi
 

@@ -233,7 +233,7 @@ def test_a_failed_build_keeps_the_earlier_interface_and_is_not_tried_again_until
     assert (dist / "assets" / "index-old.js").is_file()
     assert len(standin.calls()) == 1
     again = desktop.interface()
-    assert again["state"] == "kept" and "Not tried again until a source file changes." in again["detail"]
+    assert again["state"] == "kept" and "Not tried again until a source file or Node.js changes" in again["detail"]
     assert len(standin.calls()) == 1
     # a source file changes: tried again (and fails again)
     os.utime(fe / "src" / "main.ts", (PAST + 10, PAST + 10))
@@ -744,7 +744,12 @@ def _steps(out) -> list[tuple[str, bool]]:
     return [(s["name"], s["ok"]) for s in out["steps"]]
 
 
-FAILED_AFTER = "The new version was fetched, but a step after it failed. Strata starts with what it has."
+def _put_back(out, repos, before) -> None:
+    """An update whose install step failed is not applied: the copy is back at its commit and says so (V13, macos-app-2)."""
+    assert out["ok"] is False and out["changed"] is False and out["put_back"] is True and out["rebuild_app"] is False
+    assert out["steps"][-1] == {"name": "Put this copy back as it was", "ok": True, "detail": f"back at {before[:7]}"}
+    assert out["sentence"].startswith("The update was not applied:") and f"put back to the version it had ({before[:7]})" in out["sentence"]
+    assert repos.head(repos.clone) == before
 
 
 def test_update_installs_when_the_dependency_files_change(repos, programs):
@@ -790,10 +795,11 @@ def test_update_installs_the_engine_with_uv_when_this_environment_has_no_pip(rep
 
 def test_update_without_pip_or_uv_says_no_installer_was_found(repos, programs):
     programs.fail["--version"] = (1, "No module named pip")
+    before = repos.head(repos.clone)
     repos.commit(repos.origin, "Engine dependencies", **{"backend__pyproject.toml": "[project]\nname = 'y'\n"})
     out = desktop.update()
-    assert out["ok"] is False and out["changed"] is True and out["sentence"] == FAILED_AFTER
-    assert _steps(out) == [("Fetch the new version", True), ("Install what the engine needs", False), ("Build the interface", True)]
+    _put_back(out, repos, before)
+    assert _steps(out) == [("Fetch the new version", True), ("Install what the engine needs", False), ("Put this copy back as it was", True)]
     assert "No installer was found for this Python environment" in out["steps"][1]["detail"]
     assert len(programs.ran) == 1  # only the question whether pip is there
 
@@ -810,12 +816,12 @@ def test_update_installs_the_interface_dependencies_with_npm_when_there_is_no_pn
 @pytest.mark.parametrize("tools", [{}, {"pnpm": True}, {"npm": True}, {"node": True}])
 def test_update_without_node_or_a_package_tool_fails_that_step_and_builds_nothing(repos, programs, tools):
     programs.tools = {k: v for k, v in programs.tools.items() if tools.get(k)}
+    before = repos.head(repos.clone)
     repos.commit(repos.origin, "Interface dependencies", **{"frontend__pnpm-lock.yaml": "lock: 3\n"})
     out = desktop.update()
-    assert out["ok"] is False and out["changed"] is True and out["sentence"] == FAILED_AFTER
-    assert _steps(out) == [("Fetch the new version", True), ("Install what the interface is built with", False), ("Build the interface", False)]
+    _put_back(out, repos, before)
+    assert _steps(out) == [("Fetch the new version", True), ("Install what the interface is built with", False), ("Put this copy back as it was", True)]
     assert "Node.js" in out["steps"][1]["detail"]
-    assert out["steps"][2]["detail"] == "Skipped, because the step before it failed."
     assert programs.ran == [] and programs.built == []
 
 
@@ -834,29 +840,54 @@ def test_update_whose_merge_fails_changes_nothing_and_says_so(repos, programs, m
     assert out["ok"] is False and out["changed"] is False and out["rebuild_app"] is False
     assert _steps(out) == [("Fetch the new version", False)]
     assert "Not possible to fast-forward" in out["steps"][0]["detail"]
-    assert out["sentence"] == "The new version could not be applied; this copy is unchanged."
+    # git's own reason is in the sentence the application shows, not only in the steps it logs (V13, macos-app-6)
+    assert out["sentence"] == "The new version could not be applied (fatal: Not possible to fast-forward, aborting.); this copy is unchanged."
     assert repos.head(repos.clone) == before and programs.ran == [] and programs.built == []
 
 
-def test_update_whose_engine_install_fails_still_builds_the_interface_and_says_a_step_failed(repos, programs):
+def test_update_whose_engine_install_fails_puts_the_copy_back_and_offers_the_update_again(repos, programs):
+    # macos-app-2: the copy used to stay on the new code with the old packages (an engine that cannot start), and a second
+    # Update found it "the same as GitHub's" and never asked the installer again
     programs.fail["install"] = (1, "ERROR: could not find a version that satisfies the requirement\n")
+    before = repos.head(repos.clone)
     repos.commit(repos.origin, "Engine dependencies", **{"backend__pyproject.toml": "[project]\nname = 'y'\n"})
     out = desktop.update()
-    assert out["ok"] is False and out["changed"] is True and out["sentence"] == FAILED_AFTER
-    assert _steps(out) == [("Fetch the new version", True), ("Install what the engine needs", False), ("Build the interface", True)]
-    assert "could not find a version" in out["steps"][1]["detail"]
-    assert programs.built == [True]
-    assert repos.head(repos.clone) == repos.head(repos.origin)
+    _put_back(out, repos, before)
+    assert _steps(out) == [("Fetch the new version", True), ("Install what the engine needs", False), ("Put this copy back as it was", True)]
+    assert "could not find a version" in out["steps"][1]["detail"] and "could not find a version" in out["sentence"]
+    assert programs.built == []
+    assert desktop.git_state(fetch=False)["action"] == "update"
+    del programs.fail["install"]  # the network is back: the next Update installs and is applied
+    again = desktop.update()
+    assert again["ok"] is True and again["changed"] is True and repos.head(repos.clone) == repos.head(repos.origin)
+    assert ("Install what the engine needs", True) in _steps(again)
+
+
+def test_update_whose_put_back_fails_says_exactly_what_is_left_to_do(repos, programs, monkeypatch):
+    programs.fail["install"] = (1, "ERROR: network unreachable\n")
+    before = repos.head(repos.clone)
+    repos.commit(repos.origin, "Engine dependencies", **{"backend__pyproject.toml": "[project]\nname = 'y'\n"})
+    real = desktop._git
+
+    def git(*args, **kw):
+        if args[:1] == ("reset",):
+            return 128, "fatal: Entry 'x' not uptodate. Cannot merge."
+        return real(*args, **kw)
+    monkeypatch.setattr(desktop, "_git", git)
+    out = desktop.update()
+    assert out["ok"] is False and out["changed"] is True and out["put_back"] is False
+    assert out["steps"][-1]["name"] == "Put this copy back as it was" and out["steps"][-1]["ok"] is False
+    assert "network unreachable" in out["sentence"] and f"git reset --keep {before[:7]}" in out["sentence"]
 
 
 def test_update_whose_interface_install_fails_does_not_build_on_the_old_dependencies(repos, programs):
     programs.fail["--frozen-lockfile"] = (1, "ERR_PNPM_FETCH_404 the registry could not be reached\n")
+    before = repos.head(repos.clone)
     repos.commit(repos.origin, "Interface dependencies", **{"frontend__pnpm-lock.yaml": "lock: 4\n"})
     out = desktop.update()
-    assert out["ok"] is False and out["changed"] is True and out["sentence"] == FAILED_AFTER
-    assert _steps(out) == [("Fetch the new version", True), ("Install what the interface is built with", False), ("Build the interface", False)]
+    _put_back(out, repos, before)
+    assert _steps(out) == [("Fetch the new version", True), ("Install what the interface is built with", False), ("Put this copy back as it was", True)]
     assert "registry could not be reached" in out["steps"][1]["detail"]
-    assert out["steps"][2]["detail"] == "Skipped, because the step before it failed."
     assert programs.built == []
 
 
@@ -864,7 +895,10 @@ def test_update_whose_interface_build_fails_says_a_step_failed(repos, programs):
     programs.build_answer = {"state": "kept", "detail": "Building the interface failed (vite: something is wrong)."}
     repos.commit(repos.origin, "Interface", **{"frontend__src__main.ts": "console.log(2)\n"})
     out = desktop.update()
-    assert out["ok"] is False and out["changed"] is True and out["sentence"] == FAILED_AFTER
+    # the engine can start on the new code (nothing it needs failed): the copy stays forward and the sentence names the step
+    assert out["ok"] is False and out["changed"] is True and "put_back" not in out
+    assert out["sentence"].startswith("The new version is in place and the engine can start, but the interface could not be built")
+    assert "vite: something is wrong" in out["sentence"]
     assert _steps(out) == [("Fetch the new version", True), ("Build the interface", False)]
     assert out["steps"][1]["detail"].startswith("Building the interface failed")
 
@@ -1190,6 +1224,7 @@ def data_folder(tmp_path):
     from strata.config import get_settings, override_settings
     old = get_settings().data_dir
     folder = (tmp_path / "data").resolve()
+    folder.mkdir(exist_ok=True)  # where() refuses a named data folder that is not there (V13, macos-app-4)
     override_settings(data_dir=folder)
     yield folder
     override_settings(data_dir=old)

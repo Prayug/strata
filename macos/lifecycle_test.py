@@ -49,6 +49,7 @@ BUNDLE_ID = "local.strata-research.StrataLifecycleTest"
 REAL_PORTS = [8931, 8932, 8933]
 ONLINE_PORTS = [8934]
 STUB_PORTS = [8935, 8936, 8937]
+LOST_PORTS = [8938]  # the copy that does not find its folder (a list, so that a wrapper can move it like the others)
 MARKER = ".strata-lifecycle-test"   # in the work folder: it is this test's own, and may be emptied by it
 # The stand-in copy waits less long than the application does (macos/build.sh --time): for a holder of the data folder
 # that does not answer (three minutes), for an engine that is starting (three minutes), for an update running elsewhere.
@@ -216,7 +217,9 @@ if a[:2] == ["-m", "strata.desktop"]:
             print(line, file=sys.stderr)
         print("the stand-in was told to fail this command", file=sys.stderr)
         sys.exit(1)
-    if cmd == "where":
+    if cmd == "where" and C.get("where_answer"):  # V13: what the helper says of a data folder that is not there
+        out = C["where_answer"]
+    elif cmd == "where":
         h = holder()
         out = {"ok": True, "data_dir": str(DATA), "code_changed": C.get("code_changed", 0),
                "home": C.get("where_home") or str(Path(__file__).resolve().parents[3]), "updating": bool(C.get("updating")),
@@ -309,8 +312,11 @@ class H(BaseHTTPRequestHandler):
                             "pid": int(os.environ.get("STUB_HEALTH_PID") or 0) or c.get("health_pid") or os.getpid(),
                             "started": STARTED, "desktop": not external})
         elif path == "/api/desktop":
-            self.send(200, {"desktop": not external, "when_closed": c.get("when_closed", {"value": "stop", "chosen": False, "ask": None}),
-                            "activity": c.get("activity", {"busy": False, "sentence": ""})})
+            body = {"desktop": not external, "when_closed": c.get("when_closed", {"value": "stop", "chosen": False, "ask": None}),
+                    "activity": c.get("activity", {"busy": False, "sentence": ""})}
+            if c.get("code"):  # V13: whether Strata's files changed after this engine started
+                body["code"] = c["code"]
+            self.send(200, body)
         elif path == "/file.csv":
             self.send(200, "a,b\n1,2\n", "text/csv", {"content-disposition": 'attachment; filename="file.csv"'})
         elif c.get("no_pages"):   # like a server started before the interface was built
@@ -1287,6 +1293,56 @@ def stub_interface_that_cannot_be_built_is_reported(w: World):
 
 
 @scenario
+def stub_files_changed_under_the_engine_are_said_with_restart(w: World):
+    """V13 (macos-app-1): the engine says that Strata's files changed after it started (its workers and tool servers would
+    run other code): the line above the page says so and offers Restart Strata; it goes when the files are the engine's again."""
+    said = "Strata's files changed after it started. New calculations and questions would run the changed code: restart Strata to use it."
+    c = w.fresh_stub(code={"started": "aaaaaaaaaaaaaaaa", "now": "bbbbbbbbbbbbbbbb", "changed": True, "sentence": said})
+    c.launch()
+    c.up(30)
+    s = c.wait(lambda x: x.get("banner", "") == said, 30, "the line that says Strata's files changed")
+    expect(s["banner_restart"] is True and s["phase"] == "running", f"no Restart offered with it: {s}")
+    expect("Strata's files changed after the engine" in c.log(), "the log does not say that the files changed")
+    w.ctl(code={"started": "aaaaaaaaaaaaaaaa", "now": "aaaaaaaaaaaaaaaa", "changed": False, "sentence": ""})
+    c.wait(lambda x: x.get("banner", "") == "", 80, "the line going away when the files are the engine's again")
+    c.quit()
+
+
+@scenario
+def stub_rebuild_whose_swap_failed_is_said_by_the_earlier_build(w: World):
+    """V13 (macos-app-3): build.sh --swap could not put the new build in place, opened the earlier one and left the reason
+    in a note: the application says it once, at its next opening, and removes the note."""
+    c = w.fresh_stub()
+    c.build()
+    note = c.support / "rebuild-failed.txt"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    why = "The rebuilt Strata application could not replace the one at /x/Strata.app: ditto failed. You are using the earlier build."
+    note.write_text(why + "\n")
+    c.answers(rebuild_swap_failed=0)
+    c.launch()
+    c.up(30)
+    told = until(lambda: [a for a in c.asked() if a["key"] == "rebuild_swap_failed"], 15)
+    expect(told and told[0]["text"] == why, f"what was said: {told}")
+    expect(not note.exists(), "the note was not removed")
+    c.quit()
+
+
+@scenario
+def stub_data_folder_that_is_not_there_is_explained(w: World):
+    """V13 (macos-app-4): the helper says the data folder named for this copy is not there (a disk not connected): the
+    window says so in its words, and no engine is started."""
+    why = ("Strata's data folder /Volumes/StrataTestNoSuchDisk/strata-data is not there. It is on the disk StrataTestNoSuchDisk, "
+           "which is not connected now: connect it, then choose Try Again. Nothing was created in its place, so your research and "
+           "data are not touched.")
+    c = w.fresh_stub(where_answer={"ok": False, "state": "data_missing", "error": why})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the window saying the data folder is not there")
+    expect(s["overlay_title"] == "Strata's data folder is not there" and s["overlay_detail"] == why, f"what the window says: {s['overlay_title']!r} {s['overlay_detail']!r}")
+    expect(not w.notes("engine_start"), "an engine was started")
+    c.quit()
+
+
+@scenario
 def stub_helper_that_fails_is_explained_and_diagnostics_fall_back(w: World):
     """The Python side cannot be run: the window says what happened; the diagnostics still give the application's own log.
     What the window and that short form show is cleaned by shape: what looks like a credential or an e-mail address goes,
@@ -2238,7 +2294,7 @@ def stub_program_that_takes_the_port_first_is_not_shown(w: World):
 @scenario
 def missing_folder_is_explained_and_can_be_located(w: World):
     """The copy of Strata is not where the application expects it: it says so, and Locate points it to the right folder."""
-    c = Copy(w.work, "lost", [8938], w.stub_env, checkout=w.work / "nowhere")
+    c = Copy(w.work, "lost", LOST_PORTS, w.stub_env, checkout=w.work / "nowhere")
     moved = w.work / "moved"
     try:
         w.fresh_stub()
@@ -2373,7 +2429,7 @@ def main() -> int:
     if sys.platform != "darwin" or not REALPY.exists():
         print("these tests need a Mac and Strata's Python environment (scripts/setup.sh)", file=sys.stderr)
         return 2
-    for p in REAL_PORTS + ONLINE_PORTS + STUB_PORTS + [8938]:
+    for p in REAL_PORTS + ONLINE_PORTS + STUB_PORTS + LOST_PORTS:
         if not port_free(p):
             print(f"port {p}, one of the test's own, is in use; nothing was started", file=sys.stderr)
             return 2

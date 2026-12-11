@@ -7,6 +7,7 @@ answers quickly and works while the server is down.
     python -m strata.desktop update         bring this copy up to date (fast-forward only, never over local changes)
     python -m strata.desktop diagnostics    versions, states and the ends of the logs, with credentials and names removed
     python -m strata.desktop stamp          the fingerprint of the application's own sources
+    python -m strata.desktop install-tools  install the research tools Claude Code uses (the extras mcp and ml)
 
 Every command prints one JSON object. The application shows the sentences found in it as they are, so the wording lives
 here, where it is tested, and not in the application."""
@@ -176,12 +177,100 @@ def updating() -> bool:
         os.close(fd)
 
 
+def data_missing(data: Path, repo: Path) -> str:
+    """A sentence when the data folder this copy is told to use is not there and must not be made, else "". Only the default
+    folder (<checkout>/data) is ever created by a start: a folder named in STRATA_DATA_DIR that is missing is usually on a
+    disk that is not connected, and starting there would make an empty folder in its place (or end in a traceback under
+    /Volumes) and save the owner's new work where their library is not (V13, macos-app-4)."""
+    if data.is_dir():
+        return ""
+    try:
+        if data.resolve() == (repo / "data").resolve():
+            return ""
+    except OSError:
+        pass
+    shown = str(data).replace(str(Path.home()), "~", 1) if str(data).startswith(str(Path.home())) else str(data)
+    disk = ""
+    parts = data.parts
+    if len(parts) > 2 and parts[1] == "Volumes":
+        disk = f" It is on the disk {parts[2]}, which is not connected now: connect it, then choose Try Again."
+    else:
+        disk = " If it is on an external disk, connect it, then choose Try Again."
+    return (f"Strata's data folder {shown} is not there.{disk} Nothing was created in its place, so your research and data are "
+            f"not touched. The folder is named by STRATA_DATA_DIR in the .env file of this copy of Strata.")
+
+
 def where() -> dict:
     from strata.config import ENGINE_VERSION, REPO_ROOT, get_settings
     data = get_settings().data_dir
+    missing = data_missing(data, REPO_ROOT)
+    if missing:
+        return {"ok": False, "state": "data_missing", "error": missing, "home": str(REPO_ROOT), "data_dir": str(data)}
     return {"ok": True, "home": str(REPO_ROOT), "data_dir": str(data), "engine_version": ENGINE_VERSION,
             "python": sys.version.split()[0], "interface_dir": str(interface_dir()), "running": running(data),
             "code_changed": round(_newest_code(), 3), "updating": updating()}
+
+
+# ----------------------------------------------------------------------------- the code a process runs (V13, macos-app-1)
+# The application runs Strata from the working tree. A server that is running starts every worker (spawn) and every
+# Claude Code tool server (python -m strata.mcp_server) as a new Python process, and each of those imports whatever is on
+# disk at that moment: after an edit, a pull or an update, the work of a running server is done by other code than the
+# server loaded, and would be stored under the server's ENGINE_VERSION. The server therefore records a fingerprint of the
+# code it loaded, in its own environment so that every process it starts inherits it, and a child compares it with the
+# code it finds (code_check). The fingerprint is of the contents (not the times), so a file that is only touched or saved
+# unchanged does not count as a change.
+CODE_ENV = "STRATA_ENGINE_CODE"
+
+
+def code_fingerprint(root: Path | None = None) -> str:
+    """16 hex characters naming every .py file under the strata package (its path and its contents)."""
+    base = Path(root) if root is not None else Path(__file__).resolve().parent
+    found: list[str] = []
+    for r, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        found += [os.path.join(r, f) for f in files if f.endswith(".py")]
+    h = hashlib.sha256()
+    for p in sorted(found):
+        try:
+            body = hashlib.sha256(Path(p).read_bytes()).digest()
+        except OSError:
+            body = b"unreadable"
+        h.update(os.path.relpath(p, base).replace(os.sep, "/").encode() + b"\0" + body)
+    return h.hexdigest()[:16]
+
+
+def remember_engine_code() -> str:
+    """Called once by the server as it starts: the fingerprint of the code it loaded, kept in its environment. A process it
+    starts inherits the value and keeps it (it is never replaced here), so the value always names the server's code."""
+    if not os.environ.get(CODE_ENV):
+        os.environ[CODE_ENV] = code_fingerprint()
+    return os.environ[CODE_ENV]
+
+
+CODE_CHANGED = ("Strata's files changed after its engine started, so this would be calculated by other code than the engine "
+                "runs and could not be told apart from its results. Nothing was calculated. Restart Strata (Strata menu, Restart "
+                "Strata) to use the current code.")
+
+
+def code_check(root: Path | None = None) -> dict:
+    """For a worker or a tool server, before it calculates anything: is the code on disk the code its server started with?
+    `same` is True when no server fingerprint is known (a process started by hand, a test) or when both agree. `code` names
+    the code this process runs, for the result to carry."""
+    engine = os.environ.get(CODE_ENV) or None
+    here = code_fingerprint(root)
+    same = engine is None or engine == here
+    return {"engine_code": engine, "code": here, "same": same, "sentence": "" if same else CODE_CHANGED}
+
+
+def engine_code_state(root: Path | None = None) -> dict:
+    """For GET /api/desktop (read by the application about once a minute): has the code on disk changed since this server
+    started? The application then says so above the page and offers Restart."""
+    started = os.environ.get(CODE_ENV) or None
+    now = code_fingerprint(root)
+    changed = started is not None and started != now
+    return {"started": started, "now": now, "changed": changed,
+            "sentence": ("Strata's files changed after it started. New calculations and questions would run the changed code: "
+                         "restart Strata to use it." if changed else "")}
 
 
 # ----------------------------------------------------------------------------- programs outside a shell
@@ -358,7 +447,42 @@ def _carry(old_assets: Path, new_assets: Path) -> None:
     (new_assets / CARRIED).write_text("\n".join(kept))
 
 
-def interface(build: bool = True) -> dict:
+def _tools_identity(*programs: Path) -> list:
+    """What a remembered build failure was made with: each program's real path and modification time. Installing another
+    Node.js or pnpm (or another version through nvm) changes it, and a failure remembered with other tools is tried again
+    (V13, macos-app-7). No program is run for this, so a check stays quick."""
+    out = []
+    for p in programs:
+        try:
+            real = os.path.realpath(p)
+            out.append([real, round(os.stat(real).st_mtime, 3)])
+        except OSError:
+            out.append([str(p), None])
+    return out
+
+
+def _failed_build(frontend: Path, newest: float, tools: list | None) -> str | None:
+    """The reason of a remembered build failure that still applies (same sources, same tools), else None. A memo written
+    before V13 has no tools and still applies to the same sources only when the tools are not known either."""
+    try:
+        failed = json.loads((frontend / "node_modules" / ".strata-build" / "failed.json").read_text())
+        if abs(float(failed.get("sources", 0)) - newest) >= 1e-6:
+            return None
+        if tools is not None and failed.get("tools") != tools:
+            return None
+        return str(failed.get("why") or "The last build of the interface failed.")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _forget_failed_build(frontend: Path) -> None:
+    try:
+        (frontend / "node_modules" / ".strata-build" / "failed.json").unlink()
+    except OSError:
+        pass
+
+
+def interface(build: bool = True, retry: bool = False) -> dict:
     """Is the built interface at least as new as its sources? When it is not (or there is none) and `build` is set, build
     it: into a folder beside the dependencies, then swapped in by renaming, so a running server never serves half a build.
     A build that fails leaves the previous one in place, and is not tried again until a source file changes. The
@@ -387,25 +511,25 @@ def interface(build: bool = True) -> dict:
     work = frontend / "node_modules" / ".strata-build"
     memo = work / "failed.json"
     install = _install_needed(frontend)
-    try:
-        failed = json.loads(memo.read_text())
-        # a failure remembered on dependencies that are about to be installed again may not happen on the new ones
-        if not install and abs(float(failed.get("sources", 0)) - newest) < 1e-6:
-            return kept(str(failed.get("why") or "The last build of the interface failed.") + " (Not tried again until a source file changes.)")
-    except (OSError, ValueError, TypeError):
-        pass
     pnpm = find_tool("pnpm")
     npm = None if pnpm else find_tool("npm")
     tool, node = pnpm or npm, find_tool("node")
     if tool is None or node is None:
         return kept("Node.js with pnpm (or npm) was not found on this computer, so the interface could not be built.")
+    tools = _tools_identity(tool, node)
+    if retry:
+        _forget_failed_build(frontend)
+    blocked = _failed_build(frontend, newest, tools)
+    # a failure remembered on dependencies that are about to be installed again may not happen on the new ones
+    if blocked is not None and not install:
+        return kept(blocked + " (Not tried again until a source file or Node.js changes, or Try Building Again is chosen.)")
     env = tool_env(tool.parent, node.parent)
     env["CI"] = "1"  # no prompts, no progress animation
 
     def fail(why: str) -> dict:
         try:
             work.mkdir(parents=True, exist_ok=True)
-            memo.write_text(json.dumps({"sources": newest, "why": why}))
+            memo.write_text(json.dumps({"sources": newest, "why": why, "tools": tools}))
         except OSError:
             pass
         return kept(why)
@@ -640,6 +764,17 @@ def interface_state() -> dict:
     st = interface(build=False)
     if st["state"] == "current":
         return {"key": "interface", "state": "current", "action": None, "sentence": "The interface is built from the current sources."}
+    # a build that failed is not tried again by a restart while its memo applies, so a restart is not offered then: the
+    # owner is told why and offered a build that disregards the memo (V13, macos-app-7)
+    frontend = _repo() / "frontend"
+    pnpm = find_tool("pnpm")
+    tool, node = pnpm or find_tool("npm"), find_tool("node")
+    why = _failed_build(frontend, newest_source(frontend), _tools_identity(tool, node) if tool and node else None) \
+        if frontend.is_dir() else None
+    if why is not None:
+        what = "The interface has not been built" if st["state"] == "missing" else "The interface shown is older than its sources"
+        return {"key": "interface", "state": st["state"], "action": "retry_interface",
+                "sentence": f"{what}: the last build failed. {why} If you have fixed its cause, try building it again."}
     if st["state"] == "missing":
         return {"key": "interface", "state": "missing", "action": "restart",
                 "sentence": "The interface has not been built. Restart Strata to build it." + (f" {st['detail']}" if st["detail"] else "")}
@@ -647,9 +782,37 @@ def interface_state() -> dict:
             "sentence": "The interface shown is older than its sources. Restart Strata to build the current one."}
 
 
+def tools_state() -> dict | None:
+    """Strata's research tools for Claude Code need the package mcp, an extra that the documented setup did not install
+    (macos-app-5). Without it every question ends with "could not start Strata's research tools", which a restart cannot
+    fix. None when it is installed (nothing to say)."""
+    if _importable("mcp"):
+        return None
+    return {"key": "tools", "state": "missing", "action": "install_tools",
+            "sentence": ("The research tools that Claude Code uses to answer questions are not installed in Strata's Python "
+                         "environment (the package mcp is missing), so questions to Claude Code cannot be answered. Install "
+                         "them here: it takes about a minute and needs the internet.")}
+
+
+def install_tools() -> dict:
+    """Install the extras the application needs (mcp for Claude Code's research tools, ml), keeping what is installed."""
+    cmd, env = _python_installer("backend[mcp,ml]")
+    if cmd is None:
+        return {"ok": False, "sentence": "No installer was found for this Python environment (neither pip nor uv), so nothing was installed."}
+    code, said = _run(cmd, _repo(), env, 900)
+    if code != 0:
+        return {"ok": False, "sentence": f"Installing the research tools failed ({_last_line(said, code)}). Check the internet connection, then try again."}
+    ok = _importable("mcp")
+    return {"ok": ok, "sentence": ("The research tools are installed. Restart Strata so that its engine uses them." if ok else
+                                   "The installer finished, but the package mcp still cannot be found in this environment.")}
+
+
 def updates(app_stamp: str | None = None, engine_started: str | None = None, fetch: bool = True, expect_remote: str | None = None,
             external: bool = False) -> dict:
     items = [git_state(fetch=fetch, expect_remote=expect_remote), engine_state(engine_started, external), interface_state(), app_state(app_stamp)]
+    tools = tools_state()
+    if tools is not None:
+        items.append(tools)
     if external:  # an engine the application did not start is not restarted or updated from the application
         for it in items:
             if it["action"] in ("update", "restart"):
@@ -742,12 +905,20 @@ def _update(expect_remote: str | None) -> dict:
         return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False,
                 "sentence": (f"Nothing was changed. The new version adds files where this copy has files of its own that git does not "
                              f"track, and updating would overwrite them: {named}. Move them away first, then update again.")}
+    lock_note = _clear_stale_index_lock()
+    if lock_note and not lock_note.startswith("removed"):
+        steps.append({"name": "Fetch the new version", "ok": False, "detail": lock_note})
+        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False, "sentence": "Nothing was changed. " + lock_note}
+    if lock_note:
+        steps.append({"name": "Remove a file left by an interrupted git", "ok": True, "detail": lock_note})
     _, before = _git("rev-parse", "HEAD")
     was_stamp = stamp()
     code, said = _git("merge", "--ff-only", st["upstream"], seconds=120)
     steps.append({"name": "Fetch the new version", "ok": code == 0, "detail": "" if code == 0 else _tidy(said)[-300:]})
     if code != 0:
-        return {"ok": False, "steps": steps, "sentence": "The new version could not be applied; this copy is unchanged.", "changed": False, "rebuild_app": False}
+        why = _last_line(said, code)
+        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False,
+                "sentence": f"The new version could not be applied ({why}); this copy is unchanged."}
     _, names = _git("diff", "--name-only", before, "HEAD")
     changed = set(names.splitlines())
     ok = True
@@ -761,8 +932,8 @@ def _update(expect_remote: str | None) -> dict:
             code, said = _run(cmd, _repo(), env, 900)
             detail = "" if code == 0 else _last_line(said, code)
         steps.append({"name": "Install what the engine needs", "ok": code == 0, "detail": detail})
-        ok = ok and code == 0
-    interface_deps_failed = False
+        if code != 0:  # the new code would not start on the old packages: the copy goes back to where it was
+            return _put_back(before, steps, "installing what the engine needs")
     if {"frontend/pnpm-lock.yaml", "frontend/package-lock.json", "frontend/package.json"} & changed:
         pnpm = find_tool("pnpm")
         npm = None if pnpm else find_tool("npm")
@@ -778,18 +949,80 @@ def _update(expect_remote: str | None) -> dict:
             if code == 0:
                 _mark_installed(_repo() / "frontend")
         steps.append({"name": "Install what the interface is built with", "ok": code == 0, "detail": detail})
-        interface_deps_failed = code != 0
-        ok = ok and code == 0
-    if interface_deps_failed:  # a build on the old dependencies would fail, and its failure would be remembered
-        steps.append({"name": "Build the interface", "ok": False, "detail": "Skipped, because the step before it failed."})
-        ok = False
-    else:
-        built = interface(build=True)
-        good = built["state"] in ("current", "built") or not (_repo() / "frontend").is_dir()
-        steps.append({"name": "Build the interface", "ok": good, "detail": built.get("detail", "")})
-        ok = ok and good
+        if code != 0:  # new pages on old dependencies cannot be built: the copy goes back to where it was
+            return _put_back(before, steps, "installing what the interface is built with")
+    built = interface(build=True)
+    good = built["state"] in ("current", "built") or not (_repo() / "frontend").is_dir()
+    steps.append({"name": "Build the interface", "ok": good, "detail": built.get("detail", "")})
+    ok = ok and good
+    failed = [x["detail"] or f"{x['name']} failed." for x in steps if not x["ok"]]
     return {"ok": ok, "steps": steps, "changed": True, "rebuild_app": stamp() != was_stamp,
-            "sentence": ("Strata is up to date." if ok else "The new version was fetched, but a step after it failed. Strata starts with what it has.")}
+            "sentence": ("Strata is up to date." if ok else
+                         "The new version is in place and the engine can start, but the interface could not be built, so the "
+                         "interface built earlier is shown and may be older than the code. " + " ".join(failed)
+                         + " Choose Check for Updates to try building it again.")}
+
+
+def _put_back(before: str, steps: list[dict], what: str) -> dict:
+    """An update whose install step failed: the new code would not run on what is installed (macos-app-2), so the copy is
+    moved back to the commit it had. `git reset --keep` refuses rather than touch a file edited meanwhile (there is none:
+    an update starts only on a clean copy). When even that fails, the sentence says exactly what is left to do."""
+    detail = next((x["detail"] for x in reversed(steps) if not x["ok"]), "") or "no reason was given"
+    code, said = _git("reset", "--keep", before, seconds=120)
+    short = before[:7]
+    if code == 0:
+        steps.append({"name": "Put this copy back as it was", "ok": True, "detail": f"back at {short}"})
+        # the engine's packages may have been installed for the new version before the step that failed: they are kept (an
+        # install is not undone), and the sentence says so instead of "nothing was changed"
+        kept = any(x["name"] == "Install what the engine needs" and x["ok"] for x in steps)
+        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False, "put_back": True,
+                "sentence": ((f"The update was not applied: {what} failed ({detail}), so this copy was put back to the version it "
+                              f"had ({short})" + (", with the engine's packages already installed for the new version kept" if kept
+                                                  else "") + ". Strata starts as before. Check the internet connection, then "
+                              "choose Update again."))}
+    steps.append({"name": "Put this copy back as it was", "ok": False, "detail": _last_line(said, code)})
+    return {"ok": False, "steps": steps, "changed": True, "rebuild_app": False, "put_back": False,
+            "sentence": (f"The update is not finished: {what} failed ({detail}), and this copy could not be put back to the version "
+                         f"it had ({short}): {_last_line(said, code)}. Strata may not start until it is finished. In Terminal, in "
+                         f"the Strata folder: git reset --keep {short}")}
+
+
+INDEX_LOCK_AGE = 10.0  # seconds: a git that is working holds its index.lock open, and for far less than this
+
+
+def _git_holds(path: Path) -> bool | None:
+    """Whether a running process has that file open (lsof), or None when that cannot be told."""
+    lsof = Path("/usr/sbin/lsof")
+    if not lsof.is_file():
+        return None
+    try:
+        r = subprocess.run([str(lsof), "-t", "--", str(path)], capture_output=True, text=True, timeout=10,
+                           env={"PATH": SYSTEM_PATH, "LC_ALL": "C"}, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return bool(r.stdout.strip())
+
+
+def _clear_stale_index_lock() -> str:
+    """A .git/index.lock left by a git that was ended (a crash, a power cut, a killed editor) makes every merge fail
+    (macos-app-6). It is removed only when it is older than INDEX_LOCK_AGE and no process has it open; otherwise the reason is
+    said in words. Returns "" when there is no lock, a sentence starting with "removed" when one was removed."""
+    lock = _repo() / ".git" / "index.lock"
+    try:
+        age = time.time() - lock.stat().st_mtime
+    except OSError:
+        return ""
+    held = _git_holds(lock)
+    if age >= INDEX_LOCK_AGE and held is False:
+        try:
+            lock.unlink()
+            return f"removed .git/index.lock, left {int(age // 60)} min ago by a git that was interrupted (no program had it open)"
+        except OSError as e:
+            return f"A file left by an interrupted git (.git/index.lock) blocks the update and could not be removed ({e.strerror})."
+    if held:
+        return "Another git program is working in this copy of Strata now (it holds .git/index.lock). Wait until it has finished, then update again."
+    return ("A file left by git (.git/index.lock) blocks the update. If no git program is running, choose Update again in a "
+            "moment: the file is then removed.")
 
 
 def _importable(module: str) -> bool:
@@ -953,6 +1186,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("where")
     p = sub.add_parser("interface")
     p.add_argument("--check", action="store_true", help="only report; build nothing")
+    p.add_argument("--retry", action="store_true", help="build even when the last build failed on the same sources")
     for name in ("updates", "update"):
         p = sub.add_parser(name)
         p.add_argument("--expect-remote", default="")
@@ -966,18 +1200,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--engine-log", default="")
     p.add_argument("--note", action="append", default=[])
     sub.add_parser("stamp")
+    sub.add_parser("install-tools")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "where":
             out = where()
         elif a.cmd == "interface":
-            out = interface(build=not a.check)
+            out = interface(build=not a.check, retry=a.retry and not a.check)
         elif a.cmd == "updates":
             out = updates(a.app_stamp or None, a.engine_started or None, fetch=not a.no_fetch, expect_remote=a.expect_remote or None, external=a.external)
         elif a.cmd == "update":
             out = update(expect_remote=a.expect_remote or None)
         elif a.cmd == "diagnostics":
             out = diagnostics(a.launcher_log or None, a.engine_log or None, a.note)
+        elif a.cmd == "install-tools":
+            out = install_tools()
         else:
             out = {"ok": True, "stamp": stamp()}
     except Exception as e:  # noqa: BLE001  (the application shows this sentence; a traceback would tell its user nothing)

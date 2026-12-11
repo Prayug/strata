@@ -6,11 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] || cp .env.example .env
 if command -v uv >/dev/null 2>&1; then
-  uv venv -p 3.12 backend/.venv
-  uv pip install -p backend/.venv/bin/python -e 'backend[dev]'
+  uv venv --allow-existing -p 3.12 backend/.venv
+  uv pip install -p backend/.venv/bin/python -e 'backend[dev,mcp,ml]'   # mcp: Claude Code's research tools; ml: the models
 else
   python3 -m venv backend/.venv
-  backend/.venv/bin/pip install -e 'backend[dev]'
+  backend/.venv/bin/pip install -e 'backend[dev,mcp,ml]'
 fi
 if command -v pnpm >/dev/null 2>&1; then (cd frontend && pnpm install); else (cd frontend && npm install); fi
 if [ "${STRATA_SKIP_FETCH:-0}" = "1" ]; then

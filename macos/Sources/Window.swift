@@ -202,6 +202,8 @@ final class Banner: NSView {
     private var dismissed: String?
     private(set) var text: String?
     var onLogs: (() -> Void)?
+    var onRestart: (() -> Void)?
+    private let restart = NSButton(title: "Restart Strata", target: nil, action: nil)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -217,7 +219,12 @@ final class Banner: NSView {
             b.bezelStyle = .inline
             b.controlSize = .small
         }
-        let row = NSStackView(views: [label, logs, close])
+        restart.target = self
+        restart.action = #selector(restartPressed)
+        restart.bezelStyle = .inline
+        restart.controlSize = .small
+        restart.isHidden = true
+        let row = NSStackView(views: [label, restart, logs, close])
         row.orientation = .horizontal
         row.spacing = 10
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -235,13 +242,16 @@ final class Banner: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     @objc private func logsPressed() { onLogs?() }
+    @objc private func restartPressed() { onRestart?() }
+    var offersRestart: Bool { !restart.isHidden }
 
     @objc private func closePressed() {
         dismissed = text
         show(text)
     }
 
-    func show(_ t: String?) {
+    func show(_ t: String?, offerRestart: Bool = false) {
+        restart.isHidden = !offerRestart
         text = t
         let visible = t != nil && t != dismissed
         if t == nil { dismissed = nil }
@@ -341,7 +351,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func engineChanged(_ s: Shown) {
         shown = s
-        banner.show(s.notice)
+        banner.show(s.notice, offerRestart: s.codeChanged && s.owned)
         switch s.phase {
         case .working(let t, let d):
             overlay.showWorking(t, d)
