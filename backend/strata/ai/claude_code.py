@@ -844,7 +844,10 @@ def _terminate(run: dict, reason: str, grace: float | None = None) -> bool:
 
 
 def _run_turn(run: dict, question: str) -> None:
-    """The background thread of one turn. Never raises: whatever happens ends as a finished Turn in the database."""
+    """The background thread of one turn. Whatever the program or _execute does (an Exception included) ends as a finished
+    turn: stored, or, when it cannot be written, kept in run["unsaved"] until a reading or the server's stop writes it.
+    The first event and _finish itself are not guarded: an unexpected error raised there would leave the turn never
+    marked finished (see the known limits in the README)."""
     turn = run["turn"]
     _emit(run, {"type": "start", "turn": turn["n"], "model": turn["model"]})
     err, tool_numbers = None, []
@@ -1320,16 +1323,27 @@ def _stopped_by_server(c: dict) -> dict:
 
 def _reconcile(sid: str) -> None:
     """A turn stored as running with no run of this process behind it (the server restarted or stopped while it ran): it
-    reads as stopped, and is written back so."""
+    reads as stopped, and is written back so.
+
+    The turn of this process's own run is never such a turn, whatever its row said when it was read. Until its thread has
+    marked it finished it is left to that thread (and, at the server's stop, to _store_at_stop). When it has finished and
+    could not be stored then, it is written now, as it finished. And when its row said "running" only because the row was
+    read a moment before the turn was stored (by its own thread, or by the server's stop), there is nothing to do. Before,
+    a row read as "running" whose turn had been stored and marked finished by the time the run was looked at was written
+    over as stopped by a restart, and the stored answer was lost."""
     run = _RUNS.get(sid)
     for m in _turn_messages(sid):
         c = m["content"]
-        if c.get("status") == "running" and not (_running(run) and run["msg_id"] == m["id"]):
-            # a turn that finished in this process but could not be written then is written now, as it finished
-            late = run.get("unsaved") if run is not None and run["msg_id"] == m["id"] else None
-            db.update_message(m["id"], late or _stopped_by_server(c))
-            if late is not None:
-                run.pop("unsaved", None)
+        if c.get("status") != "running":
+            continue
+        if run is not None and run["msg_id"] == m["id"]:
+            if not _running(run):
+                late = run.get("unsaved")
+                if late is not None:
+                    db.update_message(m["id"], late)
+                    run.pop("unsaved", None)
+            continue
+        db.update_message(m["id"], _stopped_by_server(c))
 
 
 def stop_all(wait_seconds: float = SERVER_STOP_GRACE_SECONDS + 2.0) -> int:
@@ -1407,17 +1421,25 @@ def conversation(sid: str) -> dict:
     s = db.get_session(sid)
     if not _is_conversation(s):
         raise LookupError("There is no such conversation.")
+    # What is shown, and whether the conversation says it is running, rest on one look at the run, taken before the turns
+    # are read from the database; no turn starts meanwhile (_LOCK). A turn that finishes during the reading is shown from
+    # its run, in a conversation that says it is running (the reader asks again); a stored turn is shown only when its run
+    # had finished before it was read. Looked at after the reading, a turn that finished in between was shown as the stale
+    # "running" row of a conversation that said it was not running. (_reconcile looks at the run again after its own
+    # reading, only to write a finished turn that could not be stored.)
     with _LOCK:
-        _reconcile(sid)
         run = _RUNS.get(sid)
+        mine = run["msg_id"] if _running(run) else None
+        _reconcile(sid)
+        rows = _turn_messages(sid)
     turns = []
-    for m in _turn_messages(sid):
-        if _running(run) and run["msg_id"] == m["id"]:
+    for m in rows:
+        if m["id"] == mine:
             with run["lock"]:
                 turns.append(json.loads(json.dumps(_public(run["turn"]), default=str)))
         else:
             turns.append(_public(m["content"]))
-    return {"id": sid, "title": s.get("title"), "created": s.get("created_at"), "running": _running(run), "turns": turns}
+    return {"id": sid, "title": s.get("title"), "created": s.get("created_at"), "running": mine is not None, "turns": turns}
 
 
 def is_conversation(sid: str) -> bool:

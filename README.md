@@ -140,10 +140,11 @@ section.
   `export STRATA_DATA_DIR=…` or a key exported there) does not reach an engine the application starts. What the
   engine reads by itself, this folder's `.env` and the Keychain, it reads however it is started. The Data page names
   the data folder in use.
-- **Claude Code without set-up.** The V12 integration is unchanged. The choice "Answer with Claude Code" is a stored
-  setting, so it is made once; each question starts the program with Strata's tool server named on its command line,
-  so no MCP command is typed and no environment variable is set. New in V12.1: when the program reports that it is not
-  signed in, the page says so and offers **Sign in to Claude**, which opens Claude Code's own sign-in
+- **Claude Code without set-up.** The V12 integration is unchanged, apart from what is new here and one fault in it
+  that was corrected after the first push (see *After the first push* below). The choice "Answer with Claude Code" is
+  a stored setting, so it is made once; each question starts the program with Strata's tool server named on its
+  command line, so no MCP command is typed and no environment variable is set. New in V12.1: when the program reports
+  that it is not signed in, the page says so and offers **Sign in to Claude**, which opens Claude Code's own sign-in
   (`claude auth login`) in a Terminal window. That sign-in is the one place a terminal window appears, and only on that
   button: signing in is a conversation between Claude Code and the browser, and Strata does not see what is entered.
   The message for a plan's usage limit is V12's and unchanged: the page says that the limit is reached, gives the time
@@ -227,8 +228,25 @@ section.
 - *Check for Updates* on this copy: the real comparison with GitHub ran (a fetch; no file changed) and found the copy
   level with GitHub's. *Update* itself was exercised only against stand-in repositories (the backend's tests) and
   through a stand-in helper (the application's scenarios): there was nothing to fetch from GitHub.
-- *The ordinary suites*: 3,710 backend tests pass (273 opt-in ones are skipped), the type check and the build are
+- *The ordinary suites*: 3,715 backend tests pass (273 opt-in ones are skipped), the type check and the build are
   clean, and the 81 browser tests pass in Chrome, 15 of them new.
+- *After the first push*: GitHub's backend job failed once, in one test of V12's bridge to Claude Code: an ordinary
+  turn was read as stopped. The job's log says no more than that. The cause given here was found by reading the code
+  and reproduced on this Mac, and no other way to that result was found in the code. It does not depend on Linux, and
+  it is not new in this version: the reader's two functions, and the steps by which a turn that ends without an error
+  is stored and marked finished, are as the first V12 commit left them. The reader of a conversation read the stored
+  turns first and looked afterwards at whether a turn was still being answered. A turn that was stored and marked
+  finished between the two was written over as "The server restarted while this was being answered", and its answer
+  was lost; or it was shown as running in a conversation that said it was not. With the code as pushed and no
+  arrangement, 5 of 200 ordinary turns read in a tight loop came out wrong here (4 written over, 1 shown as running);
+  with the correction, none of 300. What a conversation shows, and whether it says it is running, now rest on one look
+  taken before the turns are read, and the reader writes a row that says "running" as stopped by a restart only when
+  it is not the turn of this process's run for that conversation (the server's own stop writes a turn that it cuts
+  off so, as before). A narrower case of the same kind, found by reading, is closed with it: a turn that could not be
+  stored when it finished, and was then stored by the server's stop while a reader held its row, was written over in
+  the same way. Tests arrange each order: the row written over, the narrower case, a stale "running" row shown, and a
+  copy taken just before the turn finished. The pushed code was put back in three pieces, one at a time: each time
+  the tests for that piece failed (the first two orders share a piece) and the others passed.
 
 **Not checked, and known limits.**
 - The keystrokes themselves (Command-Space, the name, Return), a double click in the Finder and a place in the Dock
@@ -254,10 +272,14 @@ section.
 - One of the window's rare paths has no scenario of its own: the page's own process ending in the very instant in which
   the window is being emptied for a new load. What the window does then is the same few lines that the scenario for a
   page whose process is ended runs outside that instant.
-- Two things were found by reading the code, were not measured, and are left as they are. When an engine that had
+- Three things were found by reading the code, were not measured, and are left as they are. When an engine that had
   been silent for half a minute answers again in the very moment Restart is chosen, the window can take it for running
-  while it is being stopped, and a page item of the menu chosen then asks that engine for its page. And a page item
-  chosen between two tries of a page that fails to load makes the six tries run out sooner.
+  while it is being stopped, and a page item of the menu chosen then asks that engine for its page. A page item chosen
+  between two tries of a page that fails to load makes the six tries run out sooner. And in the bridge to Claude Code,
+  the first event of a turn and most of the steps that finish it are not guarded (the check of its figures and the
+  marking of its steps before the write; the error event, the printed line, the final copy of the turn and its "done"
+  event after it): if one of them raised an unexpected error, the turn would never be marked finished, and its
+  conversation would stay busy (and count against the limit of answers at once) until Strata is restarted.
 
 ## What V12 changes
 V12 adds no new kind of calculation. It makes the research V11's tools already do usable from the website: a question

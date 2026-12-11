@@ -874,3 +874,169 @@ def test_the_server_stop_never_writes_over_a_turn_its_thread_has_already_stored(
     assert not [w for w in writes if w[0] == here], "stop_all wrote over the stored turn"
     wait_for(lambda: run["finished"])
     assert db.list_messages(sid)[1]["content"]["status"] == "done"
+
+
+# ----------------------------------------------------------------------------- a conversation read while its turn finishes
+@pytest.fixture
+def finishing(cc, monkeypatch):
+    """finishing(moment) starts a turn and arranges that it finishes at a chosen moment of the next reading of its
+    conversation by this thread. Moments 1 and 2 are the two readings of the stored rows that a conversation makes: the
+    rows are read while the turn is still being answered (they say "running"), and the turn is stored and marked finished
+    before the reader goes on. Moment 3 is just after the reader has copied the turn from its run: the copy says
+    "running", and the turn is finished before the reader says whether the conversation is running. The turn's thread is
+    held just before its end until that moment. Returns the conversation's id; finishing.fired() says whether the turn
+    was let go at the chosen moment, while it was still held. However the test ends, the thread is let go before the
+    fixture cc waits for it, so it never finishes inside a later test's folder."""
+    import threading
+    at_end, gate, reader = threading.Event(), threading.Event(), threading.current_thread()
+    n = {"on": False, "readings": 0, "moment": 0, "sid": None, "fired": False}
+    real_finish, real_rows = CC._finish, CC._turn_messages
+
+    def finish(run, err, numbers):
+        at_end.set()
+        gate.wait(60)
+        return real_finish(run, err, numbers)
+
+    def let_it_finish(still_running: bool, why: str):
+        assert still_running and not CC._RUNS[n["sid"]]["finished"], why
+        n["fired"] = True
+        gate.set()
+        wait_for(lambda: CC._RUNS[n["sid"]]["finished"], 30)
+
+    def rows(sid):
+        out = real_rows(sid)
+        if n["on"] and threading.current_thread() is reader:
+            n["readings"] += 1
+            if n["readings"] == n["moment"]:
+                let_it_finish(out[-1]["content"]["status"] == "running", "the rows were not read while the turn was being answered")
+        return out
+
+    class Lock:
+        """The run's own lock, telling when this thread lets go of it: in a reading, that is just after the copy."""
+        def __init__(self, real):
+            self.real = real
+
+        def __enter__(self):
+            return self.real.__enter__()
+
+        def __exit__(self, *exc):
+            out = self.real.__exit__(*exc)
+            if n["on"] and n["moment"] == 3 and threading.current_thread() is reader:
+                n["on"] = False
+                let_it_finish(True, "the copy was not taken while the turn was being answered")
+            return out
+    monkeypatch.setattr(CC, "_finish", finish)
+    monkeypatch.setattr(CC, "_turn_messages", rows)
+
+    def begin(moment: int) -> str:
+        n["moment"] = moment
+        n["sid"] = sid = CC.start("q")["conversation"]
+        run = CC._RUNS[sid]
+        run["lock"] = Lock(run["lock"])
+        wait_for(at_end.is_set, 30)  # the program has ended; its turn is about to be stored
+        n["on"] = True
+        return sid
+    begin.fired = lambda: n["fired"]
+    yield begin
+    n["on"] = False
+    gate.set()
+
+
+@pytest.mark.parametrize("moment", [1, 2, 3])
+def test_a_turn_that_finishes_while_its_conversation_is_read_stays_the_answer_it_is(cc, finishing, moment):
+    """Before the correction a reader took the stored row (it said "running"), the turn was stored and marked finished,
+    and only then did the reader look at whether a turn was being answered here. On the first of the two readings a
+    conversation makes, it found none behind a row that said "running", and stored "the server restarted while this was
+    being answered" over the stored answer. On the second, it showed a conversation that was not running with its turn
+    shown as running, and so it did when the turn finished just after its copy had been taken. All three are one look
+    taken too late. The first matches what failed once in CI, on GitHub's Linux machine, where an ordinary turn came back
+    as stopped."""
+    from strata.api import db
+    configure(cc, mode="plain")
+    sid = finishing(moment)
+    c = CC.conversation(sid)
+    assert finishing.fired() and CC._RUNS[sid]["finished"], "the turn did not finish at the chosen moment of the reading"
+    assert c["running"] or c["turns"][0]["status"] != "running", "a conversation that is not running shows a running turn"
+    assert db.list_messages(sid)[1]["content"]["status"] == "done", "the finished answer was written over"
+    c = CC.conversation(sid)
+    t = c["turns"][0]
+    assert c["running"] is False and t["status"] == "done" and t["error"] is None and t["text"] == FINAL
+
+
+def test_a_finished_turn_that_the_server_stop_writes_during_a_reading_is_not_written_over(cc, monkeypatch):
+    """The turn finished and could not be stored. A reader takes the row, which still says "running"; the server's stop
+    writes the turn as it finished; the reader then finds nothing left to write. Before the correction, the reader stored
+    "the server restarted" over the answer at that point: a turn this process finished is never one cut off by a restart."""
+    from strata.api import db
+    monkeypatch.setattr(CC, "STORE_RETRY_SECONDS", 0.01)
+    configure(cc, mode="plain")
+    real, busy = db.update_message, {"on": True}
+
+    def update(mid, content):
+        if busy["on"]:
+            raise RuntimeError("database is locked")
+        return real(mid, content)
+    monkeypatch.setattr(db, "update_message", update)
+    sid = CC.start("q")["conversation"]
+    run = CC._RUNS[sid]
+    wait_for(lambda: run["finished"], 30)
+    assert run["unsaved"]["status"] == "done"
+    busy["on"] = False
+    real_rows, seen_running = CC._turn_messages, []
+
+    def rows(s):
+        out = real_rows(s)
+        if not seen_running:
+            seen_running.append(out[-1]["content"]["status"])
+            # what stop_all does for a run that had finished (stop_all does it without the readers' lock; here it runs
+            # inside the reader's reading, between the row being read and the reader acting on it)
+            CC._store_at_stop(run, False, time.monotonic() + 5)
+        return out
+    monkeypatch.setattr(CC, "_turn_messages", rows)
+    c = CC.conversation(sid)
+    assert seen_running == ["running"] and "unsaved" not in run and run["stored"]
+    assert db.list_messages(sid)[1]["content"]["status"] == "done", "the finished answer was written over"
+    t = c["turns"][0]
+    assert c["running"] is False and t["status"] == "done" and t["error"] is None and t["text"] == FINAL
+
+
+def test_a_reader_leaves_a_turn_that_is_not_yet_marked_finished_to_its_thread(cc, monkeypatch):
+    """The turn ended as failed and could not be stored: its thread keeps it, and has not yet marked the run finished. A
+    reader that wrote the kept turn then, and took it away, would leave a server's stop that came before the thread
+    marked the run finished with a run that is not finished and nothing kept: for a turn with no complete answer, the
+    stop would store "the server restarted" over the turn as it had ended. The reader leaves the turn alone until its
+    thread has marked it finished; the stop stores it as it ended."""
+    import threading
+    from strata.api import db
+    monkeypatch.setattr(CC, "STORE_RETRY_SECONDS", 0.01)
+    configure(cc, mode="crash")
+    real_update, busy = db.update_message, {"on": True}
+
+    def update(mid, content):
+        if busy["on"]:
+            raise RuntimeError("database is locked")
+        return real_update(mid, content)
+    monkeypatch.setattr(db, "update_message", update)
+    kept, go, real_emit = threading.Event(), threading.Event(), CC._emit
+
+    def emit(run, ev):
+        if ev.get("type") == "error" and "unsaved" in run:  # the turn's thread, after the failed write and before "finished"
+            kept.set()
+            go.wait(60)
+        return real_emit(run, ev)
+    monkeypatch.setattr(CC, "_emit", emit)
+    sid = CC.start("q")["conversation"]
+    run = CC._RUNS[sid]
+    try:
+        wait_for(kept.is_set, 30)
+        assert not run["finished"] and run["unsaved"]["status"] == "failed"
+        busy["on"] = False
+        c = CC.conversation(sid)
+        assert c["running"] is True and "unsaved" in run, "the reader took the kept turn away from its thread"
+        assert db.list_messages(sid)[1]["content"]["status"] == "running", "the reader wrote a turn that is not marked finished"
+        CC._store_at_stop(run, True, time.monotonic() + 5)  # the server's stop, for a run that was running when it began
+        assert db.list_messages(sid)[1]["content"]["status"] == "failed", "the stop did not store the turn as it ended"
+    finally:
+        go.set()
+    c = wait(sid)
+    assert c["turns"][0]["status"] == "failed" and db.list_messages(sid)[1]["content"]["status"] == "failed"
