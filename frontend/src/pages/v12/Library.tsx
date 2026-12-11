@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { refId, useEntries, useLibraryLive, type Entry, type EntryKind, type Group } from "./api";
-import { int, isSimulatedSymbol, KIND_WORD, makerWords, MAKER_WORDS, plural, staleLevelOf, staleLine, when, whenRange } from "./format";
+import { int, isSimulatedSymbol, KIND_WORD, makerWords, MAKER_WORDS, plural, staleLevel3, staleLine3, when, whenRange } from "./format";
 import { Empty, Loading, Page, Problem, staleOf, staleWords } from "./ui";
 import "./library.css";
 
@@ -59,8 +59,8 @@ function LibraryRow({ e, fresh, check }: { e: Entry; fresh: boolean; check: { ch
         {when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}{e.symbol && !sim ? ` · ${e.symbol}` : ""}</span>
         <span className="k lib-maker" data-testid="entry-maker">{makerWords(e.source)}</span>
         {st && (
-          <span className={`st lib-stale ${staleLevelOf(e.stale) ?? "unknown"}`} title={staleWords(st)} data-testid="entry-stale" data-level={staleLevelOf(e.stale) ?? ""}>
-            {staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span>
+          <span className={`st lib-stale ${staleLevel3(e.stale) ?? "unknown"}`} title={staleWords(st)} data-testid="entry-stale" data-level={staleLevel3(e.stale) ?? ""}>
+            {staleLine3(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span>
           </span>
         )}
       </span>
@@ -80,9 +80,12 @@ function choices(list: Entry[], key: (e: Entry) => string | null): string[] {
   for (const e of list) { const k = key(e); if (k) n.set(k, (n.get(k) ?? 0) + 1); }
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
 }
-const staleKey = (e: Entry): string | null => (staleOf(e.stale) ? staleLevelOf(e.stale) ?? "unknown" : "current");
+// final walk (C-C, C-D): "current" only for an entry that carries no `stale` at all (an older run that its own page calls out of
+// date carries one from the server, so "not out of date" never lists it); "data" = no correction, but sessions were stored since
+const staleKey = (e: Entry): string | null => (staleOf(e.stale) ? staleLevel3(e.stale) ?? "unknown" : "current");
 const STALE_CHOICE: Record<string, string> = {
-  current: "no", affected: "may change (a correction applies)", older: "earlier engine, no known correction", unknown: "may be out of date",
+  current: "no", affected: "may change (a correction applies)", data: "may change (new data)", older: "earlier engine, no known correction",
+  unknown: "may be out of date",
 };
 
 export function Library() {

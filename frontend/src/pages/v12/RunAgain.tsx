@@ -150,7 +150,8 @@ export default function RunAgain({ v }: { v: ResultView & { asset_class?: string
         setStarted(null);
         return;
       }
-      nav(`/r/${r.result_id}`);
+      // C-E: an identical current record answered it (nothing calculated or stored): the page it opens says so
+      nav(`/r/${r.result_id}`, r.reused ? { state: { reused: true, id: r.result_id } } : undefined);
     } catch (e: any) {
       if (alive.current) {
         setFailure(e);

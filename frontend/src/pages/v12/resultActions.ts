@@ -15,7 +15,9 @@ export type CheckAnswer =
   | { valid: true; kind: string; reading: string; parts: { path: string; role: string; text: string }[] }
   | { valid: false; message: string; problems: Problem[]; hint?: string };
 
-export interface RunAnswer { result_id: string; status: "confirmed" | "withheld" | string; headline: string | null }
+/** `reused` (contract C-E): the engine found an identical current record (same plan, data, engine and code) and returned it
+    instead of calculating and storing a copy; false or absent from a server before it */
+export interface RunAnswer { result_id: string; status: "confirmed" | "withheld" | string; headline: string | null; reused?: boolean }
 
 /** A refusal or a failure of a plan route, in the words the engine used. */
 export class PlanRefusal extends Error {
@@ -75,7 +77,7 @@ export async function runPlan(plan: Plan, question: string, runAgainFrom?: strin
   if (!d || typeof d.result_id !== "string" || !d.result_id) {
     throw new PlanRefusal(200, "no_result", "The engine answered without a result id, so there is no result to open.");
   }
-  return { result_id: d.result_id, status: String(d.status ?? ""), headline: d.headline ?? null };
+  return { result_id: d.result_id, status: String(d.status ?? ""), headline: d.headline ?? null, reused: d.reused === true };
 }
 
 /* ------------------------------------------------------------------------------------------------ the plan's own fields */

@@ -271,3 +271,17 @@ export function pctLikeServer(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
   return `${fixedLikeServer(x, d)}%`;
 }
+
+/** Final walk (contract C-C): `stale.level` has a third value, "data": no correction applies, but sessions were stored after the
+    last one of a period with no end date, so running it again would change it. Precedence (the server's): affected, data, older.
+    The two functions above know only "affected" and "older" and are kept for the pages that still read them. */
+export type StaleLevelOf3 = "affected" | "data" | "older" | null;
+export function staleLevel3(stale: unknown): StaleLevelOf3 {
+  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
+  return l === "affected" || l === "data" || l === "older" ? l : null;
+}
+export const STALE_LINE3: Record<"affected" | "data" | "older" | "unknown", string> = {
+  ...STALE_LINE,
+  data: "May change: sessions were stored after it was made",
+};
+export const staleLine3 = (stale: unknown): string => STALE_LINE3[staleLevel3(stale) ?? "unknown"];

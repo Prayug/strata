@@ -133,3 +133,30 @@ test("a run filled on trade prints is badged as such and its flags are words", a
   await expect(page.getByText("filled at a recorded trade (no bid/ask); a price used was old")).toBeVisible();
   await expect(page.getByText("trade_based_fill stale_quotes")).toHaveCount(0);
 });
+
+/* V13 final walk (w9shell): /results/<id> said "This run is marked finished, but no result is stored for it" of discovery, graph,
+   experiment, optimization and fills-check runs that do have a stored result; and a cancelled run showed a red error box
+   "Run cancelled: cancelled". SYNTHETIC records through stand-in routes. */
+test("a finished run of a kind this page does not draw says its result is stored and where it is drawn, never that none is stored", async ({ page }) => {
+  const opt = { ...STOPPED, id: "e2ew9opt0001", kind: "optimization", name: "synthetic parameter search", summary: {}, error: null, result: { trials: [] } };
+  const graph = { ...STOPPED, id: "e2ew9graph01", kind: "graph", name: "synthetic research plan", summary: {}, error: null, config: { session: "e2ew9sess001" } };
+  await page.route(`**/api/runs/${opt.id}`, (r) => r.fulfill({ json: opt }));
+  await page.route(`**/api/runs/${graph.id}`, (r) => r.fulfill({ json: graph }));
+  await page.goto(`/results/${opt.id}`);
+  const box = page.getByTestId("run-other-kind");
+  await expect(box).toContainText("This run is a parameter search, and its result is stored. This page draws backtests and studies only");
+  await expect(box.getByRole("link", { name: "its own page" })).toHaveAttribute("href", `/optimize/${opt.id}`);
+  await expect(page.getByText("no result is stored")).toHaveCount(0);
+  await page.goto(`/results/${graph.id}`);
+  await expect(box).toContainText("This run is a research plan");
+  await expect(box.getByRole("link", { name: "the notebook it was made in" })).toHaveAttribute("href", "/ask/e2ew9sess001");
+  await expect(page.getByText("no result is stored")).toHaveCount(0);
+});
+
+test("a cancelled run says so calmly, how far it had got, and that nothing was stored", async ({ page }) => {
+  const run = { ...STOPPED, id: "e2ew9cancel1", status: "cancelled", progress: 0.632, message: "cancelled", error: null, summary: {} };
+  await page.route(`**/api/runs/${run.id}`, (r) => r.fulfill({ json: run }));
+  await page.goto(`/results/${run.id}`);
+  await expect(page.getByTestId("run-cancelled")).toContainText("This run was cancelled before it finished, at 63%. Nothing was stored");
+  await expect(page.getByText("Run cancelled: cancelled")).toHaveCount(0);
+});

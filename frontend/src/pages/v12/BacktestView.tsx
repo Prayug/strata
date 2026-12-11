@@ -27,7 +27,7 @@ import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithi
 import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pctLikeServer, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
-import { Empty, Figures, Loading, Problem, Prose, Section, StaleNote, Table, TableToggle, type FigureItem } from "./ui";
+import { Empty, Figures, Loading, Problem, Prose, Section, StaleNote, staleOf, Table, TableToggle, type FigureItem } from "./ui";
 import "./backtest.css";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -223,16 +223,19 @@ function MoneySection({ bt }: { bt: BV }) {
       </Section>
     );
   }
+  // final walk (results-shell D10): to the cent, as the headline and the trade table's totals row give the same figures; a total
+  // over $10,000 written in whole dollars ("$11,014") read as another figure than the headline's "-$11,013.72"
+  const m = moneyTrade;
   let sentence: string;
   if (c.profitable_before_costs && !c.profitable_after_costs) {
-    sentence = `Before costs the trades made ${money(c.before_costs)}. Slippage took ${money(c.slippage)} and commissions ` +
-      `${money(c.commissions)}, so after costs the result was a loss of ${money(-c.net)}: positive before costs, negative after.`;
+    sentence = `Before costs the trades made ${m(c.before_costs)}. Slippage took ${m(c.slippage)} and commissions ` +
+      `${m(c.commissions)}, so after costs the result was a loss of ${m(-c.net)}: positive before costs, negative after.`;
   } else if (c.before_costs < 0) {
-    sentence = `The trades lost ${money(-c.before_costs)} before any costs; slippage (${money(c.slippage)}) and commissions ` +
-      `(${money(c.commissions)}) made the loss ${money(-c.net)}.`;
+    sentence = `The trades lost ${m(-c.before_costs)} before any costs; slippage (${m(c.slippage)}) and commissions ` +
+      `(${m(c.commissions)}) made the loss ${m(-c.net)}.`;
   } else {
-    sentence = `Before costs the trades made ${money(c.before_costs)}. Slippage took ${money(c.slippage)} and commissions ` +
-      `${money(c.commissions)}, ${money(costs)} in all, leaving ${money(c.net)} after costs.`;
+    sentence = `Before costs the trades made ${m(c.before_costs)}. Slippage took ${m(c.slippage)} and commissions ` +
+      `${m(c.commissions)}, ${m(costs)} in all, leaving ${m(c.net)} after costs.`;
   }
   // a waterfall: each step starts where the one before it ended
   const steps = [
@@ -263,7 +266,7 @@ function MoneySection({ bt }: { bt: BV }) {
                   left: `${left}%`, width: `${width}%`, background: s.color, borderRadius: down ? `${r}px 0 0 ${r}px` : `0 ${r}px ${r}px 0`,
                 }} />
               </span>
-              <span className={`val tab ${tone(s.value) ?? ""}`} role="cell">{moneySigned(s.value)}</span>
+              <span className={`val tab ${tone(s.value) ?? ""}`} role="cell">{moneySigned(s.value, true)}</span>
             </div>
           );
         })}
@@ -510,6 +513,24 @@ function onTimeWords(recordedAges: boolean, every = false): string {
     : `A trade closed on time (at the minute its exit rule chose, whichever rule that was) was filled ${from}.`;
 }
 
+/** final walk (stored D): a record made before engine 7.1.0 does not hold how each trade was closed (plan/affected.py
+    "v12-exit-kinds"): the server's reason says so, or the engine that made it is older than 7.1.0. Its rows then carry the kind
+    "on time" only because nothing else was recorded, so the page does not say "on time" of them. */
+const EXITS_NOT_RECORDED = "Its trades do not record how each one was closed";
+function exitsRecorded(view: ResultView, rows: Row[] | undefined): boolean {
+  if (staleOf(view.stale)?.reasons.some((r) => r.startsWith(EXITS_NOT_RECORDED))) return false;
+  return agesRecorded(view, rows);
+}
+const EXIT_NOT_RECORDED_NOTE = "Each trade's planned closing time is shown; how each exit was carried out (on time, from an earlier " +
+  "trade, at settlement) was not recorded by the engine that made this result.";
+/** A row of such a record: the rule that closed it (its planned closing time) and that how it was carried out is not known. */
+function rowExitNotRecorded(r: Row): string {
+  // the server's own words name the rule ("Planned closing time, on time"): its rule is kept, its "on time" is not
+  const own = /^(.+?),\s*on time\.?$/i.exec(((r as Row & { exit_words?: string }).exit_words ?? "").trim())?.[1];
+  const rule = own || (r.exit_reason ? REASON_WORDS[r.exit_reason] || r.exit_reason.replace(/_/g, " ") : "planned closing time");
+  return `${rule.charAt(0).toUpperCase()}${rule.slice(1)}; how it was carried out was not recorded`;
+}
+
 function ExitsSection({ view, bt, onShow, onShowReason }: {
   view: ResultView; bt: BV; onShow: (kind: string) => void; onShowReason: (reason: string) => void;
 }) {
@@ -524,7 +545,9 @@ function ExitsSection({ view, bt, onShow, onShowReason }: {
   const others = kinds.filter((k) => k.kind !== "on_time");
   return (
     <Section q="How were the trades closed?" testid="bt-exits"
-      lede={showsExits(bt) || unresolved ? `Of ${plural(total, "trade")}: ${and(kinds.map((k) => `${int(k.count)} ${exitKindWords(k.kind, k.label)}`))}.` : undefined}>
+      // an older record's "on time" is what was left when nothing else was recorded: said as its planned closing time (final walk, stored D)
+      lede={showsExits(bt) || unresolved ? `Of ${plural(total, "trade")}: ${and(kinds.map((k) => `${int(k.count)} ${k.kind === "on_time" && !exitsRecorded(view, undefined)
+        ? "at the planned closing time of their rule" : exitKindWords(k.kind, k.label)}`))}.` : undefined}>
       <Prose>
         {byRule && (
           <p data-testid="exits-reasons">
@@ -552,7 +575,7 @@ function ExitsSection({ view, bt, onShow, onShowReason }: {
             ))}
           </p>
         )}
-        {onTime && <p className="v12-empty">{onTimeWords(agesRecorded(view, undefined))}</p>}
+        {onTime && <p className="v12-empty" data-testid="exits-on-time">{exitsRecorded(view, undefined) ? onTimeWords(agesRecorded(view, undefined)) : EXIT_NOT_RECORDED_NOTE}</p>}
         {unresolved > 0 && (
           <p className="v12-empty" data-testid="exits-unresolved">
             {unresolved === 1 ? "One more trade" : `${int(unresolved)} more trades`} had no exit price at all;{" "}
@@ -719,6 +742,7 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
     return [...order, ...[...seen].filter((k) => !order.includes(k))];
   }, [all, bt.exit_kinds]);
   const recordedAges = agesRecorded(view, all);
+  const recordedExits = exitsRecorded(view, all);
   const allOnTime = all.length > 0 && kinds.length === 1 && kinds[0] === "on_time";
 
   const shown = useMemo(() => {
@@ -760,8 +784,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
   const ariaSort = (key: SortKey): Aria => (sort.key === key ? (sort.desc ? "descending" : "ascending") : "none");
   const total = query.data?.total ?? all.length;
   // said once here when "How were the trades closed?" is not on the page (every trade closed at the planned time)
-  const exitNote = allOnTime && !showsExits(bt)
-    ? ` ${onTimeWords(recordedAges, true)}`
+  const exitNote = !recordedExits ? ` ${EXIT_NOT_RECORDED_NOTE}`
+    : allOnTime && !showsExits(bt) ? ` ${onTimeWords(recordedAges, true)}`
     : "";
 
   return (
@@ -792,7 +816,7 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
                   </button>
                   {kinds.map((k) => (
                     <button key={k} aria-pressed={exitFilter === k} onClick={() => setExitFilter(k)} data-testid={`trades-exit-${k}`}>
-                      {EXIT_FILTER_WORDS[k] ?? cap(EXIT_WORDS[k] ?? k)}
+                      {k === "on_time" && !recordedExits ? "At the planned time" : EXIT_FILTER_WORDS[k] ?? cap(EXIT_WORDS[k] ?? k)}
                     </button>
                   ))}
                 </div>
@@ -844,7 +868,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
                     {virt.getVirtualItems().map((it) => {
                       const r = shown[it.index];
                       const traded = tradedWords(r);
-                      const exit = rowExitWords(r);
+                      // an older record's "on time" is only what was left when nothing else was recorded (final walk, stored D)
+                      const exit = !recordedExits && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r);
                       const onTime = r.exit_kind === "on_time";
                       const priceIn = netPrice(r.entry_price, r.legs?.length ?? 1, "entry");
                       const priceOut = netPrice(r.exit_price, r.legs?.length ?? 1, "exit");

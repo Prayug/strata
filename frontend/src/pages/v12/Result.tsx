@@ -15,7 +15,7 @@
    A result that does not exist: one sentence and a link to the library.
    V13: a futures result (the view says asset_class "future") is drawn by pages/v13/FuturesResult.tsx, then RunAgain. */
 import { useLayoutEffect, useRef, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import FuturesResult from "@/pages/v13/FuturesResult";
 import { useLabPageOf } from "@/pages/v13/discover/api";
@@ -24,7 +24,7 @@ import AskAbout from "./AskAbout";
 import BacktestView from "./BacktestView";
 import MissingPrices from "./MissingPrices";
 import RunAgain from "./RunAgain";
-import { makerWords, when } from "./format";
+import { int, makerWords, moneySigned, when } from "./format";
 import StudyView, { Disclosure } from "./StudyView";
 import { Hero, Loading, Page, Problem, Prose, Section, StaleNote } from "./ui";
 
@@ -288,9 +288,11 @@ function Withheld({ v, said }: { v: ResultView; said: string }) {
 function Lineage({ v }: { v: ResultView }) {
   const from = v.neighbours?.run_again_from ?? null;
   const as = v.neighbours?.run_again_as ?? [];
-  if (!from && as.length === 0) return null;
+  const reused = useReused(v);
+  if (!from && as.length === 0) return reused;
   return (
     <div className="v12r-lineage" data-testid="result-lineage">
+      {reused}
       {as.length > 0 && (
         <p data-testid="lineage-newer">
           {as.length === 1 ? "This was run again: " : `This was run again ${as.length} times; the latest: `}
@@ -304,7 +306,58 @@ function Lineage({ v }: { v: ResultView }) {
           Run again from <EntryLink e={from} />{from.created ? <span className="mute"> ({when(from.created)})</span> : null}
         </p>
       )}
+      {from && isResult(from) && <BothFigures v={v} fromId={refId(from.ref)} />}
     </div>
+  );
+}
+
+/** Contract C-E (final walk): "Run it again" or "Change and run again" on a question whose identical current record is stored is
+    answered by that record (`reused: true`, nothing calculated or stored); RunAgain opens it with that in the address's state, and
+    the page says so in one line, with when it was answered (the record's own date). */
+function useReused(v: ResultView) {
+  const st = useLocation().state as { reused?: boolean; id?: string } | null;
+  if (!st?.reused || st.id !== v.id) return null;
+  return (
+    <p className="v12r-note" data-testid="result-reused">
+      This exact question was already answered on {when(v.created)}: this is that stored result, opened instead of calculating and saving it again.
+    </p>
+  );
+}
+
+/** The main figures of a run-again result and of the one it was run from, side by side, from the two stored records as the server
+    gives them (final walk, results-shell D7: 706 -> 709 trades and $5,988.00 -> $5,868.00 were said nowhere). Nothing is worked out:
+    each figure is the record's own; why they differ is the earlier record's "What changed" (when the server says it is out of date). */
+function mainFigures(x: ResultView): string[] {
+  if (x.status !== "confirmed") return [];
+  if (x.kind === "backtest" && x.backtest) {
+    const f = x.backtest.figures ?? {};
+    const net = typeof x.backtest.costs?.net === "number" ? x.backtest.costs.net : f.net_pnl;
+    return [
+      typeof f.trades === "number" ? `${int(f.trades)} ${f.trades === 1 ? "trade" : "trades"}` : "",
+      typeof net === "number" ? `${moneySigned(net, true)} after costs` : "",
+    ].filter(Boolean);
+  }
+  if (x.kind === "study" && x.study) {
+    const fig = x.answer?.figure;
+    return [
+      typeof x.study.selected === "number" ? `${int(x.study.selected)} ${x.study.selected === 1 ? "session" : "sessions"} selected` : "",
+      fig?.value ? `${fig.value}${fig.caption ? ` ${fig.caption}` : ""}` : "",
+    ].filter(Boolean);
+  }
+  return [];
+}
+
+function BothFigures({ v, fromId }: { v: ResultView; fromId: string }) {
+  const r = useResult(fromId);
+  const old = r.data;
+  if (!old || old.kind !== v.kind) return null;
+  const before = mainFigures(old), now = mainFigures(v);
+  if (!before.length || !now.length) return null;
+  return (
+    <p className="mute" data-testid="lineage-figures">
+      The earlier result: {before.join(", ")}. This one: {now.join(", ")}.
+      {old.stale ? <> Why they can differ is under “What changed” on <Link className="v12r-link" to={`/r/${fromId}`}>the earlier result</Link>.</> : null}
+    </p>
   );
 }
 

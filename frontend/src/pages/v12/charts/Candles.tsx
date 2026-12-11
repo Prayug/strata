@@ -141,7 +141,10 @@ function CandleChart({ bars, markers, priceLines, mode, height, testid, fmt }: {
     // the view drawn below spans rows.length + 2 * pad bars over about plotW pixels: two marks closer than a label's width
     // (about 120 px) would print over each other, so the arrows then carry a short word and the labels go under the chart
     const plotW = Math.max(200, (el.current?.clientWidth ?? 700) - 80);
-    const pad = Math.max(3, Math.ceil((70 * rows.length) / Math.max(60, plotW - 140)));   // about 70px each side
+    // room each side for half the widest label (about 6.5 px a character, at least 70 px): a note on the first minutes
+    // ("09:35 price = close of the 09:34 bar", about 230 px wide) was cut off at the plot's left edge (final walk, results-shell D9)
+    const half = Math.min(plotW / 4, Math.max(70, ...markers.filter((m) => Number.isFinite(m.t)).map((m) => 3.25 * m.label.length + 8)));
+    const pad = Math.max(3, Math.ceil((half * rows.length) / Math.max(60, plotW - 2 * half)));
     const pxPerBar = plotW / Math.max(1, rows.length - 1 + 2 * pad);
     const idx = new Map(rows.map((b, i) => [b[0], i]));
     const placed = markers.filter((m) => Number.isFinite(m.t) && m.kind !== "note").map((m) => idx.get(pickOf(rows, m.t)) ?? 0)

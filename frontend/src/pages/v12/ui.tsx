@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { trapTab } from "@/lib/focus";
 import type { Entry, Stale } from "./api";
-import { isSimulatedSymbol, KIND_WORD, staleLevelOf, staleLine, when } from "./format";
+import { isSimulatedSymbol, KIND_WORD, staleLevel3, staleLine3, when } from "./format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -233,11 +233,14 @@ export function StaleNote({ stale, testid }: { stale: unknown; testid?: string }
   // "an older version" only when that is so: an engine that differs, or one that was not recorded (before engines were stamped)
   const older = !st.engine || (!!st.current && st.engine !== st.current);
   const words = staleWords(st);
-  const level = staleLevelOf(stale);
+  const level = staleLevel3(stale);
   return (
     <div className="v12-stale" role="note" data-testid={testid ?? "stale-note"}>
       {/* one line by the server's stale.level (C-3, users r2 B1); the general sentence only when the server sent no level */}
-      {level === "affected" ? "This result may change: a correction made since applies to it." : level === "older" ? "This result was made with an earlier engine; no known correction applies to it." : "This result may be out of date."}{" "}
+      {/* final walk (C-C): "data" = no correction applies, but sessions were stored after its period's last one (no end date) */}
+      {level === "affected" ? "This result may change: a correction made since applies to it."
+        : level === "data" ? "This result may change: sessions were stored after it was made."
+        : level === "older" ? "This result was made with an earlier engine; no known correction applies to it." : "This result may be out of date."}{" "}
       {level ? null : older ? "It was calculated by an older version of Strata, so its figures may differ now. " : "What it was calculated from has changed since, so its figures may differ now. "}
       {st.can_rerun ? (
         <>
@@ -270,7 +273,7 @@ export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolea
       </span>
       <span className="m">
         {when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span>
-        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale" data-level={staleLevelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span></span>}
+        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale" data-level={staleLevel3(e.stale) ?? ""}>{staleLine3(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span></span>}
         {isSimulatedSymbol(e.symbol) && <span className="k" data-testid="entry-simulated">SIMULATED market, not history</span>}
       </span>
     </>

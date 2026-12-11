@@ -263,7 +263,8 @@ function FrequencyMeasure({ m, f, rest, rangeSaid, findings }: {
 
   const said: string[] = [];
   // a difference between two shown percentages is written from the figures as shown (one decimal each), so that 79.0% and
-  // 40.9% never read as "38.0 points" (users r1 #304); a difference the server stored is used as stored
+  // 40.9% never read as "38.0 points" (users r1 #304); the server's stored difference is not used here, so that one gap is
+  // never "2.4 points" in the headline (insight._points) and "2.3 points" in this sentence (final walk, 6af032d47cd7)
   const shownDiff = (a: number, b: number) => Number(a.toFixed(1)) - Number(b.toFixed(1));
   if (showBase) {
     const d = shownDiff(f.percent, base!.percent);
@@ -274,7 +275,7 @@ function FrequencyMeasure({ m, f, rest, rangeSaid, findings }: {
         + `${points(d)} ${d > 0 ? "lower" : "higher"}.`);
   }
   if (ago && !leftOutTooFew) {
-    const d = ok(ago.difference_points) ? ago.difference_points : shownDiff(f.percent, ago.other_percent);
+    const d = shownDiff(f.percent, ago.other_percent);
     const head = `On the ${plural(ago.other_n, "session")} the conditions left out it was ${pct(ago.other_percent)}`;
     const chance = `${head}; a difference of ${points(d)} or more would come up ${chanceWords(ago.p_value)} by chance if both had `
       + `the same underlying rate.${chanceVerdict(ago.p_value)}`;

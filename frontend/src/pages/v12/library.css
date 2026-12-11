@@ -7,6 +7,8 @@
 /* B1: one line by the server's level; "affected" (a correction made since applies) is the one that asks to be read */
 .v12 .lib-stale { white-space: normal; max-width: 230px; margin-left: auto; }
 .v12 .v12-row .m .lib-stale.affected, .v12 .card-stale.affected { color: var(--amber-2); font-style: normal; }
+/* final walk (C-C): "data" (sessions stored since) also means the figures would change if it were run again */
+.v12 .v12-row .m .lib-stale.data, .v12 .card-stale.data { color: var(--amber-2); font-style: normal; }
 /* A7: a run over the developer sandbox's symbols is not market history */
 .v12 .lib-sim, .v12 .card-sim { display: inline-block; margin-top: 4px; font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--amber-2); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; }
