@@ -842,7 +842,7 @@ discover-R7 and R8); they are listed as "seen again" and not counted a second ti
 fixes/w11-recheck-fixes.md). The whole browser suite on a copy of the committed tree: 164 passed, 0 failed, 0 skipped (the 157 of
 before, the futures form's 1, six new); the type check is clean. No file of the engine or the server changed after fb9a3c5, on which
 the full backend suite (4,952 passed, 273 skipped, 0 failed) and the Mac application's start-and-stop test (57 of 57) had run. The
-new browser tests were not run on the code before the correction. **These corrections were not re-checked by a third party.** No
+new browser tests were not run on the code before the correction. **These corrections were not re-checked by a third party when this was written; they were at noon (4.18).** No
 correction changes a figure, a trade or a count of a stored result.
 
 Serious, annoying, cosmetic and the origin are the verifiers' own labels ("last pass" = introduced by the last fix pass of 4.16).
@@ -877,7 +877,30 @@ again, not counted: discover-R7, discover-R8, results-R3, results-R5, shell-R5.
 
 **What it teaches.** The last fix pass (five engineers in thirteen minutes; 52 files changed with its integration) passed its own tests and the whole browser suite
 and still introduced five defects of its own (discover-R1, R2, results-R1, shell-R1, shell-R4), none in a calculated result (shell-R4 showed an
-earlier check's count of requests as the current one's); only an independent re-check found them. The re-check's own corrections were not re-checked.
+earlier check's count of requests as the current one's); only an independent re-check found them. The re-check's own corrections were re-checked at noon (4.18): eight of ten held as written.
+
+### 4.18 A last check of 4.17's corrections and of the futures form (3 new, counted apart)
+
+**The check.** From 11:54 to 12:02 two more verifiers worked on their own copies of the owner's data with the final build
+(structured answers and notes: docs/v13_evidence/final/recheck2/). One read the ten corrected places of 4.17 against the stored
+records and the laboratory's documents (110 statements and figures compared, 108 held). The other ran the three plans of the
+Futures page's "Run a study now" through the page and recomputed their results from the stored one-minute bars with code that does
+not import Strata: 90 of 90 figures equal (first passage; four sessions with all 261 rows; all 66 trades of the backtest, net
+-$7,747; a changed plan). Not reached: the "Load the sample" button itself, the pricing of a time exit (no trade reached 16:00),
+the bootstrap intervals.
+
+| id | where | what | serious? | outcome | test |
+|---|---|---|---|---|---|
+| shell-R1 again | /results/<a fills check> | the corrected page said "no notebook is recorded for the backtest it checks" and "No page draws it"; a notebook did run that backtest (its messages record the run) and draws the check under its Execution tab; the page looks only in the backtest's config, which names no notebook on any of the 14 checked backtests | serious | shell-R1 is now corrected IN PART: the sentence claims only what the page knows ("This page cannot say which notebook that is: the backtest's own record does not name one"); the page still does not find the notebook | zz_w4_result_pages.spec.ts (the fills-check test, changed) |
+| results-R2 again | /r/30babe0c4459 | as in 4.17 (in part); the verifier adds that the two records' code fingerprints differ, which the page does not say | annoying | unchanged: in part | none |
+| last-F1 | /futures, "Run a study now" | an entry time at which no bar exists (17:30 New York, inside the daily halt), or later than the plan's own end, is accepted by the engine's check and run; the stored result is empty and says no date qualified | annoying | not corrected (the engine's plan check passes it) | none |
+| last-F2 | /futures, "Run a study now" | the introduction said "as the first sentence of this page says" of the sample's source and delay; that sentence does not say it | cosmetic | corrected: the reference is removed | none |
+| last-F3 | /futures, no bars stored | the switched-off block shows NQ in its contract box | cosmetic | not corrected | none |
+
+**Counting.** These came after the totals of sections 1 and 4.12 were counted and are NOT in them: 3 new defects (last-F1 to F3: 1
+corrected, 2 not). shell-R1, counted as corrected in 4.17, is corrected in part. With them the night's count would read 296 found,
+258 corrected (37 of them in part), 37 not, 1 judged designed behaviour. The two sentences changed at 12:05 were checked by the
+type check and the whole browser suite (164 passed, 0 failed) and by nobody independent.
 
 ### 4.12 Row counts
 
@@ -940,7 +963,7 @@ First written at about 06:20 with eight open items; brought up to date at about 
 here was closed by the final walk's hour; what it left open is in section 5 and the "Not done" of section 4.16. At about 11:20:
 the last fix pass (five engineers in thirteen minutes; 52 files changed with its integration) passed its own tests and the whole browser suite and still introduced
 five defects of its own, none in a calculated result, which only an independent re-check found (4.17); the re-check's corrections were
-themselves not re-checked.
+themselves re-checked at noon (4.18): eight of ten held as written, one had put a new wrong sentence in the place of the old.
 
 Closed since:
 1. **Ladder-gap correction (E1) in the version and the stale table**: ENGINE_VERSION 7.2.2 with a history line; an affected.py

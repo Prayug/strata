@@ -2315,6 +2315,22 @@
   [
    "final/e2e-w11-2.log",
    39851
+  ],
+  [
+   "final/recheck2/_result.json",
+   19124
+  ],
+  [
+   "final/recheck2/w12fut.notes.md",
+   1978
+  ],
+  [
+   "final/recheck2/w12pages.notes.md",
+   2743
+  ],
+  [
+   "final/e2e-last.log",
+   39852
   ]
  ],
  "left_out_over_400KB": [

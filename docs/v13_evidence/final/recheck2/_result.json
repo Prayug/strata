@@ -1,0 +1,138 @@
+{
+ "pages": {
+  "reached": [
+   "A: key to terms, BH and placebo against stats.py and LAB.md, other eight read",
+   "B: protocol sentence vs /api/lab/findings rows",
+   "C: 60 development bp rows + 14 validation rows vs registry mean_bp, options rows, pair line",
+   "D: options finding pages cand-E2-spy-ironfly-6 and cand-E1-qqq-0dte-follow, share finding fam-A1-breakouts-A1-pdbreak",
+   "E: three older runs from the Library's 'may change (a correction applies)' + 'an older run' filter, plus 9f3845ecbf6d",
+   "F: /results/ab5231ac3aa7, app.db hires runs and messages, notebook /ask/6678a12aab56 Execution tab",
+   "G: /results/bd7f0d89bc0f",
+   "H: palette for optimization and ML runs",
+   "I: Data > Readiness offline Alpaca panel vs access/alpaca.json",
+   "J: /r/30babe0c4459 vs dc7c39b971eb, /r/9944ffd314f8 vs 923a6edf7263",
+   "Ten random Library pages (5 /results, 5 /r)"
+  ],
+  "figures": {
+   "compared": 110,
+   "equal": 108,
+   "differences": [
+    "F: /results/ab5231ac3aa7 says no notebook is recorded for backtest 3e6abeb525b5, but app.db messages 477/478 (session 6678a12aab56) record it, and that notebook's Execution tab draws the check (0.1635 s median delay, matching the hires summary)",
+    "J: the parent record dc7c39b971eb's question carries '(changed: condition 1 ... -1 \u2192 -2)', which is printed right before 'Nothing was changed'. code_fingerprint differs (6fa72bf246cf7907 vs 5df0ace6f469ee5f) while the plans and engine 7.2.4 are equal"
+   ]
+  },
+  "defects": [
+   {
+    "title": "Fills check page says no notebook is recorded and no page draws it, but a notebook records the backtest and draws the check",
+    "severity": "serious",
+    "where": "/results/ab5231ac3aa7 (and likely 618e99802154, which checks the same backtest 3e6abeb525b5)",
+    "what_the_page_says": "No page draws it: only a notebook draws a fills check (under a backtest's Execution tab), and no notebook is recorded for the backtest it checks (3e6abeb525b5). The raw stored record below holds its summary.",
+    "what_is_true": "app.db messages 477 (kind run) and 478 (kind result) in session 6678a12aab56 ('V7 acceptance \u00b7 VWAP reclaim after a decline, partial exit, premium stop') record run_id 3e6abeb525b5. Opening /ask/6678a12aab56 and its Execution tab draws the fills check on individual trades: median 0.1635 s after the decision, 'as resting target and stop orders', the same as the summary of hires ab5231ac3aa7 (policy resting_orders, 0.1635 s). The page looks only at the backtest's config. None of the 14 hires backtests' configs names a session, so the 'link the notebook' branch never fires on this copy, even though the notebook that ran the backtest is on record. Also, the 'raw stored record below' is a link that opens /api/runs/ab5231ac3aa7 in a new tab, not a record shown below. That record does hold the summary.",
+    "evidence": "sqlite3 read-only: select ... from messages where content like '%3e6abeb525b5%' -> ids 477, 478, session 6678a12aab56. Browser on 8857: /ask/6678a12aab56, Execution tab text, lines 63-84 of recheck2/w12pages/nb_exec.txt. Element: <a href=\"/api/runs/ab5231ac3aa7\" target=\"_blank\">Open the raw stored record</a>",
+    "file_and_line": "frontend/src/pages/results/RunDetail.tsx about lines 138-159 (fills check sentence)",
+    "smallest_fix": "Look up the notebook from the messages that record the checked backtest's run_id (as the notebook does), not only from config.session. Then link /ask/<session> under its Execution tab. Say 'the raw stored record (link)' rather than 'below'."
+   },
+   {
+    "title": "'Run again from' line prints the parent's '(changed: ...)' title right before 'Nothing was changed', and the code that calculated it differs",
+    "severity": "annoying",
+    "where": "/r/30babe0c4459",
+    "what_the_page_says": "Run again from How often does SPY close green after being down at least 1% the previous day? (changed: condition 1, right side: value (compared with <=): -1 \u2192 -2) (11 Dec 2026, 09:46). Nothing was changed: the plan is the same as that result's, and it was calculated again.",
+    "what_is_true": "The plans of 30babe0c4459 and dc7c39b971eb are equal (sorted JSON), and both carry engine_version 7.2.4. The '(changed: ...)' text is dc7c39b971eb's own stored question, which records how that record was made from 6af032d47cd7. Printed here, it reads as a change in this rerun, and the next sentence then says nothing was changed. The records' code_fingerprint also differs (30babe0c4459: 6fa72bf246cf7907, dc7c39b971eb: 5df0ace6f469ee5f), so the calculation was not made by the same code. The page says only 'Nothing was changed'.",
+    "evidence": "plan_results/30babe0c4459.json and dc7c39b971eb.json, read with python -I (json, no strata import): plan equal True, engine_version 7.2.4 / 7.2.4, code_fingerprint as above, dc7c39b971eb question as quoted, 30babe0c4459 origin.run_again_from = dc7c39b971eb. Page text from the browser (recheck2/w12pages/t14.txt line 17).",
+    "file_and_line": "frontend/src/pages/v12/Result.tsx about lines 305-372",
+    "smallest_fix": "Print the parent's title without its '(changed: ...)' suffix, or say 'an earlier result, itself changed from another'. When code_fingerprint differs, say the code differed (or drop 'Nothing was changed' and keep 'the plan is the same as that result's')."
+   },
+   {
+    "title": "Options rows print a hyphen sign while bp rows print a minus sign",
+    "severity": "cosmetic",
+    "where": "/discover list, options rows (for example fam-E1-options-directional-f1-clock-premium-decay)",
+    "what_the_page_says": "development -$9.50 per trade over 2,541 trades",
+    "what_is_true": "The value equals the finding file's development.metrics.figures.average_pnl (-9.497 -> -9.50). Only the sign glyph differs from the bp rows, which use '\u2212'. This is not a figure error and is probably older than 78ef996.",
+    "evidence": "discover_full.txt. 22 of 22 options development figures are equal in value.",
+    "smallest_fix": "Use the same sign formatter for dollars and bp."
+   }
+  ],
+  "confirmed": [
+   "A: the key now defines BH as 'a correction of each candidate's validation p-value for the number of candidates evaluated on validation in the whole program', which matches stats._validation_bh and LAB.md 107, 144-152. It defines the placebo as 'the real trades, at the same times of day and in the same direction, moved to sessions drawn at random', which matches the stats.placebo() docstring and code (the costs it nets are not mentioned). The other eight definitions were read and none is refuted by what I read.",
+   "B: GET /api/lab/findings on the copy lists 5 rows with a positive development mean on fewer than 100 trades that are not Inconclusive (all Rejected): b1-vix-spike 62, b1-gap-drive-exhaustion 48, C-gap__gap 88, b1-monday-red-friday 70, A1-vol-break 78. Each one's reasons begin with 'OFFICER JUDGMENT: First officer's judgment retained (the rules give Inconclusive)', so the new sentence is true of all 5.",
+   "C: 60 of 60 development bp rows (the four named among them: +4.95/316, +1.25/470, +3.15/821, +19.45/48) equal the registry's metrics.mean_bp rounded once to 2 decimals, with the same trade counts. 14 of 14 validation rows checked also equal. No one-decimal development figure is left. The pair line still prints '+4.64 bp per trade over 194 trades', the same as the reasons' pair figure. 22 of 22 options rows equal average_pnl in dollars.",
+   "D: both options finding records hold their own development commissions and slippage (E1: 163.80 and 1,152.57. E2 ironfly-6: 504.00 and 950.94), so 'an options plan is charged its own commissions and slippage' is true. The share text ('Signals from closed one-minute bars', 'notional') no longer appears on either options page. The share finding A1-pdbreak still prints its share fills and costs.",
+   "E: /results/36bee31938cd, 5adf55412baa, 3ccba5335897 and 9f3845ecbf6d all print 'May change: a correction made since applies to it.', the same words as their Library rows. No older run on this copy has another staleness level.",
+   "G: /results/bd7f0d89bc0f heading 'Run error: interrupted: server restarted while the job was running', then 'Where it stopped: session 2021-12-27 (501/1496)', the same as app.db's error and message.",
+   "H: Cmd+K from / with 'Optimise DEMOX' lists the optimization and Enter opens /optimize/3301e2916e27, which shows it. 'entry price' and Enter opens /ml/272d39f5cf89, which shows the ML run.",
+   "I: offline Readiness shows 'Alpaca: offline' with no 'tested ... ago', and the offline sentence. The earlier findings appear only under 'The last check made while online, on 11 Dec 2026, 09:52, found:'. 09:52 PST equals access/alpaca.json run_at 2026-12-11T17:52:17Z, and the diagnostics' '4 requests' equals the 4 stored requests. The button is disabled, reads 'Nothing is sent while offline', and its title says the same.",
+   "J (partly): /r/9944ffd314f8, whose plan differs from 923a6edf7263, does not print 'Nothing was changed'.",
+   "F (partly): /api/runs/ab5231ac3aa7 does hold the summary text and counts.",
+   "Ten random Library pages (/results/a2428dbe8cd7, 21d502a38519, 54b0e4f9be3c, 395b4a62b52d, 2b39eab7a7eb, /r/ec0341b52748, 062080530bb0, 8a011e379612, 6af032d47cd7, 573f04b44c79) all drew their content with no page errors or error words."
+  ],
+  "not_reached": [
+   "The other eight key definitions were read against the engineer's citations but not each traced line by line in RESEARCH_REPORT.md",
+   "Validation rows: only 14 could be paired by registry id, not all of them",
+   "J: 9944ffd314f8 vs 923a6edf7263 was checked only for the absence of the sentence, not in its other wording",
+   "Hires 618e99802154, which checks the same backtest, was not opened (it is presumed to have the same F defect)"
+  ],
+  "nothing_left_listening": true
+ },
+ "futures": {
+  "reached": [
+   "Item 1: first passage 40/20 from 09:30 NY run through the page as it stands, result /r/22a2f7f1a46c, recomputed from the stored NQZ2026 1-minute parquet",
+   "Item 2: sessions run through the page, result /r/17792f538bd5, all four sessions recomputed in full (dates, mean/median range, up, down, change, up-days %) plus all 261 observation rows",
+   "Item 3: backtest run through the page, result /r/6f44e93ff83d, all 66 trades recomputed (entry, exit, kind, net), plus totals, costs, the optimistic net, the weekday table, ending balance and largest fall",
+   "Item 4: the unchanged reading against the result's reading; stop 0 refused; bar size 7 refused; From 17:30 tried; target 30 run (/r/9c89e9b7fe8e) and recomputed; the first result still stored; the lede checked against the page",
+   "Item 5: a second copy without the sample (cnbc, bitstamp and coinbase datasets and market/catalog_cache.json removed), its own server on 8859, block checked",
+   "Both servers (8858, 8859) stopped by their pids; lsof shows nothing listening on either port"
+  ],
+  "figures": {
+   "compared": 90,
+   "equal": 90,
+   "differences": []
+  },
+  "defects": [
+   {
+    "title": "The form accepts and runs an entry time outside every session and after its own 'followed until' time",
+    "severity": "annoying",
+    "where": "Futures page > Run a study now > plan 1 (first passage), field From (New York time); engine check /api/plan/check",
+    "what_the_page_says": "With From = 17:30 and Followed until = 16:00 the block shows 'It would calculate: ... from the open of the bar at 17:30 New York time ... followed until 16:00 New York time' and Run it is enabled. No refusal is shown.",
+    "what_is_true": "17:30 New York falls inside the daily halt: the stored NQZ2026 1-minute bars have 0 bars from 17:00 to 17:59 NY. The start is also after the end. Running it stored an empty result /r/eaf02197a9f6: 'No trade date qualified ... 67 because there is no bar at the moment asked'. That empty page is honest, but the check passed a plan that cannot measure anything and whose start comes after its end. The brief expected the engine to refuse a time outside the session.",
+    "evidence": "drive output recheck2/w12fut/d4.out steps 9-12 and 16; stored plan in plan_results/eaf02197a9f6.json: entries.at 17:30, horizon.until 16:00; own polars count of 17:xx NY bars since 2026-09-09 = 0",
+    "file_and_line": "<repo>/frontend/src/pages/v13/futures/RunStudy.tsx:199 (Run enabled whenever the check answers valid); the engine check is what lets it through",
+    "smallest_fix": "Have the futures plan check refuse an at_time entry with horizon.until earlier in the trade date than the entry, or an entry time with no bar in any stored trade date, in the engine's own words, so the form shows the refusal and keeps Run disabled."
+   },
+   {
+    "title": "The lede says 'as the first sentence of this page says' but the first sentence names no CNBC source, one-time collection or unknown delay",
+    "severity": "cosmetic",
+    "where": "Futures page > Run a study now, lede",
+    "what_the_page_says": "'...with the sample, CNBC chart data collected once, with an unknown delay, and a short history, as the first sentence of this page says.'",
+    "what_is_true": "With the sample loaded, the page's first sentence is 'Strata holds intraday bars of ES, MYM, NQ, RTY, YM: at most 67 front-month trade dates (10 Sep 2026 to 11 Dec 2026).' It does not mention CNBC, a one-time collection or a delay. 'Short history' is in the second sentence. On the copy without the sample, the first sentence is 'Strata does not fetch futures prices by itself.'",
+    "evidence": "page text from recheck2/w12fut/d1.out step 4 and d6.out step 3",
+    "file_and_line": "<repo>/frontend/src/pages/v13/futures/RunStudy.tsx (lede text)",
+    "smallest_fix": "Drop 'as the first sentence of this page says', or point to where the page does say it (the sample's description and the coverage table's 'delay unknown')."
+   },
+   {
+    "title": "With no bars stored, the disabled block still shows NQ as the chosen contract",
+    "severity": "cosmetic",
+    "where": "Futures page on a copy without the sample > Run a study now, Contract selects",
+    "what_the_page_says": "The lede says 'A contract with no stored bars is not offered and nothing stands in for it', and each plan's Contract select shows 'NQ'.",
+    "what_is_true": "On that copy, GET /api/futures/overview reports own_bars_stored false for every root, NQ included. The select is disabled and nothing can be run, so no result is affected, but a contract with no stored bars is displayed in the place where the offered contract goes.",
+    "evidence": "recheck2/w12fut/d6.out step 3 text ('Contract NQ' under each plan); overview on 8859: loaded False, all roots own_bars_stored False",
+    "file_and_line": "<repo>/frontend/src/pages/v13/futures/RunStudy.tsx:146",
+    "smallest_fix": "While the block is off, show the select empty (or with no option) instead of the default NQ."
+   }
+  ],
+  "confirmed": [
+   "Item 1 (/r/22a2f7f1a46c): my own code (polars only, no strata) gives 66 entries, 17 target first, 45 stop first, 4 both in one bar, 0 neither, 27.42% of 62 decided. Bounds 25.76 and 31.82, median minutes to target and to stop 1 and 1, 11 Dec 2026 left out (no 09:30 bar). All equal to the page. Convention: levels set from the 09:30 bar's open, the entry bar itself counts. Taken from the record and confirmed: the counts only match this way; the entry bar decides 54 of 66 days.",
+   "Item 2 (/r/17792f538bd5): with the completeness rule taken from the record's conventions (first and last bar within 5 minutes of the window's ends, at least 80% of its bars), mine equals the page for all four sessions. Dates 66/65/66/64. Mean range 276.97/227.41/380.28/273.02, median 234.625/195.75/339.25/236.75. Mean up 123.39/114.03/179.54/111.99, mean down 153.58/113.38/200.74/161.03, mean change -27.25/-2.48/-11.76/-32.41, up days 42.42/50.77/54.55/43.75. The left-out dates also match, and all 261 rows (open/close/high/low) are identical. FUTURES.md says a trade date runs to 17:00 while the record's convention says 18:00; no bars are stored between 17:00 and 18:00, so the results are not affected.",
+   "Item 3 (/r/6f44e93ff83d): mine gives 66 trades, 16 at the target, 50 at the stop, 0 at the closing time (no time exit occurred, so the time-exit pricing was not exercised) and 5 ambiguous bars. Net -$7,747, commission $297, slippage $580, before costs -$6,870. With the 5 bars taken the other way, net -$1,722. Winners 24.2% (31.8% the other way), average -$117.38, average winner +$795.50, average loser -$409.50. Ending balance $42,253, largest fall $10,741 (21.5%), and the weekday table (Mon 13/15.4%/-2,913.50 ... Fri 13/0%/-5,323.50) all equal the page. All 66 single trades match the stored trades in entry, exit, kind and net, for example trade 1 (10 Sep) 29,377.25 -> 29,357.00 stop -$409.50; trade 5 (16 Sep) 29,386.75 -> 29,426.75 target +$795.50; trade 8 (21 Sep) 30,221.75 -> 30,261.75 target +$795.50; trade 10 (23 Sep) 31,005.75 -> 30,985.50 stop -$409.50; trade 15 (30 Sep) 30,699.75 -> 30,739.75 target +$795.50. Conventions taken from the record: entry fill is the open plus 1 tick, stop and target are measured from the fill, the stop fills 1 tick worse, the target fills at its price, and commission is $2.25 a side.",
+   "Item 4: the unchanged reading shown before running is the same, word for word, as the reading on each result page. Stop 0 shows the engine's words 'The plan cannot be calculated as written.' / 'exits.stop.points: Input should be greater than 0', and Run it cannot be clicked. Bar size 7 shows the engine's refusal verbatim and is not runnable. Target 30: the reading says 30 before running; /r/9c89e9b7fe8e stores target points 30. Mine for 30/20: 66 entries, 21/37/8/0, 36.21%, bounds 31.82/43.94, all equal to the page. The first result 22a2f7f1a46c is still stored beside it.",
+   "Lede and notes: the contracts offered (ES, MYM, NQ, RTY, YM) are exactly the roots with their own stored bars (MNQ, MES and M2K, which are priced from their minis, are not offered). No ETF appears. Every result page reads as a simulation or price path on recorded history, and no 'real-time' wording was seen.",
+   "Item 5: on the copy without the sample, the block is shown disabled with 'Nothing can be run yet: no intraday futures bars are stored. Load the sample above (or import your own bars below), and these become available.' Run it cannot be clicked, and the server log holds no POST at all (no /api/plan request was sent).",
+   "No console errors and no failed API requests in any browser run. No button that reaches a data provider was pressed."
+  ],
+  "nothing_left_listening": true,
+  "not_reached": [
+   "The 'Load the sample' button itself: final-check already had the sample loaded (overview loaded=true, cnbc datasets present). I used a second copy with the sample removed instead of loading it through the page.",
+   "A time exit at 16:00 in the backtest: none of the 66 trades reached 16:00, so how a time exit is priced was not exercised.",
+   "The bootstrap 95% intervals (moving-block, seed 0) were not recomputed."
+  ]
+ }
+}

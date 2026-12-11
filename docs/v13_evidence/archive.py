@@ -132,6 +132,11 @@ for f in sorted((S / "recheck").glob("*/notes.md")):
 # the whole browser-suite runs of the futures form (158 passed) and of the re-check's corrections (164 passed)
 put(S / "fform/e2e-full.log", "final/e2e-futures-form.log")
 put(S / "e2e-w11-2.log", "final/e2e-w11-2.log")
+# the last check at noon (11:54-12:02): two verifiers' structured answers and notes, and the whole browser-suite run that followed
+put(S / "recheck2/_result.json", "final/recheck2/_result.json")
+for f in sorted((S / "recheck2").glob("*/notes.md")):
+    put(f, f"final/recheck2/{f.parent.name}.notes.md")
+put(S / "e2e-w11-3.log", "final/e2e-last.log")
 (S / "archivist/log.json").write_text(json.dumps(log, indent=1))
 tot = sum(s for _, s in log["copied"])
 print(len(log["copied"]), "files", tot, "bytes;", len(log["too_big"]), "too big;", len(log["credential"]), "credential;",

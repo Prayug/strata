@@ -7,7 +7,8 @@ test of the assistant. Completed at about 10:00 with the final checks, the insta
 Brought up to date a last time at about 11:35: a final walk through the pages of the final build by four verifiers, the fix pass that
 followed it, an independent re-check of that pass with its corrections, a form on the Futures page that runs three ready futures
 plans, and a correction of what this report said about two waits: the first Library listing after a start, and a page opened by
-its address (sections 1 to 6, 10 and 12 to 15). Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
+its address (sections 1 to 6, 10 and 12 to 15). At about 12:15 a last independent check of those corrections and of the futures
+form was added, with the two sentences it led to (sections 2, 3, 5, 10, 14 and 15). Every figure below names its source; "simulated" and "on recorded history" mean exactly that. Nothing
 here is a forecast, and nothing in Strata can place an order.
 
 Sections 1 to 14 follow the fourteen points of section 40 of your brief, in its order. Section 15 lists what went wrong during the night.
@@ -17,7 +18,7 @@ docs/v13_evidence/ (see its README.md: recalculation tables, audit findings, eng
 measurements, the simulated users, the research record). A name like fixes/w5-ENG-exits.md is an engineer's account; those
 accounts are kept in docs/v13_evidence/corrections/ (copied again at about 11:26, with every account written up to then). The logs of the
 final checks are in docs/v13_evidence/final/, the notes of the final walk (cited below as final_walk/...) in docs/v13_evidence/final/walk/,
-and those of the re-check in docs/v13_evidence/final/recheck/.
+those of the re-check in docs/v13_evidence/final/recheck/ and those of the last check in docs/v13_evidence/final/recheck2/.
 
 ## 1. What was built
 
@@ -69,6 +70,8 @@ section 4.13), the second adversarial review 21 (18 corrected, 3 not; section 4.
 corrected, 5 not; section 4.15), the final walk with two real assistant turns 46 (35 corrected, eight of them in part; 11 not;
 section 4.16), and the independent re-check of the last fix pass 17 new ones (12 corrected, one of them in part; 5 not; it
 reported 22, of which 5 were defects of the final walk seen again; section 4.17).
+A last check at noon (section 5) came after this count: it found 3 more (1 corrected, 2 not) and showed that one correction counted
+above holds only in part. These are in docs/V13_AUDIT.md section 4.18 and not in the totals.
 
 | area (docs/V13_AUDIT.md section 4) | found | not corrected |
 |---|---|---|
@@ -251,6 +254,11 @@ From the re-check of the last pass (section 5; docs/V13_AUDIT.md section 4.17):
 - In part: a result calculated again with an identical plan now says that nothing was changed, but its line still prints the
   earlier result's title with that result's own "(changed: ...)", and when only the code differs between the two records the
   page does not say that this is why it was calculated again.
+- From the last check at noon (section 5): a fills check's page cannot find the notebook that draws it when the backtest's own
+  record does not name one (the notebook's messages do); the page now says only what it knows. The futures form accepts an entry
+  time at which no bar exists (17:30 New York, inside the daily halt), or one later than its own end time: the engine's check
+  passes such a plan, and the result is an empty one that says no date qualified. While no futures bars are stored, the form's
+  switched-off block still shows NQ in its contract box.
 
 The regression of five older engine tests (section 15) is corrected (docs/V13_AUDIT.md section 6, item 2).
 
@@ -467,7 +475,33 @@ and its button says that nothing is sent while offline. A result run again with 
 plan is the same as that result's, and it was calculated again." That one is corrected only in part: the line still prints the
 earlier result's title with its own "(changed: ...)", and when only the code differs between the two records the page does not
 say that this is why. The whole browser suite on a copy of that tree: 164 passed, 0 failed (the 157 of before, the futures
-form's test and 6 new ones). These corrections were not re-checked by a third party in their turn.
+form's test and 6 new ones). They were re-checked in their turn at noon (next paragraph).
+
+**A last check of those corrections and of the futures form (11:54-12:02).** Two more verifiers, each on a copy of your data with
+the final build (docs/v13_evidence/final/recheck2/).
+
+The first read the ten corrected places against the stored records and the laboratory's documents: 110 statements and figures
+compared, 108 held, among them 60 list rows in basis points and 14 validation rows against the registry and all 22 options rows in
+dollars. Eight of the ten corrections hold as written. Two do not. The fills check's page said that no notebook is recorded for the
+backtest it checks and that no page draws the check. On the fills check the verifier opened, a notebook did run that backtest and
+draws the check under its Execution tab (0.1635 s median delay, the summary's own figure); the page looks only in the backtest's own
+record, which names no notebook, while the notebook's messages do. The sentence was changed at 12:05 to claim only what the page
+knows: it still does not find the notebook for you (section 3). The other is the result calculated again with an identical plan,
+corrected in part as said above; the verifier adds that the two records were made by different code (their code fingerprints
+differ), which the page does not say.
+
+The second ran the futures form's three plans through the page and recomputed their results from the stored one-minute bars with
+code that does not use Strata: 90 of 90 figures equal. That is the first-passage counts (66 entries, 17 target first, 45 stop first,
+4 both in one bar, 27.42% of the 62 decided), all four sessions of the range study with every one of its 261 rows, all 66 trades of
+the backtest (net -$7,747 after $297 of commissions and $580 of slippage; 16 at the target, 50 at the stop), and a changed plan
+(target 30: 21 target first, 37 stop first, 8 in one bar). A stop of 0 is refused in the engine's words and cannot be run; the
+first result stays stored beside a changed one; without stored bars the block is switched off and sends nothing. It found three
+things: the form accepts an entry time at which no bar exists (section 3); the block's introduction pointed to "the first sentence
+of this page", which does not say what was claimed (the reference was removed at 12:05); and the switched-off block shows a
+contract (section 3). Not reached: the "Load the sample" button itself (the copy already held the sample), the pricing of a time
+exit (no trade of that backtest reached 16:00), the bootstrap intervals.
+
+The two sentences changed at 12:05 were checked by the type check and the whole browser suite only (section 14).
 
 ## 6. What the independent recalculation found
 
@@ -594,6 +628,10 @@ It works on the sample and is checked three ways; it has never seen more than on
   and opened their result pages (the backtest: 66 trades, net -$7,747 simulated). Its limits: no period fields (the whole stored
   history is used), one target, no cost fields; its browser test covers only the switched-off state, because the test data
   holds no futures bars; "Change and run again" on a futures result does not yet offer the target, the stop or the time.
+  An independent verifier then ran the three plans through the page and recomputed their results from the stored bars with code
+  that does not use Strata (11:54-12:02; section 5): 90 of 90 figures equal, among them every one of the backtest's 66 trades and
+  all 261 rows of the range study. No trade of that backtest reached its closing time, so the pricing of a time exit was not
+  exercised there. The form accepts an entry time at which no bar exists and then stores an empty result that says so (section 3).
 
 ## 11. Futures data
 
@@ -712,9 +750,9 @@ Nothing below was decided for you. Each item says what each choice would change.
 
 ## 14. Commits and the build server
 
-Everything is pushed. The build server passed on 78ef996 (run 48856524001, finished 11:32), the last commit that changes the application. The commits
-after it change this document, the audit, the README and the evidence folder only; the build server runs on them too, and its
-result on them is not in this document.
+Everything is pushed. The build server passed on 78ef996 (run 48856524001, finished 11:32) and on 7c5fe7c (run 48859277533, finished
+11:51; this document, the audit, the README and the evidence). One more commit followed at about 12:12 (the end of this section):
+two corrected sentences on pages, with this text. The build server's result on that last commit is not in this document.
 
 - Pushed at 05:02 (HEAD e526ec0): 6411a65 (a conversation read racing a finishing turn: the build failure you knew of, then green),
   45f7cd7 (first round of corrections, engine 7.2.0), 5fdd6e6 (account simulator), 215ff2a (research laboratory), e526ec0 (futures).
@@ -781,6 +819,11 @@ result on them is not in this document.
 - The independent re-check of fb9a3c5 (10:48-11:01; section 5), then two commits pushed at 11:17 (fb9a3c5..78ef996): 3de2765 (three ready futures plans, two studies and a backtest, run from the Futures page without the assistant: section 10) and 78ef996 (the page corrections the re-check asked for: section 5). Both change pages and browser tests only; no file of the engine or the server changed after fb9a3c5, on which the full backend suite and the lifecycle test above had run.
 - The checks on that tree: the type check clean; the whole browser suite on a copy of the tree as committed: 164 passed, 0 failed, 0 skipped (11:12-11:15; fixes/w11-recheck-fixes.md); the futures form's own proof in a browser on a copy of your data (section 10; fixes/w10-futures-form.md); the interface built again at 11:16 by the application's own step, equal file for file to a fresh build of the final sources (0 of 150 differ; 49 older files are kept beside them).
 - The build server on 78ef996 (run 48856524001, finished 11:32): passed, with the same jobs as on fb9a3c5 (the browser tests on its own Chromium among them; the optional job that reaches live data providers skipped by design).
+- A last check (11:54-12:02; section 5), then one more commit at about 12:12: two sentences on pages (a fills check's page; the
+  introduction of the Futures page's "Run a study now") with the browser test that pins the first, this report, the audit's section
+  4.18 and the check's notes. Before it was pushed: the type check clean; the whole browser suite on a copy of that tree: 164 passed,
+  0 failed; the interface built again by the application's own step and compared with a fresh build. No file of the engine or the
+  server changed.
 - **The installation (09:19-09:35).**
   - Backups first: the installed application copied to ~/Strata-backups/Strata-12.1-20261210.1331.app.backup (named so that macOS
     does not list a second Strata); the data folder cloned to backups/data-before-v13 inside the repository folder (11,955 files, the
@@ -870,4 +913,5 @@ result on them is not in this document.
   with its integration) had passed its tests and the whole browser suite; an independent re-check then found two wrong
   definitions, two misleading sentences and one stale panel among what they had written (section 5). None was in a calculated
   result; the stale panel showed an earlier check's count of requests as the current one's. They were corrected in the next half
-  hour, and those corrections were not re-checked in their turn. A pass is not finished when its own authors say so.
+  hour. When those corrections were re-checked in their turn at noon, eight of the ten held as written and one had replaced a wrong
+  sentence by another wrong one (the fills check's page, section 5). A pass is not finished when its own authors say so.
