@@ -42,7 +42,7 @@ WAITING = "Waiting for the same calculation, which is already running"
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
 CODE_FILES = ("audit/bars.py",)  # and one of a package that is otherwise read-time: the times at which the whole market was halted (V14)
 NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py",
-                             "plan/sidebyside.py", "plan/followup.py", "futures/words.py", "core/machine.py", "core/offline.py", "core/instance.py", "core/single.py"})  # read-time only
+                             "plan/sidebyside.py", "plan/followup.py", "core/machine.py", "core/offline.py", "core/instance.py", "core/single.py"})  # read-time only
 
 
 def calculation_code() -> str:
