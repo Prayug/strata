@@ -68,6 +68,21 @@ function Needs({ m, sid, nb }: { m: AiMessage; sid: string; nb: ReturnType<typeo
   );
 }
 
+const BILLS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google", openrouter: "OpenRouter" };
+/** Who read a question, as the engine stored it with the answer ("built-in rules", or "provider:model" and why it was asked). */
+function readBy(a: AiMessage[]): string | null {
+  const c = [...a].reverse().map((m) => m.content).find((x) => x && (x.interpreter || (x.engine === "tools" && x.model)));
+  if (!c) return null;
+  const raw = String(c.interpreter || c.model);
+  if (raw === "built-in rules") return "Read by Strata's own reader, not by an assistant.";
+  const [, kind, model, why] = /^(\w+):(.+?)(?: \((.*)\))?$/.exec(raw) ?? [];
+  const who = kind === "ollama" ? `${model}, a model on this Mac` : BILLS[kind] ? `${model} through your own key, which ${BILLS[kind]} bills` : model ?? raw;
+  return `Read by ${who}.${why && /could not place/.test(why) ? " Strata's own reader could not place all of it." : ""}`;
+}
+
+const kept = (key: string) => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
+const keep = (key: string, text: string) => { try { if (text.trim()) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* private mode: the text lives as long as the page */ } };
+
 type Ctx = { latestResult?: number; latestPlan?: number; lastId?: number; pending?: any; prevDraft: Record<number, any>; prevAnswer: Record<number, any>; expanded: Set<number>; toggle: (id: number) => void };
 
 /* V11: what the tool agent stored (contract: every message carries engine "tools"). An answer is the usual answer view with the
@@ -191,8 +206,31 @@ function Reply({ m, sid, nb, open, onOpen, onTrade, symbols, ctx }: { m: AiMessa
 export function Notebook({ sid }: { sid: string }) {
   const nb0 = useNotebook(sid);
   const [sending, setSending] = useState<string | null>(null);
+  // what is typed is kept, also when Strata is quit, until the engine has taken it; what it refused is in the box again
+  const draft = `strata.draft.n:${sid}`, first = `v8-first-${sid}`;
+  const [text, setText] = useState(() => kept(draft));
+  const [note, setNote] = useState<string | null>(null);
+  const write = (t: string) => { keep(draft, t); setText(t); setNote(null); };
+  const typed = (t: string, body: object = {}) => {
+    setSending(t); setNote(null);
+    nb0.act.mutate(async () => {
+      try {
+        const r = await api.post(`/api/ai/sessions/${sid}/messages`, { text: t, ...body });
+        if (kept(draft).trim() === t) keep(draft, "");
+        setText((now) => (now.trim() === t ? "" : now));
+        return r;
+      } catch (e) {
+        const free = [t, ""].includes(kept(draft).trim());     // the box holds these words, or nothing: they go back there
+        if (free) { keep(draft, t); setText(t); }
+        setNote(free ? "It was not sent. What you typed is still here." : `This was not sent: “${t}”`);
+        throw e;
+      } finally {
+        if (sessionStorage.getItem(first) === t) sessionStorage.removeItem(first);
+      }
+    });
+  };
   const nb = useMemo(() => ({ ...nb0, send: (t: string) => { setSending(t); nb0.send(t); },
-    editPlan: (id: number, path: string, old: string, t: string) => { setSending(t); nb0.editPlan(id, path, old, t); } }), [nb0]); // eslint-disable-line
+    editPlan: (id: number, path: string, old: string, t: string) => typed(t, { plan_edit: { path, old_text: old, message_id: id } }) }), [nb0]); // eslint-disable-line
   // V11: while the tool agent works on a message, the step it is on (the session state keeps one short line)
   const [stepBefore, setStepBefore] = useState<string | null>(null);
   const progress = useQuery({ queryKey: ["ai-progress", sid], queryFn: () => api.get<AiPayload>(`/api/ai/sessions/${sid}`), enabled: nb0.act.isPending, refetchInterval: 1500, staleTime: 0 });
@@ -202,7 +240,6 @@ export function Notebook({ sid }: { sid: string }) {
   const [importing, setImporting] = useState(false);
   const [more, setMore] = useState(false);
   useEffect(() => { if (!nb0.act.isPending) setSending(null); }, [nb0.act.isPending]);
-  const [text, setText] = useState("");
   const [spec, setSpec] = useState<any>(null);
   const [frame, setFrame] = useState<any>(null);
   const [opened, setOpened] = useState<Set<number>>(new Set());
@@ -211,11 +248,15 @@ export function Notebook({ sid }: { sid: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const meta = useQuery({ queryKey: ["v8-symbols"], queryFn: () => api.get<any[]>("/api/data/coverage"), staleTime: 300_000 });
   const symbols = (meta.data || []).filter((r: any) => !r.synthetic && r.option_trades).map((r: any) => r.symbol);
+  // the question this notebook was opened with is sent once the notebook is there, unless it holds it already (the page was opened again meanwhile)
+  const begun = useRef(false), ready = !!nb0.data;
   useEffect(() => {
-    const k = `v8-first-${sid}`;
-    const first = sessionStorage.getItem(k);
-    if (first) { sessionStorage.removeItem(k); nb.send(first); }
-  }, [sid]); // eslint-disable-line
+    const q = sessionStorage.getItem(first);
+    if (!q || !ready || begun.current) return;
+    begun.current = true;
+    if (nb0.messages.some((m) => m.role === "user" && said(m) === q)) sessionStorage.removeItem(first);
+    else typed(q);
+  }, [sid, ready]); // eslint-disable-line
   const ts = useMemo(() => turns(nb.messages), [nb.messages]);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const ctx: Ctx = useMemo(() => {
@@ -249,7 +290,12 @@ export function Notebook({ sid }: { sid: string }) {
     const t = setTimeout(() => el?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
     return () => clearTimeout(t);
   }, [lastQ, lastResult]); // eslint-disable-line
-  const submit = () => { const t = text.trim(); if (!t) return; nb.send(t); setText(""); };
+  const submit = () => {
+    const t = text.trim();
+    if (!t) return;
+    if (nb0.act.isPending) { if (sending !== t) setNote("It was not sent yet: the question before it is still being read. Press Enter again after that."); return; }
+    typed(t);
+  };
   const lastIdx = ts.length - 1;
   const openSpec = (s: any, fr?: any) => { setFrame(fr || null); setSpec(s); };
   const undo = () => nb.send("undo");
@@ -316,6 +362,7 @@ export function Notebook({ sid }: { sid: string }) {
                       onOpen={(s) => openSpec(s, m.content?.frame)} onTrade={(r, id) => openSpec({ kind: "replay", run_id: r, trade: id })} />
                   ))}
                   {latest && nb.act.isPending && !sending && <div className="small mute flex items-center gap-2" data-testid="working-step"><Loader2 className="size-4 animate-spin" />{step || "Working…"}</div>}
+                  {isOpen && readBy(t.a) && <p className="tiny mute" data-testid="read-by">{readBy(t.a)}</p>}
                 </div>
               </section>
             );
@@ -339,12 +386,12 @@ export function Notebook({ sid }: { sid: string }) {
               </div>
             )}
             <div className="ask compact">
-              <textarea ref={box} rows={1} value={text} placeholder={typeof window !== "undefined" && window.innerWidth < 640 ? "Ask a follow-up or change something…" : "Ask a follow-up, or change something: “use 5 min”, “do QQQ”, “only when yesterday was red”…"} onChange={(e) => setText(e.target.value)}
+              <textarea ref={box} rows={1} value={text} placeholder={typeof window !== "undefined" && window.innerWidth < 640 ? "Ask a follow-up or change something…" : "Ask a follow-up, or change something: “use 5 min”, “do QQQ”, “only when yesterday was red”…"} onChange={(e) => write(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} data-testid="composer" aria-label="Ask" />
               <button className="send" onClick={submit} disabled={!text.trim() || nb.act.isPending} aria-label="Send"><ArrowUp size={16} /></button>
             </div>
             <div className="mt-1.5 flex items-start gap-3">
-              <div className="tiny mute min-w-0 flex-1">{nb.pending ? "Working on the stored history. You can keep typing." : ""}</div>
+              <div className="tiny mute min-w-0 flex-1">{note ? <span role="alert" style={{ color: "var(--amber-2)" }} data-testid="composer-note">{note}</span> : nb.pending ? "Working on the stored history. You can keep typing." : ""}</div>
               {/* advanced, and so out of the way: a plan written elsewhere can be imported into this notebook */}
               <div className="relative shrink-0">
                 <button className="link tiny inline-flex items-center gap-1" style={{ color: "var(--faint)" }} aria-expanded={more} aria-label="More" onClick={() => setMore(!more)} data-testid="notebook-more"><MoreHorizontal size={14} />More</button>

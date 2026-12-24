@@ -295,6 +295,57 @@ for (const at of ["/", `/c/${SID}`]) {
   });
 }
 
+test("an older notebook keeps what was typed until it was taken, sends its first question once, and says who read each one", async ({ page }) => {
+  const said = (id: number, text: string, interpreter: string) => [{ id, session_id: "7", role: "user", kind: "text", content: { text } }, { id: id + 1, session_id: "7", role: "assistant", kind: "text", content: { text: `An answer to ${text}`, interpreter } }];
+  let messages: any[] = [], refuse = true, by = "built-in rules";
+  const sent: string[] = [];
+  await page.route(/\/api\/ai\/sessions\/7(\/messages)?(\?.*)?$/, async (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { session: { id: "7", title: "A notebook", state: {} }, messages, versions: [] } });
+    const { text } = r.request().postDataJSON();
+    sent.push(text);
+    if (refuse) return r.abort("connectionrefused");
+    messages = [...messages, ...said(messages.length + 1, text, by)];
+    return r.fulfill({ json: { messages: messages.slice(-2) } });
+  });
+  // the question it was opened with is refused: it is in the box, also after a reload, and is not sent again by itself
+  await page.goto("/library");
+  await page.evaluate(() => sessionStorage.setItem("v8-first-7", "Does the first candle matter?"));
+  await page.goto("/ask/7");
+  const composer = page.getByTestId("composer");
+  await expect(page.getByTestId("composer-note")).toHaveText("It was not sent. What you typed is still here.");
+  await expect(composer).toHaveValue("Does the first candle matter?");
+  await page.reload();
+  await expect(composer).toHaveValue("Does the first candle matter?");
+  expect(sent.length).toBe(1);
+  refuse = false;
+  await composer.press("Enter");
+  await expect(page.getByTestId("note")).toHaveText("An answer to Does the first candle matter?");
+  await expect(composer).toHaveValue("");
+  await expect(page.getByTestId("read-by")).toHaveText("Read by Strata's own reader, not by an assistant.");
+  // a follow-up that fails, and then one that a model read
+  refuse = true;
+  await composer.fill("And on Fridays?");
+  await composer.press("Enter");
+  await expect(page.getByTestId("composer-note")).toBeVisible();
+  await expect(composer).toHaveValue("And on Fridays?");
+  refuse = false;
+  by = "anthropic:claude-opus-5-5 (the built-in readers could not place all of it)";
+  await composer.press("Enter");
+  await expect(page.getByTestId("read-by")).toHaveText("Read by claude-opus-5-5 through your own key, which Anthropic bills. Strata's own reader could not place all of it.");
+  await expect(composer).toHaveValue("");
+  by = "ollama:qwen2.5:14b";
+  await composer.fill("And on Mondays?");
+  await composer.press("Enter");
+  await expect(page.getByTestId("read-by")).toHaveText("Read by qwen2.5:14b, a model on this Mac.");
+  // opened again while its first question was on its way: the notebook holds it already
+  await page.evaluate(() => sessionStorage.setItem("v8-first-7", "And on Mondays?"));
+  const before = sent.length;
+  await page.reload();
+  await expect(page.getByTestId("read-by")).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(sent.length).toBe(before);
+});
+
 /* ------------------------------------------------------------------------------------------------ while it is written, and when it goes wrong */
 test("an answer that is being written can be stopped; stopped and failed ones say why, and can be asked again without touching the next question", async ({ page }) => {
   await results(page, CALLS);
