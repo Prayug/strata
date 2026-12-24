@@ -198,7 +198,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
 
       <div className="fut-go">
         <button className="btn2 main" onClick={start} disabled={busy || !!off || wrong || refused.length > 0} data-testid="futures-run-go">{busy ? "Running…" : "Run it"}</button>
-        <p data-testid="futures-money">{off ?? (wrong ? "First put right what is marked above." : d?.won != null && d.won <= 0 ? <>After costs even a target {d.won < -0.004 ? <>loses <b className="down">{moneyEach(-d.won)}</b></> : "pays nothing"}, so this trade cannot make money.</> : d?.even == null ? null : form === "test"
+        <p data-testid="futures-money">{off ?? (wrong ? "First put right what is marked above." : d?.won != null && d.won <= 0 ? <>After costs even the target {d.won < -0.004 ? <>loses <b className="down">{moneyEach(-d.won)}</b></> : "pays nothing"}: this trade has nothing to win.</> : d?.even == null ? null : form === "test"
           ? <>After costs a stop is <b className="down">{moneySigned(-d.lost!, true)}</b> and a target <b className="up">{moneySigned(d.won, true)}</b>: the target has to come first {d.even.toFixed(1)}% of the time to break even.</>
           : <>A price without any drift would reach the target first {d.even.toFixed(1)}% of the time.</>)}</p>
         {keysOf(form).some((k) => k !== "symbol" && v[k] !== base[k]) && !busy && <button className="lnk quiet" onClick={() => set(Object.fromEntries(keysOf(form).map((k) => [k, null])))} data-testid="futures-run-reset">Start over</button>}

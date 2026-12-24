@@ -24,11 +24,18 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   until you confirm) or with `strata futures import` (see `importers.import_file`). An imported continuous file is stored under an
   id of its own (`ES.c.import`), never over a provider's series. A daily file is stored and listed, but futures studies and
   backtests refuse daily bars, and the preview says so before anything is stored.
+- A file is read as the program that wrote it meant it: comma, semicolon or tab between the columns, a decimal comma, times of day in
+  12 or 24 hours, years of two digits, dates day first. A time that carries its own clock (Unix time, `Z`, an offset such as `-05:00`) keeps
+  it, whatever clock is chosen, and the preview says so. Where a date could be read both ways, the preview says which way was taken. A file
+  whose first line does not name its columns is refused with the line to write. The preview's first findings are the ones that matter
+  most: bars that belong to another instrument, a clock that is read hours early or late (told from where the bars stop at 17:00 and
+  begin again at 18:00 New York time), prices far from those of a series stored for the same instrument.
 - A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
   replace, how many of those have other prices (with examples), and how many it would add, and the page stores it only after you
-  tick that those bars may be replaced (the server refuses the commit otherwise, also when the series was stored after the preview).
+  tick that those bars may be replaced (the server refuses the commit otherwise). It counts again when you store: if more bars would be
+  replaced than the preview said, because the series changed meanwhile, nothing is stored and the file is read again.
   `strata futures import` on the command line stores a file that only adds bars; one that would change a stored bar is refused with
   the same counts until you add `--replace`.
 - A row that is no bar is refused, by reason, before anything is compared or replaced: a time that cannot be read, that the clocks
@@ -36,6 +43,9 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   as crude oil has), a high under the low or under the open or close. So a broken row never takes a good bar's place. Prices that look
   wrong but could be real are stored and named: a jump of more than 10% that comes straight back leads the list. The preview also
   names double times, minutes missing inside the sessions and bars in the daily halt, and says in one sentence what would be stored.
+- A joined history that comes without a table of its contract changes (`NQ.c.import`) holds jumps that are no move of the price. Around each
+  expiration the one gap that stands alone among gaps of its kind is taken for the change; where none does, nothing is held over a night of
+  that window. The result says how many changes were found that way, and a trade closed there reads "Possible contract change".
 - Which bars a plan reads is decided once, the same way for the check and for the run. Two or more dated contracts of ONE source that
   follow each other are joined at the roll (`NQ.b`); contracts of two sources are never joined; else the series with the most trade
   dates in the period is read. A contract that is missing ends the joined series there. What else is stored for the dates asked, and
@@ -49,9 +59,11 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   before costs - commissions - slippage = after costs (per trade and in total).
 - Every result's `notes` say this (the series, the dates, "Short history" under 250 trade dates (about a year), "Only N trades"
   under 30). A backtest's headline carries a 95% interval of its net result (its trade dates redrawn in runs of five, widened for
-  how few runs there are; none is given under 15 trade dates, and the notes say so), and the notes say when that interval includes
+  how few runs there are; none is given under 15 trade dates or when fewer than 10 of them hold a trade, and the notes and the page say which), and the notes say when that interval includes
   zero and when the sides were drawn at random. A run whose direction (or side) is a
   seeded draw starts its headline "Random direction (seed N), a baseline, not a rule:" (also on the page of an older record).
+- A share is held against chance only when that is safe: where one bar held both levels too often, the page says how many it could not
+  tell apart, gives the share with all of them counted the one way and the other, and names finer bars when they are stored.
 - A `first_passage` study of `side: "both"` gives each side its own headline figure and 95% interval
   (`target_first_percent:long`, `target_first_percent:short`), then the pooled figure; a long and a short are two questions.
 - A `sessions` study leads with each window's range (high minus low) and its interval (`mean_range_points:<window>`), and ranks
@@ -66,8 +78,8 @@ reference) and gives figures only when the two agree. The language is in `plan_g
 One check answers the form, a saved plan and the assistant, with a sentence that says what to write instead. It refuses a time in
 the daily halt (17:00 to 18:00 New York, also when it is written in another zone, judged on the plan's own dates, because London and
 New York change their clocks in different weeks), an entry at or after its flat time unless the trade is held overnight, targets
-or limits that a fixed number of contracts cannot reach, a distance below one tick, times that are no whole number of bars, and a
-period without any trade date. What is true only on some of the dates is not refused: the reading says it, and those dates are named.
+or limits that a fixed number of contracts cannot reach, a distance below one tick or as large as the price itself, times that are no
+whole number of bars, a breakout watched before its range is complete, and a period without any trade date. What is true only on some of the dates is not refused: the reading says it, and those dates are named.
 
 ## Reading a backtest further
 - **The same entries, both sides.** Two backtests of one rule, one long and one short, do not trade at the same moments when one
@@ -82,7 +94,8 @@ period without any trade date. What is true only on some of the dates is not ref
   its series has changed.
 
 ## Sessions
-Times are in their own zone; a trade date runs 18:00 New York the evening before to 17:00. `asia` 09:00-15:00 Tokyo (the evening
+Times are in their own zone; a trade date runs 18:00 New York the evening before to 17:00. Weekdays, on the form and in the tables, are
+those of the trade date: "Mon" with an entry at 18:30 New York buys on Sunday evenings, and the form's question says so. `asia` 09:00-15:00 Tokyo (the evening
 before in New York), `london` 08:00-13:00 London, `ny_morning` 09:30-12:00, `ny_afternoon` 12:00-16:00, `rth` 09:30-16:00,
 `eth` 18:00-17:00, or your own window. Daylight saving is handled per zone. A window is used only on dates it is complete;
 the others are counted in `left_out`.
