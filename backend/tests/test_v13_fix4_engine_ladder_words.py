@@ -131,8 +131,10 @@ def test_the_7_2_2_entries_do_not_apply_to_its_own_records():
     from strata.config import ENGINE_VERSION
     assert ENGINE_VERSION == "7.3.0"  # V14; the entries of this file are judged by the version they were made in
     AF.clear()
-    assert AF.stale(_bt(550.0, 548.69, engine="7.2.2"), _Store())["reasons"] == ["It was calculated by engine 7.2.2; the current engine is 7.3.0."]
-    assert AF.stale(_bt(550.0, 548.69, engine="7.2.3"), _Store())["reasons"] == ["It was calculated by engine 7.2.3; the current engine is 7.3.0."]
+    for engine in ("7.2.2", "7.2.3"):
+        said = AF.stale(_bt(550.0, 548.69, engine=engine), _Store())["reasons"]
+        assert said[0] == f"It was calculated by engine {engine}; the current engine is 7.3.0." and not any("gap of the stored strikes" in r for r in said)
+        assert any("on a strike although a nearer one was listed" in r for r in said)  # 7.3.0 (options-A4): SPY lists 549, and 550 is no longer taken for it
     assert AF.stale(_bt(550.0, 548.69, engine="7.3.0"), _Store()) is None
 
 

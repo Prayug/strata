@@ -59,9 +59,10 @@ def market(late: float):
 
 class Exchange(SRC.OptionBarSource):
     """A made-up exchange behind the application's own download code: $1 strikes from 500 to 600 for each expiration in `ends`, and
-    every contract asked for trades every five minutes. `spot(session, bar)` is the underlying."""
+    every contract asked for trades every five minutes, except the strikes `quiet`. `spot(session, bar)` is the underlying."""
     name, label, tier, rate = "testfeed", "a made-up exchange", "free", 1000.0
     ends: tuple = (D,)
+    quiet: tuple = ()
     spot = staticmethod(market(545.0))
 
     def available(self):
@@ -78,7 +79,7 @@ class Exchange(SRC.OptionBarSource):
         rows, done = [], {}
         for d in sessions:
             for c in contracts:
-                for m in range(575, 961, 5):
+                for m in range(575, 961, 5) if c.strike not in self.quiet else ():
                     s = self.spot(d, m - 571)
                     px = put_price(c.strike, s) if c.right == "P" else round(max(s - c.strike, 0) + 0.5, 2)
                     rows.append({"ts": datetime.fromtimestamp(et_epoch(d, fx.hm(m - 1)), tz=timezone.utc), "occ": c.occ, "expiration": c.expiration, "strike": c.strike,
@@ -165,6 +166,20 @@ def test_a_download_that_does_not_say_its_moment_decides_the_same_in_any_order(t
         seen.append(w.asked())
         assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
     assert seen[0] == seen[1] and {k for _, k in seen[0]} == set(rng(538, 582)) and not [t for t in seen[0].values() if t]
+
+
+def test_a_session_first_seen_without_a_trade_decides_the_same_once_trades_of_it_are_stored(tmp_path, monkeypatch):
+    """Nothing the usual download asks for traded that day (548 to 572, 50 options), so the session was marked as one the provider has no
+    trades of. A 10:00 question then downloads 542 to 547, which did trade. In the other order the session was never marked."""
+    monkeypatch.setattr(Exchange, "quiet", tuple(rng(548, 572)))
+    steps = {"band": lambda w: w.band(), "10:00": lambda w: w.question("10:00", 545.0)}
+    for order in itertools.permutations(steps):
+        w = World(tmp_path / order[0].replace(":", ""), monkeypatch, 543.0)
+        steps[order[0]](w)
+        marked = w.store.session_states(w.store.option_dataset("SPY", "trade"))
+        assert [v["kind"] for v in marked.values()] == (["empty"] if order[0] == "band" else [])
+        steps[order[1]](w)
+        assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
 
 
 @pytest.mark.parametrize("how", ["a question with nothing to download", "a download that finds every contract stored"])
@@ -1070,6 +1085,52 @@ def test_a_stored_result_that_counts_no_dividend_is_told_when_the_store_cannot_k
         said_ = [s for s in told(r, st, dividends_left_out=stated) if "ividend" in s]
         assert len(said_) == (name is not None) and (not name or said_[0].startswith("It held shares overnight") and "No figure changes" in said_[0])
     assert not [s for s in told(r, st) if "ividend" in s]  # the result as it is made now says it itself
+
+
+def marked(w: World) -> dict:
+    """A 10:00 result of the day as it would be stored, with the marks of its data."""
+    from strata.config import ENGINE_VERSION
+    AF.clear()
+    plan = fx.plan(period=one_day(), legs=[leg({"type": "atm"})], entry={"at": ["10:00"]}, exits={"time": "15:00"})
+    rec = {**fx.run(w.store, plan, real_audit=True), "symbol": "SPY", "engine_version": ENGINE_VERSION, "created": datetime.now(timezone.utc).isoformat()}
+    return {**rec, "period_data": AF.period_data(rec, w.store)}
+
+
+@pytest.mark.parametrize("change", ["strikes known earlier in the day", "a contract that never traded"])
+def test_a_result_is_out_of_date_when_only_the_list_of_contracts_changed(tmp_path, monkeypatch, change):
+    """No price is downloaded, and yet the plan has other strikes to choose from. The same contracts asked for again are no change."""
+    w = World(tmp_path, monkeypatch, 545.0)
+    w.band()
+    w.question("13:15", 545.0)
+    rec = marked(w)
+    w.band()
+    w.question("13:15", 545.0)
+    AF.clear()
+    assert AF.stale(rec, w.store) is None and AF.same_data(rec, w.store) is True
+    if change.startswith("strikes"):
+        w.question("09:45", 545.0)
+    else:
+        w.store.write_option_bars("SPY", "testfeed", pl.DataFrame(schema=TRADE_SCHEMA), [
+            {"date": D, "occ": SRC.occ_symbol("SPY", D, "P", 545.5), "expiration": D, "strike": 545.5, "right": "P", "bars": 0, "status": "empty", "asked_ts": 0}])
+        w.store.rebuild_manifest("SPY")
+    AF.clear()
+    old = AF.stale(rec, w.store)
+    assert old["level"] == "data" and old["reasons"] == ["The stored option prices of SPY in November 2024 are not what they were when this was calculated."]
+    assert AF.same_data(rec, w.store) is False
+
+
+def test_a_moment_that_is_recorded_only_now_marks_no_result(tmp_path, monkeypatch):
+    """A store of before 7.3.0 whose usual download is asked for again: its contracts are now known by the open. They counted before too."""
+    w = World(tmp_path, monkeypatch, 545.0)
+    w.band()
+    v13_index(w.store)
+    w.store.rebuild_manifest("SPY")
+    rec, key = marked(w), w.store.option_dataset("SPY", "trade")
+    was = w.store.head(key)["version"]
+    w.band()
+    AF.clear()
+    assert w.store.head(key)["version"] != was and set(w.asked().values()) == {0}
+    assert AF.stale(rec, w.store) is None and AF.same_data(rec, w.store) is True
 
 
 def test_a_correction_of_words_alone_is_never_said_to_change_a_figure():
