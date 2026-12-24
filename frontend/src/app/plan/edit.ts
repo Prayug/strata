@@ -50,7 +50,7 @@ export function dropAt<T>(obj: T, path: PathKey): T {
 
 /** The plan with this field changed; null takes an optional rule out. */
 export function withField(plan: Plan, f: PlanField, value: number | string | null): Plan {
-  if (value === null) return f.drop ? dropAt(plan, f.drop) : plan;
+  if (value === null || (value === "" && f.drop)) return f.drop ? dropAt(plan, f.drop) : plan;
   return f.paths.reduce((p, path) => setAt(p, path, value), plan);
 }
 
@@ -230,6 +230,12 @@ export function planFields(plan: Plan | null | undefined): PlanField[] {
       if (!plan.exits[k]) out.push({ paths: [["exits", k, "percent"]], key: `exits.${k}.percent`, label, section: "Exits", kind: "number", value: null, after: `% ${w}`, drop: ["exits", k], main: true });
     }
   }
+  // whether the bar that breaks a level counts is left unsaid while it does, so that such a plan keeps the id it always had
+  if (isFutures({ plan }) && plan.measure?.type === "level_break") {
+    const x = plan.measure.start ?? null;
+    out.push({ paths: [["measure", "start"]], key: "measure.start", label: "Counting from", section: "Study", main: true, kind: "choice", value: x, drop: ["measure", "start"],
+      options: [[x === "break_bar" ? x : "", "the bar that breaks it"], ["after_break_bar", "the bar after it"]] });
+  }
   return out.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section));
 }
 
@@ -287,6 +293,7 @@ const canon = (x: any): string => JSON.stringify(x, (_k, v) => (v && typeof v ==
 
 /** A field's value as it is said: "$0.70 a contract", "3% of each price", "none", "06:35 Los Angeles". */
 export function sayValue(f: PlanField, x: number | string | null | undefined): string {
+  if (f.kind === "choice" && f.drop) x ??= "";
   if (x === null || x === undefined) return "none";
   if (f.kind === "choice") return f.options?.find(([v]) => v === x)?.[1] ?? String(x);
   if (f.kind === "clock") return `${x}${f.zone && f.zone !== "America/New_York" ? ` ${ZONE(f.zone)}` : ""}`;

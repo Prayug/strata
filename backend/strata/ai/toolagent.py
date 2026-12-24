@@ -52,9 +52,10 @@ _KIT_LOCK = threading.Lock()
 
 
 def make_runner(root):
-    """Where the toolkit's calculations run: two worker processes with the limits of `strata.plan.worker`. Tests replace this."""
+    """Where the toolkit's calculations run: worker processes with the limits of `strata.plan.worker`. Tests replace this."""
+    from strata.core.machine import default_workers
     from strata.plan.worker import Pool
-    return Pool(root, workers=2)
+    return Pool(root, workers=default_workers())
 
 
 def toolkit(store=None):

@@ -94,7 +94,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
     });
     chart.current = c;
-    series.current = now.current.drawn.map((p, i) => c.addSeries(CandlestickSeries, {
+    series.current = now.current.drawn.map((_, i) => c.addSeries(CandlestickSeries, {
       upColor: T.gain, downColor: T.loss, wickUpColor: T.gain, wickDownColor: T.loss, borderVisible: false, priceLineVisible: false, lastValueVisible: false,
       priceFormat: { type: "custom", formatter: (x: number) => (now.current.drawn[i]?.fmt ?? dollars)(x), minMove: 0.0001 },
     }, i));

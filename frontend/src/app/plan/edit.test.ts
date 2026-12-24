@@ -23,6 +23,8 @@ const FUTURES: any = {
   kind: "futures_backtest", symbol: "NQ", series: { id: "NQZ2026", provider: "cnbc", adjust: "none" }, bar_minutes: 1, period: {}, entry: { type: "at_time", at: { clock: "09:30", zone: NY } }, direction: "long", seed: 0,
   exits: { stop: d(20), targets: [{ distance: d(40), fraction: 1 }], flat_at: { clock: "16:00", zone: NY }, overnight: false }, size: { contracts: 1 }, account: { equity: 50000, max_open_trades: 1 }, costs: { slippage_ticks: 1, slippage_ticks_target: 0 }, assumptions: [],
 };
+const BREAK: any = { kind: "futures_study", symbol: "NQ", bar_minutes: 1, period: {}, measure: { type: "level_break", of: { start: { clock: "09:30", zone: NY }, end: { clock: "10:00", zone: NY } }, side: "either",
+  watch: { start: { clock: "10:00", zone: NY }, end: { clock: "16:00", zone: NY } }, continuation: d(20), reversal_to: "opposite_extreme" } };
 const field = (plan: any, key: string): PlanField => { const f = planFields(plan).find((x) => x.key === key); assert.ok(f, `no field ${key} among ${planFields(plan).map((x) => x.key).join(", ")}`); return f; };
 /** Every place where two plans differ. */
 function places(a: any, b: any, at: PathKey = []): string[] {
@@ -31,10 +33,10 @@ function places(a: any, b: any, at: PathKey = []): string[] {
 }
 
 test("every field of a plan, changed, changes its own places and nothing else, and is told as one change", () => {
-  for (const plan of [OPTIONS, STUDY, FUTURES]) {
+  for (const plan of [OPTIONS, STUDY, FUTURES, BREAK, { ...BREAK, measure: { ...BREAK.measure, start: "after_break_bar" } }]) {
     const before = JSON.stringify(plan);
     for (const f of planFields(plan)) {
-      const value = f.kind === "clock" ? "10:17" : f.kind === "choice" ? f.options!.find(([v]) => v !== f.value)![0] : (Number(f.value) || 0) + 7, next = withField(plan, f, value);
+      const value = f.kind === "clock" ? "10:17" : f.kind === "choice" ? f.options!.find(([v]) => v !== (f.value ?? ""))![0] : (Number(f.value) || 0) + 7, next = withField(plan, f, value);
       assert.deepEqual(places(plan, next).sort(), (f.value === null ? [f.drop!] : f.paths).map((p) => p.join(".")).sort(), f.key);
       assert.equal(changesBetween(plan, next).length, 1, `${f.key}: ${changesBetween(plan, next).join(" | ")}`);
       const back = f.value === null ? withField(next, f, null) : withField(next, f, f.value);
@@ -53,6 +55,7 @@ test("a change is said in the trader's words and units", () => {
   assert.deepEqual(changesBetween(FUTURES, withSymbol(FUTURES, "ES")), ["symbol NQ → ES"]);
   assert.deepEqual(changesBetween(STUDY, withPeriod(STUDY, { start: "2020-01-02", end: "" })), ["dates 4 Jan 2016 to 4 Dec 2026 → from 2 Jan 2020 on"]);
   assert.equal(sayValue(field(OPTIONS, "entry.at[0].clock"), "06:35"), "06:35 Los Angeles");
+  assert.deepEqual(changesBetween(BREAK, withField(BREAK, field(BREAK, "measure.start"), "after_break_bar")), ["counting from the bar that breaks it → the bar after it"]);
 });
 
 test("what is no field is not hidden: a changed part of the text is named", () => {

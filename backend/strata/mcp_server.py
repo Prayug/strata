@@ -31,7 +31,7 @@ What this process can and cannot do, by construction:
                    simulate rules over stored backtest trades.
   time and memory  each calculation runs in one of a fixed number of worker processes with a time limit and a memory limit;
                    one that exceeds either is stopped and the tool returns the reason. A request beyond the number of workers
-                   waits, then is refused. By default 3 workers on a computer with 16 GB of memory or more, else 2.
+                   waits, then is refused. How many: strata.core.machine.
   provenance       every stored result says it came through this server ("via": "mcp"), with a session id made once per
                    process, its order in the session, the results read before it, and --conversation when the website
                    started this server for one of its conversations.
@@ -52,25 +52,10 @@ import os
 import re
 import sys
 
+from strata.core.machine import default_workers  # (it imports nothing of Strata: see seal_environment)
+
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 _CONVERSATION = re.compile(r"^[0-9a-f]{12}$")
-GB = 1024 ** 3
-
-
-def memory_bytes() -> int | None:
-    """The computer's physical memory, or None when the system does not say."""
-    try:
-        n = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, ValueError, OSError):
-        return None
-    return n if n > 0 else None
-
-
-def default_workers(memory: int | None = None) -> int:
-    """Calculations at once when --workers is not given: 3 on a computer with 16 GB of memory or more, else 2. A machine sold
-    as 16 GB may report a little less, so 15.5 GB counts as 16."""
-    m = memory_bytes() if memory is None else memory
-    return 3 if m is not None and m >= 15.5 * GB else 2
 
 
 def seal_environment() -> list[str]:
@@ -91,7 +76,7 @@ def _parse(argv: list[str]):
     ap = argparse.ArgumentParser(prog="strata.mcp_server", description="Strata research tools as a local MCP server (stdio).")
     ap.add_argument("--data-dir", help="the Strata data folder (default: STRATA_DATA_DIR, else the repository's data/)")
     ap.add_argument("--results-dir", help="where results are kept (default: <data>/plan_results)")
-    ap.add_argument("--workers", type=int, default=None, help="calculations that may run at once, 1 to 8 (default 3 with 16 GB of memory or more, else 2)")
+    ap.add_argument("--workers", type=int, default=None, help="calculations that may run at once, 1 to 8 (default: half the processor cores, 4 at most, with 16 GB of memory or more; else 2)")
     ap.add_argument("--memory-mb", type=int, default=4096, help="memory limit of one calculation worker (default 4096)")
     ap.add_argument("--study-seconds", type=float, default=60.0, help="time limit of one study (default 60)")
     ap.add_argument("--backtest-seconds", type=float, default=240.0, help="time limit of one backtest (default 240)")
@@ -395,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         watch_owner(a.owner_pid, stop_self=lambda: _stop_self(held))
     toolkit, pool = build_toolkit(a)
     held["pool"] = pool
+    pool.warm()  # the assistant reads the question for some seconds before its first plan: a worker is ready by then
     try:
         anyio.run(serve, toolkit)
     except KeyboardInterrupt:

@@ -16,7 +16,7 @@ const canon = (x: unknown) => JSON.stringify(x);
 /** What was typed, as the plan's own kind of value: undefined while it does not read as one, null for "none". */
 function read(f: PlanField, raw: string): number | string | null | undefined {
   const s = raw.trim();
-  if (f.kind === "choice") return raw;
+  if (f.kind === "choice") return raw === "" && f.drop ? null : raw;
   if (f.kind === "clock") { const m = /^(\d{1,2}):(\d{2})$/.exec(s); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : undefined; }
   if (s === "") return f.drop ? null : undefined;
   const n = Number(s.replace(/,/g, ""));
