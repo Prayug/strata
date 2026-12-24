@@ -390,6 +390,18 @@ def _not_saved(code: int | None, done: str = "The calculation finished, but") ->
     return ToolError("not_saved", f"{done} its result could not be saved: {why}. {then} and run this again. The results saved before are untouched.",
                      hint="Tell the user this. Calling again gives the same answer until it is put right.")
 
+def instrument_set(store: MarketStore, symbol: str) -> dict:
+    """What is set for an instrument, its volatility index and their stored datasets, and is read by a calculation from beside the bars (V14: a
+    contract that settles in cash since, or prices declared adjusted, give other figures from the same files). Part of what names a result, and
+    kept in its record: plan/affected.py tells by it what is set otherwise now."""
+    out = {}
+    for sym in dict.fromkeys((symbol, store.symbol_meta(symbol).vol_index or "VIX")):
+        meta = store.symbol_meta(sym)
+        out[sym] = {**{k: getattr(meta, k) for k in ("kind", "exercise", "settlement", "settlement_time", "multiplier", "synthetic")}, "vol_index": meta.vol_index or "VIX",
+                    "datasets": {k.id: {x: d.get(x) for x in ("adjustment", "complete_chain", "format", "synthetic")} for k in store.datasets(sym) for d in [store.descriptor(k)]}}
+    return out
+
+
 CALCULATED = ("status", "headline", "figures", "unconfirmed", "intervals", "period", "entries", "sessions", "selected", "not_evaluable", "conditions", "measure", "more", "groups",
               "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved")
 
@@ -838,16 +850,7 @@ class Toolkit:
         return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "") + f"|set {self._facts_set(node.symbol)}"
 
     def _facts_set(self, symbol: str) -> str:
-        """What is set for an instrument, its volatility index and their stored datasets, and is read by a calculation from beside the bars (V14: a
-        contract that settles in cash since, or prices declared adjusted, give other figures from the same files)."""
-        said = []
-        for sym in (symbol, self.store.symbol_meta(symbol).vol_index or "VIX"):
-            meta = self.store.symbol_meta(sym)
-            said.append([getattr(meta, k) for k in ("kind", "exercise", "settlement", "settlement_time", "multiplier", "vol_index", "synthetic")])
-            for k in self.store.datasets(sym):
-                d = self.store.descriptor(k)
-                said.append([k.id, *(d.get(x) for x in ("adjustment", "complete_chain", "format", "synthetic"))])
-        return hashlib.sha256(json.dumps(said, default=str).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps(instrument_set(self.store, symbol), sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def _reusable(self, rid: str) -> dict | None:
         """The stored record of this id when it may be returned instead of calculating again: confirmed (or a backtest that made
@@ -1399,7 +1402,7 @@ class Toolkit:
         for tries in range(1, DATA_CHANGE_TRIES + 1):
             start = key
             raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
-            marks = self._period_data(raw, node.symbol)
+            marks = {**self._period_data(raw, node.symbol), "instrument_set": instrument_set(self.store, node.symbol)}
             key = self._identity(node)  # read after the marks: data stored between the two would be named as what was calculated on (V14)
             if key == start:
                 break

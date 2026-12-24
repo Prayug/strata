@@ -1720,6 +1720,45 @@ def _set_otherwise(store, then: dict) -> list[str]:
     return [f"The {then['root']} contract is set otherwise now than when this was calculated: {', and '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}."] if said else []
 
 
+INSTRUMENT = (("multiplier", "a contract is worth", lambda x: f"{x:g} times its price"), ("settlement", "its options settle", lambda x: "in cash" if x == "cash" else "in shares"),
+              ("exercise", "its options can be exercised", lambda x: "only when they expire" if x == "european" else "on any day"),
+              ("settlement_time", "its options settle", lambda x: {"AM": "at the open", "AM_MONTHLY": "at the open in the monthly series"}.get(x, "at the close")),
+              ("vol_index", "its volatility index is", str))
+
+
+def instrument_used(rec: dict) -> dict | None:
+    """What was set for a share or option result's instrument that its figures were worked out with (`instrument_set`, V14): only a backtest counts
+    contracts, and only a plan that names the volatility index reads it."""
+    own = (rec.get("instrument_set") or {}).get(rec.get("symbol")) if isinstance(rec.get("instrument_set"), dict) else None
+    if not isinstance(own, dict):
+        return None
+    test = rec.get("kind") == "backtest"
+    reads = any(x.get("type") == "vix" for x in _nodes(rec)) or (rec.get("prices") or {}).get("used") == "modeled"
+    return {**{k: own.get(k) for k, *_ in INSTRUMENT if (reads if k == "vol_index" else test)}, "datasets": own.get("datasets") or {} if test else {}}
+
+
+def instrument_differs(then: dict | None, now: dict | None) -> list[str]:
+    """What is set otherwise now, a part of a sentence each. A dataset that only one of the two knows is a matter of the stored data."""
+    if not then or not now:
+        return []
+    said = [f"{words} {how(now[k])}, not {how(then[k])}" for k, words, how in INSTRUMENT if k in then and k in now and now[k] != then[k]]
+    a, b = then.get("datasets") or {}, now.get("datasets") or {}
+    return said + (["its stored prices are described otherwise"] if any(a[k] != b[k] for k in a.keys() & b.keys()) else [])
+
+
+def _instrument_otherwise(store, symbol: str, then: dict) -> list[str]:
+    from strata.plan.toolkit import instrument_set
+    key = (str(store.root), symbol, "what is set")
+    with _bars_lock:
+        hit = _states.get(key)
+    if hit is None or time.monotonic() - hit[0] >= SESSIONS_KEPT_SECONDS:  # a list asks about every result at once
+        hit = (time.monotonic(), instrument_set(store, symbol)[symbol])
+        with _bars_lock:
+            _states[key] = hit
+    said = instrument_differs(then, hit[1])
+    return [f"{symbol} is set otherwise now than when this was calculated: {', '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}."] if said else []
+
+
 def same_series(rec: dict, store) -> bool:
     """Would the plan of a futures result read now exactly what was read then, stored as it was: every dataset in the version read, the contract and
     the roll rule? Looked at now."""
@@ -1807,6 +1846,8 @@ def data_reasons(store, f: dict) -> list[str]:
             out += _set_otherwise(store, f["contract"])
         except Exception:  # noqa: BLE001  (a contract nothing is set for any more)
             pass
+    if f.get("instrument") and store is not None:
+        out += _instrument_otherwise(store, str(f["symbol"]), f["instrument"])
     if f.get("bars") and f.get("futures") and store is not None:
         try:
             out += _other_bars(store, f)
@@ -1878,7 +1919,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
     return {"engine": rec.get("engine_version") or None, "current": current(), "corrections": said, "engine_reasons": [x for _, x in said], "span": span(rec),
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
-            "futures": _futures_facts(rec), "bars": _futures_bars(rec), "contract": _terms_used(rec), "folder": folder, "period_data": marks,
+            "futures": _futures_facts(rec), "bars": _futures_bars(rec), "contract": _terms_used(rec), "instrument": instrument_used(rec), "folder": folder, "period_data": marks,
             "period_name": _name_of(marks),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 

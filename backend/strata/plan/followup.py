@@ -537,7 +537,7 @@ def facts(record: Any) -> dict | None:
     r = record if isinstance(record, dict) else {}
     if r.get("kind") not in ("study", "backtest") or not r.get("result_id"):
         return None
-    from strata.plan import words
+    from strata.plan import affected, words
     plan = r.get("plan") if isinstance(r.get("plan"), dict) else {}
     future = r.get("asset_class") == "future"
     tested = (r.get("period") or {}).get("tested") if isinstance(r.get("period"), dict) else None
@@ -546,7 +546,7 @@ def facts(record: Any) -> dict | None:
     return {"id": r["result_id"], "kind": r["kind"], "status": r.get("status"), "symbol": str(plan.get("symbol") or r.get("symbol") or ""), "title": words.title(plan) if plan else str(r.get("question") or ""),
             "headline": str(r.get("headline") or ""), "plan": plan, "parts": [{"path": x.get("path") or x.get("part"), "text": x.get("text")} for x in r.get("parts") or [] if isinstance(x, dict)],
             "days": tuple(str(d) for d in span) if all(span) else None, "used": (r.get("prices") or {}).get("used") if isinstance(r.get("prices"), dict) else None,
-            "data": r.get("data_fingerprint"), "bars": _bars(r) if future else None, "engine": r.get("engine_version")}
+            "data": r.get("data_fingerprint"), "bars": _bars(r) if future else None, "set": affected.instrument_used(r), "engine": r.get("engine_version")}
 
 
 def _bars(r: dict) -> dict:
@@ -593,6 +593,7 @@ def stored(root: Path, rid: str) -> dict | None:
 def between(old: dict, new: dict) -> dict:
     """{"from", "changes", "also"}: every part in which the plan of `new` differs from that of `old`, and what else is not alike in the
     two results although neither plan says so: the days there were to test on, the kind of option prices, the data, the engine."""
+    from strata.plan.affected import instrument_differs
     said, also = changes(old["plan"], new["plan"], old["parts"], new["parts"]), []
     if old["days"] and new["days"] and old["days"] != new["days"] and _period(old["plan"]) == _period(new["plan"]):
         also.append(f"tested on {_dates(old['days'])} → {_dates(new['days'])}, the days stored for each")
@@ -600,6 +601,8 @@ def between(old: dict, new: dict) -> dict:
         also.append(f"option prices from {USED.get(old['used'], old['used'])} → {USED.get(new['used'], new['used'])}")
     if _moved(old, new, not said):
         also.append("calculated on stored data that has changed since")
+    if old["symbol"] == new["symbol"] and (otherwise := instrument_differs(old.get("set"), new.get("set"))):
+        also.append(f"calculated after {new['symbol']} was set otherwise: {', '.join(otherwise)}")
     if old["engine"] and new["engine"] and old["engine"] != new["engine"]:
         also.append("calculated by another version of Strata's engine")
     return {"from": old["id"], "changes": said, "also": also}

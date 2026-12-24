@@ -20,7 +20,7 @@ from strata.plan import library as L
 from strata.plan import toolkit as T
 from strata.plan.worker import Inline
 from tests.test_v13_futures_plan_tools import BT, ST, _bars
-from tests.test_v14_results import DAYS, PLAN, SYM, _nothing_kept, closed, kit, library_routes, put_daily, read_table, stale_now  # noqa: F401  (fixtures, and a small options kit)
+from tests.test_v14_results import DAYS, PLAN, SYM, _backtest_kit, _nothing_kept, closed, kit, library_routes, put_daily, read_table, stale_now  # noqa: F401  (fixtures, and a small options kit)
 
 PRICES = ("open", "high", "low", "close")
 FREE = {"commission_per_side": 0, "slippage_ticks": 0}
@@ -328,6 +328,38 @@ def test_an_instrument_set_otherwise_or_prices_declared_otherwise_give_a_new_res
     kit.store.ensure_dataset(daily.provider, SYM, daily.dtype, daily.obs, daily.res, adjustment="split")
     third = kit.call("run_study", {"plan": PLAN})
     assert third["result_id"] not in (first, second["result_id"]) and kit.call("run_study", {"plan": PLAN})["result_id"] == third["result_id"]
+
+
+def test_an_option_result_says_when_its_instrument_is_set_otherwise_now(tmp_path):
+    """An option on 10 shares brings a tenth of the money at the same prices: the old result says so, and so does the conversation."""
+    tk, store, first, plan = _backtest_kit(tmp_path)
+    period = {"start": "2024-03-25", "end": "2024-04-02"}
+    prices = tk.call("run_study", {"plan": {"kind": "study", "symbol": "SPY", "measure": {"type": "statistics", "value": "day_change_percent"}, "period": period}})["result_id"]
+    assert stale_now(tk, first) is None and stale_now(tk, prices) is None
+    store.upsert_symbol(replace(store.symbol_meta("SPY"), multiplier=10.0))
+    AF.clear()  # a look at the store is kept for 30 seconds
+    otherwise = "a contract is worth 10 times its price, not 100 times its price"
+    assert stale_now(tk, first) == {"engine": AF.current(), "current": AF.current(), "level": "data", "can_rerun": True,
+                                    "reasons": [f"SPY is set otherwise now than when this was calculated: {otherwise}."]}
+    assert stale_now(tk, prices) is None, "a study of its prices counts no contracts"
+    second = tk.call("run_backtest", {"plan": plan})["result_id"]
+    was, now = tk.results.load(first), tk.results.load(second)
+    assert [t["pnl"] for t in now["_trades"]] == pytest.approx([t["pnl"] / 10 for t in was["_trades"]]) and any(t["pnl"] for t in was["_trades"])
+    assert differ(tk, was, now)["also"] == [f"calculated after SPY was set otherwise: {otherwise}"] and stale_now(tk, second) is None
+    store.upsert_symbol(replace(store.symbol_meta("SPY"), vol_index="VXN"))
+    AF.clear()
+    assert stale_now(tk, second) is None and stale_now(tk, prices) is None, "neither plan asks for the volatility index"
+
+
+def test_a_new_dataset_beside_the_old_ones_is_not_said_to_be_an_instrument_set_otherwise(tmp_path):
+    tk, store, first, _ = _backtest_kit(tmp_path)
+    store.ensure_dataset("other", "SPY", "underlying", "trade", "1d", adjustment="split")
+    AF.clear()
+    assert stale_now(tk, first) is None
+    daily = next(k for k in store.datasets("SPY", "underlying") if k.res == "1d" and k.provider != "other")
+    store.ensure_dataset(daily.provider, "SPY", daily.dtype, daily.obs, daily.res, adjustment="split")
+    AF.clear()
+    assert stale_now(tk, first)["reasons"] == ["SPY is set otherwise now than when this was calculated: its stored prices are described otherwise."]
 
 
 def test_data_stored_while_a_result_is_marked_is_not_said_to_be_what_it_read(kit, monkeypatch):
