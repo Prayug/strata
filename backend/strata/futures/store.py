@@ -215,6 +215,10 @@ class FuturesStore:
                 out[m] = out.get(m, 0) + n
         return out
 
+    def begins_of(self, ch: dict) -> list[tuple[int, dict[int, int]]]:
+        """For each dataset of the chosen series as it is stored: the minutes of its bars, and how many begin at each minute of the New York day."""
+        return [(T.BAR_SIZES[k.res] // 60, self.facts(k)["begins"]) for k in ch["parts"]]
+
     def late(self, key: DatasetKey, minutes: int) -> set[datetime]:
         """The starts of the bars of `minutes` that, made here from this dataset's smaller ones, have no price in their first five minutes. Worked out
         once for each state of its files."""

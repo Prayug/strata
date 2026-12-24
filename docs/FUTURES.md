@@ -201,6 +201,9 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - Bars that do not start on the clock (hourly bars of the day session: 09:30, 10:30 …; V14). The import says so and what it means. A
   time is taken when a stored bar starts or ends then, so 09:30 is and 10:00 is not. On a date whose bars lie across a window's start
   or end, the window is left out by name (`window_between_bars`; a backtest: `incomplete_window`), never measured shorter.
+- A window longer than the stored day (bars from 09:30 and a window from 09:00; V14). One bar missing at an end of a window is let by
+  on a single day. Where on most days no bar begins at its start, or ends at its end, but one does within the next bar, the plan is
+  refused with the time there is; before, half an hour less was measured on every day and called the window asked.
 - The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
   (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the
   starting balance and whether it was Strata's default of $50,000 (`start_is_default`; `start_known` is false on a record stored

@@ -116,6 +116,7 @@ def review(node, store) -> tuple[list[Problem], list[str]]:
                                                                "or import intraday bars with the import form at the bottom of the Futures page")], []
     begins = fs.begins(ch, node.bar_minutes)
     out += [Problem(path, why) for path, mo in feasible.moments(node) if (why := feasible.between_bars(mo, node.bar_minutes, begins, ch["dates"]))]
+    out += [x for x in feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]) if x.path not in {q.path for q in out}]
     for path, _, d in feasible.distances(node):
         if d.atr is not None and d.atr_of == "day" and node.kind == "futures_study":
             out.append(Problem(path, 'a distance in daily ATR is not built for studies: write "atr_of": "bar" (ATR over bars of the plan\'s size), points, ticks or percent'))

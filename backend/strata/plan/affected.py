@@ -513,13 +513,22 @@ def _futures_off_clock(rec: dict, store=None) -> bool | None:
     bar = p.get("bar_minutes") or 0
     if bar <= T.ENTRY_GRACE_MINUTES or (p.get("measure") or {}).get("type") == "relationship":  # two instruments bar by bar: no time of day is asked
         return False
+    from strata.futures import feasible
+    from strata.futures.store import FuturesStore
+    node = (T.FuturesStudy if p.get("measure") else T.FuturesBacktest).model_validate(p)
+    if feasible.measured(node):  # a window longer than the stored day
+        if store is None:
+            return None
+        fs = FuturesStore(store)
+        ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
+        if feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]):
+            return None
     names, made = s.get("contracts") or [s.get("id")], next((m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))), None)
     if made:
         asks = "entries" in (p.get("measure") or {})
         due = [x["time"] for x in rec.get("_rows") or [] if asks and x.get("time")] + [t for x in _trades(rec) for t in (x.get("entry_time"), *(f.get("time") for f in x.get("fills") or [] if f.get("reason") == "add")) if t]
         if not due or store is None:
             return None if due else False
-        from strata.futures.store import FuturesStore
         fs = FuturesStore(store)
         held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == made]
         late = set().union(*(fs.late(k, bar) for k in held))
@@ -529,7 +538,6 @@ def _futures_off_clock(rec: dict, store=None) -> bool | None:
         return None if any((int(t[11:13]) * 60 + int(t[14:16])) % bar for t in named) else False
     if store is None:
         return None
-    from strata.futures.store import FuturesStore
     fs = FuturesStore(store)
     held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == s.get("res")]
     return None if not held or any(m % bar for k in held for m in fs.facts(k)["begins"]) else False
@@ -1224,7 +1232,7 @@ FIXES: tuple[Fix, ...] = (
         "A signal is now filled only when the next bar begins within five minutes of it; before, a gap in the stored bars could put the fill hours later at another price."),
     Fix("v14-futures-off-clock", "7.3.0", ("future",), _futures_off_clock,
         "Where no bar began at the time asked (hourly bars from 09:30, 10:30 …, or an hour whose own smaller bars begin later), an entry was made up to a bar late, and a window from or "
-        "to a time inside a bar was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
+        "to a time inside a bar, or longer than the stored day, was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),

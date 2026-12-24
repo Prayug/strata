@@ -207,7 +207,8 @@ A window on a trade date is `ok` when its first bar starts within max(5 minutes,
 the same of its end, and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
 all: `window_missing`; the bars span two segments: `spans_roll`; a bar lies across its start or end (hourly bars from 09:30, a window
 from 10:00): `window_between_bars` (V14). A time at which no bar can start or end is refused when the plan is checked: the clock
-decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`).
+decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`). So is a window
+longer than the stored day, whose first or last bar is missing on most dates and not on one (`feasible.beyond_bars`).
 
 F1 `sessions.py` (write this file FIRST; F2 and F3 import it):
 ```python

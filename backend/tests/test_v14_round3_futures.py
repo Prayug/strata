@@ -332,6 +332,49 @@ def test_joined_contracts_keep_when_the_first_price_of_an_hour_came(tmp_path):
     assert r["series"]["id"] == "NQ.b" and r["entries"]["skipped"] == {"no_bar": 1} and "2026-09-22" not in {t["trade_date"] for t in r["_trades"]}
 
 
+def test_a_window_longer_than_the_stored_day_is_not_measured_as_if_it_were_whole(tmp_path):
+    # a day session from 09:30 to 16:00: one missing bar at an end of a window is let by, but here it is missing on every day
+    win = lambda a, b, bar=30: study({"type": "sessions", "windows": [{"start": a, "end": b}]}, bar_minutes=bar)  # noqa: E731
+    for name, m in (("stored", of_bars(tmp_path / "a", (30, hourly(HALF, minutes=30)))), ("made here", of_bars(tmp_path / "b", (5, hourly(HALF, minutes=5))))):
+        assert ran(win("09:30", "16:00"), m)["figures"]["09:30 America/New_York to 16:00 America/New_York"]["dates"] == len(HALF), name
+        why = refused(win("09:00", "16:30"), m)
+        assert why == {"measure.windows[0].start": "No stored bar begins at 09:00 New York time: the first one after it begins at 09:30, so on every day a shorter window would be measured. "
+                                                   "Write 09:30, or import bars that begin earlier",
+                       "measure.windows[0].end": "No stored bar ends at 16:30 New York time: the last one before it ends at 16:00, so on every day a shorter window would be measured. "
+                                                 "Write 16:00, or import bars that go on longer"}, name
+    # hourly bars made from them hold only half of the hour from 09:00; in another city's clock the same is said with New York's beside it
+    m = of_bars(tmp_path / "c", (5, hourly(HALF, minutes=5)))
+    why = refused(win("09:00", "16:00", 60), m)
+    assert list(why) == ["measure.windows[0].start"] and why["measure.windows[0].start"].endswith("Write 10:00, use bars of 30 minutes or less, or import bars that begin earlier")
+    assert ran(win("10:00", "16:00", 60), m)["trade_dates"]["used"] == len(HALF)
+    # of a window that lies before the first bar there is nothing to shorten: it is left out by its name
+    assert ran(win("08:00", "09:00"), m)["left_out"] == {"window_missing": len(HALF)}
+    late = days("2026-11-02", "2026-11-06")
+    assert refused(win({"clock": "14:00", "zone": "Europe/London"}, "16:00"), of_bars(tmp_path / "d", (30, hourly(late, minutes=30)))) == {
+        "measure.windows[0].start": "No stored bar begins at 14:00 London time (09:00 in New York): the first one after it begins at 09:30 New York time, so on every day a shorter window would be "
+                                    "measured. Write 09:30 New York time, or import bars that begin earlier"}
+    # a break of a range, and what one session did before another
+    brk = {"type": "level_break", "of": {"start": "09:00", "end": "11:30"}, "watch": {"start": "11:30", "end": "16:00"}, "continuation": 5, "reversal_to": "midpoint"}
+    assert list(refused(study(brk, bar_minutes=30), of_bars(tmp_path / "e", (30, hourly(HALF, minutes=30))))) == ["measure.of.start"]
+
+
+def test_a_window_with_a_bar_missing_on_some_days_is_measured_as_before(tmp_path):
+    whole = hourly(HALF, first="09:00", minutes=30)
+    m = of_bars(tmp_path, (30, clocks(whole, ("09:00", "09:30"), on=HALF[:3])))
+    assert ran(study({"type": "sessions", "windows": [{"start": "09:00", "end": "16:00"}]}, bar_minutes=30), m)["trade_dates"]["used"] == len(HALF)
+    # a session of which hardly a bar is stored is left out by its name, and the others are answered
+    r = ran(study({"type": "sessions", "windows": ["london", {"start": "09:00", "end": "16:00"}]}, bar_minutes=30), m)
+    assert r["status"] == "confirmed" and "London could not be compared" in words.conclusion(r)["second"]
+
+
+def test_a_stored_window_longer_than_the_stored_day_is_marked(tmp_path):
+    m = of_bars(tmp_path, (30, hourly(HALF, minutes=30)))
+    r = ran(study({"type": "sessions", "windows": [{"start": "09:30", "end": "16:00"}]}, bar_minutes=30), m)
+    assert not told(r, "v14-futures-off-clock", m)
+    r["plan"]["measure"]["windows"][0]["start"]["clock"] = "09:00"  # what Strata 13 took and measured from 09:30
+    assert [x[:16] for x in told(r, "v14-futures-off-clock", m)] == ["May be affected:"]
+
+
 def test_a_stored_result_that_entered_such_an_hour_late_is_marked(tmp_path):
     odd = [date(2026, 10, 28)]
     m = of_bars(tmp_path, (1, clocks(drawn(HALF, NINE, minutes=1), ("10:00", "10:40"), on=odd)))
