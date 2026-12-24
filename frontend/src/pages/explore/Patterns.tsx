@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { ExprInput } from "@/components/research/ExprInput";
 import { SyntheticBadge } from "@/components/common";
+import { DayInput } from "@/components/DayInput";
+import { NumInput } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { openNotebook, pp } from "@/lib/lab";
@@ -142,8 +144,8 @@ export default function Patterns() {
         <div className="flex flex-col gap-3 border-t border-line px-4 py-3">
           {(ev?.params || []).map((p) => <ParamField key={p.name} p={p} value={params[p.name] ?? p.default} onChange={(v) => setParams((s) => ({ ...s, [p.name]: v }))} />)}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><input type="date" className="field" value={period.start} onChange={(e) => setPeriod((s) => ({ ...s, start: e.target.value }))} /></label>
-            <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><input type="date" className="field" value={period.end} onChange={(e) => setPeriod((s) => ({ ...s, end: e.target.value }))} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="the first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="the last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1"><span className="text-xs dim">Follow for</span>
@@ -155,8 +157,8 @@ export default function Patterns() {
           {tgt.on && (
             <div className="grid grid-cols-3 gap-2">
               <label className="flex flex-col gap-1"><span className="text-xs dim">Move</span><select className="field" value={tgt.direction} onChange={(e) => setTgt((s) => ({ ...s, direction: e.target.value as any }))}><option value="up">up</option><option value="down">down</option></select></label>
-              <label className="flex flex-col gap-1"><span className="text-xs dim">Target %</span><input type="number" step={0.25} min={0.1} className="field num" value={tgt.target} onChange={(e) => setTgt((s) => ({ ...s, target: Number(e.target.value) }))} /></label>
-              <label className="flex flex-col gap-1"><span className="text-xs dim">Stop %</span><input type="number" step={0.25} min={0} className="field num" placeholder="none" value={tgt.stop ?? ""} onChange={(e) => setTgt((s) => ({ ...s, stop: e.target.value ? Number(e.target.value) : null }))} /></label>
+              <label className="flex flex-col gap-1"><span className="text-xs dim">Target %</span><NumInput step={0.25} min={0.1} value={tgt.target} onChange={(v) => setTgt((s) => ({ ...s, target: v ?? s.target }))} aria-label="Target percent" /></label>
+              <label className="flex flex-col gap-1"><span className="text-xs dim">Stop %</span><NumInput allowNull step={0.25} min={0} placeholder="none" value={tgt.stop} onChange={(v) => setTgt((s) => ({ ...s, stop: v || null }))} aria-label="Stop percent" /></label>
             </div>
           )}
           <button className="btn primary" onClick={() => run.mutate()} disabled={run.isPending || !symbol} data-testid="pattern-run">{run.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}Explore</button>

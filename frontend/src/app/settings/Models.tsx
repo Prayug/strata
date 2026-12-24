@@ -5,6 +5,7 @@ import { api, queryClient } from "@/lib/api";
 import { int } from "@/pages/v12/format";
 import { Table } from "@/pages/v12/ui";
 import { FieldBox } from "../Fields";
+import { NumberBox } from "../NumberBox";
 import type { Stored } from "./SettingsPage";
 
 export interface Spend { usd: number | null; days: number; limit: number; unpriced_models?: string[] }
@@ -91,7 +92,7 @@ export function Models({ d, draft, set, engine, keyRow }: { d: Stored; draft: Re
         <div className="set-provider">
           <FieldBox label="On this Mac, with Ollama" type="choice" value={draft["llm.model.ollama"] || ""} onChange={(v) => set("llm.model.ollama", v)} choices={[["", ollama.data?.models.length ? "Its first model" : "Ollama is not running"], ...(ollama.data?.models ?? []).map((m) => [m, m] as [string, string])]} />
           <FieldBox label="Its address" type="text" value={draft["llm.ollama_url"] || ""} onChange={(v) => set("llm.ollama_url", v)} />
-          <FieldBox label="Context it is given" type="int" after="tokens" value={String(draft["llm.ollama.context_tokens"] ?? 12288)} onChange={(v) => set("llm.ollama.context_tokens", Math.max(0, Math.min(131072, Number(v.replace(/\D/g, "")) || 0)))} note="2,048 at the least. More memory is used the more it is given." />
+          <NumberBox label="Context it is given" whole min={2048} max={131072} after="tokens" value={Number(draft["llm.ollama.context_tokens"] ?? 12288)} onChange={(v) => set("llm.ollama.context_tokens", v)} note="2,048 at the least. More memory is used the more it is given." />
           <button type="button" className="lnk quiet" disabled={test.isPending} onClick={() => test.mutate(local)}>{test.isPending && test.variables?.id === "ollama" ? "Asking…" : "Test"}</button>
           {told.ollama && <p className="note" role="status">{told.ollama}</p>}
         </div>
@@ -105,8 +106,8 @@ export function Models({ d, draft, set, engine, keyRow }: { d: Stored; draft: Re
           {choice("ai.exec_mode", "New research in the notebook", [["quick", "Runs at once and lists what it assumed"], ["review", "Shows how it was read and waits"]])}
           <FieldBox label="A request with several parts" type="choice" value={draft["ai.confirm_complex"] === false ? "run" : "confirm"} onChange={(v) => set("ai.confirm_complex", v === "confirm")} choices={[["confirm", "Shows how it was read and waits"], ["run", "Runs at once"]]} />
           {choice("llm.proposer", "A message that could not be read", [["off", "Say what was not understood"], ["schema", "Also offer one rewrite of it"], ["focused", "The same, in the model’s free text"]], "A rewrite is never run by itself.")}
-          <FieldBox label="Longest wait" type="int" after="seconds" value={String(draft["llm.timeout_seconds"] ?? 0)} onChange={(v) => set("llm.timeout_seconds", Math.min(600, Number(v.replace(/\D/g, "")) || 0))} note="0: the usual time of each provider." />
-          <FieldBox label="Tries after a passing error" type="int" value={String(draft["llm.max_retries"] ?? 2)} onChange={(v) => set("llm.max_retries", Math.min(6, Number(v.replace(/\D/g, "")) || 0))} />
+          <NumberBox label="Longest wait" whole min={0} max={600} after="seconds" value={Number(draft["llm.timeout_seconds"] ?? 0)} onChange={(v) => set("llm.timeout_seconds", v)} note="0: the usual time of each provider." />
+          <NumberBox label="Tries after a passing error" whole min={0} max={6} value={Number(draft["llm.max_retries"] ?? 2)} onChange={(v) => set("llm.max_retries", v)} />
         </div>
       </details>
       <h3>Used in the last 30 days</h3>

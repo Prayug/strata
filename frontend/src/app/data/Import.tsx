@@ -4,9 +4,9 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, useJob } from "@/lib/api";
 import { bytes } from "@/lib/format";
+import { wholeNumber } from "@/lib/typed";
 import { int, plural } from "@/pages/v12/format";
 import { FieldBox } from "../Fields";
-import { wholeNumber } from "../typed";
 import { askWords, closedWords, foundInFile, foundInFolder, foundTitle, foundWords, plainly, storeWords, type Ask, type Found } from "./found";
 
 type Order = "mdy" | "dmy";

@@ -5,7 +5,8 @@ import { gently } from "@/lib/focus";
 import { ArrowDown, ArrowUp, Code2, Eye, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ExprInput } from "@/components/research/ExprInput";
-import { Tip } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
+import { NumInput, Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { MODE_HELP } from "@/lib/lab";
@@ -35,10 +36,7 @@ function Row({ label, children, hint }: { label: React.ReactNode; children: Reac
   );
 }
 const Num = ({ value, onChange, suffix, w = 84, placeholder }: { value: number | null | undefined; onChange: (v: number | null) => void; suffix?: string; w?: number; placeholder?: string }) => (
-  <span className="relative inline-block" style={{ width: w }}>
-    <input className="field num" value={value ?? ""} placeholder={placeholder} inputMode="decimal" onChange={(e) => { const t = e.target.value; onChange(t === "" ? null : Number.isFinite(Number(t)) ? Number(t) : value ?? null); }} />
-    {suffix && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-faint">{suffix}</span>}
-  </span>
+  <span className="inline-block" style={{ width: w }}><NumInput allowNull value={value} onChange={onChange} suffix={suffix} placeholder={placeholder} /></span>
 );
 const Sel = ({ value, onChange, options, w }: { value: string; onChange: (v: string) => void; options: [string, string][]; w?: number }) => (
   <select className="field cursor-pointer" style={{ width: w }} value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([v, l]) => <option key={v} value={v} className="bg-bg-2">{l}</option>)}</select>
@@ -177,7 +175,7 @@ export function Setup({ plan, onApply, onConfirm, busy, refresh }: { plan: any; 
           </Section>
         )}
         <Section title="Period, prices and costs" open={false} sub="advanced">
-          <Row label="Period"><div className="flex items-center gap-2"><input type="date" className="field !w-40" value={d.start || ""} onChange={(e) => set({ start: e.target.value || null })} /><span className="dim">to</span><input type="date" className="field !w-40" value={d.end || ""} onChange={(e) => set({ end: e.target.value || null })} /><span className="text-xs dim">empty = all available history</span></div></Row>
+          <Row label="Period"><div className="flex items-center gap-2"><DayInput className="field !w-40" empty="the first stored day" value={d.start} onDay={(x) => set({ start: x || null })} aria-label="From" /><span className="dim">to</span><DayInput className="field !w-40" empty="the last stored day" value={d.end} onDay={(x) => set({ end: x || null })} aria-label="To" /></div></Row>
           {options && <Row label="Option prices from"><div><Sel w={300} value={d.mode || "auto"} onChange={(v) => set({ mode: v === "auto" ? null : v })} options={[["auto", "whatever observed prices exist (recommended)"], ["historical", "bid/ask quotes"], ["trades", "trade prints"], ["study", "none: study the underlying only"], ["modeled", "a pricing model (estimates)"]]} />
             <div className="mt-1 text-xs dim">{MODE_HELP[d.mode || "auto"]}</div></div></Row>}
           {options && <Row label="Trading costs"><Sel w={300} value={d.costs?.preset || "default"} onChange={(v) => set({ costs: v === "default" ? null : { ...(d.costs || {}), preset: v } })} options={[["default", "standard: $0.65 per contract"], ["conservative", "conservative: fees, slippage and a delay"], ["none", "none (frictionless)"]]} /></Row>}

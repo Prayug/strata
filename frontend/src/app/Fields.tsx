@@ -1,6 +1,7 @@
 /* The editable fields of a plan, drawn one way everywhere: a label, an input of the right kind, its unit, and for a time of
    day the same moment on the Pacific clock. */
 import { useId, type ReactNode } from "react";
+import { DayInput } from "@/components/DayInput";
 
 export interface Field {
   key: string; label: string; type: "choice" | "time" | "date" | "percent" | "dollars" | "points" | "int" | "number" | "text"; default: any;
@@ -30,8 +31,9 @@ export function FieldBox({ label, type, value, onChange, choices, before, after,
       ) : (
         <span className="in">
           {before && <i>{before}</i>}
-          <input id={id} type={type === "date" ? "date" : "text"} inputMode={type === "int" ? "numeric" : type === "time" || type === "date" || type === "text" ? undefined : "decimal"} value={value} placeholder={placeholder}
-            onChange={(e) => onChange(e.target.value)} onBlur={onBlur} disabled={disabled} spellCheck={false} autoComplete="off" aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />
+          {type === "date" ? <DayInput id={id} value={value} empty={placeholder} onDay={onChange} onBlur={onBlur} disabled={disabled} aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />
+          : <input id={id} type="text" inputMode={type === "int" ? "numeric" : type === "time" || type === "text" ? undefined : "decimal"} value={value} placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value)} onBlur={onBlur} disabled={disabled} spellCheck={false} autoComplete="off" aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />}
           {after && <i>{after}</i>}
         </span>
       )}
@@ -46,6 +48,7 @@ export function Fields({ fields, values, onChange, disabled }: { fields: Field[]
       {fields.map((f) => {
         const value = String(values[f.key] ?? f.default ?? "");
         return <FieldBox key={f.key} label={f.label} type={f.type} value={value} onChange={(v) => onChange(f.key, v)} choices={f.choices} disabled={disabled} testid={`field-${f.key}`}
+          placeholder={f.type !== "date" ? undefined : f.key === "end" ? "the last stored day" : "the first stored day"}
           before={f.type === "dollars" ? "$" : undefined} after={f.unit ?? (f.type === "percent" ? "%" : f.type === "points" ? "points" : undefined)} note={f.type === "time" ? pacific(value) : f.hint} />;
       })}
     </div>

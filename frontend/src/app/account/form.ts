@@ -1,6 +1,6 @@
 /* The account's rules as they are typed, and the rules object they stand for. Only the fields strata.account.rules knows; the server
    checks them and refuses in its own words. */
-import { typedNumber } from "../typed";
+import { typedNumber } from "@/lib/typed";
 import type { Rules } from "./api";
 
 export { typedNumber };
@@ -27,10 +27,8 @@ export const DRAWDOWNS: [Exclude<Form["dd_kind"], "">, string, string][] = [
 // The size the page runs: the box read as a number above zero, or null and nothing is run (review 2 S2-2: "1,5" once ran size 1 by
 // a fallback, answered a question nobody asked, and put "1,5" in the address, which then refused to run). The server checks the upper bound.
 export function readSize(text: string): number | null {
-  const t = text.trim();
-  if (t === "") return null;
-  const k = Number(t);
-  return Number.isFinite(k) && k > 0 ? k : null;
+  const k = typedNumber(text);
+  return k !== null && k > 0 ? k : null;
 }
 
 export const EMPTY: Form = {

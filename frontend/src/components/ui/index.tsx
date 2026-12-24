@@ -9,6 +9,7 @@ import * as TooltipP from "@radix-ui/react-tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { cn } from "@/lib/format";
 
 const button = cva(
@@ -42,8 +43,9 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
   className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string; "aria-label"?: string;
 }) {
   const [text, setText] = React.useState(value === null || value === undefined ? "" : String(value));
+  const [typing, setTyping] = React.useState(false), off = typing && text !== "" && text !== "-" && typedNumber(text) === null;
   React.useEffect(() => {
-    const cur = text === "" ? null : Number(text);
+    const cur = text === "" ? null : typedNumber(text);
     if (cur !== value) setText(value === null || value === undefined ? "" : String(value));
   }, [value]); // eslint-disable-line
   return (
@@ -56,17 +58,20 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         inputMode="decimal"
         onChange={(e) => {
           const t = e.target.value;
-          setText(t);
+          setText(t); setTyping(true);
           if (t === "" || t === "-") {
             if (allowNull && t === "") onChange(null);
             return;
           }
-          const n = Number(t);
-          if (Number.isFinite(n)) onChange(n);
+          const n = typedNumber(t);
+          if (n !== null) onChange(n);
         }}
+        aria-invalid={off || undefined}
         onBlur={() => {
-          let n = text === "" ? null : Number(text);
-          if (n !== null && Number.isFinite(n)) {
+          setTyping(false);
+          let n = text === "" ? null : typedNumber(text);
+          if (text !== "" && n === null) { setText(value === null || value === undefined ? "" : String(value)); return; }  // what is seen is what is used
+          if (n !== null) {
             if (min !== undefined) n = Math.max(min, n);
             if (max !== undefined) n = Math.min(max, n);
             onChange(n);
@@ -77,7 +82,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const s = step ?? 1;
-            const n = (Number(text) || 0) + (e.key === "ArrowUp" ? s : -s);
+            const n = (typedNumber(text) || 0) + (e.key === "ArrowUp" ? s : -s);
             const r = Math.round(n * 1e6) / 1e6;
             setText(String(r));
             onChange(r);
@@ -85,6 +90,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         }}
       />
       {suffix && <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-2xs text-faint pointer-events-none">{suffix}</span>}
+      {off && <small role="alert" className="absolute left-0 top-full z-20 mt-1 w-max max-w-[260px] border border-warn/50 bg-bg-2 px-2 py-1 text-xs text-warn">{noNumber(text)}</small>}
     </div>
   );
 }

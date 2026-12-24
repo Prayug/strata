@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { JobBar, PageHeader, cancelJob } from "@/components/common";
 import { ExprInput } from "@/components/research/ExprInput";
-import { Button, Dialog, Input, Menu, MenuContent, MenuItem, MenuTrigger, Segmented, Switch, Tip } from "@/components/ui";
+import { Button, Dialog, Input, Menu, MenuContent, MenuItem, MenuTrigger, NumInput, Segmented, Switch, Tip } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
 import { cn, money } from "@/lib/format";
 import { pp } from "@/lib/lab";
@@ -176,7 +176,7 @@ function Inspect({ doc, sel, symbol, onSet, onSelect, leafTypes }: { doc: any; s
               <span className="w-28 shrink-0 truncate text-muted" title={k}>{k}</span>
               {rule ? (<><ExprInput value={v} onChange={(x) => onSet(p, x)} /><RulePreview symbol={symbol} expr={v} at={at} /></>)
                 : typeof v === "boolean" ? <Switch checked={v} onChange={(x) => onSet(p, x)} />
-                : typeof v === "number" ? <input type="number" className="field field-sm num w-32" value={v} step="any" onChange={(e) => e.target.value !== "" && onSet(p, Number(e.target.value))} />
+                : typeof v === "number" ? <NumInput sz="sm" className="w-32" value={v} onChange={(x) => x !== null && onSet(p, x)} aria-label={k} />
                 : <Input sz="sm" className="flex-1" value={v === null ? "" : String(v)} placeholder={v === null ? "not set" : ""} onChange={(e) => onSet(p, e.target.value === "" && v === null ? null : e.target.value)} />}
             </div>
           );
