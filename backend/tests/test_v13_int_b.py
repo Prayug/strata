@@ -154,5 +154,7 @@ def test_an_older_run_with_a_buy_and_hold_figure_is_told_where_it_now_starts():
     run = {"meta": {"engine_version": "7.0.2"}, "metrics": {"benchmark_return": 0.1234}, "series": {}, "config": {}}
     said = AF.notices(run)
     assert len(said) == 1 and "(12.34%)" in said[0] and "close before the first session" in said[0]
-    assert AF.notices({**run, "meta": {"engine_version": "7.2.1"}}) == []
-    assert AF.notices({**run, "metrics": {"benchmark_return": None}}) == []
+    # V14 (A13): a run of an earlier engine that no correction touches names its engine in one line; it was shown as an ordinary run
+    assert AF.notices({**run, "meta": {"engine_version": "7.2.1"}}) == [f"It was calculated by engine 7.2.1; the current engine is {AF.current()}."]
+    assert AF.notices({**run, "metrics": {"benchmark_return": None}}) == [f"It was calculated by engine 7.0.2; the current engine is {AF.current()}."]
+    assert AF.notices({**run, "meta": {"engine_version": AF.current()}}) == []

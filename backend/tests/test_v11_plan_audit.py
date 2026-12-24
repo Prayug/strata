@@ -410,17 +410,18 @@ class _OffCloseStore(FakeStore):
         return pl.DataFrame({"date": list(self.days), "close": [path(d, 960) + 0.01 for d in self.days]})
 
 
-def _settled_and_filled(decided=_ts(D1, 958), shares=False, other_reason="time_exit"):
+def _settled_and_filled(decided=_ts(D1, 958), shares=False, other_reason=None):
     """The time exit of 15:58 decided on D1, deferred for want of a recent price, and finished at the 16:00 tick: the call
     sold for D1 is settled against the official close, and either a call bought for Friday is sold at 16:00 at its recorded
-    price (two expirations) or 100 shares are sold at the underlying's price at 16:00 (a covered call). The engine records the
+    price (two expirations) or 100 shares end with it at that official close (a covered call; V14, round 3). The engine records the
     whole trade as an expiration."""
+    other_reason = other_reason or ("expiration" if shares else "time_exit")
     t = _trade([("a", "sell", "C", 640.0, 1)], settle=True)
     s_off = path(D1, 960) + 0.01
     for l in t["legs"]:  # settled against the official close of _OffCloseStore (636.01): still worthless
         assert l["exit_price"] == 0.0 and max(s_off - l["strike"], 0.0) == 0.0
     if shares:
-        s_in, s_out = path(D1, 600), path(D1, 960)  # the underlying's price at 16:00: the close of the 15:59 bar
+        s_in, s_out = path(D1, 600), s_off  # not the underlying's price at 16:00 (636.00), the close of the 15:59 bar
         t["legs"].append({"id": "_shares", "kind": "stock", "side": "buy", "ratio": 100.0, "contracts": 100, "multiplier": 1.0,
                           "entry_price": s_in, "entry_mid": s_in, "exit_price": s_out, "exit_mid": s_out, "exit_ts": _ts(D1, 960),
                           "exit_reason": other_reason, "pnl": 100 * (s_out - s_in)})
@@ -445,10 +446,9 @@ TWO_EXP = [_leg("a", "sell", "call", {"type": "atm"}), _leg("b", "buy", "call", 
 
 def test_a_time_exit_decided_at_its_moment_on_the_day_a_leg_expires_is_the_time_exit_not_a_forbidden_settlement():
     """The time exit fired at 15:58; a leg had no recent price, so the exit waited; at 16:00 the leg expiring that day was
-    settled and the rest (the Friday call, or the shares of a covered call) filled at 16:00. The record calls the trade an
+    settled and the rest (the Friday call, or the shares of a covered call) closed at 16:00. The record calls the trade an
     expiration. It is the plan's time exit, filled late within its session ("A position expiring that day may instead be
-    settled at its expiration"), and was withheld as "settled at expiration, which only hold_to_expiration allows", with the
-    covered call's shares compared with the official close as if they had been closed with the settlement."""
+    settled at its expiration"), and was withheld as "settled at expiration, which only hold_to_expiration allows"."""
     store = _OffCloseStore()
     for shares in (False, True):
         legs = [_leg("a", "sell", "call", {"type": "atm"})] if shares else TWO_EXP
@@ -459,12 +459,12 @@ def test_a_time_exit_decided_at_its_moment_on_the_day_a_leg_expires_is_the_time_
         for n in ("exits", "late_exits", "prices", "profit_and_loss", "size", "costs_conformance"):
             assert _check(res, n)["checked"] >= 1, (shares, n, _check(res, n))
         assert _check(res, "late_exits")["detail"].startswith("1 of 1 time exits filled after"), shares
-        # every fill is still compared with the store: the Friday call's 16:00 print, the shares at the underlying's price at 16:00
+        # every price is still compared with the store: the Friday call's 16:00 print, the shares' official close
         t = _settled_and_filled(shares=shares)
         if shares:
             t["legs"][-1]["exit_price"] += 0.25
             c = _check(_run(plan, [t], store=store), "prices")
-            assert not c["ok"] and "shares exit filled at 636.2500, the underlying traded at 636.0000" in c["examples"][0], c
+            assert not c["ok"] and "shares closed at 636.2600 when the options were settled; the official close of 2025-09-02 is 636.0100" in c["examples"][0], c
         else:
             t["legs"][-1]["exit_print"] += 0.05
             c = _check(_run(plan, [t], store=store), "prices")
@@ -484,11 +484,11 @@ def test_what_still_fails_around_an_exit_decided_on_the_day_a_leg_expires():
     # no exit decided and no hold_to_expiration: a settlement the plan does not allow
     t = _settled_and_filled(decided=None, shares=True)
     assert "only `hold_to_expiration`" in _check(_run(cc_plan, [t], store=store), "exits")["examples"][0]
-    # the shares "sold" at a price that is not the underlying's price at that minute (here: the official close)
+    # the shares at a price that is not the official close (here: the last minute's)
     t = _settled_and_filled(shares=True)
-    t["legs"][-1]["exit_price"] = path(D1, 960) + 0.01
+    t["legs"][-1]["exit_price"] = path(D1, 960)
     c = _check(_run(cc_plan, [t], store=store), "prices")
-    assert not c["ok"] and "shares exit filled at 636.0100, the underlying traded at 636.0000" in c["examples"][0], c
+    assert not c["ok"] and "shares closed at 636.0000 when the options were settled; the official close of 2025-09-02 is 636.0100" in c["examples"][0], c
     # a decision after the plan's time is not the time rule on time
     two = _plan(legs=TWO_EXP, exits={"time": "15:00"})
     c = _check(_run(two, [_settled_and_filled()], store=store), "exits")
@@ -497,9 +497,9 @@ def test_what_still_fails_around_an_exit_decided_on_the_day_a_leg_expires():
     c = _check(_run(_plan(legs=TWO_EXP, exits={"time": "15:58"}), [_settled_and_filled(other_reason="stop_loss")], store=store), "exits")
     assert not c["ok"] and "closed by a stop, which the plan does not have" in c["examples"][0], c
     # legs filled by different rules
-    t = _settled_and_filled(shares=True)
+    t = _settled_and_filled()
     t["legs"].insert(1, copy.deepcopy(t["legs"][-1]) | {"exit_reason": "profit_target"})
-    c = _check(_run(cc_plan, [t], store=store), "exits")
+    c = _check(_run(_plan(legs=TWO_EXP, exits={"time": "15:58"}), [t], store=store), "exits")
     assert not c["ok"] and "name different rules (profit_target, time_exit)" in c["examples"][0], c
 
 
@@ -530,8 +530,8 @@ def test_a_time_exit_decided_before_the_plans_time_fails_even_when_its_fill_come
     store = _OffCloseStore()
     cc_plan = _plan(legs=[_leg("a", "sell", "call", {"type": "atm"})], exits={"time": "15:58"}, shares=100)
     assert _check(_run(cc_plan, [_settled_and_filled(shares=True)], store=store), "exits")["ok"]  # decided at 15:58: the time exit
-    c = _check(_run(cc_plan, [_settled_and_filled(decided=_ts(D1, 660), shares=True)], store=store), "exits")
-    assert not c["ok"] and "its time rule fired on 2025-09-02 11:00, before the plan's 2025-09-02 15:58" in c["examples"][0], c
+    c = _check(_run(cc_plan, [_settled_and_filled(decided=_ts(D1, 660), shares=True)], store=store), "exits")   # all of it ended by the settlement: nothing names the rule
+    assert not c["ok"] and "settled at expiration, which only `hold_to_expiration`" in c["examples"][0], c
     c = _check(_run(_plan(legs=TWO_EXP, exits={"time": "15:58"}), [_settled_and_filled(decided=_ts(D1, 660))], store=store), "exits")
     assert not c["ok"] and "before the plan's 2025-09-02 15:58" in c["examples"][0], c
     # an ordinary deferred time exit (no expiration involved): decided at 15:00 and filled at 15:02 passes; decided at 11:00 fails
@@ -542,44 +542,29 @@ def test_a_time_exit_decided_before_the_plans_time_fails_even_when_its_fill_come
 
 
 def test_shares_beside_settled_options_follow_one_rule_whether_or_not_the_exit_waited():
-    """The shares of a covered call whose call is settled: recorded with the settlement's name (held to expiration), they are
-    closed at the official close; recorded with the time exit's name, they were sold by that exit at the close at the
-    underlying's price of that minute. A covered call closed "at the close" (no exit_signal_ts) was withheld because its
-    shares were held to the official close while the same fill after a 15:58 decision was accepted."""
+    """The shares of a covered call whose call is settled end with it, at the same official close (636.01; the last minute's price is 636.00),
+    whether the plan holds to expiration, closes "at the close", or decided its exit earlier that session and still waited (V14, round 3).
+    Before, a time exit sold them at the last minute's price, and a position had two prices at its end."""
     store = _OffCloseStore()
     one = [_leg("a", "sell", "call", {"type": "atm"})]
-    for exits in ({"time": "close"}, {"time": "16:00"}):
+    for exits in ({"time": "close"}, {"time": "16:00"}, {"hold_to_expiration": True}):
         plan = _plan(legs=one, exits=exits, shares=100)
         res = _run(plan, [_settled_and_filled(decided=None, shares=True)], store=store)
         assert res["ok"], (exits, [(c["name"], c["examples"]) for c in res["checks"] if not c["ok"]])
         assert _check(res, "prices")["checked"] == 1 and _check(res, "exits")["checked"] == 1
-        # the same trade with its shares at the official close (636.01) while the record says the time exit sold them: wrong price
-        t = _settled_and_filled(decided=None, shares=True)
-        t["legs"][-1]["exit_price"] = path(D1, 960) + 0.01
-        c = _check(_run(plan, [t], store=store), "prices")
-        assert not c["ok"] and "shares exit filled at 636.0100, the underlying traded at 636.0000" in c["examples"][0], c
-        # sold by the time exit, but not at the close at which the call was settled
-        t = _settled_and_filled(decided=None, shares=True)
-        t["legs"][-1]["exit_ts"] = _ts(D1, 959)
-        c = _check(_run(plan, [t], store=store), "prices")
-        assert not c["ok"] and "the options were settled at the close of 2025-09-02, but the shares were sold by time_exit at 2025-09-02 15:59" in c["examples"][0], c
-    # held to expiration: the shares are recorded with the settlement and closed at the official close, nothing else
-    hold = _plan(legs=one, exits={"hold_to_expiration": True}, shares=100)
-    t = _settled_and_filled(decided=None, shares=True, other_reason="expiration")
-    t["legs"][-1]["exit_price"] = t["legs"][-1]["exit_mid"] = path(D1, 960) + 0.01
-    t["exit_cash"] += 1.0
-    t["pnl"] += 1.0
-    res = _run(hold, [t], store=store)
-    assert res["ok"], [(c["name"], c["examples"]) for c in res["checks"] if not c["ok"]]
-    t["legs"][-1]["exit_price"] = t["legs"][-1]["exit_mid"] = path(D1, 960)
-    c = _check(_run(hold, [t], store=store), "prices")
-    assert not c["ok"] and "shares closed at 636.0000 when the options were settled; the official close of 2025-09-02 is 636.0100" in c["examples"][0], c
-    # shares recorded as sold by a time exit the plan does not have at that close (held to expiration, no decision): an exit fault
-    c = _check(_run(hold, [_settled_and_filled(decided=None, shares=True)], store=store), "exits")
-    assert not c["ok"] and "the shares closed by time_exit at 2025-09-02 16:00 while the options were settled, with no exit decided before the settlement" in c["examples"][0], c
-    # and a time exit at 15:00 with no decision recorded: the call should have been closed before it expired, the shares too
+        # the same trade with its shares at the last minute's price: wrong, by whatever rule they are said to be closed
+        for reason in ("expiration", "time_exit"):
+            t = _settled_and_filled(decided=None, shares=True, other_reason=reason)
+            t["legs"][-1]["exit_price"] = path(D1, 960)
+            c = _check(_run(plan, [t], store=store), "prices")
+            assert not c["ok"] and "shares closed at 636.0000 when the options were settled; the official close of 2025-09-02 is 636.0100" in c["examples"][0], c
+        # and recorded as sold by a rule of the plan, at whatever price: an exit fault
+        for reason in ("time_exit", "profit_target"):
+            c = _check(_run(plan, [_settled_and_filled(decided=None, shares=True, other_reason=reason)], store=store), "exits")
+            assert not c["ok"] and f"the shares were closed by {reason} at 2025-09-02 16:00 though every option they were held with was settled" in c["examples"][0], c
+    # a time exit at 15:00 with no decision recorded: the call should have been closed before it expired, the shares too
     c = _check(_run(_plan(legs=one, exits={"time": "15:00"}, shares=100), [_settled_and_filled(decided=None, shares=True)], store=store), "exits")
-    assert not c["ok"] and "only `hold_to_expiration`" in c["examples"][0] and "no time exit of the plan at that close" in c["examples"][0], c
+    assert not c["ok"] and "only `hold_to_expiration`" in c["examples"][0], c
 
 
 def test_an_exit_the_plan_does_not_contain_fails():

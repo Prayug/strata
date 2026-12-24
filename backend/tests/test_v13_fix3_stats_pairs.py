@@ -78,7 +78,7 @@ def test_a_no_difference_pair_of_overlapping_positions_is_called_unlikely_to_be_
         pr = C.paired(a, b, lag=C.pair_lag(ta, tb))
         assert pr["lag"] == 5 and pr["method"] == "hansen_hodrick" and pr["sign_p_value"] is None
         called += "unlikely to be chance alone" in pr["verdict"]
-        ignored += C.paired(a, b)["p_value"] < 0.05  # the old test, lag ignored
+        ignored += PS.mean_interval([a[d] - b[d] for d in sorted(set(a) & set(b))])["p_value"] < 0.05  # the old test, lag ignored
     assert ignored / sims > 0.25  # the defect
     assert called / sims <= 0.10, called
 

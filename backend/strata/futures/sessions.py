@@ -120,6 +120,20 @@ def on_grid(moment: T.Moment, bar_seconds: int) -> bool:
     return True
 
 
+def begins(ts: pl.Series) -> dict[int, int]:
+    """How many bars begin at each minute of the New York day (0 is midnight)."""
+    t = ts.dt.convert_time_zone(T.NY)
+    g = pl.DataFrame({"m": t.dt.hour().cast(pl.Int32) * 60 + t.dt.minute().cast(pl.Int32)}).group_by("m").len().sort("m")
+    return dict(zip(g["m"].to_list(), g["len"].to_list()))
+
+
+def hours_of(starts: dict[int, int]) -> str:
+    """The first four of the times most bars begin at, in the order of a trade date: "09:30, 10:30, 11:30, 12:30 …"."""
+    top = max(starts.values(), default=0)
+    ms = sorted((m for m, n in starts.items() if 2 * n > top), key=lambda m: (m - 18 * 60) % 1440)
+    return ", ".join(f"{m // 60:02d}:{m % 60:02d}" for m in ms[:4]) + (" …" if len(ms) > 4 else "")
+
+
 def _us(dt: datetime) -> int:
     return int(dt.timestamp()) * 1_000_000 + dt.microsecond
 
@@ -171,10 +185,26 @@ def session_table(frame: pl.DataFrame) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=schema)
 
 
+def early_dates(frame: pl.DataFrame) -> tuple[str | None, dict[date, str]]:
+    """(when the bars of a trade date usually stop, {the trade dates whose bars stop earlier: when}), New York clock times. Told from the bars
+    alone: the usual end is the middle one of the dates (17:00 at the latest), and earlier means by more than max(5 minutes, one bar). An
+    early close and bars that are missing look the same here; there is no exchange calendar to tell them apart."""
+    if frame.height == 0:
+        return None, {}
+    bar = timedelta(seconds=_bar_seconds(frame))
+    ends = {r["trade_date"]: min(r["ts"] + bar, _ny(r["trade_date"], _CLOSE_H, _CLOSE_M))
+            for r in frame.group_by("trade_date").agg(pl.col("ts").max()).iter_rows(named=True)}
+    after = {d: t - _ny(d, _CLOSE_H, _CLOSE_M) for d, t in ends.items()}  # how long before 17:00 each date's bars stop, as a negative time
+    usual = sorted(after.values())[len(after) // 2]
+    edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), bar)
+    d0 = next(d for d, x in after.items() if x == usual)
+    return ends[d0].astimezone(NYZ).strftime("%H:%M"), {d: ends[d].astimezone(NYZ).strftime("%H:%M") for d in sorted(after) if usual - after[d] > edge}
+
+
 def window_table(frame: pl.DataFrame, window: T.Window) -> pl.DataFrame:
     """For every trade date of session_table: the window's UTC bounds, its rows [i0, i1) (bars that start at or after the start
     and end at or before the end), the bars it holds and allows, and `status`: ok, window_missing (no bar, or a closed day),
-    window_incomplete (an end not reached within max(5 minutes, one bar), or under 80% of the bars), spans_roll (two segments)."""
+    window_incomplete (an end not reached within five minutes, or under 80% of the bars), spans_roll (two segments)."""
     schema = {"trade_date": pl.Date, "start": pl.Datetime("us", "UTC"), "end": pl.Datetime("us", "UTC"), "i0": pl.Int64, "i1": pl.Int64,
               "bars": pl.Int64, "expected": pl.Int64, "status": pl.String, "segment": pl.Int32}
     st = session_table(frame)
@@ -183,7 +213,7 @@ def window_table(frame: pl.DataFrame, window: T.Window) -> pl.DataFrame:
     bs = _bar_seconds(frame)
     ts = frame["ts"].dt.epoch("us").to_numpy()
     seg = frame["segment"].to_numpy() if "segment" in frame.columns else np.zeros(frame.height, dtype=np.int32)
-    edge = max(T.WINDOW_EDGE_MINUTES * 60, bs) * 1_000_000
+    edge = T.WINDOW_EDGE_MINUTES * 60 * 1_000_000
     bus = bs * 1_000_000
     rows = []
     for d, status0 in zip(st["trade_date"].to_list(), st["status"].to_list()):

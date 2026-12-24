@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -26,14 +28,18 @@ NY = ZoneInfo("America/New_York")
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
 # "on time": made at the minute it was due, a planned clock time or the minute a price rule fired (a stopped trade labelled "at the
 # planned time" read as false: users r1 A3; the page shows the rule from `exit_reasons` / the row's `exit_rule`)
-EXIT_LABELS = {"on_time": "on time", "older_trade": "from an earlier trade", "delayed": "later than planned",
-               "settlement": "settled at expiration", "unavailable": "no exit price"}
-EXIT_ORDER = ("unavailable", "settlement", "delayed", "older_trade", "on_time")
+# "reach_not_recorded": a target or stop of a record made before engine 7.2.3, which does not say when its level was reached (V14: these
+# were counted, and kept by the page's filter, as "on time")
+EXIT_LABELS = {"on_time": "on time", "reach_not_recorded": "by a target or stop (minute reached not recorded)", "older_trade": "from an earlier trade",
+               "delayed": "later than planned", "settlement": "settled at expiration", "unavailable": "no exit price"}
+EXIT_ORDER = ("unavailable", "settlement", "delayed", "older_trade", "reach_not_recorded", "on_time")
 # the rule that closed a trade, when it was a price rule: an exit "on time" is then on the minute the rule fired, not at a planned
 # clock time, and the note says which rule it was (users read "Closed at the planned time" on a stopped trade as false: A3)
 RULE_EXITS = {"profit_target": "the plan's profit target", "stop_loss": "the plan's stop", "trailing_stop": "the plan's trailing stop",
               "underlying_up": "the plan's exit on a rise of the underlying", "underlying_down": "the plan's exit on a fall of the underlying",
               "daily_loss_limit": "the plan's daily loss limit"}
+# the rules of a plan that the engine evaluates as one expression and records as "custom_exit": the label each carries there, and its reason
+PLAN_EXITS = {"time": "time_exit", "underlying_up": "underlying_up", "underlying_down": "underlying_down"}
 SMALL_SAMPLE = 30
 # ONE cutoff for every sentence that names a year's rate (a year range, a best or worst year): the analysis used 5, the page 20 and
 # the short view 30, so the same result named three different ranges (users_r2 A3). The page and the result module import this.
@@ -104,15 +110,57 @@ def no_result(record: dict) -> bool:
             and not any(isinstance(c, dict) and c.get("ok") is False for c in (record.get("check") or {}).get("checks") or []))
 
 
+def open_positions(record: dict) -> int:
+    """How many positions a backtest opened that have no exit price, because the stored prices end before they could be closed: in none of the
+    figures. From the record's own list, or from its count where the list was left out."""
+    own = record.get("_unresolved")
+    if isinstance(own, list):
+        return sum(1 for t in own if isinstance(t, dict))
+    return int(_num(((record.get("figures") or {}).get("exit_kinds") or {}).get("unavailable")) or 0)
+
+
+def opened_words(n: int, more: bool = False) -> str:
+    """"1 position was opened and has no exit price, because its stored prices end before it could be closed" (`more`: "1 more position ...")."""
+    return (f"{n:,}{' more' if more else ''} position{'' if n == 1 else 's'} {'was' if n == 1 else 'were'} opened and {'has' if n == 1 else 'have'} no exit price, because "
+            f"{'its' if n == 1 else 'their'} stored prices end before {'it' if n == 1 else 'they'} could be closed")
+
+
+def open_cash_words(record: dict) -> str:
+    """The money that went into or came out of the positions without an exit price at their entry: " To open it, $350.00 was paid.", or ""."""
+    cash = [c for c in (_num(t.get("entry_cash")) for t in record.get("_unresolved") or [] if isinstance(t, dict)) if c]
+    paid, taken = -sum(c for c in cash if c < 0), sum(c for c in cash if c > 0)
+    said = " and ".join(f"{money(x)} was {w}" for x, w in ((paid, "paid"), (taken, "taken in")) if x)
+    return f" To open {'it' if len(cash) == 1 else 'them'}, {said}." if said else ""
+
+
+def open_positions_finding(record: dict) -> dict | None:
+    """The positions without an exit price beside the trades of a result (V14, defect A7: neither the headline nor the findings said it)."""
+    n = open_positions(record)
+    if not n:
+        return None
+    days = sorted(str(t.get("entry_date"))[:10] for t in record.get("_unresolved") or [] if isinstance(t, dict) and t.get("entry_date"))
+    when = "" if not days else f" ({'entered' if n == 1 else 'the first entered'} {day_words(days[0])})"
+    return _finding("no_exit_price", "caution", "Positions without an exit price",
+                    f"{opened_words(n, more=True)}{when}. {'It is' if n == 1 else 'They are'} in none of the figures: what became of {'it' if n == 1 else 'them'} is not known."
+                    + open_cash_words(record), {"positions": n, "first_entry_date": days[0] if days else None})
+
+
 def skipped_words(record: dict) -> str:
-    """Why the entry moments of a backtest were skipped, from the record's own counts: "all 16 entry moments were skipped:
-    16 because the chosen contract had not traded in the five minutes before the entry". "" when nothing was counted."""
+    """Why the entry moments of a backtest gave no trade, from the record's own counts: "all 16 entry moments were skipped:
+    16 because the chosen contract had not traded in the five minutes before the entry". "" when nothing was counted. A position that was
+    opened and never closed is no skipped moment (V14): it is said first, and the others are counted without it."""
     ent = record.get("entries") or {}
     sk = [s for s in ent.get("skipped") or [] if isinstance(s, dict) and s.get("reason") and int(s.get("count") or 0) > 0]
     n = int(ent.get("moments") or 0)
     if not n:
         return "no session met the entry conditions" if ent.get("sessions_meeting_conditions") == 0 else ""
+    opened = open_positions(record)
+    left = n - opened
     head = "its only entry moment was skipped" if n == 1 else f"all {n:,} entry moments were skipped"
+    if opened:
+        if left <= 0:
+            return opened_words(opened)
+        head = f"{opened_words(opened)}; the other {f'{left:,} entry moments were' if left > 1 else 'entry moment was'} skipped"
     if not sk:
         return head
     sk.sort(key=lambda s: -int(s.get("count") or 0))
@@ -121,10 +169,11 @@ def skipped_words(record: dict) -> str:
 
 def _no_result_insight(record: dict) -> dict:
     if record.get("kind") == "backtest":
-        why = skipped_words(record)
-        text = "No trade was made, so there is no profit or loss to judge" + (f": {why}." if why else ".")
-        return {"findings": [_finding("no_trades", "caution", "No trade was made", text,
-                                      {"trades": 0, "moments": (record.get("entries") or {}).get("moments")})]}
+        why, opened = skipped_words(record), open_positions(record)
+        text = (f"No {'position was closed' if opened else 'trade was made'}, so there is no profit or loss to judge" + (f": {why}." if why else ".")
+                + (open_cash_words(record) if opened else ""))
+        return {"findings": [_finding("no_trades", "caution", "No position was closed" if opened else "No trade was made", text,
+                                      {"trades": 0, "moments": (record.get("entries") or {}).get("moments"), **({"without_an_exit_price": opened} if opened else {})})]}
     return {"findings": [_finding("no_sessions", "caution", "No session was selected",
                                   "No session met the conditions, so there is nothing to measure.", {"selected": 0})]}
 
@@ -142,8 +191,10 @@ def trade_slippage(trade: dict) -> float:
     """The slippage of a trade as the record's figures and headline count it (plan.backtest._leg_slippage: each fill's distance
     from the price it was taken from, the print, or the ask when buying and the bid when selling). The engine's own trade
     `slippage` measures a quote leg from the MIDDLE of the quote, half the spread included, which gave one result two cost
-    totals. A trade whose legs do not carry their fills (older records) keeps its stored figure; for trade prints the two agree."""
-    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    totals. A trade whose legs do not carry their fills (older records) keeps its stored figure; for trade prints the two agree.
+    Shares are bought and sold at the price of the minute and add nothing here (V14: they were taken for a leg without its fills, and a
+    covered call on end-of-day quotes went back to the engine's figure)."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict) and l.get("kind") != "stock"]
     opts = [l for l in legs if l.get("kind") == "option"]
     if not opts or any(l.get("entry_price") is None for l in opts) or len(opts) != len(legs):
         return float(trade.get("slippage") or 0)
@@ -309,6 +360,29 @@ def beyond_max_loss(trade: dict) -> dict | None:
     return out
 
 
+BESIDE_SETTLEMENT = "options were settled at the official close and {} shares sold at the last minute's price"
+
+
+def sold_beside_settlement(trade: dict) -> bool:
+    """A position closed "at the close" of its expiration day: the options settled, and the shares sold in the last minute. The official close
+    is a few cents away from that price, so the two together can lose a little more than one price at expiration allows."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    opts = [l for l in legs if l.get("kind", "option") == "option"]
+    return bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts) and any(l.get("kind") == "stock" and l.get("exit_reason") not in (*SETTLED, "expiration") for l in legs)
+
+
+def why_beyond(trades: list[dict], closed_early: str) -> str:
+    """Why these trades could lose more than their maximum at expiration: `closed_early`, the sentence for those closed before it, and the one for those
+    whose shares were sold beside a settlement."""
+    apart = sum(sold_beside_settlement(t) for t in trades)
+    if not apart:
+        return closed_early
+    if apart == len(trades):
+        its = "its" if apart == 1 else "their"
+        return f"{its} {BESIDE_SETTLEMENT.format(its)}"
+    return f"{closed_early}; of {apart:,} of them the {BESIDE_SETTLEMENT.format('the')}"
+
+
 def _beyond_words(b: dict) -> str:
     """'bought back for $5.12 a share on a $5.00-wide spread, $11.57 past its maximum loss of $278.53 before commissions', or
     'closed $11.57 past its maximum loss of $278.53 before commissions' when the width is not known."""
@@ -318,17 +392,30 @@ def _beyond_words(b: dict) -> str:
     return f"closed {money(b['beyond_dollars'])} past its maximum loss of {money(b['max_loss'])} before commissions"
 
 
+def exit_rule(trade: dict) -> str:
+    """The rule that closed a trade: the `exit_reason` of its record, and for the rules of a plan that the engine evaluates as one expression
+    ("custom_exit": a clock time on a later session, a move of the underlying) the one whose condition was met, by the label at the start of
+    its text in `exit_explain`. The one place that is read (V14, defect A10: the pages called these exits "custom exit")."""
+    r = str(trade.get("exit_reason") or "")
+    if r == "custom_exit":
+        for e in trade.get("exit_explain") or []:
+            label = str(e.get("text") or "").split(":", 1)[0].strip() if isinstance(e, dict) else ""
+            if label in PLAN_EXITS:
+                return PLAN_EXITS[label]
+    return r
+
+
 def exit_words(trade: dict) -> str:
     """The trade's exit in a few words, the rule first and then how it was carried out: "stop, reached 13:43, carried out 11 minutes
     later: the 575 put had not traded", "profit target, on time". What a trade table prints; the page derives nothing."""
     from strata.plan.library import EXIT_REASON_LABELS  # the labels of exit_reasons, so a row and the filter say the same
-    r = str(trade.get("exit_reason") or "")
+    r = exit_rule(trade)
     rule = EXIT_REASON_LABELS.get(r, r.replace("_", " ") or "not recorded")
     le = late_exit(trade)
     if le:  # the price rule whose level was reached names it, also when the position ended in a settlement (exit_reason "expiration")
         return f"{EXIT_REASON_LABELS.get(str(le['reason']), le['rule'])}, {le['words']}"
     kind, label = exit_kind(trade)
-    if kind == "on_time" and reach_not_recorded(trade):
+    if kind == "reach_not_recorded":
         at = _clock(_num(trade.get("exit_ts")), trade.get("entry_date"))
         words = f"{rule}, carried out{f' {at}' if at else ''} ({UNRECORDED_REACH})"
     elif kind == "settlement" and r in SETTLED:
@@ -383,12 +470,42 @@ def beyond_max_loss_finding(trades: list[dict]) -> dict | None:
             f"{'its' if n == 1 else 'their'} maximum loss, {money(total)} beyond it in all before commissions"
             + (f" ({wide:,} bought back for more than the spread's width)" if wide else "")
             + f"; the largest was the trade entered {day_words(str(worst_t.get('entry_date')))}, {_beyond_words(worst)}. "
-            "A defined-risk position cannot lose more than its maximum loss as one order: these closes were priced from the legs' "
-            "recorded trades, which were not at the same moment, with slippage charged on each leg. They are in every figure as "
-            "recorded (no fill is capped or changed): together they lost that much more than the positions' own maximum losses allow.")
+            "A defined-risk position cannot lose more than its maximum loss as one order: "
+            + why_beyond([t for t, _b in hit], "these closes were priced from the legs' recorded trades, which were not at the same moment, with slippage charged on each leg")
+            + ". They are in every figure as recorded (no fill is capped or changed): together they lost that much more than the positions' own maximum losses allow.")
     return _finding("beyond_max_loss", "caution", "Closes priced past the maximum loss", text,
                     {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "beyond_width": wide,
                      "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
+
+
+FAR_LARGER = 3.0  # times the median number of units of a backtest's trades
+
+
+def outsized_finding(trades: list[dict]) -> dict | None:
+    """The trades whose size was more than FAR_LARGER times the usual one of this backtest (V14, defect A3), what they made, and the
+    result without them. A size worked out from the risk of one unit is as large as that risk is small, and the risk is the
+    difference of prices recorded at different moments: one such trade can carry the result."""
+    sized = [t for t in trades if int(t.get("units") or 0) > 0]
+    if len(sized) < 3:
+        return None
+    usual = statistics.median(int(t["units"]) for t in sized)
+    big = [t for t in sized if int(t["units"]) > FAR_LARGER * usual]
+    if not big:
+        return None
+    top = max(big, key=lambda t: int(t["units"]))
+    ages = [a for a in (_num(l.get("entry_print_age_seconds")) for l in top.get("legs") or [] if isinstance(l, dict)) if a is not None]
+    apart = int(max(ages) - min(ages)) if len(ages) > 1 else 0
+    made, k, n = sum(float(t.get("pnl") or 0) for t in big), len(big), len(trades)
+    left = sum(float(t.get("pnl") or 0) for t in trades) - made
+    head = f"{k:,} of the {n:,} trades {'was' if k == 1 else 'were'} more than three times the usual size of this test ({usual:g} unit{'' if usual == 1 else 's'}, the median)"
+    text = head + (f": the one entered {day_words(str(top.get('entry_date')))} had {int(top['units']):,} units." if k == 1 else
+                   f"; the largest, entered {day_words(str(top.get('entry_date')))}, had {int(top['units']):,} units.")
+    if apart >= 60:
+        text += (f" Its options last traded {_span(apart)} apart, so the price its size was worked out from may never have existed.")
+    text += f" {'It' if k == 1 else 'Together they'} {'made ' + money(made) if made >= 0 else 'lost ' + money(-made)}; without {'it' if k == 1 else 'them'} the result would be {money(left)}."
+    return _finding("outsized_trades", "caution", "One trade far larger than the rest" if k == 1 else "Some trades far larger than the rest", text,
+                    {"trades": k, "of": n, "median_units": usual, "largest_units": int(top["units"]), "largest_entry_date": str(top.get("entry_date"))[:10],
+                     "largest_trades_apart_seconds": apart, "pnl": round(made, 2), "without_them": round(left, 2)})
 
 
 def _never_words(record: dict, lp: dict, more: bool = True) -> str:
@@ -406,7 +523,7 @@ def _never_words(record: dict, lp: dict, more: bool = True) -> str:
     ended: dict = defaultdict(int)
     for t in _trades(record):
         if isinstance(t.get("price_exit_unfilled"), dict):
-            r = str(t.get("exit_reason") or "")
+            r = exit_rule(t)
             ended[EXIT_REASON_LABELS.get(r, r.replace("_", " ") or "not recorded")] += 1
     if ended:
         text += ": " + ("the trade ended by " if n == 1 else "the trades ended by ") + ", ".join(
@@ -428,10 +545,24 @@ def trigger_basis_words(record: dict) -> str | None:
     before engine 7.2.3, which does not say (those checked targets and stops on prices after slippage: plan/affected.py marks them)."""
     tb = (record.get("figures") or {}).get("trigger_basis")
     if tb == "recorded":
-        return TRIGGER_BASIS_WORDS
+        return TRIGGER_BASIS_WORDS.replace("recorded prices", "the modeled prices" if modeled(record) else "recorded prices")
     if tb == "mixed":
         return ("Some trades of this record checked targets and stops on recorded prices and others on prices after slippage; "
                 "running it again checks all of them on recorded prices.")
+    return None
+
+
+def other_costs(record: dict) -> tuple[str, str] | None:
+    """What other costs would change beside what each fill paid, and why (V14, defect A13): then what the trades made before costs is not what a
+    run without costs would make. None when the same trades would be made in the same sizes."""
+    from strata.plan.compare import _skipped_for_money  # imported here: compare -> insight
+    plan = record.get("plan") or {}
+    if ((plan.get("size") or {}).get("type") or "contracts") != "contracts":
+        return "the trades would have other sizes, and the budget would pay for more or fewer of them", "the number of contracts is worked out from a budget"
+    if (plan.get("account") or {}).get("daily_loss_limit") is not None:
+        return "some trades could be different", "the daily loss limit counts money after costs"
+    if _skipped_for_money(record):
+        return "some trades could be different", "the account could not pay for every entry"
     return None
 
 
@@ -441,9 +572,12 @@ def before_costs(trade: dict) -> float:
 
 
 def exit_kind(trade: dict) -> tuple[str, str]:
-    """How a trade was closed (CONTRACT E): unavailable, settlement, delayed, older_trade or on_time, with its plain label.
-    A kind the trade carries itself (later engine versions) is used as it is."""
+    """How a trade was closed (CONTRACT E): unavailable, settlement, delayed, older_trade, reach_not_recorded or on_time, with its plain
+    label. A kind the trade carries itself (later engine versions) is used as it is, but for one: what an engine before 7.2.3 called on time
+    was a target or stop whose level may have been reached earlier (see reach_not_recorded), and then on time is not known."""
     own = trade.get("exit_kind")
+    if own == "on_time" and reach_not_recorded(trade):
+        own = "reach_not_recorded"
     if own in EXIT_LABELS:
         return own, EXIT_LABELS[own]
     flags = set(trade.get("flags") or [])
@@ -457,7 +591,7 @@ def exit_kind(trade: dict) -> tuple[str, str]:
     elif "exit_at_last_session_price" in flags:
         k = "older_trade"
     else:
-        k = "on_time"
+        k = "reach_not_recorded" if reach_not_recorded(trade) else "on_time"
     return k, EXIT_LABELS[k]
 
 
@@ -506,6 +640,38 @@ def settled_as_planned(trade: dict) -> bool:
     return "deferred_exit" not in set(trade.get("flags") or []) and not (_num(trade.get("exit_delay_seconds")) or 0) > 0
 
 
+MODELED = "On modeled prices, an estimate"
+
+
+def modeled(record: dict) -> bool:
+    """Whether its options were priced by a model: nobody traded at these prices, and every figure is an estimate."""
+    return (record.get("prices") or {}).get("used") == "modeled"
+
+
+# how a sentence about a recorded trade reads where the options were priced from one quote a day, or by a model
+_PRICED = {
+    "quote": (("a trade recorded in that minute", "that day's end-of-day quote"), ("the contract's last trade of the five minutes before", "that day's end-of-day quote"),
+              ("no recent trade was recorded", "no quote was stored"), ("No recent trade was recorded", "No quote was stored"), ("in any later minute of that session", "later that day"),
+              ("the contract's last trade", "the contract's last stored quote"), ("the price of an earlier trade", "an earlier quote"), ("the contract had not traded in that minute", "none was stored for that day"),
+              ("The contract did not trade again that session", "No quote was stored for it that day"), ("the first recent trade", "the first quote stored after it"),
+              ("No trade had been recorded in the five minutes before the planned time", "No quote was stored for the planned time"), ("the first minute with a recent trade", "the first quote stored after it"),
+              ("the contract did not trade again", "no quote was stored again"), ("The contract did not trade again", "No quote was stored again"), (", not at a recorded trade", ""), ("at recorded prices", "at the stored quotes")),
+    "model": (("a trade recorded in that minute", "the modeled price of that minute"), ("the contract's last trade of the five minutes before", "the modeled price of that minute"),
+              ("the first recent trade", "the first minute with a price"), (", not at a recorded trade", ""), ("at recorded prices", "at modeled prices"))}
+
+
+def priced_as(trades: list[dict]) -> str:
+    """What the option prices of these trades were: "trade" (recorded trades), "quote" (one quote a day) or "model"."""
+    of = {str(l.get("price_source")) for t in trades for l in t.get("legs") or [] if isinstance(l, dict) and (l.get("kind") or "option") == "option"}
+    return {"quote": "quote", "model": "model"}.get(of.pop(), "trade") if len(of) == 1 else "trade"
+
+
+def in_its_prices(text: str, trades: list[dict]) -> str:
+    for said, so in _PRICED.get(priced_as(trades), ()):
+        text = text.replace(said, so)
+    return text
+
+
 def exit_detail(trade: dict) -> dict:
     """The "exit" object of a TradeView: the kind, when the rule asked for the exit, when it was filled, how much later that
     was, how old the price used was (only when the record holds it) and one plain note. A record made before engine 7.1.0
@@ -534,13 +700,12 @@ def exit_detail(trade: dict) -> dict:
     # a time the record does not hold is left out of the sentence (never written as "None")
     when = f", {asked_at or filled_at}," if (asked_at or filled_at) else ""
     wanted = f"The plan asked to close at {asked_at}. " if asked_at else ""
-    rule = RULE_EXITS.get(str(trade.get("exit_reason") or ""))
+    rule = RULE_EXITS.get(exit_rule(trade))
     at_planned = f"Closed when {rule} fired" if rule else "Closed at the planned time"
     unrecorded = reach_not_recorded(trade)
     if unrecorded:  # engine before 7.2.3: when the level was reached is not known, so never "fired" at the fill minute (R2-3)
         at_planned = f"Carried out by {rule}"
-    if kind == "on_time" and unrecorded:
-        label = "carried out; when its level was reached is not recorded"
+    if kind == "reach_not_recorded":
         price = "a trade recorded in that minute" if recorded or age is not None else "the contract's last trade of the five minutes before"
         note = (f"{at_planned}{when} at {price}. This result was made by an engine before 7.2.3, which also held a target or stop while "
                 "a leg had no recent trade but did not record the minute its level was reached: whether it was reached earlier is not known.")
@@ -583,14 +748,14 @@ def exit_detail(trade: dict) -> dict:
                     "with a recent trade.")
     elif kind == "settlement":
         if asked is not None and recorded and trade.get("exit_requested_ts") is not None and delay > 0:
-            note = (f"The plan asked to close at {asked_at}, but the contract did not trade again before it expired, so it was settled "
+            note = (f"The plan asked to close at {asked_at}, but the contract did not trade again before the last minute of its session, so it was settled "
                     "at expiration at its value against the underlying's official close.")
         elif asked is not None and recorded and trade.get("exit_requested_ts") is not None:
             # the exit is due at the close of the contract's last session: that IS its settlement, never a trade
             note = (f"The exit was due at {asked_at}, the moment this contract expired, so it was settled at expiration at its value "
                     "against the underlying's official close, not at a recorded trade.")
         elif not recorded and not settled_as_planned(trade):
-            note = ("The contract did not trade again after the planned time and before it expired, so it was settled at expiration at "
+            note = ("The contract did not trade again between the planned time and the last minute before it expired, so it was settled at expiration at "
                     "the option's value against the underlying's official close, not at a recorded trade.")
         else:
             note = "Settled at expiration at the option's value against the underlying's official close, not at a recorded trade."
@@ -612,7 +777,7 @@ def exit_detail(trade: dict) -> dict:
                  "as recorded and is not capped.")
     return {"kind": kind, "label": label, "requested_time": asked_at, "filled_time": filled_at,
             "delay_seconds": int(delay) if delay else 0, "price_age_seconds": int(age) if age is not None else None,
-            "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": note, "fired_rule": rule,
+            "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": in_its_prices(note, [trade]), "fired_rule": rule,
             "late_price_exit": late_exit(trade), "unfilled_price_exit": ue, "beyond_max_loss": bx}
 
 
@@ -746,10 +911,16 @@ def _trades(record: dict) -> list[dict]:
     return [t for t in record.get("_trades") or [] if isinstance(t, dict)]
 
 
+def closed_on(t: dict) -> str:
+    """The day a trade was closed (a future's trade date): its money was made or lost by then, and the account has it from then on."""
+    return str(t.get("trade_date") or t.get("exit_time") or t.get("exit_date") or t.get("entry_date") or "")[:10]
+
+
 def by_month(trades: list[dict]) -> list[dict]:
+    """The trades of each month they were closed in."""
     m: dict = {}
     for t in trades:
-        k = str(t.get("entry_date") or "")[:7]
+        k = closed_on(t)[:7]
         r = m.setdefault(k, {"month": k, "pnl": 0.0, "trades": 0, "wins": 0})
         r["pnl"] += float(t.get("pnl") or 0)
         r["trades"] += 1
@@ -758,9 +929,10 @@ def by_month(trades: list[dict]) -> list[dict]:
 
 
 def by_year(trades: list[dict]) -> list[dict]:
+    """The trades of each year they were closed in."""
     y: dict = {}
     for t in trades:
-        k = int(str(t.get("entry_date") or "0")[:4] or 0)
+        k = int(closed_on(t)[:4] or 0)
         r = y.setdefault(k, {"year": k, "pnl": 0.0, "trades": 0, "wins": 0})
         r["pnl"] += float(t.get("pnl") or 0)
         r["trades"] += 1
@@ -858,6 +1030,83 @@ def _skew(xs: list[float]) -> float | None:
     return None if sd == 0 else sum((x - m) ** 3 for x in xs) / n / sd ** 3
 
 
+RANGE_FROM = 10   # an average of fewer trades (or compared days) than this gets no 95% range
+FEW_OF_A_KIND = 10  # fewer losing (or winning) trades than this do not show how large they come
+
+
+def lopsided(pnl: list[float], limit: float | None, bought: bool = False) -> str | None:
+    """"loss": nearly all of these won a little, and too few lost to show what a loss brings (or none lost, and one can lose far more than the
+    average, or an amount nobody gives). "win": the mirror of it, a little lost most of the time and a large win now and then. None when neither.
+    Then a range and a chance figure say how alike the trades in the sample are, not how sure the average is."""
+    if len(pnl) < 3:
+        return None
+    sk, lost, won = _skew(pnl), sum(1 for x in pnl if x < 0), sum(1 for x in pnl if x > 0)
+    if lost < FEW_OF_A_KIND and ((sk is not None and sk < -1) or (not lost and (limit is None or abs(limit) > 10 * abs(sum(pnl) / len(pnl))))):
+        return "loss"
+    if won < FEW_OF_A_KIND and ((sk is not None and sk > 1 and won) or (not won and bought)):
+        return "win"
+    return None
+
+
+def only_bought(trades: list[dict]) -> bool:
+    """Every option leg of every trade was bought: what a trade can win is not bounded by what was paid for it."""
+    sides = [str(l.get("side")) for t in trades for l in t.get("legs") or [] if l.get("kind") == "option"]
+    return bool(sides) and all(s == "buy" for s in sides)
+
+
+def few_trades(n: int) -> str:
+    return f"Only {n:,} trade{'' if n == 1 else 's'}: too few to tell this from luck."
+
+
+def _no_chance(pnl: list[float], side: str | None, limit: float | None, withheld: str | None) -> str | None:
+    """Why a result's page says nothing about chance, in one or two sentences. None when it does."""
+    n, net = len(pnl), sum(pnl)
+    if n < SMALL_SAMPLE:
+        return few_trades(n)
+    of = lambda k, did: f"{f'Only {k:,}' if k else 'None'} of its {n:,} trades {did}"  # noqa: E731
+    more = lambda each, one, many, does: f" {'One' if (k := math.ceil(round(abs(net) / each, 6))) == 1 else f'{k:,}'} {one if k == 1 else many} would {does}."  # noqa: E731
+    if side == "loss":
+        k = sum(1 for x in pnl if x < 0)
+        if net <= 0:
+            return f"{of(k, 'lost')}, and they outweigh all it won: too few losses to tell this from luck."
+        size = f"of the largest size possible ({money(abs(limit))})" if limit else ""
+        return f"{of(k, 'lost')}: too few losses to tell this from luck." + (
+            more(abs(limit), f"loss {size}", f"losses {size}", "take back all it made") if limit else " The most one trade can lose is not known here, and one large loss can change this.")
+    if side == "win":
+        k = sum(1 for x in pnl if x > 0)
+        if not k:
+            return f"{of(k, 'won')}, so what a win would bring is not in here: too little to tell this from luck."
+        if net > 0:
+            return f"{of(k, 'won')}, and they carry the result: too few wins to tell this from luck."
+        return f"{of(k, 'won')}: too few wins to tell this from luck." + (more(max(pnl), f"more win like its best ({money(max(pnl))})", f"more wins like its best ({money(max(pnl))})", "make up all it lost") if net < 0 else "")
+    if withheld:
+        return "Its trades overlap, which leaves too few separate stretches to tell this from luck."
+    return None
+
+
+def gap_luck(diffs: list[float], first: tuple, second: tuple, unit: str = "day") -> str | None:
+    """Why nothing is said about chance of the gap between two strategies, as one sentence; None when something can be. `diffs`: the first less the
+    second, one number a day. `first` and `second`: (name, what each of its trades on those days made, the most one can lose, only bought)."""
+    n, total = len(diffs), sum(diffs)
+    if n < SMALL_SAMPLE:
+        return f"That is too few {unit}s to tell the gap from luck."
+    if abs(total) < 0.005:
+        return None
+    up, down = (first, second) if total > 0 else (second, first)
+    some = lambda k, m, did: f"{'None' if not k else f'Only {k:,}'} of {{}}'s {m:,} trades {did}"  # noqa: E731
+    if lopsided(*up[1:]) == "loss":   # the one ahead has yet to meet the loss its rule can bring
+        return some(sum(1 for x in up[1] if x < 0), len(up[1]), "lost").format(up[0]) + ", and one large loss would change this: too little to tell the gap from luck."
+    if lopsided(*down[1:]) == "win":  # the one behind waits for a win that has hardly come
+        return some(sum(1 for x in down[1] if x > 0), len(down[1]), "won").format(down[0]) + ", and one large win would change this: too little to tell the gap from luck."
+    seen = [x if total > 0 else -x for x in diffs]
+    fewer, more, sk = sum(1 for x in seen if x < 0), sum(1 for x in seen if x > 0), _skew(seen) or 0.0
+    if fewer < FEW_OF_A_KIND and sk < -1:
+        return (f"{up[0]} fell behind on only {fewer:,} of these {unit}s, by large amounts" if fewer else f"{up[0]} fell behind on none of these {unit}s") + ": too little to tell the gap from luck."
+    if more < FEW_OF_A_KIND and sk > 1:
+        return f"The gap comes from only {more:,} of these {unit}s: too little to tell it from luck."
+    return None
+
+
 def trade_test(trades: list[dict], fig: dict) -> dict:
     """The 95% range and chance figure of the average trade, and what limits them.
 
@@ -867,11 +1116,13 @@ def trade_test(trades: list[dict], fig: dict) -> dict:
     `tail` is a caution when the profits are strongly left-skewed with fewer than 10 losing trades (a seller of options that
     has not yet met a full-size loss): a t range is then narrowest exactly when the average is most flattering (with a true
     average of zero it sat wholly above zero in 7-14% of histories, not 2.5%), so neither the range nor a chance figure is
-    stated as a conclusion."""
+    stated as a conclusion. `lift` is its mirror, a few large wins among many small losses. `luck` says in a sentence why nothing
+    is said about chance: too few trades (from 20 trades of the kind above one flat rule in eight was "more than chance"), or
+    one of the two. Fewer than ten trades get no range either."""
     from strata.plan import stats as st
     pnl = [float(t.get("pnl") or 0) for t in trades]
     ov = st.overlap(trades)
-    out = {"method": "trades", "dependence": None, "withheld": None, "tail": None, "skew": _skew(pnl),
+    out = {"method": "trades", "dependence": None, "withheld": None, "tail": None, "lift": None, "luck": None, "skew": _skew(pnl),
            "interval_95": fig.get("average_pnl_interval_95"), "p_value": _num(fig.get("p_value")), "t_stat": fig.get("t_stat")}
     if not ov["independent"]:
         r = st.trade_mean_interval(trades) or {}
@@ -885,13 +1136,21 @@ def trade_test(trades: list[dict], fig: dict) -> dict:
                    dependence=(f"These trades are not independent draws ({' and '.join(bits)}): trades exposed to the same market "
                                "moves rise and fall together, so the range and chance figure below treat each session's trades as "
                                "one draw and allow for positions that overlap."))
-    losers = sum(1 for x in pnl if x < 0)
-    sk, worst, mx = out["skew"], min(pnl) if pnl else 0.0, _num(fig.get("largest_max_loss"))
-    if len(pnl) >= 3 and losers < 10 and ((sk is not None and sk < -1) or (losers == 0 and mx is not None and mx > 10 * abs(sum(pnl) / len(pnl)))):
-        out["tail"] = (f"Most trades won small amounts and only {losers:,} lost, the worst {money(worst)}"
+    losers, winners = sum(1 for x in pnl if x < 0), sum(1 for x in pnl if x > 0)
+    worst, mx = min(pnl) if pnl else 0.0, _num(fig.get("largest_max_loss"))
+    side = lopsided(pnl, mx, only_bought(trades))
+    if len(pnl) < RANGE_FROM:
+        out["interval_95"] = None
+    if side == "loss":
+        out["tail"] = ((f"Most trades won small amounts and only {losers:,} lost, the worst {money(worst)}" if losers else "Every trade won small amounts and none lost" if winners == len(pnl) else "No trade lost")
                        + (f", against a largest possible loss of {money(abs(mx))} a trade" if mx is not None else "") +
                        ". A rule like this makes its money until a rare large loss arrives; a sample with too few of them shows a "
                        "high average with a small spread, so its 95% range and any chance figure overstate how sure the result is.")
+    elif side == "win":
+        out["lift"] = ((f"Most trades lost small amounts and only {winners:,} won, the best {money(max(pnl))}" if winners else "No trade won") +
+                       ". A rule like this loses a little most of the time and waits for a rare large win; its average rests on how many of them "
+                       "happen to be in the sample, so its 95% range and any chance figure overstate how sure the result is.")
+    out["luck"] = _no_chance(pnl, side, mx, out["withheld"]) if pnl else None
     return out
 
 
@@ -924,9 +1183,10 @@ def break_even_finding(record: dict) -> dict | None:
             guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the same "
                      f"trades would have {made}.")
     if b["loses_before_costs"]:
-        text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if b['before_costs'] < 0 else 'made nothing'}, "
-                "so there is no break-even cost: it loses before any cost." + guide)
-        return _finding("break_even", "caution", "It loses before any cost", text, num)
+        lost = b["before_costs"] < 0
+        text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if lost else 'made nothing'}, "
+                f"so there is no break-even cost: {'it loses before any cost' if lost else 'any cost at all turns them into a loss'}." + guide)
+        return _finding("break_even", "caution", "It loses before any cost" if lost else "It makes nothing before any cost", text, num)
     held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "")
     cm, sl = b["commission"], b["slippage_percent"]
     if cm.get("value") is not None:
@@ -994,6 +1254,8 @@ def backtest(record: dict) -> dict:
         flipped = c["profitable_before_costs"] and not c["profitable_after_costs"]
         if flipped:
             text += " It made money before costs and lost money after them."
+        if differs := other_costs(record):
+            text += f" Before costs means these same trades at their recorded prices: in a run without costs {differs[0]}, because {differs[1]}."
         out.append(_finding("costs", "caution" if flipped or took > abs(c["before_costs"]) else "plain",
                             "Costs turned a profit into a loss" if flipped else "What costs took", text,
                             {**c, "costs": took}))
@@ -1007,9 +1269,10 @@ def backtest(record: dict) -> dict:
     rules = ((record.get("plan") or {}).get("exits") or {}) if isinstance((record.get("plan") or {}).get("exits"), dict) else {}
     if tb and (any(rules.get(k) is not None for k in ("profit_target", "stop_loss", "trailing_stop"))
                or any(t.get("exit_reason") in PRICE_RULE_WORDS for t in trades)):
-        out.append(_finding("trigger_basis", "plain", "How targets and stops were checked",
-                            tb + " So the same plan at other costs has the same exits; costs change only what each fill paid.",
-                            {"trigger_basis": (record.get("figures") or {}).get("trigger_basis")}))
+        same, differs = (record.get("figures") or {}).get("trigger_basis") == "recorded", other_costs(record)
+        more = ("" if not same else " So the same plan at other costs has the same exits; costs change only what each fill paid." if not differs else
+                f" So a position closes at the same moment whatever the costs. But at other costs {differs[0]}, because {differs[1]}.")
+        out.append(_finding("trigger_basis", "plain", "How targets and stops were checked", tb + more, {"trigger_basis": (record.get("figures") or {}).get("trigger_basis")}))
 
     # single trades
     if conc and n >= 2:
@@ -1040,6 +1303,9 @@ def backtest(record: dict) -> dict:
                             "One trade decides the result" if flips1 else
                             ("Three trades decide the result" if flips3 else "How much the largest trades matter"),
                             text, {"without_one": one, "without_three": three, "which": which, "shares": sh}))
+    large = outsized_finding(trades)
+    if large is not None:
+        out.append(large)
 
     # years
     if len(years) > 1:
@@ -1050,15 +1316,17 @@ def backtest(record: dict) -> dict:
         odd = [str(y["year"]) for y in years if _sign(y["pnl"]) != s]
         tail = (" Every year went the same way as the whole." if same else
                 f" Not every year went the same way as the whole: {', '.join(odd)} went the other way.")
+        if any(closed_on(t)[:4] != str(t.get("entry_date") or "")[:4] for t in trades):
+            tail += " A trade counts in the year it was closed."
         out.append(_finding("years", "plain" if same else "caution", "Year by year", bits + "." + tail,
                             {"years": years, "every_year_same_sign": same}))
 
     # sample
     test = trade_test(trades, fig)
-    iv, tail = test["interval_95"], test["tail"]
+    iv, tail, lift = test["interval_95"], test["tail"], test["lift"]
     avg = net / n
     sample = {"trades": n, "average": avg, "interval_95": iv, "contains_zero": None, "too_few": n < SMALL_SAMPLE,
-              "method": test["method"]}
+              "method": test["method"], "luck": test["luck"]}
     text = f"{n:,} trade{'s' if n != 1 else ''}, {money(avg)} a trade on average."
     if test["dependence"]:
         text += f" {test['dependence']}"
@@ -1068,20 +1336,25 @@ def backtest(record: dict) -> dict:
         text += f" The 95% range for the average trade is {money(iv[0])} to {money(iv[1])}"
         if zero:
             text += "; it includes zero, so the test cannot tell a gain from a loss."
-        elif tail:
-            text += ", but it assumes the losses in the sample are typical of the rule, which the sample cannot show (see below)."
+        elif tail or lift:
+            text += f", but it assumes the {'losses' if tail else 'wins'} in the sample are typical of the rule, which the sample cannot show (see below)."
+        elif n < SMALL_SAMPLE:
+            text += "; it does not include zero, but from so few trades such a range is often too narrow, so it does not rule out luck."
         else:
             text += "; it does not include zero."
     elif test["withheld"]:
         text += f" No range is given for the average trade: {test['withheld']}."
     if n < SMALL_SAMPLE:
-        text += f" Fewer than {SMALL_SAMPLE} trades are too few to say much."
-    out.append(_finding("sample", "caution" if (n < SMALL_SAMPLE or sample["contains_zero"] or tail or test["dependence"])
+        text += f" Fewer than {SMALL_SAMPLE} trades are too few to say much." + (f" From fewer than {RANGE_FROM} no 95% range is given." if n < RANGE_FROM else "")
+    out.append(_finding("sample", "caution" if (n < SMALL_SAMPLE or sample["contains_zero"] or tail or lift or test["dependence"])
                         else "plain", "How many trades", text, sample))
     if tail:
         out.append(_finding("tail", "caution", "Rare large losses may be missing from the sample", tail,
                             {"losers": sum(1 for x in pnl if x < 0), "skew": test["skew"],
                              "worst_pnl": min(pnl), "largest_max_loss": _num(fig.get("largest_max_loss"))}))
+    if lift:
+        out.append(_finding("lift", "caution", "A few large wins decide this", lift,
+                            {"winners": sum(1 for x in pnl if x > 0), "skew": test["skew"], "best_pnl": max(pnl)}))
 
     # drift
     ch = _num(fig.get("underlying_change_percent"))
@@ -1117,14 +1390,14 @@ def backtest(record: dict) -> dict:
                             {"underlying_change_percent": ch, "rose": up, "periods": len(spots), "only": only}))
 
     # chance
-    p = test["p_value"]
-    if p is not None and not tail:
+    p, silent = test["p_value"], n < SMALL_SAMPLE or tail or lift  # the line at the top says why (`luck`)
+    if p is not None and not silent:
         text = (f"If the true average trade were zero, an average this far from zero or further would come up {times_in_100(p)} by chance.")
         if test["method"] == "sessions":
             text += " The trades overlap, so this treats each session's trades together as one draw."
         out.append(_finding("chance", "plain" if p < 0.05 else "caution", "Could chance alone give this", text,
                             {"p_value": p, "t_stat": test["t_stat"], "method": test["method"]}))
-    elif test["withheld"] and not tail:
+    elif test["withheld"] and not silent:
         out.append(_finding("chance", "caution", "Could chance alone give this",
                             f"No chance figure is given: {test['withheld']}.", {"p_value": None, "method": test["method"]}))
 
@@ -1142,7 +1415,7 @@ def backtest(record: dict) -> dict:
     late -= late_px
     # targets and stops of a record made before engine 7.2.3: when their level was reached is not recorded, so they are not counted
     # as made at the planned time (review 2, R2-3)
-    unrec = sum(1 for t in trades if exit_kind(t)[0] == "on_time" and reach_not_recorded(t))
+    unrec = count.get("reach_not_recorded", 0)
 
     def was(k: int) -> str:
         return f"{k:,} {'was' if k == 1 else 'were'}"
@@ -1165,7 +1438,7 @@ def backtest(record: dict) -> dict:
     if none:
         bits.append(f"{none:,} {'has' if none == 1 else 'have'} no exit price")
     if bits:
-        on = count.get("on_time", 0) - unrec
+        on = count.get("on_time", 0)
         # a record made before each price's age was kept cannot say "in that minute": its on-time exits are within five minutes
         recorded = any(t.get("exit_kind") in EXIT_LABELS for t in trades)
         head = (f"Of {n:,} exits, {was(on)} made at the planned time at "
@@ -1173,7 +1446,7 @@ def backtest(record: dict) -> dict:
         if as_planned:
             head += (f" and {was(as_planned)} settled at expiration as the plan says (held to expiration, or due to close at the moment "
                      "the contract expired)")
-        text = f"{head}. {'; '.join(bits)[:1].upper()}{'; '.join(bits)[1:]}."
+        text = in_its_prices(f"{head}. {'; '.join(bits)[:1].upper()}{'; '.join(bits)[1:]}.", trades)
         out.append(_finding("exits", "caution" if (late + late_px + waited + none + at_close) * 20 > n or older * 5 > n else "plain", "How the exits were made", text,
                             {"kinds": kinds, "settled_as_planned": as_planned, "closed_at_the_close_later_than_planned": at_close,
                              "price_exits_carried_out_late": late_px, "price_exits_reach_not_recorded": unrec}))
@@ -1183,6 +1456,9 @@ def backtest(record: dict) -> dict:
     bx = beyond_max_loss_finding(trades)
     if bx is not None:
         out.append(bx)
+    still_open = open_positions_finding(record)
+    if still_open is not None:
+        out.append(still_open)
 
     # one setting of the rule: nothing here says whether a neighbouring choice would have done the same
     chosen = _choices(record)
@@ -1246,7 +1522,7 @@ def _strip_symbol(text: str, record: dict) -> str:
 
 def _measure_parts(record: dict) -> list[dict]:
     """[(figure, raw measure, status, headline)] for the plan's measure and each of `more`."""
-    first_raw = ((record.get("_raw") or {}).get("first") or {}).get("measure") or {}
+    first = _first(record)
     head = str(record.get("headline") or "")
     more = [m for m in record.get("more") or [] if isinstance(m, dict)]
     for m in reversed(more):  # the record's headline is the first measure's followed by the others' (result.run_study)
@@ -1254,14 +1530,76 @@ def _measure_parts(record: dict) -> list[dict]:
         if tail and head.endswith(" " + tail):
             head = head[:-len(tail) - 1]
     figs = record.get("figures") or {}
-    parts = [{"figure": figs.get("measure") or {}, "raw": first_raw, "status": record.get("status"), "headline": head,
+    parts = [{"figure": figs.get("measure") or {}, "raw": first.get("measure") or {}, "first": first, "status": record.get("status"), "headline": head,
               "groups": figs.get("groups"), "difference": figs.get("difference")}]
     for m in more:
         mf = m.get("figures") or {}
         parts.append({"figure": mf.get("measure") or {},
-                      "raw": ((m.get("_raw") or {}).get("first") or {}).get("measure") or {},
+                      "raw": _first(m).get("measure") or {}, "first": _first(m),
                       "status": m.get("status"), "headline": m.get("headline"), "groups": mf.get("groups"), "difference": mf.get("difference")})
     return parts
+
+
+# the words of render.period, in records of every version since Strata 11
+_MINUTES_BEGIN = re.compile(r"one-minute prices (?:\(from|start (?:only )?on) (\d{4}-\d\d-\d\d)")
+
+
+def not_stored(sessions: dict | None) -> int:
+    """On how many exchange days between the first and the last day of a study no price is stored. They are in none of its counts, and "the next day" steps over them."""
+    from strata.core import calendar as cal
+    s = sessions or {}
+    try:
+        return max(0, len(cal.trading_days(date.fromisoformat(str(s["first"])), date.fromisoformat(str(s["last"])))) - int(s["in_period"]))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def by_minute(record: dict) -> dict | None:
+    """{"since", "days", "selected", "unjudged"}: the part of its period a study can count, when it needs prices by the minute and these begin later than the period
+    does. With daily prices since 1993 and minutes since 2016, "how often did the opening candle predict the day" rests on the days since 2016, and a page headed
+    "1993 to 2026, 8,521 trading days" says something else. None when it needs no minutes, has them for the whole period, or counts a day before them too."""
+    s = record.get("sessions") if isinstance(record.get("sessions"), dict) else {}
+    m = _MINUTES_BEGIN.search(str(record.get("reading") or "")) if record.get("kind") == "study" else None
+    raw = (record.get("_raw") or {}).get("first") if isinstance(record.get("_raw"), dict) else None
+    if not m or not raw or not str(s.get("first") or "9") < m[1] <= str(s.get("last") or "") or not s.get("with_minute_bars"):
+        return None
+    parts = [raw, *(g for g in raw.get("groups") or [] if isinstance(g, dict))]
+    for more in record.get("more") or []:
+        a = ((more.get("_raw") or {}).get("first") or {}) if isinstance(more, dict) else {}
+        parts += [a, *(g for g in a.get("groups") or [] if isinstance(g, dict))]
+    if any(str(d) < m[1] for p in parts for d in _days_counted(p)):
+        return None
+    return {"since": m[1], "days": s["with_minute_bars"], "selected": sum(str(d) >= m[1] for d in raw.get("selected") or []),
+            "unjudged": sum(str(d) >= m[1] for d in raw.get("not_evaluable") or [])}
+
+
+def _without_outcome(record: dict, index: int, raw: dict, by_min: dict | None) -> dict:
+    """{"no_outcome", "not_yet"}: how many of the days that meet the conditions have nothing to count, and how many of those only because the outcome is still to come
+    (a question about the next day, on the last day stored). The others lack a price for good: the afternoon of an early close, a minute without a trade."""
+    from strata.plan import stats as st
+    chosen = ((record.get("_raw") or {}).get("first") or {}).get("selected")
+    if raw.get("type") not in ("frequency", "statistics", "time_distribution") or not isinstance(chosen, list):
+        return {}
+    counted = {str(d) for d in _days_counted({"measure": raw})}
+    without = [str(d) for d in chosen if str(d) not in counted and str(d) >= (by_min or {}).get("since", "")]
+    plan = record.get("plan") or {}
+    measure = [plan.get("measure"), *(plan.get("more_measures") or [])][index:index + 1]
+    try:
+        ahead = st.looks_ahead(measure)
+    except (KeyError, TypeError, ValueError):  # a plan of another version
+        ahead = 0
+    last = max(counted, default="9")
+    return {"no_outcome": len(without), "not_yet": min(ahead, sum(d > last for d in without))}
+
+
+def _days_counted(part: dict) -> list:
+    """The days a stored measure counts: those it has an outcome or a value for; of a plain count, the days themselves."""
+    m = part.get("measure") or {}
+    if m.get("type") == "frequency":
+        return [*(m.get("hits") or []), *(m.get("misses") or [])]
+    if m.get("type") == "count":
+        return part.get("selected") or []
+    return [v[0] for v in m.get("values") or [] if isinstance(v, (list, tuple)) and v]
 
 
 def split_by_date(hits: list, misses: list) -> tuple[list[dict], list[dict]]:
@@ -1287,10 +1625,11 @@ def study_measures(record: dict) -> list[dict]:
     """The MeasureViews of a confirmed study (CONTRACT C): the plan's measure first, then each of `more`. [] when withheld."""
     if not confirmed(record) or record.get("kind") != "study":
         return []
-    words = _measure_words(record)
+    words, by_min = _measure_words(record), by_minute(record)
     out = []
     for i, p in enumerate(_measure_parts(record)):
         fig, raw = p["figure"], p["raw"]
+        fig = {**fig, **_without_outcome(record, i, raw, by_min)}
         t = fig.get("type") or raw.get("type")
         by_y = by_w = values = None
         if t == "frequency" and ("hits" in raw or "misses" in raw):
@@ -1305,12 +1644,101 @@ def study_measures(record: dict) -> list[dict]:
         out.append({"index": i, "label": label, "type": t, "status": p["status"], "headline": p["headline"], "figure": fig,
                     "by_year": by_y, "by_weekday": by_w, "values": values,
                     **(_value_kind(record, i) if t == "statistics" else {"value_kind": None, "unit_label": None}),
-                    "groups": groups or None, "difference": _named_test(p.get("difference")) if groups else None})
+                    "groups": groups or None, "difference": _named_test(_apart(p.get("difference"), p["first"])) if groups else None})
     return out
 
 
 # the test behind a stored p-value, by the `method` the record keeps (a page prints it beside the chance sentence: #190, #241)
-TEST_NAMES = {"z": "two-proportion z-test (two-sided)", "fisher_exact": "Fisher's exact test (two-sided)", "welch": "Welch's t-test (two-sided)"}
+TEST_NAMES = {"z": "two-proportion z-test (two-sided)", "fisher_exact": "Fisher's exact test (two-sided)", "welch": "Welch's t-test (two-sided)",
+              "sign_test": "sign test on the days they part on (exact, two-sided)", "shared_days": "t-test on what each day adds to the difference (two-sided)"}
+TEST_NAMES |= {f"{k}_outside": f"{TEST_NAMES[k]}, against the days outside the smaller group" for k in ("z", "fisher_exact", "welch")}
+
+
+# ----------------------------------------------------------------------------- the groups of a study, set against each other
+NOT_THE_SAME_DAYS = 0.05   # groups are said to rest on other days when more than this part of a group's days are days another group could not be judged on
+
+
+def _outcomes(group: dict) -> dict | None:
+    """{day: outcome} of a group as calculated: 1 or 0 of a share, the value of an average; None of any other measure."""
+    m = group.get("measure") or {}
+    if m.get("type") == "frequency" and isinstance(m.get("hits"), list) and isinstance(m.get("misses"), list):
+        return {**{str(d): 1 for d in m["hits"]}, **{str(d): 0 for d in m["misses"]}}
+    if m.get("type") == "statistics" and isinstance(m.get("values"), list):
+        return {str(d): float(v) for d, v in m["values"] if v is not None}
+    return None
+
+
+def same_ground(raw: dict | None) -> dict | None:
+    """The groups of a study (as calculated) on the days all of them could be judged on, where that changes what is compared: a condition on prices by the minute has no
+    answer on a day whose prices are stored by the day only, so its group begins later than the one beside it. {"unjudged": [(label, days)], "of": the days asked
+    about, "days": those all could be judged on, "shares", "rows": [{"label", "k", "n", "percent"} or {"label", "n", "mean"}], "outcomes"}, or None."""
+    groups = [g for g in (raw or {}).get("groups") or [] if isinstance(g, dict)]
+    own = [_outcomes(g) for g in groups]
+    if len(groups) < 2 or any(not isinstance(g.get("not_evaluable"), list) for g in groups) or any(not o for o in own) or len({(g.get("measure") or {}).get("type") for g in groups}) > 1:
+        return None
+    asked = {str(d) for d in raw.get("selected") or []}   # the days that meet the conditions the groups share; a day outside them is no loss to any group
+    unjudged = [asked & {str(d) for d in g["not_evaluable"]} for g in groups]
+    blind = set().union(*unjudged)
+    kept = [{d: v for d, v in o.items() if d not in blind} for o in own]
+    if max(1 - len(k) / len(o) for k, o in zip(kept, own)) <= NOT_THE_SAME_DAYS:
+        return None
+    shares = groups[0]["measure"]["type"] == "frequency"
+    figure = lambda o: {"n": len(o), **({"k": sum(o.values()), "percent": 100 * sum(o.values()) / len(o)} if shares else {"mean": sum(o.values()) / len(o)})}  # noqa: E731
+    return {"unjudged": [(str(g.get("label")), len(u)) for g, u in zip(groups, unjudged) if u], "of": len(asked), "days": len(asked - blind), "shares": shares,
+            "rows": [{"label": str(g.get("label")), **(figure(o) if o else {"n": 0})} for g, o in zip(groups, kept)], "outcomes": kept}
+
+
+def ground_words(ground: dict, value: Callable[[int, float], str]) -> str:
+    """What `same_ground` found, in two sentences. `value(i, mean)` writes the average of group i in its unit."""
+    from strata.plan import words as W
+    rows, all_ = ground["rows"], "both" if len(ground["rows"]) == 2 else "all of them"
+    by: dict = defaultdict(list)
+    for label, n in ground["unjudged"]:
+        by[n].append(f"\u201c{label}\u201d")
+    said = W._and([f"{W._and(who)} could not be judged on {n:,}" for n, who in by.items()]) + f" of the {ground['of']:,} days, so the groups do not rest on the same days."
+    if any(not r["n"] for r in rows):
+        return said + f" There is no day on which {all_} could be, so they are not set against each other."
+    figures = W._and([f"{r['label']} {pct(r['percent'])} ({_of(r['k'], r['n'])})" if ground["shares"] else f"{r['label']} {value(i, r['mean'])} ({W._n(r['n'], 'day')})" for i, r in enumerate(rows)])
+    said += f" On the {W._n(ground['days'], 'day')} on which {all_} could be: {figures}"
+    if ground["shares"] and len(rows) == 2:
+        said += f", a difference of {abs(_points(rows[0]['percent'], rows[1]['percent'])):.1f} percentage points"
+    return said + "."
+
+
+def groups_apart(raw: dict | None) -> dict | None:
+    """The difference of a study's two groups and its test, on the days both could be judged on (stats.two_groups); None for more groups, or measures that differ in kind."""
+    from strata.plan import stats as st
+    groups = [g for g in (raw or {}).get("groups") or [] if isinstance(g, dict)]
+    ground = same_ground(raw)
+    own = ground["outcomes"] if ground else [_outcomes(g) for g in groups]
+    if len(own) != 2 or not all(own) or len({(g.get("measure") or {}).get("type") for g in groups}) > 1:
+        return None
+    shares = groups[0]["measure"]["type"] == "frequency"
+    t = st.two_groups(own[0], own[1], shares)
+    return t and {"difference_points" if shares else "difference_of_means": t["difference"], "p_value": t["p_value"], "method": t["method"], **({"on_days": ground["days"]} if ground else {})}
+
+
+def _first(part: dict) -> dict:
+    """The first calculation of a stored study, or of one of its further measures; {} where none is kept."""
+    raw = part.get("_raw") if isinstance(part.get("_raw"), dict) else {}
+    return raw.get("first") if isinstance(raw.get("first"), dict) else {}
+
+
+def _apart(stored: dict | None, first: dict) -> dict:
+    """The difference of a stored study's two groups, worked out from the days it keeps (an older version took the days in both for separate draws, and compared groups that
+    rest on different days); as stored where it keeps none, or where no chance figure can be given."""
+    again = groups_apart(first) if stored else None
+    return {**stored, **again, **({"p_value": None} if stored.get("p_value_withheld") else {})} if again else stored or {}
+
+
+def _in_unit(record: dict, i: int, x: float) -> str:
+    """An average of group i in the unit of its measure."""
+    plan = _plan(record)
+    own = plan.groups[i].measure if plan is not None and i < len(plan.groups or []) else None
+    try:
+        return _fmt_measure(own, x, record.get("plan")) if own is not None else _value_text(record, 0, x)
+    except Exception:  # noqa: BLE001
+        return _value_text(record, 0, x)
 
 
 def _named_test(diff: dict | None) -> dict | None:
@@ -1496,16 +1924,18 @@ def study(record: dict) -> dict:
         said, lo, hi = _range_sentences(gf, word)
         text = " ".join(said)
         small = [g for g in gf if g["small"]]
-        diff = allf.get("difference") or {}
-        dwhy = diff.get("p_value_withheld") or (_overlap_why(span) if diff else None)
+        diff, ground = _apart(allf.get("difference"), _first(record)), same_ground(_first(record)) if allf.get("groups") else None
+        dwhy, beside = diff.get("p_value_withheld") or (_overlap_why(span) if diff else None), ground["rows"] if ground else gf
+        if ground:
+            text += " " + ground_words(ground, lambda i, x: _in_unit(record, i, x))
         if (_num(diff.get("p_value")) is not None or dwhy) and len(gf) == 2:
-            if min(g["n"] for g in gf) < OTHER_ENOUGH:
+            if min(g["n"] for g in beside) < OTHER_ENOUGH:
                 text += f" With fewer than {OTHER_ENOUGH} sessions in a group, no conclusion is drawn from the difference."
             elif dwhy:
                 text += f" No chance figure is given for the difference: {dwhy}."
             else:
                 # the difference as the two shares above show it (users_r2 A17: differences from the rounded figures shown)
-                text += (f" If both groups had one underlying rate, a difference of {abs(_points(gf[0]['percent'], gf[1]['percent'])):.1f} points "
+                text += (f" If both groups had one underlying rate, a difference of {abs(_points(beside[0]['percent'], beside[1]['percent'])):.1f} points "
                          f"or more would come up "
                          f"{times_in_100(diff['p_value'])} by chance.")
         nums = {"lowest": lo["label"], "highest": hi["label"]}
@@ -1617,7 +2047,7 @@ def study_groups(record: dict) -> list[dict]:
         m = g.get("measure") or {}
         t = m.get("type")
         row = {"label": str(label), "definition": d, "type": t, "k": m.get("k"), "n": m.get("n"), "percent": m.get("percent"),
-               "interval_95": m.get("interval_95"), "value": None, "small": (m.get("n") or 0) < SMALL_SAMPLE}
+               "interval_95": m.get("interval_95"), "value": None, "small": (m.get("n") or 0) < SMALL_SAMPLE, "unjudged": g.get("not_evaluable") or 0}
         if t == "statistics" and m.get("n"):
             own = plan.groups[i].measure if plan is not None and allf.get("groups") and i < len(plan.groups) else None
             try:
@@ -1702,7 +2132,7 @@ def _answer_backtest(record: dict) -> dict:
         span = f"from {day_words(min(dated))} to {day_words(max(dated))}"
     if not trades:
         why = skipped_words(record)
-        return {"lead": f"The rule made no trade {span}" + (f": {why}." if why else "."), "points": []}
+        return {"lead": f"{'No position of the rule was closed' if open_positions(record) else 'The rule made no trade'} {span}" + (f": {why}." if why else "."), "points": []}
     c = costs(trades)
     n, net = len(trades), c["net"]
     took = c["slippage"] + c["commissions"]
@@ -1714,8 +2144,10 @@ def _answer_backtest(record: dict) -> dict:
         lead += f" after costs. Before costs it {bverb}; costs took {money(took)}."
     else:
         lead += ", with no costs assumed."
+    if modeled(record):
+        lead = f"{MODELED}: {lead[:1].lower()}{lead[1:]}"
     wins = sum(1 for t in trades if float(t.get("pnl") or 0) > 0)
-    points = [f"{wins:,} of {n:,} trades ({pct(100 * wins / n)}) made money."]
+    points = [f"{wins:,} of {n:,} trades ({pct(100 * wins / n)}) made money." if n > 1 else f"Its one trade {'made' if wins else 'did not make'} money."]
     dd, ddp = _num(fig.get("max_drawdown_dollars")), _num(fig.get("max_drawdown_percent"))
     if dd is not None:
         points.append(f"The largest fall from a peak was {money(dd)}" + (f" ({pct(ddp)} of the account)." if ddp is not None else "."))
@@ -1729,7 +2161,8 @@ def _answer_backtest(record: dict) -> dict:
     if isinstance(iv, list) and len(iv) == 2 and all(_num(x) is not None for x in iv):
         points.append(f"The 95% range for the average trade is {money(iv[0])} to {money(iv[1])}"
                       + ("; it includes zero." if iv[0] <= 0 <= iv[1] else
-                         (", but the sample has too few large losses to rely on it." if test["tail"] else "."))
+                         (f", but the sample has too few large {'losses' if test['tail'] else 'wins'} to rely on it." if test["tail"] or test["lift"] else
+                          f", but {n:,} trades are too few to rely on it." if n < SMALL_SAMPLE else "."))
                       + (" It treats each session's overlapping trades as one draw." if test["method"] == "sessions" else ""))
     return {"lead": lead, "points": points[:4]}
 
@@ -1902,19 +2335,20 @@ def _group_short(record: dict) -> list[str]:
     word = "bands" if split else "groups"
     freq = [g for g in rows if g["type"] == "frequency" and g["n"]]
     stats = [g for g in rows if g["type"] == "statistics" and g["n"]]
+    ground = None if split else same_ground(_first(record))
     if freq and len(freq) <= 4:
-        out = [" ".join(f"{g['label']}: {pct(g['percent'])} ({_of(g['k'], g['n'])})." for g in freq)]
+        out = [" ".join(f"{_cap(g['label'])}: {pct(g['percent'])} ({_of(g['k'], g['n'])})." for g in freq)]
         if len(freq) == 2:
-            a, b = freq
-            diff = (record.get("figures") or {}).get("difference") or {}
-            d = abs(_points(a["percent"], b["percent"]))   # from the two shares as shown (users_r2 A17)
-            s = f"The difference is {d:.1f} points"
-            p = _num(diff.get("p_value"))
+            a, b = ground["rows"] if ground else freq
+            p = _num(_apart((record.get("figures") or {}).get("difference"), _first(record)).get("p_value"))
+            s = ground_words(ground, lambda i, x: _in_unit(record, i, x))[:-1] if ground else f"The difference is {abs(_points(a['percent'], b['percent'])):.1f} points"  # of the shares as shown
             if min(a["n"], b["n"]) < OTHER_ENOUGH:
                 s += f"; with fewer than {OTHER_ENOUGH} sessions in a group it is too small a sample to draw a conclusion"
             elif p is not None:
                 s += f", which chance alone would give {times_in_100(p)}"
             out.append(s + ".")
+        elif ground:
+            out.append(ground_words(ground, lambda i, x: _in_unit(record, i, x)))
         small = [g for g in freq if g["small"]]
         if small:
             out.append(f"{len(small)} of the {word} {'has' if len(small) == 1 else 'have'} fewer than {SMALL_SAMPLE} sessions, "
@@ -1923,7 +2357,8 @@ def _group_short(record: dict) -> list[str]:
     if freq:
         return _range_sentences(freq, word)[0]
     if stats:
-        return [" ".join(f"{g['label']}: an average of {g['value']} ({int(g['n']):,} sessions)." for g in stats[:4])]
+        return [" ".join(f"{_cap(g['label'])}: an average of {g['value']} ({int(g['n']):,} sessions)." for g in stats[:4]),
+                *([ground_words(ground, lambda i, x: _in_unit(record, i, x))] if ground else [])]
     return []
 
 

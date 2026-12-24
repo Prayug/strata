@@ -9,6 +9,7 @@ information that was observable at or before `t`:
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 from dataclasses import dataclass
@@ -173,6 +174,45 @@ class DayChain:
         self._unfilled = int(self._filled.size - self._filled.sum())
         self._exp_close = {}
         return self
+
+    _COLUMNS = ("ts", "exp", "strike", "is_call", "key", "bid", "ask", "trade_based", "bid_size", "ask_size", "volume", "oi", "quote_ts", "print_start",
+                "under", "mid", "_iv", "_delta", "_gamma", "_theta", "_vega", "_filled")
+
+    def known_at(self, t: int, keys: np.ndarray, asked: np.ndarray) -> tuple["DayChain | None", int]:
+        """(the chain as it was known at `t`, its latest snapshot). `keys` are the contracts the store holds for the session and
+        `asked` the second each was first asked for (0: by the session's open, or not recorded; store.ASKED_SCHEMA).
+
+        Trade bars are downloaded selectively, and a signal later in the day asks for the strikes around ITS price. Those rows are in
+        the store when an earlier entry of the same day is worked out, but nobody could have known then where the price would go. An
+        entry is therefore offered the contracts that had been asked for by its own minute and no others, exactly as if the later
+        ones were not stored: (None, -1) when none of the session was known yet (V14, defect A1)."""
+        si = self.snapshot_at(t)
+        late = asked > t
+        if not late.any():
+            return self, si
+        if late.all():
+            return None, -1
+        if si < 0:
+            return self, si
+        s = self.rows(si)
+        rows = s.start + np.flatnonzero(~np.isin(self.key[s], keys[late]))
+        return (self._snapshot_part(si, rows), 0) if rows.size else (self, -1)
+
+    def _snapshot_part(self, si: int, rows: np.ndarray) -> "DayChain":
+        """A chain that holds only `rows` of snapshot `si`, as its one snapshot (number 0)."""
+        out = DayChain.__new__(DayChain)
+        for c in self._COLUMNS:
+            setattr(out, c, getattr(self, c)[rows])
+        out.r, out.kind, out.contract_stats, out.multipliers = self.r, self.kind, self.contract_stats, self.multipliers
+        if hasattr(self, "complete"):
+            out.complete = self.complete
+        n = int(rows.size)
+        out.snap_ts, out.snap_start, out.snap_end = self.snap_ts[si:si + 1], np.zeros(1, np.intp), np.array([n], np.intp)
+        out._ss, out._se = [0], [n]
+        out.greeks_computed = False
+        out._unfilled = int(n - out._filled.sum())
+        out._exp_close = {}
+        return out
 
     # The lazy columns are made on each read and never stored on the chain: stored, each pointed back at the chain that held it,
     # and a chain in such a cycle (several hundred MB of arrays for a session of trade bars) was not freed when the engine moved
@@ -579,9 +619,17 @@ class UnderlyingSeries:
             return
         for name in ("o", "h", "l", "c", "d_o", "d_h", "d_l", "d_c"):
             setattr(self, name, getattr(self, name) * k)
+        self.d_c = cent_close(self.d_c)  # a close was a price in cents in the shares of its day: a settlement against it is exact
         self._tf_cache.clear()
         self._ind_cache.clear()
         self._memo.clear()
+
+    def in_other_shares(self, k: float) -> "UnderlyingSeries":
+        """`rescale` as a series of its own: this one stays as it is, for another run may be reading it (engine.SERIES)."""
+        out = copy.copy(self)
+        out._tf_cache, out._ind_cache, out._ind_days, out._memo = {}, {}, {}, {}
+        out.rescale(k)
+        return out
 
     # ----- index helpers
     def day_index(self, d: date) -> int:

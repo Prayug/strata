@@ -25,6 +25,7 @@ import io
 import json
 from datetime import date, datetime, timedelta, timezone
 
+import httpx
 import polars as pl
 
 from strata.core import calendar as cal
@@ -44,8 +45,8 @@ SETUP = [
     "Before the first download open the Billing page of the portal (https://databento.com/portal/billing). Databento's documentation says the remaining credit is shown there and that the account has a monthly usage limit you can set; "
     "it says further historical requests are blocked once the month's usage exceeds that limit. Set the limit to an amount you accept. Strata cannot see the credit or the limit: neither has an API.",
     "In Strata open Settings, \"Data provider keys\", paste the key into the Databento field and press Save. The key goes to the operating system's credential store and is never shown again.",
-    "Run the check: Data -> Readiness -> \"Check Databento\" or `strata access databento` in a terminal. It makes free metadata requests only and ends with the exact price of a small sample, quoted by Databento itself.",
-    "To download that sample, run it again with a budget that covers the quoted price, for example `strata access databento --budget 1`. Nothing billable is requested without a budget, and never more than it.",
+    "Then open Data, Get more, and press Run the free checks (`strata access databento` does the same). It makes free metadata requests only and ends with the exact price of a small sample, quoted by Databento itself.",
+    "To download that sample, enter a budget that covers the quoted price and press Download the sample (or `strata access databento --budget 1`). Nothing billable is requested without a budget, and never more than it.",
 ]
 PRICES_DOCUMENTED = {"cbbo-1m": 2.0, "cbbo-1s": 2.0, "tcbbo": 210.0, "trades": 280.0, "ohlcv-1m": 280.0, "definition": 5.0}  # USD per GB, historical, from metadata.list_unit_prices' documented example
 NOTES = ["Databento's documentation says OPRA data before 2023-03-28 was not generated from packet captures but from subsampled data; the cbbo-1s, cmbp-1 and tcbbo schemas do not exist for that period. cbbo-1m is listed for the whole history.",
@@ -83,7 +84,12 @@ def _ts(text: str) -> datetime:
 
 def _get(client, path: str, params: dict) -> object:
     """One GET against the historical API. The key is the basic-auth user name with an empty password, as documented."""
-    r = client.get(f"{BASE}/{path}", params=params, auth=(_key(), ""), timeout=60)
+    try:
+        r = client.get(f"{BASE}/{path}", params=params, auth=(_key(), ""), timeout=60)
+    except httpx.TransportError as e:
+        raise S.Unreachable("Databento could not be reached. This computer may have no internet connection, or Databento may be down for a moment.") from e
+    except httpx.HTTPError as e:
+        raise S.SourceError("Databento answered with something that could not be read.") from e
     if r.status_code != 200:
         body = (r.text or "")[:300].replace(_key(), "[key]") if _key() else (r.text or "")[:300]
         raise S.SourceError(f"Databento {path}: HTTP {r.status_code} {body}")
@@ -224,8 +230,9 @@ def access(store: MarketStore | None = None, symbol: str = "SPY", sessions: int 
             rep["stages"].append({"stage": "sample", "ok": got > 0, "detail": f"{got:,} quote records stored for {sum(1 for x in plan['sessions'] if x.get('rows'))} sessions; ${rep['spent_usd']:,.4f} of the ${budget_usd:,.2f} budget used"})
             rep.update(status="sampled", verified=got > 0)
         except S.SourceError as e:
-            rep["stages"].append({"stage": "request", "ok": False, "detail": str(e)[:300]})
-            rep.update(status="failed", reason=str(e)[:300])
+            why = str(e)[:300] + (f" By then ${rep['spent_usd']:,.4f} of the ${budget_usd:,.2f} budget had been used, and what had arrived is stored." if rep["spent_usd"] else "")
+            rep["stages"].append({"stage": "request", "ok": False, "detail": why})
+            rep.update(status="failed", reason=why, no_answer=isinstance(e, S.Unreachable))
         except (ValueError, KeyError, TypeError) as e:
             rep["stages"].append({"stage": "answer", "ok": False, "detail": f"the provider's answer was not what this adapter was written for ({type(e).__name__}: {str(e)[:200]})"})
             rep.update(status="failed", reason="The provider answered in a shape this adapter does not know. It was written from the documentation and never run live: the first raw answer is the place to look.")
@@ -239,9 +246,17 @@ def _finish(rep: dict, save: bool) -> dict:
     rep["summary"] = render(rep).splitlines()
     if save:
         from strata.config import get_settings
+        from strata.data.providers.bench import day_of
         p = get_settings().data_dir / "access"
         p.mkdir(parents=True, exist_ok=True)
-        (p / "databento.json").write_text(json.dumps(rep, indent=1, default=str))
+        kept, before = rep, saved() or {}
+        good = before if before.get("status") in ("quoted", "sampled") else before.get("last_good")
+        if good and rep.get("no_answer") and not rep["spent_usd"]:  # V14: no answer says nothing about the account, so the last good check stays
+            again = {"stage": "last try", "ok": False, "detail": f"Databento could not be reached on {day_of(rep['run_at'])}. This is still the check of {day_of(good['run_at'])}."}
+            kept = {**good, "stages": [s for s in good["stages"] if s["stage"] != "last try"] + [again]}
+        elif good and rep["status"] not in ("quoted", "sampled"):
+            kept = {**rep, "last_good": good}
+        (p / "databento.json").write_text(json.dumps(kept, indent=1, default=str))
     return rep
 
 

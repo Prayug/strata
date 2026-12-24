@@ -1,0 +1,12 @@
+Strata 13 listed 17 entries, 7 results read
+ok   Strata 14 opened it, engine 7.3.0
+ok   Strata 14 calculated a study: 01795cebaa92
+ok   Strata 14 calculated a backtest: 6f13ffc0ed95
+ok   Strata 14 calculated a futures: 58f0bff8f967
+ok   Strata 14 lists every earlier entry (20)
+ok   Strata 13 lists every earlier entry again (20)
+ok   Strata 13 shows the same figures for 7 of 7 earlier results
+ok   Strata 13 opens the study of Strata 14: confirmed 511
+ok   Strata 13 opens the backtest of Strata 14: confirmed 36
+ok   Strata 13 calculates again: QQQ. On 515 of 980 sessions (52.6%), the close is above the open.
+all good 0

@@ -132,6 +132,21 @@ def test_for_any_strategy_of_the_family_and_any_price_path_the_two_simulators_ag
     assert cmp_["agree"], {"differences": cmp_["differences"], "spec": spec, "seed": seed, "vol": vol, "snap": snap}
 
 
+def test_a_rule_met_exactly_is_met_in_both_simulators(tmp_path):
+    """0.65 paid and 0.26 now is a loss of 60%, which floats make 59.99999999999999%; 100.00 to 100.50 is 0.5%, which they make 0.49999999999998934%.
+    The first came up by itself in a random run (24 December 2026): the engine sold, the second simulator held on."""
+    days = [D1, D2]
+    st = market(tmp_path / "stop", days, walk(1606, days, vol=0.03), snap_every=5)
+    res, ref, cmp_ = both(st, R.Spec(legs=[R.Leg("buy", "C", 0, 1.0)], entry="13:00", stop_loss_pct=60.0, fill="midpoint"), days)
+    leg = ref["trades"][0]["legs"][0]
+    assert cmp_["agree"] and (leg["entry_price"], leg["exit_price"]) == (pytest.approx(0.65), pytest.approx(0.26)), cmp_["differences"]
+    n = cal.session_minutes(D1)
+    for to, rule, reason in ((100.5, {"underlying_for_pct": 0.5}, "underlying_target"), (99.4, {"underlying_against_pct": 0.6}, "underlying_stop")):
+        st = market(tmp_path / reason, [D1], {D1: np.array([100.0] * 90 + [to] * (n - 90))})
+        res, ref, cmp_ = both(st, R.Spec(legs=[R.Leg("buy", "C", 0, 0.0)], entry="10:00", time_exit="15:55", **rule), [D1])
+        assert cmp_["agree"] and res.trades[0]["exit_reason"] == ref["trades"][0]["exit_reason"] == reason, (cmp_["differences"], res.trades[0]["exit_reason"])
+
+
 # ----------------------------------------------------------------------------- accounting invariants
 @settings(max_examples=N, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow])
 @given(spec=SPECS, seed=hs.integers(0, 10_000), vol=hs.sampled_from([0.05, 0.12]), capital=hs.sampled_from([25_000.0, 100_000.0]))

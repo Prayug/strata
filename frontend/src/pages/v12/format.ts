@@ -9,14 +9,30 @@ const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const MONTH_NAMES = MONTHS;
 
-const sep = (x: number, d: number) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sep = (x: number, d: number) => {
+  const [whole, part] = fixedLikeServer(x, d).split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? `.${part}` : "");
+};
+
+/** An amount taken to the cent it is, before it is written in whole dollars: a sum of prices comes out as 48.50000000001 as easily as
+    48.5, and the page would call it $49 in one place and $48 in the next (strata/plan/words.py money does the same). */
+const cents = (x: number) => Number(fixedLikeServer(x, 2));
 
 /** Money as a total: two decimals below $10,000, none above. -$2,351.90, $12,480. */
 export function money(x: number | null | undefined): string {
   if (!ok(x)) return DASH;
+  x = cents(x);
   const d = Math.abs(x) >= 10_000 ? 0 : 2;
   const s = sep(Math.abs(x), d);
   return `${x < 0 && s !== sep(0, d) ? "-" : ""}$${s}`;
+}
+
+/** Money in whole dollars, for a column or a label where every amount should be written alike: -$13,975; `signed` gives a gain its
+    sign too. Rounded by the server's rule, so that $906.50 of costs is $906 in a sentence of the server and in a table of a page. */
+export function moneyWhole(x: number | null | undefined, signed = false): string {
+  if (!ok(x)) return DASH;
+  const s = sep(Math.abs(cents(x)), 0), mark = s === "0" ? "" : x < 0 ? "-" : signed ? "+" : "";
+  return mark + "$" + s;
 }
 
 /** Money of one trade (or one price): always two decimals. -$80.77, $1.16. */
@@ -25,6 +41,9 @@ export function moneyTrade(x: number | null | undefined): string {
   const s = sep(Math.abs(x), 2);
   return `${x < 0 && s !== "0.00" ? "-" : ""}$${s}`;
 }
+
+/** What one point, one contract or one step is worth: $20, $0.50 (cents only when there are any). */
+export const moneyEach = (x: number | null | undefined): string => moneyTrade(x).replace(/\.00$/, "");
 
 /** Money with a sign either way, for a gain or a loss shown next to its colour: +$1,200.00, -$350.00. */
 export function moneySigned(x: number | null | undefined, trade = false): string {
@@ -58,19 +77,22 @@ const trim = (x: number, d: number) => {
 /** A percentage given in percent (50.9 means 50.9%): one decimal by default. */
 export function pct(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
-  const s = Math.abs(x).toFixed(d);
-  return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}%`;
+  return `${fixedLikeServer(x, d)}%`;
 }
 
 /** A percentage with a sign either way: +2.4%, -6.9%. */
 export function pctSigned(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
   const s = pct(x, d);
-  return x > 0 && Number(Math.abs(x).toFixed(d)) !== 0 ? `+${s}` : s;
+  return x > 0 && Number(fixedLikeServer(x, d)) !== 0 ? `+${s}` : s;
 }
 
 /** A difference in percentage points: "3.1 points". */
-export const points = (x: number | null | undefined, d = 1) => (ok(x) ? `${Math.abs(x).toFixed(d)} point${Math.abs(x).toFixed(d) === (1).toFixed(d) ? "" : "s"}` : DASH);
+export const points = (x: number | null | undefined, d = 1) => {
+  if (!ok(x)) return DASH;
+  const s = fixedLikeServer(Math.abs(x), d);
+  return `${s} point${s === (1).toFixed(d) ? "" : "s"}`;
+};
 
 /** A percentage on an axis: at most one decimal, none when it is round. 12%, 2.5%. */
 export const pctAxis = (x: number) => (ok(x) ? `${trim(x, 1)}%` : "");
@@ -87,6 +109,9 @@ export const num = (x: number | null | undefined, d = 2) => (ok(x) ? x.toLocaleS
 /** "1 trade", "706 trades". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
 
+/** Several things in a sentence: "a", "a and b", "a, b and c". */
+export const listed = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
 /** The parts of a calendar date "YYYY-MM-DD" (or the date part of an ISO time), without any time-zone shift. */
 function ymd(s: string): [number, number, number] | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
@@ -98,13 +123,6 @@ export function date(s: string | null | undefined): string {
   if (!s) return DASH;
   const p = ymd(s);
   return p ? `${p[2]} ${MONTHS[p[1] - 1]} ${p[0]}` : s;
-}
-
-/** A short date without the year: "4 Dec". */
-export function dateShort(s: string | null | undefined): string {
-  if (!s) return DASH;
-  const p = ymd(s);
-  return p ? `${p[2]} ${MONTHS[p[1] - 1]}` : s;
 }
 
 /** A month: "Mar 2025". Takes "2025-03" or "2025-03-14". */
@@ -130,9 +148,6 @@ export const timeNY = (t: number | null | undefined) => (ok(t) ? NY.format(new D
 /** The New York calendar date of unix seconds, "2024-01-19". */
 export const dateNY = (t: number) => NY_DATE.format(new Date(t * 1000));
 
-/** The HH:MM of an ISO time as it is written (an ISO time with a New York offset gives the New York time). */
-export const hhmm = (iso: string | null | undefined) => (iso && /T(\d{2}:\d{2})/.test(iso) ? /T(\d{2}:\d{2})/.exec(iso)![1] : DASH);
-
 /** When something was made (an ISO time in UTC), in this computer's time: "7 Dec 2026, 15:32". */
 export function when(iso: string | null | undefined): string {
   if (!iso) return DASH;
@@ -140,6 +155,19 @@ export function when(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return iso;
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hm}`;
+}
+
+/** The same moment as short as it can be read today: "14:02", "yesterday 14:02", "7 Dec, 14:02", "7 Dec 2025". */
+export function whenShort(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return DASH;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86_400_000;
+  const ago = day(now) - day(d);
+  if (ago === 0) return hm;
+  if (ago === 1) return `yesterday ${hm}`;
+  return d.getFullYear() === now.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hm}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** A span of two made-at times: "7 Dec 2026, 14:02 to 15:40" (the date once when both are the same day). */
@@ -214,36 +242,21 @@ export function measureValue(kind: string | null | undefined, unitLabel?: string
   return (x) => unsigned0(f(x));
 }
 
-/** V13 round r2 (C-3, users r2 B1): how out of date a stored result is, in one short line. The server's `stale.level` is
-    "affected" (a named correction made since may change this result) or "older" (made with an earlier engine; no named
-    correction applies). A server that does not send the level yet gets today's one line, "May be out of date". The
-    server's own sentences (stale.reasons) are shown behind "What changed" by the caller; nothing is dropped. */
-export type StaleLevel = "affected" | "older" | null;
-export function staleLevelOf(stale: unknown): StaleLevel {
-  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
-  return l === "affected" || l === "older" ? l : null;
-}
-export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
-  affected: "May change: a correction made since applies to it",
-  older: "Made with an earlier engine; no known correction applies",
-  unknown: "May be out of date",
-};
-export const staleLine = (stale: unknown): string => STALE_LINE[staleLevelOf(stale) ?? "unknown"];
-
 /** V13 round r2 (users r2 A7): the SIMULATED symbols the developer sandbox generates (DEMO, DEMOX, DEMOVIX) are not market
     data; anything run on them says so (the same test as lib/store.ts `usesSandbox`). */
 export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);
 
 /** V13 round r2 (users r2 B9): who made an entry, in plain words, from the server's `source` (the server's own label is
-    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made on this website: the
-    server's source does not yet tell a button on a page from the website's assistant. */
+    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made in Strata: the server's
+    source does not tell a button on a page from the notebook's assistant. */
 export const MAKER_WORDS: Record<string, string> = {
-  claude_code: "made by the assistant",
-  website: "made on this website",
+  claude_code: "made by Claude",
+  website: "made in Strata",
   command_line: "made from the command line",
+  practice: "made by you",
   older_notebook: "an older notebook",
-  older_run: "an older run of this application",
-  not_recorded: "who made it was not recorded",
+  older_run: "an older run",
+  not_recorded: "maker not recorded",
 };
 export const makerWords = (source: string | null | undefined): string => MAKER_WORDS[source ?? ""] ?? MAKER_WORDS.not_recorded;
 
@@ -265,23 +278,3 @@ export function fixedLikeServer(x: number, d = 1): string {
   }
   return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}`;
 }
-
-/** pct by the server's rounding (fixedLikeServer): "71.2%" where the server's sentence says 71.2%. */
-export function pctLikeServer(x: number | null | undefined, d = 1): string {
-  if (!ok(x)) return DASH;
-  return `${fixedLikeServer(x, d)}%`;
-}
-
-/** Final walk (contract C-C): `stale.level` has a third value, "data": no correction applies, but sessions were stored after the
-    last one of a period with no end date, so running it again would change it. Precedence (the server's): affected, data, older.
-    The two functions above know only "affected" and "older" and are kept for the pages that still read them. */
-export type StaleLevelOf3 = "affected" | "data" | "older" | null;
-export function staleLevel3(stale: unknown): StaleLevelOf3 {
-  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
-  return l === "affected" || l === "data" || l === "older" ? l : null;
-}
-export const STALE_LINE3: Record<"affected" | "data" | "older" | "unknown", string> = {
-  ...STALE_LINE,
-  data: "May change: sessions were stored after it was made",
-};
-export const staleLine3 = (stale: unknown): string => STALE_LINE3[staleLevel3(stale) ?? "unknown"];

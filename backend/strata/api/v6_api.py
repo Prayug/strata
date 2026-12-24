@@ -3,6 +3,7 @@ readiness computed from local data, the acquisition options for what is missing,
 audits (minute-bar coverage, execution accounting)."""
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -13,6 +14,8 @@ from strata.api.research_api import J
 from strata.api.v4_api import _jobs
 
 router = APIRouter()
+_RUNNING: dict[str, str] = {}  # what is calculated once at a time → its run
+_ONE = threading.Lock()
 
 
 # ----------------------------------------------------------------------------- provider access
@@ -101,8 +104,13 @@ def usecase_report():
 @router.post("/api/research/usecase")
 def usecase_run():
     """Qualifying sessions for falls of 1-4%, what is stored for each, the engine's result and an independent second computation. Reads stored data only."""
-    rid = db.create_run("usecase", "Use case: 0DTE calls after a down day", {"symbol": "SPY"})
-    _jobs().submit(rid, "usecase", {"symbol": "SPY"})
+    jobs = _jobs()
+    with _ONE:  # one press, one run: while it is being calculated a second press is given the run that is on its way
+        held = _RUNNING.get("usecase")
+        if held and (jobs.snapshot(held) or {}).get("status") in ("queued", "running"):
+            return {"run_id": held, "running": True}
+        rid = _RUNNING["usecase"] = db.create_run("usecase", "Use case: 0DTE calls after a down day", {"symbol": "SPY"})
+        jobs.submit(rid, "usecase", {"symbol": "SPY"})
     return {"run_id": rid}
 
 
@@ -154,6 +162,9 @@ def ai_evaluation():
 @router.post("/api/ai/evaluation")
 def ai_evaluation_run(llm: bool = False):
     """Run the 150-sentence interpretation evaluation. With llm=true the configured language model reads the sentences (refused, not faked, when none is configured)."""
+    if llm:
+        from strata.core import offline
+        offline.refuse(offline.MODEL_EVALUATION)
     rid = db.create_run("nl_eval", "Interpretation evaluation" + (" (language model)" if llm else ""), {"llm": llm})
     _jobs().submit(rid, "nl_eval", {"llm": llm})
     return {"run_id": rid}

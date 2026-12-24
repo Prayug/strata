@@ -57,7 +57,7 @@ def _plan_explore(spec: dict, limit: int) -> dict:
                 raise LookupError(err.get("message") or "not found")
             raise ValueError(err.get("message") or "the rows cannot be shown")
         total = int(out.get("total") or 0)
-        page = out.get("trades" if trades else "rows") or []
+        page = out.get("trades" if trades else "rows") or out.get("items") or []  # `items`: a futures study's, whose values have names of their own
         if cols is None:
             cols, extra = out.get("columns"), {k: out[k] for k in ("outcome_means", "which", "group") if k in out}
         rows += page
@@ -73,6 +73,10 @@ def _plan_explore(spec: dict, limit: int) -> dict:
                      "legs": "; ".join(t.get("legs") or []), "pnl": t.get("pnl")} for t in rows]
         title = {"all": "Every trade", "winners": "Winning trades", "losers": "Losing trades"}.get(which, "Trades")
         caption = (reading + " " if reading else "") + "Profit or loss is in dollars for the whole position, after costs."
+    elif rows and "values" not in rows[0] and (rows[0].get("trade_date") or rows[0].get("date")) and "columns" not in out:
+        names = [k for k in dict.fromkeys(k for r in rows for k in r) if not any(isinstance(r.get(k), (dict, list)) for r in rows)]
+        columns = [{"key": k, "label": k.replace("_", " ").capitalize()} for k in names]
+        out_rows, title, caption = [{k: r.get(k) for k in names} for r in rows], "Every trading day of the study", reading
     else:
         columns = [{"key": "date", "label": "Session"}]
         if extra.get("outcome_means") is not None or any("outcome" in r for r in rows):

@@ -1,7 +1,8 @@
 /* What every chart of the notebook shares: the colours (the same as the CSS variables of v8.css) and the width of the column. */
 import { useEffect, useRef, useState } from "react";
+import { T } from "../v12/theme";
 
-export const C = { paper: "#ece8e0", paper2: "#c4beb3", mute: "#8f897f", faint: "#615d56", rule: "#262a32", rule2: "#353a44", amber: "#e8a33d", amber2: "#f3c071", up: "#45b58f", down: "#e3654f", ink: "#0c0d10" };
+export const C = { paper: T.paper, paper2: T.paper2, mute: T.mute, faint: T.faint, rule: T.rule, rule2: T.rule2, amber: T.amber, amber2: "#f2bd6b", up: T.gain, down: T.loss, ink: T.surface };
 
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null);

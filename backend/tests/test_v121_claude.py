@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import pwd
+import re
 import stat
 import subprocess
 import sys
@@ -205,7 +206,8 @@ def test_who_the_user_is_is_always_in_the_childs_environment_even_when_the_base_
     env = CC.child_env({"PATH": "/bin", "LANG": "C", **CREDENTIALS})
     assert env["HOME"] == me.pw_dir and env["USER"] == me.pw_name and env["LOGNAME"] == me.pw_name
     assert env == {"PATH": "/bin", "LANG": "C", "HOME": me.pw_dir, "USER": me.pw_name, "LOGNAME": me.pw_name,
-                   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}, "every credential is still removed"
+                   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                   "MAX_MCP_OUTPUT_TOKENS": "60000"}, "every credential is still removed"  # V14: and a long page of trades is read whole
 
 
 def test_values_already_in_the_base_environment_are_kept():
@@ -250,10 +252,10 @@ def test_status_does_not_offer_the_sign_in_for_a_program_that_is_not_claude_code
     assert s["claude_code"]["found"] is True and s["claude_code"]["version"] == "9.9.9 (Stand-in)" and s["sign_in_here"] is False
 
 
-def test_status_has_four_keys_and_offers_the_sign_in_for_claude_code_on_a_mac(signin):
+def test_status_has_five_keys_and_offers_the_sign_in_for_claude_code_on_a_mac(signin):
     set_signed_in(signin.standin, True)
     s = CC.status()
-    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here"}
+    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here", "otherwise"}  # V14 added the last one
     assert s["sign_in_here"] is True and s["claude_code"]["version"] == "9.9.9 (Claude Code)" and s["claude_code"]["ready"] is True
 
 
@@ -428,15 +430,22 @@ def test_a_failed_turn_points_at_the_log_where_the_owner_can_find_it(monkeypatch
     assert not w.startswith("Check that") and "run claude in a terminal" not in w, "a command is no longer the only way"
 
 
+def _claude_code_in_settings() -> str:
+    """The line of the Settings page behind which Claude Code's own settings are, read from the page itself."""
+    page = (Path(__file__).parents[2] / "frontend/src/app/settings/SettingsPage.tsx").read_text()
+    assert 'label="Time limit for one answer"' in page and 'label="Claude Code program"' in page
+    return re.search(r'q="(Claude Code: [^"]+)"', page).group(1)
+
+
 def test_a_timeout_names_the_time_limit_under_settings_and_no_settings_key():
     e = CC._error("timeout", minutes=30)
     assert e["message"] == "The answer took longer than 30 minutes, so it was stopped."
     assert "time limit" in e["what_to_do"] and "under Settings" in e["what_to_do"] and "claude_code." not in e["what_to_do"]
-    assert "Settings (AI interpreter)" in e["what_to_do"], "the panel as the Settings page calls it"
+    assert f"Settings ({_claude_code_in_settings()})" in e["what_to_do"], "the line as the Settings page has it"
 
 
 def test_the_install_sentence_names_the_settings_panel_as_the_page_calls_it():
-    assert "Settings (AI interpreter, Claude Code program)" in CC.WHAT_TO_DO_INSTALL and "AI assistant" not in CC.WHAT_TO_DO_INSTALL
+    assert f"Settings ({_claude_code_in_settings()})" in CC.WHAT_TO_DO_INSTALL and "AI interpreter" not in CC.WHAT_TO_DO_INSTALL
 
 
 def test_the_usage_limit_sentence_is_unchanged():

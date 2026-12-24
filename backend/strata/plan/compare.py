@@ -13,18 +13,22 @@ file. Every figure comes from the records' own trades.
   view(records, costs) the comparison page (CONTRACT C CompareView): every session each traded, and the sessions all traded
   plan_line(record)    what a strategy does, in a few plain words built from its plan's positions (their own labels) or legs
   common_limit(...)    which strategy limits the sessions all of them traded, and how many the others share without it
+  as_compared(record)  a futures backtest under the names this module and the comparison page read; any other record as it is
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
 import statistics
 from bisect import bisect_right
+from datetime import datetime, timedelta
 from itertools import combinations
+from zoneinfo import ZoneInfo
 
 from strata.plan import stats
-from strata.plan.insight import SETTLED, confirmed, day_words, drawdown_dollars, histogram, money, pct, times_in_100, trade_slippage
+from strata.plan.insight import RANGE_FROM, SETTLED, confirmed, closed_on, day_words, drawdown_dollars, gap_luck, histogram, money, only_bought, pct, times_in_100, trade_slippage
 
 GRID_SLIPPAGE = [0, 1, 2, 3, 5]
 GRID_COMMISSION = [0, 0.35, 0.7, 1.0]
@@ -47,10 +51,122 @@ def _trades(record: dict) -> list[dict]:
     return [t for t in record.get("_trades") or [] if isinstance(t, dict)]
 
 
+def _is_future(record: dict) -> bool:
+    return record.get("asset_class") == "future"
+
+
+# an entry a futures plan asked for and could not have, by the engine's reason; the other reasons are limits the plan itself set
+COULD_NOT = {"no_bar": "no bar near the time", "market_closed": "the market was closed at that time", "after_flat": "the flat time had come", "incomplete_window": "too few bars in the window",
+             "segment_end": "the contract's bars end there", "distance_unavailable": "too few bars before it to work out the distance", "max_open_trades": "an earlier trade was still open"}
+
+
+def _seconds(ts) -> float | None:
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def as_compared(record: dict) -> dict:
+    """A futures backtest with each trade on the trade date it was entered on, its commission, the stretch it was tested on and the entries that
+    could not be made under the names the comparison reads. Its record names them in another way: read as it is, all its trades fell on one session
+    called None and their commission was left out (FU9)."""
+    period = record.get("period") or {}
+    if not _is_future(record) or period.get("tested"):
+        return record
+    trades = [{**t, "entry_date": t.get("entry_trade_date") or t.get("trade_date"), "exit_date": t.get("trade_date"), "exit_time": None, "entry_ts": _seconds(t.get("entry_time")),
+               "exit_ts": _seconds(t.get("exit_time")), "commissions": t.get("commission")} for t in _trades(record)]
+    entries, days, overnight = record.get("entries") or {}, record.get("skipped_dates"), ((record.get("plan") or {}).get("exits") or {}).get("overnight")
+    skipped = []
+    for why, n in (entries.get("skipped") or {}).items():
+        if why not in COULD_NOT or (why == "max_open_trades" and not overnight):  # without a trade held overnight, the one still open was opened that date
+            continue
+        on = (days or {}).get(why) or []
+        skipped.append({"reason": COULD_NOT[why], "count": len(on) if on else n, "examples": on})  # an older record has no dates: how many, not when
+    return {**record, "_trades": trades, "entries": {**entries, "skipped": skipped},
+            "period": {**period, "tested": {"start": period.get("first"), "end": period.get("last"), "sessions": len(record.get("equity") or [])}}}
+
+
+def wiped(record: dict, rows: list[dict]) -> dict | None:
+    """When the account of a futures test (`as_compared`) stood at zero on the trades that are looked at, and how many of them were entered after that and
+    could not have been placed. `rows`: those trades, some days left out or at other costs. None: it never did, or this is another kind of test, whose
+    account takes no entry it cannot pay."""
+    if not _is_future(record):
+        return None
+    from strata.futures.run import DEFAULT_START
+    given, made = _num(((record.get("plan") or {}).get("account") or {}).get("equity")), {r["n"]: float(r["pnl"] or 0) for r in rows}
+    left, trades = DEFAULT_START if given is None else given, sorted(_trades(record), key=lambda t: (t.get("exit_ts") or 0, t.get("id") or 0))
+    for t in trades:
+        left += made.get(t.get("id"), 0.0)
+        if left <= 0:
+            return {"on": t.get("exit_date"), "later": sum(1 for x in trades if x is not t and (x.get("entry_ts") or 0) >= (t.get("exit_ts") or 0))}
+    return None
+
+
+def _future_costs(record: dict) -> dict:
+    """What a contract pays on each side, as its trades were charged when the plan leaves it to the assumption, and the slippage in ticks."""
+    c = (record.get("plan") or {}).get("costs") or {}
+    paid = _num(c.get("commission_per_side"))
+    if paid is None:
+        paid = next((round(float(t.get("commission") or 0) / n, 4) for t in _trades(record) if (n := sum(abs(f.get("contracts") or 0) for f in t.get("fills") or []))), None)
+    return {"commission_per_contract": paid, "slippage_percent": None, "slippage_dollars": None, "slippage_ticks": _num(c.get("slippage_ticks", 1)),
+            "slippage_ticks_target": _num(c.get("slippage_ticks_target", 0))}
+
+
 def costs_setting(record: dict) -> dict:
+    if _is_future(record):
+        return _future_costs(record)
     c = (record.get("plan") or {}).get("costs") or {}
     return {"commission_per_contract": _num(c.get("commission_per_contract")), "slippage_percent": _num(c.get("slippage_percent")),
             "slippage_dollars": _num(c.get("slippage_dollars"))}
+
+
+# ----------------------------------------------------------------------------- how large each of them trades
+def sized(record: dict) -> dict | None:
+    """How large a strategy trades, from its plan: {"key" (equal for two that trade alike), "does" ("trades"), "size" ("1 contract"), "name" (what tells
+    it apart in a name)}; None when its plan does not say. A budget that is a share of the account is as large as that account."""
+    p = record.get("plan") or {}
+    size, acc = p.get("size") or {}, p.get("account") or {}
+    kind, value = str(size.get("type") or "contracts"), _num(size.get("value"))
+    if _is_future(record):
+        kind, value = next(((k, _num(size.get(k))) for k in ("contracts", "risk_dollars", "risk_percent") if size.get(k) is not None), ("contracts", None))
+    capital = _num(acc.get("capital")) or _num(acc.get("equity")) or 0.0
+    if value is None:
+        return None
+    if kind == "contracts":
+        of = [x for x in p.get("positions") or [] if isinstance(x, dict)] or [p]
+        many = [math.gcd(*(int(l.get("quantity") or 1) for l in x["legs"])) for x in of if x.get("legs")]
+        n = int(value * (many[0] if many and len(set(many)) == 1 else 1))   # two of one option in a plan of one unit are two contracts
+        text = f"{n:,} contract{'' if n == 1 else 's'}"
+        return {"key": (kind, n), "does": "trades", "size": text, "name": text, "short": f"{n:,}"}
+    usd = lambda x: money(x).removesuffix(".00")  # noqa: E731
+    does, what = ("risks", "at risk") if kind.startswith("risk") else ("spends", "of premium")
+    if kind.endswith("dollars"):
+        return {"key": (does, value), "does": does, "size": f"{usd(value)} a trade", "name": f"{usd(value)} {what}", "short": None}
+    fixed = acc.get("reinvest") is False
+    return {"key": (does, value * capital / 100) if fixed else (does, value, capital), "does": does, "name": f"{value:g}% {what}", "short": None,
+            "size": f"{value:g}% of {'the first ' if fixed else 'an account of '}{usd(capital)}"}
+
+
+def sizes_apart(records: list[dict], called: dict[str, str]) -> str:
+    """"A trades 1 contract, B 10" when they do not all trade the same size, else ""."""
+    by: dict[tuple, tuple[dict, list[str]]] = {}
+    for r in records:
+        s = sized(r)
+        if s:
+            by.setdefault(s["key"], (s, []))[1].append(called[r["result_id"]])
+    if len(by) < 2:
+        return ""
+    out, does = [], None
+    for s, who in by.values():
+        verb = s["does"] if len(who) == 1 else s["does"][:-1]
+        out.append(f"{_and(who)} {(s['short'] or s['size']) if s['does'] == does else verb + ' ' + s['size']}")
+        does = s["does"]
+    return ", ".join(out)
+
+
+def _and(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
 # ----------------------------------------------------------------------------- can costs be recalculated
@@ -60,6 +176,11 @@ def recostable(record: dict) -> tuple[bool, str]:
         return False, "The result is withheld, so its trades are not used."
     if record.get("kind") != "backtest":
         return False, "Only a backtest has trades whose costs can be recalculated."
+    if _is_future(record):
+        x = (record.get("plan") or {}).get("exits") or {}
+        if not any(x.get(k) for k in ("stop", "targets", "trail")):
+            return False, "Other costs of a futures backtest are not worked out on paper. Change its costs and run it again."
+        return False, "The stop and the target of a futures trade are placed from its filled price, which holds the slippage, so other costs need a new run."
     plan = record.get("plan") or {}
     size = (plan.get("size") or {}).get("type", "contracts")
     if size != "contracts":
@@ -73,6 +194,12 @@ def recostable(record: dict) -> tuple[bool, str]:
         return False, (f"The plan closes positions at {' and '.join(has)}, and this result was made before targets and stops were checked on "
                        f"recorded prices (engine 7.2.3): other fill prices would change when {'those are' if len(has) > 1 else 'it is'} "
                        "reached. Run it again to recalculate its costs.")
+    # a target or stop in percent (or a multiple) of the premium has no premium to stand on when the recorded prices of the legs cancel: the
+    # engine then measures it against the largest loss (Position.trigger_basis), which holds the slippage of the entry
+    if any((ex.get(k) or {}).get(w) is not None for k in ("profit_target", "stop_loss") for w in ("percent", "multiple")) \
+            and any(abs(_recorded_entry(t)) <= 1e-9 for t in _trades(record)):
+        return False, ("In some trades the recorded prices of the legs cancel to a premium of 0.00, so the target or stop was measured against the "
+                       "largest loss, which other costs would change. Run it again to recalculate its costs.")
     if any(ex.get(k) is not None for k in ("underlying_up", "underlying_down")):
         return False, "The plan closes positions on a move of the underlying; such exits are not recalculated."
     if (plan.get("account") or {}).get("daily_loss_limit") is not None:
@@ -192,8 +319,14 @@ def fill(price: float, side: int, slippage_percent: float, slippage_dollars: flo
 def trade_row(t: dict) -> dict:
     """A stored trade in the shape `recost` returns."""
     pnl, comm, slip = float(t.get("pnl") or 0), float(t.get("commissions") or 0), trade_slippage(t)  # as the record's figures count it
-    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
+    return {"n": t.get("id"), "date": t.get("entry_date"), "closed": closed_on(t), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
             "commissions": comm, "slippage": slip}
+
+
+def _recorded_entry(t: dict) -> float:
+    """The cash of a trade's entry at the recorded prices its fills started from (0.0 too when a leg has none: not recostable then)."""
+    return sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100) * (_num(l.get("entry_print")) or 0.0)
+               for l in t.get("legs") or [])
 
 
 def recost_trade(t: dict, commission_per_contract: float, slippage_percent: float, slippage_dollars: float) -> dict:
@@ -219,8 +352,25 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
             comm += q * commission_per_contract
         exit_cash += sign * q * mult * f_out
         before += sign * q * mult * (p_out - p_in)
-    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": entry_cash + exit_cash - comm,
+    pnl = entry_cash + exit_cash - comm
+    return {"n": t.get("id"), "date": t.get("entry_date"), "closed": closed_on(t), "position": t.get("strategy"), "pnl": 0.0 if abs(pnl) < 1e-9 else pnl,  # cash that comes out even is no gain
             "before_costs": before, "commissions": comm, "slippage": slip}
+
+
+def turned(rec: dict, percent: float, dollars: float) -> int:
+    """How many trades would have opened the other way round at this slippage: for a debit where the plan's target or stop is a multiple meant
+    for a credit, or the reverse. A run at these costs gives no figure then (strata.plan.backtest withholds it), so none is given here."""
+    x = (rec.get("plan") or {}).get("exits") or {}
+    target, stop = ((x.get(k) or {}).get("multiple") for k in ("profit_target", "stop_loss"))
+    if target is None and stop is None:
+        return 0
+    credit = target < 1 if target is not None else stop > 1
+    n = 0
+    for t in _trades(rec):
+        cash = sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100)
+                   * fill(float(l["entry_print"]), 1 if l.get("side") == "buy" else -1, percent, dollars) for l in t.get("legs") or [])
+        n += (cash > 0) != credit
+    return n
 
 
 def recost(record: dict, commission_per_contract: float, slippage_percent: float, slippage_dollars: float) -> list[dict]:
@@ -233,6 +383,8 @@ def recost(record: dict, commission_per_contract: float, slippage_percent: float
     ok, why = affordable_at(record, float(commission_per_contract), float(slippage_percent), float(slippage_dollars), [r["pnl"] for r in rows])
     if not ok:
         raise ValueError(why + " It needs a new run.")
+    if n := turned(record, float(slippage_percent), float(slippage_dollars)):
+        raise ValueError(f"At this slippage {n:,} of its trades would have opened for a debit where its target or stop is written for a credit (or the reverse). It needs a new run.")
     return rows
 
 
@@ -289,9 +441,34 @@ def pair_lag(trades_a: list[dict], trades_b: list[dict]) -> int:
     return int(stats.overlap([t for t in list(trades_a) + list(trades_b) if stats._day(t.get("entry_date")) in common])["lag"])
 
 
+def day_by_day(diffs: list[float], dates: list[str] | None, lag: int = 0) -> dict | None:
+    """The mean of day by day differences with the wider of two ranges, and the chance figure that goes with it: days as independent draws, and
+    weeks (or longer, when positions stay open for `lag` days) as the independent draws, so that neighbouring days that move together are not counted
+    as news twice. Every place that judges a gap between two strategies reads it here: two ways of working it out called one gap both "unlikely to be
+    chance" and one that "chance alone often gives" on one page (V14). None when there is nothing to judge."""
+    n = len(diffs)
+    if n < 2:
+        return None
+    found, mean = [], sum(diffs) / n
+    m = stats.mean_interval(diffs) if not lag else None
+    if m and m["low"] is not None:
+        found.append({"mean": m["mean"], "low": m["low"], "high": m["high"], "t": m["t"], "p_value": m["p_value"], "method": "t"})
+    if dates and len({round(x, 2) for x in diffs}) > 1:
+        from scipy import stats as _st
+        b = stats.block_mean_interval(diffs, dates, lag + 1)
+        if b["low"] is not None:
+            half, df = (b["high"] - b["low"]) / 2, b["blocks"] - 1
+            se = half / float(_st.t.ppf(0.975, df))
+            if se > 0:
+                found.append({"mean": mean, "low": b["low"], "high": b["high"], "t": mean / se, "p_value": float(2 * _st.t.sf(abs(mean) / se, df)), "method": "weeks"})
+    return max(found, key=lambda x: x["high"] - x["low"]) if found else None
+
+
 def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None,
-           lag: int = 0) -> dict:
-    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used.
+           lag: int = 0, first: tuple | None = None, second: tuple | None = None, apart: str = "") -> dict:
+    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used. `first`, `second`: (what each
+    trade of that side made on them, the most one can lose, only bought), for `insight.gap_luck`: `luck` says why nothing is said about chance.
+    `apart`: how their sizes differ (`sizes_apart`); then nothing is said about chance either, for the gap is of the sizes as much as of the rules.
     `lag` (see `pair_lag`): when positions stay open across later shared sessions, neighbouring differences are not independent
     and the test is the Hansen-Hodrick one of `stats.session_mean_interval` (none with too few non-overlapping stretches); the
     sign test, which needs independent sessions, is then not given."""
@@ -310,7 +487,7 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
         mi = None if len(diffs) < 2 else {"mean": s["mean"], "low": s["low"], "high": s["high"], "t": s["t"], "p_value": s["p_value"],
                                           "standard_error": s["standard_error"]}
     else:
-        mi = stats.mean_interval(diffs)
+        mi = day_by_day(diffs, common) or stats.mean_interval(diffs)
     na, nb = a_label or a_id, b_label or b_id
     n = len(common)
     fixed = n > 1 and len(set(rounded)) == 1 and rounded[0] != 0  # the same amount on every session: a cost, not chance
@@ -322,7 +499,7 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
     out = {"a": a_id, "b": b_id, "n": n, "mean_difference": mi["mean"] if mi else (diffs[0] if n == 1 else None),
            "interval_95": iv, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
            "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed or lag else sign_test(a_better, b_better),
-           "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else "t",
+           "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else (mi or {}).get("method", "t"),
            "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top],
            # the sessions only one of the two traded, which the paired test leaves out (users r2 A5: the one session that made the
            # difference between two totals was hidden behind "made exactly the same on every one")
@@ -330,8 +507,15 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
                      "b": {"sessions": len(set(b) - set(a)), "net": round(sum(b[d] for d in set(b) - set(a)), 2) + 0.0}}}
     if withheld:
         out["withheld"] = withheld
+    if not fixed and any(rounded):
+        out["luck"] = UNLIKE if apart else gap_luck(diffs, (na, *(first or ([], 0.0, False))), (nb, *(second or ([], 0.0, False))), "session")
+    if apart:
+        out["sizes"] = apart
     out["verdict"] = _pair_verdict(out, na, nb)
     return out
+
+
+UNLIKE = "The two trade different sizes, so that does not say which rule is better."
 
 
 def _alone_words(pr: dict, na: str, nb: str) -> str:
@@ -357,6 +541,10 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
     if pr.get("same_every_session"):
         return (f"Over the {n:,} sessions both traded, {na} made exactly {money(abs(m))} a session {'more' if m >= 0 else 'less'} than "
                 f"{nb} on every one: a fixed difference (such as a cost), not a matter of chance, so no test is made.")
+    if pr.get("luck") and m is not None:
+        seen = f"{n:,} sessions" if n != 1 else "one session"
+        gap = f"{na} made {money(abs(m))} a session {'more' if m >= 0 else 'less'} than {nb} on average" if round(m, 2) else f"{na} and {nb} made the same on average"
+        return f"Over the {seen} both traded, {gap}{f' (its 95% range is {money(iv[0])} to {money(iv[1])} a session)' if iv and n >= RANGE_FROM else ''}. {pr['luck']}"
     if iv is None and pr.get("withheld") and m is not None:
         return (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} made {money(abs(m))} a session "
                 f"{'more' if m >= 0 else 'less'} than {nb} on average. No range or chance figure is given: {pr['withheld']}.")
@@ -384,8 +572,6 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
         p = p_adjusted if tests > 1 and p_adjusted is not None else pr.get("p_value")
         verdict = (f"{lead} That is unlikely to be chance alone: with no real difference, one this large would come up "
                    f"{times_in_100(p)}" + (f" allowing for the {tests} pairs compared" if tests > 1 else "") + f" ({rng}, does not include zero).")
-    if n < 30:
-        verdict += " Fewer than 30 sessions are too few to say much."
     return verdict
 
 
@@ -413,9 +599,10 @@ def scope_figures(rows: list[dict]) -> dict:
         run += v
         eq.append([d, run])
     dd = drawdown_dollars(eq)
-    months: dict = {}
-    for d, v in sess.items():
-        months[d[:7]] = months.get(d[:7], 0.0) + v
+    months: dict = {}   # by the day a trade was closed, as on the page of the result
+    for r in rows:
+        k = str(r.get("closed") or r.get("date") or r.get("entry_date"))[:7]
+        months[k] = months.get(k, 0.0) + float(r["pnl"] or 0)
     return {"trades": len(rows), "net": net, "before_costs": before, "costs": before - net,
             "win_rate_percent": 100 * sum(1 for p in pnl if p > 0) / len(pnl) if pnl else None,
             "average": net / len(pnl) if pnl else None, "median": statistics.median(pnl) if pnl else None,
@@ -461,6 +648,9 @@ def plan_line(record: dict) -> str:
     shows for each position, comparison signs in words), or, for a plan without positions, its legs and when it trades
     ("a call every session")."""
     plan = record.get("plan") or {}
+    if _is_future(record):
+        from strata.plan import words
+        return words.title(plan).split(": ", 1)[-1]
     where = ((plan.get("entry") or {}).get("where") or plan.get("where") or [])
     positions = [p for p in plan.get("positions") or [] if isinstance(p, dict)]
     if positions:
@@ -569,12 +759,42 @@ def same_on(ps: dict[str, dict[str, float]], dates: list[str], names: dict[str, 
 
 
 # ----------------------------------------------------------------------------- the comparison
+@functools.lru_cache(maxsize=64)
+def _behind_new_york(zone: str) -> int | None:
+    """How many minutes a clock stands behind New York's all year; None where it is not the same all year, or no such clock is known."""
+    try:
+        there, ny = ZoneInfo(zone), ZoneInfo("America/New_York")
+        off = {(at.replace(tzinfo=ny).utcoffset() - at.replace(tzinfo=there).utcoffset()).total_seconds() // 60
+               for at in (datetime(2024, 1, 1, 12) + timedelta(days=k) for k in range(366))}
+    except (KeyError, OSError, ValueError, TypeError):
+        return None
+    return int(off.pop()) if len(off) == 1 else None
+
+
+def _one_clock(x):
+    """A plan with every time of day said in New York time where that is one time all year: 07:00 in Los Angeles is 10:00, one rule and not two."""
+    if isinstance(x, list):
+        return [_one_clock(y) for y in x]
+    if not isinstance(x, dict):
+        return x
+    at, zone = re.fullmatch(r"(\d\d?):(\d\d)", str(x.get("clock"))), x.get("zone")
+    off = _behind_new_york(str(zone)) if at and zone else None
+    if off:
+        m = int(at[1]) * 60 + int(at[2]) + off
+        if 0 <= m < 1440:
+            x = {**x, "clock": f"{m // 60:02d}:{m % 60:02d}", "zone": "America/New_York"}
+    return {k: _one_clock(v) for k, v in x.items()}
+
+
 def _strategy_key(record: dict) -> str:
     plan = {k: v for k, v in (record.get("plan") or {}).items() if k not in ("costs", "assumptions")}
-    return json.dumps(plan, sort_keys=True)
+    return json.dumps(_one_clock(plan), sort_keys=True)
 
 
 def _cost_words(c: dict) -> str:
+    if c.get("slippage_ticks") is not None:
+        n = c["slippage_ticks"]
+        return f"${(c.get('commission_per_contract') or 0):.2f} a contract a side and {n:g} tick{'' if n == 1 else 's'} of slippage"
     return (f"${(c.get('commission_per_contract') or 0):.2f} a contract and {(c.get('slippage_percent') or 0):g}% slippage"
             + (f" plus ${c['slippage_dollars']:.2f} a share" if c.get("slippage_dollars") else ""))
 
@@ -643,12 +863,16 @@ def cost_grid(records: list[dict], oks: dict | None = None, common: list[str] | 
     return out
 
 
-def view(records: list[dict], costs: dict | None = None) -> dict:
+def view(records: list[dict], costs: dict | None = None, called: dict[str, str] | None = None) -> dict:
     """CompareView (CONTRACT C) of 2 to 12 confirmed backtests. `costs` = {commission_per_contract, slippage_percent,
-    slippage_dollars} (any may be left out: the test's own value is kept) recalculates every test that allows it."""
-    recs = [r for r in records if isinstance(r, dict)]
+    slippage_dollars} (any may be left out: the test's own value is kept) recalculates every test that allows it. `called`: a
+    name for each id, when the caller has better ones than the labels and questions (strata.plan.sidebyside)."""
+    recs = [as_compared(r) for r in records if isinstance(r, dict)]
     if not 2 <= len(recs) <= 12:
         raise ValueError("A comparison takes 2 to 12 backtests.")
+    futures = sum(_is_future(r) for r in recs)
+    if futures and futures != len(recs):
+        raise ValueError("A futures backtest and an options or shares backtest cannot be set side by side: compare futures backtests with futures backtests.")
     bad = [r.get("result_id") for r in recs if r.get("kind") != "backtest" or not confirmed(r)]
     if bad:
         raise ValueError(f"Only confirmed backtests can be compared; not: {', '.join(str(b) for b in bad)}.")
@@ -658,7 +882,7 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
     # a result of one `run_backtests` call shares the call's question with the others; its own label is what tells it apart
     labels = {r["result_id"]: str((((r.get("origin") or {}).get("batch") or {}).get("label")) or r.get("question") or r["result_id"])
               for r in recs}
-    names = dict(zip(ids, short_names([labels[i] for i in ids])))
+    names = called or dict(zip(ids, short_names([labels[i] for i in ids])))
     items, rows, notes = [], {}, []
     oks = {r["result_id"]: recostable(r) for r in recs}
     for r in recs:
@@ -680,24 +904,34 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
                                 + (f", from {day_words(common[0])} to {day_words(common[-1])}." if common else ".")))
     # The full scope's largest fall is the result's own (from its account, day by day), when the trades are its own: a running
     # total of profit by ENTRY date moves a position held past its entry session to that day and gave another number under
-    # the same name. The shared-sessions scope and figures at recalculated costs can only be by entry date, and say so.
+    # the same name. The shared-sessions scope, figures at recalculated costs and a result without some of its trades can only be by entry date, and say so.
     held = False
     for r, it in zip(recs, items):
         own = _num((r.get("figures") or {}).get("max_drawdown_dollars"))
         f = full["items"][it["id"]]
-        held = held or any(str(t.get("exit_time") or "")[:10] > str(t.get("entry_date") or "") for t in _trades(r))
+        held = held or any(str(t.get("exit_time") or t.get("exit_date") or "")[:10] > str(t.get("entry_date") or "") for t in _trades(r))
         if own is not None and not it["recosted"]:
             f["max_drawdown_dollars"], f["drawdown_basis"] = own, "account"
         else:
             f["drawdown_basis"] = "entry_date"
         com["items"][it["id"]]["drawdown_basis"] = "entry_date"
     if held:
-        notes.append("Some positions were held past the session they were entered on. Over the shared sessions (and at recalculated costs) "
-                     "each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, not of the "
-                     "account day by day.")
+        notes.append("Some positions were held past the session they were entered on. Over the shared sessions, at recalculated costs and with "
+                     "trades left out, each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, "
+                     "not of the account day by day.")
     ps = {i: per_session(rs) for i, rs in rows.items()}
     trades = {r["result_id"]: _trades(r) for r in recs}  # recalculated costs keep the same trades, so the same overlap
-    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b])) for a, b in combinations(ids, 2)]
+    limits = {r["result_id"]: _num((r.get("figures") or {}).get("largest_max_loss")) for r in recs}
+
+    def side(i: str, other: str) -> tuple:   # its trades on the sessions the other traded too
+        return ([float(x["pnl"] or 0) for x in rows[i] if str(x["date"]) in ps[other]], limits[i], only_bought(trades[i]))
+    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b]), first=side(a, b), second=side(b, a),
+                    apart=sizes_apart([r for r in recs if r["result_id"] in (a, b)], names)) for a, b in combinations(ids, 2)]
+    for p in pairs:
+        if p.get("luck"):   # no chance figure stands where nothing is said about chance, and no range over a few sessions
+            p.update(p_value=None, t=None, sign_p_value=None, **({"interval_95": None} if p["n"] < RANGE_FROM or p.get("sizes") else {}))
+            if p.get("sizes"):
+                p["verdict"] = _pair_verdict(p, names[p["a"]], names[p["b"]])
     tested = [p for p in pairs if p["p_value"] is not None]
     if len(tested) > 1:  # several pairs on one page: each chance figure allows for all of them (Holm)
         for p, adj in zip(tested, holm([p["p_value"] for p in tested])):
@@ -710,6 +944,8 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
             p["p_adjusted"] = p["p_value"]
     if any(s != sets_of[0] for s in sets_of[1:]):
         notes.append(f"The tests did not trade on the same sessions; on the {len(common):,} sessions all of them traded the comparison is like for like.")
+    if futures:
+        notes.append("A futures trade counts on the trade date it was entered on, which begins at 18:00 New York time the evening before.")
     if len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) > 1:
         notes.append("The tests are on different instruments.")
     if not costs and len({json.dumps(costs_setting(r), sort_keys=True) for r in recs}) > 1:

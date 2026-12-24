@@ -1,0 +1,21 @@
+The last whole runs of Strata 14, 24 December 2026 (Pacific), Apple M1, 8 GB, macOS 14.3.1. Each from a copy of the named revision that nothing else touched, the Mac application from the project folder.
+
+Engine and data (backend/tests), revision 245260b: 8058 tests, 0 failures, 0 errors, 298 skipped, 896 s. Skipped because:
+   201  set STRATA_REGRESSION=studies or all to re-run the plans on the stored history
+    57  set STRATA_REGRESSION=studies to re-run the plans on the stored history
+    15  the owner's stored results are not here
+    12  live provider tests are opt-in: set STRATA_LIVE=1
+     5  the owner's stored results are not on this computer
+     4  the real market data is not present
+     1  set STRATA_REGRESSION=studies or all to compile the regression plans on the stored history
+     1  Linux only: getrusage there would count its parent's memory against a newly started worker; this checks that the worker is not charged for it
+     1  no stored plan results here
+     1  the development sets are read against real stored SPY/QQQ/IWM history, which this data directory does not have
+
+Pages (frontend/e2e, Chrome, real engine, invented market, a stand-in for Claude), revision 76fe219: 227 passed (5.5m)
+  The runs before it. 7e38cc1 (10:29): 219 passed, 1 failed, 6 not run: a test read a page before its charts were drawn; the test waits now (529915f). 24c3870 (11:10) and d89030d (11:44): 226 passed each.
+Page logic (frontend/unit.mjs), revision 76fe219: 197 passed.
+The Mac application (macos/lifecycle_test.py), revision 24c3870: 69 of 70, see mac_application.txt. The last one passes since a024e09.
+The fast calculation against the slow one, whole records compared, revision 245260b: 38 of 38 kinds of plan the same.
+
+Strata 13, untouched (bd0d948), the same Mac: engine 4,926 passed, 1 failed, 298 skipped; pages 164 passed.

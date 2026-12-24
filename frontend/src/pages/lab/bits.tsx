@@ -46,7 +46,7 @@ export function StatTile({ label, value, sub, tone, onClick, hint }: { label: Re
     <>
       <div className="text-xs dim flex items-center gap-1">{label}{hint && <Tip content={hint}><Info className="size-3 text-faint" /></Tip>}</div>
       <div className={cn("num mt-1 leading-7 font-medium tracking-tight whitespace-nowrap", String(value ?? "").length > 10 ? "text-[17px]" : "text-[22px]", tone)}>{value}</div>
-      {sub && <div className="mt-0.5 text-xs dim truncate">{sub}</div>}
+      {sub && <div className="mt-0.5 text-xs dim">{sub}</div>}
     </>
   );
   return onClick ? (

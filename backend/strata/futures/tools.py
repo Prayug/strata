@@ -8,10 +8,13 @@ problems that name their place in the plan, as the toolkit does.
 from __future__ import annotations
 
 import hashlib
+import json
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from strata.data.store import DatasetKey
 from strata.futures import plan as P
 from strata.futures import render as R
 from strata.futures import sessions, specs
@@ -107,7 +110,7 @@ def series_refusal(node, fs, want: T.Series | None = None) -> str | None:
         return None
     root = node.symbol.upper()
     try:
-        ch = fs.choose(node.symbol, want, node.bar_minutes)
+        ch = fs.choose(node.symbol, want, node.bar_minutes, node.period)
     except LookupError as e:
         ch, why = None, str(e)
     if ch is not None and (not want.provider or ch.get("provider") == want.provider) and (not want.id or ch.get("id") == want.id):
@@ -150,23 +153,16 @@ def describe_plan(node, store) -> dict:
     fs = _fs(store)
     spec = specs.get(node.symbol, fs.m)
     try:
-        ch = fs.choose(node.symbol, node.series, node.bar_minutes)
+        ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
     except LookupError:
         ch = {}
-    first = str(node.period.start) if node.period.start else ch.get("first")
-    last = str(node.period.end) if node.period.end else ch.get("last")
-    info = None
-    if ch:
-        info = P._info_of(fs, ch, node, spec)
-        if ch.get("priced_from") and not getattr(info, "priced_from", None):
-            # V13 integration: a micro priced from its mini's bars says so in check_plan's reading too, as the run's reading does
-            import dataclasses
-            info = dataclasses.replace(info, priced_from=ch["priced_from"])
-        if info.kind == "contract" and not node.period.start and info.front_from:
-            first = max(first or "", str(info.front_from))
-    return {"kind": node.kind, "reading": R.sentence(node, info, spec, first, last), "parts": R.parts(node, info, spec, first, last),
-            "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec),
-            "series": {k: ch.get(k) for k in ("provider", "id", "res", "kind", "priced_from", "why")}}
+    info = P._info_of(fs, ch, node, spec) if ch else None
+    # the trade dates the run will read, not the ones asked: the run's own reading names the same two
+    first, last = (str(ch["dates"][0]), str(ch["dates"][-1])) if ch.get("dates") else (None, None)
+    said = P.cautions(node, store)
+    return {"kind": node.kind, "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last),
+            "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "cautions": said,
+            "series": {k: ch.get(k) for k in ("provider", "id", "res", "kind", "priced_from", "why", "contracts", "left_out")}}
 
 
 def check_plan(plan, store) -> dict:
@@ -189,16 +185,27 @@ END_OF_DATA_NOTICE = ("The last trade was still open when the stored data ended 
                       "the record and its figures are unchanged.")
 
 LEFT_OUT_WORDS = {"no_bars": "no bars are stored for it", "window_missing": "a window has no bars on it", "window_incomplete": "a window is incomplete",
+                  "window_between_bars": "a window begins or ends inside a stored bar",
                   "windows_overlap": "the condition's window and the window measured overlap, so the second does not come after the first",
                   "holiday": "it is a holiday or short session", "spans_roll": "it spans a contract roll", "not_enough_history": "there is not enough history before it",
                   "not_aligned": "the bars do not line up with the clock times asked", "no_bar": "there is no bar at the moment asked",
-                  "distance_unavailable": "the distance could not be worked out", "path_incomplete": "the stored bars do not finish the path"}
+                  "market_closed": "the market is closed at the moment asked (17:00 to 18:00 New York time)",
+                  "distance_unavailable": "the distance could not be worked out", "path_incomplete": "the stored bars stop before the end of the time measured",
+                  "path_too_short": "the time measured ends before its first bar does",
+                  "already_beyond_high": "the price was already beyond the high when the watch began", "already_beyond_low": "the price was already beyond the low when the watch began"}
+# why an entry of a backtest was not made, one phrase each: "N entries were not made because ..."
+SKIP_WORDS = {"no_bar": "no bar starts within five minutes of them", "market_closed": "the market is closed at that time (17:00 to 18:00 New York time)",
+              "after_flat": "they come at or after the flat time", "incomplete_window": "the window has too few bars on those dates, or begins or ends inside one",
+              "max_open_trades": "as many trades as the plan allows were open", "max_contracts": "the size is over the plan's limit of contracts",
+              "max_trades_per_day": "the plan's number of trades a day was reached", "daily_loss_limit": "the daily loss limit was reached",
+              "risk_too_small": "one contract risks more than the plan allows", "distance_unavailable": "the distance of a stop or target could not be worked out yet",
+              "segment_end": "the contract's bars end there, at a roll", "end_of_data": "the stored bars end there"}
 
 
 def cut_by_data_end(rec: dict) -> set:
     """Ids of the trades a stored backtest names flat_at / max_minutes that the end of the stored data closed (records made before
     engine rule 9). The record is never rewritten: views name them end_of_data and carry END_OF_DATA_NOTICE (round r1, w6)."""
-    if rec.get("kind") != "backtest":
+    if rec.get("kind") != "backtest" or "cautions" in rec:  # a record that carries its cautions (V14) names every exit as it was
         return set()
     from strata.futures.web import _cut_by_data_end
     try:
@@ -218,7 +225,7 @@ def empty_lead(rec: dict) -> str:
         ent = rec.get("entries") or {}
         sk = sorted(((k, int(v)) for k, v in (ent.get("skipped") or {}).items() if isinstance(v, (int, float)) and v) if isinstance(ent.get("skipped"), dict)
                     else (), key=lambda x: -x[1])
-        why = "; ".join(f"{n} because of {k.replace('_', ' ')}" for k, n in sk[:3])
+        why = "; ".join(f"{n} because {SKIP_WORDS.get(k, k.replace('_', ' '))}" for k, n in sk[:3])
         return "No trade was made" + (f": every entry was skipped ({why})." if why else ".")
     td = rec.get("trade_dates") or {}
     n = td.get("in_period") if isinstance(td, dict) else None
@@ -286,6 +293,7 @@ def brief(rec: dict) -> dict:
 EXIT_WORDS = {"stop": "the stop", "target": "a target", "trail": "the trailing stop", "break_even": "the stop moved to break-even",
               "max_minutes": "the time limit (max_minutes)", "flat_at": "the planned flat time", "session_end": "the end of the trade date's session",
               "roll": "the roll to the next contract", "end_of_data": "the end of the stored data (not a rule of the plan)",
+              "data_end_early": "the last bar before the planned time, where that date's bars stop (an early close, or bars that are missing)",
               "daily_loss_limit": "the daily loss limit"}
 
 
@@ -386,11 +394,44 @@ def trade(rec: dict, n: int) -> dict:
     return _error("not_found", f"trade {n} is not in result {rec.get('result_id')}")
 
 
-def rows(rec: dict, which: str = "all", sort: str = "time", offset: int = 0, limit: int = 50) -> dict:
-    rs = list(rec.get("_rows") or [])
-    if which not in (None, "", "all"):
-        rs = [r for r in rs if r.get("outcome") == which or r.get("window") == which or r.get("side") == which]
-    return {"result_id": rec.get("result_id"), **_page(rs, offset, limit)}
+def _came_out(kind: str, r: dict) -> str | None:
+    """How one row of a study came out, as `which` names it; None in a study that only measures."""
+    if kind == "time_to_move":
+        return "reached" if r["reached"] else "not_reached"
+    if kind == "session_conditional":
+        return "qualified" if r["qualifies"] else "not_qualified"
+    return r["first"] or "neither" if kind == "opening_range" else r["outcome"] or "not_broken" if kind == "level_break" else r.get("outcome")
+
+
+CAME_OUT = {"first_passage": ("target", "stop", "both_in_one_bar", "neither"), "time_to_move": ("reached", "not_reached"), "session_conditional": ("qualified", "not_qualified"),
+            "level_break": ("continuation", "reversal", "neither", "both_in_one_bar", "undecided_in_break_bar", "not_broken"), "opening_range": ("high", "low", "same_bar", "neither")}
+ROW_GROUP = {"first_passage": "side", "level_break": "side", "sessions": "window", "time_to_move": "move", "excursion": "entry_clock", "time_profile": "start_window_zone"}  # `group`
+ROW_VALUE = {"sessions": "range_points", "opening_range": "range_points", "session_conditional": "then_change_points", "excursion": "up_points", "time_profile": "abs_change",
+             "relationship": "first_change"}  # what `sort` goes by when no other value is named; the others by `minutes`, how long it took
+
+
+def rows(rec: dict, which: str | None = None, group: str | None = None, sort: str | None = None, by: str | None = None) -> dict:
+    """The rows behind a futures study: {"items", and "sorted_by" when they are sorted by a value}, or the error that says what can be asked for.
+    `which`: how a row came out; `group`: its window, side, move or time (either takes the words of both, since a reader does not know which is
+    which); `by`: the value `sort` goes by."""
+    rs, kind = list(rec.get("_rows") or []), ((rec.get("plan") or {}).get("measure") or {}).get("type")
+    word = lambda v: f"{v:g}" if isinstance(v, float) else str(v)  # noqa: E731
+    of = [{_came_out(kind, r), word(r[ROW_GROUP[kind]]) if kind in ROW_GROUP else None} for r in rs]
+    known = ["all", *CAME_OUT.get(kind, ()), *dict.fromkeys(word(r[ROW_GROUP[kind]]) for r in rs if kind in ROW_GROUP)]
+    values = [k for k in dict.fromkeys(k for r in rs for k in r) if any(isinstance(r.get(k), (int, float)) and not isinstance(r[k], bool) for r in rs)]
+    asked = {"which": (which, known), "group": (group, known), "sort": (sort, ["date", "date_desc", "value", "value_desc"]), "by": (by, values)}
+    for name, (v, allowed) in asked.items():
+        said = str(v or "").strip().lower()
+        if said and said not in allowed and rs:
+            return _error("invalid_arguments", f"`{name}` must be one of: {', '.join(allowed)}; {v!r} was given.")
+        asked[name] = said
+    keep = {asked["which"], asked["group"]} - {"", "all"}
+    rs = [r for r, words in zip(rs, of) if keep <= words]
+    if asked["sort"] in ("value", "value_desc"):
+        k, turn = asked["by"] or ROW_VALUE.get(kind, "minutes"), -1 if asked["sort"] == "value_desc" else 1
+        rs = sorted((r for r in rs if r.get(k) is not None), key=lambda r: turn * r[k]) + [r for r in rs if r.get(k) is None]
+        return {"items": rs, "sorted_by": k}
+    return {"items": rs[::-1] if asked["sort"] == "date_desc" else rs}
 
 
 def chart(rec: dict) -> dict:
@@ -400,15 +441,15 @@ def chart(rec: dict) -> dict:
             run += t["pnl"]
             eq.append({"x": t["exit_time"], "y": round(run, 2)})
         return {"result_id": rec.get("result_id"), "type": "line", "x": "exit time (UTC)", "y": "cumulative net dollars", "points": eq}
-    return {"result_id": rec.get("result_id"), "type": "table", "rows": (rec.get("_rows") or [])[:500]}
+    return {"result_id": rec.get("result_id"), "type": "table", "rows": rec.get("_rows") or []}
 
 
-def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int = 5) -> dict:
+def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int = 5, series: T.Series | None = None) -> dict:
     from datetime import date as _d
     fs = _fs(store)
     d = _d.fromisoformat(date)
     root = specs.parse_series(symbol)["root"] if "." in symbol or any(c.isdigit() for c in symbol) else symbol.upper()
-    s = T.Series(id=symbol) if root != symbol.upper() else T.Series()
+    s = series or (T.Series(id=symbol) if root != symbol.upper() else T.Series())
     try:
         frame, info, _ = fs.load_plan(root, s, step_minutes, T.Period(start=d, end=d))
     except LookupError as e:
@@ -419,19 +460,45 @@ def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int 
 
 
 def compare(recs: list[dict]) -> dict:
-    """Futures backtests side by side, and each one's result over the trade dates all of them traded."""
-    items, common = [], None
-    for r in recs:
-        days = {t["trade_date"] for t in r.get("_trades") or []}
-        common = days if common is None else common & days
-    for r in recs:
-        f = r.get("figures") or {}
-        both = [t for t in r.get("_trades") or [] if t["trade_date"] in (common or set())]
-        items.append({"result_id": r.get("result_id"), "symbol": r.get("symbol"), "status": r.get("status"), "reading": r.get("reading"),
-                      "trades": f.get("trades"), "net_pnl": f.get("net_pnl"), "win_rate_percent": f.get("win_rate_percent"), "average_trade": f.get("average_trade"),
-                      "max_drawdown_dollars": f.get("max_drawdown_dollars"), "sizing": r.get("sizing"),
-                      "on_common_dates": {"trades": len(both), "net_pnl": round(sum(t["pnl"] for t in both), 2)}})
-    return {"items": items, "common_trade_dates": len(common or ()), "note": "No cost grid for futures; each result's own costs are inside its figures."}
+    """Futures backtests side by side, each one's result over the trade dates on which all of them entered a trade, and how far two of them are apart."""
+    from strata.plan import compare as CP
+    from strata.plan.insight import confirmed
+    entered = [[(t.get("entry_trade_date") or t["trade_date"], t["pnl"]) for t in r.get("_trades") or []] for r in recs]
+    common = set.intersection(*({d for d, _ in x} for x in entered)) if entered else set()
+    items = []
+    for r, x in zip(recs, entered):
+        f, plan = r.get("figures") or {}, r.get("plan") or {}
+        both = [p for d, p in x if d in common]
+        items.append({"result_id": r.get("result_id"), "symbol": r.get("symbol"), "status": r.get("status"), "reading": r.get("reading"), "direction": plan.get("direction"),
+                      **({"seed": plan.get("seed", 0)} if plan.get("direction") == "random" else {}),
+                      "trades": f.get("trades"), "net_pnl": f.get("net_pnl"), "total_costs": f.get("total_costs"), "win_rate_percent": f.get("win_rate_percent"),
+                      "average_trade": f.get("average_trade"), "max_drawdown_dollars": f.get("max_drawdown_dollars"), "sizing": r.get("sizing"),
+                      "on_common_dates": {"trades": len(both), "net_pnl": round(sum(both), 2)}})
+    pairs = [{k: p[k] for k in ("a", "b", "n", "mean_difference", "interval_95", "p_value", "verdict")} for p in CP.view(recs)["pairs"]] if all(confirmed(r) for r in recs) else []
+    return {"items": items, "common_trade_dates": len(common), "pairs": pairs,
+            "note": "No cost grid for futures; each result's own costs are inside its figures. Two runs of one rule, one long and one short, need not trade at the same moments, "
+                    "so the gap between them is not the side alone."}
+
+
+def identity(rec: dict, store) -> str:
+    """What a futures result is a calculation of, besides its plan: every stored dataset it read with the version it read (its own bars, the finer
+    ones inside them, the other instrument's), how those series were chosen and joined, and what is set for its contract. Part of its id: before
+    V14 only its own series was, so a plan asked again on finer bars, or beside other prices, was answered with the result of the old ones."""
+    read = sorted([x["for"], x["dataset"], x["version"]] for x in rec["bars_read"])
+    said = {k: v for k, v in rec["series"].items() if k not in ("left_out", "stored_trade_dates")}  # the other instrument's series is in it too
+    return hashlib.sha256(json.dumps([read, said, asdict(specs.get(rec["symbol"], _fs(store).m))], sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def terms(symbol: str, store) -> dict:
+    """What is set for a contract that its results are worked out with. Kept with each result (V14), so that its page can say when it is set otherwise."""
+    spec = asdict(specs.get(symbol, _fs(store).m))
+    return {k: spec[k] for k in ("root", "multiplier", "tick_size", "commission_per_side", "calendar", "months", "expiration", "last_trade_ny")}
+
+
+def still_stored(rec: dict, store) -> bool:
+    """Is every dataset a futures result read stored in the version it read? Not when one was written to while it was calculated."""
+    fs = _fs(store)
+    return all(x["days"] is not None and fs.m.head(DatasetKey.parse(x["dataset"])).get("version", "") == x["version"] for x in rec["bars_read"])
 
 
 def mark(store) -> str:
@@ -472,7 +539,10 @@ def account_path(rec: dict, convention: str = "conservative") -> list[dict]:
             tr = [alt.get(i) or cons[i] for i in rec["_optimistic_ids"]]
         else:  # records stored before the list was kept
             tr = [alt.get(t["id"], t) for t in tr]
-    return [{k: t.get(k) for k in keys} for t in tr]
+    from strata.futures.engine import _AT_CLOSE
+    # a stop or a target ends a trade inside its last bar: what that bar did besides may have come after the trade was closed (V14: an intraday trailing
+    # threshold was raised by a high of the stop's own minute as if it were certain, and accounts whose end nobody can tell were counted as failed)
+    return [{**{k: t.get(k) for k in keys}, "exit_inside": t.get("exit_reason") not in _AT_CLOSE} for t in tr]
 
 
 # ------------------------------------------------------------------ what the toolkit's run tools do, until hooks P2-P6 are applied
@@ -499,9 +569,10 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     # V13 (saved-results, w2-RS F1): the id carries the engine and the code fingerprint like every other result, so a plan run by
     # other code is stored beside the old record instead of being taken for it
     code = code_fingerprint()
-    key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+    read = identity(raw, store)
+    key = read + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
     rec = {"result_id": RS.plan_id(node, key), "created": datetime.now(timezone.utc).strftime(T.ISO_FORMAT),
-           "question": (question or "")[:2000], **raw, "code_fingerprint": code}
+           "question": (question or "")[:2000], **raw, "contract_set": terms(node.symbol, store), "data_fingerprint": read, "code_fingerprint": code}
     if results is not None:
         rec = store_record(rec, results, node=node, key=key, store=store)
     return {"brief": brief(rec), "record": rec}

@@ -13,7 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let limit = Proc.raiseFileLimit()
-        Log.say("==== Strata \(Config.version) (\(Config.build)) opened, process \(getpid()); open files allowed: \(limit); copy of Strata: \(Config.checkout)")
+        Log.say("==== \(Config.appName) \(Config.version) (\(Config.build)) opened, process \(getpid()); open files allowed: \(limit); copy of Strata: \(Config.checkout)"
+                + (Config.carried == nil ? "" : " (its Python environment and data only; the code is carried by this application)"))
         NSApp.appearance = NSAppearance(named: .darkAqua)
         buildMenus()
         main = MainWindow()
@@ -166,10 +167,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case "retry": startAgain("Try Again")
         case "logs": LogWindow.shared.show()
         case "copy": copyDiagnostics(nil)
-        case "locate": locate()
         case "quit": NSApp.terminate(nil)
-        default: break
+        default:
+            switch Offer(rawValue: name) {
+            case .locate: locate()
+            case .finish: UpdatesWindow.shared.finish()
+            case .setup: setUpInTerminal(anew: false)
+            case .setupAnew: setUpInTerminal(anew: true)
+            case .data: chooseDataFolder(nil)
+            case .usual: useUsualDataFolder(nil)
+            case .empty: Engine.shared.bringUpAnew("new-folder", failed: "The folder could not be made")
+            case .without: Engine.shared.bringUpAnew("new-database", failed: "The database could not be made")
+            case nil: break
+            }
         }
+    }
+
+    // MARK: the data folder
+
+    /// Its owner names the folder the library is in, or an empty one for a new library. The helper looks at it first; it is
+    /// remembered for this application (commands in a terminal go on using the folder named in .env) and Strata starts on it.
+    @objc func chooseDataFolder(_ sender: Any?) {
+        #if STRATA_TEST
+        let chosen: String? = TestChannel.preset("data_folder")
+        #else
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = "Choose the folder that holds your Strata library, or an empty folder for a new one."
+        panel.prompt = "Use This Folder"
+        let now = Config.dataFolder ?? Engine.shared.shown.dataDir
+        if !now.isEmpty { panel.directoryURL = URL(fileURLWithPath: now).deletingLastPathComponent() }
+        let chosen: String? = panel.runModal() == .OK ? panel.url?.path : nil
+        #endif
+        guard let path = chosen else { return }
+        DispatchQueue.global().async {
+            let r = Helper.run(["folder", path], seconds: 60)
+            onMain {
+                guard case .success(let reply) = r, let kind = reply.json["kind"] as? String, let at = reply.json["path"] as? String else {
+                    var why = ""
+                    if case .failure(let w) = r { why = w }
+                    if case .success(let reply) = r { why = reply.json["error"] as? String ?? "" }
+                    Ask.tell("data_unread", title: "That folder could not be looked at", text: why)
+                    return
+                }
+                let said = reply.json["sentence"] as? String ?? ""
+                if kind == "other" {
+                    Ask.tell("data_other", title: "That folder cannot be used", text: said)
+                    return
+                }
+                if Engine.shared.shown.phase == .running, at == Engine.shared.shown.dataDir {
+                    Ask.tell("data_same", title: "That is the folder Strata is using", text: said)
+                    return
+                }
+                if kind == "empty", Ask.choose("data_empty", title: "Start with an empty library there?", text: said, buttons: ["Start with an Empty Library", "Cancel"]) != 0 { return }
+                self.useDataFolder(at)
+            }
+        }
+    }
+
+    @objc func useUsualDataFolder(_ sender: Any?) {
+        if Config.dataFolder != nil { useDataFolder(nil) }
+    }
+
+    /// nil: the usual one again.
+    private func useDataFolder(_ path: String?) {
+        if closing || Engine.shared.isUpdating { NSSound.beep(); return }
+        let s = Engine.shared.shown
+        if s.phase == .running, s.owned, let a = Engine.shared.desktopNow(timeout: 1.5)?["activity"] as? [String: Any], a["busy"] as? Bool == true {
+            let n = Ask.choose("data_busy", title: "Strata is still working",
+                               text: "\(a["sentence"] as? String ?? "") Changing the data folder stops it, and it has to be started again.",
+                               buttons: ["Change Anyway", "Cancel"], style: .warning)
+            if n != 0 { return }
+        }
+        Config.dataFolder = path
+        Log.say(path.map { "another data folder was chosen: \($0)" } ?? "the usual data folder is used again")
+        main.show()
+        main.forgetPage()  // a place remembered from the library before means nothing in this one
+        Engine.shared.restart()
+    }
+
+    /// What Strata runs on is not there or does not work. Setting it up is the one step that needs a terminal: the command is
+    /// copied and Terminal opened, and its owner runs it.
+    private func setUpInTerminal(anew: Bool) {
+        #if STRATA_TEST
+        TestChannel.note("setup", Config.setupCommand(anew: anew))
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Config.setupCommand(anew: anew), forType: .string)
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"), configuration: NSWorkspace.OpenConfiguration())
+        #endif
+        Log.say("the command that sets up Strata's Python environment was copied and Terminal opened")
     }
 
     /// From the error view or the menu, when Strata is not running. An engine of this application's that is being waited
@@ -211,11 +300,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func about(_ sender: Any?) {
         let s = Engine.shared.shown
-        var lines = ["Opens and looks after the copy of Strata in \(Config.tilde(Config.checkout))."]
+        var lines = [Config.carried == nil ? "Opens and looks after the copy of Strata in \(Config.tilde(Config.checkout))."
+                     : "Carries its own Strata\(Config.string("StrataCommit").map { " (\($0))" } ?? ""). Uses the Python environment and the library of the Strata installed in \(Config.tilde(Config.checkout)), and does not change that Strata."]
         if s.phase == .running { lines.append("Engine \(s.version), " + (s.owned ? "started by this application." : "started outside this application.")) }
+        if !s.dataDir.isEmpty { lines.append("Your library: \(Config.tilde(s.dataDir))" + (Config.dataFolder == nil ? "" : " (chosen in the menu)")) }
+        if let copy = Config.firstBackups[s.dataDir], FileManager.default.fileExists(atPath: copy) {
+            lines.append("As it was before \(Config.appName) first opened it: \(Config.tilde(copy))")
+        }
         let credits = NSAttributedString(string: lines.joined(separator: "\n"),
                                          attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Strata"])
+        #if STRATA_TEST
+        TestChannel.note("about", lines.joined(separator: "\n"))
+        #endif
+        if Config.testHidden { return }
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: Config.appName])
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -237,12 +335,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if closing { NSSound.beep(); return }
         let s = Engine.shared.shown
         main.show()
+        var waits = false  // the engine runs and waits for its data folder: what it says then may be to restart it
+        if case .working(_, _, let offers) = s.phase { waits = !offers.isEmpty }
         switch s.phase {
-        case .working:
+        case .working where waits && s.owned:
+            Engine.shared.restart()
+        case .working where !waits:
             NSSound.beep()  // it is starting already
         case .failed, .slow:
             startAgain("Restart Strata")
-        case .running where !s.owned:
+        case .running where !s.owned, .working:
             Ask.tell("restart_external", title: "Strata was started outside this application",
                      text: "Its engine was started from a terminal, so this application does not stop it. Stop it there (Control-C in that terminal window); "
                          + "this application then starts its own within a few seconds.")
@@ -313,6 +415,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(goBack(_:)): return s.phase == .running && main.canStep(-1)
         case #selector(goForward(_:)): return s.phase == .running && main.canStep(1)
         case #selector(openGitHub(_:)): return Config.remote.contains("github.com")
+        case #selector(chooseDataFolder(_:)): return !Engine.shared.isUpdating
+        case #selector(useUsualDataFolder(_:)): return Config.dataFolder != nil && !Engine.shared.isUpdating
         default: return true
         }
     }
@@ -329,8 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let m = NSMenu()
-        m.addItem(item("Open Strata", #selector(openStrata(_:))))
-        m.addItem(item("Restart Strata", #selector(restartStrata(_:))))
+        m.addItem(item("Open \(Config.appName)", #selector(openStrata(_:))))
+        m.addItem(item("Restart \(Config.appName)", #selector(restartStrata(_:))))
         m.addItem(item("View Diagnostic Logs…", #selector(viewLogs(_:))))
         return m
     }
@@ -352,12 +456,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return m
         }
         // the keys used here are ones a browser keeps for itself too, so the page loses none of its own shortcuts
-        let app = menu("Strata")
+        let name = Config.appName
+        let app = menu(name)
         app.delegate = self
-        app.addItem(item("About Strata", #selector(about(_:))))
+        app.addItem(item("About \(name)", #selector(about(_:))))
         app.addItem(.separator())
-        app.addItem(item("Open Strata", #selector(openStrata(_:)), "o"))
-        app.addItem(item("Restart Strata", #selector(restartStrata(_:))))
+        app.addItem(item("Open \(name)", #selector(openStrata(_:)), "o"))
+        app.addItem(item("Restart \(name)", #selector(restartStrata(_:))))
         app.addItem(.separator())
         app.addItem(item("Check Connection Status…", #selector(checkConnections(_:))))
         app.addItem(item("Check Historical Data Status…", #selector(checkData(_:))))
@@ -365,8 +470,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         app.addItem(item("Check for Updates…", #selector(checkUpdates(_:))))
         app.addItem(.separator())
         app.addItem(item("Settings…", #selector(openSettings(_:)), ","))
+        app.addItem(item("Choose Data Folder…", #selector(chooseDataFolder(_:))))
+        app.addItem(item("Use the Usual Data Folder", #selector(useUsualDataFolder(_:))))
         app.addItem(.separator())
-        app.addItem(item("Hide Strata", #selector(NSApplication.hide(_:)), "h", mine: false))
+        app.addItem(item("Hide \(name)", #selector(NSApplication.hide(_:)), "h", mine: false))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], mine: false))
         app.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:)), mine: false))
         app.addItem(.separator())
@@ -374,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         stop.isHidden = true
         quitStopItem = stop
         app.addItem(stop)
-        app.addItem(item("Quit Strata", #selector(NSApplication.terminate(_:)), "q", mine: false))
+        app.addItem(item("Quit \(name)", #selector(NSApplication.terminate(_:)), "q", mine: false))
 
         let file = menu("File")
         file.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w", mine: false))

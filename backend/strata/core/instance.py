@@ -27,6 +27,10 @@ moment across the folder share, for instance), and the taker, finding the holder
 again, stands down. Only a holder that really was silent for the whole waiting time gives way.
 (The first version treated a momentarily unreadable file as "nobody holds it" and a running
 copy lost its lease to a container that was just starting: caught by running both for real.)
+
+The folder can also go away while a server runs: its disk is disconnected, or it is moved. Then
+nothing may be made in its place, for a later start would open that as an empty library
+(`opened`, below). The server says which folder it waits for and goes on when it is back.
 """
 from __future__ import annotations
 
@@ -62,13 +66,143 @@ class Busy(RuntimeError):
 
 
 def message(holder: dict, checking: bool = False) -> str:
-    who = holder.get("where") or "another machine"
     extra = ", ".join(x for x in (f"engine {holder['engine_version']}" if holder.get("engine_version") else "", f"started {holder['started'][:16].replace('T', ' ')} UTC" if holder.get("started") else "") if x)
+    extra, still = f" ({extra})" if extra else "", " (Checking whether that copy is still running.)" if checking else ""
+    if holder.get("elsewhere"):
+        return (f"Strata's data folder is in use by Strata on another computer{extra}. Two computers writing in one folder lose each other's changes, so this one has not opened it. "
+                "Quit Strata on that computer: this one continues by itself within about 20 seconds." + still)
+    who = holder.get("where") or "another machine"
     url = f" Use that copy at {holder['url']}," if holder.get("url") else " Use that copy,"
-    return (f"This data directory is in use by another copy of Strata: {who}" + (f" ({extra})" if extra else "") + ". "
+    return (f"This data directory is in use by another copy of Strata: {who}{extra}. "
             "Two copies on opposite sides of a container boundary lose each other's changes, so this one has not opened the database."
-            + url + " or stop it: this copy continues by itself within about 20 seconds."
-            + (" (Checking whether that copy is still running.)" if checking else ""))
+            + url + " or stop it: this copy continues by itself within about 20 seconds." + still)
+
+
+# ----------------------------------------------------------------------------- the folder a running server opened (V14)
+OPENED = "STRATA_DATA_OPENED"  # its name, for the processes the server starts
+SIGNS = ("app.db", "market/LAYOUT")  # tells a library from an empty folder in its place (where a disk was, for instance)
+LOOK = 2.0  # seconds between two looks at whether it is there
+
+
+class Gone(Busy, OSError):
+    """The folder is not there. Answered like a folder that another copy holds: it is said, and waited for. Also an OSError, so that
+    whatever goes on without a folder it cannot write (a list of running work, a cache) does so here."""
+
+    def __init__(self, why: str):
+        RuntimeError.__init__(self, why)
+        self.holder, self.checking = {}, False
+
+
+class _Opened:
+    def __init__(self, root: str, sign: str, back):
+        self.root, self.sign, self.back = root, sign, back
+        self.waiting = ""  # why nothing is answered: set when the folder is missed, cleared when `back` has run
+        self.closed = threading.Event()
+
+    def there(self) -> bool:
+        return os.path.isfile(self.sign)
+
+    def sentence(self) -> str:
+        shown = self.root.replace(str(Path.home()), "~", 1) if self.root.startswith(str(Path.home()) + os.sep) else self.root
+        parts = Path(self.root).parts
+        do = f"connect the disk {parts[2]} again" if len(parts) > 2 and parts[1] == "Volumes" else "put it back, or connect the disk it is on"
+        then = ", and Strata continues by itself." if self.back else "."
+        if os.path.basename(self.sign) == "app.db" and any(os.path.isdir(os.path.join(self.root, x)) for x in ("market", "plan_results", "results")):
+            return f"The file app.db is not in Strata's data folder {shown} any more: put it back{then}"  # the rest of the library is where it was
+        return f"Strata's data folder {shown} is not there any more: {do}{then}"
+
+
+_opened: _Opened | None = None
+_guarded = False
+
+
+def _nothing_in_its_place(event: str, args: tuple) -> None:
+    """An audit hook: about eighty places in this program make a folder or a file below the data folder when it is missing, each
+    rightly on its own. While the folder that was opened is away, none of them may."""
+    k = _opened
+    if k is None or event not in ("os.mkdir", "open", "sqlite3.connect") or not isinstance(args[0], (str, bytes, os.PathLike)):
+        return
+    if event == "open" and not (isinstance(args[2], int) and args[2] & os.O_CREAT):
+        return  # only read
+    path = os.fsdecode(args[0])
+    if (path == k.root or path.startswith(k.root + os.sep)) and not k.there():
+        raise Gone(gone())
+
+
+def opened(root: Path | str, back=None) -> None:
+    """This process works on the library in `root`. From now on neither it nor a process it starts makes the folder, or anything in
+    it, while it is away. What runs on until it is back gives `back`: what to do when the folder is there again, before anything else."""
+    global _opened, _guarded
+    root = str(root)
+    sign = next((s for s in (os.path.join(root, x) for x in SIGNS) if os.path.isfile(s)), None)
+    if sign is None:
+        return
+    closed()
+    _opened = _Opened(root, sign, back)
+    os.environ[OPENED] = root
+    if not _guarded:
+        sys.addaudithook(_nothing_in_its_place)
+        _guarded = True
+    if back is not None:
+        threading.Thread(target=_wait_for_it, args=(_opened,), name="strata-data-folder", daemon=True).start()
+
+
+def inherit() -> None:
+    """In a process that a server started: the folder the server opened is that process's too, also when it is away already."""
+    global _opened, _guarded
+    root = os.environ.get(OPENED)
+    if root and _opened is None:
+        _opened = _Opened(root, os.path.join(root, SIGNS[0]), None)
+        if not _guarded:
+            sys.addaudithook(_nothing_in_its_place)
+            _guarded = True
+
+
+def closed() -> None:
+    global _opened
+    if _opened is not None:
+        _opened.closed.set()
+        _opened = None
+        os.environ.pop(OPENED, None)
+
+
+def gone() -> str:
+    """The sentence while the folder this process works on is away, else ""."""
+    k = _opened
+    if k is None:
+        return ""
+    if not k.there():
+        if k.back is None:
+            return k.sentence()
+        k.waiting = k.sentence()
+    return k.waiting
+
+
+def _wait_for_it(k: _Opened) -> None:
+    from strata.core import disk, single
+    told = ""
+    while not k.closed.wait(LOOK):
+        if not gone() or not k.there():
+            continue
+        try:  # it is back: hold it again (the disk may have been at another computer meanwhile), then go on
+            root = Path(k.root)
+            single.again(root)
+            st = _state(root)
+            with st.lock:
+                st.owned, st.checked = False, 0.0
+            ensure(root)
+            k.back()
+        except (Busy, single.Taken) as e:
+            k.waiting = str(e)
+        except Exception as e:  # noqa: BLE001  (it is tried again at the next look)
+            why = disk.reason(e) or disk.refuses(k.root)  # a disk that was pulled out can come back so that it can only be read
+            k.waiting = (disk.not_opened(k.root, why, back=True) if why
+                         else "Strata's data folder is back and is being opened. If this stays, choose Restart Strata in the Strata menu.")
+            if told != (told := f"{type(e).__name__}: {e}"):  # once, not at every look
+                print(f"[strata] the data folder is back but could not be opened yet: {told}", flush=True)
+        else:
+            k.waiting = told = ""
+            print("[strata] the data folder is back: Strata continues", flush=True)
 
 
 _kernel: str | None = None
@@ -86,7 +220,8 @@ def kernel_id() -> str:
             if sys.platform.startswith("linux"):
                 k = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             elif sys.platform == "darwin":
-                k = subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
+                # by its full name: a process with a bare PATH (one started by cron, or by another program) took itself for another computer
+                k = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             k = ""
         _kernel = f"{sys.platform}:{k or platform.node()}"
@@ -116,7 +251,7 @@ def machine_id() -> str:
             if sys.platform.startswith("linux"):
                 raw = Path("/etc/machine-id").read_text().strip()
             elif sys.platform == "darwin":
-                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
+                out = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
                 for line in out.splitlines():
                     if "IOPlatformUUID" in line:
                         raw = line.split("=", 1)[-1].strip().strip('"')
@@ -134,6 +269,15 @@ def _earlier_boot_of_this_machine(cur: dict | None) -> bool:
         return False
     me = machine_id()
     return bool(me) and cur.get("machine") == me and not cur.get("container")
+
+
+def _described(cur: dict) -> dict:
+    """The holder as it describes itself, except that its "this Mac" and its localhost address mean another computer when the lease
+    was written there (a data folder on a shared disk)."""
+    h = dict(cur.get("holder") or {})
+    if cur.get("machine") and machine_id() and cur["machine"] != machine_id() and not cur.get("container"):
+        h.update(where="Strata on another computer", url=None, elsewhere=True)
+    return h
 
 
 def in_container() -> bool:
@@ -241,7 +385,7 @@ def _beat(st: _State) -> None:
                     else:
                         # this process was frozen (or could not write) for longer than a lease lasts: the other copy took the
                         # directory rightfully. Yield rather than write over each other.
-                        st.owned, st.holder, st.seen_seq, st.seen_at = False, cur.get("holder") or {}, int(cur.get("seq") or 0), time.monotonic()
+                        st.owned, st.holder, st.seen_seq, st.seen_at = False, _described(cur), int(cur.get("seq") or 0), time.monotonic()
                     continue
                 _write(st, cur)
         except OSError:
@@ -259,7 +403,7 @@ def _take(st: _State, cur: dict | None) -> bool:
         time.sleep(HEARTBEAT + CLAIM_MARGIN + random.random() * 0.5)
         again = _read(st.root)
         if again is None or again.get("kernel") != kernel_id():
-            st.owned, st.holder = False, (again or {}).get("holder") or {}
+            st.owned, st.holder = False, _described(again or {})
             st.seen_seq, st.seen_at = int((again or {}).get("seq") or 0), time.monotonic()
             return False
     st.owned, st.holder, st.seen_seq = True, {}, None
@@ -277,7 +421,7 @@ def _decide(st: _State) -> tuple[bool, bool]:
     if cur is None or cur.get("kernel") == kernel_id() or _earlier_boot_of_this_machine(cur):
         return _take(st, cur), False
     seq = int(cur.get("seq") or 0)
-    st.holder = cur.get("holder") or {}
+    st.holder = _described(cur)
     if st.seen_seq != seq:
         first_look = st.seen_seq is None
         st.seen_seq, st.seen_at = seq, now
@@ -338,7 +482,10 @@ def configure(role: str | None = None, url: str | None = None, root: Path | None
 
 
 def status(root: Path | None = None) -> dict:
-    """{"standby": False} when this process holds the lease (or the guard is off), else who holds it."""
+    """{"standby": False} when this process holds the lease (or the guard is off), else who holds it, or that the folder is away."""
+    away = gone()
+    if away:
+        return {"standby": True, "gone": True, "holder": {}, "message": away}
     if not enabled():
         return {"standby": False}
     try:
@@ -370,6 +517,7 @@ def release(root: Path | None = None) -> None:
 
 def forget() -> None:
     """Drop every lease this process holds (tests)."""
+    closed()
     with _glock:
         for st in _states.values():
             st.stop.set()

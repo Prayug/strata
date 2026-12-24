@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from pydantic import BaseModel
@@ -118,9 +118,10 @@ def session_from_cell(req: CellSession):
     """A new research notebook that starts from one cell of a map or one row of an encyclopedia entry."""
     def go():
         from strata.research.features import OutcomeSpec, Pred, cond_text
-        title = f"{req.symbol.upper()}: {cond_text([Pred.load(p) for p in req.preds], req.symbol.upper())}"[:70]
+        from strata.plan.words import _cut
+        title = _cut(f"{req.symbol.upper()}: {cond_text([Pred.load(p) for p in req.preds], req.symbol.upper())}", 80)
         OutcomeSpec.load(req.outcome)
-        s = db.create_session(req.label[:70] or title)
+        s = db.create_session(_cut(req.label, 80) or title)
         _agent().propose_cell(s["id"], req.symbol, req.preds, req.outcome, req.label, req.prior_trials, req.start, req.end)
         return {"id": s["id"]}
     return _ai(go)
@@ -671,6 +672,8 @@ class BulkReq(BaseModel):
     format: Optional[str] = None
     tz: str = "America/New_York"
     provider: Optional[str] = None
+    order: Optional[Literal["mdy", "dmy"]] = None  # which way round the dates are, when the files do not tell and the page asked
+    dry: bool = False  # read and check everything, store nothing: what the page shows before it asks to store
 
 
 @router.post("/api/data/import/bulk")
@@ -682,9 +685,11 @@ def import_bulk(req: BulkReq, request: Request):
     except ValueError as e:  # an archive that expands beyond the limits is refused before anything is extracted
         raise HTTPException(422, str(e)) from None
     if not info["files"]:
-        raise HTTPException(422, "no importable files found at that path")
-    rid = db.create_run("bulk_import", f"Import {req.symbol or info.get('symbol') or ''} {info['files'][0]['format'] if info['files'] else ''}"[:90], {"path": req.path, "symbol": req.symbol, "format": req.format})
-    _jobs().submit(rid, "bulk_import", req.model_dump())
+        raise HTTPException(422, "There is no file there that Strata can read as prices or options." + "".join(f" {u['path'].rsplit('/', 1)[-1]}: {u['why']}." for u in info["unrecognised"][:3] if u.get("why")))
+    title = f"{'Read' if req.dry else 'Import'} {req.symbol or info.get('symbol') or ''} {info['files'][0]['format'] if info['files'] else ''}"[:90]
+    rid = db.create_run("bulk_import", title, {"path": req.path, "symbol": req.symbol, "format": req.format, "order": req.order, "dry": req.dry})
+    # the job hands `format` on as it is: how the dates were said to be written, and whether anything is stored, go with it
+    _jobs().submit(rid, "bulk_import", {**req.model_dump(exclude={"order", "dry"}), "format": {"layout": req.format, "order": req.order, "dry": req.dry}})
     return {"id": rid, "inspect": info}
 
 

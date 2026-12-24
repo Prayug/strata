@@ -33,7 +33,7 @@ import json
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -42,6 +42,7 @@ import polars as pl
 
 from strata.config import get_settings
 from strata.core import calendar as cal
+from strata.core import offline
 from strata.data.store import INTRADAY_RES, KNOWN_SPECS, TRADE_SCHEMA, MarketStore, SymbolMeta
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; strata-research/3.0)"}
@@ -58,6 +59,11 @@ STRIKE_STEP = {"SPY": 1.0, "QQQ": 1.0, "IWM": 1.0}
 
 class SourceError(Exception):
     pass
+
+
+class Unreachable(SourceError):
+    """No answer came at all: this computer has no connection, or nobody is there. (A provider that answers with an error is a
+    plain SourceError.)"""
 
 
 class Cancelled(Exception):
@@ -100,7 +106,24 @@ def http_get(client: httpx.Client, url: str, params: dict | None = None, headers
         except httpx.HTTPError as e:
             last = e
             time.sleep(1 + attempt)
+    if isinstance(last, httpx.TransportError):
+        raise Unreachable(f"{httpx.URL(url).host} could not be reached, tried {retries} times ({_redact(last)})")
     raise SourceError(f"request failed after {retries} attempts: {_redact(last)}")
+
+
+def reachable(url: str) -> bool:
+    """Does anybody answer at this address? Any answer counts, also a refusal. Two short attempts: a few seconds."""
+    with _client() as client:
+        client.timeout = 8
+        for _ in range(2):
+            try:
+                http_get(client, url, retries=1)
+                return True
+            except Unreachable:
+                continue
+            except SourceError:
+                return True
+    return False
 
 
 class Throttle:
@@ -154,6 +177,8 @@ class Contract:
     status: str | None = None  # the provider's status when the definition was fetched (informational only)
     source: str = ""
     first_trade: date | None = None
+    # not part of the definition: when this request asked for the contract on the session it is listed under (store.ASKED_SCHEMA)
+    asked_ts: int | None = field(default=None, compare=False)
 
     def row(self, underlying: str) -> dict:
         return {"occ": self.occ, "root": self.root, "underlying": underlying, "expiration": self.expiration,
@@ -180,6 +205,17 @@ def parse_occ(sym: str) -> tuple[str, date, str, float]:
 def contract_from_occ(sym: str, source: str = "constructed", **kw) -> Contract:
     root, exp, right, strike = parse_occ(sym)
     return Contract(sym, root, exp, strike, right, adjusted=bool(re.search(r"\d$", root)), source=source, **kw)
+
+
+def moments_of(wanted: dict[date, list[Contract]]) -> dict[tuple[date, str], int | None]:
+    """{(session, contract): the first moment a request asked for it} (store.ASKED_SCHEMA)."""
+    from strata.data.store import first_asked
+    out: dict[tuple[date, str], int | None] = {}
+    for d, cs in wanted.items():
+        for c in cs:
+            k = (d, c.occ)
+            out[k] = first_asked(out[k], c.asked_ts) if k in out else c.asked_ts
+    return out
 
 
 def validate_trade_bars(df: pl.DataFrame, require_volume: bool = False) -> tuple[pl.DataFrame, dict]:
@@ -231,7 +267,7 @@ class Source:
         return []
 
     def info(self) -> dict:
-        ok, msg = self.available()
+        ok, msg = (False, offline.sentence(self.label, "was not asked")) if offline.refused() else self.available()
         caps = [{**c, "first": c["first"].isoformat() if c.get("first") else None, "last": c["last"].isoformat() if c.get("last") else None} for c in self.capabilities()]
         return {"name": self.name, "label": self.label, "tier": self.tier, "license": self.license, "url": self.url, "description": self.description,
                 "datasets": self.datasets, "available": ok, "status": msg, "capabilities": caps}
@@ -325,6 +361,8 @@ class Yahoo(Source):
         return df.with_columns(pl.from_epoch("ts", time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC"))).unique("ts", keep="last").sort("ts")
 
     def health(self) -> dict:
+        if not reachable(self.BASE):
+            raise Unreachable("it did not answer")
         with _client() as client:
             self._chart(client, "SPY", range="5d", interval="1d")
         return {"detail": "chart endpoint reachable"}
@@ -358,12 +396,12 @@ class Yahoo(Source):
                     raise Cancelled()
                 if progress:
                     progress(k / max(len(symbols), 1), f"Yahoo {dataset}: {sym}")
-                ensure_symbol(self.store, sym)
                 if dataset == "daily":
                     res = self._chart(client, sym, interval="1d", period1=0, period2=9999999999, events="div,splits")
                     daily, actions = self.parse_daily(res)
                     if daily.is_empty():
                         raise SourceError(f"Yahoo returned no daily bars for {sym}")
+                    ensure_symbol(self.store, sym)  # only now: a name that nobody knows is not a symbol of this library
                     today = datetime.now(cal.ET)
                     if today.date() in daily["date"] and today < cal.session_bounds(today.date())[1]:
                         daily = daily.filter(pl.col("date") < today.date())  # session still open
@@ -372,6 +410,7 @@ class Yahoo(Source):
                         self.store.write_corporate_actions(sym, actions)
                     out["symbols"][sym] = {"daily_bars": daily.height, "first": daily["date"][0].isoformat(), "last": daily["date"][-1].isoformat(), "corporate_actions": actions.height}
                 else:
+                    ensure_symbol(self.store, sym)
                     rep = {}
                     for res_name, rng in (("60m", "730d"), ("5m", "60d")):
                         try:
@@ -835,7 +874,10 @@ class OptionBarSource(Source):
 
         Resumable: pairs already in the dataset's index are skipped. A pair enters the
         index only after its request was paginated to the end, so an interrupted or failed
-        download leaves no pair marked as done and a later run fetches it again."""
+        download leaves no pair marked as done and a later run fetches it again.
+
+        Each pair is stored with the moment it was asked for (`Contract.asked_ts`). A pair that is skipped because it is
+        stored keeps the earlier of its two moments, so what is known at a time of day does not depend on which request came first."""
         ok, msg = self.available()
         if not ok:
             raise SourceError(f"{self.label}: {msg}")
@@ -844,6 +886,8 @@ class OptionBarSource(Source):
         have = set() if force or idx.is_empty() else set(zip(idx["date"].to_list(), idx["occ"].to_list()))
         rep = {"source": self.name, "symbol": sym, "pairs_requested": sum(len(v) for v in wanted.values()), "pairs_cached": 0, "pairs_ok": 0, "pairs_empty": 0, "pairs_unavailable": 0,
                "pairs_failed": 0, "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
+        asked = moments_of(wanted)
+        self.store.note_asked(self.store.option_dataset(sym, "trade", self.name), {k: t for k, t in asked.items() if k in have})
         todo: dict[date, list[Contract]] = {}
         for d, cs in wanted.items():
             if d < first or d > last:
@@ -901,7 +945,7 @@ class OptionBarSource(Source):
                         n = counts.get((d, occ), 0)
                         o, cl = cal.session_bounds(d)
                         rows.append({"date": d, "occ": occ, "expiration": c.expiration, "strike": c.strike, "right": c.right, "bars": n, "status": "ok" if n else "empty",
-                                     "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET"})
+                                     "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET", "asked_ts": asked.get((d, occ))})
                         if (d, occ) in want:
                             rep["pairs_ok" if n else "pairs_empty"] += 1
                     rep["pairs_unavailable"] += len([p for p in want if p not in status])
@@ -936,7 +980,8 @@ class OptionBarSource(Source):
     # ---- bulk mode (Data page): a band around the previous close, short expirations
     def bulk_contracts(self, client, sym: str, d: date, band_pct: float = 2.0, max_dte: int = 7) -> list[Contract]:
         lo, hi, _ = session_strikes(self.store, sym, d, band_pct, STRIKE_STEP.get(sym, 1.0))
-        return self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi)
+        # chosen from the previous close and the open: known before any decision of the session
+        return [replace(c, asked_ts=0) for c in self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi)]
 
     def bulk_wanted(self, sym: str, start: date, end: date, band_pct: float = 2.0, max_dte: int = 7) -> dict[date, list[Contract]]:
         first, last = self.bars_window()
@@ -969,6 +1014,11 @@ class YahooOptions(OptionBarSource):
     def bars_window(self, today=None):
         today = today or datetime.now(cal.ET).date()
         return today - timedelta(days=self.WINDOW_DAYS), today
+
+    def health(self) -> dict:  # whether anybody is there: a provider that answers "too many requests" is waited for contract by contract
+        if not reachable(self.BASE):
+            raise Unreachable("it did not answer")
+        return {"detail": "chart endpoint reachable"}
 
     def extra_limits(self):
         return ["Yahoo serves a contract's minute bars only while it is listed and for about a day after it expires; only the last ~30 days are available.",
@@ -1642,15 +1692,44 @@ def option_bar_sources(store: MarketStore | None = None) -> list[OptionBarSource
 
 def quickstart(symbols: list[str] | None = None, store: MarketStore | None = None, progress=None, should_cancel=None, intraday: bool = True) -> dict:
     """First-run download: real daily history (+recent intraday) for a few symbols and VIX.
-    Small (a few MB), keyless, and enough to run market studies immediately."""
+    Small (a few MB), keyless, and enough to run market studies immediately.
+
+    What cannot be had never takes the rest with it: a source that does not answer is asked no more, a symbol it does not know is passed over, and `errors` names
+    them in words. (Cboe comes first and has only the VIX; while it did not answer, no price of SPY was fetched either.) Raises when nothing at all was stored."""
     store = store or MarketStore()
     symbols = symbols or ["SPY", "QQQ", "IWM"]
-    steps = [("cboe", "vix_daily", ["VIX"]), ("yahoo", "daily", symbols)] + ([("yahoo", "intraday", symbols + ["VIX"])] if intraday else [])
-    out = {"steps": []}
-    for i, (src, ds, syms) in enumerate(steps):
-        sub = (lambda f, m, i=i: progress((i + (f or 0)) / len(steps), m)) if progress else None
-        out["steps"].append(get_source(src, store).ingest(ds, syms, progress=sub, should_cancel=should_cancel))
-    return out
+    parts = [("cboe", "vix_daily", "VIX"), *(("yahoo", "daily", s) for s in symbols), *(("yahoo", "intraday", s) for s in ([*symbols, "VIX"] if intraday else []))]
+    steps: dict[tuple[str, str], dict] = {}
+    errors, silent, unknown = [], [], set()
+    for i, (src, ds, sym) in enumerate(parts):
+        source = get_source(src, store)
+        if source.label in silent or sym in unknown:
+            continue
+        sub = (lambda f, m, i=i: progress((i + (f or 0)) / len(parts), m)) if progress else None
+        try:
+            got = source.ingest(ds, [sym], progress=sub, should_cancel=should_cancel)
+        except Unreachable:
+            silent.append(source.label)
+            errors.append(f"{source.label} could not be reached{', so the VIX is missing' if src == 'cboe' else ''}")
+        except (SourceError, ValueError, KeyError, TypeError, IndexError) as e:  # the last four: an answer in another form than the one that is read here
+            unknown.add(sym)
+            errors.append(_not_had(source.label, sym, str(e) if isinstance(e, SourceError) else "it came in another form than before"))
+        else:
+            steps.setdefault((src, ds), {**got, "symbols": {}})["symbols"].update(got["symbols"])
+    if not steps:
+        if silent:
+            errors = [f"{' and '.join(silent)} could not be reached. Check the internet connection, then press Download again"]
+        raise SourceError(f"Nothing was stored. {'. '.join(errors)}.")
+    return {"steps": list(steps.values()), "errors": errors}
+
+
+def _not_had(label: str, sym: str, said: str) -> str:
+    """Why a source gave nothing for a symbol, for the person who asked for it."""
+    if re.search(r"HTTP 404|no daily bars|no data", said, re.I):
+        return f"{label} has no prices under the name {sym}"
+    if "HTTP 429" in said:
+        return f"{label} wants no more questions just now, so {sym} is missing. Try again in a few minutes"
+    return f"{label} gave no usable answer for {sym} ({said[:160]})"
 
 
 def verify_daily(store: MarketStore, sym: str = "SPY") -> dict:

@@ -7,7 +7,7 @@
    - subscribeConversation(sid, onEvent)  GET /api/ask/{sid}/stream replays the running turn, then live events. A "start"
      event begins a turn again from nothing: reset that turn's text on it (a reconnect replays the deltas). */
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, queryClient } from "@/lib/api";
 
 /* ------------------------------------------------------------------------------------------------ B. provenance */
@@ -42,18 +42,27 @@ export interface Head {
     it can be calculated again (a new record is stored beside the old one; the old one is never rewritten). */
 export interface Stale { engine: string | null; current: string; reasons: string[]; can_rerun: boolean }
 
-export type EntryKind = "study" | "backtest" | "conversation" | "notebook" | "run";
+export type EntryKind = "study" | "backtest" | "practice" | "conversation" | "notebook" | "run";
 export type Source = "claude_code" | "website" | "command_line" | "not_recorded" | "older_notebook" | "older_run";
 export interface Entry {
-  ref: string;                 // "result:<id>" | "conversation:<sid>" | "notebook:<sid>" | "run:<run id>"
+  ref: string;                 // "result:<id>" | "practice:<id>" | "conversation:<sid>" | "notebook:<sid>" | "run:<run id>"
   kind: EntryKind;
   title: string;
   headline: string;
+  /** one short line of what came out ("-$14,255 after costs on 474 trades, 2 Jan 2025 to 4 Dec 2026"); absent on an older server */
+  figure?: string;
   symbol: string | null;
-  status: "confirmed" | "withheld" | null;
+  /** V14: "future" on a futures result */
+  asset_class?: string | null;
+  /** V14: a study that counts how often something happened: it can be held against another one day by day */
+  counts_days?: boolean;
+  /** empty: both calculations agree that nothing qualified */
+  status: "confirmed" | "empty" | "withheld" | null;
   created: string;
   source: Source;
   source_label: string;
+  /** V14: the page a result was made from: "page", "check" (Check the numbers), "follow" (an idea followed forward) */
+  made_by?: string | null;
   href: string;
   group: string;
   seq: number | null;
@@ -63,7 +72,10 @@ export interface Entry {
   /** V13: what differs from the closest sibling result, written by the server ("QQQ instead of SPY", "stop 50%"); "" or absent
       when nothing tells them apart or the server is older */
   subtitle?: string;
+  /** V14: the same plan calculated again since, on other data or by corrected code */
+  newer?: Newer | null;
 }
+export interface Newer { id: string; href: string; created: string; status: string; text: string }
 export interface Group {
   id: string;
   label: string;
@@ -77,13 +89,17 @@ export interface Group {
   source: Source | string;
   how: "session" | "conversation" | "time";
 }
-export interface EntriesResponse { entries: Entry[]; total: number; groups: Group[] }
+/** `total` what the filters leave, `found` what the search found before them; `offers` the values each filter can take, the most frequent first;
+    `earlier_looks` how many results that looks at followed ideas calculated are left out, all but each idea's latest. */
+export interface EntriesResponse { entries: Entry[]; total: number; found?: number; offers?: { symbols: string[]; makers: string[]; states: string[] }; groups: Group[]; earlier_looks?: number }
 export interface GroupResponse { group: Group; entries: Entry[] }
 
 /** What an investigation shows of one result (GET /api/lib/groups/{gid}/cards, /api/lib/results/{id}/card). */
 export interface Card {
   id: string;
   kind: "study" | "backtest";
+  /** V14: its name, written from the plan that was run */
+  title?: string;
   question: string;
   created: string;
   symbol: string | null;
@@ -132,12 +148,16 @@ export interface Insight { findings: Finding[]; concentration: Record<string, an
 export interface StudyGroup {
   label: string; definition: string | null; type: string | null; k: number | null; n: number | null; percent: number | null;
   interval_95: [number, number] | null; value: string | null; small: boolean;
+  /** Days of the period on which it could not be told whether they belong to it: a price the condition needs is not stored. */
+  unjudged?: number;
 }
 /** A study's short answer (insight.answer): the figure, one to three short sentences, the exact wording counted. */
 export interface StudyAnswer { figure?: { value: string; caption: string } | null; short?: string[]; counted?: string | null }
 
 export interface FrequencyFigure {
   type: "frequency"; k: number; n: number; percent: number; outcome_unknown?: number;
+  /** days that meet the conditions and have nothing to count, and how many of them only because the outcome is still to come */
+  no_outcome?: number; not_yet?: number;
   baseline?: { k: number; n: number; percent: number } | null;
   interval_95?: [number, number] | null;
   against_other_sessions?: { other_k: number; other_n: number; other_percent: number; difference_points: number; p_value: number } | null;
@@ -162,6 +182,10 @@ export interface MeasureView {
 }
 export interface StudyView {
   sessions: Record<string, any>;
+  /** on how many exchange days between its first and its last day no price is stored */
+  not_stored?: number;
+  /** where the study needs prices by the minute and these begin later than its period: from when, and how many days it could count since */
+  by_minute?: { since: string; days: number; selected: number; unjudged: number } | null;
   conditions: { text: string; true: number; false: number; unknown: number; cumulative_true?: number }[];
   selected: number;
   not_evaluable: number;
@@ -188,6 +212,8 @@ export interface BacktestView {
   coverage?: ContractDays | null;
   early_closes?: Record<string, any> | null;
   unresolved?: Record<string, any>[];
+  /** V14: notes of the calculation that change what the figures mean, shown beside them */
+  beside?: string[];
   insight: Insight;
   recost: { ok: boolean; why: string };
   /** the largest fall's dates, worked out by the server when the record is read (users r2 A6); null when it gives none */
@@ -250,6 +276,22 @@ export interface ResultView {
   subtitle?: string;
   /** a backtest that made no trade although every check passed: there is no statistic to show, only what was skipped and why */
   empty?: boolean;
+  /** V14: the result's name, written from the plan that was run (the question is what was typed) */
+  title?: string;
+  /** V14: what happened, against what, and how far to trust it, each one sentence; null when the figures hold no such sentence */
+  conclusion?: Conclusion | null;
+  /** other results of the same batch, and the address that compares them */
+  batch?: { size: number; stored: number; compare: string | null } | null;
+  /** V14: the same plan calculated again since, on other data or by corrected code */
+  newer?: Newer | null;
+  /** V14: ideas frozen from this answer ("source"), and those whose days since it holds ("days") */
+  followed?: { of: "source" | "days"; id: string; idea: string; active: boolean; state: string; lead: string; frozen: string; first_session: string }[];
+  /** V14: what was changed from the result it was made from, in words */
+  changes?: string[];
+}
+export interface Conclusion {
+  lead: string; second: string | null; why: string | null; asked: string | null; benchmark: string | null; gap_points: number | null;
+  paired?: { only_first: number; only_second: number; p_value: number } | null;
 }
 
 export interface AskedAgain { created: string; question: string; source: string; source_label: string; conversation: string | null }
@@ -311,17 +353,6 @@ export interface Pair {
   verdict: string;
   top_sessions: { date: string; a: number; b: number; difference: number }[];
 }
-export interface CostGrid { slippage_percent: number[]; commission: number[]; net: Record<string, number[][]>; how: string }
-export interface CompareView {
-  items: { id: string; label: string; headline: string; costs_setting: CostSetting; recost: { ok: boolean; why: string }; recosted: boolean; subtitle?: string }[];
-  scopes: { full: Scope; common: Scope };
-  pairs: Pair[];
-  cost_grid: CostGrid | null;
-  notes: string[];
-  sets: { strategies: any[]; costs: any[] };
-}
-export interface CostQuery { commission?: number; slippage_percent?: number; slippage_dollars?: number }
-
 /* ------------------------------------------------------------------------------------------------ G. Claude Code */
 export interface AskStatus {
   engine: string;
@@ -329,6 +360,8 @@ export interface AskStatus {
   chosen: boolean;
   /** V12.1: Strata can open Claude Code's own sign-in on this computer (POST /api/ask/sign-in) */
   sign_in_here?: boolean;
+  /** V14: who reads a typed question while Claude Code is not the chosen assistant (null when it is chosen) */
+  otherwise?: { kind: "built_in" | "local" | "provider"; name: string; paid: boolean; problem?: string } | null;
 }
 export interface Step {
   id: string; tool: string; label: string; status: "running" | "done" | "failed"; seconds: number | null; result_id: string | null;
@@ -348,11 +381,25 @@ export interface Turn {
   steps: Step[];
   results: string[];
   error: { kind: string; message: string; what_to_do: string } | null;
-  figures_check: { checked: number; not_found: string[] } | null;
+  figures_check: FiguresCheck | null;
   seconds: number | null;
   started: string;
   model: string | null;
   usage?: Usage | null;
+  /** V14: by which rule the figures were checked; absent on a turn stored before V14 */
+  figures_rule?: number;
+  /** V14: the earlier results the answer read, or states a figure of */
+  rests_on?: string[];
+  /** V14: for each result, every part in which its plan differs from the result of its kind before it (`from`), and what else is not alike */
+  changes?: { id: string; from: string; changes: string[]; also?: string[] }[];
+  /** V14: the names the assistant gave the backtests it ran together ("5% slippage"), by their result */
+  labels?: Record<string, string>;
+}
+/** What was found of the figures an answer states (ai/figures.py): `sign`, `withheld` name some of `not_found`; `not_checked` was not decided. */
+/** A figure and what the results hold instead: of a limit ("more than 50%") the number itself, of a figure said of the wrong one of two opposites its side. */
+export interface Instead { figure: string; held: string }
+export interface FiguresCheck {
+  checked: number; not_found: string[]; sign?: string[]; side?: Instead[]; opposite?: Instead[]; withheld?: string[]; not_checked?: string[]; in?: { id: string; figures: string[] }[]; chart?: string;
 }
 export interface Conversation { id: string; title: string; created: string; running: boolean; turns: Turn[] }
 
@@ -368,17 +415,20 @@ export type ConversationEvent =
   | { type: "done"; turn: Turn };
 
 /* ------------------------------------------------------------------------------------------------ hooks */
-const qs = (o: Record<string, string | number | null | undefined>) => {
+export const qs = (o: Record<string, string | number | null | undefined>) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
   const s = p.toString();
   return s ? `?${s}` : "";
 };
 
-export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number }
+/** `recent`: without what the page "Check the numbers" calculated: a short list of the last answers is for what was asked. */
+export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string; recent?: boolean;
+  /** only what can be compared with a question of how often ("days"), a test of options or shares, or a test of futures */
+  beside?: "days" | "options" | "futures" }
 /** The research library, newest first. Keeps the previous answer on screen while a new search loads. */
 export function useEntries(p: EntriesQuery = {}) {
-  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0 };
+  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "", recent: p.recent ? "true" : "", beside: p.beside || "" };
   return useQuery({
     queryKey: ["v12", "entries", params],
     queryFn: () => api.get<EntriesResponse>(`/api/lib/entries${qs(params)}`),
@@ -459,30 +509,18 @@ export function useBars(symbol: string | null | undefined, date: string | null |
   });
 }
 
-/** Two to twelve backtests side by side; with `costs`, those that can be recalculated are, at those costs. */
-export function useCompare(ids: string[], costs?: CostQuery | null) {
-  const params = { ids: ids.join(","), commission: costs?.commission, slippage_percent: costs?.slippage_percent, slippage_dollars: costs?.slippage_dollars };
-  return useQuery({
-    queryKey: ["v12", "compare", params],
-    queryFn: () => api.get<CompareView>(`/api/lib/compare${qs(params)}`),
-    enabled: ids.length >= 2 && ids.length <= 12,
-    placeholderData: keepPreviousData,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-}
-
 const ASK_STATUS_KEY = ["v12", "ask-status"];
 
 /** Who answers questions typed on the home page. A failure means "as before": the page says nothing about it.
     V12.1: while Claude Code is found but not ready (not signed in, say), the status is read again, fresh, whenever the
-    window gets the focus back, so that the page corrects itself after the owner has signed in elsewhere. */
+    window gets the focus back, so that the page corrects itself after the owner has signed in elsewhere.
+    V14: who answers can be changed in another window too, with the application and a browser side by side, so it is read
+    again on every return to this one. (The library's own option sees only a window that was hidden.) */
 export function useAskStatus() {
   const q = useQuery({ queryKey: ASK_STATUS_KEY, queryFn: askStatus, staleTime: 60_000, retry: false });
   const waiting = !!q.data?.claude_code?.found && !q.data.claude_code.ready;
   useEffect(() => {
-    if (!waiting) return;
-    const again = () => { checkClaudeAgain().catch(() => {}); };
+    const again = () => { waiting ? checkClaudeAgain().catch(() => {}) : void queryClient.refetchQueries({ queryKey: ASK_STATUS_KEY }, { cancelRefetch: false }); };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [waiting]);
@@ -518,11 +556,16 @@ export function useConversation(sid: string | undefined, poll = false) {
   });
 }
 
-/** Starts a turn (a new conversation when `conversation` is null); returns at once. */
-export const askClaudeCode = (text: string, conversation: string | null = null) =>
-  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation });
+/** Starts a turn (a new conversation when `conversation` is null); returns at once. `request`: the question's own name; sent again with it
+    after a lost reply, it is the same turn and is not asked twice. A question that was refused may have been refused because another reader was
+    chosen meanwhile, in another window: who answers is read again. */
+export const askClaudeCode = (text: string, conversation: string | null = null, request?: string) =>
+  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation, request }).catch((e) => { void askAgainWhoAnswers(); throw e; });
 
 export const stopConversation = (sid: string) => api.post<{ stopped: boolean }>(`/api/ask/${sid}/stop`);
+
+/** Who answers was changed: what was known about it is forgotten, so that no question is sent by the old answer meanwhile. */
+export const askAgainWhoAnswers = () => queryClient.resetQueries({ queryKey: ["v12", "ask-status"] });
 
 /** Saves the setting ai.engine = "claude_code" through the settings route, as pages/Settings.tsx saves a setting. */
 export function useChooseClaudeCode() {
@@ -530,7 +573,7 @@ export function useChooseClaudeCode() {
     mutationFn: () => api.put<any>("/api/settings", { settings: { "ai.engine": "claude_code" } }),
     onSuccess: (d) => {
       if (d && typeof d === "object" && "settings" in d) queryClient.setQueryData(["settings"], d);
-      queryClient.invalidateQueries({ queryKey: ["v12", "ask-status"] });
+      void askAgainWhoAnswers();
     },
   });
 }
@@ -582,42 +625,49 @@ export const subscribeLibrary = (onEvent: (e: LibraryEvent) => void, opts?: Subs
 export const subscribeConversation = (sid: string, onEvent: (e: ConversationEvent) => void, opts?: SubscribeOptions) =>
   subscribe<ConversationEvent>(`/api/ask/${sid}/stream`, onEvent, { reconnect: false, ...opts });
 
+/* One library stream for the whole window, however many parts of it listen: a browser keeps six connections to one address open, and a stream
+   holds one for as long as it lasts. */
+const listeners = new Set<(ref: string) => void>();
+let closeLibrary: (() => void) | null = null;
+
+function openLibrary(): () => void {
+  const again = (...keys: unknown[][]) => keys.forEach((k) => void queryClient.invalidateQueries({ queryKey: ["v12", ...k] }));
+  // the server ends the stream after 45 s and the browser connects again a second later; a result saved in that second
+  // is not sent as an event, but the new connection's "hello" counts it: a count that changed refreshes the lists
+  let count: number | null = null;
+  return subscribeLibrary((e) => {
+    if (e.type === "hello") {
+      if (count !== null && e.count !== count) again(["entries"], ["group"]);
+      count = e.count;
+      return;
+    }
+    if (e.type !== "result" || !e.head?.result_id) return;
+    const ref = `result:${e.head.result_id}`;
+    // new only when no list on screen holds it yet (a head that changed is refreshed, not marked)
+    const known = queryClient.getQueriesData<EntriesResponse>({ queryKey: ["v12", "entries"] }).some(([, d]) => d?.entries?.some((x) => x.ref === ref));
+    again(["entries"], ["group"], ["result", e.head.result_id], ["card", e.head.result_id]);
+    if (known) return;
+    if (count !== null) count += 1;
+    listeners.forEach((on) => on(ref));
+  });
+}
+
 /** Keeps the library pages up to date: on every new or changed result, refreshes the v12 queries, and returns the refs
     ("result:<id>") that appeared while the page was open, each for `forMs` (to mark the new line "new" for a moment). */
 export function useLibraryLive(forMs = 8000): Set<string> {
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
-    // the server ends the stream after 45 s and the browser connects again a second later; a result saved in that second
-    // is not sent as an event, but the new connection's "hello" counts it: a count that changed refreshes the lists
-    let count: number | null = null;
-    const stop = subscribeLibrary((e) => {
-      if (e.type === "hello") {
-        if (count !== null && e.count !== count) {
-          queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
-          queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
-        }
-        count = e.count;
-        return;
-      }
-      if (e.type !== "result" || !e.head?.result_id) return;
-      const ref = `result:${e.head.result_id}`;
-      // new only when no list on screen holds it yet (a head that changed is refreshed, not marked)
-      const known = queryClient.getQueriesData<EntriesResponse>({ queryKey: ["v12", "entries"] })
-        .some(([, d]) => d?.entries?.some((x) => x.ref === ref));
-      queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "result", e.head.result_id] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "card", e.head.result_id] });
-      if (count !== null && !known) count += 1;
-      if (known) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const on = (ref: string) => {
       setFresh((s) => new Set(s).add(ref));
-      timers.current.push(setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(ref); return n; }), forMs));
-    });
+      timers.push(setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(ref); return n; }), forMs));
+    };
+    listeners.add(on);
+    closeLibrary ??= openLibrary();
     return () => {
-      stop();
-      timers.current.forEach(clearTimeout);
-      timers.current = [];
+      timers.forEach(clearTimeout);
+      listeners.delete(on);
+      if (!listeners.size) { closeLibrary?.(); closeLibrary = null; }
     };
   }, [forMs]);
   return fresh;
@@ -629,11 +679,6 @@ export function useLibraryLive(forMs = 8000): Set<string> {
     session, the groups together. */
 export interface MeasureGroupFigure { label: string; figure: Record<string, any> }
 export type MeasureViewGrouped = MeasureView & { groups?: MeasureGroupFigure[] | null; difference?: Record<string, any> | null };
-
-/** V13 (session sheet): GET /api/lib/bars with the session's own daily record (`day`, from the stored daily bars), so a
-    session before the one-minute history still shows its open, high, low and close. Absent from a server that does not
-    send it. */
-export type BarsResponseWithDay = BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null };
 
 /** V13 round r1 (backtest page): how many trades each rule closed, as the server counts them (the backtest view's
     `exit_reasons`: `reason` is the engine's exit_reason of the trade rows, `label` its words). Absent from a server that does

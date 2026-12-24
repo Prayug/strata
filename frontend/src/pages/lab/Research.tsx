@@ -2,6 +2,7 @@
    the adversarial review, the execution stress ladder and a reasoning answer. Status is always carried by a
    glyph and a word as well as a colour, so nothing depends on colour alone. */
 import { useQuery } from "@tanstack/react-query";
+import { gently } from "@/lib/focus";
 import { CircleSlash, FlaskConical, Layers, ListTree, Lock, LockOpen, ShieldAlert, ShieldCheck, Table2, TriangleAlert } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
@@ -222,7 +223,7 @@ export function HypothesisView({ runId, onSelect, busy }: { runId: string; onSel
         </div>
       </Section>
       <Section title="Every configuration, with its uncertainty" sub="sorted as planned, not by result">
-        <Forest rows={rows} picked={open} onPick={(k) => { setOpen(k); document.getElementById(`cfg-${k}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} />
+        <Forest rows={rows} picked={open} onPick={(k) => { setOpen(k); document.getElementById(`cfg-${k}`)?.scrollIntoView({ block: "center", behavior: gently() }); }} />
       </Section>
       <Section title={`All ${res.tested} configurations`} right={
         <div className="flex gap-1">
@@ -388,7 +389,7 @@ export function ChallengeView({ runId }: { runId: string }) {
                 <span className={cn("w-4 shrink-0 text-center text-[15px] font-semibold", s.tone)}>{s.glyph}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-xs dim">{f.name}</span><span className={cn("text-[11px] font-medium uppercase tracking-wide", s.tone)}>{s.word}</span>
+                    <span className="text-xs dim">{f.name}</span><span className={cn("text-[12px] font-medium", s.tone)}>{s.word}</span>
                     {f.test && <span className="chip !h-5 !text-[10.5px]">tested: {f.test}</span>}
                   </div>
                   <div className="mt-0.5 text-[14px] font-medium">{f.title}</div>

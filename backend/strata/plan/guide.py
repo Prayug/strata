@@ -481,24 +481,30 @@ firm without the numbers, ask for them (balance, target, drawdown and its kind, 
   "drawdown": {"kind": "static" | "trailing_end_of_day" | "trailing_intraday", "amount": 2000, "stops_rising_at": 100}
        static: start minus amount, never moves. trailing_end_of_day: highest closing balance of a finished day minus amount.
        trailing_intraday: highest equity ever, unrealised included, minus amount. stops_rising_at: the threshold locks at
-       start + this (0 = locks at the start). The account ends the moment equity touches the threshold.
+       start + this (0 = locks at the start). The account ends the moment equity touches the threshold, or reaches $0 (rule
+       no_money) whatever the rules say.
   "daily_loss_limit": {"amount": 1000, "on_breach": "stop_for_day" | "fail"}   on_breach has no default: ask
   "position_limit": {"contracts": 5, "over_limit": "reject_trade" | "fail"}
   "consistency": {"max_day_percent": 50}            no day may hold more than this share of the profit at passing (needs a target)
-  "min_trading_days": 5, "max_trading_days": 60, "max_calendar_days": 90
+  "min_trading_days": 5, "max_trading_days": 60, "max_calendar_days": 90   trading days are days with a trade; calendar days
+       count from the day the account is opened
   "fees": {"commission_per_contract": 0, "evaluation": {"amount": 150, "billing": "one_time" | "monthly"}, "reset": 0, "activation": 0}
        commission_per_contract only for costs the trades do not already include (a backtest's pnl is after its own costs)
   "payout": {"profit_split_percent": 90, "threshold": 500, "min_trading_days_between": 5, "buffer": 2100}   funded accounts
        only, never with a profit_target
 
 READING THE ANSWER: stored options trades carry only their worst and best unrealised values (mae/mfe), so rules on unrealised
-equity are given as a conservative and an optimistic reading, decided only when both agree; futures trades carry per-bar marks.
+equity are given as a conservative and an optimistic reading; an account is decided only when both agree and nothing unrecorded
+could change it (with trades open together or held overnight the truth can lie outside both, worse or better: say `not_decided`); futures trades
+carry per-bar marks.
 Lead with account_pass_rate's `headline.say_first` (every start less the named still-running ones; the figures the Account rules
 page shows); never quote `decided_subset` as the pass rate. Give the tool's `page` as the link to the Account rules page.
-A pass rate starts an account on every trading day; starts still running when the data ended are censored and reported apart;
+A pass rate starts an account on every day a trade was entered; starts still running when the data ended are censored and reported apart;
 its interval is a block bootstrap (overlapping starts share trades). Monte Carlo is a model with stated assumptions, not a
 forecast; iid_trades is refused when the trades are measurably dependent. On a short history (the futures sample) say how few
-days the figures rest on.
+days the figures rest on. For "what if the drawdown were intraday" or "twice the size" call account_pass_rate once with
+`compare_with` and quote `comparison.answer`: it follows the same start dates both ways and names the first rule that made a
+difference to each one that switched. For a Monte Carlo lead with its `answer`.
 """
 
 

@@ -1,5 +1,4 @@
-/* Colours and chart constants of the V12 pages: the single source. No hex value appears anywhere else in v12 code
-   (v12.css uses the --ink/--paper/--up/--down variables of pages/v8/v8.css, which hold the same values).
+/* Colours and chart constants for what is drawn on a canvas. Pages use the variables of app/app.css, which hold the same values.
 
    Series colours belong to the thing they stand for (a strategy, a measure, a result), never to its rank: give each thing
    its index once (seriesColor(i)) and keep it wherever that thing appears on the page. There are eight. A ninth is never
@@ -7,21 +6,20 @@
 
 /** The eight series colours, in their fixed order (validated for colour-blind separation on the dark surface). */
 export const SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"] as const;
-export const SERIES_NAMES = ["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"] as const;
 export const MAX_SERIES = SERIES.length;
 
 export const T = {
   gain: "#45b58f",
-  loss: "#e3654f",
+  loss: "#e8705b",
   neutral: "#c4beb3",       // a line that is neither a gain nor a named series (prices, a single measure)
   grid: "#262a32",
-  axis: "#8f897f",          // axis ticks and other quiet chart text
+  axis: "#969085",          // axis ticks and other quiet chart text
   surface: "#0c0d10",
-  // text and chrome, the same values as the v8 tokens
+  // text and chrome, the same values as app/app.css (a canvas cannot read a CSS variable)
   paper: "#ece8e0",
   paper2: "#c4beb3",
-  mute: "#8f897f",
-  faint: "#615d56",
+  mute: "#969085",
+  faint: "#827c72",
   rule: "#262a32",
   rule2: "#353a44",
   ink1: "#121419",

@@ -4,14 +4,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CandlestickChart, Database, FlaskRound, Loader2, Microscope, Play, Plus, Table2, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { LWChart, dailyTime, dayTime, etChartTime } from "@/components/charts/LWChart";
+import { LWChart, dailyTime, etChartTime } from "@/components/charts/LWChart";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, SyntheticBadge } from "@/components/common";
 import { ExprInput } from "@/components/research/ExprInput";
 import { SessionReplay, StudyReport } from "@/components/research/StudyReport";
+import { DayInput } from "@/components/DayInput";
 import { Button, Field, Input, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { api, queryClient, useMeta, useRun } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
-import { ChainViewer } from "@/pages/DataPage";
+import { ChainViewer } from "@/app/data/Panels";
 import { EntryTiming, Queries, Sql } from "@/pages/Research";
 
 export function useCoverage() {
@@ -82,8 +83,8 @@ function EventStudy() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="Symbol"><Select value={sym} onChange={(v) => setF({ ...f, symbol: v })} options={symbols.length ? symbols : [sym]} /></Field>
             <Field label="Start measuring at" hint="New York time. 'open' and 'close' follow half days."><Input className="num" value={f.entry_time} onChange={(e) => setF({ ...f, entry_time: e.target.value.trim() })} placeholder="open, close or HH:MM" /></Field>
-            <Field label="From"><Input sz="sm" type="date" className="num" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-            <Field label="To"><Input sz="sm" type="date" className="num" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+            <Field label="From"><DayInput className="field field-sm num" empty="first stored day" value={f.start} onDay={(x) => setF({ ...f, start: x })} /></Field>
+            <Field label="To"><DayInput className="field field-sm num" empty="last stored day" value={f.end} onDay={(x) => setF({ ...f, end: x })} /></Field>
           </div>
           {row && <div className="text-2xs leading-relaxed text-muted">Stored: {row.daily ? `daily ${row.daily.first} → ${row.daily.last}` : "no daily bars"}{Object.entries(row.intraday || {}).map(([k, v]: any) => ` · ${k} from ${v.first}`).join("")}. Blank dates use everything.</div>}
           <div>
@@ -91,8 +92,8 @@ function EventStudy() {
             <div className="flex flex-col gap-1.5">
               {f.conds.map((c: string, i: number) => (
                 <div key={i} className="flex items-start gap-1">
-                  <ExprInput className="flex-1" value={c} onChange={(v) => setF({ ...f, conds: f.conds.map((x: string, j: number) => (j === i ? v : x)) })} onValid={(ok) => setValid((m) => (m[i] === ok ? m : { ...m, [i]: ok }))} />
-                  <Button size="iconSm" variant="ghost" className="mt-0.5" onClick={() => setF({ ...f, conds: f.conds.filter((_: string, j: number) => j !== i) })}><X /></Button>
+                  <ExprInput className="flex-1" aria-label={`Rule ${i + 1}`} value={c} onChange={(v) => setF({ ...f, conds: f.conds.map((x: string, j: number) => (j === i ? v : x)) })} onValid={(ok) => setValid((m) => (m[i] === ok ? m : { ...m, [i]: ok }))} />
+                  <Button size="iconSm" variant="ghost" className="mt-0.5" aria-label={`Remove rule ${i + 1}`} onClick={() => setF({ ...f, conds: f.conds.filter((_: string, j: number) => j !== i) })}><X /></Button>
                 </div>
               ))}
               {f.conds.length === 0 && <div className="text-2xs text-faint">No rule: every session is measured (this is the baseline).</div>}
@@ -186,7 +187,7 @@ function ChainTab() {
   const [sym, setSym] = useState("");
   const s = sym || withOpts.find((r) => !r.synthetic)?.symbol || withOpts[0]?.symbol;
   if (cov.isLoading) return <Loading />;
-  if (!s) return <Empty title="No option chains stored" icon={Table2}>Download free end-of-day chains for SPY, QQQ or IWM under Data → Get free data. Nothing is synthesised in their place.</Empty>;
+  if (!s) return <Empty title="No option chains stored" icon={Table2}>Download free end-of-day chains for SPY, QQQ or IWM on the Data page, under Get more. Nothing is made up in their place.</Empty>;
   const row = withOpts.find((r) => r.symbol === s);
   return (
     <div>

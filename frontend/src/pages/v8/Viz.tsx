@@ -218,7 +218,7 @@ export function StrategyViz({ v, onTrade, onOpen }: { v: any; onTrade: (id: numb
   const t: any[] = v.trades || [];
   const [hover, setHover] = useState<any>(null);
   if (!t.length) return null;
-  const h = 250, dotH = 70, padL = 56;
+  const h = 250, dotH = 70, padL = 66;
   const tot = t.map((x) => x.total);
   const lo = Math.min(0, ...tot), hi = Math.max(0, ...tot);
   const X = (i: number) => padL + (t.length === 1 ? 0.5 : i / (t.length - 1)) * (w - padL - 10);
@@ -373,7 +373,7 @@ export function CompareViz({ v, onOpen }: { v: any; onOpen: Open }) {
   const ser: any[] = v.series || [];
   const all = ser.flatMap((s) => s.trades.map((t: any) => t.total));
   if (!all.length) return null;
-  const lo = Math.min(0, ...all), hi = Math.max(0, ...all), h = 230, padL = 56;
+  const lo = Math.min(0, ...all), hi = Math.max(0, ...all), h = 230, padL = 66;
   const dates = Array.from(new Set(ser.flatMap((s) => s.trades.map((t: any) => t.date)))).sort();
   const X = (d: string) => padL + (dates.length > 1 ? dates.indexOf(d) / (dates.length - 1) : 0.5) * (w - padL - 10);
   const Y = (y: number) => 10 + (1 - (y - lo) / (hi - lo || 1)) * (h - 20);

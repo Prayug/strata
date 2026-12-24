@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { Tip } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { pp, usd } from "@/lib/lab";
@@ -44,7 +45,7 @@ export function Heatmap({ map, layer, onPick, picked }: { map: any; layer: strin
   const at = (xi: number, yi: number) => cells.find((c) => c.xi === xi && c.yi === yi);
   const f = FMT[layer] || ((v: number) => v.toFixed(2));
   return (
-    <div className="overflow-auto" data-testid="heatmap">
+    <div className="shrink-0 overflow-auto" data-testid="heatmap">
       <table className="border-separate" style={{ borderSpacing: 3 }}>
         <thead>
           <tr><th /><th colSpan={nx} className="pb-1 text-center text-xs font-medium dim">{map.x.label}</th></tr>
@@ -171,8 +172,8 @@ export default function Sensitivity() {
         {kind === "underlying" ? (
           <div className="flex flex-col gap-2 border-t border-line pt-3">
             <label className="text-xs dim">Symbol<select className="field mt-1" value={symbol} onChange={(e) => setSymbol(e.target.value)} aria-label="Symbol">{(ency.data?.symbols || [symbol]).filter((s: string) => !/VIX/.test(s)).map((s: string) => <option key={s}>{s}</option>)}</select></label>
-            <label className="text-xs dim">From<input type="date" className="field mt-1" value={start} onChange={(e) => setStart(e.target.value)} aria-label="From" /></label>
-            <label className="text-xs dim">To<input type="date" className="field mt-1" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="To" /></label>
+            <label className="text-xs dim">From<DayInput className="field mt-1" empty="first stored day" value={start} onDay={setStart} aria-label="From" /></label>
+            <label className="text-xs dim">To<DayInput className="field mt-1" empty="last stored day" value={end} onDay={setEnd} aria-label="To" /></label>
           </div>
         ) : (
           <div className="flex flex-col gap-2 border-t border-line pt-3">

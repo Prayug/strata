@@ -1,12 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Database, Microscope, Play, Plus, Trash2 } from "lucide-react";
+import { Microscope, Play, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
-import { DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, type Col } from "@/components/common";
-import { Button, Field, Input, NumInput, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
+import { DataTable, Empty, ErrorBox, JobBar, Loading, Panel, type Col } from "@/components/common";
+import { DayInput } from "@/components/DayInput";
+import { Button, Field, Input, NumInput, Select, Switch } from "@/components/ui";
 import { api, useJob, useMeta, useRun } from "@/lib/api";
 import { cn, num, pct } from "@/lib/format";
+import { typedNumber } from "@/lib/typed";
 import { useBuilder } from "@/lib/store";
 import type { ChartSpec } from "@/lib/types";
 
@@ -18,7 +20,7 @@ export function Queries() {
   // these templates read intraday option quotes; end-of-day chains cannot answer them
   const usable = (catalog.data || []).filter((c) => c.options && c.options.resolution !== "EOD");
   const symbols = usable.map((c) => c.symbol);
-  const [tpl, setTpl] = useState("intraday_move");
+  const [tpl, setTpl] = useState("intraday_move"), [thr, setThr] = useState<string | null>(null);   // the thresholds as typed, so that "1." can become "1.5"
   const [p, setP] = useState<Record<string, any>>({ symbol: "", thresholds: [0.25, 0.5, 1.0], structure: "straddle", ref_time: "09:45", group_by_vix: true, recenter: true, window: 21, event_types: ["FOMC", "CPI", "NFP"], target: "oc_ret", filters: [] as Filter[] });
   const sym = p.symbol && symbols.includes(p.symbol) ? p.symbol : symbols[0];
   const run = useMutation({ mutationFn: () => api.post<any>("/api/research/run", { template: tpl, params: Object.fromEntries(Object.entries({ ...p, symbol: sym }).filter(([k]) => meta?.research[tpl]?.params.includes(k))) }) });
@@ -43,9 +45,9 @@ export function Queries() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="Symbol"><Select value={sym || ""} onChange={(v) => setP({ ...p, symbol: v })} options={usable.map((c) => ({ value: c.symbol, label: c.meta?.synthetic ? `${c.symbol} (simulated)` : c.symbol }))} /></Field>
             <div />
-            <Field label="From"><Input sz="sm" type="date" className="num" value={p.start || ""} onChange={(e) => setP({ ...p, start: e.target.value || undefined })} /></Field>
-            <Field label="To"><Input sz="sm" type="date" className="num" value={p.end || ""} onChange={(e) => setP({ ...p, end: e.target.value || undefined })} /></Field>
-            {has("thresholds") && <Field label="Thresholds %" className="col-span-2"><Input sz="sm" className="num" value={p.thresholds.join(", ")} onChange={(e) => setP({ ...p, thresholds: e.target.value.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0) })} /></Field>}
+            <Field label="From"><DayInput className="field field-sm num" empty="first stored day" value={p.start} onDay={(x) => setP({ ...p, start: x || undefined })} /></Field>
+            <Field label="To"><DayInput className="field field-sm num" empty="last stored day" value={p.end} onDay={(x) => setP({ ...p, end: x || undefined })} /></Field>
+            {has("thresholds") && <Field label="Thresholds %" className="col-span-2"><Input sz="sm" className="num" value={thr ?? p.thresholds.join(", ")} onBlur={() => setThr(null)} onChange={(e) => { setThr(e.target.value); setP({ ...p, thresholds: e.target.value.split(",").map((x) => typedNumber(x) ?? 0).filter((x) => x > 0) }); }} /></Field>}
             {has("structure") && <Field label="Structure"><Select value={p.structure} onChange={(v) => setP({ ...p, structure: v })} options={["straddle", "call", "put"]} /></Field>}
             {has("ref_time") && <Field label="Reference time"><Input sz="sm" className="num" value={p.ref_time} onChange={(e) => setP({ ...p, ref_time: e.target.value })} /></Field>}
             {has("group_by_vix") && <label className="col-span-2 flex items-center gap-2 text-xs text-fg-2"><Switch checked={p.group_by_vix} onChange={(v) => setP({ ...p, group_by_vix: v })} /> Split by VIX regime</label>}
@@ -176,7 +178,7 @@ export function SpecChart({ spec, height = 260 }: { spec: ChartSpec; height?: nu
           const off = (si - (n - 1) / 2) * Math.min(22, bandW / (n + 1)) * 1.1;
           const x = api.coord([params.dataIndex, 0])[0] + off;
           const y0 = api.coord([0, ci[0]])[1], y1 = api.coord([0, ci[1]])[1];
-          return { type: "group", children: [{ type: "line", shape: { x1: x, y1: y0, x2: x, y2: y1 }, style: { stroke: "#d6dce5", lineWidth: 1 } }, { type: "line", shape: { x1: x - 3, y1: y0, x2: x + 3, y2: y0 }, style: { stroke: "#d6dce5" } }, { type: "line", shape: { x1: x - 3, y1: y1, x2: x + 3, y2: y1 }, style: { stroke: "#d6dce5" } }] };
+          return { type: "group", children: [{ type: "line", shape: { x1: x, y1: y0, x2: x, y2: y1 }, style: { stroke: "#ece8e0", lineWidth: 1 } }, { type: "line", shape: { x1: x - 3, y1: y0, x2: x + 3, y2: y0 }, style: { stroke: "#ece8e0" } }, { type: "line", shape: { x1: x - 3, y1: y1, x2: x + 3, y2: y1 }, style: { stroke: "#ece8e0" } }] };
         },
         data: s.data.map((_, i) => i), z: 10,
       }));

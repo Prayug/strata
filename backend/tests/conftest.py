@@ -1,5 +1,7 @@
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,41 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["STRATA_SECRET_STORE"] = "file"
 os.environ.pop("STRATA_API_TOKEN", None)
 os.environ["STRATA_OFFLINE"] = "1"  # the suite never downloads anything; sources are exercised through a mocked transport
+from strata.core import offline as _offline  # noqa: E402
+
+_offline.net()  # the application's own net: a test that forgets its stand-in is stopped before a packet leaves this computer (V14)
+_offline.stand_ins = True  # the providers here are stand-ins, so the surfaces that ask them may be exercised (tests/test_v14_offline.py takes this back)
+
+# Below that net stands a last line that does not use the code under test, because tests are also run on code that is broken, by
+# accident or on purpose: a connection to another computer, and a real installer, downloader or Claude Code program, are refused in
+# this process whatever the application does. (V14: a test once reached the update helper's installer on code without its guard, and
+# pip changed the developer's own Python environment.) A stand-in program in a test's temporary folder is started as before.
+STOPPED: list[str] = []
+_STAND_INS = [os.path.realpath(p) + os.sep for p in (tempfile.gettempdir(), "/tmp")]  # and the folder of this run (below)
+_REAL_PROGRAMS = frozenset({"pip", "pip3", "uv", "uvx", "brew", "curl", "wget", "npm", "npx", "pnpm", "yarn", "corepack", "claude"})
+
+
+def _no_way_out(event, args, _stopped=STOPPED, _programs=_REAL_PROGRAMS, _own=_STAND_INS):
+    what = None
+    if event in ("socket.connect", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"):
+        to = args[1] if event in ("socket.connect", "socket.sendto", "socket.sendmsg") and len(args) > 1 else args[0] if args else None
+        host = to[0] if isinstance(to, tuple) and to else to if event.startswith("socket.get") else None
+        host = host.decode("ascii", "replace") if isinstance(host, (bytes, bytearray)) else str(host or "")
+        if host and host.lower().rstrip(".") not in ("localhost", "::1", "::", "0.0.0.0") and not host.startswith(("127.", "::ffff:127.")):
+            what = f"a connection to {host}"
+    elif event == "subprocess.Popen" and args:
+        argv = [os.fsdecode(a) for a in ([args[1]] if isinstance(args[1], (str, bytes, os.PathLike)) else args[1] or [])]
+        name = os.fsdecode(args[0] or (argv[0] if argv else ""))
+        found = os.path.realpath(name if os.path.isabs(name) else shutil.which(name) or name)
+        if (os.path.basename(name) in _programs and not found.startswith(tuple(_own))) or argv[1:3] == ["-m", "pip"]:
+            what = "a real program: " + " ".join(argv[:5])
+    if what:
+        _stopped.append(what)
+        raise AssertionError(f"stopped by the tests' own block, below the application: {what}")
+
+
+if os.environ.get("STRATA_LIVE") != "1":  # tests/test_live.py asks the real providers, when it is told to
+    sys.addaudithook(_no_way_out)
 # every test has its own temporary data directory: the one-machine-at-a-time lease (strata.core.instance) is switched
 # off here so that hundreds of directories do not each get a heartbeat thread. test_v6_instance.py switches it on.
 os.environ["STRATA_INSTANCE_GUARD"] = "0"
@@ -21,8 +58,6 @@ os.environ.pop("STRATA_INSTANCE_KERNEL", None)
 REAL_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 if not os.environ.get("STRATA_DATA_DIR") or Path(os.environ["STRATA_DATA_DIR"]).expanduser().resolve() == REAL_DATA_DIR.resolve():
     import atexit
-    import shutil
-    import tempfile
     SESSION_DATA_DIR = tempfile.mkdtemp(prefix="strata-tests-")
     os.environ["STRATA_DATA_DIR"] = SESSION_DATA_DIR
     atexit.register(shutil.rmtree, SESSION_DATA_DIR, ignore_errors=True)
@@ -46,6 +81,22 @@ def _never_the_real_credential_store(monkeypatch):
     monkeypatch.setattr(settings, "_run", guarded)
     yield
     os.environ["STRATA_SECRET_STORE"] = "file"
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _stand_ins_live_in_the_folder_of_this_run(tmp_path_factory):
+    _STAND_INS.append(str(tmp_path_factory.getbasetemp().resolve()) + os.sep)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_got_past_the_application():
+    """What only the last line above stopped is a failed test, also when the code under test swallowed the refusal."""
+    from strata.core import instance
+    STOPPED.clear()
+    instance.DEFAULT_WAIT = 0.0  # a command that a test ran in this process leaves its own behind: it waits 25 seconds for a folder in use
+    yield
+    instance.closed()  # a server's data folder is one test's
+    assert STOPPED == [], "stopped by the tests' own block, below the application: " + "; ".join(STOPPED)
 
 
 @pytest.fixture(autouse=True)

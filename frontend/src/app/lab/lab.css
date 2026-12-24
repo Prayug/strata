@@ -1,0 +1,83 @@
+/* Lab findings: the conclusion, two pictures, one list; an idea's own page in the same order. */
+.pg.lab { max-width: 1060px; }
+.pg.lab a { text-underline-offset: 3px; }
+.pg.lab .pg-sub a, .pg.lab .note a, .find-none a { color: var(--paper-2); text-decoration-color: var(--rule-2); }
+.pg.lab h1.lab-name { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--paper); }
+.lab-lead { margin: 20px 0 0; max-width: 780px; }
+.lab-lead .lead { margin: 0; font-family: var(--serif); font-size: 27px; line-height: 1.25; color: var(--paper); text-wrap: balance; }
+.lab-lead .second { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: var(--paper-2); }
+.pg.lab .note { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--mute); }
+.pg.lab .note p { margin: 0 0 6px; }
+.lab-back { margin: 0 0 14px; font-size: 13px; }
+.lab-back a { color: var(--mute); text-decoration: none; }
+.lab-back a::before { content: "\2190\00a0"; }
+.lab-back a:hover { color: var(--paper); }
+.lab-synth { margin: 8px 0 0; font-size: 13.5px; color: var(--amber-2); }
+.lab-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px 40px; margin: 26px 0 8px; }
+.lab-two figure { margin: 0; min-width: 0; }
+.lab-two .cap { margin: 0 0 10px; font-size: 13px; color: var(--mute); }
+/* what later years did */
+.lab-later svg { display: block; width: 100%; height: auto; }
+.lab-later line.grid { stroke: var(--rule); } .lab-later line.zero { stroke: var(--rule-2); }
+.lab-later text { font-size: 11px; fill: var(--mute); font-variant-numeric: tabular-nums; }
+.lab-later g[role="link"] { cursor: pointer; outline: none; }
+.lab-later circle.up { fill: var(--up); stroke: var(--ink-0); stroke-width: 1.5; } .lab-later circle.down { fill: var(--down); stroke: var(--ink-0); stroke-width: 1.5; }
+.lab-later g.on circle.up, .lab-later g.on circle.down, .lab-later g:focus-visible circle.up, .lab-later g:focus-visible circle.down { stroke: var(--paper); stroke-width: 2; }
+.lab-later .note { min-height: 3.1em; }
+/* the list */
+.lab-rows { list-style: none; margin: 0; padding: 0; }
+.lab-row > a, .lab-row.head { display: grid; grid-template-columns: minmax(0, 1fr) 210px 130px 116px; column-gap: 18px; align-items: start; }
+.lab-row.head { padding: 12px 0 6px; border-bottom: 1px solid var(--rule); font-size: 12px; color: var(--mute); }
+.lab-row.head span:nth-child(n + 3) { text-align: right; }
+.lab-row > a { padding: 9px 0 10px; border-bottom: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); color: inherit; text-decoration: none; }
+.lab-row > a:hover { background: color-mix(in srgb, var(--ink-1) 70%, transparent); }
+.lab-row > a:hover .what b { text-decoration: underline; text-decoration-color: var(--rule-2); }
+.lab-row > a:focus-visible { outline: 1px solid var(--amber); outline-offset: 3px; }
+.lab-row .what b { display: block; font-size: 14.5px; font-weight: 400; line-height: 1.4; color: var(--paper); }
+.lab-row .what em { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-style: normal; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.lab-row small { display: block; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.lab-row .end { font-size: 13px; line-height: 1.45; color: var(--paper-2); }
+.lab-row[data-verdict="lead"] .end, .lab-row[data-verdict="promising"] .end, .lab-row[data-verdict="held"] .end { color: var(--amber-2); }
+.lab-row .made { font-size: 13.5px; text-align: right; color: var(--paper-2); font-variant-numeric: tabular-nums; }
+.lab-row .made small { white-space: nowrap; }
+.lab-row .mute { color: var(--faint); font-size: 13px; }
+.lab-h { display: none; }
+.lab-ask, .lab-inv { margin: 38px 0 0; }
+.lab-ask h2, .lab-inv h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--paper); }
+.lab-inv ol { list-style: none; margin: 0; padding: 0; }
+.lab-inv li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.lab-inv li a { color: var(--paper); text-decoration: none; }
+.lab-inv li a:hover { text-decoration: underline; text-decoration-color: var(--rule-2); }
+.lab-inv li small { grid-row: 2; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+.lab-inv li time { font-size: 12.5px; color: var(--mute); }
+.spans .odds-row { grid-template-columns: minmax(130px, 168px) minmax(100px, 1fr) 80px 78px; column-gap: 12px; }
+@media (max-width: 900px) { .lab-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .lab-row.head { display: none; }
+  .lab-row > a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 6px; }
+  .lab-row .what, .lab-row .end { grid-column: 1 / -1; }
+  .lab-row .made { text-align: left; }
+  .lab-h { display: block; font-size: 12px; color: var(--faint); }
+  .spans .odds-row { grid-template-columns: minmax(0, 1fr) 84px 88px; }
+  .spans .odds-row .plot { grid-column: 1 / -1; grid-row: 2; height: 26px; }
+  .spans .odds-row .dot { top: 8px; } .spans .odds-row .range { top: 12px; }
+}
+/* inside the parts of an idea's page, which still use the older pages' text styles */
+.v12 .dv-small { font-size: 13px; line-height: 1.6; color: var(--mute); margin-top: 8px; }
+.v12 .dv-list { margin: 8px 0 0 18px; list-style: disc; }
+.v12 .dv-list li { margin: 4px 0; }
+.v12 .dv-details { margin-top: 8px; font-size: 13px; color: var(--mute); }
+:is(.v12, .lab) :is(.dv-details pre, .dv-pre) { white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55; color: var(--paper-2); margin-top: 8px; }
+.v12 .dv-heat td.dv-marked { outline: 2px solid var(--amber); outline-offset: -2px; font-weight: 600; }
+.v12 .dv-heat th[scope="row"] { color: var(--paper-2); font-weight: 400; }
+.v12 .dv-check { display: block; margin-top: 12px; font-size: 14px; color: var(--paper-2); }
+.v12 .dv-split-wrap table.v12-table td:first-child { white-space: normal; min-width: 13em; }
+.v12 .dv-split-wrap table.v12-table td { overflow-wrap: anywhere; }
+/* one investigation */
+.lab-idea { display: grid; grid-template-columns: minmax(0, 1fr) 250px; column-gap: 24px; padding: 14px 0 16px; border-top: 1px solid var(--rule); }
+.lab-idea h3 { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--paper); }
+.lab-idea .end { margin: 0; font-size: 13px; line-height: 1.6; text-align: right; color: var(--paper-2); }
+.lab-idea[data-verdict="lead"] .end, .lab-idea[data-verdict="promising"] .end, .lab-idea[data-verdict="held"] .end { color: var(--amber-2); }
+.lab-idea > .note, .lab-idea > .more { grid-column: 1; }
+.lab-idea > .more a { color: var(--paper); text-decoration-color: var(--rule-2); }
+@media (max-width: 720px) { .lab-idea { grid-template-columns: minmax(0, 1fr); } .lab-idea .end { text-align: left; } }

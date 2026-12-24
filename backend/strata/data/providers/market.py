@@ -17,6 +17,7 @@ starts a paid request on its own.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import date, timedelta
 
 CHECKED = "2026-11-25"
@@ -551,10 +552,11 @@ def alpaca_validation(store=None, progress=None, should_cancel=None, symbol: str
     ent = bench.get("entitlements") or []
     granted = [x["what"] for x in ent if x.get("granted")]
     if not bench.get("verified"):
-        add("entitlements", names[1][1], "failed", "Alpaca rejected every request: " + "; ".join(str(s.get("error")) for s in bench.get("steps", []) if not s.get("ok"))[:300], entitlements=ent)
+        silent = bool(bench.get("no_answer"))  # nothing was heard of Alpaca: that says nothing about the key
+        add("entitlements", names[1][1], "failed", bench.get("reason") if silent else "Alpaca rejected every request: " + "; ".join(str(s.get("error")) for s in bench.get("steps", []) if not s.get("ok"))[:300], entitlements=ent)
         for sid, title in names[2:]:
             add(sid, title, "not_run", "Not run: the account could not be read.")
-        out = {"provider": "alpaca", "ok": False, "verified": False, "steps": steps, "summary": "The stored Alpaca credentials were not accepted."}
+        out = {"provider": "alpaca", "ok": False, "verified": False, "steps": steps, "summary": "Alpaca could not be reached, so the stored key was not checked." if silent else "The stored Alpaca credentials were not accepted."}
         B._save("alpaca_validation", {**out, "measured_at": bench.get("measured_at")})
         return out
     add("entitlements", names[1][1], "ok", f"{len(granted)} of {len(ent)} capabilities are available: " + "; ".join(granted) + ".", entitlements=ent, rate_limits=bench.get("rate_limits"))
@@ -572,7 +574,7 @@ def alpaca_validation(store=None, progress=None, should_cancel=None, symbol: str
             cs = src.list_contracts(client, symbol, exp, exp, exp, ref * 0.99, ref * 1.01, rights=("C",))
         if not cs:
             raise S.SourceError(f"Alpaca listed no {symbol} call expiring {exp} near {ref:.0f}")
-        contract = min(cs, key=lambda c: abs(c.strike - ref))
+        contract = replace(min(cs, key=lambda c: abs(c.strike - ref)), asked_ts=0)  # chosen from the close before that session
         add("contract", names[2][1], "ok", f"{contract.occ}: the {contract.strike:g} call that expired on {exp} ({symbol} closed at {ref:.2f} the session before). {contract.source}.", occ=contract.occ, expiration=str(exp), strike=contract.strike)
     except S.SourceError as e:
         add("contract", names[2][1], "failed", str(e)[:300])

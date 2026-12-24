@@ -1,6 +1,7 @@
 /* One research notebook: the conversation on the left, and on the right whatever it produced:
    the report of a result, the editable interpretation, a set of variants, or the pinned comparison. */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { gently } from "@/lib/focus";
 import { ArrowLeft, FileText, GitCompareArrows, History, Keyboard, Maximize2, Minimize2, Network, PanelRightClose, PanelRightOpen, Pencil, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -8,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Kbd, Tip } from "@/components/ui";
 import { api, queryClient } from "@/lib/api";
+import { missing, NoSuch } from "@/components/NotFound";
 import { cn } from "@/lib/format";
 import { MODE_NAME, useAiMeta, type AiMessage, type AiPayload } from "@/lib/lab";
 import { Empty, Skeleton, useHotkeys } from "./bits";
@@ -142,7 +144,7 @@ export function Workspace({ sid }: { sid: string }) {
     return () => { stop = true; clearInterval(h); };
   }, [pending, sid]); // eslint-disable-line
 
-  useEffect(() => { end.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [messages.length, act.isPending]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end", behavior: gently() }); }, [messages.length, act.isPending]);
 
   // every result this notebook holds: single reports, sets of variants, investigations, explorations
   const results = useMemo(() => messages.filter((m) => m.kind === "result" && ["single", "compare", ...MSG_VIEWS].includes(m.content?.view) && targetOf(m)), [messages]);
@@ -180,7 +182,7 @@ export function Workspace({ sid }: { sid: string }) {
       // each alternative is an explicit choice by the person; none of them alters the strategy that was asked for
       const mode = ({ study: "study", subset: "auto", modeled: "modeled" } as Record<string, string>)[alt.id];
       if (mode) act.mutate(() => api.post(`/api/ai/sessions/${sid}/run`, { version_id, mode }));
-      else nav(alt.id === "connect" ? "/data?tab=readiness" : "/data?tab=bulk");
+      else nav(alt.id === "connect" ? "/data?tab=alpaca" : "/data?tab=bulk");
     },
     busy: act.isPending,
     pinned,
@@ -207,6 +209,7 @@ export function Workspace({ sid }: { sid: string }) {
   }, [runView?.runId, results.length, lastPlan?.id]);
 
   if (q.isLoading) return <div className="lab flex h-full flex-col gap-3 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-40" /></div>;
+  if (missing(q.error)) return <NoSuch what="notebook" />;
   if (q.isError || !data) return <div className="lab h-full"><Empty title="This notebook could not be opened">{String((q.error as any)?.message || "")}<div className="mt-3"><button className="btn sm" onClick={() => nav("/")}>Back to the lab</button></div></Empty></div>;
 
   const lastRes = results[results.length - 1];

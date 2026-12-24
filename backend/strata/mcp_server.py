@@ -19,7 +19,9 @@ What this process can and cannot do, by construction:
                    result, and a short entry for listings), named by a 12-character id the server makes itself. Nothing
                    deletes old results. The folder has a size limit (--results-mb, default 2048): once its .json files hold that
                    much, run_study, run_backtest and run_backtests are refused before calculating anything, and stored results stay readable.
-                   The `lab` tool also appends to the lab registry <data>/lab (every evaluation, append-only) and keeps a cache of
+                   What is being calculated is listed in <data>/work, one small file per call, removed when it ends.
+                   The `lab` tool also appends to the lab registry <data>/lab (every evaluation, append-only; where that is a
+                   closed archive it is only read, and <data>/lab-own beside it is written) and keeps a cache of
                    the lab's arrays under <data>/cache/lab; its calculations run in this process, not in the workers. The
                    account_* tools only read stored results.
   credentials      every environment variable that looks like a key, token or secret is removed before any part of Strata is
@@ -31,7 +33,7 @@ What this process can and cannot do, by construction:
                    simulate rules over stored backtest trades.
   time and memory  each calculation runs in one of a fixed number of worker processes with a time limit and a memory limit;
                    one that exceeds either is stopped and the tool returns the reason. A request beyond the number of workers
-                   waits, then is refused. By default 3 workers on a computer with 16 GB of memory or more, else 2.
+                   waits, then is refused. How many: strata.core.machine.
   provenance       every stored result says it came through this server ("via": "mcp"), with a session id made once per
                    process, its order in the session, the results read before it, and --conversation when the website
                    started this server for one of its conversations.
@@ -52,25 +54,10 @@ import os
 import re
 import sys
 
+from strata.core.machine import default_workers  # (it imports nothing of Strata: see seal_environment)
+
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 _CONVERSATION = re.compile(r"^[0-9a-f]{12}$")
-GB = 1024 ** 3
-
-
-def memory_bytes() -> int | None:
-    """The computer's physical memory, or None when the system does not say."""
-    try:
-        n = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, ValueError, OSError):
-        return None
-    return n if n > 0 else None
-
-
-def default_workers(memory: int | None = None) -> int:
-    """Calculations at once when --workers is not given: 3 on a computer with 16 GB of memory or more, else 2. A machine sold
-    as 16 GB may report a little less, so 15.5 GB counts as 16."""
-    m = memory_bytes() if memory is None else memory
-    return 3 if m is not None and m >= 15.5 * GB else 2
 
 
 def seal_environment() -> list[str]:
@@ -82,6 +69,8 @@ def seal_environment() -> list[str]:
     os.environ["STRATA_NO_DOTENV"] = "1"
     os.environ["STRATA_SEALED"] = "1"
     os.environ["STRATA_OFFLINE"] = "1"
+    from strata.core import offline
+    offline.net()
     os.environ["STRATA_INSTANCE_GUARD"] = "0"  # a reader takes no lease on the data folder; the application may be running beside it
     return gone
 
@@ -91,7 +80,7 @@ def _parse(argv: list[str]):
     ap = argparse.ArgumentParser(prog="strata.mcp_server", description="Strata research tools as a local MCP server (stdio).")
     ap.add_argument("--data-dir", help="the Strata data folder (default: STRATA_DATA_DIR, else the repository's data/)")
     ap.add_argument("--results-dir", help="where results are kept (default: <data>/plan_results)")
-    ap.add_argument("--workers", type=int, default=None, help="calculations that may run at once, 1 to 8 (default 3 with 16 GB of memory or more, else 2)")
+    ap.add_argument("--workers", type=int, default=None, help="calculations that may run at once, 1 to 8 (default: half the processor cores, 4 at most, with 16 GB of memory or more; else 2)")
     ap.add_argument("--memory-mb", type=int, default=4096, help="memory limit of one calculation worker (default 4096)")
     ap.add_argument("--study-seconds", type=float, default=60.0, help="time limit of one study (default 60)")
     ap.add_argument("--backtest-seconds", type=float, default=240.0, help="time limit of one backtest (default 240)")
@@ -241,6 +230,7 @@ def build_toolkit(a):
 
 # Tools that only read; the `run_` tools also store their results (in the results folder, by id) and nothing else.
 _STORES_A_RESULT = ("run_study", "run_backtest", "run_backtests", "lab")  # lab: its actions start, run_family, validate and conclude write the lab registry
+ONE_COPY = 20_000  # characters: a longer answer (a page of trades, five results compared) is sent once, as text, without the structured copy of it (V14)
 _TEXT_TOOLS = {"plan_guide": "guide", "lab": "guide"}  # long prose is returned as plain text, not as a JSON string full of \n (lab: its action "guide")
 
 
@@ -274,7 +264,8 @@ def make_server(toolkit):
         if not failed and name in _TEXT_TOOLS and isinstance(out.get(_TEXT_TOOLS[name]), str):
             return types.CallToolResult(content=[types.TextContent(type="text", text=out[_TEXT_TOOLS[name]])])
         text = json.dumps(out, default=str, separators=(",", ":"), ensure_ascii=False)
-        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], structured_content=out if isinstance(out, dict) else None, is_error=failed)
+        copy = out if isinstance(out, dict) and len(text) <= ONE_COPY else None
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], structured_content=copy, is_error=failed)
 
     try:
         from importlib.metadata import version as _v
@@ -394,7 +385,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.owner_pid is not None:
         watch_owner(a.owner_pid, stop_self=lambda: _stop_self(held))
     toolkit, pool = build_toolkit(a)
+    from strata.config import get_settings
+    from strata.core import instance
+    instance.opened(get_settings().data_dir)  # nor is the folder made again when it goes away during a conversation
     held["pool"] = pool
+    pool.warm()  # the assistant reads the question for some seconds before its first plan: a worker is ready by then
     try:
         anyio.run(serve, toolkit)
     except KeyboardInterrupt:

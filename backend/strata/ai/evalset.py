@@ -329,9 +329,10 @@ def evaluate(agent, default_symbol: str = "SPY", cases: list[dict] | None = None
     each sentence instead of the built-in readers (it raises when none is configured: that run is then not made, not passed)."""
     from strata.ai import intent as I
     cases = cases if cases is not None else CASES
-    if llm and agent.llm()[0] is None:
+    model, why = agent.llm() if llm else (None, None)
+    if llm and model is None:
         # no model, no measurement: a run that could not be made is refused here, not scored as 150 failures (or worse, passes)
-        raise RuntimeError("no language model is configured, so its interpretation cannot be measured: add a provider key in Settings, AI assistant. The built-in readers need none (run without --llm).")
+        raise RuntimeError(f"Nothing was measured: {I.no_model(why)}.")
     known = sorted(agent.store.stored_symbols())
     base = agent._rules(ORIGINAL, None, known, None, default_symbol).get("draft")
     rows = []

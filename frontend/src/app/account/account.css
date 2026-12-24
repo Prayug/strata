@@ -1,0 +1,60 @@
+/* Account rules: the question on top in three rows, then the answer in the order of every other result. */
+.acc { max-width: 1160px; }
+.acc-which, .acc-sets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
+.acc-which { margin: 18px 0 0; }
+.acc-which > label, .acc-sets > label { width: 62px; color: var(--mute); }
+.acc-which select, .acc-sets select { height: 32px; box-sizing: border-box; min-width: 0; max-width: 620px; border: 1px solid var(--rule-2); border-radius: 4px; background-color: var(--ink-0); color: var(--paper); font: inherit; font-size: 13.5px; padding: 0 9px; color-scheme: dark; }
+.acc-which select { flex: 0 1 470px; text-overflow: ellipsis; }
+.acc-sets select { flex: 0 1 470px; }
+.acc-which select:focus-visible, .acc-sets select:focus-visible, .acc-name input:focus { border-color: var(--amber); outline: none; }
+.acc-which a, .acc .note a { color: var(--paper-2); text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
+.acc-rules { margin: 10px 0 0; }
+.acc-sets .note { margin: 0; }
+.acc-hyp { margin-left: 74px; }
+.acc-name { display: inline-flex; align-items: center; gap: 8px; }
+.acc-name input { height: 28px; box-sizing: border-box; width: 210px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13px; padding: 0 9px; }
+.acc-six { margin: 16px 0 0; }
+.acc-rules .fld[data-type="dollars"] .in { width: 124px; }
+.acc-rules .fld[data-type="dollars"] .in:has(i + input + i) { width: 220px; }
+.acc-rules .more .flds + .flds { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.acc-from .fld[data-type="text"] .in input { width: 380px; }
+.acc-six .btn2, .acc-if .flds .btn2, .acc .exact .flds .btn2 { height: 32px; margin-top: 23px; }
+.acc-size { display: inline-flex; align-items: center; gap: 8px; margin-left: 12px; }
+.acc-size label { color: var(--mute); }
+.acc-size input { width: 58px; height: 32px; box-sizing: border-box; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13.5px; padding: 0 9px; outline: none; font-variant-numeric: tabular-nums; }
+.acc-size input:focus { border-color: var(--amber); }
+.acc .v12-problem { margin: 10px 0; }
+.acc .desk-two { grid-template-columns: minmax(332px, 0.62fr) minmax(0, 1fr); }
+.acc-size[data-problem] input { border-color: var(--down); }
+.acc-size small { font-size: 12.5px; color: var(--mute); }
+.acc-choose { margin: 22px 0 28px; }
+.acc-choose > .lnk { margin: 10px 0 0; font-size: 13px; }
+.acc-choose h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--paper); }
+
+.acc-answer { margin: 26px 0 0; padding: 20px 0 0; border-top: 1px solid var(--rule-2); transition: opacity 90ms; }
+.acc-answer[aria-busy] { opacity: 0.6; }
+.acc-answer[data-old] > div { opacity: 0.55; }
+.acc-lead { max-width: 860px; }
+.acc-lead .lead { margin: 0; font-family: var(--serif); font-size: 27px; font-weight: 400; line-height: 1.25; color: var(--paper); text-wrap: balance; }
+.acc .second { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: var(--paper-2); max-width: 860px; }
+.acc-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 26px 44px; margin: 24px 0 0; }
+.acc-two figure { margin: 0; min-width: 0; }
+.acc-two .cap { margin: 0 0 10px; font-size: 13px; color: var(--mute); }
+.acc-lanes { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+.acc-lanes .lab span { display: flex; align-items: center; font-size: 13px; color: var(--paper-2); }
+.acc-lanes svg { display: block; width: 100%; cursor: pointer; }
+.acc-lanes .bed { fill: var(--ink-1); }
+.acc-lanes rect[data-tone="up"] { fill: var(--up); } .acc-lanes rect[data-tone="down"] { fill: var(--down); } .acc-lanes rect[data-tone="quiet"] { fill: #8a92a2; }
+.acc-lanes .year { stroke: var(--rule-2); stroke-width: 1; }
+.acc-lanes .here { stroke: var(--paper); stroke-width: 1; }
+.acc-lanes .axis { position: relative; display: flex; justify-content: space-between; margin: 5px 0 0; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.acc-lanes .axis i { position: absolute; font-style: normal; transform: translateX(-50%); }
+.acc-lanes .note { grid-column: 1 / -1; min-height: 2.9em; }
+.acc-if { margin: 26px 0 0; padding: 14px 0 0; border-top: 1px solid var(--rule); }
+.acc-if h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--paper); }
+.acc-if .fld[data-type="number"] .in input { width: 52px; }
+/* Whole sentences stand in these cells: on one line the last column ran out of the box. */
+.pg .acc-if .v12-tbox td + td { white-space: normal; }
+@media (max-width: 1080px) { .acc-size { flex-basis: 100%; margin-left: 0; gap: 8px 12px; } .acc-size label { width: 62px; } }
+@media (max-width: 760px) { .acc .desk-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .acc-two { grid-template-columns: minmax(0, 1fr); } }

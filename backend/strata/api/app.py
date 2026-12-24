@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-import csv
 import hashlib
-import io
 import json
 import math
 import os
+import re
+import sqlite3
+import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -15,17 +17,18 @@ from typing import Any, Optional
 
 import numpy as np
 import polars as pl
-from fastapi import BackgroundTasks, Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from strata.api import db
+from strata.api import csvout, db
 from strata.api.jobs import JobManager
 from strata.api.results import _clean, delete_results, dumps, load_result, load_trades, run_dir, trade_replay
-from strata.config import ENGINE_VERSION, get_settings
+from strata.config import ENGINE_VERSION, REPO_ROOT, get_settings
 from strata.core import calendar as cal
+from strata.core import madeup, offline
 from strata.data.store import MarketStore
 from strata.engine.models import BacktestConfig, Execution, StrategyConfig
 
@@ -75,6 +78,8 @@ async def lifespan(app: FastAPI):
         n = db.mark_interrupted()
         jobs = JobManager(max_concurrent=int(os.environ.get("STRATA_MAX_JOBS", "2")))
         jobs.loop = loop
+        from strata.api.tasks import data_folder_back
+        instance.opened(get_settings().data_dir, back=lambda: data_folder_back(jobs))  # V14: while it is away nothing is made in its place
         if n:
             print(f"[strata] marked {n} interrupted runs as error")
         if os.environ.get("STRATA_COLLECTOR", "1") != "0":
@@ -111,6 +116,11 @@ async def lifespan(app: FastAPI):
         pass
     shutdown.mark()  # every stream that never ends by itself ends now
     try:
+        from strata.plan import work as _work
+        _work.stop_all_mine()  # V14: a calculation asked from a page ends as "stopped", not as a process that vanished
+    except Exception:  # noqa: BLE001  (stopping must go on)
+        pass
+    try:
         from strata.ai import claude_code
         claude_code.stop_all()  # V12: a turn being answered by Claude Code is ended and stored as stopped
     except Exception as e:  # noqa: BLE001  (stopping must go on)
@@ -130,11 +140,44 @@ async def lifespan(app: FastAPI):
     close_toolkit()  # V11: the research toolkit's worker processes
     instance.release()
     single.release()
+    instance.closed()
 
 
-app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan,
+async def _offline_gate(request: Request) -> None:
+    """Offline mode (strata.core.offline): a route that would ask another computer is refused before it does anything."""
+    what = offline.ROUTES.get((request.method, getattr(request.scope.get("route"), "path", "")))
+    if what:
+        offline.refuse(what)
+
+
+app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan, dependencies=[Depends(_offline_gate)], docs_url=None, redoc_url=None,
               description="Options backtesting & research platform. All long-running work (backtests, optimisations, ingestion) runs as background jobs; poll /api/jobs or stream /api/jobs/{id}/stream.")
 app.add_middleware(CORSMiddleware, allow_origins=list(get_settings().cors_origins), allow_methods=["*"], allow_headers=["*"])
+
+app.add_exception_handler(offline.Offline, lambda request, exc: JSONResponse({"detail": str(exc), "offline": True}, status_code=409))
+
+
+def _disk(request: Request, exc: Exception):
+    """A disk that is full, or that can only be read, says so on every route (strata.core.disk). Any other error goes on as it was."""
+    from strata.core import disk
+    words = disk.said(exc)
+    if not words:
+        raise exc
+    return JSONResponse({"detail": words}, status_code=507)
+
+
+for _kind in (OSError, sqlite3.Error, pl.exceptions.PolarsError):
+    app.add_exception_handler(_kind, _disk)
+
+
+@app.get("/docs", include_in_schema=False)
+@app.get("/redoc", include_in_schema=False)
+def reference(request: Request):
+    """The list of all requests, as FastAPI shows it. Its scripts and styles come from other computers, so there is none in offline mode."""
+    offline.refuse("this page, which loads parts of itself from other computers,", "was not opened")
+    from fastapi.openapi import docs
+    page = docs.get_swagger_ui_html if request.url.path.endswith("/docs") else docs.get_redoc_html
+    return page(openapi_url=app.openapi_url, title=app.title)
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
@@ -273,6 +316,14 @@ from strata.api.ask_api import router as ask_router  # noqa: E402
 
 app.include_router(ask_router)  # V12: a research conversation answered by the user's own Claude Code
 
+from strata.api.checkup_api import router as checkup_router  # noqa: E402
+from strata.api.follow_api import router as follow_router  # noqa: E402
+from strata.api.work_api import router as work_router  # noqa: E402
+
+app.include_router(work_router)  # V14: everything Strata is doing, in one list, each stoppable
+app.include_router(checkup_router)  # V14: earlier answers and known ones, calculated again
+app.include_router(follow_router)  # V14: an answer followed forward
+
 from strata.api.desktop_api import router as desktop_router  # noqa: E402
 
 app.include_router(desktop_router)  # V12.1: what the Mac application and the Status page ask
@@ -288,6 +339,10 @@ app.include_router(futures_router)  # V13: the futures pages (instruments, the c
 from strata.api.account_api import router as account_router  # noqa: E402
 
 app.include_router(account_router)  # V13: the account pages (rule sets, pass rate, Monte Carlo over a stored backtest)
+
+from strata.api.practice_api import router as practice_router  # noqa: E402
+
+app.include_router(practice_router)  # V14: the practice pages (Blind Replay: hidden past futures sessions)
 
 
 def J(o) -> JSONResponse:
@@ -317,16 +372,24 @@ def health(request: Request, background_tasks: BackgroundTasks):
     # pid, started, desktop (V12.1): which process answers and since when, so that whoever started it (the Mac application)
     # can tell its own server from another, and code changed since from code that is running
     return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None,
-            "pid": os.getpid(), "started": STARTED, "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
+            "pid": os.getpid(), "started": STARTED, "home": str(REPO_ROOT), "offline": offline.offline(), "made_up": madeup.made_up(), "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
 
 
 def _warm_library() -> None:
-    """V13 fix9: start the library's warm-up (a daemon thread: it never delays the server's stop; strata.plan.library.warm)."""
+    """V13 fix9: start the library's warm-up (a daemon thread: it never delays the server's stop; strata.plan.library.warm). V14: and one
+    calculation worker, which takes most of a second to load, so that the first question does not wait for it."""
     try:
         from strata.plan import library as L
         L.start_warm()
     except Exception as e:  # noqa: BLE001  (a warm-up that cannot start changes nothing: the first request works it out)
         print(f"[strata] warming the research library did not start: {type(e).__name__}", flush=True)
+    try:
+        from strata.ai.toolagent import toolkit
+        ready = getattr(toolkit().runner, "warm", None)  # (a stand-in of a test has none)
+        if ready:
+            ready()
+    except Exception as e:  # noqa: BLE001  (as above)
+        print(f"[strata] no calculation worker was made ready: {type(e).__name__}", flush=True)
 
 
 @app.get("/api/meta")
@@ -510,6 +573,9 @@ def events(start: Optional[date] = None, end: Optional[date] = None):
 def providers(check: bool = False):
     from strata.data.providers import PROVIDERS
     out = []
+    if check and offline.refused():  # said on every row, where the page shows what a check answered; no key is looked up
+        return J([{"name": k, "label": c.label, "configured": None, "status": {"ok": False, "message": offline.sentence("the check")}, "docs": c.docs, "resolution": c.resolution, "cache_bytes": None}
+                  for k, c in PROVIDERS.items()])
     for k, cls in PROVIDERS.items():
         p = cls()
         st = p.check() if check else {"ok": p.configured(), "message": "configured" if p.configured() else "not configured"}
@@ -534,6 +600,23 @@ def ingest(req: IngestReq):
     return {"id": rid}
 
 
+async def _taken(file: UploadFile, dest: Path) -> None:
+    """The uploaded file on the disk, or 413 when it is larger than an upload may be."""
+    size, limit = 0, MAX_UPLOAD_MB * 2 ** 20
+    with dest.open("wb") as f:
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > limit:
+                raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_MB:,} MB; import a large file with Data > Import from a path instead")
+            f.write(chunk)
+
+
+def _uploads() -> Path:
+    up = get_settings().cache_dir / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+    return up
+
+
 @app.post("/api/data/import")
 async def import_data(file: UploadFile = File(...), kind: str = Form(...), symbol: str = Form(""), tz: str = Form("America/New_York"), meta: str = Form("{}")):
     # Checked before anything is written, and the upload is removed whenever it is not handed to an import job (which removes it
@@ -544,25 +627,77 @@ async def import_data(file: UploadFile = File(...), kind: str = Form(...), symbo
         raise HTTPException(422, "meta must be a JSON object") from None
     if not isinstance(meta_d, dict):
         raise HTTPException(422, "meta must be a JSON object")
-    limit = MAX_UPLOAD_MB * 2 ** 20
-    up = get_settings().cache_dir / "uploads"
-    up.mkdir(parents=True, exist_ok=True)
-    name = Path(file.filename or "upload").name
-    dest = up / f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{name}"
+    dest = _uploads() / f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{Path(file.filename or 'upload').name}"
     try:
-        size = 0
-        with dest.open("wb") as f:
-            while chunk := await file.read(1 << 20):
-                size += len(chunk)
-                if size > limit:
-                    raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_MB:,} MB; import a large file with Data > Import from a path instead")
-                f.write(chunk)
+        await _taken(file, dest)
         payload = {"path": str(dest), "kind": kind, "symbol": symbol.upper() or None, "tz": tz, "meta": meta_d}
         rid = db.create_run("import", f"import {kind} {symbol}", payload)
         jobs.submit(rid, "import", payload)
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
+    return {"id": rid}
+
+
+_READ_KEEP_S = 6 * 3600  # a file that was read and never stored is kept this long
+
+
+@app.post("/api/data/import/read")
+async def import_read(file: UploadFile = File(...), kind: str = Form(...), symbol: str = Form(""), tz: str = Form("America/New_York"), order: str = Form(""), meta: str = Form("{}")):
+    """V14, the first of two steps: what the file says, which rows cannot be right and what storing it would do. Nothing is stored; the file waits under
+    a token for the second step. `ask` in the answer: its dates can be read two ways, and the page has to ask which (`order`: "mdy" or "dmy")."""
+    from starlette.concurrency import run_in_threadpool
+
+    from strata.data import rows
+    from strata.data.importers import KINDS, look
+    if kind not in KINDS or order not in ("", *rows.WAYS):
+        raise HTTPException(422, "that is no kind of file Strata imports" if kind not in KINDS else "that is no order of day and month")
+    try:
+        extra = json.loads(meta or "{}")
+    except ValueError:
+        extra = None
+    if not isinstance(extra, dict):
+        raise HTTPException(422, "meta must be a JSON object")
+    up = _uploads()
+    for p in up.glob("read-*"):
+        if time.time() - p.stat().st_mtime > _READ_KEEP_S:
+            p.unlink(missing_ok=True)
+    token = uuid.uuid4().hex
+    suffix = Path(file.filename or "").suffix.lower()
+    dest = up / f"read-{token}{suffix if suffix in ('.parquet', '.pq') else '.csv'}"
+    sym = symbol.strip().upper() or None
+    kept = False
+    try:
+        await _taken(file, dest)
+        try:
+            found = await run_in_threadpool(look, str(dest), kind, sym, tz, order or None)
+        except Exception as e:  # noqa: BLE001 - every way a file cannot be read is said in words
+            raise HTTPException(422, f"The file was not read: {rows.why_not(e)}.") from None
+        if found["ask"] is None and found["rows"]:
+            (up / f"read-{token}.json").write_text(json.dumps({"path": str(dest), "kind": kind, "symbol": sym, "tz": tz, "meta": {**extra, "order": order or None}}))
+            kept = True
+    finally:
+        if not kept:
+            dest.unlink(missing_ok=True)
+    return J({"token": token if kept else None, "filename": file.filename, **found})
+
+
+class StoreRead(BaseModel):
+    token: str
+    fresh: bool = False  # what earlier imports of this kind stored for the symbol is removed, so that this file takes its place
+
+
+@app.post("/api/data/import/store")
+def import_store(req: StoreRead):
+    """The second step: the file read under this token is stored, exactly as it was read."""
+    note = _uploads() / f"read-{req.token}.json"
+    if not re.fullmatch(r"[0-9a-f]{32}", req.token) or not note.exists():
+        raise HTTPException(404, "That file is no longer waiting to be stored. Read it again.")
+    payload = json.loads(note.read_text())
+    payload["meta"]["fresh"] = req.fresh
+    rid = db.create_run("import", f"import {payload['kind']} {payload['symbol'] or ''}".strip(), payload)
+    jobs.submit(rid, "import", payload)  # the job removes the file when it ends
+    note.unlink(missing_ok=True)
     return {"id": rid}
 
 
@@ -591,10 +726,10 @@ def storage():
         parts["underlying" if k.dtype == "underlying" else "option trades" if k.obs == "trade" else "option quotes"] += size
     ref = s.root / "reference"
     parts["reference"] = sum(f.stat().st_size for f in ref.rglob("*") if f.is_file()) if ref.exists() else 0
-    res = get_settings().results_dir
-    cache = get_settings().cache_dir
-    return {"market": parts, "results": sum(f.stat().st_size for f in res.rglob("*") if f.is_file()) if res.exists() else 0,
-            "cache": sum(f.stat().st_size for f in cache.rglob("*") if f.is_file()) if cache.exists() else 0, "data_dir": str(get_settings().data_dir)}
+    here = get_settings()
+    size = lambda d: sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.exists() else 0  # noqa: E731
+    saved = {here.results_dir, *(here.data_dir / name for name in ("plan_results", "practice", "lab-own"))}  # answers, runs of the older tools, practice sets, one's own research
+    return {"market": parts, "results": sum(map(size, saved)), "cache": size(here.cache_dir), "data_dir": str(here.data_dir)}
 
 
 # ======================================================================= free data sources
@@ -864,17 +999,28 @@ def ai_sessions():
 @app.post("/api/ai/sessions")
 def ai_session_create(title: str = Body("New research", embed=True)):
     from strata.api.settings import get_setting
-    return J(db.create_session(title[:80] or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
+    from strata.plan.words import _cut
+    return J(db.create_session(_cut(title, 80) or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
 
 
 @app.get("/api/ai/sessions/{sid}")
 def ai_session_get(sid: str):
-    return _ai(lambda: _agent().payload(sid))
+    from strata.plan.library import runs_stale
+
+    def shown():
+        out = _agent().payload(sid)
+        for m in out["messages"]:  # an answer says itself what stands against the run it shows, as the run's own page and the Library do
+            rid = m["content"].get("run_id") if isinstance(m.get("content"), dict) else None
+            if rid and (stale := runs_stale([str(rid)])):
+                m["stale"] = stale
+        return out
+    return _ai(shown)
 
 
 @app.patch("/api/ai/sessions/{sid}")
 def ai_session_rename(sid: str, title: str = Body(..., embed=True)):
-    db.update_session(sid, title=title[:80])
+    from strata.plan.words import _cut
+    db.update_session(sid, title=_cut(title, 80))
     return {"ok": True}
 
 
@@ -1069,6 +1215,13 @@ class BacktestReq(BaseModel):
 
 @app.post("/api/backtests")
 def backtest_create(req: BacktestReq):
+    if isinstance(req.config.get("_research"), dict):  # one the older notebook started: the same request again
+        from strata.api.launch import launch_research, research_request
+        try:
+            again = research_request(req.config, req.name)
+        except (KeyError, IndexError, TypeError):
+            raise HTTPException(422, "This run's record is not complete enough to run it again. Ask its question again in the Notebook.") from None
+        return launch_research(jobs, again, req.name, req.force)
     try:
         cfg = BacktestConfig.model_validate(req.config)
     except Exception as e:  # noqa: BLE001
@@ -1130,17 +1283,18 @@ def backtest_trades(rid: str, compact: bool = True):
     return J(tr)
 
 
+TRADE_UNITS = {"entry_time": csvout.NEW_YORK, "exit_time": csvout.NEW_YORK, "return_on_risk": "1 is 100%", "entry_spot": "price of the underlying", "exit_spot": "price of the underlying",
+               "entry_dte": "days", "entry_vix": "points", "entry_iv": "%", "legs": "prices in $ per share",
+               **dict.fromkeys(("entry_cash", "exit_cash", "commissions", "slippage", "pnl", "max_risk", "mfe", "mae"), "$")}
+
+
 @app.get("/api/backtests/{rid}/trades.csv")
 def backtest_trades_csv(rid: str):
-    tr = load_trades(rid)
     cols = ["id", "strategy", "symbol", "entry_time", "exit_time", "units", "entry_cash", "exit_cash", "commissions", "slippage", "pnl", "max_risk", "return_on_risk",
-            "exit_reason", "entry_spot", "exit_spot", "entry_dte", "short_delta", "entry_vix", "entry_iv", "mfe", "mae", "flags"]
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(cols + ["legs"])
-    for t in tr:
-        w.writerow([t.get(c) if c != "flags" else "|".join(t.get("flags", [])) for c in cols] + [" ".join(f"{l['side']}{l['contracts']}x{l['strike']}{l['right'] or ''}@{l['entry_price']:.2f}->{(l['exit_price'] or 0):.2f}" for l in t["legs"])])
-    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=trades_{rid}.csv"})
+            "exit_reason", "entry_spot", "exit_spot", "entry_dte", "short_delta", "entry_vix", "entry_iv", "mfe", "mae", "flags", "legs"]
+    rows = [{**t, "flags": "|".join(t.get("flags", [])),
+             "legs": " ".join(f"{l['side']}{l['contracts']}x{l['strike']}{l['right'] or ''}@{l['entry_price']:.2f}->{(l['exit_price'] or 0):.2f}" for l in t["legs"])} for t in load_trades(rid)]
+    return csvout.download(csvout.table({c: TRADE_UNITS.get(c, "") for c in cols}, rows), f"trades_{rid}.csv")
 
 
 @app.get("/api/backtests/{rid}/trades/{tid}")

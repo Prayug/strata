@@ -621,7 +621,8 @@ class Evaluator:
                 return None
             px = s.price_at(self.t, c.today)
             if a == "underlying_move_pct":
-                return float((px / p.entry_spot - 1) * 100) if math.isfinite(px) and p.entry_spot else self._na("price")
+                # to a billionth: 100.00 to 100.50 is 0.5%, which floats make 0.49999999999998934%, and a rule met exactly is met (rules.reached)
+                return round(float((px / p.entry_spot - 1) * 100), 9) if math.isfinite(px) and p.entry_spot else self._na("price")
             hi, lo = s.range_between(p.entry_ts, self.t)
             if a == "underlying_high":
                 return float(max(p.entry_spot, hi)) if math.isfinite(hi) else float(p.entry_spot)

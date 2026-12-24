@@ -10,6 +10,7 @@ prices come from the market store's own readers. The figures and their words are
   result_view(rid)                  ResultView: the answer, the checks, the charts' data, the neighbours
   trade_rows(rid) / trade_view(rid, n)   the trades of a backtest, and one trade with the prices around it
   session_rows(rid, measure, outcome, offset, limit)   the sessions behind a study's measure, from its stored lists
+  sessions_behind(rid, measure, outcome)   the same, all of them, with their column in words (for the tables of api/csvout.py)
   bars(symbol, day)                 one session of one-minute bars
   compare_view(ids, costs)          several backtests side by side
   stream_events(...)                the library's live feed: a head whenever one appears or changes
@@ -21,33 +22,38 @@ pattern before a path is made from it.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
 import sqlite3
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from strata.plan import compare as CP
 from strata.plan import insight as I
-from strata.plan.toolkit import RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
+from strata.plan import words as W
+from strata.plan.result import plan_json
+from strata.plan.toolkit import PLAN, RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
 
 NY = I.NY
 GROUP_GAP_SECONDS = 30 * 60
 MAX_SESSIONS_SHOWN = 10
 RECORDS_KEPT = 8
-GROUP_ID = re.compile(r"^[cstr][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from
+GROUP_ID = re.compile(r"^[cstrpk][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from; p: a practice set; k: known answers checked on one day
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,7}$")
 USES_LABEL = re.compile(r"of result ([0-9a-f]{12})\b")
-KINDS = ("study", "backtest", "conversation", "notebook", "run")
+KINDS = ("study", "backtest", "practice", "conversation", "notebook", "run")
 SOURCE_LABELS = {
     "claude_code": "Claude Code, through the MCP server",
     "website": "the website's own research assistant",
     "website_page": "you, from a page of this website",  # origin.by "page": a button on a page (users r2 A9); `source` stays "website"
+    "website_check": "you, with the page Check the numbers",  # origin.by "check" (strata.plan.checkup)
+    "website_follow": "an idea you follow",  # origin.by "follow" (strata.plan.follow)
     "command_line": "the strata.plan command line",
     "not_recorded": "not recorded: results stored before Strata kept where they came from do not say",
     "older_notebook": "a notebook in the website",
@@ -57,6 +63,7 @@ ASKED_FROM_WEBSITE = "Claude Code, asked from the website"
 EXIT_RULES = {"time_exit": ("the plan's clock rule", "exits.time"), "profit_target": ("the plan's profit target", "exits.profit_target"),
               "stop_loss": ("the plan's stop", "exits.stop_loss"), "underlying_up": ("the plan's exit on a rise of the underlying", "exits.underlying_up"),
               "underlying_down": ("the plan's exit on a fall of the underlying", "exits.underlying_down"),
+              "max_hold": ("the plan's number of minutes after the entry", "exits.after_minutes"), "custom_exit": ("the plan's own exit rule", None),
               "expiration": ("expiration", "exits"), "expired_worthless": ("expiration", "exits"), "cash_settled": ("expiration", "exits"),
               "end_of_data": ("the end of the tested period", None), "daily_loss_limit": ("the plan's daily loss limit", "account.daily_loss_limit")}
 RIGHT_WORD = {"C": "call", "P": "put"}
@@ -253,8 +260,8 @@ def _source_of(origin: Any) -> tuple[str, str]:
     via = origin.get("via")
     if via == "mcp":
         return "claude_code", ASKED_FROM_WEBSITE if origin.get("conversation") else SOURCE_LABELS["claude_code"]
-    if via == "website" and origin.get("by") == "page":
-        return "website", SOURCE_LABELS["website_page"]
+    if via == "website" and origin.get("by") in ("page", "check", "follow"):
+        return "website", SOURCE_LABELS[f"website_{origin['by']}"]
     if via in ("website", "command_line"):
         return via, SOURCE_LABELS[via]
     return "not_recorded", SOURCE_LABELS["not_recorded"]
@@ -264,9 +271,49 @@ def _ids(x: Any) -> list[str]:
     return [str(i) for i in x if isinstance(i, str) and RESULT_ID.match(i)] if isinstance(x, list) else []
 
 
-def _result_entry(h: dict) -> dict:
+# what a page wrote behind the question until V14, once for every change in a row: "... (changed: a; b) (changed: c)"
+_WRITTEN_BEHIND = re.compile(r"^(.*?)((?: \(changed: (?:[^()]|\([^()]*\))*\))+)$", re.S)
+_ONE_CHANGE = re.compile(r" \(changed: ((?:[^()]|\([^()]*\))*)\)")
+
+
+def asked_and_changed(question: Any, origin: Any) -> tuple[str, list[str]]:
+    """(the question as it was typed, what was changed in the plan of the result this one was run again from). Only the last
+    change is this result's own: the ones before it belong to the results in between."""
+    q, o = str(question or ""), origin if isinstance(origin, dict) else {}
+    if isinstance(o.get("changes"), list):
+        return q, [str(x) for x in o["changes"]]
+    m = _WRITTEN_BEHIND.match(q) if o.get("run_again_from") else None
+    return (m[1], [x.strip() for x in _ONE_CHANGE.findall(m[2])[-1].split("; ") if x.strip()]) if m else (q, [])
+
+
+_asks_of_file: dict = {}    # path -> (size, mtime, [who asked for that stored result again, in what words])
+BY_ITSELF = ("check", "follow")   # pages that calculate of Strata's own accord: Check the numbers, a look at a followed idea
+
+
+def _asked_since() -> dict[str, list[dict]]:
+    """{result id: the times it was asked for again by somebody}: a stored answer handed back for the same question keeps the words beside it."""
+    from strata.plan.toolkit import ResultStore
+    out, root = {}, results_dir()
+    for p in root.glob("*.asked.jsonl"):
+        sig, rid = _stat(p), p.name.split(".")[0]
+        if sig is None:
+            continue
+        held = _asks_of_file.get(str(p))
+        if held is None or held[:2] != sig:
+            asks = [a for a in ResultStore(root).asked_again(rid) if isinstance(a, dict)]
+            held = _asks_of_file[str(p)] = (*sig, [a for a in asks if (a["origin"] if isinstance(a.get("origin"), dict) else {}).get("by") not in BY_ITSELF])
+        if held[2]:
+            out[rid] = held[2]
+    return out
+
+
+def _result_entry(h: dict, asked_since: list[dict] | None = None) -> dict:
     rid = str(h["result_id"])
+    if asked_since and (h.get("origin") if isinstance(h.get("origin"), dict) else {}).get("by") in BY_ITSELF:
+        # what a look at a followed idea had calculated is an answer to the owner's question from the moment it is asked, in the owner's words
+        h = {**h, "question": asked_since[0].get("question"), "origin": asked_since[0].get("origin")}
     origin = h.get("origin") if isinstance(h.get("origin"), dict) else None
+    asked, changes = asked_and_changed(h.get("question"), origin)
     source, label = _source_of(origin)
     if origin is not None:
         uses, consulted, seq = _ids(origin.get("uses")), _ids(origin.get("consulted")), origin.get("seq")
@@ -275,11 +322,32 @@ def _result_entry(h: dict) -> dict:
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
-            "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
-            "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
+            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid), "counts_days": bool(_fact_of(rid, "counts")),
+            "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label, "made_by": (origin or {}).get("by") if source == "website" else None,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
-            "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
-            "_plan_kind": str(h.get("kind") or "")}
+            "check": (origin or {}).get("by") in BY_ITSELF,  # made by a page of Strata's own accord, not asked: left out of the short lists
+            "_asked": [str(a["question"]) for a in asked_since or [] if a.get("question")], "_reading": str(h.get("reading") or ""), "_net": _fact_of(rid, "net"), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
+            "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
+
+
+def _title_of(rid: str, h: dict) -> str:
+    """A result's name, from the plan that was executed (strata.plan.words): the facts kept of its record. What somebody typed is
+    kept as `question` and never names it (a plan changed to $1 a contract was still called "... no commission"). The words
+    typed are used only when the record itself cannot be read."""
+    p = results_dir() / f"{rid}.json"
+    sig = _stat(p)
+    f = _record_facts(p, sig) if sig is not None else None
+    return (f or {}).get("title") or str(h.get("question") or h.get("reading") or rid)
+
+
+def _fact_of(rid: str, name: str) -> Any:
+    p = results_dir() / f"{rid}.json"
+    sig = _stat(p)
+    return ((_record_facts(p, sig) if sig is not None else None) or {}).get(name)
+
+
+def _figure_of(rid: str) -> str:
+    return _fact_of(rid, "figure") or ""
 
 
 def _db():
@@ -307,8 +375,16 @@ def _run_headline(kind: str, summary: str | None) -> str:
         return text + "."
     if kind == "study" and _num(s.get("probability")) is not None:
         n = _num(s.get("qualifying_sessions"))
-        return (f"{int(n):,} qualifying sessions; " if n is not None else "") + f"it happened on {I.pct(100 * float(s['probability']))} of them."
+        share = float(s["probability"])
+        return (f"{int(n):,} qualifying sessions; " if n is not None else "") + (f"it happened on {I.pct(100 * share)} of them." if share else "it happened on none of them.")
     return ""
+
+
+def _whole(title: Any) -> str:
+    """An older notebook's or run's title as it can be read: V13 cut it at 70, 80 or 90 characters, in the middle of a word, and put the number of the
+    notebook's draft before it."""
+    said = re.sub(r"^v\d+ - ", "", str(title or ""))
+    return said.rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026" if (len(said) in (70, 80) or len(str(title or "")) == 90) and " " in said and said[-1] not in ".?!\u2026" else said
 
 
 def _db_entries() -> list[dict]:
@@ -318,7 +394,7 @@ def _db_entries() -> list[dict]:
         return []
     out: list[dict] = []
     try:
-        rows = con.execute("SELECT s.id, s.title, s.state, s.created_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n "
+        rows = con.execute("SELECT s.id, s.title, s.state, s.created_at, s.updated_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n "
                            "FROM sessions s ORDER BY s.created_at DESC LIMIT 2000").fetchall()
         for r in rows:
             try:
@@ -329,19 +405,20 @@ def _db_entries() -> list[dict]:
             if not claude and not r["n"]:
                 continue
             sid = str(r["id"])
-            out.append({"ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
-                        "title": str(r["title"] or ""), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
+            stale = None if claude else runs_stale(_runs_of_notebook(con, r))
+            out.append({**({"stale": stale} if stale else {}), "ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
+                        "title": _whole(r["title"]), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
                         "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
                         "href": f"/c/{sid}" if claude else f"/ask/{sid}", "group": "", "seq": None, "uses": [], "consulted": [],
                         "_reading": "", "_id": sid, "_origin": None})
-        for r in con.execute("SELECT id, kind, name, summary, created_at FROM runs WHERE kind IN ('backtest', 'study') AND status = 'done' "
+        for r in con.execute("SELECT id, kind, name, summary, created_at, engine_version FROM runs WHERE kind IN ('backtest', 'study') AND status = 'done' "
                              "ORDER BY created_at DESC LIMIT 2000"):
             try:
                 syms = (json.loads(r["summary"] or "{}") or {}).get("symbols")
             except (ValueError, AttributeError):
                 syms = None
-            out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"])),
-                        "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
+            out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"]), r["engine_version"]),
+                        "title": _whole(r["name"]) or f"{r['kind']} run", "headline": _run_headline(r["kind"], r["summary"]),
                         "symbol": syms[0] if isinstance(syms, list) and syms and isinstance(syms[0], str) else None, "status": None,
                         "created": r["created_at"] or "", "source": "older_run", "source_label": SOURCE_LABELS["older_run"], "href": f"/results/{r['id']}",
                         "group": "", "seq": None, "uses": [], "consulted": [], "_reading": "", "_id": str(r["id"]), "_origin": None})
@@ -352,14 +429,36 @@ def _db_entries() -> list[dict]:
     return out
 
 
-_run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns), `stale` of that older run)
+_RUN_NAMED = re.compile(r'"run_id": ?"([0-9A-Za-z_-]+)"')
 
 
-def _run_stale(run_id: str) -> dict | None:
-    """`stale` of an older run (V13 fix9, contract C-D): level "affected" with the notices its own page shows (/api/runs/<id>,
-    plan/affected.py `notices`, the same function on the same stored file), exactly when that page says it may be out of date;
-    None otherwise. The final walk found 147 of 269 older runs saying so on their page while the Library listed them as not out
-    of date. Worked out once per stored file (kept until its size or time changes), so only the first listing reads the files."""
+_runs_named: dict = {}  # older notebook -> ((messages, last change), the runs its answers name): its messages are long and are read again only when there are new ones
+
+
+def _runs_of_notebook(con: sqlite3.Connection, r) -> list[str]:
+    sig, hit = (r["n"], r["updated_at"]), _runs_named.get(str(r["id"]))
+    if hit is None or hit[0] != sig:
+        said = con.execute("SELECT content FROM messages WHERE session_id = ? AND content LIKE '%\"run_id\"%'", (r["id"],))
+        hit = _runs_named[str(r["id"])] = (sig, list(dict.fromkeys(rid for m in said for rid in _RUN_NAMED.findall(m["content"] or ""))))
+    return hit[1]
+
+
+def runs_stale(runs: list[str]) -> dict | None:
+    """`stale` of an older notebook: the strongest of what stands against the runs its answers show. V14: a notebook was listed "Up to date" beside its own run, which was
+    listed with a mistake corrected since."""
+    from strata.plan import affected as AF
+    said = [s for s in (_run_stale(rid) for rid in runs) if s]
+    level = AF.strongest([s["level"] for s in said])
+    return next((s for s in said if s["level"] == level), None)
+
+
+_run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns, engine in the list of runs), `stale` of that older run)
+
+
+def _run_stale(run_id: str, engine: str | None = None) -> dict | None:
+    """`stale` of an older run (V13 fix9, contract C-D), with the notices its own page shows (plan/affected.py, the same function on
+    the same stored file); `engine` is the version the list of runs keeps beside it, for a file that names none (an older study
+    run). Worked out once per stored file (kept until its size or time changes), so only the first listing reads the files."""
     from strata.api.results import run_dir
     from strata.plan import affected as AF
     try:
@@ -367,18 +466,14 @@ def _run_stale(run_id: str) -> dict | None:
         st = p.stat()
     except (OSError, ValueError):  # a run id that is not one (InvalidRunId is a ValueError) or a run with no stored result
         return None
-    sig = (st.st_size, st.st_mtime_ns)
+    sig = (st.st_size, st.st_mtime_ns, engine)
     hit = _run_stale_memo.get(str(p))
     if hit is not None and hit[0] == sig:
         return hit[1]
     try:
-        result = json.loads(p.read_text())
-        said = AF.notices(result) if isinstance(result, dict) else []
+        out = AF.run_stale(json.loads(p.read_text()), engine)
     except Exception:  # noqa: BLE001  (as the run's page: a notice that cannot be worked out is left out)
-        said, result = [], None
-    meta = result.get("meta") if isinstance(result, dict) and isinstance(result.get("meta"), dict) else {}
-    out = ({"engine": meta.get("engine_version"), "current": AF.current(), "reasons": list(said), "can_rerun": False, "level": "affected"}
-           if said else None)
+        out = None
     _run_stale_memo[str(p)] = (sig, out)
     return out
 
@@ -433,6 +528,10 @@ def short_question(text: str, limit: int = 90) -> str:
 def _group_words(how: str, es: list[dict], source: str, started: str, ended: str) -> tuple[str, str]:
     """(title, note) of a group: a short title, and one quiet line saying how it was grouped and where it came from."""
     n = len(es)
+    if how == "practice":
+        return es[0]["title"], "Decided by you, in Practice."
+    if how == "check":
+        return f"Questions with a known answer, asked on {I.day_words(str(started)[:10])}", "Asked by the page Check the numbers, to see whether the known answer comes out."
     if how == "time":
         runs = es[0]["kind"] == "run"
         if runs:
@@ -444,7 +543,8 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
         return time_title(started, ended), note
     head = next((e for e in es if e["kind"] in ("conversation", "notebook")), None)
     asked = [e for e in es if e["kind"] in ("study", "backtest")]
-    first_q = (head["title"] if head and head["title"].strip() else "") or next((e["title"] for e in asked if e["title"].strip()), "")
+    said = lambda e: (e.get("question") or e["title"]).strip()  # noqa: E731  (a group is what was asked; its results are named by their plans)
+    first_q = (head["title"] if head and head["title"].strip() else "") or next((said(e) for e in asked if said(e)), "")
     if head is not None and head["kind"] == "notebook":
         note = "A notebook of this website."
     elif head is not None or how == "conversation":
@@ -453,7 +553,7 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
         note = "Made in one Claude Code session, through the MCP server."
     elif source == "command_line":
         note = "Made in one run of the strata.plan command line."
-    elif asked and all((e.get("_origin") or {}).get("by") == "page" for e in asked):
+    elif asked and all((e.get("_origin") or {}).get("by") in ("page", "check") for e in asked):
         note = "Made by you, from a page of this website."  # never "the website's research assistant" for a button (users r2 A9)
     else:
         note = "Made in one session of the website's research assistant."
@@ -479,7 +579,11 @@ def _group_all(items: list[dict]) -> list[dict]:
         o = e.get("_origin")
         if e["kind"] in ("conversation", "notebook"):
             put("c" + e["_id"], e, "conversation")
-        elif e["kind"] in ("study", "backtest") and o and o.get("by") == "page":
+        elif e["kind"] == "practice":
+            put("p" + e["_id"], e, "practice")
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") == "check" and not e.get("_again"):
+            put("k" + str(e["created"])[:10].replace("-", ""), e, "check")
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") in ("page", "check", "follow"):
             by_page.append(e)  # V13 fix9: grouped below by the result it was run again from, never by the browser's session
         elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
             put("c" + str(o["conversation"]), e, "conversation")
@@ -523,7 +627,11 @@ def _group_all(items: list[dict]) -> list[dict]:
         sources = {e["source"] for e in es}
         source = sources.pop() if len(sources) == 1 else "mixed"
         n = len(es)
-        if how[gid] == "time":
+        if how[gid] == "practice":
+            label = f"A practice set: {es[0]['title']}"
+        elif how[gid] == "check":
+            label = "Questions with a known answer, asked again"
+        elif how[gid] == "time":
             what = "older runs" if es[0]["kind"] == "run" else "results"
             label = (f"Grouped by time: {n} {what if n != 1 else what[:-1]} made {_day_span(started, ended)}, each within 30 minutes of the one before"
                      + ("; where they came from was not recorded." if what == "results" else "."))
@@ -532,11 +640,12 @@ def _group_all(items: list[dict]) -> list[dict]:
             first = head or es[0]
             kind_words = {"conversation": "A conversation with Claude Code", "notebook": "A notebook"}.get(first["kind"], None)
             if kind_words is None:
-                by_page = all((e.get("_origin") or {}).get("by") == "page" for e in es)
+                by_page = all((e.get("_origin") or {}).get("by") in ("page", "check") for e in es)
                 kind_words = "One Claude Code session" if source == "claude_code" else ("One run of the command line" if source == "command_line"
                                                                                         else "Made by you, from a page of this website" if by_page
                                                                                         else "One session of the website's research assistant")
-            title = first["title"][:90] + ("..." if len(first["title"]) > 90 else "")
+            asked = first.get("question") or first["title"]
+            title = asked[:90] + ("..." if len(asked) > 90 else "")
             label = f"{kind_words}: {title}" if title else kind_words
         title, note = _group_words(how[gid], es, source, started, ended)
         groups.append({"id": gid, "label": label, "title": title, "note": note, "started": started, "ended": ended, "count": n,
@@ -545,37 +654,162 @@ def _group_all(items: list[dict]) -> list[dict]:
     return groups
 
 
+def _earlier_looks(items: list[dict]) -> set[str]:
+    """The results that looks at a followed idea calculated, all but the latest look's: each look calculates the plan up to its day, so a month of
+    looks would be twenty results of one name among what was asked. They stay saved, are found by their id, and the idea's own page has their days."""
+    looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), e["_id"]))
+    if not looks:
+        return set()
+    ids, now = {e["_id"] for e in looks}, _latest_looks()
+    stand = {e.get("_again") or e["_id"] for e in looks if e["_id"] in now}      # two ideas from one result each keep their own latest look
+    last = {of: e["_id"] for e in looks if (of := e.get("_again") or e["_id"]) not in stand}
+    return ids - now - set(last.values())
+
+
+def _latest_looks() -> set[str]:
+    """The result that each followed idea stands on now."""
+    from strata.plan import follow
+    try:
+        return {str(r) for e in follow._all() if (r := (e.get("latest") or {}).get("result"))}
+    except Exception:  # noqa: BLE001  (a database that is locked or older: the newest look of each source is kept then)
+        return set()
+
+
+def _counted(groups: list[dict], items: list[dict], passed: set[str]) -> list[dict]:
+    """The groups with the number of entries a list shows of them."""
+    less = Counter(e["group"] for e in items if e["_id"] in passed)
+    return [{**g, "count": g["count"] - less[g["id"]]} if less[g["id"]] else g for g in groups if g["count"] > less[g["id"]]]
+
+
 def _public(e: dict) -> dict:
     return {k: v for k, v in e.items() if not k.startswith("_")}
 
 
 # ----------------------------------------------------------------------------- subtitles: what sets a result apart from its sibling
 _facts_of_file: dict = {}   # path -> (size, mtime, the few facts of a record a subtitle needs)
-_subs: dict = {}            # "key" -> (signature of every record file, {result id: subtitle})
+_subs: dict = {}            # results folder -> (signature of every record file, {result id: subtitle}, {result id: the newest of its plan})
 SUBTITLE_MOST = 4           # phrases in one subtitle; more are counted ("and 2 more")
-MISSING_PART = {"where": "every session (no condition)", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
+MISSING_PART = {"where": "on every day", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
                 "exits.stop_loss": "no stop", "exits.profit_target": "no profit target", "exits.trailing_stop": "no trailing stop"}
 NY_TIME = re.compile(r"\b(\d{1,2}:\d{2}) New York time")
+BOTH_TIMES = re.compile(r"\b\d{1,2}:\d{2} [A-Z][A-Za-z ]+? time \((\d{1,2}:\d{2} New York time)\)")
+US_TIME = re.compile(r"\b(\d{1,2}):(\d{2}) (Los Angeles|Denver|Chicago) time")
+BEHIND_NEW_YORK = {"Los Angeles": 3, "Denver": 2, "Chicago": 1}
+ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
-def _record_facts(p: Path, sig) -> dict | None:
+def _plan_key(plan: dict) -> str:
+    """The same text for two results of one plan: the plan as this version writes it (a field added since has its default in both),
+    without the words that say what was assumed. "" for a record without a plan."""
+    if not plan:
+        return ""
+    try:
+        if str(plan.get("kind") or "").startswith("futures"):
+            from strata.futures import plan as FP
+            plan = FP.plan_json(FP._PLAN.validate_python(plan))
+        else:
+            plan = plan_json(PLAN.validate_python(plan))
+    except Exception:  # noqa: BLE001  (a plan this version no longer reads is compared as it was written)
+        pass
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
+
+
+def _none_counted(rec: dict) -> dict:
+    """What a futures answer in which nothing qualified says first, and why."""
+    from strata.futures import tools as FT
+    trades = rec.get("kind") == "backtest"
+    held = ((rec.get("entries") or {}).get("skipped") if trades else rec.get("left_out")) or {}
+    whys = FT.SKIP_WORDS if trades else FT.LEFT_OUT_WORDS
+    out = sorted(((whys.get(k, str(k).replace("_", " ")), int(n)) for k, n in held.items() if _num(n)) if isinstance(held, dict) else (), key=lambda x: -x[1])
+    total, second = sum(n for _, n in out), None
+    one = lambda w, n: w.replace("minutes of them", "minutes of it").replace("they come", "it comes") if n == 1 else w  # noqa: E731
+    if out:
+        what = ("entry was not made" if total == 1 else "entries were not made") if trades else ("trading day was left out" if total == 1 else "trading days were left out")
+        second = f"{total:,} {what}: " + (one(*out[0]) if len(out) == 1 else "; ".join(f"{n:,} because {one(w, n)}" for w, n in out[:3])) + "."
+    return {"lead": "No trade was made." if trades else "No trading day could be measured.", "second": second, "why": None, "asked": None, "benchmark": None, "gap_points": None, "paired": None}
+
+
+def _lead_of(rec: dict) -> str:
+    """The sentence a result's page leads with, for the lists; "" when it has none (its headline is shown then)."""
+    if I.no_result(rec):
+        try:
+            return _none_counted(rec)["lead"] if rec.get("asset_class") == "future" else str((I.answer(rec).get("short") or [""])[0])
+        except Exception:  # noqa: BLE001  (a record of another version is listed by its headline)
+            return ""
+    if rec.get("status") != "confirmed":
+        return ""
+    try:
+        if rec.get("asset_class") == "future":
+            from strata.futures import tools as FT, words as FW
+            view = FT.library_view(rec)
+            said = FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})
+        else:
+            study = rec.get("kind") == "study"
+            said = W.conclusion({"kind": rec.get("kind"), "status": "confirmed", **({"measures": I.study_measures(rec)} if study else {"figures": rec.get("figures"), "prices": rec.get("prices")})})
+    except Exception:  # noqa: BLE001  (a record of another version is listed without it, never hidden)
+        said = None
+    return said["lead"] if said else ""
+
+
+def _net_of(rec: dict) -> str:
+    """What a test kept, to the cent and to the dollar, so that a search finds the figure its page shows; "" for anything else."""
+    x = _num((rec.get("figures") or {}).get("net_pnl")) if rec.get("kind") == "backtest" and isinstance(rec.get("figures"), dict) else None
+    return f"{W.money(x, cents=True)} {W.money(x)}" if x is not None else ""
+
+
+def _counts_days(rec: dict) -> bool:
+    """Whether it is a study that counts how often something happened, which can be held against another one day by day."""
+    from strata.plan import together
+    return rec.get("kind") == "study" and rec.get("asset_class") != "future" and rec.get("status") == "confirmed" and bool(together.counts(rec))
+
+
+def _short_of(rec: dict) -> str:
+    try:
+        from strata.plan import drift
+        return drift.figure(rec)
+    except Exception:  # noqa: BLE001  (a record of another version is listed by its sentence)
+        return ""
+
+
+def _tested(rec: dict) -> list[str] | None:
+    """The first and the last day that were really calculated, as the record says them."""
+    since = (I.by_minute(rec) or {}).get("since")
+    for part, first, last in (("sessions", "first", "last"), ("period", "start", "end"), ("period", "first", "last")):
+        d = rec.get(part) if isinstance(rec.get(part), dict) else {}
+        d = d["tested"] if isinstance(d.get("tested"), dict) else d
+        if ISO_DAY.fullmatch(str(d.get(first))) and ISO_DAY.fullmatch(str(d.get(last))):
+            return [since or d[first], d[last]]
+    return None
+
+
+def _took(rec: dict) -> float:
+    """How long it was calculated for, in seconds, as its record says; 0 when it does not."""
+    s = rec.get("seconds") if isinstance(rec.get("seconds"), dict) else {}
+    s = {k: float(v) for k, v in s.items() if isinstance(v, (int, float))}
+    return round(s["total"] if "total" in s else sum(s.values()), 2)
+
+
+def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
     hit = _facts_of_file.get(str(p))
     if hit is not None and hit[:2] == sig:
         return hit[2]
-    try:
-        rec = json.loads(p.read_text())
-    except (OSError, ValueError):
-        return None
+    if rec is None:
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
     if not isinstance(rec, dict) or rec.get("kind") not in ("study", "backtest"):
         return None
     # an options or shares record names each part by "path", a futures record by "part"
     parts = {str(x.get("path") or x.get("part")): str(x.get("text") or "") for x in rec.get("parts") or []
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
-    f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+    f = {"id": str(rec.get("result_id") or p.stem), "tested": _tested(rec), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "net": _net_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
-         "random_seed": plan.get("seed") if plan.get("direction") == "random" else None}
+         "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
+         "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
+         "code": rec.get("code_fingerprint"), "stored": sig[1]}
     _facts_of_file[str(p)] = (*sig, f)
     return f
 
@@ -606,8 +840,36 @@ def _short(text: str, most: int = 60) -> str:
     return t
 
 
+def _in_new_york(text: str | None) -> str | None:
+    """A part's words with every time of the United States said in New York's: 06:30 in Los Angeles and 09:30 in New York are one moment, not two plans."""
+    if text is None:
+        return None
+    return US_TIME.sub(lambda m: f"{(int(m[1]) + BEHIND_NEW_YORK[m[3]]) % 24:02d}:{m[2]} New York time", BOTH_TIMES.sub(r"\1", text))
+
+
+def _said(f: dict) -> dict:
+    """The parts of a plan as they are compared (kept with its facts)."""
+    if "said" not in f:
+        f["said"] = {k: _in_new_york(v) for k, v in f["parts"].items()}
+    return f["said"]
+
+
+def _where_they_part(mine: str, theirs: str) -> str:
+    """The clause in which two texts that begin alike first say something else."""
+    at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
+    begins = max([m.end() for m in re.finditer(r"[,:;] |\(", mine) if m.end() <= at], default=0)
+    out = _short(mine[begins:], 72) if mine[begins:].strip() else ""
+    return out[:-1] if out.endswith(")") and "(" not in out else out
+
+
 def _phrase(path: str, me: dict, other: dict) -> list[str]:
     text = me["parts"].get(path)
+    theirs = other["parts"].get(path)
+    if me.get("tested") and text and (path == "period" or path == "instrument" and theirs and _where_they_part(text, theirs).startswith("trade dates")):
+        # the days that were counted, not the ones asked for: "since 2020" stood on a test that begins where the stored prices do, in 2025 (V14)
+        a, z = me["tested"]
+        days = f"{I.day_words(a)} to {I.day_words(z)}" if a != z else f"{I.day_words(a)} only"
+        return [f"{days}, all that is stored of what was asked" if me["tested"] == other.get("tested") else days]
     if path == "costs":
         return _cost_phrases(me, other) or ([_short(text)] if text else [])
     if text is None:   # a part the sibling's plan has and this one does not
@@ -625,7 +887,9 @@ def _phrase(path: str, me: dict, other: dict) -> list[str]:
     if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
         v = float(sz["value"])
         return [f"{v:g} contract{'s' if v != 1 else ''}"]
-    return [_short(text)]
+    a, b = _in_new_york(text), _in_new_york(theirs)
+    said_ = _where_they_part(a, b) if b and _short(a) == _short(b) else ""
+    return [ISO_DAY.sub(lambda m: I.day_words(m.group()), said_ or _short(text))]
 
 
 def subtitle_between(me: dict, other: dict | None) -> str:
@@ -634,8 +898,9 @@ def subtitle_between(me: dict, other: dict | None) -> str:
     if not other:
         return ""
     paths = list(dict.fromkeys([*me["parts"], *other["parts"]]))
-    differ = [k for k in paths if me["parts"].get(k) != other["parts"].get(k)]
-    if me.get("random_seed") is not None and "direction" not in differ and "direction" in me["parts"]:
+    differ = [k for k in paths if _said(me).get(k) != _said(other).get(k)]
+    seeds = me.get("random_seed") != other.get("random_seed")
+    if me.get("random_seed") is not None and (differ or seeds) and "direction" not in differ and "direction" in me["parts"]:
         differ.insert(0, "direction")   # two coin-flip runs differ in their seed alone: still said first, as a baseline
     if not differ:
         return f"the same plan as {other['id']}, run again"
@@ -645,8 +910,8 @@ def subtitle_between(me: dict, other: dict | None) -> str:
 
 
 def _sibling(me: dict, pool: list[dict]) -> dict | None:
-    """The other stored result of the same kind and symbol with the most plan parts in common (a plan that differs in at least
-    one part preferred to an identical run; then the nearest in time). An identical plan is a sibling only when it was stored EARLIER:
+    """The other stored result of the same kind and symbol with the most plan parts in common: an identical one before any other (three runs of one
+    plan said three different things of themselves, V14); then the nearest in time. An identical plan is a sibling only when it was stored EARLIER:
     "the same plan as X, run again" is said of the later run alone, never of both (users r2 A9: two results each claimed to be a
     re-run of the other)."""
     best, key = None, None
@@ -654,65 +919,154 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
     for o in pool:
         if o["id"] == me["id"] or o["kind"] != me["kind"] or o["symbol"] != me["symbol"] or o.get("asset_class") != me.get("asset_class"):
             continue
-        same = sum(1 for k, v in me["parts"].items() if o["parts"].get(k) == v)
+        same = sum(1 for k, v in _said(me).items() if _said(o).get(k) == v)
         if not same or 2 * same < len(me["parts"]):   # a plan sharing under half its parts is no sibling: its subtitle would list everything
             continue
-        differs = me["parts"] != o["parts"]
+        differs = _said(me) != _said(o) or me.get("random_seed") != o.get("random_seed")
         if not differs and (_seconds(o["created"]) or 0, o["id"]) >= mine:
             continue  # a later (or same-instant, higher id) identical run is not what this one was run again from
-        k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
+        k = (not differs, not differs and o.get("same") == me.get("same"), same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
         if key is None or k > key:
             best, key = o, k
     return best
 
 
-def subtitles() -> dict[str, str]:
-    """{result id: subtitle} of every stored result, worked out again only when a record file was added, changed or removed."""
+def _newer(old: dict, new: dict) -> dict:
+    """What an older result says of the newest one of the same plan: where it is, and what was different when it was calculated."""
+    ways = [f"by version {new['engine']} of the calculation"] if new["engine"] and new["engine"] != old["engine"] else []
+    if old["data"] and new["data"] != old["data"]:
+        ways.append("on the data stored by then")
+    if not ways and new["code"] != old["code"]:
+        ways.append("after the code that calculates it had changed")
+    day = _local(new["created"])
+    text = "The same plan was calculated again" + (f" on {I.day_words(day.date().isoformat())}" if day else "") + (f", {' and '.join(ways)}" if ways else "") + "."
+    if new["status"] not in ("confirmed", "empty"):
+        text += " That result is withheld."
+    return {"id": new["id"], "href": f"/r/{new['id']}", "created": new["created"], "status": new["status"], "text": text}
+
+
+def _beside_others() -> tuple[dict[str, str], dict[str, dict]]:
+    """({result id: subtitle}, {result id: the newest result of the same plan, when it is another one}) of every stored result,
+    worked out again only when a record file was added, changed or removed."""
     root = results_dir()
     if not root.is_dir():
-        return {}
+        return {}, {}
     files = [(p, _stat(p)) for p in sorted(root.glob("*.json")) if not p.name.endswith(".head.json")]
     files = [(p, sig) for p, sig in files if sig is not None]
     sig_all = tuple((p.name, *sig) for p, sig in files)
     hit = _subs.get(str(root))
     if hit is not None and hit[0] == sig_all:
-        return hit[1]
+        return hit[1], hit[2]
     facts = [f for p, sig in files if (f := _record_facts(p, sig)) is not None]
-    out = {f["id"]: subtitle_between(f, _sibling(f, facts)) for f in facts}
-    _subs[str(root)] = (sig_all, out)
-    return out
+    named: dict[str, list[dict]] = {}
+    for f in facts:
+        named.setdefault(f["title"], []).append(f)
+    # beside another one of the same name only: the name says the plan, and a second line repeated a piece of it, cut off (V14)
+    subs = {f["id"]: subtitle_between(f, _sibling(f, named[f["title"]])) for f in facts}
+    newest: dict[str, dict] = {}
+    for f in facts:
+        held = newest.get(f["same"])
+        if f["same"] and (held is None or (f["created"], f["stored"]) > (held["created"], held["stored"])):
+            newest[f["same"]] = f
+    newer = {f["id"]: _newer(f, n) for f in facts if (n := newest.get(f["same"])) is not None and n is not f}
+    _subs[str(root)] = (sig_all, subs, newer)
+    return subs, newer
+
+
+def subtitles() -> dict[str, str]:
+    """{result id: subtitle} of every stored result."""
+    return _beside_others()[0]
+
+
+def _practice_entries() -> list[dict]:
+    from strata.practice import library as PL, sets
+    try:
+        return PL.entries()
+    except Exception as e:  # noqa: BLE001  (a practice set that cannot be read must not empty the Library)
+        sets.fault(e)
+        return []
 
 
 def _all() -> tuple[list[dict], list[dict]]:
     _await_warm()  # V13 fix9: while the start-up's warm-up fills the memos, wait for it rather than do the same work beside it
-    items = [_result_entry(h) for h in heads()] + _db_entries()
-    subs = subtitles()
+    asked = _asked_since()
+    items = [_result_entry(h, asked.get(str(h["result_id"]))) for h in heads()] + _db_entries() + _practice_entries()
+    subs, newer = _beside_others()
     for e in items:
-        e["subtitle"] = subs.get(e["_id"], "") if e["kind"] in ("study", "backtest") else ""
+        result = e["kind"] in ("study", "backtest")
+        e["subtitle"], e["newer"] = (subs.get(e["_id"], ""), newer.get(e["_id"])) if result else ("", None)
     groups = _group_all(items)
     items.sort(key=lambda e: (str(e["created"]), e["_id"]), reverse=True)
     return items, groups
 
 
-def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0) -> dict:
-    """GET /api/lib/entries: {"entries", "total", "groups"} newest first. `kind` is one of KINDS (or "result" for both kinds of
-    result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. The groups are those of the
-    entries found, each with its full count."""
+def _held(items: list[dict], of) -> list[str]:
+    """The values a filter offers: those the entries hold, the most frequent first."""
+    n: dict[str, int] = {}
+    for e in items:
+        k = of(e)
+        if k:
+            n[k] = n.get(k, 0) + 1
+    return sorted(n, key=lambda k: (-n[k], k))
+
+
+def _state(e: dict) -> str:
+    """How far an entry can still be believed (strata.plan.affected's levels), "current" when nothing is known against it."""
+    stale = e.get("stale")
+    return "current" if not stale else (stale.get("level") if isinstance(stale, dict) else None) or "unknown"
+
+
+def _plain(x: Any) -> str:
+    """A text as the search compares it: a figure is found as it is shown and as it is typed ("$13,975", "13,975", "13975"; "0.50%", "0.5%"), with either minus sign."""
+    t = re.sub(r"(?<=\d),(?=\d{3})|\$", "", str(x or "").lower().replace("\u2212", "-"))
+    return " ".join(re.sub(r"(?<=\d)\.(\d*?)0+(?!\d)", lambda m: "." + m[1] if m[1] else "", t).split())
+
+
+BESIDE = ("days", "options", "futures")   # what a result can be set beside: questions of how often, tests of options and shares, tests of futures
+
+
+def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
+            state: str | None = None, recent: bool = False, beside: str | None = None) -> dict:
+    """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
+    both kinds of result); `q` is found in the title, the question, the sentence shown, the headline, the symbol, the id or the reading: the
+    entries that hold it as one text first, then those that hold each of its words. `symbol`, `by` (who made
+    it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
+    `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
+    with its full count. What earlier looks at a followed idea calculated is left out and counted (`earlier_looks`). `beside` (one of
+    BESIDE) keeps what can be compared with a result of that sort. `recent` leaves out what the page Check the numbers and a followed idea
+    calculated: a short list of the last answers is for what was asked."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
-    if not 1 <= int(limit) <= 1000 or int(offset) < 0:
-        raise LibraryError("invalid", "`limit` is 1 to 1,000 and `offset` is 0 or more.")
+    if not 1 <= int(limit) <= 10_000 or int(offset) < 0:
+        raise LibraryError("invalid", "`limit` is 1 to 10,000 and `offset` is 0 or more.")
+    if beside and beside not in BESIDE:
+        raise LibraryError("invalid", f"`beside` is one of {', '.join(BESIDE)}; {beside!r} was given.")
     items, groups = _all()
+    passed = _earlier_looks(items) - {(q or "").strip().lower()}   # an id that was typed is found whatever made it
+    groups = _counted(groups, items, passed)
+    items = [e for e in items if e["_id"] not in passed]
+    if recent:
+        items = [e for e in items if not e.get("check")]
     if kind == "result":
         items = [e for e in items if e["kind"] in ("study", "backtest")]
     elif kind and kind != "all":
         items = [e for e in items if e["kind"] == kind]
-    needle = (q or "").strip().lower()[:200]
+    if beside:
+        items = [e for e in items if e["status"] in ("confirmed", "empty") and (e.get("counts_days") if beside == "days" else
+                 e["kind"] == "backtest" and (e.get("asset_class") == "future") == (beside == "futures"))]
+    needle = _plain((q or "")[:200])
     if needle:
-        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), *(e.get("_asked") or ()), e["headline"], e.get("figure"), e.get("_net"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
+        words, whole = needle.split(), {id(e) for e, xs in held if any(needle in x for x in xs)}
+        # the entry of that id, then those that hold the words together, then those that hold each of them somewhere
+        items = sorted((e for e, xs in held if id(e) in whole or all(any(w in x for x in xs) for w in words)), key=lambda e: (e["_id"] != needle, id(e) not in whole))
+    offers = {"symbols": _held(items, lambda e: e["symbol"]), "makers": _held(items, lambda e: e["source"]), "states": _held(items, _state)}
+    found = len(items)
+    items = [e for e in items if (not symbol or e["symbol"] == symbol) and (not by or e["source"] == by) and (not state or _state(e) == state)]
     keep = {e["group"] for e in items}
-    return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "groups": [g for g in groups if g["id"] in keep]}
+    return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "found": found, "offers": offers,
+            "groups": [g for g in groups if g["id"] in keep], "earlier_looks": len(passed)}
 
 
 def group(gid: str) -> dict:
@@ -720,7 +1074,9 @@ def group(gid: str) -> dict:
     if not isinstance(gid, str) or not GROUP_ID.match(gid):
         raise LibraryError("not_found", "That is not a group of the library.")
     items, groups = _all()
-    g = next((x for x in groups if x["id"] == gid), None)
+    passed = _earlier_looks(items)
+    g = next((x for x in _counted(groups, items, passed) if x["id"] == gid), None)
+    items = [e for e in items if e["_id"] not in passed]
     if g is None:
         raise LibraryError("not_found", "There is no such group in the library.")
     return {"group": g, "entries": _ordered(items, gid)}
@@ -738,8 +1094,9 @@ def _neighbours(rid: str) -> dict:
     me = next((e for e in items if e["_id"] == rid and e["kind"] in ("study", "backtest")), None)
     if me is None:
         return {"group": None, "previous": None, "next": None, "uses": [], "used_by": [], "run_again_from": None, "run_again_as": []}
-    g = next((x for x in groups if x["id"] == me["group"]), None)
-    order = _ordered(items, me["group"])
+    passed = _earlier_looks(items) - {rid}
+    g = next((x for x in _counted(groups, items, passed) if x["id"] == me["group"]), None)
+    order = _ordered([e for e in items if e["_id"] not in passed], me["group"])
     i = next((k for k, e in enumerate(order) if e["ref"] == me["ref"]), None)
     by_id = {e["_id"]: e for e in items if e["kind"] in ("study", "backtest")}
     src = by_id.get(me.get("_again") or "")
@@ -751,7 +1108,7 @@ def _neighbours(rid: str) -> dict:
             "used_by": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"])) if rid in e["uses"]],
             "run_again_from": _public(src) if src is not None and src.get("_plan_kind") == me.get("_plan_kind") else None,
             "run_again_as": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"]), reverse=True)
-                             if e.get("_again") == rid and e.get("_plan_kind") == me.get("_plan_kind")]}
+                             if e.get("_again") == rid and e.get("_plan_kind") == me.get("_plan_kind") and (e.get("_origin") or {}).get("by") != "follow"]}
 
 
 # ----------------------------------------------------------------------------- one result
@@ -792,13 +1149,20 @@ def _base_view(rec: dict) -> dict:
     rid = rec.get("result_id")
     origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else None
     source, label = _source_of(origin)
-    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "", "symbol": rec.get("symbol"),
-            "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
+    asked, changes = asked_and_changed(rec.get("question"), origin)
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": asked, "changes": changes, "created": rec.get("created") or "",
+            "symbol": rec.get("symbol"), "conclusion": None, "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
             "asset_class": rec.get("asset_class")}
     if rec.get("asset_class") == "future":
         # a futures record has its own layout (series, entries, intervals; no option trades): the futures module's view of it
-        from strata.futures import tools as FT
-        return {**base, **FT.library_view(rec)}
+        from strata.futures import tools as FT, words as FW
+        view = FT.library_view(rec)
+        if I.no_result(rec):
+            # both calculations agree that there was nothing to count: an answer of "none" with its reasons, as for shares and options. The page
+            # called it withheld because "its two calculations did not agree" (V14)
+            page = {**(view.get("futures") or {}), "empty_lead": "Change the dates, the times or the rule, and run it again."}
+            return {**base, **view, "status": "confirmed", "empty": True, "conclusion": _none_counted(rec), "futures": page}
+        return {**base, **view, "conclusion": FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})}
     if not I.confirmed(rec) and not I.no_result(rec):
         brief = _withheld_brief(rec)
         notes = brief.get("notes") or []
@@ -816,7 +1180,7 @@ def _base_view(rec: dict) -> dict:
            "parts": rec.get("parts") or [], "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [],
            "notes": rec.get("notes") or [], "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
     if rec.get("kind") == "study":
-        out["study"] = {"sessions": rec.get("sessions") or {}, "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
+        out["study"] = {"sessions": rec.get("sessions") or {}, "not_stored": I.not_stored(rec.get("sessions")), "by_minute": I.by_minute(rec), "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
                         "not_evaluable": rec.get("not_evaluable"), "measures": I.study_measures(rec), "insight": I.study(rec)}
     else:
         s = I.series(rec) or {}
@@ -835,9 +1199,41 @@ def _base_view(rec: dict) -> dict:
                            "slippage_per_share": I.slippage_charged(rec, trades),
                            "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
                            "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
+                           "beside": _beside_figures(rec),
                            "insight": I.backtest(rec), "recost": {"ok": ok, "why": why},
-                           "drawdown_dates": drawdown_dates(rec)}
+                           "drawdown_dates": drawdown_dates(rec), "what_if": _what_if(rec)}
+    out["conclusion"] = W.conclusion({**out, "_raw": rec.get("_raw")})
     return out
+
+
+def _beside_figures(rec: dict) -> list[str]:
+    """The record's own notes that change what its figures mean: they belong beside the figures, not in a fold further down."""
+    return [n for n in rec.get("notes") or [] if isinstance(n, str) and (n.startswith("Dividends are not counted") or "the store does not say when" in n)]
+
+
+def _what_if(rec: dict) -> dict | None:
+    """The same trades with fewer of them, or at other costs (strata.plan.whatif), with the one sentence they support."""
+    from strata.plan import whatif
+    try:
+        w = whatif.rows(rec)
+    except (KeyError, TypeError, ValueError):  # a record of another version: its page shows the figures without this strip
+        return None
+    return {**w, "sentence": whatif.sentence(w)} if w else None
+
+
+def session_moves(rid: str, kit) -> dict:
+    """GET /api/lib/results/{id}/moves: how far the price went on each day between the moments the study is about."""
+    from strata.plan import moves
+    from strata.plan.worker import JobError
+    rec, _ = _cached(rid)
+    if not I.confirmed(rec):
+        raise LibraryError("withheld", "This result is withheld as unconfirmed, so its days are not shown as results.")
+    if rec.get("kind") != "study":
+        raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
+    try:
+        return moves.moves(rec, kit)
+    except JobError as e:   # the engine is older than its files, say: what stands in the way in words, and asking again does not help
+        raise LibraryError("withheld", e.message) from None
 
 
 def drawdown_dates(rec: dict) -> dict | None:
@@ -868,17 +1264,19 @@ def drawdown_dates(rec: dict) -> dict | None:
 EXIT_REASON_LABELS = {"time_exit": "planned closing time", "dte_exit": "planned days before expiration", "max_hold": "longest planned hold",
                       "profit_target": "profit target", "stop_loss": "stop", "trailing_stop": "trailing stop",
                       "underlying_target": "the underlying reached the plan's target level", "underlying_stop": "the underlying reached the plan's stop level",
+                      "underlying_up": "exit on a rise of the underlying", "underlying_down": "exit on a fall of the underlying",
+                      "custom_exit": "the plan's own exit rule",
                       "strike_breach": "the underlying crossed a strike", "greek_stop": "a Greek limit of the plan", "roll": "rolled",
                       "daily_loss_limit": "daily loss limit", "expired_worthless": "expired worthless", "cash_settled": "settled at expiration",
                       "exercised": "exercised at expiration", "assigned": "assigned at expiration", "end_of_data": "the stored prices ended"}
 
 
 def exit_reasons(trades: list[dict]) -> list[dict]:
-    """[{reason, label, count}] over the trades, most frequent first: the stored `exit_reason` of each trade counted as it is
-    (a reason with no label of its own is shown with its underscores as spaces)."""
+    """[{reason, label, count}] over the trades, most frequent first: the rule that closed each trade (insight.exit_rule; a reason with
+    no label of its own is shown with its underscores as spaces)."""
     n: dict = {}
     for t in trades:
-        r = str(t.get("exit_reason") or "not recorded")
+        r = I.exit_rule(t) or "not recorded"
         n[r] = n.get(r, 0) + 1
     return [{"reason": r, "label": EXIT_REASON_LABELS.get(r, r.replace("_", " ")), "count": c}
             for r, c in sorted(n.items(), key=lambda kv: (-kv[1], kv[0]))]
@@ -894,13 +1292,23 @@ def _exit_kinds(rec: dict, trades: list[dict]) -> list[dict]:
 
 
 def result_view(rid: str) -> dict:
-    """GET /api/lib/results/{id}: ResultView (CONTRACT C), with `stale` (V13 staleness contract, worked out now) and
-    `asked_again` (each later identical request answered from this stored record; the record itself is unchanged)."""
+    """GET /api/lib/results/{id}: ResultView (CONTRACT C), with `stale` (V13 staleness contract, worked out now), `asked_again`
+    (each later identical request answered from this stored record; the record itself is unchanged) and `newer` (the newest result
+    of the same plan when it is another one: {"id", "href", "created", "status", "text"}, else null; library entries have it too)."""
     rec, derived = _cached(rid)
     if "view" not in derived:
         derived["view"] = _base_view(rec)
     return {**derived["view"], "neighbours": _neighbours(rid), "stale": stale_of(rid, rec), "asked_again": _asked_again(rid),
-            "subtitle": subtitles().get(rid, ""), "batch": batch_view(rec)}
+            "subtitle": subtitles().get(rid, ""), "newer": _beside_others()[1].get(rid), "batch": batch_view(rec), "followed": _followed(rid)}
+
+
+def _followed(rid: str) -> list[dict]:
+    """The ideas that were frozen from this result, or whose days since it holds (strata.plan.follow)."""
+    from strata.plan import follow
+    try:
+        return follow.about(rid)
+    except Exception:  # noqa: BLE001  (a database that is locked or older must not keep a saved result from being read)
+        return []
 
 
 COMPARE_MOST = 12  # a comparison takes 2 to 12 backtests (plan/compare.py)
@@ -950,10 +1358,10 @@ def _market_store():
 
 def stale_of(rid: str, rec: dict | None = None) -> dict | None:
     """`stale` of a stored result: None when the current engine on the data as it is now would calculate it, otherwise
-    {"engine", "current", "reasons", "can_rerun"}. Each record is read for it once per process (records never change)."""
+    {"engine", "current", "reasons", "can_rerun", "level"}. Each record is read for it once per process (records never change)."""
     from strata.plan.toolkit import stale_with_level
     _await_warm()  # V13 fix9: a result's page asked during the warm-up waits for it (it would work out the same facts beside it)
-    try:  # plan/affected.py's `stale`, with its `level` (C-3)
+    try:
         return stale_with_level(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
     except Exception:  # noqa: BLE001  (a record that cannot be judged is shown without the mark, never hidden)
         import logging
@@ -1001,11 +1409,19 @@ def warm() -> bool:
         _warm["runs"] += 1
     ok = False
     try:
+        root = results_dir()
         for h in heads():
             if _warm_stop.is_set():
                 break
-            stale_of(str(h["result_id"]))
-        root = results_dir()
+            p = root / f"{h['result_id']}.json"
+            sig, rec = _stat(p), None
+            try:
+                rec = json.loads(p.read_text())   # parsed once for both: with hundreds of results that is half the time
+            except (OSError, ValueError):
+                pass
+            stale_of(str(h["result_id"]), rec if isinstance(rec, dict) else None)
+            if sig is not None and isinstance(rec, dict):
+                _record_facts(p, sig, rec)
         for p in (sorted(root.glob("*.json")) if root.is_dir() else []):
             if _warm_stop.is_set():
                 break
@@ -1067,7 +1483,8 @@ def _asked_again(rid: str) -> list[dict]:
         if isinstance(e, dict):
             source, label = _source_of(e.get("origin"))
             conv = (e.get("origin") or {}).get("conversation") if isinstance(e.get("origin"), dict) else None
-            out.append({"created": e.get("created") or "", "question": e.get("question") or "", "source": source, "source_label": label,
+            asked, changes = asked_and_changed(e.get("question"), e.get("origin"))
+            out.append({"created": e.get("created") or "", "question": asked, "changes": changes, "source": source, "source_label": label,
                         "conversation": conv if isinstance(conv, str) else None})
     return out
 
@@ -1267,7 +1684,8 @@ def card_of(rec: dict) -> dict:
     picture, for a withheld result only why it is withheld, and for a backtest that made no trade (status "empty", every
     check passed) its own headline, which says why there was none."""
     rid = rec.get("result_id")
-    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "",
+    asked, _ = asked_and_changed(rec.get("question"), rec.get("origin"))
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": asked, "created": rec.get("created") or "",
             "symbol": rec.get("symbol"), "status": "confirmed" if I.confirmed(rec) else "withheld",
             "answer": {"lead": "", "short": [], "figure": None}, "line": None, "picture": None, "why": None,
             "batch": _batch_of(rec), "row": None}
@@ -1412,7 +1830,7 @@ def group_cards(gid: str) -> dict:
 # ----------------------------------------------------------------------------- the trades of a backtest
 def _backtest_record(rid: str) -> tuple[dict, dict]:
     rec, derived = _cached(rid)
-    if not I.confirmed(rec):
+    if not I.confirmed(rec) and not I.no_result(rec):  # a run in which nothing qualified is a confirmed "none": it has no trades, and is not withheld
         raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its trades and sessions are not shown as results.")
     if rec.get("kind") != "backtest":
         raise LibraryError("invalid", "This is a study: it has sessions, not trades.")
@@ -1426,11 +1844,11 @@ def _leg_name(l: dict, with_exp: bool = False) -> str:
     return s + (f" exp {l.get('expiration')}" if with_exp and l.get("expiration") else "")
 
 
-def _what(t: dict) -> str:
+def _what(t: dict, with_exp: bool = False) -> str:
     bits = []
     for l in t.get("legs") or []:
         q = int(abs(_num(l.get("contracts")) or 1))
-        name = _leg_name(l)
+        name = _leg_name(l, with_exp)
         if name == "shares":
             bits.append(f"{q:,} shares" if q else "shares")
             continue
@@ -1439,7 +1857,8 @@ def _what(t: dict) -> str:
 
 
 def _unit_price(t: dict, key: str) -> float | None:
-    """The price per share of one unit of the position (a debit positive), after slippage: a single leg's own price."""
+    """The price per share of one unit of the position (a debit positive), after slippage: a single leg's own price. Every leg counts for the
+    shares it stands for, a contract for its 100: a share bought and a call sold on it are what both cost together a share (V14: 100 shares were added a hundred times)."""
     legs = [l for l in t.get("legs") or [] if isinstance(l, dict)]
     if len(legs) == 1:
         return _num(legs[0].get(key))
@@ -1450,7 +1869,8 @@ def _unit_price(t: dict, key: str) -> float | None:
             return None
         # the engine stores `ratio` already signed (-1 on a sold leg; its `side` is derived from that sign), so the side gives
         # the sign and the ratio only its size: multiplying by both turned a sold leg into a bought one and summed a spread
-        total += (1 if l.get("side") == "buy" else -1) * v * abs(float(l.get("ratio") or 1))
+        each = _num(l.get("multiplier")) or (1.0 if l.get("kind") == "stock" else 100.0)
+        total += (1 if l.get("side") == "buy" else -1) * v * abs(float(l.get("ratio") or 1)) * each / 100.0
     return total
 
 
@@ -1459,7 +1879,7 @@ def _hhmm(ts, on: str | None) -> str | None:
 
 
 def _row_legs(t: dict) -> list[dict]:
-    """Each leg of a position as the table names it: side, contracts for one unit, strike, right, kind."""
+    """Each leg of a position as the table names it: side, contracts of the whole trade, strike, right, kind."""
     return [{"side": l.get("side"), "contracts": int(abs(_num(l.get("contracts")) or 0)), "strike": _num(l.get("strike")),
              "right": l.get("right"), "kind": l.get("kind") or "option", "expiration": l.get("expiration")}
             for l in t.get("legs") or [] if isinstance(l, dict)]
@@ -1474,7 +1894,7 @@ def trade_row(t: dict) -> dict:
             "entry_price": _unit_price(t, "entry_price"), "exit_price": _unit_price(t, "exit_price"),
             "contracts": int(sum(abs(_num(l.get("contracts")) or 0) for l in t.get("legs") or [] if l.get("kind", "option") == "option")),
             "units": int(_num(t.get("units")) or 1), "legs": _row_legs(t),
-            "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + float(t.get("slippage") or 0),
+            "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + I.trade_slippage(t),
             "exit_kind": d["kind"], "exit_label": d["label"], "exit_delay_seconds": d["delay_seconds"] or None,
             # the exit in words, the rule first and then how it was carried out; a target or stop that waited for a leg says when it was
             # reached, how much later it was carried out and which leg had not traded (engine 7.2.3; users r1 A2)
@@ -1482,7 +1902,7 @@ def trade_row(t: dict) -> dict:
             # a target or stop reached on last known prices and never carried out (engine 7.2.4, review 2 E2-4); None on older records
             "exit_unfilled": d.get("unfilled_price_exit"),
             # why it closed, beside how fresh the exit price was: the price rule that fired (None for a clock exit or a settlement)
-            "exit_reason": t.get("exit_reason"), "exit_rule": d["fired_rule"],
+            "exit_reason": I.exit_rule(t) or None, "exit_rule": d["fired_rule"],
             "exit_sessions_late": d["sessions_late"], "exit_price_age_seconds": d["price_age_seconds"],
             "exit_age_recorded": d["age_recorded"], "flags": list(t.get("flags") or []), "win": pnl > 0}
 
@@ -1668,7 +2088,7 @@ def _why_entered(rec: dict, t: dict) -> list[str]:
 
 def _exit_rule(rec: dict, t: dict) -> str:
     """Which rule of the plan closed the trade, as one sentence."""
-    reason = str(t.get("exit_reason") or "")
+    reason = I.exit_rule(t)
     rule, path = EXIT_RULES.get(reason, (reason.replace("_", " ") or "a rule of the plan", None))
     text = _parts(rec).get(path) if path else None
     return f"It was closed by {rule}" + (f" ({text})" if text else "") + "."
@@ -1833,16 +2253,37 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
     """GET /api/lib/results/{id}/sessions: the sessions behind one measure, from the record's stored lists (no calculation).
     A frequency measure: each session with its outcome (hit, miss, unknown). A statistics measure: each session's value
     (its outcome is null)."""
+    if not 0 <= int(offset) or not 1 <= int(limit) <= 20000:
+        raise LibraryError("invalid", "`offset` is 0 or more and `limit` is 1 to 20,000.")
+    rows, _ = _sessions(rid, measure, outcome)
+    return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
+
+
+def sessions_behind(rid: str, measure: int = 0, outcome: str = "all") -> tuple[list[dict], list[str], str, str | None, str | None]:
+    """For a table of them (api/csvout.py): the sessions behind one measure, the labels of the study's groups, what stands in
+    their column in words (the condition that held or not, or the value), and the value's kind and unit."""
+    rows, labels = _sessions(rid, measure, outcome)
+    rec, i = _cached(rid)[0], int(measure)
+    parts, plan = I._measure_words(rec), I._plan(rec)
+    if not rows and not any(k in (I._measure_parts(rec)[i]["raw"] or {}) for k in ("hits", "misses", "values")):
+        raise LibraryError("invalid", "This measure is a count or a course over the day: it has no list of sessions.")
+    if parts[i]["outcome"]:
+        return rows, labels, parts[i]["outcome"], None, None
+    from strata.plan import render
+    words = render.value(plan.measures()[i].value) if plan is not None else "value"
+    return rows, labels, words, *(I._value_kind(rec, i)[k] for k in ("value_kind", "unit_label"))
+
+
+def _sessions(rid: str, measure: int, outcome: str) -> tuple[list[dict], list[str]]:
+    """(every session behind one measure, the labels of the study's groups)."""
     rec, _ = _cached(rid)
-    if not I.confirmed(rec):
+    if not I.confirmed(rec) and not I.no_result(rec):
         raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its sessions are not shown as results.")
     if rec.get("kind") != "study":
         raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
     outcome = (outcome or "all").strip().lower()
     if outcome not in ("all", "hit", "miss", "unknown"):
         raise LibraryError("invalid", f"`outcome` is all, hit, miss or unknown; {outcome[:20]!r} was given.")
-    if not 0 <= int(offset) or not 1 <= int(limit) <= 20000:
-        raise LibraryError("invalid", "`offset` is 0 or more and `limit` is 1 to 20,000.")
     parts = I._measure_parts(rec)
     if not 0 <= int(measure) < len(parts):
         raise LibraryError("invalid", f"This study has {len(parts)} measure{'s' if len(parts) != 1 else ''}: `measure` is 0 to {len(parts) - 1}.")
@@ -1861,9 +2302,8 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
     more = [m for m in rec.get("more") or [] if isinstance(m, dict)]
     src = rec if int(measure) == 0 else (more[int(measure) - 1] if int(measure) - 1 < len(more) else {})
     member: dict[str, list[str]] = {}
-    for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or []:
-        if not isinstance(g, dict):
-            continue
+    groups = [g for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or [] if isinstance(g, dict)]
+    for g in groups:
         gm = g.get("measure") or {}
         ds = [*(gm.get("hits") or []), *(gm.get("misses") or []), *(gm.get("unknown") or []),
               *(x[0] for x in gm.get("values") or [] if isinstance(x, (list, tuple)) and x)]
@@ -1873,7 +2313,7 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
         for r in rows:
             r["groups"] = member.get(r["date"], [])
     rows.sort(key=lambda r: r["date"])
-    return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
+    return rows, [str(g.get("label")) for g in groups]
 
 
 # ----------------------------------------------------------------------------- one session's bars
@@ -1912,20 +2352,39 @@ def bars(symbol: Any, day: Any, store=None) -> dict:
 
 
 # ----------------------------------------------------------------------------- several backtests
-def compare_view(ids: list[str], costs: dict | None = None) -> dict:
-    """GET /api/lib/compare: CompareView of 2 to 12 confirmed backtests (strata.plan.compare.view)."""
+def _studies_view(recs: list[dict], mixed: bool) -> dict:
+    """Studies that count how often, on the days all of them counted (strata.plan.together)."""
+    from strata.plan import together
+    if mixed:
+        raise LibraryError("invalid", "A backtest and a study cannot be held against each other: one counts dollars, the other days.")
+    if any(r.get("asset_class") == "future" for r in recs):
+        raise LibraryError("invalid", "Studies of futures are not held against each other here: open each one by itself.")
+    try:
+        out = together.view(recs)
+    except ValueError as e:
+        raise LibraryError("invalid", str(e)) from None
+    for it, r in zip(out["items"], recs):
+        it["plan"] = r.get("plan") or {}
+        it["question"], it["stale"] = asked_and_changed(r.get("question"), r.get("origin") if isinstance(r.get("origin"), dict) else None)[0], stale_of(str(it["id"]), r)
+    return out
+
+
+def compare_view(ids: list[str], costs: dict | None = None, without: list[str] | None = None, calendar: Callable[[str], list[str]] | None = None, off: list[str] | None = None) -> dict:
+    """GET /api/lib/compare: 2 to 12 confirmed backtests side by side (strata.plan.sidebyside.page, on compare.view)."""
+    from strata.plan import sidebyside
     ids = [str(i).strip() for i in ids if str(i).strip()]
     if not 2 <= len(ids) <= 12:
         raise LibraryError("invalid", "A comparison takes 2 to 12 backtests.")
     if len(set(ids)) != len(ids):
         raise LibraryError("invalid", "A result is named twice.")
-    recs = [record(check_id(i)) for i in ids]
-    if any(not I.confirmed(r) for r in recs):
+    recs = [CP.as_compared(record(check_id(i))) for i in ids]
+    if any(not (I.confirmed(r) or I.no_result(r)) for r in recs):  # a run in which nothing qualified was checked too: it is one of them, without a trade
         raise LibraryError("withheld", "One of these results is withheld as unconfirmed: a check of it failed, so it is not compared.")
-    if any(r.get("kind") != "backtest" for r in recs):
-        raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
+    studies = [r for r in recs if r.get("kind") != "backtest"]
+    if studies:
+        return _studies_view(recs, len(studies) < len(recs))
     try:
-        out = CP.view(recs, costs)
+        out = sidebyside.finite(sidebyside.page(recs, costs, without, calendar, off))
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
     subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)
@@ -1938,6 +2397,7 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
             r = by.get(it["id"]) or {}
             it["created"], it["engine_version"] = r.get("created"), r.get("engine_version")
             it["run_again_from"] = (r.get("origin") or {}).get("run_again_from") if isinstance(r.get("origin"), dict) else None
+            it["title"], it["stale"] = W.title(r.get("plan")), stale_of(str(it["id"]), r)
     return out
 
 
@@ -1995,7 +2455,8 @@ async def stream_events(disconnected: Callable[[], Awaitable[bool]], root: Path 
                 now.pop(name, None)  # written as we looked: try again next time
                 continue
             if isinstance(h, dict):
-                yield _event({"type": "result", "head": public_head(h)})
+                rid = str(h.get("result_id") or "")
+                yield _event({"type": "result", "head": {**public_head(h), "title": _title_of(rid, h) if RESULT_ID.match(rid) else ""}})
                 quiet = time.monotonic()
         seen = {**{k: v for k, v in seen.items() if k in now}, **now}
         if time.monotonic() - quiet >= keep_alive:

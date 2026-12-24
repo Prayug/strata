@@ -39,6 +39,7 @@ from strata.api.launch import launch_research
 from strata.api.results import load_run_result, load_trades
 from strata.data.store import MarketStore
 from strata.engine import expr as X
+from strata.plan.words import _cut as at_word
 from strata.research import hypothesis as HY
 from strata.research import ledger as LG
 from strata.research import reasoning as RQ
@@ -632,10 +633,9 @@ class Agent(ResearchV8, ResearchV5):
 
     # ---- helpers
     def llm(self) -> tuple[LLM | None, str | None]:
-        try:
-            return self._llm_factory(), None
-        except LLMError as e:
-            return None, str(e)
+        """The model that may be asked, or why there is none: decided in one place for every page (toolagent.who_reads)."""
+        from strata.ai import toolagent as TA
+        return TA.who_reads(lambda: TA.asked_of(self._llm_factory))[1:]
 
     def _spot(self, sym: str) -> float | None:
         try:
@@ -1290,15 +1290,15 @@ class Agent(ResearchV8, ResearchV5):
         exec_mode = s["state"].get("exec_mode", "quick")
         compiled = compile_draft(d, self.store, self._spot(d.symbol))
         diff = diff_drafts(Draft.model_validate(parent["draft"]), d) if parent else []
-        vlabel = label or (("Changed " + ", ".join(x["field"].replace("study.", "").replace("_", " ") for x in diff[:3])) if parent and diff else (d.title or "Strategy")[:80])
+        vlabel = label or (("Changed " + ", ".join(x["field"].replace("study.", "").replace("_", " ") for x in diff[:3])) if parent and diff else at_word(d.title or "Strategy", 80))
         v = db.add_version(sid, parent["id"] if parent else None, vlabel, d.model_dump(mode="json"))
         st = {**s["state"], "current": v["id"]}
-        db.update_session(sid, title=(d.title[:70] if not s["state"].get("current") and d.title else None), state=st)
+        db.update_session(sid, title=(at_word(d.title, 70) if not s["state"].get("current") and d.title else None), state=st)
         state, lines = self._blockers(d, compiled, exec_mode)
         runs, compare_with = [], []
         if state is None and run:
             try:
-                rl = f"v{v['id']} - {vlabel}"[:90]
+                rl = at_word(f"v{v['id']} - {vlabel}", 90)
                 runs.append(self._launch(d, compiled, mode, rl, interp))
                 self._trials(sid, 1)
                 state = "running"
@@ -1397,7 +1397,7 @@ class Agent(ResearchV8, ResearchV5):
         runs = list(v.get("runs", []))
         if state is None:
             try:
-                r = self._launch(d, compiled, mode, f"v{v['id']} - {v['label']}"[:90], interp)
+                r = self._launch(d, compiled, mode, at_word(f"v{v['id']} - {v['label']}", 90), interp)
                 runs.append(r)
                 db.set_version_runs(v["id"], runs)
                 self._trials(sid, 1)
@@ -1425,7 +1425,7 @@ class Agent(ResearchV8, ResearchV5):
                 skipped.append({"label": label, "reason": "; ".join(compiled["errors"])})
                 continue
             try:
-                r = self._launch(vd, compiled, mode, f"v{version['id']} {label}"[:90], interp, {"reduced_window": True})
+                r = self._launch(vd, compiled, mode, at_word(f"v{version['id']} {label}", 90), interp, {"reduced_window": True})
                 runs.append({**r, "label": label, "draft": vd.model_dump(mode="json")})
             except Exception as e:  # noqa: BLE001
                 skipped.append({"label": label, "reason": str(e)})
@@ -1550,7 +1550,7 @@ class Agent(ResearchV8, ResearchV5):
         first = variants[0][1]
         s, _, _ = self._state(sid)
         v = db.add_version(sid, None, ("Investigation: " + plan["question"])[:80], first.model_dump(mode="json"))
-        db.update_session(sid, title=(plan["question"][:70] if not s["state"].get("current") else None), state={**s["state"], "current": v["id"]})
+        db.update_session(sid, title=(at_word(plan["question"], 70) if not s["state"].get("current") else None), state={**s["state"], "current": v["id"]})
         pub = {k: plan.get(k) for k in ("question", "hypothesis", "method", "measure", "checks", "interpretation_notes", "symbol", "kind", "pairs") if k in plan or k not in ("kind", "pairs")}
         pub["variants"] = [{"label": lb, "items": compile_draft(d, self.store, self._spot(d.symbol))["items"], "kind": d.kind} for lb, d, _ in variants]
         out = self._variants(sid, v, variants, "investigation", "the research question", interp, note, kind="investigation", extra={"plan": pub})
@@ -1567,7 +1567,7 @@ class Agent(ResearchV8, ResearchV5):
         rid = db.create_run("discovery", ("Discovery: " + spec["question"])[:90], {"question": spec["question"], "symbol": spec["symbol"], "dims": spec["dims"], "configs": len(spec["configs"])})
         self.jobs.submit(rid, "discovery", {"spec": spec, "scope": sid})
         if not s["state"].get("current"):
-            db.update_session(sid, title=spec["question"][:70])
+            db.update_session(sid, title=at_word(spec["question"], 70))
         self._trials(sid, len(spec["configs"]))
         dims = "; ".join(f"{d['label']}: {', '.join(str(d.get('labels', {}).get(v, v)) + d.get('unit', '') for v in d['values'])}" for d in spec["dims"])
         txt = (f"Exploratory research: {len(spec['configs'])} configurations of this hypothesis will be evaluated ({dims}). History is split into an explore period, a validation period and a final test period "
@@ -1582,7 +1582,7 @@ class Agent(ResearchV8, ResearchV5):
         rid = db.create_run("hypothesis", ("Hypothesis: " + plan["question"])[:90], {"question": plan["question"], "symbol": plan["symbol"], "configs": len(plan["configs"]), "session": sid})
         self.jobs.submit(rid, "hypothesis", {"plan": plan, "scope": sid})
         if not s["state"].get("current"):
-            db.update_session(sid, title=plan["question"][:70])
+            db.update_session(sid, title=at_word(plan["question"], 70))
         hold = LG.state(sid, plan["symbol"])
         pub = {k: v for k, v in plan.items() if k != "configs"}
         pub["configs"] = [{k: c[k] for k in ("key", "family", "label", "tag", "x")} | {"outcome_text": HY.OutcomeSpec.load(c["outcome"]).text(), "basis": HY.basis_of(c)} for c in plan["configs"]]
@@ -2137,7 +2137,7 @@ class Agent(ResearchV8, ResearchV5):
         # rewrite of one part of a plan it showed is always its own. Otherwise the path below, unchanged.
         from strata.ai import toolagent as TA
         tools_agent = TA.ToolAgent(self.store, llm_factory=self._llm_factory)
-        if plan_edit is not None or TA.engine(self.llm) == "tools":
+        if plan_edit is not None or TA.engine(lambda: TA.asked_of(self._llm_factory)) == "tools":
             return tools_agent.post(sid, text, plan_edit)
         held = tools_agent.waiting(sid)
         if held is not None:
@@ -2177,6 +2177,9 @@ class Agent(ResearchV8, ResearchV5):
             db.update_session(sid, state={**s["state"], "pending": None})
             s, version, cur = self._state(sid)
             prev_state = dict(s["state"])
+        future = I.about_a_future(text, sorted(self.store.stored_symbols()))
+        if future:  # V14: never answered with the fund that follows the same index
+            return out + [self._say(sid, future["text"], declined=True, options=future["options"], link={"to": "/futures", "label": "Open Futures"})]
         go = I.go_ahead(text)
         if go:  # V10: a reply that only agrees or only refuses is about what is waiting, in whatever words
             res = self._go_ahead(sid, go, text, s, version)
@@ -2444,7 +2447,7 @@ class Agent(ResearchV8, ResearchV5):
         if compiled["errors"]:
             return [self._say(sid, "; ".join(compiled["errors"]), "error")]
         try:
-            r = self._launch(d, compiled, mode, f"v{v['id']} - {v['label']} [{mode}]"[:90], "", approvals)
+            r = self._launch(d, compiled, mode, at_word(f"v{v['id']} - {v['label']}", 80) + f" [{mode}]", "", approvals)
         except Exception as e:  # noqa: BLE001
             return [self._say(sid, f"Could not start the run: {e}", "error")]
         db.set_version_runs(v["id"], v.get("runs", []) + [r])

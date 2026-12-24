@@ -1,15 +1,12 @@
 """V7 routes: execution on individual trades (the same decisions filled on the first eligible print after them)."""
 from __future__ import annotations
 
-import csv
-import io
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
 from pydantic import BaseModel
 
-from strata.api import db
+from strata.api import csvout, db
 from strata.api.research_api import J
 from strata.api.v4_api import _jobs
 
@@ -68,20 +65,21 @@ def hires_run(rid: str, req: HiresReq):
     return {"id": jid, "target": rid}
 
 
+HIRES_UNITS = {**dict.fromkeys(("entry_bar_price", "entry_tick_print", "entry_tick_price", "exit_bar_price", "exit_tick_print", "exit_tick_price"), "$ per share"),
+               **dict.fromkeys(("pnl_bar", "pnl_tick", "pnl_difference"), "$"), "entry_print_size": "contracts",
+               **dict.fromkeys(("entry_bar_print_age_s", "entry_seconds_after_decision", "exit_seconds_after_decision"), "seconds")}
+
+
 @router.get("/api/backtests/{rid}/hires.csv")
 def hires_csv(rid: str, policy: str = "decision_clock"):
-    """Every fill of the check, with the exact print it used, for independent verification."""
+    """Every fill of the check, with the exact print it used, for independent verification. Its times stay as the provider
+    writes them, in UTC to the billionth of a second (their names say so)."""
     from strata.engine import hires as H
     rep = H.saved(rid).get(policy)
     if rep is None:
         raise HTTPException(404, "this check has not been run for the run")
     rows = H.csv_rows(rep)
-    buf = io.StringIO()
-    if rows:
-        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
-        w.writeheader()
-        w.writerows(rows)
-    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=execution_check_{rid}_{policy}.csv"})
+    return csvout.download(csvout.table({c: HIRES_UNITS.get(c, "") for c in (rows[0] if rows else ["position"])}, rows), f"execution_check_{rid}_{policy}.csv")
 
 
 # ----------------------------------------------------------------------------- bid/ask history: the staged Databento check
@@ -162,6 +160,10 @@ def experiment_trades(rid: str, i: int):
     return J(EXP.trades_of(rid, i))
 
 
+EXPERIMENT_UNITS = {**dict.fromkeys(("net", "max_drawdown"), "$"), **dict.fromkeys(("expectancy", "ci95_low", "ci95_high", "earlier_expectancy", "later_expectancy"), "$ per trade"),
+                    "win_rate": "%", "coverage_pct": "%"}
+
+
 @router.get("/api/experiments/{rid}/table.csv")
 def experiment_csv(rid: str):
     from strata.research import experiment as EXP
@@ -170,11 +172,8 @@ def experiment_csv(rid: str):
     except FileNotFoundError:
         raise HTTPException(404, "no experiment result is stored for this run")
     cols = list(dict.fromkeys(k for r in rows for k in r))
-    buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=cols)
-    w.writeheader()
-    w.writerows(rows)
-    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=experiment_{rid}.csv"})
+    units = {c: "$" if c.startswith("net_with_") else EXPERIMENT_UNITS.get(c, "") for c in cols}
+    return csvout.download(csvout.table(units, rows), f"experiment_{rid}.csv")
 
 
 # ----------------------------------------------------------------------------- forward validation: reconciliation and the stored account
@@ -206,7 +205,7 @@ def forward_account(eid: str):
         st = _json.loads(r["state"])
         rows.append({"session": r["session"], "origin": r["origin"], "stored_at": r["created_at"], "engine_version": r["engine_version"], "state_hash": r["state_hash"], "data_fingerprint": r["data_fingerprint"],
                      "cash": st.get("cash"), "realised": st.get("realised"), "closed_positions": st.get("closed"),
-                     "open_positions": [{"strategy": p.get("strategy"), "entry_ts": p.get("entry_ts"), "units": p.get("units"), "pending_exit": p.get("pending_exit"),
+                     "open_positions": [{"strategy": p.get("strategy"), "entry_ts": p.get("entry_ts"), "units": p.get("units"), "pending_exit": p.get("pending_exit"), "shares": p.get("shares") if p.get("pending_stock_close") else None,
                                          "legs": [{"right": "C" if l.get("is_call") else "P", "strike": l.get("strike"), "qty": l.get("qty"), "entry_price": l.get("entry_price")} for l in p.get("legs") or []]} for p in st.get("positions") or []]})
     return J({"experiment": eid, "states": rows, "note": "Each evaluation starts from the last of these and runs the new sessions only. They are append-only: a stored state cannot be changed or deleted."})
 
@@ -314,17 +313,17 @@ def fills_json(rid: str):
     return J(PF.fills(rid))
 
 
+FILL_UNITS = {**dict.fromkeys(("decided_et", "filled_et", "stored_bar_start_et"), csvout.NEW_YORK), "stored_bar_volume": "contracts", "print_age_seconds": "seconds",
+              **dict.fromkeys(("fill_price", "print_used", "adjustment_against_the_order", "stored_bar_close", "stored_bar_high", "stored_bar_low"), "$ per share")}
+
+
 @router.get("/api/backtests/{rid}/fills.csv")
 def fills_csv(rid: str):
     from strata.research import performance as PF
     if db.get_run(rid) is None:
         raise HTTPException(404, "run not found")
     out = PF.fills(rid)
-    buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=out["columns"], extrasaction="ignore")
-    w.writeheader()
-    w.writerows(out["fills"])
-    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="fills_{rid}.csv"'})
+    return csvout.download(csvout.table({c: FILL_UNITS.get(c, "") for c in out["columns"]}, out["fills"]), f"fills_{rid}.csv")
 
 
 @router.post("/api/backtests/{rid}/baseline")

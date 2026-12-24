@@ -37,7 +37,8 @@ def test_with_no_profit_target_the_answer_is_survival_and_no_pass_rate_is_given_
         assert "pass_rate_percent" not in out[reading] and "pass_rate_range_over_censored_percent" not in out[reading]
     assert out["interval_95"] is None and "no pass rate" in out["interval_is"]
     assert "trading_days_to_pass" not in out
-    assert out["answer"].startswith("Under the stricter (conservative) reading, the account started on each of the 6 trading days survived to the "
+    # V14: an account is started on each day a trade was ENTERED, so the sentence says so ("trading days" read as sessions of the exchange)
+    assert out["answer"].startswith("Under the stricter (conservative) reading, the account, started on each of the 6 days a trade was entered, survived to the "
                                     "end of the data 2 times and failed 4 times (4 by the drawdown limit; all 4 failed on 4 Jan 2001)")
     assert "%" not in out["answer"] and "%" not in out["censoring"]
     assert "not a pass" in out["censoring"]
@@ -53,7 +54,7 @@ def test_with_a_profit_target_the_pass_rate_answer_is_unchanged():
 def test_the_assistants_tool_leads_with_the_survival_sentence_and_carries_no_rate():
     out = account_pass_rate(None, NO_TARGET, trades=path("DWWLWW"))
     head = out["headline"]
-    assert head["say_first"].startswith("Under the stricter (conservative) reading, the account started on each of the 6 trading days survived")
+    assert head["say_first"].startswith("Under the stricter (conservative) reading, the account, started on each of the 6 days a trade was entered, survived")
     assert "pass_rate_percent" not in head and out["interval_95"] is None
 
 

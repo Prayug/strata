@@ -203,13 +203,13 @@ def test_a_flat_time_after_the_last_stored_bar_is_named_end_of_data():
     assert t["exit_reason"] == "end_of_data"
 
 
-def test_a_short_date_inside_the_data_keeps_its_plan_exit():
-    """SYNTHETIC. The same short first date, then a second date: the first date's last bar is not the end of the data, so its exit is
-    flat_at (an early close is not the end of the data)."""
+def test_a_short_date_inside_the_data_is_named_as_one_whose_bars_end_early():
+    """SYNTHETIC. The same short first date, then a second date: the first date's last bar is not the end of the data (an early close is not),
+    but 15:00 never came either: data_end_early. V13 pinned flat_at here, which said the trade was closed at a time that had no bar."""
     rows = bars(datetime(2026, 3, 3, 9, 30), [(100, 101, 99, 100), 100, 100, (100, 101, 99, 101)])
     rows += bars(datetime(2026, 3, 4, 9, 30), [101, 101])
     t = confirmed_backtest(frame(rows), backtest(exits={"flat_at": "15:00"}, weekdays=["tue"]))["trades"][0]
-    assert (t["exit_reason"], t["exit_time"]) == ("flat_at", "2026-03-03T14:50:00Z")
+    assert (t["exit_reason"], t["exit_time"]) == ("data_end_early", "2026-03-03T14:50:00Z")
 
 
 # ----------------------------------------------------------------------------- F5: mfe counts only what came while the trade was open
@@ -273,15 +273,19 @@ def test_backtest_headline_names_commission_and_slippage_and_short_history_note_
     rec = _record(f, backtest(exits={"stop": 10}))
     assert "after $4 of commission and $10 of slippage (inside the fill prices)" in rec["headline"]
     assert rec["figures"]["gross_pnl_before_slippage"] - rec["figures"]["total_costs"] == pytest.approx(rec["figures"]["net_pnl"])
-    assert any(n.startswith("Short history: 1 trade dates (under about a year)") for n in rec["notes"])
+    assert any(n.startswith("Short history: 1 trade date (under about a year)") for n in rec["notes"])
 
 
 def test_backtest_interval_is_a_moving_block_bootstrap_over_trade_dates():
-    """SYNTHETIC equity rows: 12 dates alternately +100 and -100, one trade each. Every draw sums 12 dates; the interval straddles zero."""
-    eq = [{"trade_date": f"2026-01-{k + 1:02d}", "realised": 100.0 if k % 2 == 0 else -100.0, "trades": 1} for k in range(12)]
+    """SYNTHETIC equity rows: 20 dates alternately +100 and -100, one trade each. V14 (FU11): the runs of five wrap round and the ends are
+    widened by Student's t, from 15 dates on (this test had 12, and none was given only under 10: at that size the old interval held the truth
+    about 6 times in 10). By hand: a run of five neighbours sums to +100 or -100, a draw is four runs, so the draws are -400, -200, 0, 200, 400
+    with chances 1, 4, 6, 4, 1 in 16 and the 2.5% points are -400 and 400. Widened by t(0.975, 3) / 1.96 x sqrt(4 / 3) = 1.6237 x 1.1547 = 1.8749."""
+    eq = [{"trade_date": f"2026-01-{k + 1:02d}", "realised": 100.0 if k % 2 == 0 else -100.0, "trades": 1} for k in range(20)]
     iv = R.backtest_intervals(eq)
-    assert iv["net_pnl"][0] < 0 < iv["net_pnl"][1] and -100 <= iv["average_trade"][0] < 0 < iv["average_trade"][1] <= 100
-    assert R.backtest_intervals(eq[:9]) == {}  # under 10 trade dates no interval
+    assert iv["net_pnl"] == [pytest.approx(-749.97, abs=0.01), pytest.approx(749.97, abs=0.01)]
+    assert iv["average_trade"] == [pytest.approx(-37.50, abs=0.01), pytest.approx(37.50, abs=0.01)]
+    assert R.backtest_intervals(eq[:14]) == {}  # under 15 trade dates no interval
 
 
 def test_one_contract_with_two_half_targets_is_noted():

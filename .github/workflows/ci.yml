@@ -83,7 +83,7 @@ jobs:
           retention-days: 30
 
   frontend:
-    name: Frontend type check and build
+    name: Frontend type check, unit tests and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +101,9 @@ jobs:
       - name: Type check
         working-directory: frontend
         run: pnpm typecheck
+      - name: Unit tests of what the pages work out themselves
+        working-directory: frontend
+        run: pnpm unit
       - name: Build
         working-directory: frontend
         run: pnpm build

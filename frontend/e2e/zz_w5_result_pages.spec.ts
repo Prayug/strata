@@ -7,25 +7,14 @@
    The view and the rows are the seeded SYNTHETIC XYZ backtest of tests.e2e_seed --v12; the reasons, their counts and the
    withheld record are added here by stand-in routes. Nothing here is real data. */
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { moneyAxis, moneyAxisFor } from "../src/pages/v12/format";
-
-const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../backend");
-const venv = path.join(backend, ".venv/bin/python");
-const python = process.env.STRATA_PYTHON || (fs.existsSync(venv) ? venv : "python");
+import { open } from "./open";
+import { seeded } from "./seeded";
 
 let backtest = "";
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000);
-  execFileSync(python, ["-m", "tests.e2e_seed", "--v12", process.env.E2E_DATA_DIR!], { cwd: backend, stdio: "pipe", timeout: 280_000 });
-  const r = await request.get("/api/lib/entries?q=XYZ&limit=50");
-  const entries: any[] = (await r.json()).entries.filter((e: any) => e.ref.startsWith("result:"));
-  const heads = await Promise.all(entries.map(async (e) => (await request.get(`/api/lib/results/${e.ref.slice(7)}`)).json()));
-  backtest = heads.find((h) => h.kind === "backtest" && h.status === "confirmed")?.id ?? "";
-  expect(backtest, "the seed holds a confirmed backtest").toBeTruthy();
+  backtest = (await seeded(request)).call;
 });
 
 // the stand-in reason of row i: every third row a stop, the rest the profit target (synthetic, for this test only)
@@ -55,45 +44,39 @@ async function withReasons(page: import("@playwright/test").Page, sendCounts: bo
 
 test("the count of trades per rule is the server's, and each rule filters the trade list", async ({ page }) => {
   const [target, stop] = await withReasons(page, true);
-  await page.goto(`/r/${backtest}`);
-  const table = page.getByTestId("trades-table");
+  await page.goto(`/r/${backtest}?view=table`);
+  await open(page, "bt-exits-fold");
+  const table = page.getByTestId("trades-list"), filter = page.getByTestId("trades-reason-filter");
   await expect(table).toBeVisible();
   expect(stop.count, "the seed has at least one stand-in stop").toBeGreaterThan(0);
   const exits = page.getByTestId("exits-reasons");
   await expect(exits).toContainText(`By the rule that closed them: ${target.count} profit target · ${stop.count} stop`);
   const total = target.count + stop.count;
 
-  // the table's own filter, its count beside each rule
-  await expect(page.getByTestId("trades-reason-stop_loss")).toHaveText(`Stop ${stop.count}`);
-  await page.getByTestId("trades-reason-stop_loss").click();
-  await expect(page.getByTestId("trades-count")).toHaveText(`${stop.count} of ${total} trades`);
+  // the list's own filter, the count beside each rule
+  await expect(filter.locator("option")).toHaveText(["Closed by any rule", `profit target (${target.count})`, `stop (${stop.count})`]);
+  await filter.selectOption("stop_loss");
+  await expect(page.getByTestId("trades-count")).toContainText(`${stop.count} of ${total} shown`);
+  await expect(table.getByTestId("trade-row")).toHaveCount(stop.count);
   for (const row of await table.getByTestId("trade-row").all()) await expect(row).toContainText("Stop, ");
-  await page.getByTestId("trades-reason-all").click();
-  await expect(page.getByTestId("trades-count")).toHaveText(`${total} trades`);
+  await filter.selectOption("");
+  await expect(table.getByTestId("trade-row")).toHaveCount(total);
 
   // "How were the trades closed?" sets the same filter
   await exits.getByTestId("exits-reason-profit_target").click();
-  await expect(page.getByTestId("trades-reason-profit_target")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("trades-count")).toHaveText(`${target.count} of ${total} trades`);
+  await expect(filter).toHaveValue("profit_target");
+  await expect(page.getByTestId("trades-count")).toContainText(`${target.count} of ${total} shown`);
 });
 
 test("without the server's count per rule the page shows none and counts nothing itself", async ({ page }) => {
   await withReasons(page, false);
-  await page.goto(`/r/${backtest}`);
-  await expect(page.getByTestId("trades-table")).toBeVisible();
+  await page.goto(`/r/${backtest}?view=table`);
+  await open(page, "bt-exits-fold");
   // the rows name their rule ...
-  await expect(page.getByTestId("trade-row").first()).toContainText("Stop, ");
+  await expect(page.getByTestId("trade-row").filter({ hasText: "Stop, " }).first()).toBeVisible();
   // ... but no count or filter per rule is made up from them
   await expect(page.getByTestId("trades-reason-filter")).toHaveCount(0);
   await expect(page.getByTestId("exits-reasons")).toHaveCount(0);
-});
-
-test("a trade's page keeps its exit sentences in one block, with room for the record's later exit fields", async ({ page }) => {
-  await page.goto(`/r/${backtest}`);
-  await page.getByTestId("trade-row").first().click();
-  const block = page.getByTestId("trade-exit-block");
-  await expect(block).toBeVisible();
-  await expect(block.getByTestId("trade-exit")).not.toHaveText("");
 });
 
 // Round r1 #263: a settled leg's value (against the official close) beside the chart's last one-minute price read as a
@@ -107,23 +90,21 @@ test("a trade with a leg settled at expiration says the settlement uses the offi
     else v.legs = (v.legs ?? []).map((l: any) => ({ ...l, exit_basis: null, exit_reason: "time_exit" }));
     await route.fulfill({ response: res, json: v });
   });
-  await page.goto(`/r/${backtest}`);
-  await page.getByTestId("trade-row").first().click();
-  await expect(page.getByTestId("trade-settle-note")).toContainText("valued against the official close");
-  await page.keyboard.press("Escape");
+  await page.goto(`/r/${backtest}?trade=1`);
+  await expect(page.getByTestId("trade-settle-note")).toContainText("worth what the official closing price makes it");
+  await expect(page.getByTestId("trade-numbers")).toContainText("at expiration");
   settle = false;
-  await page.getByTestId("trade-row").nth(1).click();
-  await expect(page.getByTestId("trade-exit-block")).toBeVisible();
+  await page.getByTestId("open-prev").or(page.getByTestId("open-next")).first().click();
+  await expect(page.getByTestId("open-trade")).not.toHaveAttribute("data-trade", "1");
   await expect(page.getByTestId("trade-settle-note")).toHaveCount(0);
 });
 
 // Round r1 #264: "Lost money", then the "After costs" heading, put the smallest loss first and read as "sorting did nothing";
 // the heading was a columnheader role on a button, so it could not be found as a button either.
 test("sorting the losing trades by After costs puts the worst loss first, and the heading is a button", async ({ page }) => {
-  await page.goto(`/r/${backtest}`);
-  await expect(page.getByTestId("trades-table")).toBeVisible();
+  await page.goto(`/r/${backtest}?view=table`);
   await page.getByTestId("trades-loss").click();
-  await page.getByRole("button", { name: /^After costs/ }).click();
+  await page.getByTestId("sort-pnl").click();
   await expect(page.getByRole("columnheader", { name: /After costs/ })).toHaveAttribute("aria-sort", "ascending");
   const amounts = (await page.getByTestId("trade-row").allTextContents())
     .map((t) => Number((/([+-])\$([\d,]+\.\d\d)/.exec(t) ?? ["", "+", "NaN"]).slice(1).join("").replace(/,/g, "")));
@@ -132,22 +113,9 @@ test("sorting the losing trades by After costs puts the worst loss first, and th
   expect(amounts).toEqual([...amounts].sort((a, b) => a - b));
   // and with every trade shown, the first click puts the best first
   await page.getByTestId("trades-all").click();
-  await page.getByRole("button", { name: /^Date/ }).click();
-  await page.getByRole("button", { name: /^After costs/ }).click();
+  await page.getByRole("button", { name: /^Order by Date/ }).click();
+  await page.getByRole("button", { name: /^Order by After costs/ }).click();
   await expect(page.getByRole("columnheader", { name: /After costs/ })).toHaveAttribute("aria-sort", "descending");
-});
-
-// PageDown did not scroll the trade drawer (round r1 #333): the dialog had the focus, its body is what scrolls. The patch to
-// frontend/src/pages/v12/ui.tsx (Sheet; w5-backtestpage R2) is applied (w6-frontend), so this runs (it was test.fixme).
-test("the trade drawer scrolls with the keyboard", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 560 });
-  await page.goto(`/r/${backtest}`);
-  await page.getByTestId("trade-row").first().click();
-  await expect(page.getByTestId("trade-exit-block")).toBeAttached();
-  const body = page.locator(".v12-sheet-body");
-  expect(await body.evaluate((e) => e.scrollHeight > e.clientHeight), "the drawer is taller than the window").toBe(true);
-  await page.keyboard.press("PageDown");
-  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
 });
 
 // The account chart's axis (a canvas, so its formatter is checked here, in Node): a $9 move on a $100,000 account was

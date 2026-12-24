@@ -149,7 +149,7 @@ def test_strata_serve_is_prepared_and_skip_fetch_prepares_without_downloading(sh
 def test_a_failed_download_is_said_on_standard_error_and_the_server_still_starts(shell, bin_dir):
     r = run(shell, bin_dir, "strata", "serve", INIT_RC="1", PROG_RC="0")
     assert r.stdout == ran("strata", "serve")
-    assert r.stderr == ran("strata", "init", "--fetch") + "[strata] market data download failed; use Data > Get free data in the app\n"
+    assert r.stderr == ran("strata", "init", "--fetch") + "[strata] market data download failed; use Data > Get more in the app\n"
     assert r.returncode == 0 and r.order == ["strata init", "strata serve"]
 
 
@@ -169,3 +169,23 @@ def test_another_copy_holding_the_data_starts_on_standby(shell, bin_dir, skip):
     assert r.stdout == ran("strata", "serve")
     assert r.stderr == init + "[strata] another copy of Strata holds this data directory: starting on standby\n"
     assert r.returncode == 0 and r.order == ["strata init", "strata serve"]
+
+
+# ----------------------------------------------------------------------------- setup: an environment that does not work any more (V14)
+@pytest.mark.parametrize("works", [True, False])
+def test_setup_puts_an_environment_whose_python_does_not_run_aside(tmp_path, works):
+    """Only the first lines of scripts/setup.sh are run here, up to where it would install anything."""
+    head = (Path(__file__).resolve().parents[2] / "scripts" / "setup.sh").read_text().split("if command -v uv")[0]
+    assert "install" not in "".join(line for line in head.splitlines() if not line.startswith("#"))
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "setup.sh").write_text(head)
+    (tmp_path / ".env.example").write_text("")
+    python = tmp_path / "backend" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\nexit 0\n" if works else "#!/nowhere/python3.12\n")
+    python.chmod(0o755)
+    r = subprocess.run(["bash", str(tmp_path / "scripts" / "setup.sh")], capture_output=True, text=True, timeout=30)
+    aside = list((tmp_path / "backend").glob(".venv-not-working-*"))
+    assert r.returncode == 0, r.stderr
+    assert python.exists() is works and len(aside) == (0 if works else 1)
+    assert ("was put aside as backend/.venv-not-working-" in r.stdout) is not works

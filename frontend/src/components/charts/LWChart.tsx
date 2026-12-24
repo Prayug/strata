@@ -4,6 +4,7 @@ import {
   type IChartApi, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
+import { alpha, T } from "@/pages/v12/theme";
 
 export type LWSeries = {
   type: "line" | "area" | "histogram" | "candles" | "baseline";
@@ -38,11 +39,11 @@ export const dailyDate = (unixSeconds: number) => new Date(Math.round(unixSecond
 export const dailyTime = (unixSeconds: number) => dayTime(dailyDate(unixSeconds));
 
 const BASE = {
-  layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#7a8496", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace", attributionLogo: false },
+  layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#969085", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace", attributionLogo: false },
   grid: { vertLines: { color: "rgba(31,38,49,0.55)" }, horzLines: { color: "rgba(31,38,49,0.55)" } },
-  rightPriceScale: { borderColor: "#1f2631", scaleMargins: { top: 0.08, bottom: 0.08 } },
-  timeScale: { borderColor: "#1f2631", secondsVisible: false },
-  crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#535d6e", labelBackgroundColor: "#222a37" }, horzLine: { color: "#535d6e", labelBackgroundColor: "#222a37" } },
+  rightPriceScale: { borderColor: "#262a32", scaleMargins: { top: 0.08, bottom: 0.08 }, entireTextOnly: true },
+  timeScale: { borderColor: "#262a32", secondsVisible: false },
+  crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#827c72", labelBackgroundColor: "#222a37" }, horzLine: { color: "#827c72", labelBackgroundColor: "#222a37" } },
 };
 
 export type LWRange = { from: number; to: number };
@@ -124,8 +125,8 @@ export function LWChart({ series, height = 260, timeVisible = false, className, 
         line: { lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true },
         area: { lineWidth: 1.5, priceLineVisible: false },
         histogram: { priceLineVisible: false, lastValueVisible: false },
-        candles: { upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350", priceLineVisible: false },
-        baseline: { lineWidth: 1.5, priceLineVisible: false, topLineColor: "#26a69a", bottomLineColor: "#ef5350", topFillColor1: "rgba(38,166,154,0.18)", topFillColor2: "rgba(38,166,154,0.02)", bottomFillColor1: "rgba(239,83,80,0.02)", bottomFillColor2: "rgba(239,83,80,0.18)" },
+        candles: { upColor: T.gain, downColor: T.loss, borderVisible: false, wickUpColor: T.gain, wickDownColor: T.loss, priceLineVisible: false },
+        baseline: { lineWidth: 1.5, priceLineVisible: false, topLineColor: T.gain, bottomLineColor: T.loss, topFillColor1: alpha(T.gain, 0.16), topFillColor2: alpha(T.gain, 0.02), bottomFillColor1: alpha(T.loss, 0.02), bottomFillColor2: alpha(T.loss, 0.16) },
       };
       const h = c.addSeries(def as any, { ...defaults[s.type], ...(s.options || {}) }, s.pane ?? 0);
       h.setData(s.data.filter((d) => d && d.time !== undefined && (d.value === undefined || Number.isFinite(d.value))));

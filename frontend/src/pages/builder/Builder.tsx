@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Blocks, Briefcase, ChevronRight, Code2, Copy, FilePlus2, FolderOpen, Play, Save, Sigma } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel as RPanel, Separator } from "react-resizable-panels";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -41,6 +41,8 @@ export default function Builder() {
   const tpl = useQuery({ queryKey: ["templates", s.symbol], queryFn: () => api.get<{ symbol: string; eod: boolean; templates: NonNullable<typeof meta>["templates"] }>(`/api/templates?symbol=${s.symbol}`), staleTime: 60_000 });
   const modeled = (b.pricing?.mode || "historical") === "modeled";
   const entryTimes = (function walk(n: any): string[] { return n.kind === "cond" ? (n.type === "entry_times" && n.enabled !== false ? String(n.params?.times || "").split(/[,;]/).map((x: string) => x.trim()).filter(Boolean) : []) : (n.children || []).flatMap(walk); })(s.entry.conditions);
+  // nothing to run on: the reason stands above, and the button is off
+  const nothing = cov.isSuccess && (!symRow || (!modeled && !symRow.options));
   const dataHint = !symRow ? `No data is stored for ${s.symbol}. Download it under Data - nothing is simulated in its place.`
     : modeled ? null
       : !symRow.options ? `No option quotes are stored for ${s.symbol}: a historical backtest cannot run. Download chains under Data, or switch Option prices to Modeled (estimates).`
@@ -88,11 +90,13 @@ export default function Builder() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const off = useRef(false);
+  off.current = nothing || run.isPending || validation.data?.ok === false;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
-        run.mutate();
+        if (!off.current) run.mutate();
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -139,9 +143,9 @@ export default function Builder() {
           <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => nav("/ide")}>Edit them in the Strategy IDE</Button>
         </div>
       )}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-bg-1 px-3">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-bg-1 px-3 py-1.5">
         <Blocks className="size-4 text-accent" />
-        <Input className="h-7 w-64 bg-transparent border-transparent hover:border-line-2 text-sm font-semibold" value={s.name} onChange={(e) => setStrategy((x) => { x.name = e.target.value; })} />
+        <Input className="h-7 w-64 bg-transparent border-transparent hover:border-line-2 text-sm font-semibold" aria-label="Name of the strategy" value={s.name} onChange={(e) => setStrategy((x) => { x.name = e.target.value; })} />
         {b.dirty && <span className="text-2xs text-warn">● unsaved</span>}
         <Select className="w-32" value={s.symbol} onChange={(v) => setStrategy((x) => { x.symbol = v; })} options={symbolOpts.some((o) => o.value === s.symbol) ? symbolOpts : [{ value: s.symbol, label: s.symbol }, ...symbolOpts]} />
         {modeled && <span className="rounded-[2px] border border-warn/60 bg-warn/10 px-1.5 py-px text-[10px] font-semibold tracking-wider text-warn">MODELED PREMIUMS</span>}
@@ -163,9 +167,9 @@ export default function Builder() {
         </Menu>
         <div className="flex items-center gap-1 ml-2">
           <span className="label">Range</span>
-          <Input sz="sm" type="date" className="w-[118px] num" value={b.start} onChange={(e) => patch({ start: e.target.value })} />
+          <Input sz="sm" type="date" className="w-[118px] num" aria-label="From" value={b.start} onChange={(e) => patch({ start: e.target.value })} />
           <span className="text-faint">→</span>
-          <Input sz="sm" type="date" className="w-[118px] num" value={b.end} onChange={(e) => patch({ end: e.target.value })} />
+          <Input sz="sm" type="date" className="w-[118px] num" aria-label="To" value={b.end} onChange={(e) => patch({ end: e.target.value })} />
         </div>
         <span className="flex-1" />
         <Menu>
@@ -178,8 +182,8 @@ export default function Builder() {
           </MenuContent>
         </Menu>
         <Tip content={<span>Save strategy <Kbd>⌘S</Kbd></span>}><Button onClick={() => save.mutate(false)} disabled={save.isPending}><Save /> Save</Button></Tip>
-        <Tip content={<span>Run backtest <Kbd>⌘↵</Kbd></span>}>
-          <Button variant="primary" onClick={() => run.mutate()} disabled={run.isPending || validation.data?.ok === false}><Play /> Run backtest</Button>
+        <Tip content={nothing ? <span>{dataHint}</span> : <span>Run backtest <Kbd>⌘↵</Kbd></span>}>
+          <Button variant="primary" onClick={() => run.mutate()} disabled={nothing || run.isPending || validation.data?.ok === false} data-testid="builder-run"><Play /> Run backtest</Button>
         </Tip>
       </div>
       {dataHint && <div className="flex shrink-0 items-center gap-2 border-b border-warn/30 bg-warn/[0.06] px-3 py-1 text-2xs text-warn"><AlertTriangle className="size-3 shrink-0" />{dataHint}<Link to="/data" className="ml-1 underline">Data</Link></div>}
@@ -206,7 +210,7 @@ export default function Builder() {
             </div>
           </div>
         </RPanel>
-        <Separator />
+        <Separator aria-label="Width of the sections" />
         <RPanel defaultSize="50%" minSize="35%">
           <div className="flex h-full flex-col">
             <div className="flex h-8 shrink-0 items-center gap-0 border-b border-line px-2">
@@ -218,14 +222,14 @@ export default function Builder() {
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-3">
               {validation.data?.ok === false && <ErrorBox className="mb-2" error={validation.data.errors.map((e) => `${e.loc}: ${e.msg}`).join("\n")} />}
-              {section === "legs" && <LegsEditor />}
+              {section === "legs" && <div className="min-w-[600px]"><LegsEditor /></div>}
               {section === "entry" && <EntryEditor />}
               {section === "exits" && <ExitsEditor />}
               {section === "risk" && <RiskEditor />}
             </div>
           </div>
         </RPanel>
-        <Separator />
+        <Separator aria-label="Width of the preview" />
         <RPanel defaultSize="33%" minSize="22%" className="bg-bg-1">
           <PreviewPanel />
         </RPanel>

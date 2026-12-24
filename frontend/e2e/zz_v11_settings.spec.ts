@@ -1,6 +1,6 @@
 /* V11: Settings says how much of the hosted-model spending limit is used (data-testid="spend-used"), from the server's own
    figures (GET /api/settings: llm.spend). The line is checked against those figures, then the limit is changed and saved in
-   the page and the line is checked again. No hosted provider is selected and no model is called; the seeded store records no
+   the page and the line is checked again. V14: the line sits in the part "Other AI models", which the address #models opens. No hosted provider is selected and no model is called; the seeded store records no
    hosted usage, so the amount used is whatever the server reports (zero there). The limit is set back to what it was. */
 import { expect, test } from "@playwright/test";
 
@@ -17,7 +17,7 @@ test("the spending line shows the server's figures and follows the limit after s
   const spend = before.llm.spend;
   expect(spend.days).toBe(30);
 
-  await page.goto("/settings");
+  await page.goto("/settings#models");
   const line = page.getByTestId("spend-used");
   const field = page.getByTestId("spend-limit");
   const save = page.getByRole("button", { name: "Save changes" });
@@ -52,16 +52,17 @@ test("the spending line shows the server's figures and follows the limit after s
   if (s0.unpriced_models.length) await expect(line).toContainText("without a usable price");
   else await expect(line).not.toContainText("without a usable price");
 
-  // V11, after the evaluation: the field takes digits, at most one point and two decimals (after spaces and one leading "$" are
-  // taken off), and leaves itself and the setting as they were for anything else rather than reinterpret it ("4,50" used to
-  // become 450 and "1e3" 13)
-  for (const refused of ["4,50", "1e3", "abc", "4.005"]) {
-    await field.fill(refused);
-    await expect(field).toHaveValue("0");
+  // V14: what is no amount in whole cents is said under the box and changes nothing, typed key by key as well ("4", ",", "5", "0" used to
+  // become 450): the box shows the limit in force again when it is left
+  for (const [refused, why] of [["4,50", "4,50 has a comma where a point belongs. Write 4.50."], ["1e3", "1e3 is not a number."], ["abc", "abc is not a number."], ["4.005", "whole cents, not 4.005"]]) {
+    await field.fill("");
+    await field.pressSequentially(refused);
     await expect(save).toBeDisabled(); // nothing changed, so there is nothing to save
+    await field.blur();
+    await expect(page.locator(".fld", { has: field })).toContainText(why);
+    await expect(field).toHaveValue("0");
   }
   await field.fill(" $4.50 ");
-  await expect(field).toHaveValue("4.50");
   const put = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
   await save.click();
   const s45 = (await (await put).json()).llm.spend;
@@ -94,7 +95,7 @@ test("the spending line words a used-up limit, a near-limit amount and unpriced 
     await route.fulfill({ response: res, json: body });
   });
   const line = page.getByTestId("spend-used");
-  const show = async (s: any) => { spend = s; await page.goto("/settings"); await expect(line).toBeVisible(); };
+  const show = async (s: any) => { spend = s; await page.goto("/settings#models"); await page.reload(); await expect(line).toBeVisible(); };
 
   await show({ usd: 6, days: 30, limit: 4, unpriced_models: ["openai:gpt-x"] });
   await expect(line).toContainText("About $6.00 of $4.00 used in the last 30 days (estimated from the token counts the providers reported).");

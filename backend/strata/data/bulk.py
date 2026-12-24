@@ -9,8 +9,10 @@ become in the store. `import_path` then streams it:
     years of option data import in bounded memory
   * rows are written per session; a session that straddles two batches is carried over, and
     a session that reappears later in the input is merged with what was already written
-  * invalid rows (crossed quotes, non-positive prices, unknown rights) are counted and
+  * rows that cannot be right (strata.data.rows) are left out, counted by reason and
     reported, never repaired
+  * which way round the dates are written is told by all the files together before the
+    first row is stored; where nothing tells, the import asks and stores nothing
   * trade bars are stored as TRADES and quotes as QUOTES; the two are never mixed
 
 Recognised layouts
@@ -37,7 +39,9 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from strata.core import calendar as cal
+from strata.data import rows as R
 from strata.data.store import MarketStore
+from strata.futures import table
 
 BATCH = 400_000
 ET = ZoneInfo("America/New_York")
@@ -105,6 +109,11 @@ FORMATS: dict[str, dict] = {
 EXP_COLS = ("expiration", "expiry", "expiration_date", "exp", "expire_date", "expirdate")
 RIGHT_COLS = ("right", "type", "option_type", "call_put", "cp", "cp_flag", "put_call")
 TS_COLS = ("ts", "timestamp", "datetime", "quote_datetime", "quote_time", "time", "date", "quote_date", "quotedate", "t")
+# layouts any program can write: their dates and numbers may be written in any way, so they are read as text first. A vendor's own layout is typed already.
+OPEN = ("generic_option_quotes", "generic_option_trades", "generic_bars", "headerless_bars", "yahoo")
+DAY_COLS = ("date", "quote_date", "quotedate", "day")
+_PRICES = ("open", "high", "low", "close", "strike", "bid", "ask")
+_NUMBERS = ("volume", "vol", "adj close", "open_interest", "openinterest", "oi", "iv", "implied_volatility", "impliedvol", "delta", "gamma", "theta", "vega", "underlying_price", "underlying_last", "spot", "transactions")
 OCC_COLS = ("occ", "symbol", "contract", "option_symbol", "ticker", "contract_symbol", "contractid")
 OCC_RE = r"^(?:O:)?\s*([A-Z][A-Z0-9.]{0,5})\s*(\d{6})([CP])(\d{8})$"
 
@@ -146,6 +155,13 @@ def _looks_headerless(path: Path) -> bool:
     return len(parts) >= 5 and bool(re.match(r"^\d{1,4}[-/.]?\d{1,2}[-/.]?\d{1,4}", parts[0])) and all(re.fullmatch(r"-?\d+(\.\d+)?", p.strip()) for p in parts[-4:])
 
 
+def _separator(path: Path) -> str:
+    """The mark between the columns of a text file: the one of comma, semicolon, tab and bar its first line has most of."""
+    with _open_text(path) as f:
+        line = f.readline()
+    return max(",;\t|", key=line.count) if any(line.count(x) for x in ",;\t|") else ","
+
+
 def _open_text(path: Path):
     return gzip.open(path, "rt", errors="replace") if path.suffix == ".gz" else open(path, "rt", errors="replace")
 
@@ -168,6 +184,8 @@ def _peek(path: Path) -> dict:
         return {"columns": cols, "format": fmt, "rows": int(pl.scan_parquet(path).select(pl.len()).collect().item()), "sample": head.head(3).to_dicts()}
     if _looks_headerless(path):
         return {"columns": [], "format": "headerless_bars", "rows": None, "sample": []}
+    if path.stat().st_size == 0:
+        raise ValueError("the file is empty")
     src = path
     tmp = None
     if name.endswith(".gz"):
@@ -176,7 +194,7 @@ def _peek(path: Path) -> dict:
             o.write(b"".join(f.readline() for _ in range(40)))
         src = tmp
     try:
-        head = pl.read_csv(src, n_rows=30, infer_schema_length=30, truncate_ragged_lines=True, ignore_errors=True)
+        head = pl.read_csv(src, n_rows=30, infer_schema_length=30, truncate_ragged_lines=True, ignore_errors=True, separator=_separator(src))
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
@@ -209,7 +227,11 @@ def inspect(path: str) -> dict:
                 files.append({"path": name, "archive": True, "members": len(infos), "bytes": size, "uncompressed_bytes": sum(i.file_size for i in infos), "format": (shown or {}).get("format"),
                               "columns": (shown or {}).get("columns", [])[:40], "first_member": infos[0].filename if infos else None})
         else:
-            pk = _peek(fp)
+            try:
+                pk = _peek(fp)
+            except Exception as e:  # noqa: BLE001 - one unreadable file of a folder is listed with the reason, the others are shown
+                files.append({"path": name, "archive": False, "bytes": size, "format": None, "columns": [], "rows": None, "sample": [], "why": R.why_not(e)})
+                continue
             files.append({"path": name, "archive": False, "bytes": size, "format": pk["format"], "columns": pk["columns"][:40], "rows": pk["rows"], "sample": pk["sample"]})
     for f in files:
         fm = FORMATS.get(f["format"] or "")
@@ -217,7 +239,7 @@ def inspect(path: str) -> dict:
         f["kind"] = fm["kind"] if fm else None
     known = [f for f in files if f["kind"]]
     kinds = sorted({f["kind"] for f in known})
-    return {"path": str(p), "files": known, "unrecognised": [{"path": f["path"], "columns": f["columns"]} for f in files if not f["kind"]][:20], "bytes": total, "kinds": kinds,
+    return {"path": str(p), "files": known, "unrecognised": [{"path": f["path"], "columns": f["columns"], "why": f.get("why")} for f in files if not f["kind"]][:20], "bytes": total, "kinds": kinds,
             "formats": {k: FORMATS[k]["label"] for k in FORMATS},
             "note": ("Trade bars are stored as trade prints and are never read as bid/ask quotes." if "option_trades" in kinds else "") or ("Quotes with a single timestamp per session are stored as end-of-day: they cannot price intraday entries." if "option_quotes" in kinds else "")}
 
@@ -249,6 +271,75 @@ def _date(expr: pl.Expr, dtype) -> pl.Expr:
     if dtype in (pl.Int64, pl.Int32):
         return expr.cast(pl.String).str.to_date("%Y%m%d", strict=False)
     return expr.cast(pl.Date, strict=False)
+
+
+def _dated(columns: list[str]) -> list[str]:
+    """The columns of a layout that hold dates, the one that says when the prices are of first."""
+    at = {c.strip().strip("[]").strip().lower(): c for c in columns}
+    first = next((at[c] for c in ("quote_date", "quotedate", *TS_COLS) if c in at and c not in ("time", "t")), None)
+    return [c for c in (first, *(at[c] for c in (*EXP_COLS, "exdate") if c in at)) if c]
+
+
+def _date_texts(path: Path, fmt: str, peek: dict) -> list[pl.Series]:
+    """Every different date with two numbers before its year that a text file gives, column by column. Nothing for dates written year first, which its
+    first rows show, and for a Parquet file, whose dates are dates."""
+    if path.name.lower().endswith((".parquet", ".pq")) or fmt in ("polygon_options", "polygon_stocks", "databento_ohlcv", "stooq"):
+        return []
+    two = r"^\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})"
+    cols = ["date", "ts"] if fmt == "headerless_bars" else [c for c in _dated(peek["columns"]) if any(re.match(two, str(r.get(c) or "")) for r in peek["sample"])]
+    out: dict[str, pl.Series] = {}
+    for b in _batches(path, fmt, cols) if cols else ():
+        for c in cols:
+            if c in b.columns and b[c].dtype == pl.String:
+                u = b[c].str.extract(two).drop_nulls().unique()
+                out[c] = pl.concat([out[c], u]).unique() if c in out else u
+    return list(out.values())
+
+
+def _order(files: list[tuple[str, list[pl.Series]]], vendor: bool, way: str | None) -> R.Order:
+    """How the dates of all files of one layout are written: a vendor, and a program, writes them all the same way. Every file says it with its own dates;
+    one that cannot is read as the others are, and a vendor's layout nothing decides is read month first, as these American vendors write it."""
+    found = [(name, R.order_of(cols, True, way)) for name, cols in files if cols]
+    ways = {o.way for _, o in found if o.way and any(v for v in o.readings.values())}
+    if len(ways) > 1:
+        a, b = next(n for n, o in found if o.way == "mdy"), next(n for n, o in found if o.way == "dmy")
+        raise ValueError(f"{a} writes its dates month first and {b} writes them day first. Import them one by one")
+    asked = next((o for _, o in found if o.open), None)
+    if ways:
+        k = next(iter(ways))
+        said = next((o for _, o in found if o.way and o.words), None)
+        return R.Order(k, False, (said or R.Order()).example, (said or R.Order()).readings, (said or R.Order()).words)
+    if asked is not None and vendor:
+        return R.Order("mdy", False, asked.example, asked.readings, f"Its dates could be read two ways. They were read month first, {asked.example} as {asked.readings['mdy']['example']}, as this vendor writes them.")
+    return asked or R.Order()
+
+
+def _typed(df: pl.DataFrame, fmt: str, tz: str, way: str | None) -> pl.DataFrame:
+    """A batch with its dates put year first and, in an open layout, its times and numbers read from the text."""
+    df = df.with_columns([R.iso(c, way) for c in (("date", "ts") if fmt == "headerless_bars" else _dated(df.columns)) if c in df.columns and df[c].dtype == pl.String])
+    if fmt not in OPEN:
+        return df
+    df = df.rename({c: c.strip().lower() for c in df.columns})
+    clock = next((c for c in ("time", "quote_time") if c in df.columns and df[c].dtype in (pl.String, pl.Time) and not df[c].cast(pl.String).str.contains(r"\d[-/.]\d").any()), None)
+    if clock and (d := next((c for c in DAY_COLS if c in df.columns), None)):  # a day in one column and its time in another
+        from strata.data.importers import _clock_text
+        df = df.with_columns((df[d].cast(pl.String).str.strip_chars() + " " + _clock_text(df[clock])).alias("ts")).drop(clock, d)
+    for c in [c for c in (*TS_COLS, *EXP_COLS) if c in df.columns and df[c].dtype == pl.String]:
+        s = df[c].str.strip_chars()
+        some = s.drop_nulls()
+        if some.len() == 0:
+            typed = pl.Series(c, [None] * df.height, dtype=pl.Date)
+        elif some.str.len_chars().max() <= 10 and not some.str.contains(r"^\d{9,10}$").all():
+            typed = R.days_of(s)
+        else:
+            t = table.times(pl.DataFrame({"ts": s}), tz)
+            at = t.ts.drop_nulls().dt.convert_time_zone(tz).dt.time()
+            typed = (t.day if at.len() and at.n_unique() == 1 and at[0].hour == at[0].minute == 0 else t.ts).alias(c)      # "Jan 5, 2026" is a day
+        df = df.with_columns(typed.alias(c))
+    prices, others = [c for c in _PRICES if c in df.columns], [c for c in _NUMBERS if c in df.columns]
+    text = [c for c in (*prices, *others) if df[c].dtype == pl.String]
+    df = df.with_columns([pl.col(c).str.strip_chars().str.replace(r"^([-+]?)\$\s*", "${1}").alias(c) for c in text])
+    return table.numbers(df, prices, others)
 
 
 def normalise(df: pl.DataFrame, fmt: str, tz: str = "America/New_York", symbol: str | None = None) -> tuple[pl.DataFrame, str | None]:
@@ -373,7 +464,7 @@ def normalise(df: pl.DataFrame, fmt: str, tz: str = "America/New_York", symbol: 
 
 
 # ----------------------------------------------------------------------------- streaming
-def _batches(path: Path, fmt: str):
+def _batches(path: Path, fmt: str, only: list[str] | None = None):
     name = path.name.lower()
     if name.endswith((".parquet", ".pq")):
         import pyarrow.parquet as pq
@@ -387,14 +478,19 @@ def _batches(path: Path, fmt: str):
         _gunzip_to(path, tmp)
         src = tmp
     try:
-        kw = {"infer_schema_length": 5000, "truncate_ragged_lines": True, "ignore_errors": True}
+        kw = {"infer_schema_length": 5000, "truncate_ragged_lines": True, "ignore_errors": True, "separator": _separator(src)}
+        if fmt in OPEN:  # as text: a price like 1,100.50 is a number, and a guess made from the first rows would lose it
+            kw = {"infer_schema": False, "truncate_ragged_lines": True, "separator": kw["separator"]}
         if fmt == "headerless_bars":
             with open(src, "rt", errors="replace") as f:
                 n = len(re.split(r"[,;\t]", f.readline().strip()))
             cols = ["date", "time", "open", "high", "low", "close", "volume"][:n] if n >= 7 else ["ts", "open", "high", "low", "close", "volume"][:n]
-            kw.update(has_header=False, new_columns=cols, schema_overrides={c: pl.String for c in ("date", "time", "ts") if c in cols})
+            kw.update(has_header=False, new_columns=cols)
         # the streaming engine reads the file in pieces; rows are handed on in order, BATCH at a time
-        for b in pl.scan_csv(src, **kw).collect_batches(chunk_size=BATCH, maintain_order=True):
+        lf = pl.scan_csv(src, **kw)
+        if only is not None:
+            lf = lf.select([c for c in only if c in lf.collect_schema().names()])
+        for b in lf.collect_batches(chunk_size=BATCH, maintain_order=True):
             if b.height:
                 yield b
     finally:
@@ -453,7 +549,8 @@ class _DayWriter:
     """Writes option rows per session, carrying the trailing (possibly incomplete) session
     across batches and merging a session that shows up again later in the input."""
 
-    def __init__(self, store: MarketStore, sym: str, provider: str, kind: str, source: str, describe: dict | None = None):
+    def __init__(self, store: MarketStore, sym: str, provider: str, kind: str, source: str, describe: dict | None = None, dry: bool = False):
+        self.dry, self.twice = dry, 0
         self.store, self.sym, self.provider, self.kind, self.source = store, sym, provider, kind, source
         self.describe = describe or {}
         self.underlying: list[pl.DataFrame] = []  # (ts, price) the quote file itself reports for the underlying at each snapshot
@@ -479,6 +576,14 @@ class _DayWriter:
             self._write(d, part.drop("_d"))
 
     def _write(self, d: date, part: pl.DataFrame):
+        if self.kind == "option_quotes":
+            n = part.height
+            part = part.unique(subset=["ts", "expiration", "strike", "right"], keep="last", maintain_order=True)
+            self.twice += n - part.height
+        if self.dry:
+            self.written[d] = self.written.get(d, 0) + part.height
+            self.rows += part.height
+            return
         if self.kind == "option_quotes":
             if d in self.written:
                 old = self.store.read_option_day(self.sym, d, "quote", self.provider)
@@ -532,89 +637,165 @@ def underlying_from_snapshots(snaps: pl.DataFrame) -> tuple[pl.DataFrame, str] |
     return pl.DataFrame(rows, schema=["ts", "open", "high", "low", "close", "volume"], orient="row").with_columns(pl.col("ts").cast(pl.Datetime("us", "UTC")), pl.col("volume").cast(pl.Float64)), res
 
 
+class _NoSymbol(ValueError):
+    """The files name no symbol and none was given: nothing can be stored, whatever else they hold."""
+
+
 INTRADAY_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600}
 
 
-def import_path(path: str, symbol: str | None = None, fmt: str | None = None, tz: str = "America/New_York", provider: str = "import", store: MarketStore | None = None, progress=None, should_cancel=None,
-                describe: dict | None = None, source_label: str | None = None) -> dict:
-    """Stream every recognised file at `path` into the store. Returns a report of what was
-    written, what was rejected and why, and the peak number of rows held in memory."""
+def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = None, tz: str = "America/New_York", provider: str = "import", store: MarketStore | None = None, progress=None, should_cancel=None,
+                describe: dict | None = None, source_label: str | None = None, order: str | None = None, dry: bool = False) -> dict:
+    """Stream every recognised file at `path` into the store. Returns a report of what was written, what was left out and why, and the peak number of
+    rows held in memory. `dry`: read and check everything and store nothing. `order`: "mdy" or "dmy", the way somebody said the dates are written; where
+    nothing in the files tells, a dry run returns the question in `ask`, and an import is refused. A job hands `fmt` on as it got it, so the layout may
+    come as {"layout", "order", "dry"}."""
+    if isinstance(fmt, dict):
+        order, dry, fmt = fmt.get("order") or order, bool(fmt.get("dry")) or dry, fmt.get("layout")
     store = store or MarketStore()
     p = Path(path).expanduser()
     if not p.exists():
         raise ValueError(f"nothing exists at {p}")
     total_bytes = max(1, sum(s for _, s in _members(p)))
     done_bytes = 0
-    rep = {"path": str(p), "provider": provider, "files": [], "rows_in": 0, "rows_written": 0, "rejected": {}, "sessions": 0, "symbols": [], "skipped": [], "peak_rows_in_memory": 0}
+    rep = {"path": str(p), "provider": provider, "dry": dry, "files": [], "rows_in": 0, "rows_written": 0, "rejected": {}, "sessions": 0, "symbols": [], "skipped": [], "peak_rows_in_memory": 0}
     writers: dict[tuple, _DayWriter] = {}
-    bars: dict[str, list[pl.DataFrame]] = {}
+    bars: dict[tuple[str, str], list[pl.DataFrame]] = {}  # (symbol, length of the bars)
+    by_file: list[tuple[dict, dict[str, pl.DataFrame]]] = []  # what is said of a file of price bars, and its bars by symbol
     daily: dict[str, list[pl.DataFrame]] = {}
+    seen: set[date] = set()
 
     def reject(why, n):
         if n:
             rep["rejected"][why] = rep["rejected"].get(why, 0) + int(n)
 
+    def sifted(df: pl.DataFrame, why: pl.Expr) -> pl.DataFrame:
+        good, left = R.sift(df, why)
+        for k, n in R.in_words(left).items():
+            reject(k, n)
+        return good
+
+    def cancelled():
+        if should_cancel and should_cancel():
+            raise InterruptedError("import cancelled")
+
     with tempfile.TemporaryDirectory(prefix="strata-import-") as td:
-        for fp, label in _plain_files(p, Path(td)):
-            if should_cancel and should_cancel():
-                raise InterruptedError("import cancelled")
+        # first how the dates of all the files are written: read as they are met, one file could be read the other way round than the next
+        texts: dict[str, list[tuple[str, list[pl.Series]]]] = {}
+        layout: dict[int, str] = {}
+        for i, (fp, label) in enumerate(_plain_files(p, Path(td))):
+            cancelled()
             try:
-                f_fmt = fmt or _peek(fp)["format"]
-            except Exception as e:  # noqa: BLE001
-                rep["skipped"].append({"file": label, "reason": f"could not be read: {str(e)[:120]}"})
+                pk = _peek(fp)
+                f_fmt = fmt or pk["format"]
+                if not f_fmt:
+                    rep["skipped"].append({"file": label, "reason": "its columns are none Strata knows"})
+                    continue
+                texts.setdefault(f_fmt, []).append((label, _date_texts(fp, f_fmt, pk)))
+                layout[i] = f_fmt
+            except (UnsafeArchive, InterruptedError):
+                raise
+            except Exception as e:  # noqa: BLE001 - a file that cannot be read is named, and the others are read
+                rep["skipped"].append({"file": label, "reason": R.why_not(e)})
+        ways = {f: _order(files, f not in OPEN, order) for f, files in texts.items()}
+        ask = next((o for o in ways.values() if o.open), None)
+        if ask is not None:
+            if dry:
+                return {**rep, "ask": ask.as_dict()}
+            raise R.TwoReadings(ask)
+        rep["notes"] = [o.words for o in ways.values() if o.words]
+        for i, (fp, label) in enumerate(_plain_files(p, Path(td))):
+            cancelled()
+            if i not in layout:
                 continue
-            if not f_fmt:
-                rep["skipped"].append({"file": label, "reason": "layout not recognised (columns do not match any known format)"})
-                continue
+            f_fmt = layout[i]
             kind = FORMATS[f_fmt]["kind"]
             n_in = n_out = 0
-            for b in _batches(fp, f_fmt):
-                if should_cancel and should_cancel():
-                    raise InterruptedError("import cancelled")
-                n_in += b.height
-                out, found = normalise(b, f_fmt, tz, symbol)
-                sym = (symbol or found or "").upper()
-                if not sym:
-                    raise ValueError(f"{label}: the file does not name its underlying; pass the symbol")
-                if kind == "option_quotes":
-                    out = out.with_columns(pl.col("right").cast(pl.String).str.to_uppercase().str.slice(0, 1))
-                    ok = (pl.col("bid") >= 0) & (pl.col("ask") >= pl.col("bid")) & (pl.col("ask") > 0) & pl.col("right").is_in(["C", "P"]) & (pl.col("strike") > 0) & pl.col("expiration").is_not_null() & pl.col("ts").is_not_null()
-                    reject("no usable quote (missing, zero or crossed bid/ask), or unknown contract fields", out.filter(~ok.fill_null(False)).height)
-                    out = out.filter(ok.fill_null(False))
-                    if "iv" in out.columns and out.height and (out["iv"].drop_nulls().max() or 0) > 5:
-                        out = out.with_columns(pl.col("iv") / 100)
-                    w = writers.setdefault((sym, kind), _DayWriter(store, sym, provider, kind, source_label or str(p), describe))
-                    w.add(out)
-                elif kind == "option_trades":
-                    from strata.data.providers.sources import validate_trade_bars
-                    out = out.drop_nulls(["ts", "occ", "close", "expiration"])
-                    clean, st = validate_trade_bars(out)
-                    for k in ("outside_session", "invalid_price", "duplicates"):
-                        reject({"outside_session": "bars outside the regular session", "invalid_price": "bars with inconsistent or non-positive prices", "duplicates": "duplicate bars"}[k], st[k])
-                    w = writers.setdefault((sym, kind), _DayWriter(store, sym, provider, kind, source_label or str(p), describe))
-                    w.add(clean)
-                    out = clean
-                else:
-                    bad = (pl.col("high") < pl.col("low")) | (pl.col("close") <= 0)
-                    reject("bars with high below low or a non-positive close", out.filter(bad.fill_null(True)).height)
-                    out = out.filter(~bad.fill_null(True))
-                    (daily if "date" in out.columns else bars).setdefault(sym, []).append(out)
-                n_out += out.height
-                if sym not in rep["symbols"]:
-                    rep["symbols"].append(sym)
+            mine: dict[str, list[pl.DataFrame]] = {}
+            try:
+                for b in _batches(fp, f_fmt):
+                    cancelled()
+                    n_in += b.height
+                    out, found = normalise(_typed(b, f_fmt, tz, ways[f_fmt].way), f_fmt, tz, symbol)
+                    sym = (symbol or found or "").upper()
+                    if not sym:
+                        raise _NoSymbol(f"{label} does not say whose prices it holds: write the symbol")
+                    if kind == "option_quotes":
+                        out = out.with_columns(pl.col("right").cast(pl.String).str.strip_chars().str.to_uppercase().str.slice(0, 1), pl.col("ts").dt.convert_time_zone(R.NY).dt.date().alias("_d"))
+                        out = sifted(out, R.why_no_quote(R.shut_days(out["_d"]))).drop("_d")
+                        if "iv" in out.columns and out.height and (out["iv"].drop_nulls().max() or 0) > 5:
+                            out = out.with_columns(pl.col("iv") / 100)
+                        writers.setdefault((sym, kind), _DayWriter(store, sym, provider, kind, source_label or str(p), describe, dry)).add(out)
+                    elif kind == "option_trades":
+                        from strata.data.providers.sources import validate_trade_bars
+                        whole = out.drop_nulls(["ts", "occ", "close", "expiration"])
+                        reject("the time, the contract or the price is missing", out.height - whole.height)
+                        clean, st = validate_trade_bars(whole)
+                        for k in ("outside_session", "invalid_price", "duplicates"):
+                            reject({"outside_session": "bars outside the regular session", "invalid_price": "bars with inconsistent or non-positive prices", "duplicates": "duplicate bars"}[k], st[k])
+                        writers.setdefault((sym, kind), _DayWriter(store, sym, provider, kind, source_label or str(p), describe, dry)).add(clean)
+                        out = clean
+                    else:
+                        by_day = "date" in out.columns
+                        out = out.with_columns((pl.col("date") if by_day else pl.col("ts").dt.convert_time_zone(R.NY).dt.date()).alias("_d"))
+                        out = sifted(out, R.why_no_bar(R.shut_days(out["_d"]), by_day))
+                        if not by_day:
+                            from strata.data.importers import _regular_session
+                            out, outside = _regular_session(out)
+                            reject(R.WORDS["outside"], outside)
+                        seen |= set(out["_d"].unique().to_list()) if by_day else set()
+                        out = out.drop("_d", strict=False)
+                        (daily if by_day else mine).setdefault(sym, []).append(out)
+                    n_out += out.height
+                    if sym not in rep["symbols"] and sym not in mine:
+                        rep["symbols"].append(sym)
+            except (_NoSymbol, UnsafeArchive, InterruptedError):
+                raise
+            except Exception as e:  # noqa: BLE001 - what is wrong with one file is said, and the others are read
+                rep["skipped"].append({"file": label, "reason": R.why_not(e) + (f" (after {n_in:,} rows)" if n_out and not mine else "")})
+                continue
             done_bytes += fp.stat().st_size if fp.exists() else 0
-            rep["files"].append({"file": label, "format": f_fmt, "label": FORMATS[f_fmt]["label"], "rows_in": n_in, "rows_kept": n_out})
-            rep["rows_in"] += n_in
+            entry = {"file": label, "format": f_fmt, "label": FORMATS[f_fmt]["label"], "rows_in": n_in, "rows_kept": n_out}
+            if mine:
+                by_file.append((entry, {sym: pl.concat(parts) for sym, parts in mine.items()}))
+            else:
+                rep["files"].append(entry)
+                rep["rows_in"] += n_in
             if progress:
                 progress(min(0.95, done_bytes / total_bytes), f"{label}: {n_in:,} rows")
+    # The length of price bars is told file by file, since a folder can hold one-minute and five-minute bars of a symbol side by side; first by the files with enough
+    # rows, which then vouch for those with a few, such as the four hourly bars of a shortened day
+    told: dict[str, set[str]] = {}
+    for _, held in by_file:
+        for sym, m in held.items():
+            if R.steps(m["ts"]).len() >= R.FEW:
+                try:
+                    told.setdefault(sym, set()).add(R.bar_length(m["ts"]))
+                except ValueError:
+                    pass  # said below, for the file it is true of
+    for entry, held in by_file:
+        try:
+            lengths = {sym: R.bar_length(m["ts"], told.get(sym, ())) for sym, m in held.items()}
+        except ValueError as e:
+            rep["skipped"].append({"file": entry["file"], "reason": str(e)})
+            continue
+        rep["files"].append(entry)
+        rep["rows_in"] += entry["rows_in"]
+        for sym, m in held.items():
+            bars.setdefault((sym, lengths[sym]), []).append(m)
+            if sym not in rep["symbols"]:
+                rep["symbols"].append(sym)
+            seen |= set(m["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list())
     for (sym, kind), w in writers.items():
         w.add(pl.DataFrame(), final=True)
+        reject(R.WORDS["twice_contract"], w.twice)
+        seen |= set(w.written)
         rep["rows_written"] += w.rows
         rep["sessions"] += len(w.written)
         if w.partial:  # intraday snapshot files that do not span the session are reported, never passed off as whole days
             rep.setdefault("partial_sessions", {}).update({d.isoformat(): {"symbol": sym, **info} for d, info in w.partial.items()})
         rep["peak_rows_in_memory"] = max(rep["peak_rows_in_memory"], w.peak_buffer)
-        if kind == "option_quotes" and w.written:
+        if kind == "option_quotes" and w.written and not dry:
             from strata.data.derived import derive_iv_history
             try:
                 derive_iv_history(store, sym)
@@ -633,17 +814,34 @@ def import_path(path: str, symbol: str | None = None, fmt: str | None = None, tz
                 rep["rows_written"] += ub.height
                 rep["underlying_from_snapshots"] = {"symbol": sym, "resolution": res, "bars": ub.height, "note": "high and low between snapshots are not observed"}
     for sym, parts in daily.items():
-        d = pl.concat(parts).drop_nulls(["date", "close"]).unique(subset=["date"], keep="last").sort("date")
-        store.write_daily(sym, d, provider=provider, source=str(p))
+        d = pl.concat(parts)
+        n, d = d.height, d.unique(subset=["date"], keep="last").sort("date")
+        reject(R.WORDS["twice_day"], n - d.height)
+        if d.is_empty():
+            continue
+        if not dry:
+            store.write_daily(sym, d, provider=provider, source=str(p))
         rep["rows_written"] += d.height
-        rep.setdefault("ranges", {})[f"{sym} daily bars"] = [str(d["date"][0]), str(d["date"][-1])] if d.height else None
-    for sym, parts in bars.items():
-        m = pl.concat(parts).drop_nulls(["ts", "close"]).unique(subset=["ts"], keep="last").sort("ts")
-        step = int(m["ts"].diff().drop_nulls().dt.total_seconds().median() or 60) if m.height > 2 else 60
-        res = "1m" if step <= 60 else "5m" if step <= 300 else "15m" if step <= 900 else "30m" if step <= 1800 else "60m"
-        store.write_bars(sym, res, m, provider=provider, source=str(p))
+        rep.setdefault("ranges", {})[f"{sym} daily bars"] = [str(d["date"][0]), str(d["date"][-1])]
+    for (sym, res), parts in bars.items():
+        m = pl.concat(parts)
+        n, m = m.height, m.unique(subset=["ts"], keep="last").sort("ts")
+        reject(R.WORDS["twice_time"], n - m.height)
+        if m.is_empty():
+            continue
+        if not dry:
+            store.write_bars(sym, res, m, provider=provider, source=str(p))
         rep["rows_written"] += m.height
-        rep.setdefault("ranges", {})[f"{sym} {res} bars"] = [str(m["ts"][0])[:10], str(m["ts"][-1])[:10]] if m.height else None
+        rep.setdefault("ranges", {})[f"{sym} {res} bars"] = [str(m["ts"][0])[:10], str(m["ts"][-1])[:10]]
+    if seen:
+        rep.update(first=min(seen).isoformat(), last=max(seen).isoformat(), days=len(seen))
+    if dry:
+        if progress:
+            progress(1.0, "done")
+        return {**rep, "ask": None}
+    if not rep["rows_written"]:
+        why = "; ".join([f"{x['file']}: {x['reason']}" for x in rep["skipped"][:3]] + [f"{w} ({n:,} rows)" for w, n in rep["rejected"].items()])
+        raise ValueError(f"no row could be stored. {why or 'The files hold none'}")
     from strata.data.store import KNOWN_SPECS, SymbolMeta
     for sym in rep["symbols"]:
         if store.symbols().get(sym) is None:

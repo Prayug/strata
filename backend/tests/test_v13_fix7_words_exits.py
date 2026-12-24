@@ -129,7 +129,7 @@ def test_a_stop_of_a_record_before_engine_7_2_3_is_never_called_on_time():
     t = old_stop()
     assert I.exit_words(t) == "stop, carried out 14:13 (whether its level was reached earlier is not recorded before engine 7.2.3)"
     d = I.exit_detail(t)
-    assert d["kind"] == "on_time"  # the stored kind is reported as it is; only the words change
+    assert d["kind"] == "reach_not_recorded"  # V14: its own kind. The page's count and its filter use the kind, and kept such stops as "on time"
     assert "on time" not in d["label"] and "fired" not in d["note"], d
     assert d["note"].startswith("Carried out by the plan's stop, 14:13, at a trade recorded in that minute."), d["note"]
     assert "whether it was reached earlier is not known" in d["note"]

@@ -5,6 +5,12 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.3.0: V14. Every correction of V14 that can change a stored figure carries this number, whatever part it is in (options, futures,
+#        studies, account rules); plan/affected.py names each one and tells the stored results it applies to. Statistics (review2 E2-7):
+#        the 95% range of a study whose outcome spans several sessions is 3 to 6% wider, because sessions on either side of a block's
+#        edge share outcomes and that part of the spread was in no block. Point in time: an entry is decided only from what was known
+#        at its moment (before, a strike whose prices were asked for because of a later signal of the same session could decide an
+#        earlier entry).
 # 7.2.4: the second adversarial review of V13 (review2/engine2, fixes/w7-eng.md; plan/affected.py names what each changes). Sizing by
 #        the loss at the stop counts the money a unit loses when its stop fires: the stop's level at recorded prices plus the slippage
 #        of the entry fills and of the closing fills at the stop's prices (before, value% of the premium after slippage: for a credit
@@ -63,15 +69,23 @@ from pathlib import Path
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.2.4"
+ENGINE_VERSION = "7.3.0"
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]  # the code that runs
+# V14: an application can carry its own copy of the code and the pages (macos/build.sh --candidate). The Python environment, the .env
+# file and the data folder stay those of the installed copy, which it names here; everywhere else the two are one folder.
+HOME_ROOT = Path(os.environ["STRATA_HOME"]).expanduser().resolve() if os.environ.get("STRATA_HOME") else REPO_ROOT
+CARRIED = HOME_ROOT != REPO_ROOT
 
 
 def _load_dotenv() -> None:
     """Minimal .env loader so the app works without python-dotenv. STRATA_NO_DOTENV=1 skips it: the processes that serve
-    research tools to a language model must not load provider keys at all."""
+    research tools to a language model must not load provider keys at all. The file of the folder a command is typed in comes
+    first, and Strata's own is always read: it holds the offline switch and the data folder (V14)."""
     if os.environ.get("STRATA_NO_DOTENV") == "1":
         return
-    for candidate in (Path.cwd() / ".env", Path(__file__).resolve().parents[2] / ".env"):
+    for candidate in (Path.cwd() / ".env", HOME_ROOT / ".env"):
         if candidate.is_file():
             for line in candidate.read_text().splitlines():
                 line = line.strip()
@@ -79,13 +93,13 @@ def _load_dotenv() -> None:
                     continue
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-            break
 
 
 _load_dotenv()
+from strata.core import instance as _instance, offline as _offline  # noqa: E402
 
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_offline.net()  # V14: after .env, which may hold the switch: from here on an offline process cannot reach another computer
+_instance.inherit()  # V14: nor does a process started by a server make the server's data folder again while it is away
 
 
 def _data_dir() -> Path:
@@ -93,7 +107,7 @@ def _data_dir() -> Path:
     API, CLI and workers agree regardless of the current working directory."""
     raw = os.environ.get("STRATA_DATA_DIR") or "data"
     p = Path(raw).expanduser()
-    return (p if p.is_absolute() else REPO_ROOT / p).resolve()
+    return (p if p.is_absolute() else HOME_ROOT / p).resolve()
 
 
 @dataclass(frozen=True)

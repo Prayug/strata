@@ -16,12 +16,12 @@ interface GNode { id: string; type: string; title: string; subtitle?: string; st
 interface Graph { nodes: GNode[]; edges: { id: string; source: string; target: string }[]; layout: { positions: Record<string, { x: number; y: number }>; collapsed: string[]; viewport: any } }
 
 const KIND: Record<string, { label: string; Icon: any; tone: string }> = {
-  question: { label: "Question", Icon: HelpCircle, tone: "#7a8496" }, plan: { label: "Research plan", Icon: ListChecks, tone: "#e8a33d" }, tested: { label: "Tested configurations", Icon: LayoutGrid, tone: "#7a8496" },
-  candidate: { label: "Selected hypothesis", Icon: Target, tone: "#e8a33d" }, study: { label: "Market study", Icon: Microscope, tone: "#4c8dff" }, backtest: { label: "Option backtest", Icon: BarChart3, tone: "#26a69a" },
+  question: { label: "Question", Icon: HelpCircle, tone: "#969085" }, plan: { label: "Research plan", Icon: ListChecks, tone: "#e8a33d" }, tested: { label: "Tested configurations", Icon: LayoutGrid, tone: "#969085" },
+  candidate: { label: "Selected hypothesis", Icon: Target, tone: "#e8a33d" }, study: { label: "Market study", Icon: Microscope, tone: "#4c8dff" }, backtest: { label: "Option backtest", Icon: BarChart3, tone: "#45b58f" },
   sweep: { label: "Parameter sweep", Icon: Layers, tone: "#c678dd" }, investigation: { label: "Related studies", Icon: Layers, tone: "#c678dd" }, structures: { label: "Option structures", Icon: FlaskConical, tone: "#56b6c2" },
   discovery: { label: "Exploration", Icon: Network, tone: "#c678dd" }, comparison: { label: "Comparison", Icon: GitCompareArrows, tone: "#d19a66" }, validation: { label: "Robustness", Icon: ListChecks, tone: "#98c379" },
-  analysis: { label: "Reasoning", Icon: Zap, tone: "#61afef" }, stress: { label: "Execution stress", Icon: Zap, tone: "#d19a66" }, challenge: { label: "Adversarial review", Icon: ShieldAlert, tone: "#ef5350" },
-  report: { label: "Report", Icon: FileText, tone: "#d6dce5" },
+  analysis: { label: "Reasoning", Icon: Zap, tone: "#61afef" }, stress: { label: "Execution stress", Icon: Zap, tone: "#d19a66" }, challenge: { label: "Adversarial review", Icon: ShieldAlert, tone: "#e8705b" },
+  report: { label: "Report", Icon: FileText, tone: "#ece8e0" },
   graph: { label: "Research graph", Icon: Network, tone: "#e8a33d" }, finding: { label: "Finding", Icon: Target, tone: "#98c379" }, strategy_draft: { label: "Drafted strategies", Icon: FlaskConical, tone: "#56b6c2" },
   forward: { label: "Forward validation", Icon: ListChecks, tone: "#4c8dff" },
 };
@@ -40,7 +40,7 @@ const ResearchNode = memo(({ data, selected }: NodeProps<Node<{ n: GNode }>>) =>
       <Handle type="target" position={Position.Left} className="!size-1.5 !border-0 !bg-line-2" />
       <div className="flex items-center gap-1.5 rounded-t-[9px] px-2.5 py-1.5" style={{ borderLeft: `3px solid ${k.tone}`, background: `${k.tone}14` }}>
         <k.Icon className="size-3.5 shrink-0" style={{ color: k.tone }} />
-        <span className="text-[10.5px] font-medium uppercase tracking-wide" style={{ color: k.tone }}>{k.label}</span>
+        <span className="text-[12px] font-medium" style={{ color: k.tone }}>{k.label}</span>
         <span className="flex-1" />
         <span className={cn("flex items-center gap-1 text-[10.5px]", st === "error" ? "text-down" : st === "running" || st === "queued" ? "text-accent" : st === "done" ? "text-muted" : "text-warn")}>
           <span className={cn("dot", st === "error" ? "bg-down" : st === "running" || st === "queued" ? "bg-accent pulse" : st === "done" ? "bg-up" : "bg-warn")} />{STATUS_WORD[st] || st}
@@ -143,7 +143,7 @@ export function Canvas({ sid, stamp, onOpen, onBranch, onSelect, onAnalyse, busy
           onMoveEnd={(_, vp) => { if (Math.abs((layout.viewport?.x ?? 1e9) - vp.x) > 2 || Math.abs((layout.viewport?.zoom ?? 0) - vp.zoom) > 0.01 || Math.abs((layout.viewport?.y ?? 1e9) - vp.y) > 2) save({ ...layout, viewport: vp }); }}>
           <Background gap={22} size={1} color="#232b38" />
           <Controls showInteractive={false} position="bottom-left" />
-          <MiniMap pannable zoomable position="bottom-right" nodeColor={(n: any) => KIND[n.data?.n?.type]?.tone || "#7a8496"} maskColor="rgba(10,13,18,0.7)" style={{ background: "#11151c", border: "1px solid #232b38", width: 150, height: 96 }} />
+          <MiniMap pannable zoomable position="bottom-right" nodeColor={(n: any) => KIND[n.data?.n?.type]?.tone || "#969085"} maskColor="rgba(10,13,18,0.7)" style={{ background: "#11151c", border: "1px solid #232b38", width: 150, height: 96 }} />
           <Panel position="top-left">
             <div className="flex items-center gap-1.5 rounded-lg border border-line bg-bg-1/95 px-2 py-1.5 text-xs dim">
               <Network className="size-3.5 text-accent" /><span>{g.nodes.length} nodes</span>
@@ -157,7 +157,7 @@ export function Canvas({ sid, stamp, onOpen, onBranch, onSelect, onAnalyse, busy
       {node && (
         <div className="absolute right-3 top-3 z-10 flex max-h-[calc(100%-24px)] w-[330px] flex-col overflow-hidden rounded-[12px] border border-line-2 bg-bg-1 shadow-xl" data-testid="node-detail">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
-            <span className="text-[11px] font-medium uppercase tracking-wide" style={{ color: KIND[node.type]?.tone }}>{KIND[node.type]?.label}</span><span className="flex-1" />
+            <span className="text-[12px] font-medium" style={{ color: KIND[node.type]?.tone }}>{KIND[node.type]?.label}</span><span className="flex-1" />
             <button className="btn quiet sm !px-1" onClick={() => setSel(null)} aria-label="Close"><X /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto px-3.5 py-3">
@@ -165,11 +165,11 @@ export function Canvas({ sid, stamp, onOpen, onBranch, onSelect, onAnalyse, busy
             {node.summary && <div className="mt-1.5 text-[12.5px] soft">{node.summary}</div>}
             {node.stats && node.stats.length > 0 && <div className="mt-2.5 flex flex-col gap-1">{node.stats.map((s) => <div key={s.label} className="flex justify-between gap-3 text-xs"><span className="dim">{s.label}</span><span className="num text-right">{s.value ?? "—"}</span></div>)}</div>}
             {node.items && node.items.length > 0 && (
-              <div className="mt-3"><div className="mb-1 text-[11px] font-medium uppercase tracking-wide dim">Configuration</div>
+              <div className="mt-3"><div className="mb-1 text-[12px] font-medium dim">Configuration</div>
                 {node.items.map((it, i) => <div key={i} className="flex gap-2 py-0.5 text-xs"><span className="w-[84px] shrink-0 dim">{it.label}</span><span className="min-w-0 flex-1">{String(it.value).split("   [")[0]}{it.status === "assumed" && <span className="ml-1 text-warn">(assumed)</span>}</span></div>)}</div>
             )}
             {node.assumptions && node.assumptions.length > 0 && (
-              <div className="mt-3"><div className="mb-1 text-[11px] font-medium uppercase tracking-wide dim">Assumptions</div>{node.assumptions.map((a, i) => <div key={i} className="py-0.5 text-xs soft">· {a}</div>)}</div>
+              <div className="mt-3"><div className="mb-1 text-[12px] font-medium dim">Assumptions</div>{node.assumptions.map((a, i) => <div key={i} className="py-0.5 text-xs soft">· {a}</div>)}</div>
             )}
             <div className="mt-3 flex flex-wrap gap-1.5">
               <button className="btn sm" onClick={() => open(node)} data-testid="node-open"><FileText />Open</button>
@@ -184,7 +184,7 @@ export function Canvas({ sid, stamp, onOpen, onBranch, onSelect, onAnalyse, busy
             </div>
             {canBranch && node.version_id !== undefined && (
               <div className="mt-3.5 border-t border-line pt-3">
-                <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide dim"><GitBranch className="size-3.5" />Branch from here</div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium dim"><GitBranch className="size-3.5" />Branch from here</div>
                 <div className="flex flex-col gap-1">
                   {(BRANCHES[node.type] || []).map((b) => <button key={b} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs soft hover:bg-bg-2 hover:text-fg" disabled={busy} onClick={() => onBranch(b, node.version_id)}><CornerDownRight className="size-3 shrink-0 text-faint" />{b}</button>)}
                 </div>

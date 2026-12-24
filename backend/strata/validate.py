@@ -59,11 +59,12 @@ TOTAL = 14
 
 def run_validation(workdir: str | Path | None = None, keep: bool = False, sessions: int = 3, out=print) -> dict:
     """Run the thirteen steps. Returns {ok, steps: [{n, name, ok, seconds, detail, error}], data_dir}."""
+    from strata.core import offline
+    offline.refuse("the validation, which downloads its data,")  # it used to switch offline mode off for itself
     made = workdir is None
     root = Path(workdir).expanduser().resolve() if workdir else Path(tempfile.mkdtemp(prefix="strata-validate-"))
     # hermetic: only keyless free sources, no stored credentials, no model
     os.environ["STRATA_SECRET_STORE"] = "file"
-    os.environ.pop("STRATA_OFFLINE", None)
     for k in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "POLYGON_API_KEY", "DATABENTO_API_KEY", "ORATS_API_KEY"):
         os.environ.pop(k, None)
     from strata.config import override_settings
@@ -141,8 +142,7 @@ def _s2(ctx: dict) -> str:
     from strata.data.providers.sources import quickstart
     from strata.data.store import MarketStore
     out = quickstart(["SPY"], store=ctx["store"], intraday=True)
-    errs = [s for s in out["steps"] if s.get("error")]
-    need(not errs, "download failed: " + "; ".join(str(e.get("error"))[:160] for e in errs))
+    need(not out["errors"], "download failed: " + "; ".join(str(e)[:160] for e in out["errors"]))
     st = ctx["store"] = MarketStore()
     daily = st.read_daily("SPY")
     need(daily.height > 5000, f"only {daily.height} daily bars were stored")

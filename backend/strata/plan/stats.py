@@ -69,6 +69,18 @@ def k_proportions(ks: list[int], ns: list[int]) -> dict | None:
     return {"chi2": float(r[0]), "df": int(r[2]), "p_value": min(float(r[1]), 1.0), "groups": len(ks), "method": "chi_square"}
 
 
+def _t_quantile(q: float, df: float) -> float:
+    """scipy.stats.t.ppf(q, df), which is this function of scipy.special: loading scipy.stats alone took half a second of the first backtest."""
+    from scipy.special import stdtrit
+    return float(stdtrit(df, q))
+
+
+def _t_tail(t: float, df: float) -> float:
+    """scipy.stats.t.sf(t, df)."""
+    from scipy.special import stdtr
+    return float(stdtr(df, -t))
+
+
 def mean_interval(values: list[float]) -> dict | None:
     """The mean of a sample with its standard error, a 95% interval (Student's t) and the t statistic against zero."""
     xs = [float(v) for v in values if v is not None and math.isfinite(float(v))]
@@ -81,9 +93,8 @@ def mean_interval(values: list[float]) -> dict | None:
     if not _usable(se, m):  # every value the same (or equal up to rounding): there is no spread to test against
         se = 0.0
     try:
-        from scipy import stats as _st
-        t = float(_st.t.ppf(0.975, n - 1))
-        p = float(2 * _st.t.sf(abs(m / se), n - 1)) if se > 0 else None
+        t = _t_quantile(0.975, n - 1)
+        p = 2 * _t_tail(abs(m / se), n - 1) if se > 0 else None
     except Exception:  # noqa: BLE001  (scipy is a declared dependency; the normal value is the fallback of last resort)
         t, p = Z95, (2 * (1 - _phi(abs(m / se))) if se > 0 else None)
     return {"n": n, "mean": m, "standard_error": se, "low": m - t * se, "high": m + t * se, "t": (m / se if se > 0 else None), "p_value": p}
@@ -104,11 +115,46 @@ def two_means(a: list[float], b: list[float]) -> dict | None:
     t = (ma - mb) / se
     df = (va / len(xa) + vb / len(xb)) ** 2 / ((va / len(xa)) ** 2 / (len(xa) - 1) + (vb / len(xb)) ** 2 / (len(xb) - 1))
     try:
-        from scipy import stats as _st
-        p = float(2 * _st.t.sf(abs(t), df))
+        p = 2 * _t_tail(abs(t), df)
     except Exception:  # noqa: BLE001
         p = 2 * (1 - _phi(abs(t)))
     return {"difference": ma - mb, "t": t, "p_value": p}
+
+
+def two_groups(a: dict, b: dict, shares: bool) -> dict | None:
+    """Two groups of days set against each other, each {day: outcome} (1 or 0 where `shares`, else a value): {"difference" (percentage points, or of the averages),
+    "p_value", "method"}. A day in both groups is one draw, not two; tested as if the groups had no day in common, a true gap between some days and all days was
+    called chance. A group inside the other is therefore tested against the days outside it, two rules on the same days by the days they part on, and anything
+    between by what each day adds to the difference."""
+    if not a or not b:
+        return None
+    ma, mb, both = sum(a.values()) / len(a), sum(b.values()) / len(b), a.keys() & b.keys()
+    out = {"difference": (100 if shares else 1) * (ma - mb), "p_value": None, "method": None}
+    if not both:
+        test = _two(a, b, shares)
+    elif len(both) == min(len(a), len(b)) and all(a[d] == b[d] for d in both):
+        inner, outer = (a, b) if len(a) <= len(b) else (b, a)
+        test = _two(inner, {d: v for d, v in outer.items() if d not in inner}, shares)
+        test = test and {**test, "method": f"{test['method']}_outside"}
+    elif shares and len(both) == len(a) == len(b):
+        first, second = sum(a[d] > b[d] for d in both), sum(a[d] < b[d] for d in both)
+        test = {"p_value": min(1.0, 2 * sum(math.comb(first + second, i) for i in range(min(first, second) + 1)) / 2 ** (first + second)), "method": "sign_test"}
+    else:
+        pool, smaller = (sum(a.values()) + sum(b.values())) / (len(a) + len(b)), min(len(a), len(b))
+        if smaller < 2 or shares and smaller * min(pool, 1 - pool) < EXACT_BELOW:
+            return out
+        adds = [((a[d] - ma) / len(a) if d in a else 0.0) - ((b[d] - mb) / len(b) if d in b else 0.0) for d in a.keys() | b.keys()]
+        se = math.sqrt(len(adds) / (len(adds) - 1) * sum(x * x for x in adds))
+        test = {"p_value": 2 * _t_tail(abs(ma - mb) / se, smaller - 1), "method": "shared_days"} if se else None
+    return {**out, **({k: test[k] for k in ("p_value", "method")} if test and test["p_value"] is not None else {})}
+
+
+def _two(a: dict, b: dict, shares: bool) -> dict | None:
+    """The test between two groups without a day in common."""
+    if shares:
+        return two_proportions(int(sum(a.values())), len(a), int(sum(b.values())), len(b))
+    t = two_means(list(a.values()), list(b.values()))
+    return t and {**t, "method": "welch"}
 
 
 # Trades of a backtest are independent draws only when no two of them are exposed to the same market moves. A rule that enters
@@ -205,10 +251,9 @@ def session_mean_interval(xs: list[float], lag: int, what: str = "the sessions o
     se = math.sqrt(max(var, 0.0) / (n - 1))  # n - 1: with no overlap this is the ordinary standard error of the mean
     if not _usable(se, m):
         return out
-    from scipy import stats as _st
     df = max(periods - 1, 1)
-    q = float(_st.t.ppf(0.975, df))
-    out.update(standard_error=se, low=m - q * se, high=m + q * se, t=m / se, p_value=float(2 * _st.t.sf(abs(m / se), df)))
+    q = _t_quantile(0.975, df)
+    out.update(standard_error=se, low=m - q * se, high=m + q * se, t=m / se, p_value=2 * _t_tail(abs(m / se), df))
     return out
 
 
@@ -300,6 +345,12 @@ def horizon(node) -> int:
     return min(max(span, 0), UNBOUNDED_SPAN)
 
 
+def looks_ahead(node) -> int:
+    """How many sessions after its own day an outcome reads: on the last that many days of the history it is not known yet."""
+    r = _reach(node.model_dump(mode="json", by_alias=True) if hasattr(node, "model_dump") else node) if node is not None else None
+    return max(0, r[2]) if r else 0
+
+
 def span_words(span: int) -> str:
     """The outcome's span in words, for the reasons a figure is withheld."""
     if span >= UNBOUNDED_SPAN:
@@ -316,11 +367,14 @@ def block_weeks(span: int) -> int:
 def block_mean_interval(values: list[float], dates: list[str], span: int, reps: int = BLOCK_REPS, seed: int = 7) -> dict:
     """A 95% interval for the mean of `values` that takes whole calendar blocks of `block_weeks(span)` weeks as the independent
     draws: mean +- t(G - 1) x the cluster-robust standard error sqrt(G / (G - 1) x sum over blocks of (block sum - block count x
-    mean)^2) / n, with G the blocks holding an observation. On a driftless walk it missed the true rate 4.4-7.2% of the time,
-    about 7% for some outcomes of 5 to 10 sessions (second review E2-7, and fix 7: blocks of four times the window instead of
-    three left 5.3-7.1%, so the length was kept; a percentile of resampled blocks missed 8-17%). `low`/`high` are None, with `withheld` saying why, when fewer than
-    MIN_PERIODS blocks hold an observation, when the outcome has no bound (a streak), or when the blocks show no spread.
-    `reps` and `seed` are kept for callers of the resampled version; the interval no longer draws at random."""
+    mean)^2 / seen) / n, with G the blocks holding an observation. `seen` is the part of the variance the blocks can show (engine
+    7.3.0, second review E2-7): the sessions on either side of a block's edge still share outcomes, which no block holds. Of an
+    outcome spanning s sessions, blocks of b sessions miss 2 x sum over the lags k < s of (1 - k / s) x k / b, over the whole s:
+    (s^2 - 1) / (3bs), 10.7% for 5 sessions in blocks of 3 weeks. On driftless walks (42 settings of 8,000 histories) the range missed
+    the truth 4.2-5.9% of the time with it and 5.2-7.4% without. When a condition leaves only a few sessions they share less, and
+    the range is up to 6% wider than it need be. `low`/`high` are None, with `withheld` saying why, when fewer than MIN_PERIODS
+    blocks hold an observation, when the outcome has no bound (a streak), or when the blocks show no spread. `reps` and `seed` are
+    kept for callers of the resampled version; the interval no longer draws at random."""
     from datetime import date as _date
 
     from scipy import stats as _st
@@ -341,7 +395,8 @@ def block_mean_interval(values: list[float], dates: list[str], span: int, reps: 
     n = sum(len(g) for g in groups.values())
     m = sum(sum(g) for g in groups.values()) / n
     resid = sum((sum(g) - len(g) * m) ** 2 for g in groups.values())
-    se = math.sqrt(G / (G - 1) * resid) / n
+    seen = 1 - (span * span - 1) / (3 * 5 * w * span)
+    se = math.sqrt(G / (G - 1) * resid / seen) / n
     if not _usable(se, m):
         out["withheld"] = "every block has the same share or average, so the blocks show no spread to build a range from"
         return out
@@ -379,7 +434,7 @@ def allow_for_overlap(out: dict, m: dict, span: int) -> dict:
         lo, hi = (max(0.0, r["low"]), min(1.0, r["high"])) if t == "frequency" else (r["low"], r["high"])  # a share stays in 0..100%
         out[key] = [round(scale * lo, 4), round(scale * hi, 4)]
         out["interval_method"] = (f"whole {r['block_weeks']}-week blocks taken as the independent draws, {r['blocks']} of them, with a "
-                                  f"cluster-robust standard error, because {why}")
+                                  f"cluster-robust standard error that allows for what neighbouring blocks share, because {why}")
     else:
         out["interval_withheld"] = r["withheld"]
     other = out.get("against_other_sessions")

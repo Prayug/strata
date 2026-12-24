@@ -117,4 +117,3 @@ export function Histogram({ edges, counts, kind = "money", valueKind, unitLabel,
   );
 }
 
-export default Histogram;

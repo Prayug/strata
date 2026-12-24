@@ -301,6 +301,19 @@ def from_route(r: dict, text: str, store, default_symbol: str = "SPY") -> dict:
     return intent
 
 
+def no_model(why: str | None) -> str:
+    """Why there is no language model to ask, for whoever asked for one: `why` when the model itself said so."""
+    from strata.ai import toolagent as TA
+    if why:
+        return why
+    try:
+        if TA.chosen() == "claude_code":
+            return "Claude Code is chosen to answer, and with it no other language model is asked. Choose another answerer under Settings first"
+    except TA.SettingsUnread as e:
+        return str(e).rstrip(".")
+    return "no language model is configured: add a provider key in Settings, AI assistant (the built-in readers need none)"
+
+
 def understand(agent, text: str, default_symbol: str = "SPY", current=None, sid: str | None = None, llm: bool = False) -> dict:
     """What the application understands `text` to mean: the same decision the agent takes, expressed as one intent.
 
@@ -309,9 +322,9 @@ def understand(agent, text: str, default_symbol: str = "SPY", current=None, sid:
     returns goes through the same validation. `current` is the draft a follow-up refers to, if any."""
     known = sorted(agent.store.stored_symbols())
     if llm:
-        model, _why = agent.llm()
+        model, why = agent.llm()
         if model is None:
-            raise RuntimeError("no language model is configured: add a provider key in Settings, AI assistant (the built-in readers need none)")
+            raise RuntimeError(no_model(why))
         r, _interp, _note = agent.interpret(sid, text, current, None, None)
     else:
         r = agent._rules(text, current, known, None, default_symbol)
@@ -1841,8 +1854,52 @@ def command_of(text: str) -> dict | None:
 _REMOVE = r"(?:kill|remove|drop|lose|ditch|scrap|forget|skip|nix|axe|cut out|take (?:out|off|away)|get rid of|without|no more|no)"
 _SLOT_WORDS = (("stop", r"stops?(?: ?loss(?:es)?)?|sl"), ("target", r"(?:profit )?targets?|take ?profits?|tp|pt"), ("exit_time", r"time ?(?:stop|exit)|exit time|timed exit"),
                ("hold_to_expiration", r"hold(?:ing)? to exp\w*"), ("sizing", r"sizing|risk (?:rule|limit)|daily (?:loss )?(?:stop|limit)"), ("conditions", r"conditions?|filters?"))
-TICKER_NICK = {"the q's": "QQQ", "the qs": "QQQ", "qs": "QQQ", "q's": "QQQ", "cubes": "QQQ", "the nasdaq": "QQQ", "nasdaq": "QQQ", "nq": "QQQ", "spyder": "SPY", "spiders": "SPY", "spooz": "SPY", "spoos": "SPY", "the s&p": "SPY", "s&p": "SPY",
+TICKER_NICK = {"the q's": "QQQ", "the qs": "QQQ", "qs": "QQQ", "q's": "QQQ", "cubes": "QQQ", "the nasdaq": "QQQ", "nasdaq": "QQQ", "spyder": "SPY", "spiders": "SPY", "spooz": "SPY", "spoos": "SPY", "the s&p": "SPY", "s&p": "SPY",
                "the russell": "IWM", "russell": "IWM", "small caps": "IWM", "smallcaps": "IWM", "rut": "IWM"}
+
+
+# The futures a trader names by their letters. The notebook holds shares, funds and their options only: it used to read NQ as QQQ and ES as SPY, and
+# "40 points" of the future became $40 of the fund (V14).
+_FUTURES = {"NQ": ("the Nasdaq-100 future", "QQQ"), "MNQ": ("the micro Nasdaq-100 future", "QQQ"), "ES": ("the S&P 500 future", "SPY"), "MES": ("the micro S&P 500 future", "SPY"),
+            "RTY": ("the Russell 2000 future", "IWM"), "M2K": ("the micro Russell 2000 future", "IWM"), "YM": ("the Dow future", "DIA"), "MYM": ("the micro Dow future", "DIA")}
+
+
+# "ES", "/ES", "$ES", "ESZ26", "ES1!"; the plural only as written ("NQs", not "mess"); or the index with the word: "the Nasdaq future", "S&P futures"
+_FUTURE_NAME = re.compile(r"(?<![\w.'])[/$]?(?:(?P<root>M?NQ|M?ES|RTY|M2K|M?YM)(?:1!|[FGHJKMNQUVXZ]\d{1,4})?|(?-i:(?P<many>M?NQ|M?ES|RTY|M?YM)s))(?![\w&])"
+                          r"|\b(?:the )?(?:(?P<sp>s ?& ?p(?: ?500)?|sp ?500|spx)|(?P<ndx>nasdaq(?:[- ]?100)?|ndx)|(?P<rut>russell(?:[- ]?2000)?)|(?P<dow>dow(?: jones)?)) futures?\b|\b(?:the )?(?P<slang>spoo[sz])\b", re.I)
+_FUTURE_AT_ALL = re.compile(r"\bfutures\b|\b(?:index|equity) future\b|\bfuture contracts?\b|\be-?minis?\b", re.I)
+_NOT_THIS = re.compile(r"\b(?:do ?n[o']?t|not|never|instead of|rather than|forget|skip|drop|no longer|no)(?: (?:use|using|on|with|the|trade|trading|want|mean|about))*\s*$", re.I)
+
+
+def about_a_future(text: str, known: list[str] | None = None) -> dict | None:
+    """Why a message about a futures contract is not answered here, with the same question about the fund where its prices are stored.
+    None for any other message; a share whose own symbol has these letters is that share, and "SPY instead of ES" is about SPY."""
+    known = [str(k).upper() for k in known or []]
+    here = "the notebook reads only the prices of shares, funds and their options"
+    also = list(dict.fromkeys(x["value"] for x in said(text, known) if x["type"] == "ticker" and x["value"] in known)) if known else []
+
+    def meant(m) -> bool:
+        return (m.groupdict().get("root") or "").upper() not in known and not (also and _NOT_THIS.search(text[:m.start()]))
+    m = next((m for m in _FUTURE_NAME.finditer(text) if meant(m)), None)
+    if m is None:
+        if not any(meant(x) for x in _FUTURE_AT_ALL.finditer(text)):
+            return None
+        return {"text": (f"T{here[1:]}, so it cannot see what futures did. Ask here about {_either(also)} alone; the Futures page answers questions about futures." if also else
+                         "The notebook reads the prices of shares, funds and their options, not of futures. The Futures page answers questions about futures."), "options": []}
+    root = (m["root"] or m["many"] or ("ES" if m["sp"] or m["slang"] else "NQ" if m["ndx"] else "RTY" if m["rut"] else "YM")).upper()
+    what, fund = _FUTURES[root]
+    called = m.group(0).lstrip("/$").upper() if m["root"] else root
+    if also:
+        return {"text": f"{called} is {what}, and {here}, so it cannot hold it against {_either(also)}. Ask here about {_either(also)} alone; the Futures page answers questions about {root}.", "options": []}
+    again = text[:m.start()] + fund + text[m.end():]
+    points = re.search(r"\b(?:points?|pts|ticks?|handles?)\b", text, re.I)
+    return {"text": f"{called} is {what}, and {here}. The Futures page answers questions about {root}."
+                    + (f" The fund {fund} follows the same index, but a point of {root} is not a dollar of {fund}." if points else f" The fund {fund} follows the same index in its own trading hours."),
+            "options": [{"label": f"Ask it about {fund}", "ask": again}] if fund in known and not points and about_a_future(again, known) is None else []}
+
+
+def _either(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def named_ticker(text: str, known: list[str] | None = None) -> str | None:

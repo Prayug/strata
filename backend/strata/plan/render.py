@@ -1298,7 +1298,7 @@ def _bt_parts(p: S.Backtest, coverage: dict | None) -> list[dict]:
 # ----------------------------------------------------------------------------- what a reader must know
 def conventions(p: S.Node, coverage: dict | None = None) -> list[str]:
     """The standing definitions a reader needs for this plan, and no others. `coverage` as for `sentence` (the price source)."""
-    out = ["A session is the regular trading day, 09:30 to 16:00 New York time (13:00 on an early close). Prices are adjusted for splits, not for dividends."]
+    out = ["A session is the regular trading day, 09:30 to 16:00 New York time (13:00 on an early close). Days before and after a split are compared in prices adjusted for it; no price is adjusted for dividends."]
     if V.uses_minutes(p):
         out.append("Anything measured at a time of day uses one-minute bars; a session without them cannot be evaluated and is counted apart.")
     if any(isinstance(n, (S.Reaches, S.Touches)) for _, n in V.walk(p)):

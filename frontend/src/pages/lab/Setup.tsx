@@ -1,10 +1,12 @@
 /* The interpretation of a request, editable in place: what will be traded or measured, when, how it exits, on which data.
    Plain English on the left, the structured configuration on demand, and a preview that evaluates the rules on a real session. */
 import { useMutation } from "@tanstack/react-query";
+import { gently } from "@/lib/focus";
 import { ArrowDown, ArrowUp, Code2, Eye, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ExprInput } from "@/components/research/ExprInput";
-import { Tip } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
+import { NumInput, Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { MODE_HELP } from "@/lib/lab";
@@ -34,10 +36,7 @@ function Row({ label, children, hint }: { label: React.ReactNode; children: Reac
   );
 }
 const Num = ({ value, onChange, suffix, w = 84, placeholder }: { value: number | null | undefined; onChange: (v: number | null) => void; suffix?: string; w?: number; placeholder?: string }) => (
-  <span className="relative inline-block" style={{ width: w }}>
-    <input className="field num" value={value ?? ""} placeholder={placeholder} inputMode="decimal" onChange={(e) => { const t = e.target.value; onChange(t === "" ? null : Number.isFinite(Number(t)) ? Number(t) : value ?? null); }} />
-    {suffix && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-faint">{suffix}</span>}
-  </span>
+  <span className="inline-block" style={{ width: w }}><NumInput allowNull value={value} onChange={onChange} suffix={suffix} placeholder={placeholder} /></span>
 );
 const Sel = ({ value, onChange, options, w }: { value: string; onChange: (v: string) => void; options: [string, string][]; w?: number }) => (
   <select className="field cursor-pointer" style={{ width: w }} value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([v, l]) => <option key={v} value={v} className="bg-bg-2">{l}</option>)}</select>
@@ -101,7 +100,7 @@ export function Setup({ plan, onApply, onConfirm, busy, refresh }: { plan: any; 
           <h2>How this request was read</h2>
           <span className="text-xs dim">version {plan.version_id} · read by {plan.interpreter}</span>
           <span className="flex-1" />
-          <button className="btn quiet sm 2xl:hidden" onClick={() => document.getElementById("lab-preview")?.scrollIntoView({ behavior: "smooth", block: "start" })}><Eye />Check it on a real day</button>
+          <button className="btn quiet sm 2xl:hidden" onClick={() => document.getElementById("lab-preview")?.scrollIntoView({ behavior: gently(), block: "start" })}><Eye />Check it on a real day</button>
           <button className="btn quiet sm" onClick={() => setShowJson((s) => !s)}><Code2 />{showJson ? "Hide" : "Show"} structured configuration</button>
         </div>
         {(plan.unsupported || []).length > 0 && <Callout tone="bad" title="Not represented">{plan.unsupported.map((u: string) => `"${u}"`).join("; ")}. Add a rule below if you can express it, or rephrase that part. Nothing was put in its place.</Callout>}
@@ -176,7 +175,7 @@ export function Setup({ plan, onApply, onConfirm, busy, refresh }: { plan: any; 
           </Section>
         )}
         <Section title="Period, prices and costs" open={false} sub="advanced">
-          <Row label="Period"><div className="flex items-center gap-2"><input type="date" className="field !w-40" value={d.start || ""} onChange={(e) => set({ start: e.target.value || null })} /><span className="dim">to</span><input type="date" className="field !w-40" value={d.end || ""} onChange={(e) => set({ end: e.target.value || null })} /><span className="text-xs dim">empty = all available history</span></div></Row>
+          <Row label="Period"><div className="flex items-center gap-2"><DayInput className="field !w-40" empty="first stored day" value={d.start} onDay={(x) => set({ start: x || null })} aria-label="From" /><span className="dim">to</span><DayInput className="field !w-40" empty="last stored day" value={d.end} onDay={(x) => set({ end: x || null })} aria-label="To" /></div></Row>
           {options && <Row label="Option prices from"><div><Sel w={300} value={d.mode || "auto"} onChange={(v) => set({ mode: v === "auto" ? null : v })} options={[["auto", "whatever observed prices exist (recommended)"], ["historical", "bid/ask quotes"], ["trades", "trade prints"], ["study", "none: study the underlying only"], ["modeled", "a pricing model (estimates)"]]} />
             <div className="mt-1 text-xs dim">{MODE_HELP[d.mode || "auto"]}</div></div></Row>}
           {options && <Row label="Trading costs"><Sel w={300} value={d.costs?.preset || "default"} onChange={(v) => set({ costs: v === "default" ? null : { ...(d.costs || {}), preset: v } })} options={[["default", "standard: $0.65 per contract"], ["conservative", "conservative: fees, slippage and a delay"], ["none", "none (frictionless)"]]} /></Row>}
@@ -217,7 +216,7 @@ function Preview({ draft }: { draft: any }) {
         <div className="mt-1 text-[13px] dim">See exactly how each rule evaluates through an actual session before running anything. Nothing is traded.</div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button className="btn sm" disabled={m.isPending} onClick={() => run(null)}>{m.isPending ? "Evaluating…" : p ? "Pick a day for me" : "Show me a day where it fires"}</button>
-          <input type="date" className="field !h-7 !w-36 !text-xs" value={day} onChange={(e) => e.target.value && run(e.target.value)} aria-label="Preview date" />
+          <DayInput className="field !h-7 !w-36 !text-xs" value={day} onDay={(t) => { if (t) run(t); }} aria-label="Preview date" />
         </div>
         {p?.samples && (
           <div className="mt-2.5 flex flex-col gap-1.5 text-xs">

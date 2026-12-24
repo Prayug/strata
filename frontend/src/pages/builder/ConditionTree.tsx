@@ -72,8 +72,8 @@ function GroupNode({ node, depth, meta, exitMode, onChange, onRemove, onDuplicat
         <span className="text-2xs text-faint">{children.length} item{children.length === 1 ? "" : "s"}</span>
         <span className="flex-1" />
         <AddMenu meta={meta} exitMode={exitMode} onAdd={add} onAddGroup={addGroup} />
-        {onDuplicate && <Tip content="Duplicate group"><Button size="icon" variant="ghost" onClick={onDuplicate}><Copy /></Button></Tip>}
-        {onRemove && <Tip content="Remove group"><Button size="icon" variant="ghost" onClick={onRemove}><Trash2 /></Button></Tip>}
+        {onDuplicate && <Tip content="Duplicate group"><Button size="icon" variant="ghost" aria-label="Duplicate this group" onClick={onDuplicate}><Copy /></Button></Tip>}
+        {onRemove && <Tip content="Remove group"><Button size="icon" variant="ghost" aria-label="Remove this group" onClick={onRemove}><Trash2 /></Button></Tip>}
       </div>
       <div className={cn("flex flex-col gap-1", !isRoot && "p-1.5", isRoot && "pl-2 border-l-2 border-line-2")}>
         {children.length === 0 && <div className="px-2 py-2 text-xs text-faint">{isRoot ? "No conditions — the rule is always true. Add a condition (e.g. an entry time)." : "Empty group (ignored)."}</div>}
@@ -112,7 +112,7 @@ function GroupNode({ node, depth, meta, exitMode, onChange, onRemove, onDuplicat
 
 function Sortable({ id, children }: { id: string; children: (handle: React.ReactNode) => React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const handle = <button {...attributes} {...listeners} className="cursor-grab text-faint hover:text-fg-2 touch-none" title="Drag to reorder"><GripVertical className="size-3.5" /></button>;
+  const handle = <button {...attributes} {...listeners} className="cursor-grab text-faint hover:text-fg-2 touch-none" title="Drag to reorder" aria-label="Move this condition"><GripVertical className="size-3.5" /></button>;
   return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined, position: "relative" }}>{children(handle)}</div>;
 }
 
@@ -130,8 +130,8 @@ function LeafNode({ node, meta, onChange, onRemove, onDuplicate, dragHandle }: {
       <span className="flex-1" />
       <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
         <Tip content="Negate"><button onClick={() => onChange({ ...node, negate: !node.negate })} className={cn("h-5 px-1 rounded-sm text-[9.5px] font-mono border", node.negate ? "border-accent text-accent" : "border-line-2 text-faint hover:text-fg")}>NOT</button></Tip>
-        <Tip content="Duplicate"><Button size="iconSm" variant="ghost" onClick={onDuplicate}><Copy /></Button></Tip>
-        <Tip content="Remove"><Button size="iconSm" variant="ghost" onClick={onRemove}><Trash2 /></Button></Tip>
+        <Tip content="Duplicate"><Button size="iconSm" variant="ghost" aria-label="Duplicate this condition" onClick={onDuplicate}><Copy /></Button></Tip>
+        <Tip content="Remove"><Button size="iconSm" variant="ghost" aria-label="Remove this condition" onClick={onRemove}><Trash2 /></Button></Tip>
       </div>
     </div>
   );

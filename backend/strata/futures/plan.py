@@ -6,16 +6,18 @@ here calculates; nothing here writes to the store.
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any, Union
 
 from pydantic import Field, TypeAdapter, ValidationError
 from typing_extensions import Annotated
 
-from strata.futures import sessions, specs
+from strata.futures import feasible, sessions, specs
 from strata.futures import types as T
 from strata.plan.validate import PlanError, Problem
 
 BAR_MINUTES = (1, 2, 3, 5, 10, 15, 30, 60)
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _PLAN = TypeAdapter(Annotated[Union[T.FuturesStudy, T.FuturesBacktest], Field(discriminator="kind")])
 
 
@@ -68,130 +70,95 @@ def with_series(node, store):
     """The plan with the series choice written into it: a stored series by provider and id, or the roll rule of a series built from
     stored dated contracts. A plan that already names its series keeps it."""
     s = node.series
-    if s.id or s.roll:
+    if (s.id or s.roll) and s.provider:
         return node
-    ch = _fs(store).choose(node.symbol, s, node.bar_minutes)
+    ch = _fs(store).choose(node.symbol, s, node.bar_minutes, node.period)
     if ch["kind"] == "built_continuous":
-        new = s.model_copy(update={"roll": T.RollRule(), "provider": ch["provider"]})
+        new = s.model_copy(update={"roll": s.roll or T.RollRule(), "provider": ch["provider"]})
     else:
         new = s.model_copy(update={"id": ch["id"], "provider": ch["provider"]})
     return node.model_copy(update={"series": new})
 
 
-def _windows(node) -> list[tuple[str, T.Window]]:
-    out: list[tuple[str, T.Window]] = []
-    src = node.entry if node.kind == "futures_backtest" else node.measure
-    for name in ("window", "of", "watch", "given", "then"):
-        w = getattr(src, name, None)
-        if isinstance(w, T.Window):
-            out.append((f"{'entry' if node.kind == 'futures_backtest' else 'measure'}.{name}", w))
-    if node.kind == "futures_study":
-        ent = getattr(node.measure, "entries", None)
-        if ent is not None and getattr(ent, "window", None) is not None:
-            out.append(("measure.entries.window", ent.window))
-        for i, w in enumerate(getattr(node.measure, "windows", None) or []):
-            out.append((f"measure.windows[{i}]", w))
-    return out
-
-
-def _moments(node) -> list[tuple[str, T.Moment]]:
-    out: list[tuple[str, T.Moment]] = []
-    for path, w in _windows(node):
-        a, b = sessions.window_moments(w)
-        out += [(f"{path}.start", a), (f"{path}.end", b)]
-    if node.kind == "futures_backtest":
-        if node.entry.type == "at_time":
-            out.append(("entry.at", node.entry.at))
-        if node.exits.flat_at is not None:
-            out.append(("exits.flat_at", node.exits.flat_at))
-    else:
-        m = node.measure
-        ent = getattr(m, "entries", None)
-        if ent is not None and ent.type == "at_time":
-            out.append(("measure.entries.at", ent.at))
-        if getattr(m, "horizon", None) is not None and m.horizon.until is not None:
-            out.append(("measure.horizon.until", m.horizon.until))
-        if m.type == "opening_range":
-            out += [("measure.start", m.start), ("measure.until", m.until)]
-    return out
-
-
-def _distances(node) -> list[tuple[str, T.Distance]]:
-    out = []
-    if node.kind == "futures_backtest":
-        e = node.exits
-        if e.stop:
-            out.append(("exits.stop", e.stop))
-        out += [(f"exits.targets[{i}].distance", t.distance) for i, t in enumerate(e.targets)]
-        if e.trail:
-            out.append(("exits.trail.distance", e.trail.distance))
-    else:
-        m = node.measure
-        for name in ("target", "stop", "continuation", "reversal"):
-            d = getattr(m, name, None)
-            if isinstance(d, T.Distance):
-                out.append((f"measure.{name}", d))
-    return out
-
-
 def problems(node, store) -> list[Problem]:
     """Everything that stops this plan from being calculated as written, each with its place and what to write instead."""
+    return review(node, store)[0]
+
+
+def cautions(node, store) -> list[str]:
+    """What a plan that may run does otherwise than it reads, on some trade dates or for some entries, in sentences."""
+    return review(node, store)[1]
+
+
+def review(node, store) -> tuple[list[Problem], list[str]]:
+    """(problems, cautions): the one check behind the form, a saved result that is changed and the assistant."""
     out: list[Problem] = []
     try:
         spec = specs.get(node.symbol, getattr(_fs(store), "m", None))
     except KeyError:
         known = ", ".join(sorted(T.BUILTIN_SPECS))
-        return [Problem("symbol", f"{node.symbol} is not a futures root Strata knows; the known roots are {known} (a user may add one in reference/futures/specs.json)")]
+        return [Problem("symbol", f"{node.symbol} is not a futures root Strata knows; the known roots are {known} (a user may add one in reference/futures/specs.json)")], []
     if spec.asset_class != "future":
         return [Problem("symbol", f"{node.symbol} is not a future; for its relationship with a future write the future as `symbol` and "
-                                  f'{{"type": "relationship", "other": "{node.symbol}"}} as the measure')]
+                                  f'{{"type": "relationship", "other": "{node.symbol}"}} as the measure')], []
     if node.bar_minutes not in BAR_MINUTES:
         hint = "daily bars cannot place a moment, a window or a stop inside a trade date" if node.bar_minutes >= 1440 else "the bar sizes are 1, 2, 3, 5, 10, 15, 30 or 60"
-        return [Problem("bar_minutes", f"{node.bar_minutes} is not a bar size futures plans run on: {hint}; write one of {', '.join(map(str, BAR_MINUTES))}")]
+        return [Problem("bar_minutes", f"{node.bar_minutes} is not a bar size futures plans run on: {hint}; write one of {', '.join(map(str, BAR_MINUTES))}")], []
     fs = _fs(store)
     try:
-        ch = fs.choose(node.symbol, node.series, node.bar_minutes)
+        ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
+    except T.NoneFollow as e:
+        return [Problem("series", f"{e}. Import the contract before or after the one stored, or leave out `series`: one contract is then read alone")], []
     except LookupError as e:
         stored = sorted({(s["series_id"], s["res"]) for s in fs.series(node.symbol)} | {(s["series_id"], s["res"]) for s in (fs.series(spec.mini) if spec.mini else [])})
         what = ", ".join(f"{i} {r}" for i, r in stored[:12]) or "nothing"
         return [Problem("bar_minutes" if stored else "symbol", f"{e}; stored for {node.symbol}: {what}. Write a bar size that is stored (or a whole multiple of one), "
-                                                               "or import intraday bars with the import form at the bottom of the Futures page")]
-    p = node.period
-    if ch.get("first") and ch.get("last"):
-        if (p.start and str(p.start) > ch["last"]) or (p.end and str(p.end) < ch["first"]):
-            out.append(Problem("period", f"{ch['id']} at this bar size is stored from {ch['first']} to {ch['last']} (trade dates); the period asked "
-                                         "has no bars: change `period` or leave it out"))
-    bar_s = node.bar_minutes * 60
-    for path, mo in _moments(node):
-        if not sessions.on_grid(mo, bar_s):
-            out.append(Problem(path, f"{mo.clock} {mo.zone} is not on the {node.bar_minutes}-minute bar grid: write a time that is a whole number of bars "
-                                     "after the hour, or a smaller `bar_minutes`"))
-    for path, d in _distances(node):
+                                                               "or import intraday bars with the import form at the bottom of the Futures page")], []
+    begins = fs.begins(ch, node.bar_minutes)
+    out += [Problem(path, why) for path, mo in feasible.moments(node) if (why := feasible.between_bars(mo, node.bar_minutes, begins, ch["dates"]))]
+    out += [x for x in feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]) if x.path not in {q.path for q in out}]
+    for path, _, d in feasible.distances(node):
         if d.atr is not None and d.atr_of == "day" and node.kind == "futures_study":
             out.append(Problem(path, 'a distance in daily ATR is not built for studies: write "atr_of": "bar" (ATR over bars of the plan\'s size), points, ticks or percent'))
     info = _info_of(fs, ch, node, spec)
     if node.series.adjust != "none" and info.rolls not in ("known", "declared"):
         out.append(Problem("series.adjust", f"back-adjusted signals need rolls that are known or declared; {ch['id']} has {info.rolls} rolls. "
                                             'Write "adjust": "none", or build the series from dated contracts with "series": {"roll": {"type": "calendar"}}'))
+    dates = [d for d in ch["dates"] if not node.weekdays or DAYS[d.weekday()] in node.weekdays]
+    found, said = feasible.check(node, spec, ch, dates)
+    out += found + feasible.too_far(node, spec, fs.lowest(ch))
     if node.kind == "futures_backtest":
         from strata.futures import engine
         out += [Problem(r["path"], r["message"]) for r in engine.refusals(node, info, spec)
                 if not any(q.path == r["path"] and q.message == r["message"] for q in out)]
-        if node.direction == "random" and node.entry.type in ("on_move", "on_break"):
-            pass  # allowed: a random side on a signal entry is a control
     else:
         out += _measure_problems(node, fs)
-    return out
+    return out, said
+
+
+def refused_now(rec: dict, store=None) -> str | None:
+    """What the check says today against the plan of a stored result, on the weekdays it covered: before V14 such a plan ran as something else than
+    written, or could never trade. None when it says nothing. No bar is looked for: what is stored now does not matter here."""
+    try:
+        node = _PLAN.validate_python(rec["plan"])
+    except ValidationError as e:
+        return _explain(e)[0].message
+    spec, p = specs.get(node.symbol, store), rec.get("period") or {}
+    found = feasible.steps(node, spec) + (feasible.sizes(node, spec) if node.kind == "futures_backtest" else [])
+    if not found and p.get("first") and p.get("last"):
+        a, z = date.fromisoformat(p["first"]), date.fromisoformat(p["last"])
+        dates = [d for d in (a + timedelta(days=k) for k in range((z - a).days + 1)) if d.weekday() < 5 and (not node.weekdays or DAYS[d.weekday()] in node.weekdays)]
+        found = feasible.clock_times(node, dates)[0] if dates else []
+    return found[0].message if found else None
 
 
 def _info_of(fs, ch: dict, node, spec) -> T.SeriesInfo:
-    from strata.data.store import DatasetKey
     if ch["kind"] == "built_continuous":
-        return T.SeriesInfo(provider=ch["provider"], series_id=ch["id"], root=node.symbol, kind="built_continuous", res=ch["res"],
-                            bar_seconds=node.bar_minutes * 60, rolls="known")
-    key = DatasetKey(ch["provider"], ch["id"], T.DTYPE_SPOT if ch["id"].endswith(".spot") else T.DTYPE, T.OBS, ch["res"])
-    info = fs.info_of(key)
-    return T.SeriesInfo(**{**info.__dict__, "bar_seconds": node.bar_minutes * 60})
+        return T.SeriesInfo(provider=ch["provider"], series_id=ch["id"], root=node.symbol, kind="built_continuous", res=ch["res"], bar_seconds=node.bar_minutes * 60,
+                            rolls="known", roll_rule={**(node.series.roll or T.RollRule()).model_dump(), "adjust": node.series.adjust}, priced_from=ch["priced_from"],
+                            contracts=tuple(ch["contracts"]), left_out=tuple(ch["left_out"]))
+    info = fs.info_of(ch["parts"][0])
+    return T.SeriesInfo(**{**info.__dict__, "bar_seconds": node.bar_minutes * 60, "priced_from": ch["priced_from"], "left_out": tuple(ch["left_out"])})
 
 
 def _measure_problems(node, fs) -> list[Problem]:
@@ -212,7 +179,9 @@ def _measure_problems(node, fs) -> list[Problem]:
         root = specs.parse_series(other)["root"] if ("." in other or any(c.isdigit() for c in other)) else other.upper()
         try:
             series = T.Series(id=other, provider=m.other_provider) if "." in other or any(c.isdigit() for c in other) else T.Series(provider=m.other_provider)
-            fs.choose(root, series, node.bar_minutes)
+            other_ch = fs.choose(root, series, node.bar_minutes, node.period)
+            if not other_ch["dates"]:
+                raise LookupError(f"{other_ch['id']} is stored from {other_ch['first']} to {other_ch['last']} (trade dates), and the period asked has no bars of it")
         except (LookupError, ValueError, KeyError) as e:
             out.append(Problem("measure.other", f"{e}: the relationship needs bars of both instruments at {node.bar_minutes}-minute bars with the same starts; "
                                                 "none are filled or made up. Write a bar size both have, or import the other instrument's bars"))

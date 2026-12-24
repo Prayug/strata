@@ -115,15 +115,16 @@ def test_rolling_and_month_outcomes_on_a_driftless_walk_get_a_range_that_covers_
 
 def test_the_block_range_is_the_cluster_robust_t_interval_over_blocks_three_times_the_window():
     """SYNTHETIC: 12 three-week blocks of 2 sessions; the first 6 blocks are all 1, the last 6 all 0. By hand: mean 0.5; each
-    block's residual sum is 2 - 2 x 0.5 = +-1, so the cluster variance is 12/11 x 12 and the standard error sqrt(13.0909)/24 =
-    0.150756; t(11, 0.975) = 2.2009852; interval 0.5 -+ 0.331811 = [0.168189, 0.831811]."""
+    block's residual sum is 2 - 2 x 0.5 = +-1, so the cluster variance is 12/11 x 12 = 13.0909. Blocks of 15 sessions show
+    1 - (5^2 - 1) / (3 x 15 x 5) = 0.893333 of the variance of a 5-session outcome (V14, review2 E2-7), so the standard error is
+    sqrt(13.0909 / 0.893333) / 24 = 0.159503; t(11, 0.975) = 2.2009852; interval 0.5 -+ 0.351062 = [0.148938, 0.851062]."""
     assert PS.block_weeks(5) == 3 and PS.block_weeks(10) == 6 and PS.block_weeks(21) == 13 and PS.block_weeks(1) == 1
     ref = date(2000, 1, 3)
     dates = [(ref + timedelta(days=21 * b + k)).isoformat() for b in range(12) for k in (0, 1)]
     vals = [1.0 if b < 6 else 0.0 for b in range(12) for _ in (0, 1)]
     r = PS.block_mean_interval(vals, dates, 5)
     assert r["blocks"] == 12 and r["block_weeks"] == 3
-    assert r["low"] == pytest.approx(0.168189, abs=1e-6) and r["high"] == pytest.approx(0.831811, abs=1e-6)
+    assert r["low"] == pytest.approx(0.148938, abs=1e-6) and r["high"] == pytest.approx(0.851062, abs=1e-6)
     r11 = PS.block_mean_interval(vals[:-2], dates[:-2], 5)
     assert r11["low"] is None and "11 separate 3-week blocks" in r11["withheld"]
 

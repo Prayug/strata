@@ -95,7 +95,7 @@ def test_run_and_results(api):
     assert api.get("/api/plan/results/0123456789ab").status_code == 404
     assert api.get("/api/plan/results/not-an-id").status_code == 404
     r = api.post("/api/plan/run", json={"plan": {**PLAN, "symbol": "TSLA"}})
-    assert r.status_code == 422 and r.json()["error"]["kind"] == "invalid_plan" and "TSLA is not stored" in json.dumps(r.json())
+    assert r.status_code == 422 and r.json()["error"]["kind"] == "invalid_plan" and "No prices of TSLA are stored on this Mac" in json.dumps(r.json())   # the page's words; the assistant's tools keep theirs
 
 
 def test_explore_plan_rows_and_plan_trades(api):

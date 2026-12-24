@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, Stat, Warnings } from "@/components/common";
+import { NoSuch } from "@/components/NotFound";
 import { Button, Dialog, Select, Tip } from "@/components/ui";
 import { api, queryClient } from "@/lib/api";
 import { ago, cn, money } from "@/lib/format";
@@ -55,7 +56,7 @@ function Account({ id, strategy }: { id: string; strategy: boolean }) {
               <div><span className="text-muted">Realised </span><span className={cn("num", last.realised > 0 ? "text-up" : last.realised < 0 ? "text-down" : "")}>{money(last.realised, 2, true)}</span></div>
               <div><span className="text-muted">Open positions </span><span className="num">{last.open_positions.length}</span>{last.open_positions.some((p: any) => p.pending_exit) && <span className="text-warn"> · an exit is pending</span>}</div>
             </div>
-            {last.open_positions.length > 0 && <div className="px-1 pb-2 text-fg-2">Carried into the next session: {last.open_positions.map((p: any) => p.legs.map((l: any) => `${l.qty > 0 ? "+" : ""}${l.qty} ${l.strike}${l.right} @ ${l.entry_price}`).join(" / ")).join("; ")}</div>}
+            {last.open_positions.length > 0 && <div className="px-1 pb-2 text-fg-2">Carried into the next session: {last.open_positions.map((p: any) => p.shares ? `${Math.abs(p.shares)} shares ${p.shares > 0 ? "delivered, sold" : "owed, bought back"} at the next open` : p.legs.map((l: any) => `${l.qty > 0 ? "+" : ""}${l.qty} ${l.strike}${l.right} @ ${l.entry_price}`).join(" / ")).join("; ")}</div>}
             <div className="max-h-44 overflow-auto border border-line">
               <table className="tbl"><thead><tr><th>Session</th><th>Stored</th><th className="r">Cash</th><th className="r">Open</th><th className="r">Closed</th><th>Engine</th><th>State hash</th><th>Data fingerprint</th></tr></thead>
                 <tbody>{[...rows].reverse().map((r) => <tr key={r.session}><td className="num">{r.session}</td><td className="text-muted">{r.origin === "sealed" ? "sealed at evaluation" : "rebuilt from the ledger"}</td><td className="r num">{money(r.cash, 2)}</td><td className="r num">{r.open_positions.length}</td>
@@ -66,8 +67,8 @@ function Account({ id, strategy }: { id: string; strategy: boolean }) {
         {rec && (
           <div className={cn("mt-2 border px-2.5 py-2", rec.revisions_new ? "border-warn/50 bg-warn/[0.06]" : "border-line")} data-testid="forward-reconcile-result">
             {rec.note ? rec.note : <>Checked {rec.checked} sealed session{rec.checked === 1 ? "" : "s"} against the data stored now: {rec.changed.length === 0 ? "none of them has changed." : `${rec.changed.length} read different data (${rec.changed.slice(0, 6).join(", ")}).`}
-              {rec.changed.length > 0 && (rec.revisions_new ? ` ${rec.revisions_new} revision${rec.revisions_new === 1 ? " was" : "s were"} added to the ledger. The sealed entries and every later decision are unchanged.` : " Re-run on the new data they give the same entries: nothing to record.")}</>}
-            {rec.changed.length === 0 && !rec.note && <button className="ml-2 text-info hover:underline" onClick={() => reconcile(true)}>Replay every sealed session anyway</button>}
+              {rec.replayed > 0 && (rec.revisions_new ? ` ${rec.revisions_new} revision${rec.revisions_new === 1 ? " was" : "s were"} added to the ledger. The sealed entries and every later decision are unchanged.` : ` ${rec.replayed} replayed: the same entries, nothing to record.`)}</>}
+            {rec.changed.length === 0 && !rec.replayed && !rec.note && <button className="ml-2 text-info hover:underline" onClick={() => reconcile(true)}>Replay every sealed session anyway</button>}
           </div>
         )}
       </div>
@@ -113,7 +114,7 @@ function Detail({ id }: { id: string }) {
   const rep = ex.latest;
   const b = ex.benchmark || {};
   const c = rep?.comparison || {};
-  const refresh = () => { queryClient.invalidateQueries({ queryKey: ["forward"] }); };
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["forward"] });
   const act = async (path: string, ok: string) => {
     setBusy(true);
     try { await api.post(`/api/forward/${id}/${path}`); toast.success(ok); refresh(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
@@ -230,10 +231,10 @@ function Detail({ id }: { id: string }) {
             </Panel>
           )}
           {(rep.revisions || []).length > 0 && (
-            <Panel title={`Revisions: stored data changed after a session was sealed (${rep.revisions.length})`} bodyClass="overflow-auto max-h-[200px]" className="shrink-0">
+            <Panel title={`Revisions: what comes out differently now than when it was sealed (${rep.revisions.length})`} bodyClass="overflow-auto max-h-[200px]" className="shrink-0">
               <table className="tbl" data-testid="forward-revisions"><thead><tr><th>Session</th><th>Noticed</th><th>What differed</th><th>Note</th></tr></thead>
                 <tbody>{rep.revisions.map((x: any, i: number) => <tr key={i}><td className="num">{x.session}</td><td className="text-muted">{ago(x.recorded_at)}</td><td>{x.what} {x.of ? `(${x.of})` : ""}</td><td className="text-muted">{x.note}</td></tr>)}</tbody></table>
-              <div className="border-t border-line px-2.5 py-1.5 text-2xs text-muted">The sealed entries were not altered. A revision is a record that today's data would give a different answer for a day that was already decided.</div>
+              <div className="border-t border-line px-2.5 py-1.5 text-2xs text-muted">The sealed entries were not altered. A revision is a record that today's data, or today's calculation, would give a different answer for a day that was already decided.</div>
             </Panel>
           )}
           {(rep.missing_data || []).length > 0 && (
@@ -254,7 +255,7 @@ function Detail({ id }: { id: string }) {
         <pre className="max-h-[60vh] overflow-auto rounded-sm border border-line bg-bg-0 p-2 font-mono text-[11.5px] leading-[1.45] text-fg-2">{JSON.stringify(ex.config, null, 2)}</pre>
         <div className="mt-2 text-xs text-muted">Hash {ex.config_hash}. Execution assumptions frozen with it: {JSON.stringify(ex.assumptions?.execution || ex.assumptions || {})}</div>
       </Dialog>
-      {versioning && <VersionDialog ex={ex} onClose={() => setVersioning(false)} onCreated={(nid) => { setVersioning(false); refresh(); nav(`/forward/${nid}`); }} />}
+      {versioning && <VersionDialog ex={ex} onClose={() => setVersioning(false)} onCreated={async (nid) => { setVersioning(false); await refresh(); nav(`/forward/${nid}`); }} />}
     </div>
   );
 }
@@ -281,12 +282,13 @@ export default function Forward() {
   const nav = useNavigate();
   const { id } = useParams();
   const q = useQuery({ queryKey: ["forward", "list"], queryFn: () => api.get<{ experiments: any[]; min_forward: number }>("/api/forward"), refetchInterval: 60_000 });
-  const list = q.data?.experiments || [];
+  const list = (q.data?.experiments || []).filter((e) => e.kind !== "plan");   // an answer followed forward has a page of its own (src/app/follow)
   const cur = id || list[0]?.id;
+  if (id && q.data && !list.some((e) => e.id === id)) return <NoSuch what="forward test" />;
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="forward">
       <PageHeader title={<span className="flex items-center gap-2"><Snowflake className="size-3.5 text-info" />Forward validation</span>} sub={<span className="text-xs text-muted">Paper only. Frozen configurations judged on sessions that did not exist when they were frozen.</span>}>
-        <Freeze onCreated={(nid) => { queryClient.invalidateQueries({ queryKey: ["forward"] }); nav(`/forward/${nid}`); }} />
+        <Freeze onCreated={async (nid) => { await queryClient.invalidateQueries({ queryKey: ["forward"] }); nav(`/forward/${nid}`); }} />
       </PageHeader>
       {q.isLoading ? <Loading /> : list.length === 0 ? (
         <Empty title="No frozen experiment yet" icon={Snowflake}>

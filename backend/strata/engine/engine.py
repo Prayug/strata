@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import threading
 import time as _time
 from array import array
 from dataclasses import dataclass, field
@@ -30,12 +31,14 @@ from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
-from strata.engine.margin import MLeg, max_profit_loss, requirement, spot_independent
-from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain, day_num,
-                                  expand_trade_bars, from_day_num)
+from strata.engine.margin import MLeg, least_and_most, max_profit_loss, outside_its_value, requirement, spot_independent, worth_now
+from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain,
+                                  contract_key, day_num, expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
 from strata.engine.selection import Selected, listed_not_traded, select_contracts
+from strata.core.ahead import NOT_READ, Ahead
+from strata.engine.tape import TAPES, SessionTape, TapeChain, session_tape, tape_key
 
 
 def fill_price(bid: float, ask: float, side: int, ex) -> float:
@@ -333,13 +336,10 @@ class Context:
             pi = s.prev_day_index(self.today) if s is not None and not s.empty() else -1
             return float(ser.d_c[i]) if i >= 0 and pi >= 0 and ser.days[i] >= s.days[pi] else nan
         if name == "iv":
-            ch = self.bt.chains.get(sym)
-            if ch is None:
+            ch, si = self.chain(sym)
+            if ch is None or si < 0:
                 return nan
-            si = ch.snapshot_at(t)
-            if si < 0:
-                return nan
-            ck = ("_iv", sym, si, self.today_num)
+            ck = ("_iv", sym, si if ch is self.bt.chains.get(sym) else ("known at", t), self.today_num)
             if ck not in self.bt.iv_cache:
                 spot = self._feature("price", sym, t)
                 v = atm_iv_from_chain(ch, si, spot, 30.0)
@@ -383,10 +383,12 @@ class Context:
 
     # --- chain & orders
     def chain(self, sym: str | None = None) -> tuple[DayChain | None, int]:
-        ch = self.bt.chains.get(sym or self.symbol)
+        """Today's option chain as it is known now, and the number of its latest snapshot (see Backtester.known_chain)."""
+        sym = sym or self.symbol
+        ch = self.bt.chains.get(sym)
         if ch is None:
             return None, -1
-        return ch, ch.snapshot_at(self.t)
+        return self.bt.known_chain(sym, ch, self.today, self.t)
 
     def positions(self, all_strategies: bool = False) -> list[Position]:
         if all_strategies:
@@ -403,8 +405,9 @@ class Context:
         # engine 7.1.0 (research plans: `exact_strike_offsets` on recorded trades): "at the money" and strike offsets are counted
         # over the strikes LISTED in the store's index for this session, expiration and right, not over those that happen to
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
-        listed = self.bt._listed_strikes(sym or self.symbol, self.today) if exact and self.bt.trades else None
-        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed)
+        listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
+        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
+                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None, exact=exact)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -422,9 +425,9 @@ class Context:
         if not (self.bt.cfg.execution.exact_strike_offsets and self.bt.trades):
             return None
         sym = sym or self.symbol
-        listed = self.bt._listed_strikes(sym, self.today)
+        listed = self.bt._listed_strikes(sym, self.today, self.t)
         ch, si = self.chain(sym)
-        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed)
+        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed, self.bt._known_strikes(sym))
 
     def open(self, selected: list[Selected], units: int, explain: list | None = None, tag: str = "", meta: dict | None = None):
         return self.bt.open_position(self.strategy, selected, units, self, explain or [], tag, meta or {})
@@ -470,6 +473,38 @@ class _DayChains(dict):
 
     def __contains__(self, sym) -> bool:
         return sym in self._pending or super().__contains__(sym)
+
+
+SERIES: dict = {}  # V14: (store, symbol, dates, content version of its data, how its prices are declared) -> UnderlyingSeries, the three used last: read-only once loaded
+_SERIES_LOCK = threading.Lock()  # older-style runs share a process, in threads
+
+
+class _Day:
+    """One session's clock for _stretch: the ticks, their minutes, the ticks that are an entry moment of some strategy, and what is held."""
+    __slots__ = ("t", "minutes", "busy", "n", "close_minute", "held")
+
+    def __init__(self, clock: list[int], t_open: int, close_minute: int, moments: set):
+        self.t = np.asarray(clock, np.int64)
+        self.minutes = 570 + (self.t - t_open) // 60
+        self.busy = np.flatnonzero(np.isin(self.minutes, np.asarray(sorted(moments), dtype=float))) if moments else np.zeros(0, np.int64)
+        self.n, self.close_minute, self.held = len(clock), close_minute, {}
+
+
+@dataclass(frozen=True)
+class _Exits:
+    clock: int | None  # minute of the time exit
+    hold: float | None  # holding time in minutes
+    mid: bool  # trigger_price "mid"
+    target: tuple | None  # (percent of premium?, value)
+    stop: tuple | None
+
+
+class _Held:
+    """One position's prices at the minutes of a session from tick `a` on (Backtester._held)."""
+    __slots__ = ("sig", "a", "ok", "legs", "mark", "worth", "rec", "fresh", "ch", "may", "pnl")
+
+    def __init__(self, sig: tuple, a: int):
+        self.sig, self.a, self.ok, self.legs, self.may, self.pnl = sig, a, False, [], None, None
 
 
 class Backtester:
@@ -529,6 +564,8 @@ class Backtester:
         # STRATA_ENGINE_PLAIN_LOOP=1: none of the V13 fast paths (chains built through the data frame, no reuse of built chains, every
         # minute evaluated). They must give the same result to the last digit; tests/test_v13_perf_identity.py compares the two
         self.plain = os.environ.get("STRATA_ENGINE_PLAIN_LOOP") == "1"
+        self._ahead: Ahead | None = None  # the next sessions' tapes, read by threads (see _read_ahead)
+        self.stretch_minutes = [0, 0]  # minutes done in one piece (see _stretch), and those of them with a position open: for tests
         self.quiet_minutes = [0, 0]  # minutes that took the quiet path (see _quiet_shape), and those of them with a position open: for tests
 
     # ------------------------------------------------------------------ setup
@@ -560,6 +597,18 @@ class Backtester:
                 self.synthetic = True
                 if not cfg.allow_synthetic:
                     raise DataUnavailable(f"{sym} is a SYNTHETIC dataset and allow_synthetic is false")
+            key, ver = None, None
+            if type(self.store) is MarketStore and not self.plain:  # V14: the same prices of the same data are read once in a process
+                ver = self.store.dataset_version(sym)
+                key = (str(self.store.root), sym, warm, cfg.start, cfg.end, ver, self.store.price_adjustment(sym))
+                with _SERIES_LOCK:
+                    ser = SERIES.pop(key, None)
+                    if ser is not None:
+                        SERIES[key] = ser  # used last
+                if ser is not None:
+                    self.series[sym] = ser
+                    self.dataset_versions[sym] = ver
+                    continue
             df = self.store.read_best_bars(sym, warm, cfg.end)
             if df.is_empty():
                 if sym in opt_syms:
@@ -574,6 +623,11 @@ class Backtester:
                 ser.rescale(self.store.split_factor(sym, cfg.start))
             self.series[sym] = ser
             self.dataset_versions[sym] = self.store.dataset_version(sym)
+            if key is not None and self.dataset_versions[sym] == ver:  # nothing was written while it was read
+                with _SERIES_LOCK:
+                    SERIES[key] = ser
+                    while len(SERIES) > 3:
+                        SERIES.pop(next(iter(SERIES)))
         self.modeled = cfg.pricing.mode == "modeled" and not self.signals_only
         self.datasets_used: dict = {}
         for sym in opt_syms:
@@ -619,6 +673,9 @@ class Backtester:
                         dd = defs.filter(pl.col("multiplier").is_not_null() & (pl.col("multiplier") > 0))
                         keys = contract_key(dd["expiration"].cast(pl.Int32).to_numpy(), (dd["right"] == "C").to_numpy(), dd["strike"].to_numpy())
                         self._mults[sym] = dict(zip(keys.tolist(), dd["multiplier"].to_list()))
+                        named = defs.filter(pl.col("source").fill_null("").str.contains("constructed"))
+                        self._named_here = getattr(self, "_named_here", {})
+                        self._named_here[sym] = set(contract_key(named["expiration"].cast(pl.Int32).to_numpy(), (named["right"] == "C").to_numpy(), named["strike"].to_numpy()).tolist())
             self.iv_hist[sym] = IvHistory.load(self.store, sym, None if self.trades else ds)
             ca = self.store.read_corporate_actions(sym)
             for r in ca.iter_rows(named=True):
@@ -642,8 +699,8 @@ class Backtester:
     # ------------------------------------------------------------------ marks
     def _mark_leg(self, l: LegState, ch: DayChain | None, si: int, t: int, pos: Position, later: dict | None = None):
         if l.kind == "stock":
-            s = self.series[pos.symbol].price_at(t, self.ctx.today)
-            l.bid = l.ask = l.mid = s
+            last = self._ends_now(pos, t)
+            l.bid = l.ask = l.mid = self._expiry_spot(pos, last, t) if last is not None else self.series[pos.symbol].price_at(t, self.ctx.today)
             return
         if t >= l.exp_close:
             # at/after its expiration close a contract no longer trades: its value is its
@@ -669,7 +726,7 @@ class Backtester:
             l.stale = True
             return
         l.bid, l.ask, l.mid = float(b), float(a), float(ch.mid[i])
-        if type(ch) is DayChain:
+        if type(ch) is TapeChain or type(ch) is DayChain:
             if later is not None:
                 # a quiet minute (see _quiet_shape): nothing reads the leg's implied volatility or greeks before the next minute
                 # that is not quiet, so only the row is remembered; _read_later works it out and reads it then, as below. The
@@ -702,6 +759,15 @@ class Backtester:
             self.diag.stale_marks += 1
             pos.flags.add("stale_quotes")
 
+    def _ends_now(self, pos: Position, t: int) -> LegState | None:
+        """One of the options of a position that holds shares with them, when all that are open are settled at this close; else None. The shares end
+        with them, at the same official close, so they are worth that already in this minute and no order sells them apart (V14, round 3: a target
+        met by the last trade of the share and the settlement of the call paid $90 where $60 is the most there is)."""
+        if not self.ex.stock_ends_with_options:
+            return None
+        opts = [l for l in pos.legs if l.kind == "option" and l.is_open]
+        return opts[-1] if opts and all(t >= l.exp_close for l in opts) and any(l.kind == "stock" and l.is_open and l.leg_id != "_hedge" for l in pos.legs) else None
+
     def _expiry_spot(self, pos: Position, l: LegState, t: int) -> float:
         """The underlying's official close of the leg's last session (its expiration, or the session before it when that date is
         not a session): the one price a leg is valued at, at or after that close. The last intraday price only when the session
@@ -732,8 +798,46 @@ class Backtester:
             cv += p.shares * X.stock_fill_price(s, -np.sign(p.shares), self.ex)
             rv += p.shares * s
         # close_value (after slippage) is what the account could liquidate at; rec_close_value (recorded prices) is what targets
-        # and stops compare (engine 7.2.3)
-        p.mark_value, p.close_value, p.rec_close_value = mv, cv, rv
+        # and stops compare (engine 7.2.3); mark_value is what the position is worth
+        p.mid_value, p.close_value, p.rec_close_value = mv, cv, rv
+        p.mark_value = mv + self._beyond(p, self.ctx.t)
+
+    def _settle_groups(self, p: Position) -> list[tuple]:
+        """The open options that settle at one moment, with the shares held with them (when all the position's options do), where together they have a
+        least or a most: (legs, least, most, that moment, whether unknown dividends are in their price). Kept while no quantity changes."""
+        have = (p.shares, *(l.qty for l in p.legs))
+        if p.settle is not None and p.settle[0] == have:
+            return p.settle[1]
+        at: dict[int, list[LegState]] = {}
+        for l in p.legs:
+            if l.is_open and l.kind == "option":
+                at.setdefault(l.exp_close, []).append(l)
+        stock = [l for l in p.legs if l.is_open and l.kind == "stock"] if len(at) == 1 and not p.shares else []
+        out = []
+        for moment, legs in at.items():
+            if len(legs) + len(stock) < 2:   # one option alone: any price is one it can have
+                continue
+            least, most = least_and_most([MLeg(l.is_call, l.strike, l.qty, l.multiplier, 0.0) for l in legs], sum(l.qty for l in stock))
+            if math.isfinite(least) or math.isfinite(most):
+                out.append((legs + stock, least, most, moment, bool(stock) and any(not l.is_call for l in legs)))
+        p.settle = (have, out)
+        return out
+
+    def _beyond(self, p: Position, t: int) -> float:
+        """What has to be added to a position's legs at their last prices so that legs which settle together are worth no less than the least and no
+        more than the most they can be worth together (margin.worth_now); 0 as a rule. Each leg stands at its own last trade, and those can be
+        hours apart: a spread $3 wide, one leg of it not traded since the morning, stood at a loss of $720 (V14, round 3)."""
+        off = 0.0
+        for legs, least, most, moment, dividends in self._settle_groups(p):
+            v = 0.0
+            for l in legs:
+                v += (l.qty if l.kind == "stock" else l.qty * l.multiplier) * l.mid
+            lo, hi = worth_now(least, most, moment - t, dividends)
+            if v < lo:      # a leg without a price yet makes v nan: neither
+                off += lo - v
+            elif v > hi:
+                off += hi - v
+        return off
 
     def _read_later(self, later: dict) -> None:
         """Give each leg the implied volatility and greeks of the last row it was marked at in a quiet minute: what _mark_leg
@@ -785,14 +889,40 @@ class Backtester:
             extra += ex.expiry_day_extra_pct
         return max(0.0, px * (1 + side * extra / 100.0)) if extra else px
 
+    def impossible_price(self, sel: list[Selected], ctx: Context, sym: str) -> str:
+        """"" or why these legs have no price together. Each leg is priced from its own last recorded trade, and those are up to five
+        minutes apart: two or more options of one expiration can add up to a price at which the position could not lose, or could not
+        gain, wherever the underlying ends. Nobody takes the other side of that, so it is no entry (V14, defect A3: a $5.40 credit on
+        a $5 spread was a trade, and a size worked out from its risk of nothing was a million units)."""
+        ch, _ = ctx.chain(sym)
+        opts = [s for s in sel if s.row >= 0]
+        if len(opts) < 2 or len({s.expiration for s in opts}) > 1 or not any(ch.trade_based[s.row] for s in opts):
+            return ""
+        legs, shares, cash = [], 0.0, 0.0
+        for s in sel:
+            n = s.leg.sign * s.leg.quantity
+            if s.row < 0:
+                shares, cash = shares + n, cash - n * ctx.price(sym)
+                continue
+            m = float(ch.multipliers.get(int(ch.key[s.row]), self.metas[sym].multiplier))
+            cash -= n * m * recorded_price(float(ch.bid[s.row]), float(ch.ask[s.row]), s.leg.sign, self.ex)
+            legs.append(MLeg(bool(ch.is_call[s.row]), float(ch.strike[s.row]), n, m, 0.0))
+        cannot = outside_its_value(legs, shares, cash, opts[0].dte / 365)
+        ages = [ctx.t - int(ch.quote_ts[s.row]) for s in opts]
+        return (f"the legs' last recorded trades, made up to {max(ages) - min(ages):.0f} seconds apart, make one unit {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f}, "
+                f"at which it cannot {cannot} whatever happens: a price no order could have had") if cannot else ""
+
     def open_position(self, strat: Strategy, sel: list[Selected], units: int, ctx: Context, explain: list, tag: str, meta: dict):
         ex = self.ex
-        ch = self.chains.get(strat.symbol)
+        ch, _ = ctx.chain(strat.symbol)  # the chain `sel` was chosen from: its rows are numbered in it
         mult = self.metas[strat.symbol].multiplier
         if units < 1:
             return None, "size below one unit"
         if len(self.account.positions) >= self.cfg.capital.max_concurrent_positions:
             return None, "portfolio max concurrent positions reached"
+        no_price = self.impossible_price(sel, ctx, strat.symbol)
+        if no_price:
+            return None, no_price
         spot = ctx.price(strat.symbol)
         # liquidity
         max_units = units
@@ -999,9 +1129,9 @@ class Backtester:
         # for a sale and not an exercise (see RuleStrategy.check_exits)
         at_close = bool(pos.meta.get("exit_at_close")) and ctx.is_last_tick and not self.ex.expiring_legs_settle_at_close
         targets = [i for i, l in enumerate(pos.legs) if l.is_open and (leg_idx is None or i in leg_idx) and (t < l.exp_close or (at_close and t == l.exp_close))]
-        if not targets:
-            # nothing left that can be traded. A rule that fires on the last tick of the legs' life places no order: the
-            # position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
+        if not targets or (leg_idx is None and self._ends_now(pos, t) is not None):
+            # nothing left that can be traded, or only shares that end with their options at this close. A rule that fires on the last
+            # tick of the legs' life places no order: the position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
             return True
         blocked = [pos.legs[i] for i in targets if pos.legs[i].stale or not math.isfinite(pos.legs[i].mid)]
         if blocked and self.ex.pending_exits_end_with_session and leg_idx is None and ctx.is_last_tick:
@@ -1043,6 +1173,9 @@ class Backtester:
             pos.flags.add("deferred_exit")
             self.log(t, "exit_deferred", f"{reason}: no displayed size to close; retrying", pos)
             return False
+        if pos.mark_value != pos.mid_value:   # it is closed at these prices, so in this minute they are what it is worth, and best and worst while open hold them
+            now = pos.entry_cash + pos.exit_cash + pos.mid_value - pos.commissions
+            pos.mfe, pos.mae = max(pos.mfe, now), min(pos.mae, now)
         for i in targets:
             l = pos.legs[i]
             n = abs(l.qty) if (n_units >= open_units or l.leg_id == "_hedge") else abs(l.ratio) * n_units
@@ -1153,7 +1286,7 @@ class Backtester:
     def _finalize(self, pos: Position, t: int, reason: str):
         pos.exit_ts = t
         pos.exit_reason = pos.exit_reason or reason
-        pos.mark_value = pos.close_value = 0.0
+        pos.mark_value = pos.mid_value = pos.close_value = 0.0
         if pos in self.account.positions:
             self.account.positions.remove(pos)
         self.account.closed.append(pos)
@@ -1255,6 +1388,23 @@ class Backtester:
         """The session's chain as it could be observed at each tick, from the stored trade bars (see expand_trade_bars)."""
         cols = ["ts", "occ", "expiration", "strike", "right", "close", "volume"]  # what the chain is built from
         play = self._expirations_in_play(sym, d, ds)
+        if play is not None and not self._known_by_the_open(sym, d, *play):
+            play = None  # the whole file, as in the plain reading
+        if not self.plain:  # V14: from the session's tape, rows made as they are read (strata.engine.tape); None: a file the tape does not take
+            args = (self.store, sym, d, ds, play)
+            tape = self._ahead.get(d, args) if self._ahead is not None else NOT_READ
+            if tape is NOT_READ:
+                tape = session_tape(*args)
+            if tape is not None:
+                ch = TapeChain(tape, ticks, self.series.get(sym), self.cfg.capital.risk_free_rate) if isinstance(tape, SessionTape) and ticks else None
+                if ch is None or not ch.snap_ts.size:
+                    lst = self.diag.no_option_data.setdefault(sym, [])
+                    if d.isoformat() not in lst:
+                        lst.append(d.isoformat())
+                    return None
+                ch.kind, ch.multipliers = "trades", getattr(self, "_mults", {}).get(sym, {})
+                ch.complete = self._complete_chain(ds)
+                return ch
         bars = None
         if play is not None:
             exact, spans = play
@@ -1262,10 +1412,11 @@ class Backtester:
             for a_, b_ in spans:
                 keep = keep | ((pl.col("expiration") >= a_) & (pl.col("expiration") <= b_))
             bars = self.store.read_option_bars(sym, d, dataset=ds, columns=cols, where=keep)  # only those expirations leave the file
-            if bars is not None and bars.is_empty():
+            if bars is not None and (bars.is_empty() or not self._known_by_the_open(sym, d, exact, spans)):
                 bars = None
-            # none of them is stored for this session: the whole chain is kept, so that the selection says exactly which
-            # expiration was missing instead of this looking like a session with no option data at all
+            # none of them is stored for this session (or none was by its open, so that an entry may come before the first of them
+            # was asked for): the whole chain is kept, so that the selection says exactly which expiration was missing instead of
+            # this looking like a session with no option data at all
         if bars is None:
             bars = self.store.read_option_bars(sym, d, dataset=ds, columns=cols)
         if not self.plain and bars is not None and not bars.is_empty() and bars["right"].null_count() == 0:
@@ -1310,10 +1461,11 @@ class Backtester:
             cache[sym] = {k: (v.get("reason") or "the stored option trade history for this session is incomplete") for k, v in self.store.session_states(ds).items() if v.get("status") == "partial"}
         return cache[sym]
 
-    def _listed_strikes(self, sym: str, d: date) -> dict | None:
-        """{(expiration day number, is call): sorted strikes} of every contract that has a row in the store's option-bar index for
-        this session, whatever its status (engine 7.1.0: the LISTED strikes, over which "at the money" and strike offsets are
-        counted). None when the dataset has no index or the index holds no row for the session."""
+    def _index_day(self, sym: str, d: date) -> dict | None:
+        """The session's rows of the store's option-bar index, in the order of expiration, right and strike: the arrays "e"
+        (expiration day number), "c" (is call), "k" (strike), "asked" (the second the contract was first asked for; 0 when that was
+        by the session's open, or is not recorded) and "last" (the largest of "asked"). None when the dataset has no index or the
+        index holds no row for the session."""
         cache = self.__dict__.setdefault("_listed_cache", {})
         if sym not in cache:
             ds = self.opt_ds.get(sym)
@@ -1321,25 +1473,64 @@ class Backtester:
             if idx is None or idx.is_empty():
                 cache[sym] = None
             else:
-                x = idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
-                               pl.col("strike").cast(pl.Float64).alias("k")).unique().sort(["d", "e", "c", "k"])
+                x = (idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
+                                pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"))
+                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min()).sort(["d", "e", "c", "k"]))
                 dn = x["d"].to_numpy().astype(np.int64)
-                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), {})
+                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), x["a"].to_numpy().astype(np.int64), {})
         got = cache[sym]
         if got is None:
             return None
-        dn, e, c, k, by_day = got
+        dn, e, c, k, asked, by_day = got
         n = day_num(d)
         if n not in by_day:
             a, b = int(np.searchsorted(dn, n)), int(np.searchsorted(dn, n, side="right"))
-            out: dict = {}
-            if b > a:
-                ee, cc, kk = e[a:b], c[a:b], k[a:b]
-                cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
-                for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]):
-                    out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
-            by_day[n] = out or None
+            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "last": int(asked[a:b].max()), "listed": {}} if b > a else None
         return by_day[n]
+
+    def _listed_strikes(self, sym: str, d: date, t: int) -> dict | None:
+        """{(expiration day number, is call): sorted strikes} of every contract that has a row in the store's option-bar index for
+        this session, whatever its status (engine 7.1.0: the LISTED strikes, over which "at the money" and strike offsets are
+        counted), and that had been asked for by `t` (V14, see known_chain). None when the dataset has no index or the index holds
+        no row for the session; empty when it holds rows and none of them was known yet."""
+        day = self._index_day(sym, d)
+        if day is None:
+            return None
+        known = day["asked"] <= t
+        n = int(known.sum())  # the contracts known at one moment are among those known at any later one: their number names them
+        if n not in day["listed"]:
+            out: dict = {}
+            ee, cc, kk = day["e"][known], day["c"][known], day["k"][known]
+            cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
+            for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]) if n else ():
+                out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
+            day["listed"][n] = out
+        return day["listed"][n]
+
+    def _known_strikes(self, sym: str) -> tuple[float, set] | None:
+        """What is known of the strikes the exchange lists beside the stored ones: (their step near the money in short expirations, the
+        contracts whose symbol the application put together itself). None for a symbol whose step is not known."""
+        from strata.data.providers.sources import STRIKE_STEP
+        step = STRIKE_STEP.get(sym)
+        return None if step is None else (step, getattr(self, "_named_here", {}).get(sym) or set())
+
+    def _known_by_the_open(self, sym: str, d: date, exact: set, spans: list) -> bool:
+        """Whether a contract of these expirations (dates, or first and last of a range) had been asked for by the session's open."""
+        day = self._index_day(sym, d)
+        if day is None or day["last"] <= int(cal.session_bounds(d)[0].timestamp()):
+            return True
+        return any(x in exact or any(a <= x <= b for a, b in spans) for x in map(from_day_num, np.unique(day["e"][day["asked"] == 0]).tolist()))
+
+    def known_chain(self, sym: str, ch: DayChain, d: date, t: int) -> tuple[DayChain | None, int]:
+        """(the session's chain as it was known at `t`, its latest snapshot): DayChain.known_at. What an entry is chosen from. Marks and
+        exits of an open position read the whole chain: its contracts are chosen already, and a recorded price is a recorded price."""
+        day = self._index_day(sym, d)
+        if day is None or day["last"] <= t:
+            return ch, ch.snapshot_at(t)
+        cache = self.__dict__.setdefault("_known_chain", {})  # the last one asked for: an entry reads it several times in its minute
+        if sym not in cache or cache[sym][0] != (d, t):
+            cache[sym] = ((d, t), ch.known_at(t, contract_key(day["e"], day["c"], day["k"]), day["asked"]))
+        return cache[sym][1]
 
     def settle_expiring(self, d: date, am: bool):
         """Settle what expires on this session: at its open for contracts settled in the morning, at its close for the rest.
@@ -1501,10 +1692,10 @@ class Backtester:
                 self._finalize(pos, t_open, pos.exit_reason or reason)
 
     def apply_splits(self, d: date):
-        for sym, ser in self.series.items():
+        for sym, ser in list(self.series.items()):
             r = self.splits.get(sym, {}).get(d)
-            if r and getattr(ser, "split_adjusted", False):
-                ser.rescale(1.0 / r)  # history is now quoted in post-split share terms
+            if r and d > self.cfg.start and getattr(ser, "split_adjusted", False):  # on its first session a run is in that day's shares already (_load)
+                self.series[sym] = ser.in_other_shares(1.0 / r)  # history is now quoted in post-split share terms, for this run alone (SERIES keeps the other)
         for pos in self.account.positions:
             r = self.splits.get(pos.symbol, {}).get(d)
             if not r:
@@ -1564,7 +1755,10 @@ class Backtester:
         """Times at which strategies evaluate their rules, derived from the UNDERLYING's
         bars (independent of when option quotes exist): the open, every
         `signal_interval_minutes` of completed bars, the close, plus any clock times the
-        rules mention when the session's bar resolution can observe them."""
+        rules mention when the session's bar resolution can observe them. A research plan is
+        followed at every step of the session, also where the share has no bar: its options may
+        have traded in that minute, and a target reached then is reached (the share stands at its
+        last price). Its entries are at its own moments only, so no signal is read twice."""
         step = max(60, int(self.ex.signal_interval_minutes) * 60)
         ticks: set[int] = set()
         for st in self.strategies:
@@ -1580,12 +1774,14 @@ class Backtester:
             ends = ser.end[a:b]
             ends = ends[(ends > t_open) & (ends <= t_close)]
             grid = max(step, res) if res < 86400 else 86400
-            ticks |= {int(e) for e in ends if (int(e) - t_open) % grid == 0 or int(e) == t_close}
+            ticks.update(ends[((ends - t_open) % grid == 0) | (ends == t_close)].tolist())
             if res < 86400:
                 for m in getattr(st, "explicit_minutes", ()):
                     t = t_open + (m - 570) * 60
                     if t_open <= t <= t_close and (t - t_open) % res == 0:
                         ticks.add(t)
+                if getattr(st, "every_minute", False):
+                    ticks.update(range(t_open, t_close + 1, grid))
         return ticks
 
     def _modeled_chain(self, sym: str, d: date, ticks: list[int]):
@@ -1616,7 +1812,11 @@ class Backtester:
             vols.append(v)
         max_dte = max((max(l.dte, l.dte_max or 0, (l.expiration - d).days if l.expiration else 0) for c in self.cfg.strategies if c.symbol == sym for l in c.legs if l.kind == "option"), default=7)
         df = modeled_chain(d, use, spots, vols, pr, max_dte)
-        return DayChain(df, pr.rate) if not df.is_empty() else None
+        if df.is_empty():
+            return None
+        ch = DayChain(df, pr.rate)
+        ch.modeled = True  # its strikes end where the program stopped making prices, not where the exchange's do (select_contracts)
+        return ch
 
     def _quiet_shape(self):
         """Decided once, before the run, from the configuration alone: can a minute be known to be QUIET, i.e. a minute at which
@@ -1657,8 +1857,280 @@ class Backtester:
                                                      (x.max_hold.minutes or None) if x.max_hold.enabled else None, x.trigger_price == "mid")
         return moments, exits
 
+    # ------------------------------------------------------------------ V14: quiet minutes in one piece
+    def _stretch_shape(self, quiet) -> dict | None:
+        """{strategy index: _Exits} for the strategies whose exits a stretch of minutes can be searched for in one piece: the clock exits
+        _quiet_shape understands, and with them a profit target and a stop loss (percent of the premium or dollars a unit), nothing else.
+        None when the run is not of the understood shape, or records every minute of every position."""
+        if quiet is None or self.record_paths:
+            return None
+        out = {}
+        for s in self.strategies:
+            x = s.cfg.exits
+            q = quiet[1].get(s.idx)
+            if q is not None:
+                out[s.idx] = _Exits(q[0], q[1], q[2], None, None)
+                continue
+            other = x.trailing_stop.enabled or x.dte_exit.enabled or x.underlying.enabled or x.greeks.enabled or x.roll.enabled or x.stages or x.leg_rules \
+                or (x.custom is not None and x.custom.children) or (x.max_hold.enabled and x.max_hold.days)
+            if other or not (x.profit_target.enabled or x.stop_loss.enabled):
+                continue
+            out[s.idx] = _Exits(cal.parse_hhmm(x.time_exit.time) if x.time_exit.enabled else None, (x.max_hold.minutes or None) if x.max_hold.enabled else None,
+                                x.trigger_price == "mid", (x.profit_target.mode == "pct", x.profit_target.value) if x.profit_target.enabled else None,
+                                (x.stop_loss.mode == "pct", x.stop_loss.value) if x.stop_loss.enabled else None)
+        return out
+
+    def _quiet_until(self, day: "_Day", ti: int, shape: dict) -> int:
+        """The first minute from `ti` on at which, by the clock alone, a rule may act (an entry moment, a clock exit, the holding time, the close of a
+        leg's contract; for a target or a stop also the session's last minute); `ti` itself when this minute has to be evaluated."""
+        k = int(day.busy.searchsorted(ti))
+        end = int(day.busy[k]) if k < day.busy.size else day.n
+        for p in self.account.positions:
+            x = shape.get(p.strategy_idx)
+            if x is None or p.pending_exit or p.shares:
+                return ti
+            if x.clock is not None:
+                end = min(end, day.n - 1, int(day.minutes.searchsorted(min(x.clock, day.close_minute))))
+            if x.hold:
+                end = min(end, int(((day.t - p.entry_ts) / 60).searchsorted(x.hold)))
+            if x.target is not None or x.stop is not None:
+                end = min(end, day.n - 1)
+            for l in p.legs:
+                if l.is_open:
+                    if l.kind != "option":
+                        return ti
+                    end = min(end, int(day.t.searchsorted(l.exp_close)))
+        return end
+
+    def _held(self, day: "_Day", ti: int, p: Position, x: "_Exits") -> "_Held | None":
+        """A position's prices at the minutes of the session from `ti` on, as mark_all would find them; kept for the session as long as nothing of the
+        position was closed. None when it cannot be read in one piece."""
+        sig = (p.units, p.entry_cash, p.exit_cash, p.exit_slip, p.commissions, p.entry_rec_cash, p.entry_mid_cash, tuple(l.qty for l in p.legs))
+        h = day.held.get(p.id)
+        if h is not None and h.sig == sig and h.a <= ti:
+            return h if h.ok else None
+        h = day.held[p.id] = _Held(sig, ti)
+        ch = self.chains.get(p.symbol)
+        n, T = day.n, day.t
+        if ch is None:
+            k0 = n
+        elif type(ch) is TapeChain:
+            k0 = int(T.searchsorted(ch.snap_ts[0]))
+            if n - k0 != ch.snap_ts.size or not np.array_equal(T[k0:], ch.snap_ts):
+                return None
+        else:
+            return None
+        m = n - ti
+        mark, rec, fresh, each = np.zeros(m), np.zeros(m), np.ones(m, bool), {}
+        for l in p.legs:
+            if not l.is_open:
+                continue
+            at = ch.path(l.key) if ch is not None else None
+            f = n if at is None else k0 + at[0]  # the first minute at which the contract has a price today
+            j = min(max(f - ti, 0), m)
+            mid, base, old = np.empty(m), np.empty(m), np.ones(m, bool)
+            if j:  # until then the leg stands at its last price of an earlier session, which is never recent
+                if not math.isfinite(l.mid):
+                    return None
+                mid[:j] = l.mid
+                base[:j] = recorded_price(l.bid, l.ask, -1 if l.qty > 0 else 1, self.ex)
+            r = None
+            if j < m:
+                r = at[1] + ti + j - f  # the chain's row at minute ti + j; the next minutes follow
+                px = ch.mid[r:r + m - j]
+                mid[j:] = px
+                base[j:] = np.maximum(px, 0.0)  # recorded_price of a print (bid and ask are the print)
+                old[j:] = (T[ti + j:] - ch.print_start[r:r + m - j]) > self.max_age
+            q = l.qty * l.multiplier
+            each[id(l)] = q * mid
+            mark += each[id(l)]
+            rec += q * base
+            fresh &= ~old
+            h.legs.append((l, k0, f, r, j, old))
+        off = np.zeros(m)   # _beyond, at each of these minutes
+        for legs, least, most, moment, dividends in self._settle_groups(p):
+            v = np.zeros(m)
+            for l in legs:
+                v += each[id(l)]
+            out = np.flatnonzero((v < least) | (v > most)) if least <= 0 <= most else range(m)   # interest moves a bound only toward 0
+            for k in out:
+                lo, hi = worth_now(least, most, moment - int(T[ti + k]), dividends)
+                off[k] += lo - v[k] if v[k] < lo else hi - v[k] if v[k] > hi else 0.0
+        h.mark, h.worth, h.rec, h.fresh, h.ch = mark, mark + off, rec, fresh, ch
+        if x.target is not None or x.stop is not None:
+            if p.units < int(p.meta.get("original_units") or p.units) or "stop_pct_after_stage" in p.meta or p.meta.get("breakeven_after_stage"):
+                return None
+            pnl = p.trigger_entry_cash(x.mid) + p.exit_cash + p.exit_slip + (mark if x.mid else rec)
+            basis, u = p.trigger_basis, max(p.units, 1)
+            # the minutes at which a target or a stop may be met, on fresh prices or on the last known ones: a little more than
+            # rules.reached accepts. Each of them is evaluated by the rules themselves
+            may = np.zeros(m, bool)
+            for rule, sign in ((x.target, 1.0), (x.stop, -1.0)):
+                if rule is not None:
+                    level = rule[1] if rule[0] else rule[1] * u
+                    may |= sign * (pnl / basis * 100 if rule[0] else pnl) >= level - 1e-6 * max(1.0, abs(level))
+            h.may = np.flatnonzero(may) + ti
+            h.pnl = pnl
+        h.ok = True
+        return h
+
+    def _stretch(self, day: "_Day", a: int, b: int, shape: dict, later: dict) -> int:
+        """The minutes [a, b) of the session's clock in one piece: what the loop does at each of them when nothing happens (mark_all, the best profit of
+        check_exits, the account's equity), with the same arithmetic in the same order. First the prices of every position are laid out and the
+        first minute at which a target or a stop may be met is looked for: only the minutes before it are done. Returns how many were done."""
+        pos = self.account.positions
+        got = []
+        for p in pos:
+            if b - a < 2:
+                return 0
+            x = shape[p.strategy_idx]
+            h = self._held(day, a, p, x)
+            if h is None:
+                return 0
+            if h.may is not None:
+                k = int(h.may.searchsorted(a))
+                if k < h.may.size:
+                    b = min(b, int(h.may[k]))
+            got.append((p, x, h))
+        if b - a < 2:
+            return 0
+        n, t_last = b - a, int(day.t[b - 1])
+        total = np.zeros(n)
+        for p, x, h in got:
+            s0, s1 = a - h.a, b - h.a
+            mark, worth, fresh = h.mark[s0:s1], h.worth[s0:s1], h.fresh[s0:s1]
+            total += worth
+            pnl = p.entry_cash + p.exit_cash + worth - p.commissions
+            p.mfe, p.mae = max(p.mfe, float(pnl.max())), min(p.mae, float(pnl.min()))
+            rp = p.trigger_entry_cash(True) + p.exit_cash + p.exit_slip + mark
+            p.rec_peak, p.rec_trough = max(p.rec_peak, float(rp.max())), min(p.rec_trough, float(rp.min()))
+            if fresh.any():
+                tp = p.trigger_entry_cash(x.mid) + p.exit_cash + p.exit_slip + (mark if x.mid else h.rec[s0:s1])
+                p.peak_pnl = max(p.peak_pnl, float(tp[fresh].max()))
+                p.price_cross = None
+            if h.may is not None:
+                p.price_cross = None  # no rule is met at any of these minutes, on fresh prices or on the last known ones
+                if x.target is not None and x.stop is not None and "intrabar_ambiguous" not in p.flags:
+                    self._ambiguous(day, a, b, p, x, h)
+            ch = h.ch
+            for l, k0, f, r, j, old in h.legs:
+                gone = min(b, f) - max(a, k0)
+                if gone > 0:
+                    self.diag.missing_marks += gone
+                    p.flags.add("missing_quotes")
+                if b - 1 < f:
+                    l.stale = True
+                    continue
+                i = r + (b - 1) - (h.a + j)
+                l.bid = l.ask = float(ch.bid[i])
+                l.mid = float(ch.mid[i])
+                if ch._unfilled and not ch._filled[i]:
+                    ch.greeks_computed = True
+                later[id(l)] = (l, ch, i)
+                l.quote_ts = int(ch.quote_ts[i])
+                l.lk_bid, l.lk_ask, l.lk_ts = l.bid, l.ask, l.quote_ts
+                l.bid_size, l.ask_size, l.volume = -1, -1, int(ch.volume[i])
+                l.trade_based = True
+                w0 = max(a, f)
+                was = old[w0 - h.a:s1]
+                l.stale = bool(was[-1])
+                if was.any():
+                    q = ch.quote_ts[r + w0 - (h.a + j):i + 1][was]
+                    seen = int(np.count_nonzero(q[1:] != q[:-1])) + int(int(q[0]) != getattr(l, "_stale_seen", None))
+                    l._stale_seen = int(q[-1])
+                    if seen:
+                        self.diag.stale_marks += seen
+                        p.flags.add("stale_quotes")
+            p.last_spot = self.series[p.symbol].price_at(t_last, self.ctx.today)
+            self._update_position_values(p)
+        eq = self.account.cash + total
+        self._peak_equity = max(self._peak_equity, float(eq.max()))
+        self.intraday_equity["t"].frombytes(day.t[a:b].astype(float).tobytes())
+        self.intraday_equity["equity"].frombytes(eq.tobytes())
+        self.stretch_minutes[0] += n
+        if pos:
+            self.stretch_minutes[1] += n
+        if all(h.may is None for _, _, h in got):  # minutes the quiet path of V13 takes too (its own tests count them)
+            self.quiet_minutes[0] += n
+            if pos:
+                self.quiet_minutes[1] += n
+        return n
+
+    def _ambiguous(self, day: "_Day", a: int, b: int, p: Position, x: "_Exits", h: "_Held") -> None:
+        """RuleStrategy.check_exits' last look at each minute of a position with a target and a stop: could the underlying's path since the minute before
+        have touched both (a delta-gamma estimate)? It only sets a flag."""
+        s0, s1 = max(a, 1) - h.a, b - h.a
+        w = np.flatnonzero(h.fresh[s0:s1]) + s0
+        if not w.size:
+            return
+        ser, T = self.series[p.symbol], day.t
+        t1, t0 = T[w + h.a], T[w + h.a - 1]
+        i0, i1 = ser.end.searchsorted(t0, side="right"), ser.end.searchsorted(t1, side="right")
+        some = i1 > i0
+        w, i0, i1 = w[some], i0[some], i1[some]
+        if not w.size:
+            return
+        hi, lo = ser.h[i0].copy(), ser.l[i0].copy()
+        for k in np.flatnonzero(i1 - i0 > 1):
+            hi[k], lo[k] = ser.h[i0[k]:i1[k]].max(), ser.l[i0[k]:i1[k]].min()
+        spot = self._spots(p.symbol, T[w + h.a])
+        d, g = np.zeros(w.size), np.zeros(w.size)
+        for l, _k0, _f, r, j, _old in h.legs:
+            rows = r + w - j
+            h.ch._fill_missing_greeks(rows)
+            q = l.qty * l.multiplier
+            gd, gg = h.ch._delta[rows], h.ch._gamma[rows]
+            d += q * np.where(np.isfinite(gd), gd, 0)
+            g += q * np.where(np.isfinite(gg), gg, 0)
+        pnl, basis, u = h.pnl[w], p.trigger_basis, max(p.units, 1)
+        tgt = x.target[1] / 100 * basis if x.target[0] else x.target[1] * u + 0.0
+        stop = -x.stop[1] / 100 * basis if x.stop[0] else -(x.stop[1] * u) + 0.0
+        e1 = pnl + d * (hi - spot) + 0.5 * g * (hi - spot) ** 2
+        e2 = pnl + d * (lo - spot) + 0.5 * g * (lo - spot) ** 2
+        eps = 1e-6 * max(1.0, abs(tgt), abs(stop))
+        for k in np.flatnonzero((np.maximum(e1, e2) >= tgt - eps) & (np.minimum(e1, e2) <= stop + eps)):
+            s = float(spot[k])
+            est = [float(pnl[k]) + float(d[k]) * (v - s) + 0.5 * float(g[k]) * (v - s) ** 2 for v in (float(hi[k]), float(lo[k]))]
+            if max(est) >= tgt and min(est) <= stop:
+                p.flags.add("intrabar_ambiguous")
+                return
+
+    def _spots(self, sym: str, t: np.ndarray) -> np.ndarray:
+        """UnderlyingSeries.price_at at each of `t`, all in this session."""
+        ser = self.series[sym]
+        i = ser.end.searchsorted(t, side="right") - 1
+        v = np.where(i >= 0, ser.c[np.maximum(i, 0)], np.nan)
+        di = ser.day_index(self.ctx.today)
+        if di >= 0:
+            s = int(ser.day_start[di])
+            v = np.where((i < s) & (ser.ts[s] <= t), ser.o[s], v)
+        return v
+
+    def _read_ahead(self, quiet, days) -> "Ahead | None":
+        """The sessions with an entry moment whose tape is not kept yet, read ahead: one instrument, trade prints, moments known beforehand. What is
+        read of a session depends also on what is held when it starts; _trade_chain takes an answer only when it was asked for in the same way."""
+        if self.plain or quiet is None or type(self.store) is not MarketStore or len(self.opt_syms) != 1 or self.account.positions or not self.trades:
+            return None
+        sym = self.opt_syms[0]
+        ds = self.opt_ds.get(sym)
+        if ds is None or not self._bars_fmt.get(sym):
+            return None
+        have, want = self._trade_days(sym, ds), {iso for _, mom in quiet[0] for iso, times in mom.items() if times}
+        play = lambda d: (lambda x: x if x is None or self._known_by_the_open(sym, d, *x) else None)(self._expirations_in_play(sym, d, ds))
+        asks = [(d, (self.store, sym, d, ds, play(d))) for d in days if d.isoformat() in want and d in have]
+        asks = [a for a in asks if tape_key(self.store, a[0], ds, a[1][4]) not in TAPES.kept]
+        return Ahead(session_tape, asks) if len(asks) > 4 else None
+
     # ------------------------------------------------------------------ main loop
     def run(self) -> "BacktestResult":
+        try:
+            return self._run()
+        finally:
+            if self._ahead is not None:
+                self._ahead.close()
+                self._ahead = None
+
+    def _run(self) -> "BacktestResult":
         t0 = _time.time()
         self._load()
         self.ctx = ctx = Context(self)
@@ -1675,6 +2147,10 @@ class Backtester:
         quiet = self._quiet_shape()
         q_exits = quiet[1] if quiet is not None else {}
         later: dict = {}  # legs marked in quiet minutes whose implied volatility and greeks are still to be read (_read_later)
+        stretches = self._stretch_shape(quiet)
+        if not self.plain:
+            TAPES.begin()
+            self._ahead = self._read_ahead(quiet, days)
         memo = self.__dict__.setdefault("_req_memo", {})
         for di, d in enumerate(days):
             if self.should_cancel and self.should_cancel():
@@ -1684,6 +2160,7 @@ class Backtester:
                 self._day_max_bp, self._day_max_pos = 0.0, 0
                 self._day_open_equity = self.account.equity()
                 self._peak_equity = max(getattr(self, "_peak_equity", self._day_open_equity), self._day_open_equity)
+                self.apply_splits(d)
                 self._record_day(d)
                 if self.progress and (di % 5 == 0 or di == len(days) - 1):
                     self.progress(di + 1, len(days), d)
@@ -1759,7 +2236,24 @@ class Backtester:
                 day_q = [(s, mom.get(iso) or ()) for s, mom in quiet[0]]  # the expression of conditions.eval_leaf for `plan_moments`
             margin_same = False  # within this session: every open position's requirement is the one worked out at the minute before
             n_clock = len(clock)
+            if stretches is not None:
+                day = _Day(clock, t_open, ctx.close_minute, {m for _, times in day_q for m in times})
+            skip_to = 0  # the minutes before this one were done in one piece (V14: _stretch)
             for ti, t in enumerate(clock):
+                if ti < skip_to:
+                    continue
+                if stretches is not None and margin_same and not any(s.pending or "_rolls_due" in s.__dict__ for s, _ in day_q):
+                    # V14: the minutes from this one up to the first at which something may happen, in one piece
+                    done = self._stretch(day, ti, self._quiet_until(day, ti, stretches), stretches, later)
+                    if done:
+                        skip_to = ti + done
+                        prev = last_t = clock[skip_to - 1]
+                        ctx.prev_t = clock[skip_to - 2] if skip_to >= 2 else prev
+                        ctx.t = prev
+                        ctx.minute = 570 + (prev - t_open) // 60
+                        ctx.is_last_tick = skip_to == n_clock
+                        ctx._feat.clear()
+                        continue
                 ctx.prev_t = prev if prev is not None else t
                 prev = t
                 ctx.t = t
@@ -1842,7 +2336,7 @@ class Backtester:
             ctx.t = int(close_dt.timestamp())
             self.settle_expiring(d, am=False)
             self.early_assignment(d)
-            if di == len(days) - 1:
+            if di == len(days) - 1 and not self.keep_open:  # a continuing record sells delivered shares at the next open, as every other day does: each of its sessions is a run
                 self.liquidate_stock(d, int(close_dt.timestamp()), at_close=True)
             self._record_day(d)
             if self.progress and (di % 5 == 0 or di == len(days) - 1):
@@ -1920,8 +2414,9 @@ class Backtester:
         return clean({"version": 1, "engine_version": ENGINE_VERSION, "through": self.daily[-1]["date"] if self.daily else None, "initial": acct.initial, "cash": acct.cash, "commissions": acct.commissions,
                       "slippage": acct.slippage, "interest": getattr(acct, "interest", 0.0), "next_pos_id": self.next_pos_id, "peak_equity": getattr(self, "_peak_equity", acct.initial),
                       # every attribute, not only the declared fields: the engine also notes on a leg whether it was priced from a
-                      # trade print, the volume it saw at entry, and on a position the instant of its signal
-                      "positions": [{**{k: v for k, v in vars(p).items() if k != "legs"}, "legs": [dict(vars(l)) for l in p.legs]} for p in acct.positions],
+                      # trade print, the volume it saw at entry, and on a position the instant of its signal; not `settle`, which is worked out again
+                      # from the legs and holds the legs themselves
+                      "positions": [{**{k: v for k, v in vars(p).items() if k not in ("legs", "settle")}, "legs": [dict(vars(l)) for l in p.legs]} for p in acct.positions],
                       "strategies": [{"idx": st.idx, "name": st.name, "last_exit_t": getattr(st, "last_exit_t", None), "last_exit_reason": getattr(st, "last_exit_reason", None)} for st in self.strategies],
                       "closed": len(acct.closed) + int((self._resume or {}).get("closed") or 0),
                       "realised": sum(p.entry_cash + p.exit_cash - p.commissions for p in acct.closed) + float((self._resume or {}).get("realised") or 0.0)})
@@ -1960,7 +2455,8 @@ class Backtester:
         acct.cash, acct.commissions, acct.slippage = float(st["cash"]), float(st.get("commissions") or 0.0), float(st.get("slippage") or 0.0)
         if st.get("interest"):
             acct.interest = float(st["interest"])
-        acct.positions = [build(Position, p, legs=[build(LegState, l) for l in p.get("legs") or []]) for p in st.get("positions") or []]
+        acct.positions = [build(Position, {"mid_value": p.get("mark_value"), **p}, legs=[build(LegState, l) for l in p.get("legs") or []], settle=None)
+                          for p in st.get("positions") or []]   # a state of Strata 13 has one value for both
         self.next_pos_id = int(st.get("next_pos_id") or 1)
         self._peak_equity = float(st.get("peak_equity") or acct.initial)
         by = {x.get("idx"): x for x in st.get("strategies") or []}
@@ -2269,6 +2765,8 @@ def _price_exit_unfilled(p: Position) -> dict | None:
 
 def trade_record(p: Position, bt: Backtester) -> dict:
     pnl = p.entry_cash + p.exit_cash - p.commissions
+    if abs(pnl) < 1e-9:  # cash that comes out even is nothing won and nothing lost: 0.00000000000006 made it a winner (V14)
+        pnl = 0.0
     kind, late = exit_kind(p)
     legs = []
     for l in p.legs:

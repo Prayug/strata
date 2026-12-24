@@ -1011,21 +1011,23 @@ def test_a_session_chain_is_freed_as_soon_as_the_engine_lets_go_of_it(store):
         gc.enable()
 
 
-def test_the_audit_keeps_only_a_few_sessions_of_stored_prices_in_memory(store):
+def test_the_audit_keeps_only_a_few_sessions_of_stored_prices_in_memory(store, monkeypatch):
+    """One audit holds PRINTS_KEPT sessions of one expiration, and all audits of a process together (`KEPT`) at most a number of bytes."""
     from strata.plan import audit as A
+    monkeypatch.setattr(A, "PRINTS_KEPT", 3)
+    one = A._Data(store, "SPY", "intraday").prints(DAYS[0], DAYS[0]).nbytes
+    monkeypatch.setattr(A, "KEPT", A._Kept(int(one * 2.5)))
     data = A._Data(store, "SPY", "intraday")
     for d in DAYS:
-        assert data.frame(d) is not None
-    assert len(data._opt) == min(len(DAYS), A.FRAMES_KEPT) and list(data._opt) == DAYS[-A.FRAMES_KEPT:]
-    first = data.frame(DAYS[-A.FRAMES_KEPT])  # read again: it becomes the most recent and is not the next to go
-    assert list(data._opt)[-1] == DAYS[-A.FRAMES_KEPT] and first is not None
+        assert data.prints(d, d) is not None and 0 < A.KEPT.bytes <= A.KEPT.limit
+    assert list(data._day) == [(d, d) for d in DAYS[-3:]] and len(A.KEPT.kept) < len(DAYS)
+    assert data.prints(DAYS[-3], DAYS[-3]) is not None and list(data._day)[-1] == (DAYS[-3], DAYS[-3])  # asked for again: not the next to go
     assert data.price(DAYS[0], DAYS[0], 500.0, "C", 600) == pytest.approx(option_price(DAYS[0], 600, 500, "C", DAYS[0]))  # a dropped session is read again
 
 
 def test_the_settlement_note_says_how_the_shares_were_closed_trade_by_trade():
-    """The note said "The shares of a position whose options were settled were closed at that same official close" for every
-    plan with shares; on a covered call closed by a time exit at the close (or one decided at 15:58 and finished by the
-    settlement) the shares were sold at the underlying's price at 16:00, which differs from the official close."""
+    """Shares end with the options they are held with, at the same official close (V14, round 3), whatever rule fell on that minute; before, a
+    time exit at the close sold them at the underlying's price at 16:00, which differs from it, and the note counted the two kinds."""
     sold = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 0}}
 
     def trade(stock_reason, day):
@@ -1033,11 +1035,10 @@ def test_the_settlement_note_says_how_the_shares_were_closed_trade_by_trade():
                                             {"id": B.SHARES, "kind": "stock", "exit_reason": stock_reason}]}
     p = plan([sold], shares=100, exits={"time": "close"})
     note = B._settled_shares(p, [trade("time_exit", "2025-01-02"), trade("time_exit", "2025-01-03")])
-    assert "In 2 of them the plan's exit sold the shares at the close at which the options were settled (for example the trade entered 2025-01-02)" in note
-    assert "official close, by the settlement" not in note and "closed at that same official close" not in note
+    assert note == " In 2 of them the shares were closed at that same official close."
     hold = plan([sold], shares=100, exits={"hold_to_expiration": True})
     note = B._settled_shares(hold, [trade("expiration", "2025-01-02"), trade("time_exit", "2025-01-03")])
-    assert "In 1 of them the shares were closed at that same official close, by the settlement." in note and "In 1 of them the plan's exit" in note
+    assert note == " In 2 of them the shares were closed at that same official close."
     assert B._settled_shares(plan([sold]), [trade("time_exit", "2025-01-02")]) == ""  # no shares in the plan: nothing to say
     # a trade with a leg left unsettled (sold by the exit) is not one whose options were settled
     t = trade("time_exit", "2025-01-02")

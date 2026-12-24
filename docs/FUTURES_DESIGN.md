@@ -155,6 +155,12 @@ def import_file(store: FuturesStore, path: str, root: str, kind: str, res: str |
 # recognises common names (Date/Time/Timestamp/Open/High/Low/Close/Last/Volume/Vol/OpenInterest); infers `res` from the commonest gap when not given.
 # Returns {"dataset": id, "bars": n, "first", "last", "quality": quality.report(...)}; refuses (ValueError, in words) a file whose kind it cannot honour.
 ```
+`table.py` (V14) reads the file as its program wrote it: `read` (comma, semicolon, tab or bar between the columns, UTF-16; a file without
+a line of column names is refused), `numbers` (a decimal comma or a comma for thousands, decided for all prices together) and `times`.
+A time that carries its own clock keeps it: Unix seconds, milliseconds, microseconds and nanoseconds, `Z` or an offset, a Parquet
+column with a zone. Only a time without a clock is read on `tz`. A year of two digits is one of this century up to 69 and of the last
+from 70. A date such as 03/04/2026 is read in the order in which the file's days follow one another without holes, Saturdays or dates to
+come, and which order was taken is said. A daily bar keeps the date the file writes.
 
 ### 2.3 The data-quality report (F1 `quality.py`)
 `def report(frame, info, spec) -> dict` and `def report_dataset(store, key) -> dict`. Counts, never repairs:
@@ -163,8 +169,9 @@ def import_file(store: FuturesStore, path: str, root: str, kind: str, res: str |
 `in_break` (bars starting 17:00-18:00 New York), `outside_week` (Friday 17:00 to Sunday 18:00), `weekdays_without_bars`
 (each labelled `nyse_holiday` or `unexplained`), `short_sessions` (date, last bar's end in New York time: early closes),
 `gaps_inside_sessions` (runs of missing bars longer than 5 bars, with the largest), `zero_volume_share`, `volume_null`,
-`flat_runs` (20 or more identical bars), `timezone_check` (the hour of New York time holding the most volume; a file read in the
-wrong zone shows it away from 09:00-10:00 or 15:00-16:00), `back_month_share` (trade dates before `front_from`), `rolls` (the roll
+`flat_runs` (20 or more identical bars), `timezone_check` (`ok`, `words`: judged by where the bars stop and start again, which is 17:00 and
+18:00 New York; `ok` true only when they do, false with the hours the file is early or late, null when the bars cannot tell. The hour with
+the most volume is only a sign of a wrong clock, never of a right one), `back_month_share` (trade dates before `front_from`), `rolls` (the roll
 table of section 4 with `how`, `gap`, `confidence`), `warnings` (sentences), `usable_for` (sentences: which bar sizes and periods).
 
 ## 3. Calendar and sessions (C)
@@ -196,10 +203,12 @@ Named sessions (`T.SESSION_DEFS`; a plan may replace one end, or give both momen
 
 `london` ends at 13:00 London time on purpose: it never reaches 09:30 New York, so London and New York windows never overlap (the
 London exchange's whole day is written out: start 08:00, end 16:30, zone Europe/London). A reading prints a window's clock times and zone.
-A window on a trade date is `ok` when its first bar starts within max(5 minutes, one bar) of its start, its last bar ends within
-the same of its end, and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
-all: `window_missing`; the bars span two segments: `spans_roll`. A window whose ends are not on the plan's bar grid (09:30 on
-60-minute bars) is refused when the plan is checked.
+A window on a trade date is `ok` when its first bar starts within 5 minutes of its start, its last bar ends within
+the same of its end (whatever the bar size; before V14 within one bar), and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
+all: `window_missing`; the bars span two segments: `spans_roll`; a bar lies across its start or end (hourly bars from 09:30, a window
+from 10:00): `window_between_bars` (V14). A time at which no bar can start or end is refused when the plan is checked: the clock
+decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`). So is a window
+longer than the stored day, whose first or last bar is missing on most dates (`feasible.beyond_bars`); on fewer, those dates are left out.
 
 F1 `sessions.py` (write this file FIRST; F2 and F3 import it):
 ```python
@@ -249,14 +258,23 @@ position reaches a roll at all. There is no third option: nothing is ever priced
 A provider-rolled series (`provider_continuous`): the roll dates are not known, the gaps are real prices of two different
 contracts. `continuous.locate_rolls` looks, for every quarterly expiration in the frame, at the trade dates of the
 `T.ROLL_WINDOW_DAYS` (12) calendar days before it through the expiration date:
-- intraday bars: the gap at each daily break (first open of a trade date minus the last close before it); the largest absolute gap
-  of the window is the roll when it is at least `T.ROLL_CONFIDENCE` (5) times the median absolute daily-break gap of the 20 trade
-  dates before the window: `how` detected, `segment` increases at that trade date's first bar.
-- otherwise (no gap stands out, or the bars are daily, where a roll gap cannot be told from a day's move): `how` unlocated, and
+- intraday bars: the gap at each daily break (first open of a trade date minus the last close before it), measured against the usual
+  gap of its own kind before the window: a night against the median of the last 20 nights, a weekend or holiday against that of the last
+  8. It is the roll when it is at least `T.ROLL_CONFIDENCE` (5) times the usual one AND stands alone, `T.ROLL_ALONE` (3) times as far out
+  as the next one, itself under 5: `how` detected, `segment` increases at that trade date's first bar. (Until V14's second round the
+  largest gap of the window was taken, so an ordinary weekend could pass for the roll and the true one was paid as a night's profit.)
+- otherwise (no gap or more than one stands out, or the bars are daily, where a roll gap cannot be told from a day's move): `how` unlocated, and
   `segment` increases at EVERY trade date of the window, so nothing in that window is carried from one day to the next.
-- a roll table that came with the file (`data/rolls.parquet`) replaces all of this: `how` declared.
+- a window without any bar, and with bars on both sides of it: a new segment after it, `how` unlocated (V14; before, the difference between
+  the two contracts was paid to a trade held across it).
+- a roll table that came with a file (`data/rolls.parquet`, `T.DECLARED_SCHEMA`) speaks for the trade dates of that file and of its own rows
+  (`covers_from`, `covers_to`): its rolls are `how` declared, and no other is looked for between two of those dates or around an expiration it
+  names a roll for. Outside them everything above holds. A later table takes the place of an earlier one on its own dates only
+  (`store.write_rolls`; V14; before, it replaced it, and one table ruled the bars of every later file). The series is `declared` when a table
+  names every roll there is, else `detected`.
 What follows from rule 1 without further code: a roll-day jump is never a move, a break of a level, an overnight gain or a gap
-signal. Results on such a series carry the notes: the contract is not known; N of M rolls were located, by their size; back-
+signal. Results on such a series carry the notes: the contract is not known; how many changes were found only by the size of a price
+jump and around how many expirations none stood out (`continuous.how_found`, also a caution at the top of the result); back-
 adjusted signals are refused (`series.adjust` other than `none` is a validation problem unless the rolls are known or declared);
 `roll: "reopen"` is allowed only at a detected or declared roll. Daily provider series: studies of whole days only, and every roll
 window's days are left out of anything that compares two days (`spans_roll`), with the count.
@@ -296,7 +314,8 @@ costs, gross, commission, slippage, mfe, mae, risk` to 0.005; marks equal in num
 
 Conventions (both implementations follow these words; they are the specification):
 1. Time. A decision uses only bars that have ENDED. `at_time` and `every` are known beforehand: the fill is the OPEN of the first bar
-   starting in [moment, moment + max(5 minutes, one bar)); none: skipped `no_bar`. `on_move` and `on_break` are seen at a bar's
+   starting in [moment, moment + 5 minutes); none: skipped `no_bar`. A bar made here from smaller ones counts by the start of the first of
+   them (the frame's column `opens`, there only when one of its bars begins 5 minutes late or more), also for the fill of a signal and for adds. `on_move` and `on_break` are seen at a bar's
    close and filled at the NEXT bar's open (same trade date, same segment; else skipped `segment_end`). `on_move`: |close - close
    `within_minutes` earlier| >= move, both bars in the window; once filled, the next signal needs a bar where the condition was false.
 2. Side. long, short as written; `alternate`: long first, then the opposite of the last entry; `follow`/`fade`: with or against the
@@ -321,7 +340,9 @@ Conventions (both implementations follow these words; they are the specification
    the bar reaches after its open: `conservative`: the stop fills first, on everything still open; no target
    fills in that bar. `optimistic`: every target the bar reaches fills first, then the stop on what is left if the bar reaches it.
    The trade is `ambiguous` and counted. With `finer` bars for that bar the same rules are applied to them in order; what they settle
-   is counted `resolved_with_finer_bars` and is then the same under both conventions.
+   is counted `resolved_with_finer_bars` and is then the same under both conventions. They are read only when together they are that bar:
+   the highest high and the lowest low of those stored inside it are its own, to the tick (V14; before, a 1-minute file of adjusted prices
+   beside 5-minute bars as traded filled a 20-point target 750 points away). Otherwise the bar stays open and is counted `finer_differ`.
 8. Partial exits: target i closes round(fraction_i * entry contracts) (at least 1, never more than what is open); the stop, trail and
    time exits close what is left. `adds`: at the open of the bar after the condition, part of the same trade (a fill with reason `add`);
    stops stay where they are; `entry_price` becomes the average.
@@ -380,14 +401,15 @@ F3 `studies.py` (polars/numpy) and `studies_ref.py` (plain loops, own clock arit
 ```python
 def calculate(frame, info, spec, plan: T.FuturesStudy, other=None) -> dict   # studies.calculate and studies_ref.calculate: same signature; other = (frame, info, spec) of `relationship.other`, loaded by F4's run.job at the same bar size (a study never opens a store)
 def compare(a: dict, b: dict) -> dict                                   # {"agree", "differences": [...], "differences_total"}: counts identical, rows identical in key and to 1e-9 in value
-def interval(rows: list[dict], figure: str, plan) -> list[float] | None # T.INTERVAL; computed ONCE, after the two calculations agree, from the agreed rows
+def exact_ranges(rows: list[dict], plan) -> dict                        # figure -> the exact 95% range of a share (Clopper-Pearson; the cases of one day count for as many as the spread between the days allows). In BOTH calculations, each its own way (a beta quantile; binomial sums and halving), and compared
+def interval(rows: list[dict], figure: str, plan) -> list[float] | None # T.INTERVAL; the redrawn dates are computed ONCE, after the two calculations agree, from the agreed rows; a share's range is never narrower than its exact one
 # HEADLINE_INTERVALS (fix 4): first_passage of side "both" also gives target_first_percent:long and :short; sessions gives
 # mean_range_points:<window> first, then mean_up_points and mean_change_points
 def run(frame, info, spec, plan, other=None) -> dict                    # {"status", "result": a, "intervals": {...}, "check": {...}, "seconds": {...}}; withheld when they differ
 ```
 Every `calculate` returns the same envelope:
 `{"type", "trade_dates": {"in_period": n, "used": n}, "left_out": {reason: n}, "left_out_examples": {reason: [up to 5 dates]},
-"rows": [...], "figures": {...}, "baseline": {...} | None, "notes": [...]}` with reasons from `T.LEFT_OUT`. Rule 1 of section 4
+"rows": [...], "figures": {...}, "baseline": {...} | None, "exact_ranges": {...}, "notes": [...]}` with reasons from `T.LEFT_OUT`. Rule 1 of section 4
 holds everywhere: a path or window that reaches a segment end is `spans_roll`. No study includes costs; the words say so.
 
 | Measure (`T`) | Answers | One row is | Figures |
@@ -404,8 +426,13 @@ holds everywhere: a path or window that reaches a segment end is `spans_roll`. N
 
 Definitions F3 fixes in code and words: an entry moment's price is the OPEN of its bar (rule 1 of section 5 for which bar); a level is
 reached when a bar's high >= it (or low <= it); the entry bar counts; target and stop both inside one bar: `both_in_one_bar`, counted
-apart and carried as bounds, never assigned; `finer` bars are not used by studies tonight. `level_break`: the level is the high (low)
-of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it); from that bar,
+apart and carried as bounds, never assigned. `level_break` alone reads `finer` bars, by rule 7 of section 5: only where together they
+are the bar (`finer_bars_differ` counts the open bars where they are not). `level_break`: the level is the high (low)
+of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it). When `watch` begins
+later than `of` ended, a level that its first open is at or beyond was passed before anybody watched: that is no break and no chance of
+one, so that date gives no row for that end and is counted as `already_beyond_high` / `already_beyond_low` (V14; before, the price
+standing 30 points beyond was a break that "went 20 further" at once). When `watch` begins where `of` ends nothing is missed, and a gap
+beyond the level is a break. From the break bar,
 `continuation` = level + distance (high side) and the reversal level = `opposite_extreme` (the window's low), `midpoint`, or
 level - `reversal`. The break bar (review F2): if it opened beyond the level the break was at its open and the race starts at that
 bar as for any path; otherwise its extreme on the other side may have come before the break, so if that extreme reaches the reversal
@@ -413,10 +440,13 @@ level the outcome is `undecided_in_break_bar`, else if its extreme beyond the le
 `continuation` (in that bar), else the race starts at the next bar. The driftless baseline (`first_passage`: stop / (stop + target);
 `level_break`: reversal distance / both distances) is the share of DECIDED paths only when every path is decided, so it is given only
 when at most 2% of the paths (entries, or broken dates) reached neither level, and is otherwise null with the reason in its words
-(review F3). An entry path (`first_passage`, `excursion`, `time_to_move`) that holds the frame's last bar, when its horizon end, at
+(review F3). The page compares a share with it ("more often than chance") only when the paths left open inside one bar could not turn
+the answer round, whichever way they went; otherwise it says how many are open and draws no line (`words._against`). An entry path (`first_passage`, `excursion`, `time_to_move`) that holds the frame's last bar, when its horizon end, at
 the latest 17:00 New York on its trade date, is more than one bar after that bar's end, is left out as `path_incomplete`: the stored
-bars stop before its horizon (an unfinished last session), so how it ended is not known (review F4). `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
-`windows_overlap`); `sigma`: the given window's change over the standard deviation of its change on the 60 trade dates before
+bars stop before its horizon (an unfinished last session), so how it ended is not known (review F4). Since V14 a path on an earlier
+date whose bars stop early (no last bar within five minutes of its end, or a fifth of it) is left out in the same way, except a
+`first_passage` that had reached a level by then, whose outcome is known. `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
+`windows_overlap`; a plan where that is so on most dates is refused, as is a `level_break` whose `watch` starts before `of` has ended); `sigma`: the given window's change over the standard deviation of its change on the 60 trade dates before
 (fewer than 20: `not_enough_history`). `opening_range`: breaks counted from the range's end until `until`. `relationship`: both
 frames at the same bar size, joined on `ts`; changes are close-to-close of consecutive ALIGNED bars inside one segment and one
 trade date of each instrument; BTC bars outside the future's hours are counted as `bars_only_second`.
@@ -525,6 +555,7 @@ F2 and F3 need no stored data and no F1 file to start: frames are built in tests
 ## 11. Not settled (decide when the data and the first runs are in)
 1. CNBC's daily series (`<ROOT>.c`): the hours a daily bar covers and CNBC's roll dates are unverified: stored with `daily_basis:
    unknown`, every roll window `unlocated`; whole-day studies only. 2. The default commissions (2.25, 0.60 a side) are the architect's
-   assumption; the user should set his own. 3. `T.ROLL_CONFIDENCE` = 5 and the 12-day window are untested on real provider-rolled
-   intraday data (none exists tonight). 4. The interval (block bootstrap) is computed once, not twice. 5. `asia` is the Tokyo cash day
+   assumption; the user should set his own. 3. `T.ROLL_CONFIDENCE` = 5, `T.ROLL_ALONE` = 3 and the 12-day window were tried on made-up
+   joined histories only (no real provider-rolled intraday data is stored). 4. The interval (block bootstrap) is computed once, not twice; the exact range of a share, which it is never
+   narrower than, is computed twice. 5. `asia` is the Tokyo cash day
    and `london` the London morning; traders use other hours too, which is why the reading always prints the hours.

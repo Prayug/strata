@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import type { AiMessage } from "@/lib/lab";
+import { against, staleLine } from "@/app/stale";
 import { Report } from "@/pages/lab/Report";
 import { InvestigationView, SweepView } from "@/pages/lab/Views";
 import { type Level, fmtDate, useLevel, useObservations } from "./data";
@@ -178,6 +179,10 @@ export function AnswerView({ m, sid, onOpen, onAsk, onTrade, prev }: { m: AiMess
               <p className="small soft">{a.check.text}</p>
               <p className="tiny mute mt-1.5">Two separate calculations from the same stored files should agree. Until this is traced, no figure of this answer is shown{(a.check.dates || []).length ? "; the sessions listed under Technical details are where to look first" : ""}. The method of the check is under Technical details.</p>
             </div>
+          )}
+          {m.stale != null && (
+            <p className="small soft mb-4" role="note" data-testid="notebook-stale">{staleLine(m.stale)}. {against(m.stale).join(" ")}{" "}
+              {runId && <Link className="link" to={`/results/${runId}`}>Open the run, where it can be calculated again</Link>}</p>
           )}
           <h2 className="headline" data-testid="headline">{held && /\d/.test(String(a.headline || "")) ? "This answer is withheld: two calculations disagree, so no figure is shown." : a.headline}</h2>
           {!held && (a.happened || []).length > 0 && <div className="mt-4 flex flex-col gap-2.5">{a.happened.map((h: string, i: number) => <p key={i} className="lede">{h}</p>)}</div>}

@@ -97,8 +97,8 @@ test("coverage comes before profitability, in the plan, the result, the report a
 test("data readiness is counted from the stored files, and a blocked provider says exactly what it needs", async ({ page, request }) => {
   await page.goto("/data");
   const r = page.getByTestId("readiness-page");
-  await expect(r).toContainText("What this data can answer today");
   await r.getByTestId("readiness-TST").click();
+  await expect(r).toContainText("What the prices of TST can answer today");
   const tbl = r.getByTestId("capability-table");
   await expect(tbl.locator('[data-capability="daily"]')).toHaveAttribute("data-ready", "yes");
   await expect(tbl.locator('[data-capability="option_trades"]')).toHaveAttribute("data-ready", "yes");
@@ -110,7 +110,8 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   // V13 final walk (w9shell 5, offline mode): this server runs with STRATA_OFFLINE=1, and an offline server now sends no request to
   // any provider; the route reports status "offline" (not "blocked") and says first that nothing was checked and why. The
   // "optional, not set up" words (w6-frontend) are still on the page, as the line on the stored key under it.
-  const acc = r.getByTestId("alpaca-access");
+  await page.goto("/data?tab=alpaca");
+  const acc = page.getByTestId("alpaca-access");
   await expect(acc).toHaveAttribute("data-status", "offline");
   await expect(acc).toContainText("Alpaca: offline");
   await expect(acc).toContainText("Not checked: Strata was started in offline mode, so it sends no request to Alpaca");
@@ -135,11 +136,11 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   expect(JSON.stringify(rep).toLowerCase()).not.toContain("secret\":\"");
 
   // the model-backed reader is reported as not run, with the way to configure it, never as passing
-  await page.goto("/settings");
+  await page.goto("/settings#reader");
   const ev = page.getByTestId("eval-panel");
-  await expect(ev.getByTestId("eval-llm")).toContainText("Model-backed reading: NOT RUN");
-  await expect(ev.getByTestId("eval-llm")).toContainText("Model API keys");
-  await expect(ev.getByRole("button", { name: "Measure with the configured model" })).toBeDisabled();
+  await expect(ev.getByTestId("eval-llm")).toContainText("No AI model has been measured");
+  await expect(ev.getByTestId("eval-llm")).toContainText("Other AI models");
+  await expect(ev.getByRole("button", { name: "Measure the AI model" })).toBeDisabled();
   await expect(ev.getByTestId("eval-run")).toBeEnabled();
 
   // the research console reads the store and nothing else
@@ -153,7 +154,7 @@ test("data readiness is counted from the stored files, and a blocked provider sa
 });
 
 test("a frozen experiment is dated by the clock, counts from the next session, and keeps a sealed ledger", async ({ page, request }) => {
-  await page.goto("/forward");
+  await page.goto("/forward?older=1");
   const runs = await (await request.get("/api/backtests?kind=backtest,graph&limit=20")).json(); // what the page offers to freeze
   const run = runs.find((x: any) => x.status === "done" && x.summary?.outcome !== "needs_decision"); // a run the data could not cover has nothing to freeze, and the page does not offer it
   expect(run).toBeTruthy();
@@ -245,10 +246,10 @@ test("a copy on standby says so on the whole page and continues by itself", asyn
   await page.goto("/settings");
   const sb = page.getByTestId("standby");
   await expect(sb).toBeVisible();
-  await expect(sb).toContainText("This copy of Strata is not running the app");
+  await expect(sb.getByRole("heading")).toHaveText("Another copy of Strata has the data open");
   await expect(sb.getByTestId("standby-holder")).toHaveText("the app running directly on this Mac");
   await expect(sb).toContainText("engine 6.0.0");
-  await expect(sb).toContainText("nothing entered here would be saved");
+  await expect(sb).toContainText("nothing entered here would be kept");
   await expect(sb.getByTestId("standby-open")).toHaveAttribute("href", "http://localhost:8765");
   // nothing of the application is on the page: no navigation, no form that could take a key
   await expect(page.locator("#alpaca")).toHaveCount(0);
@@ -257,6 +258,24 @@ test("a copy on standby says so on the whole page and continues by itself", asyn
   standby = false;
   await expect(sb).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator("#alpaca")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a data folder that is away, or in use on another computer, is said as that and not as another copy on this Mac", async ({ page }) => {
+  let state: any = { standby: true, gone: true, holder: {}, message: "Strata's data folder /Volumes/Markets/strata is not there any more: connect the disk Markets again, and Strata continues by itself." };
+  await page.route("**/api/**", async (route) => {
+    if (route.request().url().endsWith("/api/health")) return route.fulfill({ json: { ok: true, engine_version: "7.3.0", data_dir: "/Volumes/Markets/strata", standby: state } });
+    await route.fulfill({ status: 503, json: { detail: state.message, standby: state } });
+  });
+  await page.goto("/library");
+  const sb = page.getByTestId("standby");
+  await expect(sb.getByRole("heading")).toHaveText("Waiting for the data folder");
+  await expect(sb.getByTestId("standby-why")).toHaveText(state.message);
+  await expect(sb).not.toContainText(/copy|container/);
+  state = { standby: true, holder: { where: "Strata on another computer", url: null, elsewhere: true }, message: "Strata's data folder is in use by Strata on another computer. Quit Strata on that computer: this one continues by itself within about 20 seconds." };
+  await expect(sb.getByRole("heading")).toHaveText("The data folder is in use on another computer", { timeout: 10_000 });
+  await expect(sb.getByTestId("standby-why")).toHaveText(state.message);
+  await expect(sb.getByTestId("standby-open")).toHaveCount(0);
+  await expect(sb).not.toContainText("container");
 });
 
 test("a key stored where this copy cannot read it is accounted for, not reported as missing", async ({ page }) => {
@@ -288,7 +307,7 @@ test("offline, an earlier online check's findings are shown only under a line th
   const req = (i: number) => ({ what: `synthetic probe ${i}`, endpoint: "/v2/synthetic", params: {}, status: 401, class: "authentication", explanation: "synthetic" });
   await page.route("**/api/data/access/alpaca", (r) => r.fulfill({ json: { provider: "alpaca", symbol: "SPY", run_at: "2026-12-11T17:52:00+00:00", status: "offline", offline: true,
     verified: false, key_stored: false, matrix: [], findings: {}, requests: [req(1), req(2), req(3), req(4)], summary: [OFF, "SYNTHETIC: BLOCKED: no credentials."] } }));
-  await page.goto("/data");
+  await page.goto("/data?tab=alpaca");
   const acc = page.getByTestId("alpaca-access");
   await expect(acc.getByTestId("alpaca-offline")).toHaveText(OFF);
   await expect(acc.getByTestId("alpaca-earlier")).toContainText("The last check made while online, on 11 Dec 2026");

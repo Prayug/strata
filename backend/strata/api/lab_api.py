@@ -21,6 +21,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from strata import own_lab as OL
+from strata.api import lab_words as W
 from strata.lab import investigate as I
 from strata.lab import leaderboard as LB
 from strata.lab import protocol as P
@@ -67,7 +69,11 @@ _CACHE_MAX = 64
 
 
 def stamp(lab: I.Lab) -> tuple:
-    """The state of the lab's files the read-only answers are calculated from (cheap: stat calls only)."""
+    """The state of the files the read-only answers are calculated from (cheap: stat calls only), in every record there is."""
+    return tuple(x for rec in OL.records(lab) for x in _stamp_of(rec))
+
+
+def _stamp_of(lab: I.Lab) -> tuple:
     root = lab.root
     out: list = [str(root)]
     for name in ("registry.jsonl", "candidates.jsonl", "access.jsonl", "grids.jsonl", "program.json"):
@@ -386,6 +392,7 @@ def _family_wise_now(lab: I.Lab, record: dict, dev_row: dict | None) -> dict | N
 def finding_full(lab: I.Lab, fid: str) -> dict:
     from strata.lab.robust import cost_stress
     from strata.lab.tools import finding_brief
+    whole, lab = lab, OL.holding(lab, fid)
     finding_brief(lab, fid)  # checks the id and that the record exists (LabError otherwise)
     d = json.loads((lab.root / "findings" / f"{fid}.json").read_text())
     reg = lab.registry
@@ -401,6 +408,7 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
               "heatmap": hm, "heatmap_missing": None if hm else _no_map(lab, d), "cost_stress": cost_stress(rows["development"]) if rows["development"] else None,
               "stability_now": _stability_now(lab, d, rows["development"])}
     cand = I.candidate_id(reg, d)
+    near = near_words(reg, cand, d) if cand else None
     can_spend = bool(cand) and not d.get("holdout") and d.get("classification") in I.HOLDOUT_CLASSES
     if can_spend:
         # review lab-account H2: the class name is not the gate ("Promising but unvalidated" is also the class of a validation that was
@@ -415,7 +423,7 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     splits = [x for x in (_split_figures(lab, rows[s]) for s in ("development", "validation", "holdout")) if x]
     # the counts as the registry holds them now, beside the ones the finding recorded when it was written (a page showed 2,903 on a
     # finding and 2,960 on the headline: both true, at different times, and nothing said so)
-    search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": reg.trials(),
+    search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": OL.counting(whole).trials(),
               "family_when_written": d.get("configurations_tested_family"), "program_when_written": d.get("configurations_tested_program"),
               "family_wise_now": _family_wise_now(lab, d, rows["development"])}
     unit = unit_of(d)
@@ -423,18 +431,37 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     vm = (d.get("validation") or {}).get("metrics") or {}
     rev = reversed_in_validation(options_mean(dm), options_mean(vm)) if unit == "usd" else reversed_in_validation(dm.get("mean_bp"), vm.get("mean_bp"))
     vstate, vreason = validation_state(reg, d)
-    return {"record": d, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
-                                                       "status": d.get("holdout_status"), "candidate": cand},
-            "unit": unit, "validation": vstate, "validation_reason": vreason, "read_only": lab.read_only(), "rerun": rerun_state(lab, rows),
-            "listed": listed_as(lab, fid)}
+    said = W.said(d)
+    if near:
+        said["why"] = [*said["why"], {"key": "holdout", "short": "Final test already used", "text": near, "written": near}]
+    return {"record": d, "said": said, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
+                                                       "status": d.get("holdout_status"), "candidate": cand, "why": near},
+            "unit": unit, "validation": vstate, "validation_reason": vreason, "read_only": lab.read_only(), "own": isinstance(lab, OL.OwnLab),
+            "rerun": rerun_state(lab, rows), "listed": listed_as(lab, fid)}
+
+
+def near_words(reg, cand: str, d: dict) -> str | None:
+    """What a candidate of the owner's own record shares with a rule whose final years were seen (own_lab.Beside.nearly), in a sentence; None for nothing."""
+    c = next((x for x in reg.candidates() if x["candidate"] == cand), None) or {}
+    name = lambda family: f"\u201c{str(family or '').rsplit(':', 1)[-1].replace('-', ' ')}\u201d"  # noqa: E731
+    o = c.get("overlap")
+    if o:
+        same = f"{o['shared']:,} of its {o['mine']:,} trades in the years it was chosen on are trades of {name(o['family'])} too, or nearly the same ones" \
+            if o["shared"] / o["mine"] >= OL.NEARLY else f"It makes {o['shared']:,} of the {o['theirs']:,} trades of {name(o['family'])} in the years it was chosen on, or nearly the same ones"
+        return f"{same}. The final years of that rule were already looked at, so they count as used for this one as well."
+    if c.get("unchecked") and not d.get("holdout") and not c.get("holdout_spent"):
+        one, names = len(c["unchecked"]) == 1, ", ".join(name(f) for f in c["unchecked"][:3]) + (f" and {len(c['unchecked']) - 3} more" if len(c["unchecked"]) > 3 else "")
+        return (f"The final years of {names} were already looked at, and the older record holds no trades of {'that rule' if one else 'those rules'}: whether this one takes "
+                "nearly the same trades could not be checked.")
+    return None
 
 
 def rerun_state(lab: I.Lab, rows: dict) -> dict:
     """Whether "Run it again" can run on this finding here, and if not why (V13 fix9): the same checks `investigate.rerun` makes, so the
-    page offers the button only when the server would evaluate and record. A merged program record is read-only (nothing is run or
-    recorded there); an options plan is reproduced with the plan engine, not here; a holdout is never run again."""
+    page offers the button only when the server would evaluate and record. A closed record takes no line: what is run again from it is
+    recorded in the owner's own beside it; an options plan is reproduced with the plan engine, not here; a holdout is never run again."""
     ro = lab.read_only()
-    if ro:
+    if ro and OL.beside(lab) is None:
         return {"available": False, "reason": "read_only", "detail": ro}
     ids = [r for s, r in rows.items() if s != "holdout" and r and r.get("status") == "ok"]
     if not ids:
@@ -447,7 +474,7 @@ def rerun_state(lab: I.Lab, rows: dict) -> dict:
 def listed_as(lab: I.Lab, fid: str) -> dict:
     """How the Discover list shows this finding (V13 fix9): its own row, or merged into another finding's row (the same configuration
     and figures recorded twice), and the other ids its row stands for. A merged repeat opened by its own address now says so."""
-    rows = listing(lab, limit=1_000_000)["findings"]
+    rows = _listing_of(lab)["findings"]
     for r in rows:
         if r["id"] == fid:
             return {"row": fid, "merged_into": None, "also_recorded_as": list(r.get("also_recorded_as") or [])}
@@ -469,7 +496,7 @@ def family_counts(lab: I.Lab) -> dict:
     the harness). Their configurations still count in the number of things tried."""
     reg = lab.registry
     rows_by: dict[str, set] = {}
-    for r in reg.rows():
+    for r in reg.mine() if isinstance(lab, OL.OwnLab) else reg.rows():  # the closed record's families are counted there
         rows_by.setdefault(r.get("family", ""), set()).add(r.get("team_registry"))
     with_finding: set[str] = set()
     folder = lab.root / "findings"
@@ -499,9 +526,34 @@ def family_counts(lab: I.Lab) -> dict:
 
 
 def summary(lab: I.Lab) -> dict:
+    """The counts of the page's head, over every record. Where the lab's record is closed, `own` says what the owner's beside it holds (zeros before anything was
+    asked) and `can_ask` that questions can be asked although the closed one takes none."""
+    own = OL.beside(lab)
+    parts = [_summary_of(rec) for rec in OL.records(lab)]
+    out = parts[-1]
+    if len(parts) == 2:
+        mine, closed = parts
+        # the owner's registry reads both, so what comes from it is the whole search already; what is read from a record's own findings is added up
+        out = {**closed, **{k: mine[k] for k in ("configurations", "rows", "candidates", "candidates_recorded", "validated", "holdouts_spent")},
+               **{k: mine.get(k, 0) + closed.get(k, 0) for k in ("families", "families_recorded", "investigations", "findings", "findings_recorded", "option_ideas")},
+               "families_not_counted": [*mine.get("families_not_counted", []), *closed.get("families_not_counted", [])],
+               "by_class": {c: mine["by_class"].get(c, 0) + n for c, n in closed["by_class"].items()}}
+    if own is not None:
+        out["read_only_help"] = W.CLOSED
+        out["own"] = {"findings": parts[0]["findings"], "investigations": parts[0]["investigations"],
+                      "configurations": len({r.get("spec_hash") for r in own.registry.mine()})} if len(parts) == 2 else {"findings": 0, "investigations": 0, "configurations": 0}
+    out["can_ask"] = own is not None or not lab.read_only()
+    return out
+
+
+def _summary_of(lab: I.Lab) -> dict:
     out = {"families": 0, "configurations": 0, "candidates": 0, "validated": 0, "holdouts_spent": 0, "findings": 0, "by_class": {c: 0 for c in P.CLASSES}, "investigations": 0,
            # what an investigation may use when the assistant starts one (the page states them before a question is sent)
            "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID},
+           # the years each step of the test uses: an idea is chosen on the first, tried once on the second; the third is kept for one final test
+           "years": {name: [str(a), str(b)] for name, (a, b) in P.SPLITS["underlying"].items() if name in ("development", "validation", "holdout")},
+           # option ideas have periods of their own (one year to choose on, the year after it to try them on), and how many ideas those are
+           "option_years": {name: [str(a), str(b)] for name, (a, b) in P.SPLITS["options"].items() if name in ("development", "validation", "holdout")}, "option_ideas": 0,
            # why nothing can be added to this record (the page disables the question box and says so), or None
            "read_only": lab.read_only(),
            # contract C-B: what the owner can do about it, in plain words (None when the record can be added to)
@@ -523,9 +575,10 @@ def summary(lab: I.Lab) -> dict:
                             if r.get("candidate") and r.get("status") == "ok" and not superseded(r.get("team_registry"))})
     out["holdouts_spent"] = sum(1 for a in reg.accesses() if a["split"] == "holdout" and a["outcome"] == "allowed")
     out["investigations"] = len(lab.investigations())
-    fl = listing(lab, limit=1_000_000)  # the page's list: findings recording the same evaluations are one
+    fl = _listing_of(lab)  # the page's list: findings recording the same evaluations are one
     out["findings"] = fl["total"]
     out["findings_recorded"] = fl.get("total_recorded", fl["total"])
+    out["option_ideas"] = sum(1 for f in fl["findings"] if f.get("unit") == "usd")
     for f in fl["findings"]:
         out["by_class"][f["class"]] = out["by_class"].get(f["class"], 0) + 1
     return out
@@ -554,6 +607,10 @@ def refusal(lab: I.Lab, st: dict) -> dict | None:
 
 
 def investigations(lab: I.Lab) -> dict:
+    return {"investigations": [{**i, "own": isinstance(rec, OL.OwnLab)} for rec in OL.records(lab) for i in _investigations_of(rec)]}
+
+
+def _investigations_of(lab: I.Lab) -> list[dict]:
     out = []
     for inv in lab.investigations():
         f = lab.folder(inv) / "state.json"
@@ -571,13 +628,17 @@ def investigations(lab: I.Lab) -> dict:
                    | {"families": len(s.get("families") or []), "candidates": len(s.get("candidates") or []), "findings": s.get("findings") or []}
                    | {"refused": (ref or {}).get("reason")}
                    | _evaluated(lab, inv))
-    return {"investigations": out}
+    return out
 
 
 def investigation(lab: I.Lab, inv: str) -> dict:
+    lab = OL.with_investigation(lab, inv)
     st = I.state(lab, inv)
     fams = [{k: f.get(k) for k in ("name", "family", "hypothesis", "mechanism", "refutation", "base", "axes", "configurations", "valid", "invalid", "positive_after_costs",
                                    "family_p", "regions", "stable_configurations", "centre", "seconds", "time")} for f in st["families"].values()]
+    ended = (st["conclusion"] or {}).get("classes") or {}
+    for f in fams:
+        f["verdict"], f["verdict_words"] = W.verdict(ended.get(f["name"]))
     return {"id": inv, "question": st["question"], "title": st["title"], "symbols": st["symbols"], "limits": st["limits"], "started": st["started"],
             "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "evaluated": _evaluated(lab, inv), "families": fams,
             "candidates": [{k: c.get(k) for k in ("name", "candidate", "spec_hash", "development_id", "validation_id", "stable", "time")} for c in st["candidates"]],
@@ -601,8 +662,27 @@ def _spec_of(reg, eid: str | None) -> str | None:
         return eid
 
 
+def _place(x: dict) -> tuple:
+    """Where a finding stands in the list: those that reversed in later years last, then by class, then those with too few trades after the others."""
+    order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
+    return x["reversed_in_validation"], order.get(x.get("class"), 99), x.get("dev_trades") is not None and x["dev_trades"] < P.MIN_TRADES
+
+
 def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -> dict:
-    """The findings as the Discover page lists them, from the lab's leaderboard (lab.tools.findings_list) with three corrections
+    """The findings of every record in one list (`_listing_of`), the owner's marked `own` and first among equals. The number of rules tried is the whole search's."""
+    parts = [_listing_of(rec, cls, search) for rec in OL.records(lab)]
+    if len(parts) == 1:
+        return {**parts[0], "findings": parts[0]["findings"][:limit]}
+    mine, closed = parts
+    trials, count = OL.counting(lab).trials(), OL.counting(lab).count()
+    rows = [{**f, "own": own, "trials_program": trials} for part, own in ((mine, True), (closed, False)) for f in part["findings"]]
+    rows.sort(key=_place)
+    recorded = sum(p.get("total_recorded", p["total"]) for p in parts)
+    return {"findings": rows[:limit], "total": len(rows), "total_recorded": recorded, "merged": recorded - len(rows), "trials_program": trials, "rows_program": count}
+
+
+def _listing_of(lab: I.Lab, cls: Any = None, search: Any = None) -> dict:
+    """The findings of one record as the Discover page lists them, from the lab's leaderboard (lab.tools.findings_list) with three corrections
     from users r1 (A12, triage rank 13):
     - counts: `trials_family` / `trials_program` are the registry's distinct configurations now, the same source as the page's
       headline; what the finding recorded when it was written is kept as `trials_family_when_written` / `..._program_...`;
@@ -612,7 +692,7 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
     - duplicates: findings of the same family that record the same configuration on each split with the same class and the same
       figures (a candidate's finding and its family's finding) are one row; the other ids are in `also_recorded_as`."""
     from strata.lab.tools import findings_list
-    out = findings_list(lab, cls, search, 1_000_000)
+    out = findings_list(lab, cls, None, 1_000_000)
     if not out["total"]:
         return out
     reg = lab.registry
@@ -625,6 +705,10 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
             d = json.loads((lab.root / "findings" / f"{f['id']}.json").read_text())
         except (OSError, ValueError):
             d = {}
+        f["find"] = W.haystack(d)  # everything it can be found by, the record's short codes written out ("relvol": relative volume)
+        if search and not W.found(search, f["find"]):
+            continue
+        f.update(W.said(d))
         f["title"] = short_title(d.get("hypothesis")) or f.get("title")
         f["reasons"] = d.get("classification_reasons") or []
         f["symbol"] = (d.get("rules") or {}).get("symbol")
@@ -676,10 +760,8 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
         f["also_recorded_as"] = []
         seen[key] = f
         rows.append(f)
-    order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
-    rows.sort(key=lambda x: (x["reversed_in_validation"], order.get(x.get("class"), 99),
-                             x.get("dev_trades") is not None and x["dev_trades"] < P.MIN_TRADES))
-    return {"findings": rows[:limit], "total": len(rows), "total_recorded": out["total"], "merged": out["total"] - len(rows),
+    rows.sort(key=_place)
+    return {"findings": rows, "total": len(rows), "total_recorded": out["total"], "merged": out["total"] - len(rows),
             "trials_program": out.get("trials_program"), "rows_program": out.get("rows_program")}
 
 
@@ -710,13 +792,13 @@ def page_of(lab: I.Lab, any_id: str) -> dict:
     k = str(any_id or "")
     if not re.fullmatch(r"[A-Za-z0-9:_/-]{1,160}", k):
         raise I.LabError("not_found", f"There is nothing with the id {k!r} in the lab's record.")
-    folder = lab.root / "findings"
-    if "/" not in k and (folder / f"{k}.json").exists():
+    recs = OL.records(lab)
+    if "/" not in k and any((x.root / "findings" / f"{k}.json").exists() for x in recs):
         return {"kind": "finding", "id": k, "page": f"/discover?finding={quote(k, safe='')}"}
-    if k in lab.investigations():
+    if any(k in x.investigations() for x in recs):
         return {"kind": "investigation", "id": k, "page": f"/discover?investigation={quote(k, safe='')}"}
-    if folder.exists():
-        for f in sorted(folder.glob("*.json")):
+    for folder in (x.root / "findings" for x in recs):
+        for f in sorted(folder.glob("*.json")) if folder.exists() else ():
             try:
                 d = json.loads(f.read_text())
             except (OSError, ValueError):
@@ -757,9 +839,12 @@ class HoldoutBody(BaseModel):
 def lab_holdout(fid: str, body: HoldoutBody):
     """Spend the holdout of this finding's validated candidate, once. Needs confirm = investigate.CONFIRM."""
     def run():
-        lab = _lab()
+        lab = OL.holding(_lab(), fid)
         from strata.lab.tools import finding_brief
         finding_brief(lab, fid)
+        d = json.loads((lab.root / "findings" / f"{fid}.json").read_text())
+        if isinstance(lab, OL.OwnLab) and (c := next((x for x in lab.registry.candidates() if x["candidate"] == I.candidate_id(lab.registry, d)), None)) and c.get("overlap"):
+            raise I.LabError("refused", f"{near_words(lab.registry, c['candidate'], d)} It is not evaluated.")
         return I.spend_holdout(lab, fid, body.confirm, body.review, body.token)
     return _answer(run)
 
@@ -772,5 +857,8 @@ def lab_rerun(evaluation_id: str):
         lab = _lab()
         if not lab.exists():
             raise I.LabError("not_found", "The lab has no recorded evaluations yet.")
+        lab = OL.beside(lab) or lab  # what is run again from a closed record is recorded in the owner's own beside it
+        if any(r["id"] == evaluation_id for r in lab.registry.rows()):  # an id nobody knows is said first
+            OL.prices(lab)
         return I.rerun(lab, evaluation_id)
     return _answer(run)

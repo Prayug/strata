@@ -1,6 +1,6 @@
 /* The AI Lab's front page: a prominent composer, example prompts grouped by intent, and the saved research notebooks. */
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUp, BookOpen, BookOpenText, Code2, Cpu, Database, Download, FlaskConical, Grid3x3, ListChecks, Loader2, Rocket, Scale, Search, Sparkles, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUp, Cpu, Download, Loader2, Search, Trash2 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -8,7 +8,6 @@ import { Kbd, Tip } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
 import { useAiMeta } from "@/lib/lab";
-import { useUi } from "@/lib/store";
 import { useHotkeys } from "./bits";
 
 export interface ComposerHandle { focus: () => void; set: (t: string) => void }
@@ -50,7 +49,7 @@ export const Composer = forwardRef<ComposerHandle, {
         </div>
         {chips && chips.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto border-t border-line px-3.5 py-1.5" style={{ scrollbarWidth: "none" }}>
-            <span className="shrink-0 self-center text-[10.5px] uppercase tracking-[0.07em] text-faint">next</span>
+            <span className="shrink-0 self-center text-[12px] text-faint">next</span>
             {chips.map((c) => <button key={c} className="chip !h-[22px] shrink-0 !rounded-[3px] !text-[11.5px]" onClick={() => onSend(c)} disabled={busy} title="Send this follow-up">{c}</button>)}
           </div>
         )}
@@ -119,7 +118,6 @@ function Onboarding({ ob, onAsk }: { ob: any; onAsk: (t: string) => void }) {
   return (
     <div className="card mt-6 overflow-hidden" data-testid="onboarding">
       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <Rocket className="size-[18px] text-accent" />
         <div className="min-w-0 flex-1"><div className="text-[14px] font-medium">{ob.has_data ? "You are set up. Three things worth knowing." : "Start here: two minutes to a first real answer"}</div></div>
         {ob.has_data && <button className="btn quiet sm" onClick={dismiss} data-testid="onboarding-dismiss">Got it, hide this</button>}
       </div>
@@ -137,7 +135,7 @@ function Onboarding({ ob, onAsk }: { ob: any; onAsk: (t: string) => void }) {
                 {job && <div className="mt-1.5 text-[11px] text-fg-2">{Math.round((job.progress || 0) * 100)}% {job.message}</div>}
               </div>
             )}
-            {st.id === "question" && ob.has_data && <button className="btn sm mt-2.5" onClick={() => onAsk(ob.suggestions.find((x: any) => x.ready)?.text || ob.suggestions[0].text)} data-testid="onboarding-ask"><Sparkles />Try a first question</button>}
+            {st.id === "question" && ob.has_data && <button className="btn sm mt-2.5" onClick={() => onAsk(ob.suggestions.find((x: any) => x.ready)?.text || ob.suggestions[0].text)} data-testid="onboarding-ask">Try a first question</button>}
             {st.id === "options" && <button className="btn quiet sm mt-2.5 !px-0" onClick={() => nav("/data?tab=sources")}>See every option data source<ArrowRight /></button>}
           </div>
         ))}
@@ -152,15 +150,6 @@ function Onboarding({ ob, onAsk }: { ob: any; onAsk: (t: string) => void }) {
     </div>
   );
 }
-
-const WORKFLOWS: { id: string; title: string; line: string; tone: string; icon: any; links: [string, string, string][] }[] = [
-  { id: "explore", title: "Explore", line: "Ask a market question and get evidence, not an opinion.", tone: "var(--color-accent)", icon: Sparkles,
-    links: [["Patterns", "/patterns", "What price did after an event, every time it happened"], ["Knowledge base", "/findings", "Everything your research has established"]] },
-  { id: "build", title: "Build", line: "Turn an idea into a strategy you can read line by line.", tone: "var(--color-info)", icon: Code2,
-    links: [["Strategy IDE", "/ide", "Describe it, edit it, debug it on a real session"], ["Visual builder", "/builder", "Assemble legs and rules with forms"]] },
-  { id: "validate", title: "Validate", line: "Find out whether it survives contact with real prices.", tone: "var(--color-up)", icon: Scale,
-    links: [["Backtests", "/results", "Results on observed option prices"], ["Forward validation", "/forward", "Freeze it and judge it on sessions that do not exist yet"], ["Experiment registry", "/registry", "What has already been tested on which dates"]] },
-];
 
 const TRY: [string, (s: string) => string][] = [
   ["A strategy", (s) => `Buy ATM ${s} 0DTE calls at the open after a 1% down day, exit at 3:55 PM Eastern or when ${s} has risen 1%`],
@@ -186,9 +175,9 @@ function Stored({ onPick }: { onPick: (text: string) => void }) {
         <span className={cn("text-xs", d.collector.enabled ? "text-up" : "text-warn")}>{d.collector.enabled ? `● collector on${d.collector.next_due ? `, next cycle ${new Date(d.collector.next_due).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}` : "○ collector off: new sessions are not being added"}</span>
         <span className={cn("text-xs", d.quotes.connected ? "text-up" : "dim")}>{d.quotes.connected ? "● " : "○ "}{d.quotes.text}</span>
       </div>
-      <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-3">
+      <div className="flex flex-wrap divide-x divide-line">
         {rows.slice(0, 3).map((r) => (
-          <button key={r.symbol} className="bg-bg-0 px-3.5 py-2.5 text-left transition-colors hover:bg-bg-2" onClick={() => nav("/replay")} title="Open a stored session in the replay">
+          <button key={r.symbol} className="min-w-[240px] px-3.5 py-2.5 text-left transition-colors hover:bg-bg-2" onClick={() => nav("/replay")} title="Open a stored session in the replay">
             <div className="flex items-baseline gap-2"><span className="num text-[15px] font-medium">{r.symbol}</span><span className="num text-xs dim">{r.sessions} sessions</span></div>
             <div className="num mt-0.5 text-[11.5px] dim">{r.first} → {r.last}</div>
             <div className="num text-[11.5px] dim">{(r.bars / 1e6).toFixed(1)}M bars · {r.with_trades.toLocaleString()} contract-sessions · {r.provider}</div>
@@ -209,7 +198,6 @@ function Stored({ onPick }: { onPick: (text: string) => void }) {
 export function Landing() {
   const nav = useNavigate();
   const meta = useAiMeta();
-  const advanced = useUi((u) => u.mode) === "advanced";
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"quick" | "review">("quick");
   const [q, setQ] = useState("");
@@ -223,7 +211,7 @@ export function Landing() {
   const start = async (text: string) => {
     setBusy(true);
     try {
-      const s = await api.post<any>("/api/ai/sessions", { title: text.slice(0, 70) });
+      const s = await api.post<any>("/api/ai/sessions", { title: text });
       if (mode !== (meta.data?.exec_mode || "quick")) await api.post(`/api/ai/sessions/${s.id}/mode`, { exec_mode: mode });
       sessionStorage.setItem(`lab-first-${s.id}`, text);
       nav(`/lab/${s.id}`);
@@ -233,112 +221,38 @@ export function Landing() {
     }
   };
   const real = (cov.data || []).filter((r) => !r.synthetic && r.symbol !== "VIX");
-  const groups: { title: string; items: string[] }[] = meta.data?.example_groups || [];
-  const icons = [Search, FlaskConical, Sparkles];
-  const firstRun = ob.data && (!ob.data.onboarded || !ob.data.has_data);
+  const firstRun = ob.data && !ob.data.has_data;
   return (
     <div className="lab h-full overflow-auto">
-      <div className="mx-auto w-full max-w-[960px] px-6 pb-16 pt-[7vh]">
-        <div className="eyebrow mb-3 flex items-center gap-2"><Sparkles className="size-3.5 text-accent" /> Explore</div>
-        <h1>What do you want to find out about the market?</h1>
-        <p className="mt-2 max-w-[660px] text-[15px] soft">
-          Ask in plain English. Strata plans the analysis, runs it on real history, and shows what it assumed, what it found and how far to trust it.
+      <div className="mx-auto w-full max-w-[960px] px-[34px] pb-16 pt-[26px]">
+        <h1 tabIndex={-1}>Notebook</h1>
+        <p className="mt-1.5 max-w-[660px] text-[14px] soft">
+          Strata’s own reader turns a question into a study or a backtest here and keeps every step on one page. For a conversation with Claude Code, use Ask.
         </p>
         <div className="mt-6">
           <Composer ref={comp} big autoFocus onSend={start} busy={busy} mode={mode} onMode={setMode} placeholder="e.g. Does SPY tend to recover after large down days, even after controlling for volatility?" />
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs dim">
-          <InterpreterChip />
-          {cov.isSuccess && (real.length ? (
-            <Tip content={real.map((r) => `${r.symbol}: ${r.daily ? `${r.daily.first} to ${r.daily.last}` : "no daily history"}`).join("\n")}>
-              <span className="chip"><Database className="size-3.5" />Real data stored: {real.map((r) => r.symbol).slice(0, 5).join(", ")}</span>
-            </Tip>
-          ) : <span className="chip"><Database className="size-3.5" />No data stored yet</span>)}
-          <span>Nothing is simulated, and no paid data is ever fetched without your approval.</span>
-        </div>
+        <p className="mt-3 text-[12.5px] dim">{cov.isSuccess ? (real.length ? `Stored here: ${real.map((r) => r.symbol).slice(0, 8).join(", ")}. ` : "No price history is stored yet. ") : ""}Nothing that costs money is fetched without your yes.</p>
 
         <Stored onPick={(t) => comp.current?.set(t)} />
 
         {firstRun && <Onboarding ob={ob.data} onAsk={start} />}
 
         {ob.data?.has_data && (
-          <div className="mt-6" data-testid="suggestions">
-            <div className="mb-2 text-[13px] font-medium">Questions your stored data can answer now</div>
-            <div className="grid gap-2 md:grid-cols-2">
-              {ob.data.suggestions.map((x: any) => (
-                <button key={x.text} onClick={() => (x.ready ? start(x.text) : comp.current?.set(x.text))} disabled={busy} title={x.ready ? "Run this question" : `Needs ${x.needs}`}
-                  className="card flex items-start gap-2.5 px-3.5 py-2.5 text-left text-[13px] soft transition-colors hover:border-accent/60 hover:text-fg">
-                  <span className={cn("mt-0.5 shrink-0 text-[11px]", x.ready ? "text-up" : "text-warn")}>{x.ready ? "●" : "○"}</span>
-                  <span className="min-w-0 flex-1">{x.text}<span className="mt-0.5 block text-[11px] dim">{x.ready ? `uses ${x.needs}` : `needs ${x.needs}, not stored yet`}</span></span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="mt-7 grid gap-3 md:grid-cols-3" data-testid="workflows">
-          {WORKFLOWS.map((w) => (
-            <div key={w.id} className="card flex flex-col px-4 py-3.5" style={{ borderTopColor: w.tone, borderTopWidth: 2 }}>
-              <div className="flex items-center gap-2 text-[14px] font-medium"><w.icon className="size-4" style={{ color: w.tone }} />{w.title}</div>
-              <div className="mt-1 text-xs soft">{w.line}</div>
-              <div className="mt-2.5 flex flex-col gap-1">
-                {w.id === "explore" && <button className="flex items-baseline gap-2 text-left text-[13px] hover:text-accent-2" onClick={() => comp.current?.focus()}><ArrowRight className="size-3 shrink-0 self-center dim" /><span>Ask a question</span><span className="truncate text-[11px] dim">the box above</span></button>}
-                {w.links.map(([l, to, d]) => <button key={to} className="flex items-baseline gap-2 text-left text-[13px] hover:text-accent-2" onClick={() => nav(to)}><ArrowRight className="size-3 shrink-0 self-center dim" /><span className="shrink-0">{l}</span><span className="truncate text-[11px] dim">{d}</span></button>)}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {advanced && (
-          <>
-            <div className="mt-7 grid gap-3 md:grid-cols-3" data-testid="start-points">
-              {([
-                [ListChecks, "Investigate a hypothesis", "A broad question becomes a bounded plan: every configuration listed before it runs, a final test period kept untouched.", () => comp.current?.set("Investigate whether SPY tends to reverse following large down days.")],
-                [BookOpenText, "Browse market behaviour", "Reproducible studies of gaps, opening ranges, streaks and volatility, computed on your stored data.", () => nav("/encyclopedia")],
-                [Grid3x3, "Explore sensitivity", "See a result across two assumptions at once, with thin samples and stable regions marked.", () => nav("/sensitivity")],
-              ] as const).map(([I, t, d, go]) => (
-                <button key={t} onClick={go} className="card flex items-start gap-3 px-4 py-3 text-left transition-colors hover:border-accent/60">
-                  <I className="mt-0.5 size-[18px] shrink-0 text-accent" /><span><span className="block text-[13.5px] font-medium">{t}</span><span className="mt-0.5 block text-xs dim">{d}</span></span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {groups.map((g, gi) => {
-                const I = icons[gi % 3];
-                return (
-                  <div key={g.title} className="min-w-0">
-                    <div className="mb-2 flex items-center gap-2 text-[13px] font-medium"><I className="size-4 text-accent" />{g.title}</div>
-                    <div className="flex flex-col gap-2">
-                      {g.items.map((x) => (
-                        <button key={x} onClick={() => comp.current?.set(x)} onDoubleClick={() => start(x)} title="Click to edit, double-click to run"
-                          className="card px-3.5 py-2.5 text-left text-[13px] soft transition-colors hover:border-accent/60 hover:text-fg">{x}</button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {ob.data && (ob.data.unlock || []).length > 0 && (
-          <div className="mt-8" data-testid="unlock">
-            <div className="mb-2 flex items-center gap-3"><div className="text-[13px] font-medium">More data unlocks more</div><span className="flex-1" /><button className="btn quiet sm" onClick={() => nav("/data?tab=sources")}>All sources<ArrowRight /></button></div>
-            <div className="grid gap-2 md:grid-cols-2">
-              {ob.data.unlock.slice(0, 4).map((u: any) => (
-                <button key={u.id} onClick={() => nav("/data?tab=sources")} className="card px-3.5 py-2.5 text-left transition-colors hover:border-line-2 hover:bg-bg-2">
-                  <div className="flex items-center gap-2 text-[13px] font-medium"><span className="truncate">{u.name}</span><span className="flex-1" /><span className={cn("shrink-0 text-[11px] font-normal", u.status === "verified" ? "text-up" : "text-warn")}>{u.status === "verified" ? "● verified here" : `○ ${u.status}`}</span></div>
-                  <div className="mt-0.5 line-clamp-2 text-xs soft">{u.what}</div>
-                  <div className="mt-1 line-clamp-1 text-[11px] dim">{u.history} · {u.cost}</div>
-                </button>
-              ))}
-            </div>
+          <div className="mt-7" data-testid="suggestions">
+            <h2 className="mb-1.5 !text-[14px]">Questions your stored data can answer now</h2>
+            {ob.data.suggestions.map((x: any) => (
+              <button key={x.text} onClick={() => (x.ready ? start(x.text) : comp.current?.set(x.text))} disabled={busy} title={x.ready ? "Run this question" : `Needs ${x.needs}`}
+                className="flex w-full items-baseline gap-4 border-t border-line py-2 text-left text-[13.5px] hover:text-accent-2">
+                <span className="min-w-0 flex-1">{x.text}</span><span className={cn("shrink-0 text-[12px]", x.ready ? "dim" : "text-warn")}>{x.ready ? x.needs : `needs ${x.needs}, not stored yet`}</span>
+              </button>
+            ))}
           </div>
         )}
 
         <div className="mt-10">
           <div className="mb-3 flex items-center gap-3">
-            <h2 className="flex items-center gap-2"><BookOpen className="size-[18px] dim" />Your research</h2>
+            <h2 className="!text-[14px]">Your notebooks</h2>
             <span className="flex-1" />
             <div className="relative w-64">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
@@ -358,7 +272,7 @@ export function Landing() {
                 <button className="btn quiet sm !px-1.5 opacity-0 group-hover:opacity-100" title="Delete this notebook" aria-label="Delete notebook"
                   onClick={async (e) => {
                     e.stopPropagation();
-                    if (!confirm(`Delete "${b.title}"? Its runs are kept under Backtests, and the experiment registry keeps the record of what it tested.`)) return;
+                    if (!confirm(`Delete "${b.title}"? Its runs are kept under All tools, Earlier backtests, and the experiment registry keeps the record of what it tested.`)) return;
                     await api.del(`/api/ai/sessions/${b.id}`);
                     queryClient.invalidateQueries({ queryKey: ["notebooks"] });
                   }}><Trash2 /></button>

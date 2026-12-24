@@ -8,18 +8,21 @@ import { toast } from "sonner";
 import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Pnl, Stat, SyntheticBadge, Warnings, type Col } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { Button, Field, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
+import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useRun } from "@/lib/api";
 import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL, tone } from "@/lib/format";
 import { useBuilder, useUi } from "@/lib/store";
 import type { RunRow, Trade } from "@/lib/types";
 import { runPage } from "./runPage";
-import { staleLine3 } from "../v12/format";
+import { staleLine } from "@/app/stale";
 
 export function RunDetail({ id }: { id: string }) {
   const run = useRun(id, true);
   const job = useJob(run.data && ["queued", "running"].includes(run.data.status) ? id : null);
   if (run.isLoading) return <Loading />;
+  if (missing(run.error)) return <NoSuch what="run" />;
   if (run.error) return <ErrorBox className="m-3" error={run.error} />;
   const r = run.data!;
   if (r.status === "queued" || r.status === "running") {
@@ -53,7 +56,7 @@ export function RunDetail({ id }: { id: string }) {
         <div className="p-3 space-y-2">
           {/* recheck G: `message` is the last progress message ("session 2021-12-27 (501/1496)"), not the error: the error is the one stored.
               A run that failed with an exception stores the error as its message too: that is not said twice as where it stopped. */}
-          <ErrorBox error={`Run ${r.status}: ${(r.error || "no error was recorded").slice(0, 3000)}${r.message && !(r.error || "").startsWith(r.message) && r.message !== r.status ? `\n\nWhere it stopped: ${r.message}` : ""}`} />
+          <ErrorBox error={`${r.status === "error" ? "This run did not finish." : `This run is ${r.status}.`} ${failureSentence(r.error)}${r.message && !(r.error || "").startsWith(r.message) && r.message !== r.status ? `\n\nWhere it stopped: ${r.message}` : ""}`} />
           <div className="flex items-center gap-3"><RerunButton run={r} /><RawLink id={id} /></div>
         </div>
       </div>
@@ -119,7 +122,7 @@ function NoResult({ run }: { run: RunRow }) {
             </ul>
           </div>
         )}
-        {run.error && <p><span className="text-muted">The record also notes: </span>{String(run.error).slice(0, 600)}</p>}
+        {run.error && <p><span className="text-muted">The record also notes: </span>{failureSentence(String(run.error)).slice(0, 600)}</p>}
         <div className="flex items-center gap-3 pt-1">
           <RawLink id={run.id} />
           <a className="text-xs text-fg-2 underline" href="/results">Back to the list of runs</a>
@@ -181,7 +184,7 @@ function RunNotices({ run }: { run: RunRow }) {
   return (
     <div className="border-b border-line px-3 py-2 text-xs text-fg-2" role="note" data-testid="run-notices">
       {/* recheck E: the Library lists exactly these runs (the same notices, plan/library.py _run_stale) at level "affected", in these words */}
-      <span className="text-warn">{staleLine3({ level: "affected" })}.</span> {list.join(" ")}
+      <span className="text-warn">{staleLine({ level: list.every((x) => /^It was calculated by engine/.test(x)) ? "older" : "affected" })}.</span> {list.join(" ")}
       {run.kind !== "study" && <span className="text-muted"> Re-run calculates it again and keeps this one.</span>}
     </div>
   );
@@ -351,16 +354,16 @@ function Performance({ res, trades, mode }: { res: any; trades?: Trade[]; mode: 
     return [
       { type: "area" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.equity[i]) })), options: { lineColor: C.accent, topColor: "rgba(232,163,61,0.22)", bottomColor: "rgba(232,163,61,0.0)", title: "strategy" } },
       { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: s.benchmark[i] === null ? undefined : conv(s.benchmark[i]) })).filter((p) => p.value !== undefined), options: { color: "#4c8dff", lineWidth: 1, title: `buy & hold ${res.meta.benchmark}`, priceScaleId: "left" } },
-      { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.cash[i]) })), options: { color: "#535d6e", lineWidth: 1, lineStyle: 2, title: "cash" } },
+      { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.cash[i]) })), options: { color: "#827c72", lineWidth: 1, lineStyle: 2, title: "cash" } },
     ];
   }, [s, mode, trades, init, res.meta.benchmark]);
   const dd = useMemo(() => [{ type: "area" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.drawdown[i] * 100 })), options: { lineColor: C.down, topColor: "rgba(239,83,80,0.05)", bottomColor: "rgba(239,83,80,0.35)", invertFilledArea: true, lineWidth: 1 } }], [s]);
-  const rs = useMemo(() => [{ type: "line" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.rolling_sharpe[i] })).filter((p: any) => p.value !== null), options: { color: C.info, lineWidth: 1 }, priceLines: [{ price: 0, color: "#535d6e" }] }], [s]);
+  const rs = useMemo(() => [{ type: "line" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.rolling_sharpe[i] })).filter((p: any) => p.value !== null), options: { color: C.info, lineWidth: 1 }, priceLines: [{ price: 0, color: "#827c72" }] }], [s]);
   const bp = useMemo(() => [{ type: "histogram" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.bp_used[i], color: "rgba(76,141,255,0.55)" })) }], [s]);
   return (
     <div className="grid grid-cols-3 gap-px bg-line">
       <Panel className="col-span-3 border-0" title={mode === "risk" ? "Cumulative R (P&L ÷ buying power at risk, by exit date)" : `Equity vs benchmarks ${mode === "pct" ? "(% return)" : "($)"}`} right={<span className="text-2xs text-muted">orange strategy & grey cash @ {pct(res.config.capital.cash_benchmark_rate, 1)} (right axis) · blue buy & hold (left axis)</span>}>
-        <LWChart series={series} height={300} extra={{ leftPriceScale: { visible: mode !== "risk", borderColor: "#1f2631" } }} />
+        <LWChart series={series} height={300} extra={{ leftPriceScale: { visible: mode !== "risk", borderColor: "#262a32" } }} />
       </Panel>
       <Panel className="border-0" title="Underwater (drawdown %)"><LWChart series={dd} height={170} /></Panel>
       <Panel className="border-0" title="Rolling Sharpe (63 sessions)"><LWChart series={rs} height={170} /></Panel>
@@ -389,8 +392,8 @@ function Distribution({ res, trades, mode }: { res: any; trades?: Trade[]; mode:
       tooltip: { formatter: (p: any) => `${months[p.value[0]]} ${years[p.value[1]]}: ${p.value[2]}%` },
       xAxis: { type: "category", data: months, splitArea: { show: false } },
       yAxis: [{ type: "category", data: years }, { type: "category", data: yearly.map((y) => `${(y * 100).toFixed(1)}%`), position: "right", axisLabel: { color: C.fg } }],
-      visualMap: { min: -mx, max: mx, show: false, inRange: { color: ["#ef5350", "#3a1f22", "#141922", "#16332f", "#26a69a"] } },
-      series: [{ type: "heatmap", data, label: { show: true, formatter: (p: any) => (p.value[2] === null ? "" : p.value[2].toFixed(1)), fontSize: 10, color: "#d6dce5", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 2 } }],
+      visualMap: { min: -mx, max: mx, show: false, inRange: { color: ["#e8705b", "#3a1f22", "#141922", "#16332f", "#45b58f"] } },
+      series: [{ type: "heatmap", data, label: { show: true, formatter: (p: any) => (p.value[2] === null ? "" : p.value[2].toFixed(1)), fontSize: 10, color: "#ece8e0", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 2 } }],
     };
   }, [res]);
   const mfe = useMemo(() => trades && ({
@@ -473,7 +476,7 @@ function TradesTab({ runId, trades }: { runId: string; trades?: Trade[] }) {
     { key: "vix", label: "VIX", align: "r", render: (t) => <span className="num text-fg-2">{num(t.entry_vix, 1)}</span>, sort: (t) => t.entry_vix },
     { key: "exit_reason", label: "Exit", render: (t) => <span className={cn(["stop_loss", "trailing_stop", "underlying_stop", "margin_call", "strike_breach"].includes(t.exit_reason) ? "text-down" : t.exit_reason === "profit_target" ? "text-up" : "text-fg-2")}>{REASON_LABEL[t.exit_reason] || t.exit_reason}</span>, sort: (t) => t.exit_reason },
     { key: "flags", label: "Flags", render: (t) => <span className="text-2xs text-warn" title={t.flags.join(", ")}>{t.flags.map(flagWords).join("; ")}</span> },
-    { key: "go", label: "", render: (t) => <PlayCircle className="size-3.5 text-faint" /> },
+    { key: "go", label: "", render: () => <PlayCircle className="size-3.5 text-faint" /> },
   ];
   return (
     <div className="flex h-full flex-col">

@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { fixedLikeServer } from "@/pages/v12/format";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -7,11 +8,12 @@ export function cn(...inputs: ClassValue[]) {
 
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
+/** Rounded as the server and the newer pages round: first to the cent it is, half to even. An amount that rounds to nothing has no sign. */
 export function money(x: number | null | undefined, dp = 0, sign = false): string {
   if (!isNum(x)) return "—";
-  const s = Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
-  const pre = x < 0 ? "-" : sign && x > 0 ? "+" : "";
-  return `${pre}$${s}`;
+  const v = Number(fixedLikeServer(dp < 2 ? Number(fixedLikeServer(x, 2)) : x, dp));
+  const pre = v < 0 ? "-" : sign && v > 0 ? "+" : "";
+  return `${pre}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 }
 export function pct(x: number | null | undefined, dp = 1, sign = false): string {
   if (!isNum(x)) return "—";

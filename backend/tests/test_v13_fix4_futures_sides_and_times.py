@@ -100,17 +100,17 @@ def _record(p: T.FuturesStudy, out: dict) -> dict:
 def test_a_study_of_both_sides_gives_each_side_its_own_headline_figure_and_interval():
     p = T.FuturesStudy.model_validate({"symbol": "NQ", "bar_minutes": 5, "measure": {"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"},
                                                                                     "target": 10, "stop": 5, "side": "both"}})
-    out = studies.run(_fp_frame(), _info(5), NQ, p)
+    out = studies.run(_fp_frame(15), _info(5), NQ, p)  # 15 dates: V14 gives no interval for fewer (FU11; there were 12)
     assert out["check"]["agree"] and out["status"] == "confirmed"
     f = out["result"]["figures"]
-    assert (f["long"]["target_first"], f["long"]["stop_first"], f["short"]["target_first"], f["short"]["stop_first"]) == (4, 8, 8, 4)
+    assert (f["long"]["target_first"], f["long"]["stop_first"], f["short"]["target_first"], f["short"]["stop_first"]) == (5, 10, 10, 5)
     iv = out["intervals"]
     assert iv["target_first_percent:long"] is not None and iv["target_first_percent:short"] is not None  # was: the pooled interval only
     lo, hi = iv["target_first_percent:long"]
     assert lo <= f["long"]["target_first_percent"] <= hi
     h = run.headline(_record(p, out))
-    assert h.startswith(f"Long: target first on 33.3% of 12 decided (95% interval {lo:.1f} to {hi:.1f}); short: target first on 66.7% of 12 decided (95% interval ")
-    assert "Both sides together: target first on 50.0% of the 24 entries decided" in h
+    assert h.startswith(f"Long: target first on 33.3% of 15 decided (95% interval {lo:.1f} to {hi:.1f}); short: target first on 66.7% of 15 decided (95% interval ")
+    assert "Both sides together: target first on 50.0% of the 30 entries decided" in h
 
 
 def test_a_study_of_one_side_keeps_one_figure_and_one_interval():
@@ -122,10 +122,11 @@ def test_a_study_of_one_side_keeps_one_figure_and_one_interval():
 
 
 # ------------------------------------------------------------------ sessions: the range is ranked and has an interval (triage A17)
-def _sessions_frame(n_days: int = 12) -> pl.DataFrame:
-    """SYNTHETIC 30-minute bars from 03:00 to 12:00 New York on 12 January weekdays (London 08:00-13:00 = 03:00-08:00 New York in
-    winter). London: one bar reaches 130 from 100 (high +30 above the open, range 30). New York morning (09:30-12:00): one bar
-    reaches 110 and 60 (high +10, range 50). So London has the larger high above the open, New York morning the larger range."""
+def _sessions_frame(n_days: int = 20) -> pl.DataFrame:
+    """SYNTHETIC 30-minute bars from 03:00 to 12:00 New York on 20 January weekdays (London 08:00-13:00 = 03:00-08:00 New York in
+    winter). London: one bar reaches 130 from 100 (high +30 above the open, range 30), on every second date 140. New York morning
+    (09:30-12:00): one bar reaches 110 and 60 (high +10, range 50), on every second date 110 and 50. So London has the larger high
+    above the open (35 on average), New York morning the larger range (55)."""
     recs, d, k = [], date(2026, 1, 5), 0
     while k < n_days:
         if d.weekday() < 5:
@@ -134,9 +135,9 @@ def _sessions_frame(n_days: int = 12) -> pl.DataFrame:
                 ny = t.astimezone(NY)
                 o = h = l = c = 100.0
                 if (ny.hour, ny.minute) == (4, 0):
-                    h = 130.0
+                    h = 130.0 + 10 * (k % 2)
                 if (ny.hour, ny.minute) == (10, 0):
-                    h, l = 110.0, 60.0
+                    h, l = 110.0, 60.0 - 10 * (k % 2)
                 recs.append({"ts": t, "open": o, "high": h, "low": l, "close": c, "volume": 1.0, "open_interest": None, "trade_date": d,
                              "series": "NQZ2026", "contract": "NQZ2026", "segment": 0, "adj": 0.0, "bar_seconds": 1800})
                 t += timedelta(minutes=30)
@@ -150,13 +151,15 @@ def test_a_sessions_study_ranks_by_the_range_and_gives_the_range_an_interval():
     out = studies.run(_sessions_frame(), _info(30), NQ, p)
     assert out["check"]["agree"] and out["status"] == "confirmed", out["check"]
     f = out["result"]["figures"]
-    assert (f["london"]["mean_range_points"], f["ny_morning"]["mean_range_points"]) == (30.0, 50.0)
+    assert (f["london"]["mean_range_points"], f["ny_morning"]["mean_range_points"]) == (35.0, 55.0)
     assert f["ranked_by_mean_up_points"] == ["london", "ny_morning"]
     assert f["ranked_by_mean_range_points"] == ["ny_morning", "london"]          # the session's size; both calculations agree on it
     assert list(out["intervals"])[:2] == ["mean_range_points:london", "mean_range_points:ny_morning"]  # first, so the page charts it first
-    assert out["intervals"]["mean_range_points:ny_morning"] == [50.0, 50.0]
+    # V14 (FU11): 20 dates that differ. Twelve equal ones gave [50, 50], a certainty no sample has; none is given for such dates now. By hand: a run of
+    # five neighbours holds 3 dates of one range and 2 of the other, so four runs average 54 to 56 (1 draw in 16 at either end): 55 -/+ 1 x 1.8749
+    assert out["intervals"]["mean_range_points:ny_morning"] == [pytest.approx(53.125, abs=1e-3), pytest.approx(56.875, abs=1e-3)]
     h = run.headline(_record(p, out))
-    assert h.startswith("Largest mean range first: New York morning, London. London: mean range 30.0 points (95% interval 30.0 to 30.0) (median 30.0); ")
+    assert h.startswith("Largest mean range first: New York morning, London. London: mean range 35.0 points (95% interval 33.1 to 36.9) (median 35.0); ")
 
 
 # ------------------------------------------------------------------ the end of the data is named so, also on older records (item 3)

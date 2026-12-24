@@ -107,6 +107,7 @@ class RuleStrategy(Strategy):
             if leaf.type == "entry_times":  # open / close always have a tick, so only clock times can be unobservable
                 self.entry_minutes |= {cal.parse_hhmm(x) for x in str((leaf.params or {}).get("times", "")).replace(";", ",").split(",") if x.strip() and x.strip().lower() not in ("open", "close")}
         self.explicit_minutes = explicit_minutes(cfg.entry.conditions) | explicit_minutes(ex.custom)
+        self.every_minute = any(leaf.type == "plan_moments" for leaf in walk_leaves(cfg.entry.conditions))  # a research plan (Backtester._signal_ticks)
         self.tracker = SequenceTracker(cfg.entry.sequence)
         self.add_pending: dict[int, int] = {}  # root position id -> tick at which an add was first attempted (for reporting)
         self.fired_system: str | None = None  # the entry system behind the signal being worked
@@ -165,7 +166,7 @@ class RuleStrategy(Strategy):
         if pos.units >= orig:
             return pnl
         if value is None:
-            value = pos.mark_value if use_mid else pos.rec_close_value
+            value = pos.mid_value if use_mid else pos.rec_close_value
         return pos.trigger_entry_cash(use_mid) * pos.units / orig + value
 
     def _price_rules(self, pos: Position, pnl: float, open_pnl: float, commit: bool) -> tuple[list, float | None, float | None, float]:
@@ -410,9 +411,9 @@ class RuleStrategy(Strategy):
             directional = mv * (1 if d0 > 0 else -1)
             if ue.move_against_pct is not None:
                 against = abs(mv) if neutral else -directional
-                if against >= ue.move_against_pct:
+                if reached(against, ue.move_against_pct):
                     hits.append(("underlying_stop", f"underlying {spot:.2f} moved {mv:+.2f}% from entry {pos.entry_spot:.2f} ({'abs' if neutral else 'against'} {against:.2f}% >= {ue.move_against_pct:g}%)"))
-            if ue.move_for_pct is not None and not neutral and directional >= ue.move_for_pct:
+            if ue.move_for_pct is not None and not neutral and reached(directional, ue.move_for_pct):
                 hits.append(("underlying_target", f"underlying {spot:.2f} moved {mv:+.2f}% from entry {pos.entry_spot:.2f} in favour >= {ue.move_for_pct:g}%"))
             atr = pos.meta.get("entry_atr")
             if atr and not neutral:
@@ -531,7 +532,7 @@ class RuleStrategy(Strategy):
             elif st.underlying_for_pct is not None:
                 d0 = sum(l.ratio * (l.entry_greeks[0] if math.isfinite(l.entry_greeks[0]) else 0) * (l.multiplier if l.kind == "option" else 1) for l in pos.legs)
                 mv = (spot / pos.entry_spot - 1) * 100 * (1 if d0 > 0 else -1) if math.isfinite(spot) and abs(d0) >= 5 else float("nan")
-                if math.isfinite(mv) and mv >= st.underlying_for_pct:
+                if math.isfinite(mv) and reached(mv, st.underlying_for_pct):
                     why = f"underlying moved {mv:+.2f}% in favour >= {st.underlying_for_pct:g}%"
             else:
                 res, text = X.explain(st.when, X.Evaluator(ctx, pos))
@@ -636,6 +637,22 @@ class RuleStrategy(Strategy):
             exit_slip += pct * per * contracts  # execution.fill_price scales the per-share slippage by the percentage too
         return level + entry_slip + exit_slip
 
+    @staticmethod
+    def _whole(units: float) -> int:
+        """Whole units in what a budget pays for. 1,100 dollars at 1.10 a share are ten contracts, but 1.10 x 100 is 110.00000000000001 in the
+        computer: rounded down as it stood, it bought nine."""
+        return int(math.floor(units + 1e-9))
+
+    @staticmethod
+    def _too_thin(risk: float, contracts: float) -> str:
+        """"" or why no size follows from this much at risk (or paid) for one unit. A recorded price is known to a cent, so what a unit of
+        `contracts` option shares has at risk is known to a cent on each of them: less than that is a rounding, and a budget divided by
+        it is any number at all (V14, defect A3)."""
+        least = 0.01 * contracts
+        if not math.isfinite(risk) or risk >= least - 1e-9:
+            return ""
+        return f"sizing: one unit has {max(risk, 0.0):,.2f} at risk at these prices, less than one price step of its legs ({least:,.2f}), so no number of units follows from the budget"
+
     def _units(self, ctx: Context, sel) -> tuple[int, str]:
         s = self.cfg.sizing
         if s.daily_loss_stop:
@@ -654,7 +671,7 @@ class RuleStrategy(Strategy):
                 return 0, f"sizing expression could not be evaluated: {e}"
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 return 0, "sizing expression not evaluable: " + (", ".join(sorted(ev.missing)) or "it is not a number")
-            n = min(int(math.floor(v)), s.max_contracts)
+            n = min(self._whole(v), s.max_contracts)
             return (n, "") if n >= 1 else (0, f"sizing expression gives {v:g} units (below one)")
         if s.method == "atr_risk":
             atr = self._atr(ctx, s.atr_period)
@@ -672,8 +689,11 @@ class RuleStrategy(Strategy):
             if atr is None:
                 return 0, f"sizing: ATR({s.atr_period}) cannot be computed yet (not enough daily history)"
             risk = abs(dl) * atr * s.atr_multiple
+            thin = self._too_thin(risk, sum(x.leg.quantity * mult0 for x in sel if x.row >= 0))
+            if thin:
+                return 0, thin
             budget = s.pct / 100 * ctx.account.equity() * self.allocation
-            n = min(int(budget // risk) if risk > 0 else 0, s.max_contracts)
+            n = min(self._whole(budget / risk) if risk > 0 else 0, s.max_contracts)
             return (n, "") if n >= 1 else (0, f"sizing: {s.pct:g}% budget {budget:,.0f} < risk per unit {risk:,.0f} ({s.atr_multiple:g} x ATR {atr:.2f} x delta {abs(dl):.0f})")
         ch, _ = ctx.chain()
         mult = ctx.bt.metas[self.symbol].multiplier
@@ -704,8 +724,11 @@ class RuleStrategy(Strategy):
             debit = -cash  # premium paid for one unit (a credit position pays none)
             if debit <= 0:
                 return 0, "sizing by premium spent needs a position that is paid for (a debit); this one takes in a credit - size it by risk"
+            thin = self._too_thin(debit, contracts)
+            if thin:
+                return 0, thin
             budget = s.dollars if s.method == "premium_dollars" else s.pct / 100 * base
-            units = min(int(budget // debit), s.max_contracts)
+            units = min(self._whole(budget / debit), s.max_contracts)
             if units < 1 and s.at_least_one:
                 return 1, ""
             if units < 1:
@@ -714,7 +737,7 @@ class RuleStrategy(Strategy):
         if s.method in ("risk_pct", "risk_dollars"):
             single = len({x.expiration for x in sel if x.row >= 0}) <= 1
             _, ml = max_profit_loss(legs, shares, cash) if single else (None, math.inf)
-            maxloss = ml if ml is not None and math.isfinite(ml) and ml > 0 else bpr
+            maxloss = ml if ml is not None and math.isfinite(ml) else bpr  # nothing to lose at expiration (a collar at its floor): no size follows from that
             risk = maxloss
             sl = self.cfg.exits.stop_loss
             if s.risk_basis == "stop" and sl.enabled:
@@ -723,8 +746,11 @@ class RuleStrategy(Strategy):
                     risk = min(at_stop, maxloss)
         else:
             risk = bpr
+        thin = self._too_thin(risk, contracts)
+        if thin:
+            return 0, thin
         budget = s.dollars if s.method == "risk_dollars" else s.pct / 100 * base
-        units = int(budget // risk) if math.isfinite(risk) and risk > 0 else 0
+        units = self._whole(budget / risk) if math.isfinite(risk) and risk > 0 else 0
         units = min(units, s.max_contracts)
         if units < 1 and s.at_least_one and math.isfinite(risk) and risk > 0:
             return 1, ""
@@ -814,7 +840,14 @@ class RuleStrategy(Strategy):
             else:
                 self._reject(ctx, pd, "no_contract", why)
             return
+        no_price = ctx.bt.impossible_price(sel, ctx, self.symbol)  # before the size, which is worked out from this price
+        if no_price and not waited_out:
+            pd["last_reason"] = no_price  # as for a contract that has not traded: its legs may trade again in the next minutes
+            return
         self.pending = None
+        if no_price:
+            self._reject(ctx, pd, "rejected", no_price, "entry_rejected")
+            return
         ue = self.cfg.exits.underlying
         entry_atr = self._atr(ctx, ue.atr_period) if ue.needs_atr() else None
         if ue.needs_atr() and entry_atr is None:

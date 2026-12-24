@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import date
 from typing import Callable
 
 from strata.plan import agree, render, schema as S, stats, validate as V
@@ -214,6 +215,8 @@ def state(m: dict, measure: S.Node, who: str = "", plan=None) -> str:
             return f"There is no {of[:-1] if of.endswith('s') else of} with a value."
         sg = _signed(measure.value)
         f = lambda x: fmt_measure(x, measure, plan)  # noqa: E731
+        if m["n"] == 1:
+            return f"On the one {of[:-1] if of.endswith('s') else of} with a value, {render.value(measure.value)} is {f(m['mean'])}."
         tail = f"; it is above zero on {pct(100 * m['share_positive'])} of them" if sg and m.get("share_positive") is not None else ""
         return (f"Across {m['n']:,} {of}, {render.value(measure.value)} averages {f(m['mean'])} (median {f(m['median'])}; from {f(m['min'])} to {f(m['max'])}){tail}.")
     if t == "time_distribution":
@@ -287,8 +290,12 @@ def headline(plan: S.Study, a: dict) -> str:
             bits.append(f"{g.label}: {_group_figure(r['measure'], g.measure or plan.measure, plan)}")
         diff = ""
         ms = [r["measure"] for r in a.get("groups") or []]
-        if len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
-            diff = f" The difference is {abs(ms[0]['percent'] - ms[1]['percent']):.1f} percentage points."
+        from strata.plan import insight
+        ground = insight.same_ground(a)
+        if ground:
+            diff = " " + insight.ground_words(ground, lambda i, x: fmt_measure(x, plan.groups[i].measure or plan.measure, plan))
+        elif len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
+            diff = f" The difference is {abs(insight._points(ms[0]['percent'], ms[1]['percent'])):.1f} percentage points."   # of the two shares as they stand there
         return f"{sym}. " + "; ".join(bits) + "." + diff
     if plan.split_by is not None:
         rows = a.get("split") or []
@@ -466,6 +473,22 @@ def run_study(plan: S.Study, store=None, calculators: tuple[Callable, Callable] 
     return out
 
 
+def _not_stored_note(plan: S.Study, sessions: dict | None, store) -> list[str]:
+    """Which exchange days inside the period have no prices, by name: they are not counted, and the day before one is followed by the day after it (V14: this was not said)."""
+    from strata.core import calendar as cal
+    from strata.plan import insight as I
+    if not I.not_stored(sessions):
+        return []
+    from strata.data.store import MarketStore
+    have = {str(d)[:10] for d in (store or MarketStore()).read_daily(plan.symbol)["date"].to_list()}
+    gone = [d.isoformat() for d in cal.trading_days(*(date.fromisoformat(str(sessions[k])) for k in ("first", "last"))) if d.isoformat() not in have]
+    if not gone:
+        return []
+    named, one = ", ".join(I.day_words(d) for d in gone[:5]), len(gone) == 1
+    return [f"No price of {plan.symbol} is stored for {len(gone):,} exchange {'day' if one else 'days'} in between ({named}{'' if len(gone) <= 5 else ' and others'}). {'It is' if one else 'They are'} "
+            "not counted, and where the question looks at the day before or the day after, the nearest stored day was taken."]
+
+
 def _run_one(plan: S.Study, store=None, calculators: tuple[Callable, Callable] | None = None) -> dict:
     first, second = calculators or _calculators()
     t0 = time.time()
@@ -499,7 +522,7 @@ def _run_one(plan: S.Study, store=None, calculators: tuple[Callable, Callable] |
     out["status"] = "confirmed" if (a.get("selected") or (a.get("measure") or {}).get("type") == "count" or plan.groups) else "empty"
     out["headline"] = headline(plan, a)
     out["figures"] = _all_figures(plan, a)
-    out["notes"] = notes(plan, a) + render.ex_dividend_note(plan, a.get("selected") or [], store)
+    out["notes"] = notes(plan, a) + _not_stored_note(plan, a.get("sessions"), store) + render.ex_dividend_note(plan, a.get("selected") or [], store)
     out["_raw"] = {"first": a}
     return out
 
@@ -733,18 +756,12 @@ def _all_figures(plan: S.Study, a: dict) -> dict:
             f = {"label": g.label, "reading": render.group(g, i, shared=bool(plan.where)), "sessions": (r.get("sessions") or {}).get("in_period"), "selected": len(r.get("selected") or []),
                  "not_evaluable": len(r.get("not_evaluable") or []), "measure": figures(r.get("measure") or {}, g.measure or plan.measure)}
             out["groups"].append(f)
-        ms = [(g, r.get("measure") or {}) for g, r in zip(plan.groups, a["groups"])]
-        if len(ms) == 2:
-            (g1, m1), (g2, m2) = ms
-            if m1.get("type") == m2.get("type") == "frequency":
-                tp = stats.two_proportions(m1["k"], m1["n"], m2["k"], m2["n"])
-                if tp:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_points": tp["difference_points"], "p_value": tp["p_value"], "method": tp["method"]}
-            elif m1.get("type") == m2.get("type") == "statistics":
-                tm = stats.two_means([v for _, v in m1.get("values") or []], [v for _, v in m2.get("values") or []])
-                if tm:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_of_means": tm["difference"], "p_value": tm["p_value"], "method": "welch"}
-            stats.withhold_difference(out.get("difference"), max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
+        from strata.plan import insight
+        diff = insight.groups_apart(a)
+        if diff:
+            g1, g2 = plan.groups
+            out["difference"] = {"between": [g1.label, g2.label], **diff}
+            stats.withhold_difference(out["difference"], max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
     return out
 
 

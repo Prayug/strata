@@ -47,11 +47,16 @@ enum Log {
         try? fm.moveItem(atPath: path, toPath: old)
     }
 
-    static func tail(_ path: String, lines: Int) -> [String] {
+    static func size(_ path: String) -> UInt64 {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? UInt64 ?? 0
+    }
+
+    /// The last lines of a file, or of what was written to it `from` a size it had.
+    static func tail(_ path: String, lines: Int, from: UInt64 = 0) -> [String] {
         guard let h = FileHandle(forReadingAtPath: path) else { return [] }
         defer { try? h.close() }
         let size = h.seekToEndOfFile()
-        h.seek(toFileOffset: size > 120_000 ? size - 120_000 : 0)
+        h.seek(toFileOffset: max(from > size ? 0 : from, size > 120_000 ? size - 120_000 : 0))
         let text = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
         return Array(text.split(separator: "\n", omittingEmptySubsequences: true).suffix(lines)).map(String.init)
     }

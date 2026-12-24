@@ -29,6 +29,18 @@ Reused instead of rewritten: `research.robust.stationary_indices` (Politis-Roman
 `research/ledger.py` (the V8 study registry and its ledger) were read and not reused: they record studies, not strategy
 configurations with per-session vectors, and have no notion of splits or roles.
 
+## Your own record beside a closed one (V14)
+
+A record merged from several teams' registries (`<data folder>/lab` with a `program.json`) is read and never written. What is asked after that is kept in
+`<data folder>/lab-own`: the same files, chains and rules in a folder of its own, created when the first question is asked. `backend/strata/own_lab.py` holds it
+(outside `strata/lab`, whose files are hashed into every evaluation).
+
+It is not a fresh start. The rules tried (distinct configurations: one tried in both records is one), the candidates of the Benjamini-Hochberg step, the three
+candidates per idea and the final test years are read over both records together. A candidate that makes nearly the same trades as one of the closed
+record whose final years were seen there finds them spent here, whatever its rule is called: 80% of the trades of either one, or results that move together. The page lists both records and marks your own ideas; an idea of the closed record can be run again, and that evaluation
+is written into yours. The closed folder is not touched by any of it (`backend/tests/test_v14_own_lab.py` compares it byte for byte). Leaving the page out, `python -m strata.lab`
+works on one folder at a time (`--registry`).
+
 ## The spec
 
 ```json

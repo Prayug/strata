@@ -34,7 +34,7 @@ from strata.data.store import MarketStore
 ALPACA_HOW = ["Create a free account at https://app.alpaca.markets/signup (an email address is enough for a Paper Only Account).",
               "In the dashboard, with the account switcher on Paper, open API Keys in the right sidebar of the Home page and choose Generate New Keys.",
               "In Strata open Settings, find the panel \"Connect a free Alpaca account\", paste the Key ID and the Secret, and press Save and test.",
-              "Then run the access test: Data -> Readiness -> Run the access test (or `strata access alpaca` in a terminal). It makes read-only requests and reports, per period, which expired contracts return observations."]
+              "Then open Data, Get more, and press Run the access test (`strata access alpaca` does the same). It makes read-only requests and reports, per period, which expired contracts return observations."]
 
 # V13 (final walk D1): a server started with STRATA_OFFLINE=1 sends nothing to any provider. The access check used to send its four
 # unauthenticated requests anyway ("Re-check without a key" in an offline copy reached data.alpaca.markets).
@@ -43,8 +43,8 @@ OFFLINE_SUMMARY = ("Not checked: Strata was started in offline mode, so it sends
 
 
 def offline() -> bool:
-    import os
-    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+    from strata.core import offline as mode
+    return mode.offline()
 
 
 def offline_report(symbol: str = "SPY") -> dict:

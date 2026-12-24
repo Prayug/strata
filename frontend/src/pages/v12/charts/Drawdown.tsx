@@ -46,4 +46,3 @@ export function Drawdown({ points, equity, mode = "percent", name = "Below the e
   );
 }
 
-export default Drawdown;

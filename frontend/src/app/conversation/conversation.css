@@ -1,0 +1,112 @@
+/* A conversation: one column of questions and answers divided by fine rules, and the box for the next question held at the bottom of
+   the window. The box has its own place in the column, so at the end of the page nothing is behind it. */
+.cv { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; padding-bottom: 0; }
+.cv a { color: var(--paper-2); text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.cv a:hover { color: var(--paper); }
+.cv a.lnk { color: var(--amber-2); text-decoration: none; }
+.cv a.lnk:hover { text-decoration: underline; }
+.cv a.skip-link { color: var(--ink-0); }
+.cv .up { color: var(--up); }
+.cv .down { color: var(--down); }
+.cv .q { color: var(--mute); }
+.cv-top { margin: 0; font-size: 13px; font-weight: 400; line-height: 1.5; color: var(--mute); outline: none; }
+.cv-top span::before { content: "·"; margin: 0 8px; color: var(--faint); }
+
+.turn { padding: 20px 0 28px; }
+.turn + .turn { border-top: 1px solid var(--rule); }
+.turn :is(a, button, summary) { scroll-margin: 16px 0 180px; }    /* a link reached with the keyboard is not behind the box */
+.turn-ask, .turn-a, .turn-now, .turn-end, .turn-foot { max-width: 760px; }
+.turn-top { display: flex; gap: 12px; margin: 0; font-size: 12.5px; color: var(--mute); }
+.turn-top time { flex: none; color: var(--faint); }
+.turn-q { margin: 2px 0 0; font-size: 15px; font-weight: 400; line-height: 1.5; color: var(--paper-2); white-space: pre-line; overflow-wrap: anywhere; outline: none; }
+.turn-q[data-cut] { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.turn-ask .lnk.quiet { margin-top: 4px; font-size: 13px; }
+
+/* the answer: its conclusion as on a result's own page, the rest as text */
+.turn-a { margin: 16px 0 0; }
+.turn-lead .v12-md p { margin: 0; font-family: var(--serif); font-size: 26px; font-weight: 500; line-height: 1.28; letter-spacing: -0.003em; text-wrap: pretty; }
+.turn-lead .v12-md :is(strong, em) { font-weight: inherit; font-style: inherit; }
+.turn-lead + .v12-md { margin-top: 12px; }
+.turn-a .v12-md { font-size: 15px; line-height: 1.6; color: var(--paper); overflow-wrap: anywhere; }
+.turn[data-status="running"] .turn-a .v12-md, .turn[data-status="stopped"] .turn-a .v12-md, .turn[data-status="failed"] .turn-a .v12-md { color: var(--paper-2); }
+.turn-a .v12-md > * { margin: 12px 0 0; }
+.turn-a .v12-md > :first-child { margin-top: 0; }
+.turn-a .v12-md :is(h3, h4, h5) { margin-top: 20px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.turn-a .v12-md strong { font-weight: 600; }
+.turn-a .v12-md :is(ul, ol) { padding-left: 20px; }
+.turn-a .v12-md ul { list-style: disc; }
+.turn-a .v12-md ol { list-style: decimal; }
+.turn-a .v12-md li + li, .turn-a .v12-md li > :is(ul, ol) { margin-top: 4px; }
+.turn-a .v12-md li::marker { color: var(--mute); }
+.turn-a .v12-md :is(.v12-md-code, .v12-md-rid code) { font: 0.88em var(--font-mono); }
+.turn-a .v12-md-rid { color: var(--amber-2); text-decoration: none; }
+.turn-a .v12-md-a { color: var(--amber-2); }
+.turn-a .v12-md-pre { padding: 11px 14px; background: var(--ink-1); font: 12.5px/1.55 var(--font-mono); overflow-x: auto; }
+.turn-a .v12-md blockquote { padding-left: 14px; border-left: 2px solid var(--rule-2); color: var(--paper-2); }
+.turn-a .v12-md hr { border: 0; border-top: 1px solid var(--rule); }
+.turn-a .v12-md-table { overflow-x: auto; }
+.turn-a .v12-md-table table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.turn-a .v12-md-table :is(th, td) { padding: 6px 20px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+.turn-a .v12-md-table th { font-size: 12.5px; font-weight: 400; color: var(--mute); }
+
+/* while it is written, and when it was not finished */
+.turn-now { margin: 14px 0 0; }
+.turn-doing { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; }
+.turn-doing .beat { flex: none; }
+.turn-doing > [role="status"] { min-width: 0; }
+.turn-clock { margin-left: auto; color: var(--mute); }
+.turn-doing .btn2 { flex: none; }
+.turn-end { margin: 16px 0 0; padding: 10px 14px 12px; border-left: 2px solid var(--rule-2); background: var(--ink-1); font-size: 14px; line-height: 1.5; color: var(--paper-2); }
+.turn-end.bad { border-left-color: var(--amber); }
+.turn-end p { margin: 0; }
+.turn-end p span { color: var(--paper); }
+.turn-end .btn2, .turn-end .q { margin-top: 10px; }
+.turn-steps { list-style: none; margin: 8px 0 0; padding: 0; }
+.turn-steps li { display: flex; gap: 16px; padding: 4px 0; border-top: 1px solid var(--rule); font-size: 13px; line-height: 1.5; color: var(--paper-2); }
+.turn-steps li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.turn-steps .st { flex: none; max-width: 45%; color: var(--mute); text-align: right; }
+.turn-steps [data-status="failed"] .st { color: var(--amber-2); }
+
+/* what it calculated */
+.cv-results { margin: 22px 0 0; max-width: 760px; }
+.cv-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.cv-res { padding: 9px 0 10px; border-bottom: 1px solid var(--rule); }
+.cv-res > a { display: block; color: inherit; text-decoration: none; }
+.cv-res b { font-size: 14.5px; font-weight: 500; line-height: 1.45; color: var(--paper); }
+.cv-res > a:hover b { text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.cv-res > a > span { display: block; margin-top: 1px; font-size: 14px; line-height: 1.5; color: var(--paper-2); }
+.cv-chg { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--mute); }
+.cv-res .cv-chg b { font-size: inherit; color: var(--paper-2); }
+.cv-chg summary { cursor: pointer; }
+.cv-chg ul { margin: 4px 0; padding-left: 18px; list-style: disc; }
+.cv-old { display: block; margin-top: 3px; font-size: 12.5px; color: var(--amber-2); }
+.cv-old[data-level="older"] { color: var(--mute); }
+.cv-none { margin: 0; min-height: 44px; font-size: 13.5px; color: var(--mute); }
+.cv-cmp { margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--mute); }
+.cv-box { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+.cv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.cv-tab :is(th, td) { padding: 7px 0 7px 18px; text-align: right; font-weight: 400; vertical-align: top; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+.cv-tab thead th { padding-top: 0; font-size: 12.5px; color: var(--mute); border-bottom-color: var(--rule-2); }
+.cv-tab th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.cv-tab tbody th a { color: var(--paper); text-decoration: none; }
+.cv-tab tbody th a:hover { text-decoration: underline; }
+.cv-tab small, .cv-tab .cv-chg { font-size: 12.5px; color: var(--mute); }
+.cv-tab .cv-chg { display: block; margin: 0; }
+
+.turn-foot { margin: 14px 0 0; }
+.turn-foot :is(.note, .more) { margin: 5px 0 0; font-size: 13px; line-height: 1.55; }
+.turn-foot .more ul { margin: 2px 0 8px; padding-left: 18px; list-style: disc; }
+.turn-foot .more p { margin: 10px 0 0; }
+.turn .more summary:hover { color: var(--paper); }
+
+.cv-ask { position: sticky; bottom: 0; z-index: 2; margin: auto 0 0; padding: 12px 0 13px; border-top: 1px solid var(--rule); background: var(--ink-0); }
+.cv-ask > * { max-width: 760px; }
+.cv-ask > .note { margin: 0 0 9px; }
+.cv-ask .who { margin-top: 6px; }
+.cv-ask textarea { field-sizing: content; max-height: 34vh; overflow-y: auto; }
+.cv-ask .askbox-go { right: 6px; bottom: 6px; }                 /* in the middle of a box of one line */
+
+@media (max-width: 560px) {
+  .pg.cv { padding: 16px 16px 0; }
+  .turn-doing { flex-wrap: wrap; }
+}

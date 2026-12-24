@@ -20,7 +20,7 @@ test("a market question is answered with a report whose numbers open their obser
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto("/lab");
-  await expect(page.getByRole("heading", { name: "What do you want to find out about the market?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await ask(page, "How often does TST rise 1% after a 3% down day?");
   await expect(page).toHaveURL(/\/lab\/[0-9a-f]+/);
   const result = page.getByTestId("result-single");
@@ -153,8 +153,6 @@ test("settings: credentials are write-only and the Alpaca connection is guided",
   for (const s of Object.values(body.secrets) as any[]) expect(Object.keys(s).sort()).toEqual(["hint", "label", "set", "source"]);
   expect(body.secret_store.backend).toBe("file");
   // the data page lists each dataset with its provider and observation type
-  await page.goto("/data");
-  await page.getByRole("button", { name: /advanced tools/ }).click(); // provenance is an advanced tool: one click shows it
-  await page.getByRole("tab", { name: /Datasets/ }).click();
+  await page.goto("/data?tab=datasets");
   await expect(page.locator("table.tbl tbody tr").filter({ hasText: "option trade prints" })).toHaveCount(1);
 });

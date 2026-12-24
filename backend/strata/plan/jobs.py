@@ -38,6 +38,9 @@ def describe(e: BaseException) -> dict:
         return {"kind": "memory", "message": "The calculation ran out of memory and was stopped."}
     if isinstance(e, (FileNotFoundError, LookupError)) and not isinstance(e, (KeyError, IndexError)):
         return {"kind": "unsupported", "message": str(e)}
+    from strata.core import disk
+    if words := disk.said(e):
+        return {"kind": "disk", "message": words}
     tail = traceback.format_exception_only(type(e), e)[-1].strip()
     where = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
     return {"kind": "internal", "message": f"The calculation failed inside Strata ({tail}{f' at {Path(where.filename).name}:{where.lineno}' if where else ''}). This is a defect, not a result."}
@@ -101,7 +104,21 @@ def futures(payload: dict, store) -> dict:
     return _fr.job(payload, store)
 
 
-JOBS = {"study": study, "rows": rows, "backtest": backtest, "sleep": sleep, "allocate": allocate, "environment": environment,
+def ready(payload: dict, store) -> dict:
+    """Load what a backtest needs: the modules and the compiled price functions (read from numba's store on their first use). Calculates nothing."""
+    import numpy as np
+
+    from strata.core import pricing as pr
+    from strata.engine import engine  # noqa: F401
+    from strata.plan import audit, backtest, result, stats  # noqa: F401
+    one, yes = np.ones(1), np.ones(1, bool)
+    pr.bs_greeks_serial(one, one, one, 0.04, 0.0, pr.implied_vol_serial(one * 0.4, one, one, one, 0.04, 0.0, yes), yes)
+    pr.bs_greeks_scalar(1.0, 1.0, 1.0, 0.04, 0.0, pr.implied_vol_scalar(0.4, 1.0, 1.0, 1.0, 0.04, 0.0, True), True)
+    stats._t_quantile(0.975, 9)
+    return {"ready": True}
+
+
+JOBS = {"ready": ready, "study": study, "rows": rows, "backtest": backtest, "sleep": sleep, "allocate": allocate, "environment": environment,
         "futures_study": futures, "futures_backtest": futures}
 
 

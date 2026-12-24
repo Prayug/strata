@@ -1,4 +1,4 @@
-/* Dense, terminal-style primitives built on Radix (shadcn/ui pattern, restyled). */
+/* The controls of the older tools, on Radix: the same heights, corners and type as the newer pages'. */
 import * as DialogP from "@radix-ui/react-dialog";
 import * as DropdownP from "@radix-ui/react-dropdown-menu";
 import * as PopoverP from "@radix-ui/react-popover";
@@ -9,6 +9,8 @@ import * as TooltipP from "@radix-ui/react-tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { cn } from "@/lib/format";
 
 const button = cva(
@@ -36,36 +38,45 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   <input ref={ref} className={cn("field", sz === "sm" && "field-sm", p.type === "number" && "num", className)} {...p} />
 ));
 
-/** Number input that tolerates empty / partial edits and commits numbers (or null). */
-export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix }: {
+/** Number input that tolerates empty / partial edits and commits numbers (or null). A text that is no number changes nothing, not even by the part of it
+    that was one ("1" on the way to "1,5"): it is said when the box is left, and the box shows the value in force again. */
+export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix, "aria-label": name }: {
   value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowNull?: boolean;
-  className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string;
+  className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string; "aria-label"?: string;
 }) {
   const [text, setText] = React.useState(value === null || value === undefined ? "" : String(value));
+  const [typing, setTyping] = React.useState(false), off = typing && text !== "" && text !== "-" && typedNumber(text) === null;
+  const start = React.useRef(value ?? null);      // what was in force before the box was touched
   React.useEffect(() => {
-    const cur = text === "" ? null : Number(text);
+    if (typing) return;
+    const cur = text === "" ? null : typedNumber(text);
     if (cur !== value) setText(value === null || value === undefined ? "" : String(value));
-  }, [value]); // eslint-disable-line
+  }, [value, typing]); // eslint-disable-line
   return (
     <div className={cn("relative", className)}>
       <input
         className={cn("field num pr-1", sz === "sm" && "field-sm", suffix && "pr-6")}
         value={text}
+        aria-label={name}
         placeholder={placeholder}
         inputMode="decimal"
         onChange={(e) => {
           const t = e.target.value;
-          setText(t);
-          if (t === "" || t === "-") {
-            if (allowNull && t === "") onChange(null);
+          if (!typing) start.current = value ?? null;
+          setText(t); setTyping(true);
+          const n = t === "" && allowNull ? null : typedNumber(t) ?? start.current;
+          if (n !== null || allowNull) onChange(n);
+        }}
+        aria-invalid={off || undefined}
+        onBlur={() => {
+          setTyping(false);
+          let n = text === "" ? null : typedNumber(text);
+          if (text !== "" && n === null) {      // what is seen is what is used
+            setText(value === null || value === undefined ? "" : String(value));
+            if (typing) toast.error(`${name ? `${name}: ` : ""}${noNumber(text)}${start.current === null ? "" : ` It is still ${start.current.toLocaleString("en-US", { maximumFractionDigits: 6 })}.`}`);
             return;
           }
-          const n = Number(t);
-          if (Number.isFinite(n)) onChange(n);
-        }}
-        onBlur={() => {
-          let n = text === "" ? null : Number(text);
-          if (n !== null && Number.isFinite(n)) {
+          if (n !== null) {
             if (min !== undefined) n = Math.max(min, n);
             if (max !== undefined) n = Math.min(max, n);
             onChange(n);
@@ -76,7 +87,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const s = step ?? 1;
-            const n = (Number(text) || 0) + (e.key === "ArrowUp" ? s : -s);
+            const n = (typedNumber(text) || 0) + (e.key === "ArrowUp" ? s : -s);
             const r = Math.round(n * 1e6) / 1e6;
             setText(String(r));
             onChange(r);
@@ -84,16 +95,16 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         }}
       />
       {suffix && <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-2xs text-faint pointer-events-none">{suffix}</span>}
+      {off && <small role="alert" className="absolute left-0 top-full z-20 mt-1 w-max max-w-[260px] border border-warn/50 bg-bg-2 px-2 py-1 text-xs text-warn">{noNumber(text)}</small>}
     </div>
   );
 }
 
-export function Select<T extends string>({ value, onChange, options, className, sz = "md", disabled }: {
-  value: T; onChange: (v: T) => void; options: (T | { value: T; label: string })[]; className?: string; sz?: "sm" | "md"; disabled?: boolean;
+export function Select<T extends string>({ value, onChange, options, className, sz = "md", disabled, "aria-label": name }: {
+  value: T; onChange: (v: T) => void; options: (T | { value: T; label: string })[]; className?: string; sz?: "sm" | "md"; disabled?: boolean; "aria-label"?: string;
 }) {
   return (
-    <select disabled={disabled} className={cn("field appearance-none pr-5 bg-no-repeat cursor-pointer", sz === "sm" && "field-sm", className)}
-      style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%237a8496'/%3E%3C/svg%3E\")", backgroundPosition: "right 6px center" }}
+    <select disabled={disabled} aria-label={name} className={cn("field cursor-pointer", sz === "sm" && "field-sm", className)}
       value={value} onChange={(e) => onChange(e.target.value as T)}>
       {options.map((o) => {
         const v = typeof o === "string" ? o : o.value;
@@ -104,9 +115,9 @@ export function Select<T extends string>({ value, onChange, options, className, 
   );
 }
 
-export function Switch({ checked, onChange, className }: { checked: boolean; onChange: (v: boolean) => void; className?: string }) {
+export function Switch({ checked, onChange, className, "aria-label": name }: { checked: boolean; onChange: (v: boolean) => void; className?: string; "aria-label"?: string }) {
   return (
-    <SwitchP.Root checked={checked} onCheckedChange={onChange} className={cn("relative h-3.5 w-6 shrink-0 rounded-full bg-bg-4 data-[state=checked]:bg-accent/80 transition-colors border border-line-2", className)}>
+    <SwitchP.Root checked={checked} aria-label={name} onCheckedChange={onChange} className={cn("relative h-3.5 w-6 shrink-0 rounded-full bg-bg-4 data-[state=checked]:bg-accent/80 transition-colors border border-line-2", className)}>
       <SwitchP.Thumb className="block h-2.5 w-2.5 rounded-full bg-fg transition-transform translate-x-[1px] data-[state=checked]:translate-x-[11px]" />
     </SwitchP.Root>
   );

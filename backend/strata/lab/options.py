@@ -61,7 +61,7 @@ def run_plan(plan: dict, split: str, *, registry, team: str, family: str, role: 
     try:
         if toolkit is None:
             from strata.plan.toolkit import Toolkit
-            toolkit = Toolkit(results=registry.path / "plan_results")
+            toolkit = Toolkit(results=registry.path / "plan_results", listed=False)  # the lab's folder holds the lab's record and nothing else
         brief = toolkit.tool_run_backtest(p)
         rid = brief.get("result_id")
         rec = toolkit.results.load(rid) if rid else {}

@@ -286,7 +286,7 @@ export function ImportPlan({ sid, onClose, onAdded }: { sid: string; onClose: ()
             <div className="mt-5" data-testid="import-problems">
               <div className="kicker mb-2" style={{ color: "var(--down)" }}>{checked.message || "The plan cannot be used as written."}</div>
               <ul className="flex flex-col gap-2">{(checked.problems || []).map((p: any, i: number) => (
-                <li key={i} className="small"><span className="num amber mr-2">{p.path}</span><span className="soft">{p.message}</span></li>
+                <li key={i} className="small soft">{p.message}</li>
               ))}</ul>
               {/* the tool's own hint is written for a model; a person is told what to do in plain words */}
               <p className="tiny mute mt-2">Nothing was calculated. Correct the places listed above and check the plan again.</p>

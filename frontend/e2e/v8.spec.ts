@@ -1,6 +1,7 @@
 /* End-to-end for V8, through the browser, on the seeded fixture store (backend/tests/e2e_seed.py): TST fell 3% or more on
    two of its eight sessions; the session after the first has option trade prints for the 96 call. The answers are known. */
 import { expect, test, type Page } from "@playwright/test";
+import { openNotebook } from "./notebook";
 
 const ask = async (page: Page, text: string) => {
   const box = page.getByTestId("composer");
@@ -16,12 +17,7 @@ let notebook = "";
 test("a question is answered first, in words, and every count opens the days behind it", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto("/");
-  await expect(page.getByTestId("home")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Ask what the market has done before." })).toBeVisible();
-  const box = page.getByTestId("home-ask");
-  await box.fill("How often does TST rise 1% from the open after falling 3% or more the previous trading day?");
-  await box.press("Enter");
+  await openNotebook(page, "How often does TST rise 1% from the open after falling 3% or more the previous trading day?");
   await expect(page).toHaveURL(/\/ask\/[0-9a-f]+/);
   notebook = page.url();
   const head = page.getByTestId("headline").last();

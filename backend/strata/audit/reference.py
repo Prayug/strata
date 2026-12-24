@@ -37,12 +37,14 @@ the two disagree, one of them is wrong, and neither is assumed to be the right o
 from __future__ import annotations
 
 import math
+import statistics
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 PRIORITY = ["stop_loss", "underlying_stop", "time_exit", "underlying_target", "profit_target"]  # which rule names the exit when several fire at once
+HAIR = 1e-9  # a rule met exactly is met: 0.65 paid and 0.26 now is a loss of 60%, which floats make 59.99999999999999%
 
 
 @dataclass
@@ -79,7 +81,8 @@ class Spec:
 class Session:
     """One session's raw observations. bars: (start, end, open, high, low, close) in epoch seconds, ascending.
     quotes: snapshot time -> {(expiration, strike, right): (bid, ask, quote_time)}. prints: (expiration, strike, right) -> [(bar_end, close)]
-    ascending. listed: the contracts known to exist on the session (for prints: everything stored for it, traded yet or not)."""
+    ascending. listed: the contracts known to exist on the session (for prints: everything stored for it, traded yet or not). asked: the second
+    at which a contract was first asked for, where that was after the open: until then nobody knew that it would be needed."""
     day: date
     open_t: int
     close_t: int
@@ -87,6 +90,7 @@ class Session:
     quotes: dict[int, dict] = field(default_factory=dict)
     prints: dict[tuple, list] = field(default_factory=dict)
     listed: set = field(default_factory=set)
+    asked: dict[tuple, int] = field(default_factory=dict)
 
 
 def _hhmm(d: date, s: str) -> int:
@@ -159,9 +163,16 @@ def _fill(spec: Spec, side: str, bid: float, ask: float) -> float:
 
 def _listed_strikes(s: Session, spec: Spec, exp: date, right: str, t: int) -> list[float]:
     if spec.observation == "trade":
-        return sorted({k for (e, k, r) in s.listed if e == exp and r == right})
+        return sorted({k for (e, k, r) in s.listed if e == exp and r == right and s.asked.get((e, k, r), 0) <= t})
     snaps = [x for x in s.quotes if x <= t]
     return sorted({k for (e, k, r) in s.quotes[max(snaps)] if e == exp and r == right}) if snaps else []
+
+
+def _missing_at_the_money(ks: list[float], nearest: float, spot: float) -> bool:
+    """Stored trades are a band of strikes that may have holes: when the nearest strike known is more than half the usual distance between
+    neighbours from the price, the strike at the money is not among them, and its neighbour is another contract."""
+    apart = [b - a for a, b in zip(ks, ks[1:])]
+    return abs(nearest - spot) > (statistics.median(apart) if apart else 1.0) / 2 + HAIR
 
 
 def simulate_session(s: Session, spec: Spec) -> dict:
@@ -207,7 +218,7 @@ def simulate_session(s: Session, spec: Spec) -> dict:
                     else:
                         atm = min(ks, key=lambda x: (abs(x - spot), x))
                         k = min(ks, key=lambda x: abs(x - (atm + lg.offset)))
-                        if abs(k - (atm + lg.offset)) > 1e-6:
+                        if abs(k - (atm + lg.offset)) > 1e-6 or (spec.observation == "trade" and _missing_at_the_money(ks, atm, spot)):
                             why = "no_contract"
                             break
                     obs = _observe(s, spec, (exp, k, lg.right), t)
@@ -239,9 +250,9 @@ def simulate_session(s: Session, spec: Spec) -> dict:
                 pnl = pos["entry_cash"] + value
                 basis = abs(pos["entry_cash"])
                 pct = pnl / basis * 100 if basis > 1e-9 else math.nan
-                if spec.profit_target_pct is not None and pct >= spec.profit_target_pct:
+                if spec.profit_target_pct is not None and pct >= spec.profit_target_pct * (1 - HAIR):
                     hits.append("profit_target")
-                if spec.stop_loss_pct is not None and pct <= -spec.stop_loss_pct:
+                if spec.stop_loss_pct is not None and pct <= -spec.stop_loss_pct * (1 - HAIR):
                     hits.append("stop_loss")
             if exit_t is not None and t >= exit_t:
                 hits.append("time_exit")
@@ -249,9 +260,9 @@ def simulate_session(s: Session, spec: Spec) -> dict:
             sign = sum((1 if x["side"] == "buy" else -1) * (1 if x["right"] == "C" else -1) * x["qty"] for x in pos["legs"])
             if sign != 0 and math.isfinite(spot):
                 mv = (spot / pos["entry_spot"] - 1) * 100 * (1 if sign > 0 else -1)
-                if spec.underlying_for_pct is not None and mv >= spec.underlying_for_pct:
+                if spec.underlying_for_pct is not None and mv >= spec.underlying_for_pct - HAIR:
                     hits.append("underlying_target")
-                if spec.underlying_against_pct is not None and -mv >= spec.underlying_against_pct:
+                if spec.underlying_against_pct is not None and -mv >= spec.underlying_against_pct - HAIR:
                     hits.append("underlying_stop")
         if hits:
             reason = min(hits, key=lambda h: PRIORITY.index(h))
@@ -348,9 +359,11 @@ def load_session(store, symbol: str, d: date, observation: str = "quote", provid
             try:  # contracts that were downloaded for the session but never printed are listed too
                 idx = store.option_bar_index(symbol, dataset=ds)
                 from strata.data.providers.sources import parse_occ
-                for occ in idx.filter(pl.col("date") == d)["occ"].to_list():
+                for occ, asked in idx.filter(pl.col("date") == d).select("occ", "asked_ts").iter_rows():
                     _root, e, r, k = parse_occ(occ)
                     s.listed.add((e, float(k), r))
+                    if asked:
+                        s.asked[(e, float(k), r)] = int(asked)
             except Exception:  # noqa: BLE001
                 pass
     else:

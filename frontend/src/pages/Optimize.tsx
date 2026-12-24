@@ -1,12 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Blocks, Plus, Sigma, Trash2 } from "lucide-react";
+import { Blocks, Plus, Sigma } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
+import { C, EChart } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Stat, StatusDot, SyntheticBadge, Warnings, type Col } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { Button, Field, NumInput, Segmented, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
+import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useMeta, useRun } from "@/lib/api";
 import { ago, cn, money, num, pct } from "@/lib/format";
 import { useBuilder, usesSandbox } from "@/lib/store";
@@ -43,13 +45,23 @@ export default function Optimize() {
 
 type PSel = { path: string; label: string; kind: string; current: any; on: boolean; min: number; max: number; step: number };
 
-function toMin(t: string) { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); }
+/** Minutes after midnight of an entry time as a strategy writes it: "10:30", "open" or "close"; ten o'clock when it is none of these. */
+function toMin(t: string) {
+  const w = String(t).trim().toLowerCase(), [h, m] = w.split(":").map(Number);
+  return w === "open" ? 570 : w === "close" ? 960 : Number.isFinite(h * 60 + (m || 0)) ? h * 60 + (m || 0) : 600;
+}
+const toClock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+/** A time of day, taken once it is whole; what is half typed is left alone, and put right on leaving the field. */
+function Clock({ value, onChange, name }: { value: number; onChange: (min: number) => void; name: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return <input className="field field-sm num w-16" aria-label={name} value={text ?? toClock(value)} onBlur={() => setText(null)}
+    onChange={(e) => { const t = e.target.value; setText(t); if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) onChange(toMin(t)); }} />;
+}
 const NICE = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500];
 const nice = (x: number) => NICE.find((n) => n >= x - 1e-9) ?? x;
 
 function NewStudy() {
   const nav = useNavigate();
-  const [sp] = useSearchParams();
   const meta = useMeta().data;
   const b = useBuilder();
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: () => api.get<any[]>("/api/strategies") });
@@ -109,23 +121,22 @@ function NewStudy() {
           </Field>
           <span className="text-2xs text-muted pb-1.5">{b.start} → {b.end} · ${(b.capital.initial_capital / 1000).toFixed(0)}k · {b.execution.fill_model} fills (from builder settings)</span>
         </div>
-        <Panel title="Parameters to sweep" right={<span className="text-2xs text-muted">{active.length} selected · grid {total.toLocaleString()} combinations</span>}>
+        <Panel title="Parameters to sweep" right={<span className="text-2xs text-muted">{active.length} selected · {total.toLocaleString()} {total === 1 ? "combination" : "combinations"} in a grid</span>}>
           {opt.isLoading ? <Loading /> : (
             <div className="overflow-x-auto"><table className="tbl">
-              <thead><tr><th /><th>Parameter</th><th>Path</th><th className="r">Current</th><th className="r">From</th><th className="r">To</th><th className="r">Step</th><th className="r">Values</th></tr></thead>
+              <thead><tr><th /><th>Parameter</th><th className="r">Current</th><th>From</th><th>To</th><th>Step</th><th className="r">Values</th></tr></thead>
               <tbody>
                 {sel.map((p, i) => (
                   <tr key={p.path} className={cn(!p.on && "opacity-60")}>
-                    <td><Switch checked={p.on} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, on: v } : x)))} /></td>
-                    <td className="text-fg">{p.label}</td>
-                    <td className="font-mono text-2xs text-faint max-w-56 truncate" title={p.path}>{p.path.replace("strategies.0.", "")}</td>
+                    <td><Switch aria-label={`Try several values of ${p.label}`} checked={p.on} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, on: v } : x)))} /></td>
+                    <td className="text-fg" title={p.path.replace("strategies.0.", "")}>{p.label}</td>
                     <td className="r num">{String(p.current)}</td>
                     {(["min", "max", "step"] as const).map((k) => (
-                      <td key={k} className="r w-24">
+                      <td key={k}>
                         {p.kind === "time" && k !== "step" ? (
-                          <input className="field field-sm num w-20" value={`${String(Math.floor(p[k] / 60)).padStart(2, "0")}:${String(p[k] % 60).padStart(2, "0")}`} onChange={(e) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: toMin(e.target.value) } : x)))} />
+                          <Clock name={`${p.label}, ${k === "min" ? "from" : "to"}`} value={p[k]} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v } : x)))} />
                         ) : (
-                          <NumInput sz="sm" className="w-20" value={p[k]} step={p.step} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v ?? 0 } : x)))} />
+                          <NumInput sz="sm" className="w-16" aria-label={`${p.label}, ${k === "min" ? "from" : k === "max" ? "to" : "step"}`} value={p[k]} step={p.step} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v ?? 0 } : x)))} />
                         )}
                       </td>
                     ))}
@@ -177,7 +188,8 @@ function Study({ id }: { id: string }) {
   const run = useRun(id, true);
   const job = useJob(run.data && ["queued", "running"].includes(run.data.status) ? id : null);
   if (run.isLoading) return <Loading />;
-  const r = run.data!;
+  if (!run.data) return missing(run.error) ? <NoSuch what="set of runs" /> : <ErrorBox className="m-3" error={run.error} />;
+  const r = run.data;
   if (["queued", "running"].includes(r.status)) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
@@ -187,7 +199,7 @@ function Study({ id }: { id: string }) {
       </div>
     );
   }
-  if (r.status !== "done") return <ErrorBox className="m-3" error={`${r.status}: ${r.message}\n${r.error || ""}`} />;
+  if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${failureSentence(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
   return <StudyResult run={r} />;
 }
 
@@ -247,7 +259,7 @@ function StudyResult({ run }: { run: RunRow }) {
       tooltip: { formatter: (p: any) => `${short(xp)}=${xs[p.value[0]]}, ${short(yp)}=${ys[p.value[1]]}: ${p.value[2]}` },
       xAxis: { type: "category", data: xs.map(String), name: short(xp), nameLocation: "middle", nameGap: 26 },
       yAxis: { type: "category", data: ys.map(String), name: short(yp) },
-      visualMap: { min: Math.min(...vals), max: Math.max(...vals), calculable: true, orient: "vertical", right: 4, top: "middle", itemHeight: 120, textStyle: { color: C.muted, fontSize: 10 }, inRange: { color: ["#3a1f22", "#ef5350", "#e8a33d", "#26a69a", "#9fe3d9"] } },
+      visualMap: { min: Math.min(...vals), max: Math.max(...vals), calculable: true, orient: "vertical", right: 4, top: "middle", itemHeight: 120, textStyle: { color: C.muted, fontSize: 10 }, inRange: { color: ["#3a1f22", "#e8705b", "#e8a33d", "#45b58f", "#9fe3d9"] } },
       series: [{ type: "heatmap", data, label: { show: xs.length * ys.length <= 120, fontSize: 9, color: "#090b0f", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
     };
   }, [xp, yp, metric, configs, params]); // eslint-disable-line
@@ -259,7 +271,7 @@ function StudyResult({ run }: { run: RunRow }) {
       tooltip: { formatter: (p: any) => (p.seriesIndex === 0 ? `#${p.data[2]} · DD ${p.data[0].toFixed(1)}% · CAGR ${p.data[1].toFixed(2)}% · Sharpe ${p.data[3].toFixed(2)}` : "Pareto frontier") },
       xAxis: { type: "value", name: "max drawdown %", nameLocation: "middle", nameGap: 22 },
       yAxis: { type: "value", name: "CAGR %" },
-      visualMap: { show: false, dimension: 3, min: Math.min(...pts.map((p) => p[3])), max: Math.max(...pts.map((p) => p[3])), inRange: { color: ["#ef5350", "#e8a33d", "#26a69a"] } },
+      visualMap: { show: false, dimension: 3, min: Math.min(...pts.map((p) => p[3])), max: Math.max(...pts.map((p) => p[3])), inRange: { color: ["#e8705b", "#e8a33d", "#45b58f"] } },
       series: [{ type: "scatter", symbolSize: 6, data: pts }, { type: "line", data: front, lineStyle: { color: C.info, width: 1.2 }, symbol: "diamond", symbolSize: 7, itemStyle: { color: C.info } }],
     };
   }, [configs, o.pareto]);

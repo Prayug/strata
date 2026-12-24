@@ -230,8 +230,11 @@ def evaluate(agent, cases: list[dict] | None = None, llm: bool = False, window=W
     language model (`llm=True`), or `reader(text, current) -> route` for one planner measured on its own."""
     cases = cases if cases is not None else E7.UNSEEN
     known = sorted(agent.store.stored_symbols())
-    if llm and reader is None and agent.llm()[0] is None:
-        raise RuntimeError("no language model is configured, so its interpretation cannot be measured")
+    if llm and reader is None:
+        model, why = agent.llm()
+        if model is None:
+            from strata.ai import intent as I
+            raise RuntimeError(f"Nothing was measured: {I.no_model(why)}.")
     rows = []
     base = agent._rules(E7.BASE, None, known, None, "SPY").get("draft")  # the strategy a follow-up case is said about
     for i, c in enumerate(cases):

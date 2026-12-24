@@ -1,0 +1,7 @@
+/* The days or trades that came out differently, under the sentence that counts them. */
+.diff-more { display: block; margin: 8px 0 4px; }
+.diff-sum { display: block; margin-bottom: 6px; color: var(--paper-2); }
+.diff-more table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.diff-more :is(th, td) { padding: 3px 18px 3px 0; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: left; white-space: nowrap; }
+.diff-more th { color: var(--mute); }
+.diff-more .r { text-align: right; padding-right: 0; }

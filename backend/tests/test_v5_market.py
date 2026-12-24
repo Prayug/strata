@@ -182,7 +182,10 @@ def test_the_guided_alpaca_connection_runs_every_step_on_a_recorded_account(tmp_
     assert [s["status"] for s in out["steps"]] == ["ok"] * 5, [s["detail"] for s in out["steps"] if s["status"] != "ok"]
     ent = {e["what"]: e["granted"] for e in by["entitlements"]["entitlements"]}
     assert ent["option bid/ask quotes, OPRA feed"] is False and ent["stock bars, SIP feed"] is False and ent["stock bars, IEX feed"] is True, "what the account cannot read is reported, not assumed"
-    assert by["contract"]["occ"] == occ and by["bars"]["bars"] == 380 and "trade prints" in by["bars"]["detail"]
+    # the account sends 380 minutes from the open. A month before the end of December the Friday it asks for is the day after
+    # Thanksgiving, which closes at 13:00: only 09:30 to 13:00 belongs to that session, 210 minutes
+    kept = 380 if cal.session_bounds(exp)[1].hour == 16 else 210
+    assert by["contract"]["occ"] == occ and by["bars"]["bars"] == kept and "trade prints" in by["bars"]["detail"]
     assert by["backtest"]["trade"]["exit_reason"] == "time_exit" and "nothing was modelled" in by["backtest"]["detail"]
     assert st.option_bar_index("SPY", provider="alpaca").height == 1
 

@@ -40,6 +40,20 @@ def _moment_on(clock: str, zone: str, d: date) -> datetime:
     raise ValueError(f"{clock} {zone} does not fall inside trade date {d}")
 
 
+def _closing_before(m: datetime) -> datetime:
+    """`m` when the market is open at it, else the 17:00 New York time at which it last closed before m (rule 9: a holding time that ends while
+    nothing trades ended with the last session). Walks back day by day: a session runs from 18:00 to 17:00 New York time, Sunday to Friday."""
+    here = m.astimezone(NYZ)
+    is_open = (here.weekday() in (0, 1, 2, 3) and here.time() < time(17, 0)) or (here.weekday() in (6, 0, 1, 2, 3) and here.time() >= time(18, 0)) \
+        or (here.weekday() == 4 and here.time() < time(17, 0))
+    if is_open:
+        return m
+    day = here.date()
+    while day.weekday() > 4 or datetime.combine(day, time(17, 0), NYZ) > here:
+        day -= timedelta(days=1)
+    return datetime.combine(day, time(17, 0), NYZ).astimezone(UTC)
+
+
 def _window_on(window: T.Window, d: date) -> tuple[datetime, datetime] | None:
     if window.session:
         s_clock, s_zone, e_clock, e_zone, _ = T.SESSION_DEFS[window.session]
@@ -178,7 +192,8 @@ class _Pos:
     pass
 
 
-def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None) -> T.EngineResult:
+def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None, only: set[str] | None = None) -> T.EngineResult:
+    """`only`: the times of the bars at which an entry may be made; an entry due at another bar is as if it had not been due."""
     if convention not in ("conservative", "optimistic"):
         raise ValueError("convention is conservative or optimistic")
     probs = refusals(plan, info, spec)
@@ -193,12 +208,13 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     slip, slip_t = plan.costs.slippage_ticks, plan.costs.slippage_ticks_target
     ex, acct = plan.exits, plan.account
     grace = max(timedelta(minutes=T.ENTRY_GRACE_MINUTES), bar)
+    five = timedelta(minutes=T.ENTRY_GRACE_MINUTES)  # an entry is made in the bar of its moment or not at all: none that begins five minutes later or more
     weekdays = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4}
     want_days = {weekdays[w] for w in plan.weekdays}
 
-    fine_rows: list[dict] = []
-    if finer is not None and plan.finer_bars:
-        fine_rows = list(finer[0].iter_rows(named=True))
+    has_fine = finer is not None and plan.finer_bars and finer[0].height > 0
+    fine_step = timedelta(seconds=finer[1].bar_seconds) if has_fine else bar
+    fine_of: dict[date, dict[datetime, dict]] = {}  # the finer bars of a trade date by the moment each begins, read once a bar of it needs them
 
     # Where each trade date's bars are, and which bar ends a trade date / a segment.
     first_of: dict[date, int] = {}
@@ -210,18 +226,38 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     # Entries due: bar index -> [(the moment the entry was due, the side of the move or break)], and the skipped no_bar.
     due: dict[int, list[tuple[datetime, int]]] = {}
     skipped: list[dict] = []
-    edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), bar)
+    edge = timedelta(minutes=T.WINDOW_EDGE_MINUTES)
 
     def in_window(i: int, w) -> bool:
         return rows[i]["ts"] >= w[0] and rows[i]["ts"] + bar <= w[1]
 
+    def in_time(i: int, m: datetime) -> bool:
+        """Whether bar i had a price within five minutes of the moment m. One made here from smaller bars can start on the hour and hold nothing
+        before twenty to: its row says when its first price came."""
+        began = rows[i].get("opens")
+        return rows[i]["ts"] - m < five and (began is None or began - m < five)
+
     def signal_fill(k: int, d: date, side_hint: int) -> None:
-        """A signal seen at the close of bar k: filled at the next bar's open, same trade date and segment, else segment_end."""
+        """A signal seen at the close of bar k: filled at the next bar's open, same trade date and segment, else segment_end. That bar must
+        begin within the same five minutes a timed entry waits, else no_bar: later is another price."""
         m = rows[k]["ts"] + bar
-        if k + 1 < n and rows[k + 1]["trade_date"] == d and rows[k + 1]["segment"] == rows[k]["segment"]:
+        follows = rows[k + 1] if k + 1 < n and rows[k + 1]["trade_date"] == d and rows[k + 1]["segment"] == rows[k]["segment"] else None
+        if follows is None:
+            skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "segment_end", "detail": "no next bar on the same trade date and contract"})
+        elif in_time(k + 1, m):
             due.setdefault(k + 1, []).append((m, side_hint))
         else:
-            skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "segment_end", "detail": "no next bar on the same trade date and contract"})
+            skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "no_bar", "detail": "the next bar comes too late after the signal"})
+
+    def backwards(d: date, *windows: T.Window) -> bool:
+        """A window whose end does not come after its start on this date is an entry that was due and could not be: incomplete_window."""
+        for w in windows:
+            if _window_on(w, d) is None:
+                clock, zone = (w.start.clock, w.start.zone) if w.start is not None else T.SESSION_DEFS[w.session][:2]
+                skipped.append({"time": _iso(_moment_on(clock, zone, d)), "trade_date": d.isoformat(), "reason": "incomplete_window",
+                                "detail": "the window ends before it starts on this date"})
+                return True
+        return False
 
     for d, i0 in first_of.items():
         if want_days and d.weekday() not in want_days:
@@ -229,14 +265,16 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         i1 = last_of[d]
         et = plan.entry.type
         if et == "on_break":
+            if backwards(d, plan.entry.of, plan.entry.watch):
+                continue
             w_of = _window_on(plan.entry.of, d)
             w_watch = _window_on(plan.entry.watch, d)
-            if w_of is None or w_watch is None:
-                continue
             inside = [i for i in range(i0, i1 + 1) if in_window(i, w_of)]
             expected = (w_of[1] - w_of[0]) / bar
             complete = (bool(inside) and rows[inside[0]]["ts"] - w_of[0] <= edge and w_of[1] - (rows[inside[-1]]["ts"] + bar) <= edge
-                        and len(inside) >= T.WINDOW_MIN_COVERAGE * expected and len({rows[i]["segment"] for i in inside}) == 1)
+                        and len(inside) >= T.WINDOW_MIN_COVERAGE * expected and len({rows[i]["segment"] for i in inside}) == 1
+                        # a bar that runs across either end of the window is not in it: what is left is then a shorter window than the one asked
+                        and (rows[inside[0]]["ts"] - w_of[0]) % bar < five and (w_of[1] - rows[inside[-1]]["ts"]) % bar < five)
             if not complete:
                 skipped.append({"time": _iso(w_of[1]), "trade_date": d.isoformat(), "reason": "incomplete_window",
                                 "detail": "the window whose high and low are watched is missing, incomplete or spans a roll"})
@@ -256,9 +294,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 signal_fill(k, d, -sd)
             continue
         if et == "on_move":
-            w = _window_on(plan.entry.window, d)
-            if w is None:
+            if backwards(d, plan.entry.window):
                 continue
+            w = _window_on(plan.entry.window, d)
             mv = plan.entry.move.points if plan.entry.move.points is not None else plan.entry.move.ticks * tick
             back = timedelta(minutes=plan.entry.within_minutes)
             armed = True
@@ -278,9 +316,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         if et == "at_time":
             moments, wend = [_moment_on(plan.entry.at.clock, plan.entry.at.zone, d)], None
         else:
-            w = _window_on(plan.entry.window, d)
-            if w is None:
+            if backwards(d, plan.entry.window):
                 continue
+            w = _window_on(plan.entry.window, d)
             moments, t, wend = [], w[0], w[1]
             while t < w[1]:
                 moments.append(t)
@@ -290,9 +328,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             hit = None
             for i in range(i0, i1 + 1):
                 ts = rows[i]["ts"]
-                if m <= ts < m + grace and (wend is None or ts < wend):
-                    hit = i
+                if m <= ts < m + five and (wend is None or ts < wend):
+                    hit = i if in_time(i, m) else None
                     break
+            if hit is None and time(17, 0) <= m.astimezone(NYZ).time() < time(18, 0):
+                skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "market_closed", "detail": "the moment is in the daily halt"})
+                continue
             if hit is None or hit in taken:
                 skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "no_bar", "detail": "no bar starts at this moment" if hit is None else "its bar was taken by an earlier entry"})
                 continue
@@ -306,7 +347,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     day_hit: set[date] = set()
     day_count: dict[date, int] = {}
     last_side = None
-    amb_bars = resolved = 0
+    amb_bars = resolved = not_this_bar = adds_too_late = 0
 
     def full_stop_loss(stop_points: float) -> float:
         """Rule 5, a contract's risk: entered at p.avg (its slippage is in that price), stopped stop_points away from p.avg with one stop
@@ -396,7 +437,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         trade, and so was the exit bar when the trade left at its close (time exits and the loss limit); after a stop or target inside
         the exit bar only the result the trade left with is known to come before the exit. Never below zero."""
         best = max(0.0, pnl)
-        whole_last_bar = p.last_reason in ("max_minutes", "flat_at", "session_end", "roll", "end_of_data", "daily_loss_limit")
+        whole_last_bar = p.last_reason in ("max_minutes", "flat_at", "session_end", "roll", "end_of_data", "data_end_early", "daily_loss_limit")
         for m in (p.marks if whole_last_bar else p.marks[:len(p.marks) - 1]):
             if m["high"] > best:
                 best = m["high"]
@@ -478,9 +519,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 if t["id"] == old.id and t["linked_to"] is None:
                     t["linked_to"] = next_id - 1
         # ---- entries at this bar's open
-        for m, hint in due.get(i, []):
+        for m, hint in due.get(i, []) if only is None or _iso(ts) in only else []:
             def skip(reason: str, detail: str = "") -> None:
                 skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": reason, "detail": detail})
+            if ex.flat_at is not None and not ex.overnight and _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) < ts + bar:
+                skip("after_flat", "its first bar ends after the flat time of this trade date")
+                continue
             if d in day_hit:
                 skip("daily_loss_limit", "the daily loss limit was reached earlier this trade date")
                 continue
@@ -534,6 +578,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         for p in open_pos:
             for sig_i, q_add in p.pending:
                 if rows[sig_i]["trade_date"] == d and rows[sig_i]["segment"] == r["segment"]:
+                    if not in_time(i, rows[sig_i]["ts"] + bar):
+                        adds_too_late += 1
+                        continue
                     price = _tick(o + p.side * slip * tick, tick)
                     p.avg = (p.avg * p.qty + price * q_add) / (p.qty + q_add)
                     p.qty += q_add
@@ -552,18 +599,30 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             res = levels_in(p, i, o, h, l)
             if res == "ambiguous":
                 amb_bars += 1
-                settled = False
-                if fine_rows:
-                    sub = [fr for fr in fine_rows if ts <= fr["ts"] < end]
-                    if sub:
-                        settled = True
-                        for fr in sub:
-                            rr = levels_in(p, i, fr["open"], fr["high"], fr["low"])
-                            if rr == "ambiguous":
-                                settled = False
-                                settle_by_convention(p, i, fr["high"], fr["low"])
-                            if p.qty == 0:
-                                break
+                # rule 7: the finer bars are read in order until one is missing or cannot say itself; the order is known when they close the
+                # whole trade before that happens
+                known = has_fine
+                if known and d not in fine_of:
+                    fine_of[d] = {fr["ts"]: fr for fr in finer[0].filter(finer[0]["trade_date"] == d).iter_rows(named=True)}
+                # and first of all they must be this bar: those stored between its start and its end reach its high and its low, neither short of
+                # them nor past them by as much as half a tick. If not they are told apart from "none stored" and nothing is read from them
+                parts = [fr for t0, fr in fine_of[d].items() if ts <= t0 < end] if known else []
+                if parts:
+                    top, bottom = max(fr["high"] for fr in parts), min(fr["low"] for fr in parts)
+                    if 2 * abs(top - h) >= tick or 2 * abs(bottom - l) >= tick:
+                        known = False
+                        not_this_bar += 1
+                for k in range(int(bar / fine_step)) if known else ():
+                    fr = fine_of[d].get(ts + k * fine_step)
+                    if fr is None:
+                        known = False
+                        break
+                    if levels_in(p, i, fr["open"], fr["high"], fr["low"]) == "ambiguous":
+                        settle_by_convention(p, i, fr["high"], fr["low"])
+                        known = False
+                    if p.qty == 0:
+                        break
+                settled = known and p.qty == 0
                 if settled:
                     resolved += 1
                 else:
@@ -587,12 +646,15 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                     reasons.append("end_of_data")
                 if reasons:
                     why = next(x for x in TIME_EXIT_ORDER if x in reasons)
-                    if i == n - 1 and why != "end_of_data":
-                        # rule 9: the data's last bar; if the time this exit was for is still more than a bar away, the bars simply stop
-                        meant = {"max_minutes": p.max_end, "session_end": _moment_on("17:00", "America/New_York", d),
-                                 "flat_at": _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) if ex.flat_at is not None else None}.get(why)
-                        if meant is not None and meant - end > bar:
-                            why = "end_of_data"
+                    # rule 9: if the time this exit was for is still ahead, the bars simply stop: for good at the data's last bar (more than a bar
+                    # ahead), for this trade date (an early close) or for a while (missing bars) at any other, where a few minutes without a
+                    # trade are ordinary
+                    meant = {"max_minutes": p.max_end, "session_end": _moment_on("17:00", "America/New_York", d),
+                             "flat_at": _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) if ex.flat_at is not None else None}.get(why)
+                    if i == n - 1 and meant is not None and meant - end > bar:
+                        why = "end_of_data"
+                    elif why in ("max_minutes", "flat_at") and _closing_before(meant) - end > grace:
+                        why = "data_end_early"
                     exit_fill(p, i, c - p.side * slip * tick, p.qty, why, slip)
             p.stand = (stand_stop, stand_tmin)
             p.marks.append(mark_for(p, i))
@@ -650,6 +712,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         notes.append("a trade was still open at the last bar of the data and was closed there (end_of_data)")
     if plan.costs.commission_per_side is None:
         notes.append(f"commission {comm:.2f} dollars a contract a side is the specification's assumption, not a broker's quote")
+    if adds_too_late:
+        notes.append(f"{adds_too_late} additions of contracts were not made: the next bar came too late")
     return {"convention": convention, "trades": trades, "skipped": skipped, "skipped_counts": counts, "entries_due": len(trades) + len(skipped),
-            "ambiguous": {"bars": amb_bars, "trades": sum(1 for t in trades if t["ambiguous"]), "resolved_with_finer_bars": resolved},
+            "ambiguous": {"bars": amb_bars, "trades": sum(1 for t in trades if t["ambiguous"]), "resolved_with_finer_bars": resolved,
+                          "finer_differ": not_this_bar},
             "equity": equity, "notes": notes}

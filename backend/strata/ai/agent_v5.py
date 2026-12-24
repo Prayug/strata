@@ -13,6 +13,7 @@ import re
 from strata.ai import nl_graph as NG
 from strata.ai import nl_rules as NL
 from strata.api import db
+from strata.plan.words import _cut as at_word
 from strata.research import graph as G
 from strata.research import ledger as LG
 from strata.research import memory as MEM
@@ -182,7 +183,7 @@ class ResearchV5:
             return [self._say(sid, "That analysis cannot be run as stated: " + "; ".join(desc["errors"][:4]) + ".", "error", interpreter=interp)]
         q = title or graph.get("question") or "Research graph"
         if not s["state"].get("current") and not MEM.graphs_of(sid):
-            db.update_session(sid, title=q[:70])
+            db.update_session(sid, title=at_word(q, 70))
         from strata.research.features import FEATURES
         pub = {"question": q, "nodes": desc["nodes"], "assumptions": graph.get("assumptions") or [], "unsupported": graph.get("unsupported") or [], "core": graph.get("core"), "analyses": graph.get("analyses"),
                "controls_labels": [FEATURES[f].label if f in FEATURES else f for f in ((graph.get("core") or {}).get("controls") or [])],

@@ -13,6 +13,7 @@
    (4) review mode ("ai.exec_mode": "review"): a question the agent would answer at once waits with its plan; Run runs it.
    Every setting changed here is put back in afterAll, and the script file is rewritten valid. */
 import { expect, test, type Page } from "@playwright/test";
+import { openNotebook } from "./notebook";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -49,10 +50,7 @@ const withhold = (plan: object) => JSON.parse(execFileSync(python, ["-m", "tests
 }).trim().split("\n").pop()!);
 
 const start = async (page: Page, text: string) => {
-  await page.goto("/");
-  const box = page.getByTestId("home-ask");
-  await box.fill(text);
-  await box.press("Enter");
+  await openNotebook(page, text);
   await expect(page).toHaveURL(/\/ask\/[0-9a-f]+/);
 };
 const say = async (page: Page, text: string) => {

@@ -86,6 +86,6 @@ elif [ "$rc" != "0" ]; then
     echo "[strata] the database could not be prepared (exit $rc)" >&2
     exit "$rc"
   fi
-  echo "[strata] market data download failed; use Data > Get free data in the app" >&2
+  echo "[strata] market data download failed; use Data > Get more in the app" >&2
 fi
 exec "$@"

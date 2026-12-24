@@ -37,3 +37,6 @@ docs/v11_evidence/_work_backup/
 
 # the Mac application: build output (the installed copy lives in /Applications)
 macos/build.noindex/
+
+# the application built for the owner (macos/build.sh --candidate): built from this code, never part of it
+/release/

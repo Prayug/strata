@@ -194,10 +194,9 @@ def test_the_sunday_evening_open_belongs_to_monday_and_an_early_close_leaves_the
     r = confirmed(frame(mon + fri, minutes=60), plan({"type": "sessions", "windows": ["eth", "rth"]}, bar_minutes=60), minutes=60)
     eth = [x for x in r["rows"] if x["window"] == "eth"]
     assert [(x["trade_date"], x["open"], x["close"]) for x in eth] == [("2026-01-12", 1000.0, 1022.0)]  # Sunday 18:00 bar opens Monday's session
-    assert r["left_out"] == {"window_incomplete": 2}   # Friday's eth and rth both end at 13:00, not 17:00 / 16:00
-    assert r["left_out_examples"]["window_incomplete"] == ["2026-11-27"]
-    # rth on hourly bars: the bars 10:00..15:00 fit [09:30, 16:00); the first starts 30 minutes late (within one bar) and 6 of 6.5 bars -> ok
-    assert [x["trade_date"] for x in r["rows"] if x["window"] == "rth"] == ["2026-01-12"]
+    # Friday's eth ends at 13:00, not 17:00. rth on hourly bars: the bar from 09:00 lies across 09:30, so 10:00 to 16:00 is not measured in its place (V14; before, it was)
+    assert r["left_out"] == {"window_incomplete": 1, "window_between_bars": 2}
+    assert r["left_out_examples"]["window_incomplete"] == ["2026-11-27"] and "rth" not in {x["window"] for x in r["rows"]}
 
 
 def test_session_statistics_give_change_range_and_excursions_from_the_window_open():
@@ -305,16 +304,17 @@ def test_daily_bars_are_refused_by_both_calculations():
             mod.calculate(frame(rows, minutes=1440), info(), NQ, p)
 
 
-def test_the_interval_allows_for_neighbouring_dates_and_needs_ten_of_them():
+def test_the_interval_allows_for_neighbouring_dates_and_needs_fifteen_of_them():
+    # V14 (FU11): it needed ten, and at ten dates it held the true value 58 times in 100
     rows = []
-    for k in range(12):
+    for k in range(18):
         d = date(2026, 1, 5) + timedelta(days=k)
         rows += bars(datetime(d.year, d.month, d.day, 9, 30), [(100, 111 if k % 3 else 101, 94 if k % 3 == 0 else 99, 100)] + [100] * 5)
     p = plan({"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "target": 10, "stop": 5, "horizon": {"until": "10:00"}})
     out = studies.run(frame(rows), info(), NQ, p)
     lo, hi = out["intervals"]["target_first_percent"]
     assert 0.0 <= lo <= out["result"]["figures"]["all"]["target_first_percent"] <= hi <= 100.0
-    assert studies.interval(out["result"]["rows"][:9], "target_first_percent", p) is None
+    assert studies.interval(out["result"]["rows"][:14], "target_first_percent", p) is None
 
 
 # ----------------------------------------------------------------------------- the clock-change days themselves

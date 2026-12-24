@@ -61,6 +61,16 @@ def _pct(x, d=1):
     return "n/a" if x is None else f"{x * 100:.{d}f}%"
 
 
+def _refilled(ft, pred: Pred, up: bool, pm: np.ndarray) -> tuple[int, int]:
+    """(on how many of the sessions with this gap the price came back to the previous close, how many there were). V14: a move of the gap's LEAST size away from the
+    open was counted, so a gap of 2% was called "fully retraced" by a move of 0.5%: 64.0% was said of gaps down where 45.3% came back."""
+    ev = ft.evaluate([pred], OutcomeSpec("open", "session", "up" if up else "down", 0.0, None, "touch"))
+    chosen = ev["qualifying"] & pm
+    gap = ft.col("gap", "open")[chosen] / 100
+    back = np.abs(1 / (1 + gap) - 1) * 100  # from the open to the previous close, in percent of the open, which the farthest move is measured in
+    return int((np.asarray(ev["outcome"].mfe, float)[chosen] >= back - 1e-9).sum()), int(chosen.sum())
+
+
 def _bar(title, rows, key="frequency", base_key="baseline", pct=True):
     return {"type": "bar", "title": title, "x": [r["label"] for r in rows], "series": [{"name": "condition", "values": [None if r.get(key) is None else (r[key] * 100 if pct else r[key]) for r in rows]}]
             + ([{"name": "all evaluated sessions", "values": [None if r.get(base_key) is None else r[base_key] * 100 for r in rows]}] if base_key else []), "unit": "%" if pct else "", "thin": [r["thin"] for r in rows],
@@ -76,16 +86,17 @@ def overnight_gaps(ft, pm, p):
         rows.append(_row(ft, [Pred("gap", "<=", -x)], oc_u, pm, f"gap down {x:g}%+ : closes above the open"))
     for x in sizes:
         rows.append(_row(ft, [Pred("gap", ">=", x)], oc_d, pm, f"gap up {x:g}%+ : closes below the open"))
-    fill_d = _row(ft, [Pred("gap", "<=", -float(p["size"]))], OutcomeSpec("open", "session", "up", float(p["size"]), None, "touch"), pm, f"gap down {p['size']:g}%+ : fully retraced during the session")
-    fill_u = _row(ft, [Pred("gap", ">=", float(p["size"]))], OutcomeSpec("open", "session", "down", float(p["size"]), None, "touch"), pm, f"gap up {p['size']:g}%+ : fully retraced during the session")
-    rows += [fill_d, fill_u]
+    down, up = Pred("gap", "<=", -float(p["size"])), Pred("gap", ">=", float(p["size"]))
+    rows += [_row(ft, [down], OutcomeSpec("open", "session", "up", float(p["size"]), None, "touch"), pm, f"gap down {p['size']:g}%+ : trades {p['size']:g}% or more above the open"),
+             _row(ft, [up], OutcomeSpec("open", "session", "down", float(p["size"]), None, "touch"), pm, f"gap up {p['size']:g}%+ : trades {p['size']:g}% or more below the open")]
+    (back_d, n_d), (back_u, n_u) = _refilled(ft, down, True, pm), _refilled(ft, up, False, pm)
     g = ft.col("gap", "open")[pm]
     g = g[np.isfinite(g)]
     main_d = next(r for r in rows if r["label"].startswith(f"gap down {p['size']:g}%+ : closes"))
     main_u = next(r for r in rows if r["label"].startswith(f"gap up {p['size']:g}%+ : closes"))
     s = [f"{ft.symbol} opened {p['size']:g}% or more below the previous close on {main_d['n']} sessions and closed above its open on {_pct(main_d['frequency'])} of them (all sessions: {_pct(main_d['baseline'])}).",
          f"It opened {p['size']:g}% or more higher on {main_u['n']} sessions and closed below its open on {_pct(main_u['frequency'])} (all sessions: {_pct(main_u['baseline'])}).",
-         f"A gap of that size was fully retraced the same day on {_pct(fill_d['frequency'])} of gaps down and {_pct(fill_u['frequency'])} of gaps up."]
+         f"The price came back to the previous close the same day after {back_d} of {n_d} such gaps down ({_pct(back_d / n_d if n_d else None)}) and {back_u} of {n_u} gaps up ({_pct(back_u / n_u if n_u else None)})."]
     return rows, s, [{"label": "Median |gap|", "value": f"{np.median(np.abs(g)):.2f}%"}, {"label": f"Gaps of {p['size']:g}%+", "value": str(main_d["n"] + main_u["n"])}, {"label": "Sessions", "value": str(g.size)}], \
         [_bar("Fade frequency by gap size", rows[:len(sizes) * 2])], f"Compare mean reversion and momentum after overnight gaps in {ft.symbol}."
 
@@ -170,6 +181,11 @@ def volatility_regimes(ft, pm, p):
     s = [f"With the volatility index below 15 the day before, {ft.symbol} moved {x:g}% or more from its open on {_pct(lo['frequency'])} of {lo['n']} sessions; at 30 or more, on {_pct(hi['frequency'])} of {hi['n']}.",
          f"Direction is another matter: the session closed above its open on {_pct(rows[5]['frequency'])} and {_pct(rows[9]['frequency'])} of those sessions respectively.",
          "Volatility strongly predicts the size of moves and hardly their direction - which is why a condition that selects volatile days makes almost any price target look more reachable."]
+    if not sum(r["n"] for r in rows[:5]):
+        return rows, [f"No volatility index (VIX) is stored for these days, so {ft.symbol}'s sessions cannot be told apart by it."], [], [], \
+            f"What conditions are associated with large intraday moves in {ft.symbol}?"
+    if min(lo["n"], hi["n"]) < 30 or (hi["frequency"] or 0) <= (lo["frequency"] or 0):
+        s.pop()  # what the last sentence says is not seen here
     return rows, s, [{"label": "Sessions with VIX 30+", "value": str(hi["n"])}, {"label": f"{x:g}%+ move at VIX < 15", "value": _pct(lo["frequency"])}, {"label": f"{x:g}%+ move at VIX 30+", "value": _pct(hi["frequency"])}], \
         [_bar(f"Sessions moving {x:g}%+ from the open", rows[:5]), _bar("Sessions closing above the open", rows[5:])], f"What conditions are associated with large intraday moves in {ft.symbol}?"
 

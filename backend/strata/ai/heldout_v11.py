@@ -1152,7 +1152,7 @@ def _judge_view(d: Path, st: dict, v: dict, calls: list[dict] | None = None) -> 
         if plans:
             from strata.data.store import MarketStore
             from strata.plan import toolkit as T
-            kit = T.Toolkit(store=MarketStore(), results=d / "results")
+            kit = T.Toolkit(store=MarketStore(), results=d / "results", listed=False)
             for p in plans:
                 block = {"kind": p.get("kind"), "status": p.get("status"), "result_id": p.get("result_id"), "plan": p.get("json"), "reading_by_strata": p.get("reading"), "assumptions": p.get("assumptions"),
                          "headline_by_strata": p.get("headline"), "figures_by_strata": p.get("figures"), "verification": p.get("check"), "period_tested": p.get("period"), "entries": p.get("entries"),

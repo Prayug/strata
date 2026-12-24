@@ -8,7 +8,8 @@
 
 It builds test copies of the application (another name and bundle id, the test channel compiled in, no window shown,
 no Dock icon), opens them the way the Finder does (through LaunchServices, from an empty environment), and takes them
-through starting, quitting, crashes and take-overs. Two kinds of copies:
+through starting, quitting, crashes and take-overs. Two kinds of copies, and of each one that carries its own code, as the
+candidate does (macos/build.sh --candidate):
 
   real   the engine is Strata's own, on a throw-away data folder holding the browser tests' fixture;
   stub   the "engine" is a small stand-in whose behaviour the test sets (slow, deaf to a request to stop, busy,
@@ -26,12 +27,16 @@ the Claude Code program for its version and whether it is signed in; no question
 from __future__ import annotations
 
 import argparse
+import ctypes
+import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import signal
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -45,7 +50,7 @@ from pathlib import Path
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parents[1]
 REALPY = ROOT / "backend" / ".venv" / "bin" / "python"
-BUNDLE_ID = "local.strata-research.StrataLifecycleTest"
+BUNDLE_ID = "local.strata-research.StrataLifecycleTest"   # (a copy that carries its code has 14 after it)
 REAL_PORTS = [8931, 8932, 8933]
 ONLINE_PORTS = [8934]
 STUB_PORTS = [8935, 8936, 8937]
@@ -55,7 +60,7 @@ MARKER = ".strata-lifecycle-test"   # in the work folder: it is this test's own,
 # that does not answer (three minutes), for an engine that is starting (three minutes), for an update running elsewhere.
 STUB_TIMES = {"holder_wait": 12, "slow_start": 5, "update_wait": 15, "working_buttons": 6}
 MENU = ["Open Strata", "Restart Strata", "Check Connection Status…", "Check Historical Data Status…", "View Diagnostic Logs…",
-        "Check for Updates…", "Quit Strata"]
+        "Check for Updates…", "Choose Data Folder…", "Use the Usual Data Folder", "Quit Strata"]
 
 
 class Failure(Exception):
@@ -155,10 +160,27 @@ def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+def files(root: Path, times: bool = True) -> dict[str, tuple]:
+    """Every file under a folder with its size, contents and (unless told not to) time: the same before and after when nothing was written."""
+    return {str(p.relative_to(root)): (p.stat().st_mtime_ns if times else 0, hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in sorted(root.rglob("*")) if p.is_file() and not p.is_symlink()}
+
+
+def signed(app: Path) -> bool:
+    return subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", str(app)], capture_output=True).returncode == 0
+
+
 def born(pid: int) -> float:
     """When a process was started (seconds since 1970, to the second)."""
     out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, env={"LC_ALL": "C"}).stdout.strip()
     return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+
+
+def program_of(pid: int) -> str:
+    """The program a process runs, as the system names it. Not always the file it was started by: the Python of python.org and
+    of Homebrew begins with a small launcher and goes on as the program inside its Python.app."""
+    name = ctypes.create_string_buffer(4096)
+    return name.value.decode() if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath(pid, name, len(name)) > 0 else ""
 
 
 # --------------------------------------------------------------------------------------------- the stand-in engine
@@ -183,11 +205,15 @@ def ctl():
 
 
 C = ctl()
-DATA = Path(C["data_dir"])
+NOTES = Path(C["data_dir"])   # where the stand-in writes what it did, whichever folder it serves
+DATA = Path(os.environ["STRATA_DATA_DIR"]) if os.environ.get("STRATA_DATA_CHOSEN") == "1" else NOTES   # V14: a folder chosen in the menu
+# whose code would run: that of an application which carries its own (Python looks there first), else that of this copy of Strata
+CARRIED = os.environ.get("PYTHONPATH")
+CODE = Path(CARRIED).parent if CARRIED else Path(__file__).resolve().parents[3]
 
 
 def note(kind, **kw):
-    with open(DATA / "stub.jsonl", "a") as f:
+    with open(NOTES / "stub.jsonl", "a") as f:
         f.write(json.dumps({"kind": kind, "pid": os.getpid(), "t": time.time(), **kw}) + "\n")
 
 
@@ -217,13 +243,34 @@ if a[:2] == ["-m", "strata.desktop"]:
             print(line, file=sys.stderr)
         print("the stand-in was told to fail this command", file=sys.stderr)
         sys.exit(1)
-    if cmd == "where" and C.get("where_answer"):  # V13: what the helper says of a data folder that is not there
+    if cmd == "where" and C.get("where_answer") and not (NOTES / "database").exists():  # V13: what the helper says of a data folder that is not there
         out = C["where_answer"]
+    elif cmd == "where" and not DATA.is_dir():
+        out = {"ok": False, "state": "data_missing", "error": "Strata's data folder %s is not there." % DATA}
     elif cmd == "where":
         h = holder()
         out = {"ok": True, "data_dir": str(DATA), "code_changed": C.get("code_changed", 0),
-               "home": C.get("where_home") or str(Path(__file__).resolve().parents[3]), "updating": bool(C.get("updating")),
+               "home": C.get("where_home") or str(CODE), "updating": bool(C.get("updating")),
+               "unfinished": "" if (NOTES / "finished").exists() else C.get("unfinished", ""),
                "running": ([{"source": "lock", "pid": h["pid"], "port": h["port"]}] if h else []) + C.get("extra_holders", [])}
+        if C.get("new_library") and not (NOTES / "made").exists():
+            out.update(new_library=True, question="The stand-in asks where the library is.")
+    elif cmd == "folder":
+        names = os.listdir(rest[0])
+        kind = "library" if "app.db" in names else "other" if names else "empty"
+        out = {"ok": True, "kind": kind, "path": rest[0], "shown": rest[0], "sentence": "The stand-in says: " + kind}
+    elif cmd == "new-folder":
+        (NOTES / "made").write_text("")
+        out = {"ok": True, "data_dir": str(DATA)}
+    elif cmd == "new-database":
+        (NOTES / "database").write_text("")
+        out = {"ok": True, "data_dir": str(DATA)}
+    elif cmd == "first-backup":
+        into = Path(rest[rest.index("--into") + 1])
+        copy = into / "strata-backup-stand-in"
+        copy.mkdir(parents=True)
+        (into / "first-backup.json").write_text(json.dumps({str(DATA): str(copy)}))
+        out = {"ok": True, "made": True, "backup": str(copy)}
     elif cmd == "interface":
         out = {"ok": True, "state": C.get("interface_check", "current") if "--check" in rest else C.get("interface_built", "built"),
                "detail": C.get("interface_detail", "")}
@@ -235,6 +282,8 @@ if a[:2] == ["-m", "strata.desktop"]:
         time.sleep(float(C.get("update_seconds", 0)))
         note("update_end", engine_alive=bool(holder()))
         out = C.get("update_result", {"ok": True, "steps": ["fetched"], "changed": True, "rebuild_app": False, "sentence": "Strata is up to date."})
+        if out["ok"]:
+            (NOTES / "finished").write_text("")
     else:
         out = {"ok": False, "error": "unknown command"}
     print(json.dumps(out))
@@ -282,6 +331,7 @@ while time.time() < START + float(C.get("start_delay", 0)):  # like the real eng
 PAGE = """<!doctype html><html><head><title>Stand-in</title></head><body>
 <h1 id="what">stand-in engine %d</h1>
 <a id="dl" href="/file.csv" download>save</a>
+<a id="refused" href="/refused.csv?what=x" download>save</a>
 <a id="newtab" href="https://example.com/new-tab" target="_blank">new tab</a>
 <a id="away" href="https://example.com/away">away</a>
 <a id="inside" href="/inside">inside</a>
@@ -308,9 +358,10 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/health":
             time.sleep(60 if os.getpid() in c.get("deaf_pids", []) else float(c.get("health_delay", 0)))
+            home = c.get("health_homes", {}).get(str(os.getpid())) or (str(CODE) if CARRIED else None)  # an engine before V14 does not say it
             self.send(200, {"ok": True, "engine_version": "stand-in", "data_dir": str(DATA), "standby": c.get("standby"),
                             "pid": int(os.environ.get("STUB_HEALTH_PID") or 0) or c.get("health_pid") or os.getpid(),
-                            "started": STARTED, "desktop": not external})
+                            "started": STARTED, "desktop": c.get("health_desktop", not external), **({"home": home} if home else {})})
         elif path == "/api/desktop":
             body = {"desktop": not external, "when_closed": c.get("when_closed", {"value": "stop", "chosen": False, "ask": None}),
                     "activity": c.get("activity", {"busy": False, "sentence": ""})}
@@ -319,6 +370,8 @@ class H(BaseHTTPRequestHandler):
             self.send(200, body)
         elif path == "/file.csv":
             self.send(200, "a,b\n1,2\n", "text/csv", {"content-disposition": 'attachment; filename="file.csv"'})
+        elif path == "/refused.csv":  # what the engine says instead of a file
+            self.send(409, {"detail": "this result was calculated by an older engine" if "what=x" in self.path else "the address was cut"})
         elif c.get("no_pages"):   # like a server started before the interface was built
             self.send(404, {"detail": "Not Found"})
         elif c.get("drop_pages"):  # the connection ends without an answer: the page's load fails
@@ -407,8 +460,13 @@ class Copy:
     """One test copy of the application, its channel and its folders."""
 
     def __init__(self, work: Path, name: str, ports: list[int], env: dict[str, str], checkout: Path | None = None,
-                 times: dict[str, float] | None = None):
-        self.name, self.ports, self.env, self.checkout, self.times = name, ports, env, checkout, times or {}
+                 times: dict[str, float] | None = None, carry: bool = False, own_pages: bool = False):
+        """`carry`: the code and a page are inside the application, and `checkout` is only used for its Python and its data. `own_pages`: Strata's
+        own pages, built for the test, in place of the one-line page of the others."""
+        self.name, self.ports, self.env, self.checkout, self.times, self.carry = name, ports, env, checkout, times or {}, carry
+        self.bundle_id = BUNDLE_ID + ("14" if carry else "")
+        self.app_name = "Strata Lifecycle Test 14" if carry else "Strata"   # what it calls itself in its menus
+        self.own_pages, self.pages = own_pages, work / ("strata-pages" if own_pages else "pages")
         self.out = work / "build"   # where macos/build.sh works: not the checkout's own macos/build.noindex
         self.dir = work / name
         self.app = self.dir / f"{name}.app"
@@ -430,10 +488,24 @@ class Copy:
             cmd += ["--time", f"{k}={v}"]
         if self.checkout:
             cmd += ["--checkout", str(self.checkout)]
+        if self.carry:  # a page of the test's own: what the application carries is what its window shows
+            if self.own_pages:
+                r = subprocess.run([str(ROOT / "frontend/node_modules/.bin/vite"), "build", "--outDir", str(self.pages), "--emptyOutDir"], cwd=ROOT / "frontend", capture_output=True, text=True)
+                expect(r.returncode == 0, f"the pages could not be built: {(r.stderr or r.stdout)[-600:]}")
+            self.pages.mkdir(exist_ok=True)
+            if not self.own_pages:
+                (self.pages / "index.html").write_text("<!doctype html><html><head><title>Carried</title></head><body><h1>the page this application carries</h1></body></html>")
+            cmd += ["--carry", "--pages", str(self.pages)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             raise Failure(f"the test copy {self.name} could not be built:\n{(r.stdout + r.stderr)[-1500:]}")
         self.built = True
+
+    @property
+    def code(self) -> Path:
+        """Where an application that carries its code puts it to run it."""
+        with open(self.app / "Contents" / "Info.plist", "rb") as f:
+            return self.support / "Code" / plistlib.load(f)["StrataCodeStamp"]
 
     # ---- what it says
     def state(self) -> dict:
@@ -541,7 +613,7 @@ class Copy:
         for f in self.chan.glob("*"):
             if f.is_file():
                 f.unlink()
-        subprocess.run(["/usr/bin/defaults", "delete", BUNDLE_ID], capture_output=True)  # the chosen folder, the zoom, window places
+        subprocess.run(["/usr/bin/defaults", "delete", self.bundle_id], capture_output=True)  # the chosen folders, the zoom, window places
 
 
 class World:
@@ -564,9 +636,17 @@ class World:
         self.online_data = work / "online" / "data"
         self.online = Copy(work, "online", ONLINE_PORTS, {"STRATA_DATA_DIR": str(self.online_data), "STRATA_SECRET_STORE": "file",
                                                           "STRATA_NO_DOTENV": "1", "STRATA_COLLECTOR": "0"})
-        self.copies = [self.real, self.stub, self.online]
+        # copies that carry their own code (V14): beside the same stand-in "installed" copy, and with Strata's own engine on a
+        # stand-in installed copy that holds nothing but a Python environment
+        self.carried = Copy(work, "carried", STUB_PORTS, self.stub_env, checkout=self.stub_checkout, times=STUB_TIMES, carry=True)
+        self.installed = work / "installed"
+        self.carried_data = work / "carriedreal" / "data"
+        self.carried_real = Copy(work, "carriedreal", REAL_PORTS, {**real_env, "STRATA_DATA_DIR": str(self.carried_data)}, checkout=self.installed, carry=True)
+        self.tryout_data = work / "tryout" / "data"
+        self.tryout = Copy(work, "tryout", REAL_PORTS, {**real_env, "STRATA_DATA_DIR": str(self.tryout_data)}, checkout=self.installed, carry=True, own_pages=True)
+        self.copies = [self.real, self.stub, self.online, self.carried, self.carried_real, self.tryout]
         # every process this test starts has one of these folders on its command line; nothing else is ever looked for
-        self.own = [str(work / n) + "/" for n in ("real", "stub", "online", "lost", "inst", "build")]
+        self.own = [str(work / n) + "/" for n in ("real", "stub", "online", "lost", "inst", "build", "carried", "carriedreal", "installed", "tryout")]
 
     # ---- the real engine's data folder: a copy of a seeded template
     def seed(self) -> None:
@@ -598,6 +678,33 @@ class World:
         shutil.copytree(self.template, self.online_data)
         return self.online
 
+    def fresh_tryout(self) -> Copy:
+        """The application as it is first opened on a Mac that has Strata's Python environment and no library."""
+        self.empty_installed()
+        self.tryout.build()
+        self.tryout.stop_everything()
+        self.tryout.forget()
+        shutil.rmtree(self.tryout_data, ignore_errors=True)
+        self.tryout_data.mkdir(parents=True)   # the usual folder would be made by itself; one that is named, as a test's must be, has to be there
+        return self.tryout
+
+    def fresh_carried_real(self) -> Copy:
+        c = self.carried_real
+        self.seed()
+        c.build()
+        c.stop_everything()
+        c.forget()
+        self.empty_installed()
+        shutil.rmtree(self.carried_data, ignore_errors=True)
+        shutil.copytree(self.template, self.carried_data)
+        return c
+
+    def empty_installed(self) -> None:
+        shutil.rmtree(self.installed, ignore_errors=True)
+        (self.installed / "backend" / "strata").mkdir(parents=True)
+        (self.installed / "backend" / "strata" / "desktop.py").write_text("raise SystemExit('the installed copy ran instead of the code the application carries')\n")
+        (self.installed / "backend" / ".venv").symlink_to(REALPY.parents[1])
+
     # ---- the stand-in
     def ctl(self, **kw) -> None:
         try:
@@ -620,9 +727,11 @@ class World:
             return []
         return [r for r in rows if kind is None or r["kind"] == kind]
 
-    def fresh_stub(self, **ctl) -> Copy:
-        self.stub.build()
-        self.stub.stop_everything()
+    def fresh_stub(self, copy: Copy | None = None, **ctl) -> Copy:
+        """The stand-in copy (or the one that carries its code), its stand-in Strata and an empty data folder, as if never used."""
+        copy = copy or self.stub
+        copy.build()
+        copy.stop_everything()
         # the stand-in copy of Strata, written anew each time (a work folder that is kept may hold an older one)
         py = self.stub_checkout / "backend" / ".venv" / "bin" / "python"
         py.parent.mkdir(parents=True, exist_ok=True)
@@ -641,12 +750,12 @@ class World:
                     os.kill(p, signal.SIGKILL)
                 except OSError:
                     pass
-        self.stub.forget()
+        copy.forget()
         shutil.rmtree(self.stub_data, ignore_errors=True)
         self.stub_data.mkdir(parents=True)
         self.stub_ctl.unlink(missing_ok=True)
         self.ctl(data_dir=str(self.stub_data), **ctl)
-        return self.stub
+        return copy
 
     def external_stub(self, port: int, ctl: Path | None = None) -> int:
         """A stand-in engine started by the test itself: 'Strata running from a terminal'. `ctl`: another control file
@@ -699,10 +808,12 @@ class World:
         for c in self.copies:
             for d in (c.support, c.logs):
                 shutil.rmtree(d, ignore_errors=True)
-        subprocess.run(["/usr/bin/defaults", "delete", BUNDLE_ID], capture_output=True)
+            subprocess.run(["/usr/bin/defaults", "delete", c.bundle_id], capture_output=True)
         for sub in ("WebKit", "Caches", "HTTPStorages", "Saved Application State"):   # what the system kept for the test copies' web view
             for d in (HOME / "Library" / sub).glob(BUNDLE_ID + "*"):
                 shutil.rmtree(d, ignore_errors=True)
+        for f in (HOME / "Library" / "Preferences").glob(BUNDLE_ID + "*.plist"):   # `defaults delete` leaves an empty file behind
+            f.unlink(missing_ok=True)
 
 
 SCENARIOS: list = []
@@ -748,6 +859,32 @@ def real_cold_start(w: World):
     titles = c.cmd("menu_titles")["titles"]
     expect(all(t in titles for t in MENU), f"menu items are missing: {[t for t in MENU if t not in titles]}")
     expect("Quit and Stop Background Collection" not in titles, "the extra Quit item shows although nothing would keep running")
+
+
+@scenario
+def real_library_that_cannot_be_opened_as_it_is(w: World):
+    """V14, second round, with Strata's own engine: a library this user may not write to is not opened, and is once he may; one
+    without its database asks, and goes on without it with the results that are there."""
+    c = w.fresh_real()
+    data = w.real_data
+    data.chmod(0o555)
+    try:
+        c.launch()
+        s = c.wait(lambda x: x.get("phase") == "failed", 60, "the window saying the folder cannot be written")
+        expect(s["title"] == "Strata may not write in its data folder" and "this user may not write in it" in s["detail"] and "data" in s["overlay_buttons"], f"what the window says: {s['title']} / {s['detail']}")
+    finally:
+        data.chmod(0o755)
+    (data / "app.db").rename(w.work / "app.db-elsewhere")
+    for left in data.glob("app.db-*"):
+        left.unlink()
+    c.cmd("press", "retry")
+    s = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "Your library's database is missing", 60, "the question about the database")
+    expect("app.db is not there" in s["detail"] and "without" in s["overlay_buttons"] and not (data / "app.db").exists(), f"what the window says: {s['detail']}, {s['overlay_buttons']}")
+    c.cmd("press", "without")
+    s = c.up(90)
+    status, got = http("GET", s["port"], "/api/lib/entries")
+    expect(status == 200 and got.get("entries") and (data / "app.db").is_file(), f"the saved results are not there: {status} {str(got)[:200]}")
+    c.quit()
 
 
 @scenario
@@ -1166,6 +1303,20 @@ def stub_port_lost_between_look_and_start(w: World):
 
 
 @scenario
+def stub_what_an_earlier_start_wrote_is_not_held_against_this_one(w: World):
+    """V14, second round: the engine's log goes on from start to start. A port that was in use at the last start is not the reason
+    why this one ended: its own reason is shown, and it is not tried on every port."""
+    c = w.fresh_stub(exit_at_start={str(STUB_PORTS[0]): [1, "ERROR: [Errno 48] error while attempting to bind on address: address already in use"],
+                                    "*": [3, "boom: the stand-in's own reason"]})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the start-up failure")
+    expect(s["title"] == "Strata's engine stopped while it was starting" and "boom: the stand-in's own reason" in s["overlay_detail"] and "already in use" not in s["overlay_detail"],
+           f"what the window says: {s['title']} / {s['overlay_detail'][:300]}")
+    expect([n["port"] for n in w.notes("engine_start")] == STUB_PORTS[:2], f"ports tried: {[n['port'] for n in w.notes('engine_start')]}")
+    c.quit()
+
+
+@scenario
 def stub_another_server_wins_the_race(w: World):
     """Another server takes the data folder first: the engine the application started gives way, and the other one is used."""
     c = w.fresh_stub(exit_at_start={"*": [4, "[strata] NOT STARTED. Another Strata server already uses this data folder."]}, race=STUB_PORTS[2])
@@ -1338,7 +1489,229 @@ def stub_data_folder_that_is_not_there_is_explained(w: World):
     c.launch()
     s = c.wait(lambda x: x.get("phase") == "failed", 30, "the window saying the data folder is not there")
     expect(s["overlay_title"] == "Strata's data folder is not there" and s["overlay_detail"] == why, f"what the window says: {s['overlay_title']!r} {s['overlay_detail']!r}")
+    expect("data" in s["overlay_buttons"] and "usual" not in s["overlay_buttons"], f"choosing a folder is not offered, or going back to the usual one is: {s['overlay_buttons']}")
     expect(not w.notes("engine_start"), "an engine was started")
+    c.quit()
+
+
+@scenario
+def stub_library_that_cannot_be_opened_is_said_with_ways_on(w: World):
+    """V14, second round: the disk can only be read (or is full): the window says it in the helper's words, offers another
+    folder, and Try Again opens the library once it can. A library whose database is missing is a question: only its owner's
+    answer makes a new one, once."""
+    why = "Strata's data folder /Volumes/StrataTest/strata-data was not opened, because the disk it is on can only be read now."
+    c = w.fresh_stub(where_answer={"ok": False, "state": "data_refused", "title": "Strata's data folder can only be read", "error": why})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the window saying the disk can only be read")
+    expect(s["overlay_title"] == "Strata's data folder can only be read" and s["overlay_detail"] == why, f"what the window says: {s['overlay_title']!r} {s['overlay_detail']!r}")
+    expect({"data", "retry"} <= set(s["overlay_buttons"]) and "without" not in s["overlay_buttons"] and not w.notes("engine_start"), f"what is offered: {s['overlay_buttons']}")
+    w.ctl(where_answer=None)
+    c.cmd("press", "retry")
+    c.up(30)
+    c.quit()
+    made = lambda: [h for h in w.notes("helper") if h["cmd"] == "new-database"]  # noqa: E731
+    c = w.fresh_stub(where_answer={"ok": False, "state": "no_database", "title": "Your library's database is missing", "error": "The stand-in misses app.db."})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the question about the database")
+    expect(s["overlay_title"] == "Your library's database is missing" and s["overlay_detail"] == "The stand-in misses app.db." and {"data", "without", "retry"} <= set(s["overlay_buttons"]),
+           f"what the window says: {s['overlay_title']} / {s['overlay_detail']}, {s['overlay_buttons']}")
+    c.cmd("press", "retry")
+    time.sleep(2)
+    c.wait(lambda x: x.get("phase") == "failed", 20, "the same question again")
+    expect(not w.notes("engine_start") and not made(), "an engine was started, or a database made, before its owner answered")
+    w.ctl(helper_fail=["new-database"], helper_fail_lines=["this part of the work could not be done"])
+    c.cmd("press", "without")
+    s = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "The database could not be made", 30, "that it could not be made")
+    expect(s["overlay_detail"].strip() and {"data", "without", "retry"} <= set(s["overlay_buttons"]) and not w.notes("engine_start"), f"why, and the same choices: {s['overlay_detail']!r} {s['overlay_buttons']}")
+    w.ctl(helper_fail=None)
+    c.cmd("press", "without")
+    c.up(30)
+    expect(len(made()) == 2, "the database was not asked for once more, and once only")
+    c.quit()
+
+
+@scenario
+def stub_restart_works_while_the_engine_waits_for_its_folder(w: World):
+    """V14, second round: the folder went away and came back so that it can only be read. The engine waits and says so, the window
+    offers another folder, and Restart Strata does what it says: it only beeped. An engine from a terminal is not stopped."""
+    says = "Strata's data folder /Volumes/StrataTest/strata-data is there again, but it cannot be opened, because the disk it is on can only be read now."
+    c = w.fresh_stub()
+    c.launch()
+    s = c.up(30)
+    w.ctl(standby={"standby": True, "gone": True, "message": says})
+    g = c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says, 20, "what the engine says of its folder")
+    expect("data" in g["overlay_buttons"], f"another folder is not offered: {g['overlay_buttons']}")
+    c.cmd("menu", "restart")
+    expect(until(lambda: len(w.notes("engine_start")) == 2, 20), "Restart Strata did nothing")
+    g = c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says and x.get("pid") not in (0, s["pid"]), 20, "the new engine waiting too")
+    expect(gone([s["pid"]], 5), "the engine before is still there")
+    w.ctl(standby=None)
+    c.up(20, pid=g["pid"])
+    c.quit()
+    ext = w.external_stub(STUB_PORTS[1])
+    w.ctl(standby={"standby": True, "gone": True, "message": says})
+    c.launch()
+    c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says, 20, "what the engine from a terminal says")
+    c.cmd("menu", "restart")
+    expect(until(lambda: any(a["key"] == "restart_external" for a in c.asked()), 5) and alive(ext), "Restart Strata did not say whose engine it is")
+    c.quit()
+
+
+@scenario
+def stub_data_folder_is_chosen_in_the_menu(w: World):
+    """V14, Choose Data Folder…: a folder with other files is refused, an empty one and work that is running are asked about, and
+    then Strata starts on it, the next time too. When the chosen folder has gone the window offers another one or the usual one."""
+    c = w.fresh_stub()
+    place = w.work / "stub" / "places"
+    shutil.rmtree(place, ignore_errors=True)
+    foreign, empty = place / "foreign", place / "empty"
+    foreign.mkdir(parents=True)
+    (foreign / "letter.txt").write_text("not Strata's")
+    empty.mkdir()
+    c.launch()
+    s = c.up(30)
+    expect(c.cmd("menu", "usual_data")["enabled"] is False, "going back to the usual folder is offered while it is the one in use")
+
+    def choose(path: Path, asks: str, **answers) -> dict:
+        n = len(c.asked())
+        c.answers(data_folder=str(path), **answers)
+        expect(c.cmd("menu", "choose_data")["enabled"], "Choose Data Folder is not offered")
+        got = until(lambda: next((a for a in c.asked()[n:] if a["key"] == asks), None), 10)
+        expect(got, f"{path.name}: nothing was said ({asks}); asked: {[a['key'] for a in c.asked()[n:]]}")
+        return got
+
+    choose(foreign, "data_other")
+    choose(empty, "data_empty")   # the last button is Cancel
+    w.ctl(activity={"busy": True, "sentence": "Strata is running 1 calculation."})
+    said = choose(empty, "data_busy", data_empty=0)
+    expect("Strata is running 1 calculation." in said["text"], f"the work that would be stopped is not named: {said['text']}")
+    time.sleep(1)
+    now = c.state()
+    expect(now["pid"] == s["pid"] and now["data_dir"] == str(w.stub_data) and alive(s["pid"]), "a choice that was refused or called off changed something")
+    w.ctl(activity=None)
+    choose(empty, "data_empty", data_empty=0)
+    s2 = c.up(40, data_dir=str(empty))
+    env = w.notes("engine_start")[-1]["env"]
+    expect(env["STRATA_DATA_DIR"] == str(empty) and env["STRATA_DATA_CHOSEN"] == "1" and s2["pid"] != s["pid"] and gone([s["pid"]], 5),
+           "the engine was not started again on the chosen folder")
+    c.quit()
+    c.launch()
+    c.up(30, data_dir=str(empty))
+    c.quit()
+    empty.rename(place / "moved")
+    c.launch()
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the chosen folder that has gone")
+    expect(f["title"] == "Strata's data folder is not there" and {"data", "usual", "retry"} <= set(f["overlay_buttons"]) and not empty.exists(),
+           f"what the window offers: {f['title']}, {f['overlay_buttons']}")
+    c.cmd("press", "usual")
+    c.up(30, data_dir=str(w.stub_data))
+    env = w.notes("engine_start")[-1]["env"]
+    expect(env["STRATA_DATA_DIR"] == str(w.stub_data) and "STRATA_DATA_CHOSEN" not in env, "the engine was not told the usual folder again")
+    w.ctl(standby={"starting": False, "gone": True, "message": "Strata's data folder is not there."})   # it goes away under the engine
+    g = c.wait(lambda x: x.get("phase") == "working" and x.get("title") == "Waiting for Strata's data folder…", 20, "the folder that went away")
+    expect("data" in g["overlay_buttons"], f"another folder is not offered at once: {g['overlay_buttons']}")
+    w.ctl(standby=None)
+    c.up(20)
+    c.quit()
+
+
+@scenario
+def stub_empty_library_is_made_only_where_there_never_was_one(w: World):
+    """V14: a copy that never had a data folder starts with an empty library, without a question. Where this application has
+    shown a library, or Strata says one may have been there, the window asks, and only its owner's answer makes the folder."""
+    c = w.fresh_stub(new_library=True)
+    c.launch()
+    c.up(30)
+    made = lambda: [h for h in w.notes("helper") if h["cmd"] == "new-folder"]  # noqa: E731
+    expect(not c.asked() and not made(), f"a first start was not left to go its way: {[a['key'] for a in c.asked()]}")
+    c.quit()
+    c.launch()   # the folder that held the library this application has shown is not there now
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the question")
+    expect(f["title"] == "Where is your Strata library?" and f["detail"] == "The stand-in asks where the library is." and {"data", "empty", "retry"} <= set(f["overlay_buttons"]),
+           f"what the window says: {f['title']} / {f['detail'][:160]}, {f['overlay_buttons']}")
+    expect(len(w.notes("engine_start")) == 1 and not made(), "an engine was started, or the folder made, before its owner answered")
+    w.ctl(helper_fail=["new-folder"], helper_fail_lines=["this part of the work could not be done"])
+    c.cmd("press", "empty")
+    f = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "The folder could not be made", 30, "that it could not be made")
+    expect(f["overlay_detail"].strip() and {"data", "empty", "retry"} <= set(f["overlay_buttons"]) and len(w.notes("engine_start")) == 1, f"why, and the same choices: {f['overlay_detail']!r} {f['overlay_buttons']}")
+    w.ctl(helper_fail=None)
+    c.cmd("press", "empty")
+    c.up(30)
+    expect(len(made()) == 2, "the folder was not asked for once more, and once only")
+    c.quit()
+    c = w.fresh_stub(where_answer={"ok": False, "state": "data_unknown", "error": "Strata was used from this copy before."})
+    c.launch()
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the question of the helper")
+    expect(f["title"] == "Where is your Strata library?" and f["detail"] == "Strata was used from this copy before." and not w.notes("engine_start") and not made(),
+           f"what the window says: {f['title']} / {f['detail'][:160]}")
+    c.quit()
+
+
+@scenario
+def stub_update_that_was_cut_off_is_finished_from_the_window(w: World):
+    """V14: the code of this copy is not whole (an update was cut off): no engine is started on it. The window says so and
+    finishes the update without another question; when that fails, it says why and offers it again."""
+    left = "The last update of Strata was cut off while the new version was being put in place."
+    c = w.fresh_stub(unfinished=left, update_result={"ok": False, "sentence": "The stand-in has no internet."})
+    c.launch()
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the explanation")
+    expect(f["title"] == "Strata is not completely installed" and f["detail"].startswith(left) and "finish" in f["overlay_buttons"], f"what the window says: {f['title']} / {f['detail'][:200]}")
+    c.cmd("press", "finish")
+    expect(until(lambda: any("The stand-in has no internet." in a["title"] + a["text"] for a in c.asked()), 20), f"why it failed was not said: {c.asked()}")
+    c.wait(lambda x: x.get("phase") == "failed" and "finish" in x.get("overlay_buttons", []), 20, "the same view again")
+    expect(not w.notes("engine_start"), "an engine was started on code that is not whole")
+    w.ctl(update_result=None)
+    c.cmd("press", "finish")
+    s = c.up(40)
+    expect(s["owned"] and len(w.notes("update_end")) == 2 and not any(a["key"] == "update" for a in c.asked()), f"finishing it was not one step: {[a['key'] for a in c.asked()]}")
+    c.quit()
+
+
+@scenario
+def stub_python_environment_that_does_not_work_is_explained(w: World):
+    """V14: the Python that Strata runs on is gone, cannot be run, or lacks something: each is said with the one way on, which
+    copies the command that sets it up and opens Terminal (a test copy only writes the command down)."""
+    c = w.fresh_stub()
+    py = w.stub_checkout / "backend" / ".venv" / "bin" / "python"
+    kept = py.with_name("kept")
+
+    def told(n: int) -> list[str]:
+        """The commands that were copied, once there are `n` of them."""
+        have = lambda: [x[1] for x in c.cmd("state")["notes"] if x[0] == "setup"]  # noqa: E731
+        until(lambda: len(have()) >= n, 10)
+        return have()
+
+    py.rename(kept)
+    try:
+        py.symlink_to(w.work / "no-such-python")   # made with a Python that was removed since
+        c.launch()
+        f = c.wait(lambda x: x.get("phase") == "failed", 30, "the environment whose Python has gone")
+        expect(f["title"] == "Strata's Python environment does not work any more" and "setupAnew" in f["overlay_buttons"], f"what the window says: {f['title']}, {f['overlay_buttons']}")
+        c.cmd("press", "setupAnew")   # one that is there and cannot be used is put aside first: setting up over it would leave it broken
+        first = f"cd '{w.stub_checkout}' && "
+        expect(told(1) == [first + 'mv backend/.venv "${TMPDIR:-/tmp}/strata-venv-$(date +%s)" && STRATA_SKIP_FETCH=1 scripts/setup.sh'], f"the command that was copied: {told(1)}")
+        py.unlink()
+        py.write_text("#!/no/such/interpreter\n")
+        py.chmod(0o755)
+        c.cmd("press", "retry")
+        f = c.wait(lambda x: x.get("phase") == "failed" and "does not work on this Mac" in x.get("title", ""), 20, "the Python that cannot be run")
+        expect("setupAnew" in f["overlay_buttons"], f"what the window offers: {f['overlay_buttons']}")
+    finally:
+        py.unlink(missing_ok=True)
+        kept.rename(py)
+    w.ctl(helper_fail=["where"], helper_fail_lines=["ModuleNotFoundError: No module named 'pydantic'"])
+    c.cmd("press", "retry")
+    f = c.wait(lambda x: x.get("phase") == "failed" and "is not complete" in x.get("title", ""), 20, "the environment that lacks something")
+    expect("setup" in f["overlay_buttons"] and "pydantic" in f["overlay_detail"], f"what the window says: {f['overlay_buttons']} {f['overlay_detail'][-200:]}")
+    c.cmd("press", "setup")
+    expect(told(2)[1:] == [first + "STRATA_SKIP_FETCH=1 scripts/setup.sh"], f"the command that was copied: {told(2)}")
+    w.ctl(helper_fail=None, exit_at_start={"*": [1, "ModuleNotFoundError: No module named 'numpy'"]})   # what only the engine itself finds
+    c.cmd("press", "retry")
+    f = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "Strata's Python environment does not work", 30, "the engine that lacks something")
+    expect("setup" in f["overlay_buttons"] and "numpy" in f["overlay_detail"], f"what the window says: {f['overlay_buttons']} {f['overlay_detail'][-200:]}")
+    w.ctl(exit_at_start=None)
+    c.cmd("press", "retry")
+    c.up(30)
     c.quit()
 
 
@@ -1469,6 +1842,12 @@ def stub_page_gets_what_a_browser_gives_it(w: World):
     c.answers(save_folder=str(saved))
     c.eval("document.getElementById('dl').click(); return 1")
     expect(until(lambda: (saved / "file.csv").exists() and (saved / "file.csv").read_text() == "a,b\n1,2\n", 10), "the download was not saved")
+    c.eval("document.getElementById('refused').click(); return 1")   # V14: the engine's refusal was saved under the file's name
+    said = until(lambda: next((a for a in c.asked() if a["key"] == "save_refused"), None), 15)
+    expect(said and said["title"] == "The file was not saved" and said["text"] == "This result was calculated by an older engine.", f"a refused download was not explained: {said}")
+    time.sleep(1)
+    expect([p.name for p in saved.iterdir()] == ["file.csv"] and not any(a["key"] == "save_failed" for a in c.asked()), f"something was saved, or the refusal was said twice: {list(saved.iterdir())}")
+    expect(c.state()["phase"] == "running" and c.eval("return document.getElementById('what') !== null") is True, "the page did not stay")
     c.eval(f"location.href = 'http://localhost:{s['port']}/inside?x=1'; return 1")
     expect(until(lambda: c.state().get("url") == f"{base}/inside?x=1", 10), f"localhost was not shown under the one address: {c.state().get('url')}")
     c.cmd("menu", "zoom_in")
@@ -2116,8 +2495,8 @@ def stub_python_environment_of_another_folder_is_explained(w: World):
     c = w.fresh_stub(where_home=str(elsewhere))
     c.launch()
     f = c.wait(lambda x: x.get("phase") == "failed", 20, "the explanation")
-    expect(f["title"] == "Strata's Python environment belongs to another folder" and "locate" in f["overlay_buttons"] and "setup.sh" in f["detail"]
-           and "elsewhere" in f["detail"], f"what the window says: {f['title']} / {f['detail'][:240]}")
+    expect(f["title"] == "Strata's Python environment belongs to another folder" and {"setupAnew", "locate"} <= set(f["overlay_buttons"])
+           and "elsewhere" in f["detail"], f"what the window says: {f['title']} / {f['detail'][:240]}, {f['overlay_buttons']}")
     expect(not w.notes("engine_start"), "an engine of the other copy was started")
     w.ctl(where_home=None)
     c.cmd("press", "retry")
@@ -2175,7 +2554,12 @@ def stub_leftovers_of_a_dead_engine_are_ended_and_nothing_else(w: World):
         lead.wait()
         return lead.pid, t, [p for p, cmd in kids if "sleep 600" not in cmd][0], [p for p, cmd in kids if "sleep 600" in cmd][0]
 
-    python = os.path.realpath(REALPY)   # the program itself, behind the environment's link: what the system says a process runs
+    one = subprocess.Popen([str(REALPY), "-c", "import time; print('up', flush=True); time.sleep(600)"], stdout=subprocess.PIPE, text=True)
+    one.stdout.readline()
+    python = program_of(one.pid)   # what the system says this Python runs
+    one.kill()
+    one.wait()
+    expect(python, "the system does not say what a Python runs")
 
     def opened_after(record: dict) -> tuple[Copy, int, int, int]:
         """The application opened with the record of an engine that has gone and left a group behind."""
@@ -2291,6 +2675,170 @@ def stub_program_that_takes_the_port_first_is_not_shown(w: World):
     c.quit()
 
 
+# ====================================================== an application that carries its own code (macos/build.sh --candidate)
+@scenario
+def carried_application_keeps_to_itself(w: World):
+    """V14: it has its own name and folders. Its code is copied out of it before it runs, so it may be opened from any place;
+    of the installed copy it uses the Python and the data. One copy of the library is made before the first start, and never
+    again. Nothing is written into the application or into the installed copy."""
+    c = w.fresh_stub(w.carried, helper_fail=["first-backup"], helper_fail_lines=["there is no space left"])
+    earlier = c.support / "Code" / "0123456789abcdef"   # what an earlier build of it had put there
+    earlier.mkdir(parents=True)
+    installed, inside, usual = files(w.stub_checkout), files(c.app), files(w.stub.support)
+    subprocess.run(["/bin/chmod", "-R", "a-w", str(c.app)], check=True)
+    try:
+        c.launch()
+        f = c.wait(lambda x: x.get("phase") == "failed", 30, "the copy of the library that could not be made")
+        expect(f["title"].endswith("has not opened your library") and "no space left" in f["overlay_detail"] and not w.notes("engine_start"),
+               f"a library was opened without a copy of it: {f['title']} / {f['overlay_detail'][:200]}")
+        w.ctl(helper_fail=None)
+        c.cmd("press", "retry")
+        s = c.up(30)
+        env = w.notes("engine_start")[-1]["env"]
+        want = {"PYTHONPATH": f"{c.code}/backend", "STRATA_HOME": str(w.stub_checkout), "STRATA_FRONTEND_DIST": f"{c.code}/frontend/dist", "PYTHONDONTWRITEBYTECODE": "1"}
+        expect({k: env.get(k) for k in want} == want and not stub_env_ok({k: v for k, v in env.items() if k not in want}, True), f"the engine's environment: {env}")
+        expect(files(c.code, times=False) == files(c.app / "Contents" / "Resources" / "strata", times=False), "the code that runs is not the code that is carried")
+        expect(not earlier.exists(), "the code of an earlier build was left")
+        expect((c.support / "launcher.json").exists() and files(w.stub.support) == usual, "it does not keep to a folder of its own")
+        titles = c.cmd("menu_titles")["titles"]
+        expect(f"Quit {c.app_name}" in titles and f"Restart {c.app_name}" in titles, f"the menu does not say which application it is: {titles}")
+        c.cmd("menu", "about")
+        about = until(lambda: next((n[1] for n in c.cmd("state")["notes"] if n[0] == "about"), None), 10) or ""
+        expect("Carries its own Strata" in about and "strata-backup-stand-in" in about, f"About does not say what it carries and where the copy of the library is: {about}")
+        expect("strata-backup-stand-in" in c.log(), "the log does not say where the copy of the library is")
+        c.quit()
+        c.launch()
+        s2 = c.up(30)
+        expect(s2["pid"] != s["pid"] and len([h for h in w.notes("helper") if h["cmd"] == "first-backup"]) == 2, "the copy of the library was made more than once")
+        c.quit()
+        expect(files(w.stub_checkout) == installed, "something in the installed copy was changed")
+        expect(files(c.app) == inside and signed(c.app), "something was written into the application")
+    finally:
+        subprocess.run(["/bin/chmod", "-R", "u+w", str(c.app)])
+
+
+@scenario
+def engine_of_another_copy_is_neither_used_nor_stopped(w: World):
+    """V14: another Strata has the data folder open. The window names it and says what to do; its engine is left alone, no second
+    one is started, and nothing of the library is touched. Once it has gone, Try Again starts this one."""
+    c = w.fresh_stub(w.carried, health_desktop=True)
+    ext = w.external_stub(STUB_PORTS[1])   # like the engine of an installed Strata 13, which does not say whose code it runs
+    c.launch()
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the explanation")
+    expect(f["title"] == "Another Strata is open" and f["detail"].startswith("The installed Strata (engine stand-in) is using your data folder")
+           and "quit it from its Strata menu" in f["detail"] and "retry" in f["overlay_buttons"], f"what the window says: {f['title']} / {f['detail'][:300]}")
+    c.quit()
+    time.sleep(0.5)
+    expect(alive(ext) and len(w.notes("engine_start")) == 1 and "first-backup" not in {h["cmd"] for h in w.notes("helper")}, "the other engine was stopped, or something was started or copied")
+    c.launch()
+    c.wait(lambda x: x.get("phase") == "failed", 30, "the explanation, the second time")
+    os.kill(ext, signal.SIGTERM)
+    expect(gone([ext], 5), "the stand-in server did not stop")
+    c.cmd("press", "retry")
+    s = c.up(30)
+    # an engine of its own that an earlier build started is another matter: it is started again, once it is idle
+    for p in c.app_pids():
+        os.kill(p, signal.SIGKILL)
+    gone(c.app_pids(), 5)
+    w.ctl(health_homes={str(s["pid"]): str(c.support / "Code" / "0123456789abcdef")}, activity={"busy": True, "sentence": "Strata is running 1 calculation."},
+          code={"started": "0123456789abcdef", "now": "0123456789abcdef", "changed": False, "sentence": ""})
+    c.launch()
+    c.wait(lambda x: x.get("pid") == s["pid"] and x.get("owned") and "newer than the engine" in x.get("banner", ""), 40, "the line that says a newer build is waiting for the engine")
+    for p in c.app_pids():
+        os.kill(p, signal.SIGKILL)
+    gone(c.app_pids(), 5)
+    w.ctl(activity=None, code=None)
+    c.launch()
+    c.wait(lambda x: x.get("phase") == "running" and x.get("page_ready") and x.get("pid") not in (0, s["pid"]), 40, "the engine of the new build")
+    expect(gone([s["pid"]], 5), "the engine of the earlier build is still running")
+    c.quit()
+    # the usual application, and a server of another copy of Strata in a terminal
+    elsewhere = w.work / "stub" / "elsewhere"
+    elsewhere.mkdir(parents=True, exist_ok=True)
+    c = w.fresh_stub()
+    ext = w.external_stub(STUB_PORTS[1])
+    w.ctl(health_homes={str(ext): str(elsewhere)})
+    c.launch()
+    f = c.wait(lambda x: x.get("phase") == "failed", 30, "the explanation of the usual application")
+    expect(f["title"] == "Another Strata is open" and "elsewhere (engine stand-in)" in f["detail"] and "Control-C" in f["detail"], f"what the window says: {f['title']} / {f['detail'][:300]}")
+    c.quit()
+    time.sleep(0.5)
+    expect(alive(ext) and len(w.notes("engine_start")) == 1, "the server of the other copy was stopped, or another engine was started")
+
+
+@scenario
+def carried_application_runs_its_own_code_on_an_existing_library(w: World):
+    """V14, with Strata's own engine: the library is copied before it is opened, and the code and the page inside the application
+    are the ones that run. The installed copy and the application stay as they were."""
+    c = w.fresh_carried_real()
+    settings = lambda db: sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute("SELECT key, value FROM settings ORDER BY key").fetchall()  # noqa: E731
+    results = {k: v for k, v in files(w.carried_data, times=False).items() if k.startswith("plan_results/")}
+    had = settings(w.carried_data / "app.db")
+    expect(results and had, "the fixture holds no saved results or no settings: the copy could not be told from an empty one")
+    installed, inside = files(w.installed), files(c.app)
+    c.launch()
+    s = c.up(120)
+    code, h = http("GET", s["port"], "/api/health")
+    expect(code == 200 and Path(h["home"]).resolve() == c.code.resolve() and Path(h["data_dir"]).resolve() == w.carried_data.resolve(), f"the engine runs other code, or serves another folder: {h}")
+    expect("the page this application carries" in c.eval("return document.body.innerText"), "the page is not the one that is carried")
+    copy = Path(json.loads((c.support / "Backups" / "first-backup.json").read_text())[str(w.carried_data)])
+    kept = files(copy, times=False)
+    expect(copy.parent == c.support / "Backups" and "MANIFEST.json" in kept and settings(copy / "app.db") == had and results.items() <= kept.items()
+           and not any(k.startswith("market/") for k in kept), f"the copy of the library: {copy}, {sorted(kept)[:12]}")
+    first = [ln for ln in c.log().splitlines() if "copy of the library" in ln or "started the engine" in ln]
+    expect(len(first) == 2 and "copy of the library" in first[0], f"the copy was not made before the engine was started: {first}")
+    c.quit()
+    expect(gone([s["pid"]], 10), "the engine is still running")
+    expect(files(w.installed) == installed, "something in the installed copy was changed")
+    expect(files(c.app) == inside and signed(c.app), "something was written into the application")
+
+
+@scenario
+def carried_application_tries_out_the_made_up_market(w: World):
+    """V14, the way it is first tried on a Mac without prices, with Strata's own engine and pages: an empty library, Choose Data Folder...
+    with the invented market, a ready question, one of its days; closed and opened again it shows the same day, and Use the Usual
+    Data Folder goes back to a library in which nothing of it has arrived."""
+    c = w.fresh_tryout()
+    market = w.work / "Made-up market"
+    shutil.rmtree(market, ignore_errors=True)
+    r = subprocess.run([str(REALPY), str(ROOT / "scripts" / "made_up_market.py"), str(market), "--start", "2026-06-01", "--no-options", "--no-futures"], capture_output=True, text=True,
+                       env={"HOME": str(HOME), "PATH": "/usr/bin:/bin", "STRATA_NO_DOTENV": "1", "STRATA_OFFLINE": "1", "STRATA_SECRET_STORE": "file"})
+    expect(r.returncode == 0, f"the invented market could not be made: {r.stderr[-600:]}")
+    says = lambda text, seconds, what: expect(until(lambda: text in (c.eval("return document.body.innerText") or ""), seconds), f"{what}: the page does not say {text!r}")  # noqa: E731
+    c.launch()
+    c.up(120, data_dir=str(w.tryout_data))
+    says("There is no market history on this Mac yet", 20, "the empty library")
+    c.answers(data_folder=str(market))
+    expect(c.cmd("menu", "choose_data")["enabled"], "Choose Data Folder is not offered")
+    c.up(90, data_dir=str(market))
+    says("A made-up market, for trying Strata out.", 20, "the invented market")
+    run = "document.querySelector('[data-testid=ready-row][data-id=opening-candle] [data-testid=ready-run]')"
+    expect(until(lambda: c.eval(f"return !!{run}"), 20), "the ready question is not offered")
+    c.eval(f"{run}.click(); return true")
+    lead = "(document.querySelector('[data-testid=result-lead]') || {}).textContent"
+    said = until(lambda: c.eval(f"return {lead}"), 60)
+    expect(said and " days (" in said, f"the ready question was not answered: {said}")
+    expect(until(lambda: c.eval("const r = document.querySelectorAll('[data-testid=session-row]'); if (r.length < 3) return false; r[2].click(); return true"), 20), "the days are not listed")
+    at = until(lambda: (lambda u: u if "day=" in u else None)(c.eval("return location.pathname + location.search")), 10)
+    expect(at and at.startswith("/r/"), f"the day that was opened is not in the address: {at}")
+    time.sleep(1.5)   # the application notes the place it is at
+    s = c.state()
+    c.quit()
+    expect(gone([s["pid"]], 10), "the engine is still running")
+    c.launch()
+    c.up(90, data_dir=str(market))
+    expect(until(lambda: c.eval("return location.pathname + location.search") == at and c.eval(f"return {lead}") == said, 20),
+           f"opened again it shows {c.eval('return location.pathname + location.search')} and {c.eval(f'return {lead}')!r}, not {at} and {said!r}")
+    expect(len(list((market / "plan_results").glob("*.json"))) >= 1 and not list(w.tryout_data.glob("plan_results/*.json")), "the answer was not kept in the invented market's own library")
+    expect(c.cmd("menu", "usual_data")["enabled"], "going back to the usual folder is not offered")
+    c.up(90, data_dir=str(w.tryout_data))
+    c.eval("location.href = '/'; return true")
+    says("There is no market history on this Mac yet", 20, "the usual library again")
+    expect("made-up market" not in c.eval("return document.body.innerText"), "the usual library is called a made-up market")
+    c.quit()
+    expect(signed(c.app), "something was written into the application")
+
+
 @scenario
 def missing_folder_is_explained_and_can_be_located(w: World):
     """The copy of Strata is not where the application expects it: it says so, and Locate points it to the right folder."""
@@ -2315,7 +2863,7 @@ def missing_folder_is_explained_and_can_be_located(w: World):
         c.answers(locate=str(novenv))
         c.cmd("press", "locate")
         s = c.wait(lambda x: x.get("title") == "Strata's Python environment was not found", 10, "the missing Python environment")
-        expect("setup.sh" in s["detail"], "the message does not say how the environment is created")
+        expect("setup" in s["overlay_buttons"] and "Set It Up in Terminal" in s["detail"], "the message does not say how the environment is created")
         c.answers(locate=str(w.stub_checkout))
         c.cmd("press", "locate")
         s = c.up(30)
@@ -2350,6 +2898,32 @@ def missing_folder_is_explained_and_can_be_located(w: World):
             for d in (c.support, c.logs):
                 shutil.rmtree(d, ignore_errors=True)
         subprocess.run(["/usr/bin/defaults", "delete", BUNDLE_ID], capture_output=True)
+
+
+@scenario
+def build_script_makes_an_application_that_carries_its_code(w: World):
+    """V14, macos/build.sh --candidate: an application of its own name and identity, for both kinds of Mac, with the code and the
+    pages inside, signed as a whole, without the test channel. (It is built and looked at, never opened.)"""
+    app = w.work / "inst" / "Strata 14.app"
+    pages = w.work / "pages"
+    pages.mkdir(exist_ok=True)
+    (pages / "index.html").write_text("<!doctype html><title>Carried</title>")
+    r = subprocess.run(["/bin/bash", str(ROOT / "macos" / "build.sh"), "--out", str(w.work / "build"), "--candidate", str(app), "--pages", str(pages)], capture_output=True, text=True)
+    expect(r.returncode == 0 and app.is_dir(), f"the build failed: {(r.stdout + r.stderr)[-800:]}")
+    with open(app / "Contents" / "Info.plist", "rb") as f:
+        d = plistlib.load(f)
+    expect((d["CFBundleIdentifier"], d["CFBundleName"], d["StrataSupportName"], d["StrataCheckout"]) == ("local.strata-research.Strata14", "Strata 14", "Strata 14", "~/Coding/strata")
+           and d["StrataCarried"] is True and re.fullmatch(r"[0-9a-f]{16}", d["StrataCodeStamp"]) and not d["StrataSourceStamp"] and not d["StrataRemote"]
+           and not any(k.startswith("StrataTest") or k in ("StrataEnv", "StrataPorts", "LSUIElement") for k in d) and str(HOME) not in str(d), f"the application's Info.plist: {d}")
+    exe = app / "Contents" / "MacOS" / "Strata"
+    archs = subprocess.run(["/usr/bin/lipo", "-archs", str(exe)], capture_output=True, text=True).stdout.split()
+    expect(sorted(archs) == ["arm64", "x86_64"] and signed(app), f"it is for {archs}, or its signature does not verify")
+    strings = subprocess.run(["/usr/bin/strings", "-arch", "all", str(exe)], capture_output=True, text=True).stdout
+    expect("command.json" not in strings and "answers.json" not in strings and str(HOME) not in strings, "the test channel, or a folder of whoever built it, is in the application")
+    inside = app / "Contents" / "Resources" / "strata"
+    own = {k: v for k, v in files(ROOT / "backend" / "strata", times=False).items() if "__pycache__" not in k and not k.endswith(".DS_Store")}
+    expect(files(inside / "backend" / "strata", times=False) == own and files(inside / "frontend" / "dist", times=False) == files(pages, times=False), "what it carries is not this copy's code and the pages it was given")
+    expect((inside / "backend" / "pyproject.toml").read_bytes() == (ROOT / "backend" / "pyproject.toml").read_bytes(), "what its code needs is not said")
 
 
 @scenario
