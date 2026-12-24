@@ -482,6 +482,40 @@ def _said_in_gmt(rec: dict) -> bool | None:
     return False if re.search(r"\b(london|uk|bst|british)\b", said, re.I) else None
 
 
+# V14: the corrections of the futures studies and backtests; `_futures_*` read a stored futures record
+def _futures_refused(rec: dict, store=None) -> bool | str:
+    from strata.futures.plan import refused_now
+    why = refused_now(rec, store)
+    return f"Strata now refuses this plan before it runs, because it cannot happen as written. {why[0].upper()}{why[1:]}{'' if why.endswith('.') else '.'}" if why else False
+
+
+def _futures_after_flat(rec: dict) -> bool:
+    """A trade whose first bar could not end by the plan's flat time on its trade date."""
+    from datetime import datetime, timedelta
+
+    from strata.futures import sessions
+    from strata.futures import types as T
+    ex = _plan(rec).get("exits") or {}
+    if not ex.get("flat_at") or ex.get("overnight"):
+        return False
+    flat, bar = T.Exits.model_validate(ex).flat_at, timedelta(minutes=_plan(rec)["bar_minutes"])
+    return any(datetime.fromisoformat(t["entry_time"].replace("Z", "+00:00")) + bar > sessions.resolve(flat, date.fromisoformat(t["trade_date"])) for t in _trades(rec))
+
+
+def _futures_signal(rec: dict) -> bool | None:
+    p = _plan(rec)
+    return None if _trades(rec) and ((p.get("entry") or {}).get("type") in ("on_move", "on_break") or p.get("adds")) else False
+
+
+def _futures_undecided_break(rec: dict) -> bool | None:
+    p, f = _plan(rec), (rec.get("figures") or {}).get("all") or {}
+    return None if (p.get("measure") or {}).get("type") == "level_break" and (p.get("bar_minutes") or 0) > 1 and (f.get("undecided_in_break_bar") or f.get("both_in_one_bar")) else False
+
+
+def _futures_cut_paths(rec: dict) -> bool | None:
+    return None if (_plan(rec).get("measure") or {}).get("type") in ("first_passage", "excursion", "time_to_move") and (rec.get("quality") or {}).get("short_sessions") else False
+
+
 # ----------------------------------------------------------------------------- review E1: a trade taken inside a hole of the ladder
 _ladders_lock = threading.Lock()
 _ladders: dict = {}  # (store root, symbol) -> (time read, {(session, expiration, right): sorted listed strikes})
@@ -920,7 +954,28 @@ FIXES: tuple[Fix, ...] = (
     Fix("review2-E2-7", "7.3.0", ("study",), _block_range,
         "Its 95% range is 3 to 6% too narrow: an outcome that spans several sessions is shared by the weeks next to each other, and that part was "
         "left out. Its counts and averages do not change."),
-    # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md); these are the only entries a futures record is tested against
+    # 7.3.0 (V14, tests/test_v14_futures.py): futures studies, backtests and their intervals; a futures record is tested against these and the 7.2.1 ones below, no others
+    Fix("v14-futures-refused", "7.3.0", ("future",), _futures_refused,
+        "Strata now refuses a plan that cannot happen as written before it runs, and this one may be such a plan.", uses_store=True),
+    Fix("v14-futures-after-flat", "7.3.0", ("future",), _futures_after_flat,
+        "Some of its trades were entered at or after its own flat time and could run to 17:00 New York time; such entries are left out now, so its trades and figures differ."),
+    Fix("v14-futures-finer-holes", "7.3.0", ("future",), lambda rec: None if (rec.get("ambiguous") or {}).get("resolved_with_finer_bars") else False,
+        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment; before, a hole in them could name the wrong one, so a trade "
+        "can have ended the other way."),
+    Fix("v14-futures-joined-finer", "7.3.0", ("future",),
+        lambda rec: None if (rec.get("series") or {}).get("kind") == "built_continuous" and (rec.get("ambiguous") or {}).get("bars") else False,
+        "Bars of a series joined from contracts that reached both levels are now settled with the finer bars stored for each contract; before, they were left undecided."),
+    Fix("v14-futures-late-signal", "7.3.0", ("future",), _futures_signal,
+        "A signal is now filled only when the next bar begins within five minutes (or one bar) of it; before, a gap in the stored bars could put the fill hours later at another price."),
+    Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
+        "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
+        "reversed and continued can differ."),
+    Fix("v14-futures-cut-paths", "7.3.0", ("future",), _futures_cut_paths,
+        "A path on a trade date whose bars end before the path does is now left out by name; before, only those of the last date were, so its shares and averages can differ."),
+    Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: rec.get("status") != "empty" and any(isinstance(x, list) for x in (rec.get("intervals") or {}).values()),
+        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
+        "changes by that."),
+    # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md)
     Fix("futures-F1", "7.2.1", ("future",), _futures_loss_limit_overnight,
         "Its daily loss limit now counts a trade carried overnight against the trade date it is in, so trades and figures can differ."),
     Fix("futures-F2-F3", "7.2.1", ("future",), _futures_race,

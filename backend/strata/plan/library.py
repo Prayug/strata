@@ -2042,7 +2042,7 @@ def compare_view(ids: list[str], costs: dict | None = None, without: list[str] |
         raise LibraryError("invalid", "A comparison takes 2 to 12 backtests.")
     if len(set(ids)) != len(ids):
         raise LibraryError("invalid", "A result is named twice.")
-    recs = [record(check_id(i)) for i in ids]
+    recs = [CP.as_compared(record(check_id(i))) for i in ids]
     if any(not I.confirmed(r) for r in recs):
         raise LibraryError("withheld", "One of these results is withheld as unconfirmed: a check of it failed, so it is not compared.")
     if any(r.get("kind") != "backtest" for r in recs):

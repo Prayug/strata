@@ -9,7 +9,12 @@
     providers   fetching from free sources;  importers  reading a user's CSV or Parquet file                    (F1)
     engine      the execution engine;  engine_ref  the same trades recalculated by plain loops                   (F2)
     studies     path and session studies;  studies_ref  the same studies recalculated by plain loops            (F3)
+    feasible    what a plan asks that can never happen, said before it runs: one check for every way in          (V14)
+    intervals   the 95% interval of a result over its trade dates                                                (V14)
+    sides       a backtest's own entries held always long, always short and by coin flips                        (V14)
+    changed     whether the stored bars a result was calculated from are still the ones stored                   (V14)
     plan, render, guide, run, tools   the plan language, its reading, the guide and what the tools call          (F4)
+    web         what the pages under /api/futures show
 
 The design is docs/FUTURES_DESIGN.md. Nothing here touches the option structures of strata.data.store or strata.engine.
 """

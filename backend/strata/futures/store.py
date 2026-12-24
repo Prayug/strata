@@ -15,10 +15,12 @@ from datetime import date
 import polars as pl
 
 from strata.data.store import DatasetKey, MarketStore, _atomic_parquet
-from strata.futures import sessions, specs
+from strata.futures import continuous, sessions, specs
 from strata.futures import types as T
 
 PROVIDER_ORDER = ("import", "cnbc", "coinbase", "bitstamp", "yahoo", "synthetic")
+_FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the state of its files, what it holds)
+_DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
 
 
 def _dtype_of(series_id: str) -> str:
@@ -73,6 +75,10 @@ def resample(frame: pl.DataFrame, info: T.SeriesInfo, bar_seconds: int) -> tuple
     name = next((k for k, v in T.BAR_SIZES.items() if v == bar_seconds), f"{bar_seconds}s")
     lim = info.limitations + (f"resampled from {info.res} bars",)
     return out, T.SeriesInfo(**{**asdict(info), "res": name, "bar_seconds": bar_seconds, "limitations": lim})
+
+
+def _read(dataset: str, version: str, frame: pl.DataFrame) -> tuple[tuple[str, str, str, str], ...]:
+    return ((dataset, version, str(frame["trade_date"].min()), str(frame["trade_date"].max())),) if frame.height else ()
 
 
 class FuturesStore:
@@ -160,30 +166,65 @@ class FuturesStore:
         files = sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
         return pl.concat([pl.read_parquet(f) for f in files]) if files else pl.DataFrame(schema=T.STORED_SCHEMA)
 
+    def facts(self, key: DatasetKey) -> dict:
+        """What a stored dataset holds: its bars, first and last time, its trade dates and the contracts traded on each. Read once for each
+        state of its files: the list of what is stored, the choice of a series and the check of a plan all ask for it."""
+        base = self.m.dataset_dir(key) / "data"
+        files = [base / "daily.parquet"] if key.res == "1d" else sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
+        state = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files if f.exists())
+        hit = _FACTS.get(str(base))
+        if hit is not None and hit[0] == state:
+            return hit[1]
+        df = self._read_stored(key)
+        col = "date" if key.res == "1d" else "ts"
+        day = pl.col("date") if key.res == "1d" else sessions.trade_date_expr("ts")
+        g = df.select(day.alias("d"), pl.col("volume").alias("v")).group_by("d").agg(pl.col("v").sum()).sort("d")
+        dates = g["d"].to_list()
+        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list()))}
+        if len(_FACTS) > 512:
+            _FACTS.clear()
+        _FACTS[str(base)] = (state, out)
+        return out
+
+    def days(self, key: DatasetKey) -> dict[str, str]:
+        """A short hash of the bars of each trade date of a stored dataset, a located roll included: equal hashes, equal bars. Worked out once for
+        each state of its files. A result keeps those of the dates it read, so that a later look can say which have changed."""
+        base = self.m.dataset_dir(key) / "data"
+        state = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(base.glob("*.parquet")))
+        hit = _DAYS.get(str(base))
+        if hit is not None and hit[0] == state:
+            return hit[1]
+        f = self.load(T.SeriesRef(key.provider, key.symbol), key.res)[0]
+        roll = (pl.col("segment") != pl.col("segment").shift(1)).fill_null(False)
+        bars = f.select(pl.col("ts").dt.epoch("us").cast(pl.Float64), *[pl.col(c).cast(pl.Float64).fill_null(float("nan")) for c in (*T.PRICE_COLUMNS, "volume")], roll.cast(pl.Float64)).to_numpy(order="c")
+        out, i = {}, 0
+        for d, n in f.group_by("trade_date", maintain_order=True).len().iter_rows():
+            out[str(d)] = hashlib.sha256(bars[i:i + n].tobytes()).hexdigest()[:8]
+            i += n
+        if len(_DAYS) > 64:
+            _DAYS.clear()
+        _DAYS[str(base)] = (state, out)
+        return out
+
     def series(self, root: str | None = None) -> list[dict]:
         out = []
         for k in self.keys(root):
             d = self.m.descriptor(k)
-            df = self._read_stored(k)
-            if k.res == "1d":
-                tds = df["date"] if df.height else pl.Series([], dtype=pl.Date)
-                first, last = (df["date"].min(), df["date"].max()) if df.height else (None, None)
-            else:
-                tds = df.select(sessions.trade_date_expr("ts"))["ts"] if df.height else pl.Series([], dtype=pl.Date)
-                first, last = (df["ts"].min(), df["ts"].max()) if df.height else (None, None)
+            f = self.facts(k)
+            tds = f["dates"]
             # V13 integration: a dated contract is used from the day it became the front month; say from when, and on how many trade dates
             ff = None
-            if d.get("series_kind") == "contract" and df.height:
+            if d.get("series_kind") == "contract" and tds:
                 try:
                     spec = specs.get(specs.parse_series(k.symbol)["root"], self.m)
                     ff = specs.front_span(spec, k.symbol)[0] if spec.expiration != "none" else None
                 except Exception:  # noqa: BLE001  (a contract whose calendar is unknown: no front date is claimed)
                     ff = None
-            out.append({"front_from": str(ff) if ff else None, "front_trade_dates": int(tds.filter(tds >= ff).n_unique()) if ff else None,
+            out.append({"front_from": str(ff) if ff else None, "front_trade_dates": sum(1 for x in tds if x >= ff) if ff else None,
                         "provider": k.provider, "series_id": k.symbol, "root": d.get("root"), "kind": d.get("series_kind"), "res": k.res,
-                        "first": first.isoformat() if first else None, "last": last.isoformat() if last else None, "bars": df.height,
-                        "trade_dates": tds.n_unique(), "first_trade_date": str(tds.min()) if df.height else None,
-                        "last_trade_date": str(tds.max()) if df.height else None, "contract": d.get("contract"),
+                        "first": f["first"].isoformat() if tds else None, "last": f["last"].isoformat() if tds else None, "bars": f["bars"],
+                        "trade_dates": len(tds), "first_trade_date": str(tds[0]) if tds else None,
+                        "last_trade_date": str(tds[-1]) if tds else None, "contract": d.get("contract"),
                         "expiration": d.get("expiration"), "synthetic": bool(d.get("synthetic")), "dataset": k.id})
         return out
 
@@ -217,10 +258,9 @@ class FuturesStore:
         """One stored series at one bar size; start/end are TRADE dates, both included. A provider-rolled series comes back with its
         rolls located (or declared) and `segment` set, over its whole history before the period is cut."""
         key = self._key(ref, res)
-        info = self.info_of(key)
+        info, version = self.info_of(key), self.m.head(key).get("version", "")  # the version before the bars are read: a write meanwhile is seen
         frame = to_frame(self._read_stored(key), info)
         if info.kind == "provider_continuous":
-            from strata.futures import continuous
             rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
             declared = pl.read_parquet(rf) if rf.exists() else None
             frame, _ = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
@@ -228,24 +268,37 @@ class FuturesStore:
             frame = frame.filter(pl.col("trade_date") >= start)
         if end is not None:
             frame = frame.filter(pl.col("trade_date") <= end)
-        return frame, info
+        return frame, T.SeriesInfo(**{**asdict(info), "read": _read(key.id, version, frame)})
 
     def rolls(self, ref: T.SeriesRef, res: str) -> pl.DataFrame:
-        from strata.futures import continuous
         key = self._key(ref, res)
         info = self.info_of(key)
         rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
         frame = to_frame(self._read_stored(key), info)
         return continuous.locate_rolls(frame, info, specs.get(info.root, self.m), pl.read_parquet(rf) if rf.exists() else None)[1]
 
-    def finer(self, info: T.SeriesInfo, start: date, end: date) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
-        """The finest stored bars of the same series (same provider) below info.bar_seconds that divide it."""
-        cands = [k for k in self.keys() if k.symbol == info.series_id and k.provider == info.provider
-                 and T.BAR_SIZES[k.res] < info.bar_seconds and info.bar_seconds % T.BAR_SIZES[k.res] == 0]
-        if not cands:
+    def finer(self, info: T.SeriesInfo, start: date, end: date, frame: pl.DataFrame | None = None) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
+        """The finest stored bars below info.bar_seconds that divide it, of the same series and source. For a series joined from contracts
+        (`frame`: the bars read) those of each contract on the trade dates it is read for, at the one size most of them are stored at;
+        `contracts` of the info given back names the contracts that have them. Stored sizes only: made from finer ones, a bar hides a hole."""
+        def held(sid: str) -> dict[int, DatasetKey]:
+            return {T.BAR_SIZES[k.res]: k for k in self.keys() if k.symbol == sid and k.provider == info.provider
+                    and T.BAR_SIZES[k.res] < info.bar_seconds and info.bar_seconds % T.BAR_SIZES[k.res] == 0}
+        if info.kind != "built_continuous":
+            got = held(info.series_id)
+            return self.load(T.SeriesRef(info.provider, info.series_id), got[min(got)].res, start, end) if got else None
+        spans = {r["contract"]: (r["lo"], r["hi"]) for r in frame.group_by("contract").agg(pl.col("trade_date").min().alias("lo"), pl.col("trade_date").max().alias("hi"))
+                 .sort("lo").iter_rows(named=True)} if frame is not None else {}
+        have = {c: held(c) for c in spans}
+        sizes = [x for h in have.values() for x in h]
+        if not sizes:
             return None
-        k = min(cands, key=lambda k: T.BAR_SIZES[k.res])
-        return self.load(T.SeriesRef(k.provider, k.symbol), k.res, start, end)
+        size = min(set(sizes), key=lambda x: (-sizes.count(x), x))
+        names = [c for c in spans if size in have[c]]
+        parts = [self.load(T.SeriesRef(info.provider, c), have[c][size].res, *spans[c]) for c in names]
+        return (pl.concat([f for f, _ in parts]).sort("ts"),
+                T.SeriesInfo(**{**asdict(parts[0][1]), "series_id": info.series_id, "kind": info.kind, "contract": None, "contracts": tuple(names),
+                                "read": tuple(r for _, i in parts for r in i.read)}))
 
     def fingerprint(self, keys: list[DatasetKey], spec, series: T.Series | None = None) -> str:
         parts = sorted(f"{k.id}:{self.m.head(k).get('version', '')}" for k in keys)
@@ -256,94 +309,162 @@ class FuturesStore:
 
     # ------------------------------------------------------------------ what a plan reads
     def _candidates(self, root: str, bar_seconds: int) -> list[dict]:
+        """The stored series of a root that can give bars of this size, each with its trade dates and the first one it is used from."""
         out = []
-        for s in self.series(root):
-            bs = T.BAR_SIZES[s["res"]]
-            if bs == 86400 and bar_seconds != 86400:
+        for k in self.keys(root):
+            bs = T.BAR_SIZES[k.res]
+            if (bs == 86400 and bar_seconds != 86400) or bs > bar_seconds or bar_seconds % bs:
                 continue
-            if bs > bar_seconds or bar_seconds % bs:
-                continue
-            out.append({**s, "stored_size": bs == bar_seconds})
+            f, info = self.facts(k), self.info_of(k)
+            if f["dates"]:
+                out.append({"key": k, "provider": k.provider, "series_id": k.symbol, "res": k.res, "kind": info.kind, "stored_size": bs == bar_seconds,
+                            "dates": f["dates"], "volume": f["volume"], "expiration": info.expiration, "front_from": info.front_from})
         return out
 
-    def choose(self, symbol: str, series: T.Series, bar_minutes: int) -> dict:
-        """The series a plan with this symbol and bar size would read, and why (design section 2.2)."""
+    def _picked(self, root: str, spec: T.InstrumentSpec, bar_seconds: int, rule: T.RollRule | None, period, provider: str | None, name: str | None = None) -> dict | None:
+        """The one rule by which a plan's prices are chosen (design section 2.2): dated contracts of ONE source that follow each other without
+        a gap, joined by the roll rule, when two or more reach into the period; else the single series with the most trade dates in it; a
+        micro without bars of its own reads its mini's. `rule` given: a joined series or nothing. `name`: that stored series or nothing."""
+        start, end = getattr(period, "start", None), getattr(period, "end", None)
+
+        def inside(dates: list[date]) -> list[date]:
+            return [d for d in dates if (start is None or d >= start) and (end is None or d <= end)]
+
+        def order(c: dict) -> tuple:
+            return c["stored_size"], c["provider"] == "import", -PROVIDER_ORDER.index(c["provider"]) if c["provider"] in PROVIDER_ORDER else -99, T.BAR_SIZES[c["res"]]
+
+        fallback = None
+        for r, priced_from in ((root, None), (spec.mini, spec.mini)):
+            cands = [c for c in self._candidates(r, bar_seconds) if (provider is None or c["provider"] == provider) and (name is None or c["series_id"] == name)] if r else []
+            found: list[tuple[tuple, dict]] = []
+            by_source: dict[str, dict[str, list[dict]]] = {}
+            for c in cands:
+                if c["kind"] == "contract":
+                    by_source.setdefault(c["provider"], {}).setdefault(c["series_id"], []).append(c)
+            for source, held in by_source.items() if name is None else ():
+                for ids in continuous.runs_of(held, specs.get(r, self.m)):
+                    parts = [max(held[i], key=lambda c: (len(c["dates"]), *order(c))) for i in ids]
+                    froms = continuous.read_from(parts, rule or T.RollRule())
+                    if len(froms) < 2:
+                        continue
+                    parts = parts[:len(froms)]
+                    spans = [[d for d in p["dates"] if d >= lo and (hi is None or d < hi)] for p, lo, hi in zip(parts, froms, [*froms[1:], None])]
+                    whole = [d for x in spans for d in x]
+                    got = {"provider": source, "id": f"{r}.b", "res": max((p["res"] for p in parts), key=T.BAR_SIZES.get), "kind": "built_continuous", "stored_dates": whole, "dates": inside(whole),
+                           "contracts": [p["series_id"] for p, x in zip(parts, spans) if inside(x)], "parts": [p["key"] for p in parts],
+                           "why": f"built from {len(parts)} stored dated contracts by the plan's roll rule"}
+                    found.append(((len(got["dates"]), *order(parts[0])), got))
+            if rule is None and not any(g["dates"] for _, g in found):
+                for c in cands:
+                    # a dated contract is a thinly traded back month until it becomes the front one: it is read from there unless the plan gives a start
+                    whole = [d for d in c["dates"] if d >= c["front_from"]] if c["kind"] == "contract" and c["front_from"] and start is None else c["dates"]
+                    got = {"provider": c["provider"], "id": c["series_id"], "res": c["res"], "kind": c["kind"], "stored_dates": whole or c["dates"], "dates": inside(whole),
+                           "contracts": [c["series_id"]] if c["kind"] == "contract" else [], "parts": [c["key"]], "front_from": c["front_from"],
+                           "why": "the plan names this series" if name else "the stored series with the most trade dates at this bar size"}
+                    found.append(((len(got["dates"]), *order(c)), got))
+            if not found:
+                continue
+            got = max(found, key=lambda x: x[0])[1]
+            if priced_from and not name:
+                got["why"] += f"; {root} has no bars of its own, so it is priced from {r} bars with {root}'s multiplier"
+            got = {**got, "root": r, "priced_from": priced_from, "first": str(got["stored_dates"][0]), "last": str(got["stored_dates"][-1])}
+            if got["dates"]:
+                return got
+            fallback = fallback or got  # nothing in the period: the answer still says what is stored, so that the plan can be refused in words
+        return fallback
+
+    def _not_read(self, got: dict, bar_seconds: int, period, provider: str | None) -> list[str]:
+        """What else is stored for the trade dates asked that the chosen series does not hold, and why it is not read, in sentences."""
+        start, end = getattr(period, "start", None), getattr(period, "end", None)
+        spec, have, out = specs.get(got["root"], self.m), set(got["dates"]), []
+        read = [k.symbol for k in got["parts"]]
+        rest: dict[str, tuple[int, dict, list[date]]] = {}
+        for c in self._candidates(got["root"], bar_seconds):
+            if c["series_id"] in read or (provider and c["provider"] != provider):
+                continue
+            more = [d for d in c["dates"] if d not in have and (start is None or d >= start) and (end is None or d <= end)
+                    and (c["kind"] != "contract" or not c["front_from"] or d >= c["front_from"])]
+            if more and (c["series_id"] not in rest or len(more) > rest[c["series_id"]][0]):
+                rest[c["series_id"]] = (len(more), c, more)
+        for sid, (n, c, more) in sorted(rest.items(), key=lambda x: x[1][2][0]):
+            src = {"import": "your import", "cnbc": "CNBC"}.get(c["provider"], c["provider"])
+            head = f"{sid} from {src} is stored too ({n} more trade date{'s' if n != 1 else ''}, {more[0]} to {more[-1]}) and is not read"
+            if c["kind"] != "contract":
+                why = "name it as the series to read it instead."
+            elif got["kind"] == "provider_continuous":
+                why = "a ready-made continuous series and a dated contract are not joined. Name it to read it alone."
+            elif c["provider"] != got["provider"]:
+                why = "contracts from different sources are not joined into one series. Import both from one source, or name this one to read it alone."
+            else:
+                gone = continuous.missing_between([*read, sid], spec)
+                why = (f"{' and '.join(gone)}, between the contracts stored, {'is' if len(gone) == 1 else 'are'} missing, and prices are not joined across a missing contract."
+                       if gone else "the series ends before it.")
+            out.append(f"{head}: {why}")
+        return out
+
+    def choose(self, symbol: str, series: T.Series, bar_minutes: int, period=None) -> dict:
+        """The series a plan with this symbol, bar size and period reads, and why. The check and the run both ask here, so both name the same
+        contracts and trade dates (`dates`), and `left_out` says what else is stored for those dates and is not read."""
         root = symbol.upper()
         secs = bar_minutes * 60 if bar_minutes < 1440 else 86400
         spec = specs.get(root, self.m)
-        if series is not None and series.id:
-            p = specs.parse_series(series.id)
-            # F4: a series of another root is read only for a micro from its own mini, and then it is said to be priced from it
-            if p["root"] != root and p["root"] != spec.mini:
-                raise LookupError(f"{series.id} holds {p['root']} prices, not {root}'s: a plan reads its own root's bars (a micro may read its mini's)")
-            cands = [c for c in self._candidates(p["root"], secs) if c["series_id"] == series.id and (not series.provider or c["provider"] == series.provider)]
-            if not cands:
-                raise LookupError(f"{series.id} is not stored at {bar_minutes}-minute bars or finer")
-            c = max(cands, key=lambda c: (c["stored_size"], T.BAR_SIZES[c["res"]]))
-            return {"provider": c["provider"], "id": c["series_id"], "res": c["res"], "kind": c["kind"], "priced_from": p["root"] if p["root"] != root else None,
-                    "first": c["first_trade_date"], "last": c["last_trade_date"], "why": "the plan names this series"}
-        # A8 / item 36: a plan that names a provider without a series id reads only that provider's series; before, the provider was
-        # honoured only beside an id, and a plan asking for the user's imported file quietly read the CNBC sample instead
-        want = series.provider if series is not None and series.provider else None
-        for r, priced_from in ((root, None), (spec.mini, spec.mini)):
-            if not r:
-                continue
-            cands = [c for c in self._candidates(r, secs) if want is None or c["provider"] == want]
-            dated = {}
-            for c in cands:
-                if c["kind"] == "contract":
-                    dated.setdefault(c["series_id"], c)
-            if len(dated) >= 2:
-                c = min(dated.values(), key=lambda c: c["first_trade_date"])
-                return {"provider": c["provider"], "id": f"{r}.b", "res": c["res"], "kind": "built_continuous", "priced_from": priced_from,
-                        "first": min(x["first_trade_date"] for x in dated.values()), "last": max(x["last_trade_date"] for x in dated.values()),
-                        "why": f"built from {len(dated)} stored dated contracts by the plan's roll rule"}
-            if cands:
-                c = max(cands, key=lambda c: (c["trade_dates"], c["stored_size"], c["provider"] == "import", -PROVIDER_ORDER.index(c["provider"]) if c["provider"] in PROVIDER_ORDER else -99))
-                why = "the stored series with the most trade dates at this bar size"
-                if priced_from:
-                    why += f"; {root} has no bars of its own, so it is priced from {r} bars with {root}'s multiplier"
-                return {"provider": c["provider"], "id": c["series_id"], "res": c["res"], "kind": c["kind"], "priced_from": priced_from,
-                        "first": c["first_trade_date"], "last": c["last_trade_date"], "why": why}
-        if want is not None:
-            have = sorted({f"{c['series_id']} ({c['res']})" for r in (root, spec.mini) if r for c in self._candidates(r, secs)})
+        series = series or T.Series()
+        ask = specs.parse_series(series.id) if series.id else None
+        # F4: a series of another root is read only for a micro from its own mini, and then it is said to be priced from it
+        if ask and ask["root"] != root and ask["root"] != spec.mini:
+            raise LookupError(f"{series.id} holds {ask['root']} prices, not {root}'s: a plan reads its own root's bars (a micro may read its mini's)")
+        built = bool(series.roll) or (ask is not None and ask["kind"] == "built_continuous")
+        want = series.provider or None  # A8 / item 36: a plan that names a source reads only that source's series, with or without a series id
+        name = series.id if ask and not built else None
+        got = self._picked(root, spec, secs, (series.roll or T.RollRule()) if built else None, period, want, name)
+        if got is None and name:
+            raise LookupError(f"{series.id} is not stored at {bar_minutes}-minute bars or finer")
+        have = sorted({f"{c['series_id']} ({c['res']})" for r in (root, spec.mini) if r for c in self._candidates(r, secs)})
+        if got is None and built and have:
+            raise T.NoneFollow(f"a series joined from dated contracts needs two or more of {root} that follow each other{f' from provider {want!r}' if want else ', from one source'}"
+                               f", at {bar_minutes}-minute bars or finer; stored: {', '.join(have)}")
+        if got is None and want is not None:
             raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root} from provider {want!r} are stored"
                               + (f"; stored from other providers: {', '.join(have)}" if have else "")
-                              + ("; daily bars are refused by futures plans" if any(s_["res"] == "1d" and s_["provider"] == want for s_ in self.series(root)) else ""))
-        raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root}{' or ' + spec.mini if spec.mini else ''} are stored")
+                              + ("; daily bars are refused by futures plans" if any(k.res == "1d" and k.provider == want for k in self.keys(root)) else ""))
+        if got is None:
+            raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root}{' or ' + spec.mini if spec.mini else ''} are stored")
+        # What is left out is said when the choice was Strata's. A plan that was read back names the series Strata chose, so ask again
+        # what Strata would choose without the name: the same series means the same sentences, in the check and in the run.
+        got["left_out"] = []
+        for source in dict.fromkeys((None, want)):
+            free = got if not (series.id or series.provider or built) else self._picked(root, spec, secs, series.roll, period, source)
+            if free is not None and all(free[k] == got[k] for k in ("provider", "id", "contracts")):
+                got["left_out"] = self._not_read(got, secs, period, source)
+                break
+        return got
 
     def load_plan(self, symbol: str, series: T.Series, bar_minutes: int, period) -> tuple[pl.DataFrame, T.SeriesInfo, T.InstrumentSpec]:
-        from strata.futures import continuous
         series = series or T.Series()
-        ch = self.choose(symbol, series, bar_minutes)
+        ch = self.choose(symbol, series, bar_minutes, period)
         spec = specs.get(symbol.upper(), self.m)
         secs = bar_minutes * 60 if bar_minutes < 1440 else 86400
-        start = getattr(period, "start", None) if period is not None else None
-        end = getattr(period, "end", None) if period is not None else None
+        if not ch["dates"]:
+            raise LookupError(f"no bars of {ch['id']} in the period asked")
         if ch["kind"] == "built_continuous":
-            r = ch["id"][:-2]
-            parts = []
-            for s in self.series(r):
-                if s["kind"] == "contract" and s["res"] == ch["res"] and s["provider"] == ch["provider"]:
-                    parts.append(self.load(T.SeriesRef(s["provider"], s["series_id"]), s["res"]))
-            frame, info, _ = continuous.build(parts, specs.get(r, self.m), series.roll or T.RollRule(), series.adjust)
-            keys = [DatasetKey(ch["provider"], i.series_id, T.DTYPE, T.OBS, ch["res"]) for _, i in parts]
-            info = T.SeriesInfo(**{**asdict(info), "fingerprint": self.fingerprint(keys, spec, series)})
+            parts = [resample(*self.load(T.SeriesRef(k.provider, k.symbol), k.res), secs) for k in ch["parts"]]
+            frame, info, _ = continuous.build(parts, specs.get(ch["root"], self.m), series.roll or T.RollRule(), series.adjust)
+            info = T.SeriesInfo(**{**asdict(info), "contracts": tuple(ch["contracts"]), "fingerprint": self.fingerprint(ch["parts"], spec, series)})
         else:
             frame, info = self.load(T.SeriesRef(ch["provider"], ch["id"]), ch["res"])
             if series.adjust != "none" and info.rolls not in ("known", "declared"):
                 raise LookupError(f"back-adjusted signals need known or declared rolls; {info.series_id} has {info.rolls} rolls")
-            if info.kind == "contract" and start is None and info.front_from:
-                start = info.front_from
-        if T.BAR_SIZES[info.res] != secs:
-            frame, info = resample(frame, info, secs)
+            if T.BAR_SIZES[info.res] != secs:
+                frame, info = resample(frame, info, secs)
+        info = T.SeriesInfo(**{**asdict(info), "left_out": tuple(ch["left_out"])})
         if ch["priced_from"]:
             info = T.SeriesInfo(**{**asdict(info), "priced_from": ch["priced_from"],
                                    "limitations": info.limitations + (f"{symbol.upper()}, priced from {ch['priced_from']} bars: the micro's own prices and liquidity are not stored",)})
-        if start is not None:
-            frame = frame.filter(pl.col("trade_date") >= start)
-        if end is not None:
-            frame = frame.filter(pl.col("trade_date") <= end)
+        frame = frame.filter((pl.col("trade_date") >= ch["dates"][0]) & (pl.col("trade_date") <= ch["dates"][-1]))
         if frame.height == 0:
             raise LookupError(f"no bars of {info.series_id} in the period asked")
-        return frame, info, spec
+        if ch["kind"] == "built_continuous":  # each contract on the dates it is read for; back-adjusted signals read all of them on every date
+            read = tuple(r for f, i in parts for r in _read(*i.read[0][:2], frame if series.adjust != "none" else frame.filter(pl.col("contract") == i.contract)))
+        else:
+            read = _read(*info.read[0][:2], frame)
+        return frame, T.SeriesInfo(**{**asdict(info), "read": read}), spec
