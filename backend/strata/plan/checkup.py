@@ -49,10 +49,15 @@ def _facts(rid: str) -> dict:
 
 
 def _earlier_looks(items: list[dict]) -> set[str]:
-    """What looks at a followed idea calculated, all but the latest look: each calculates the plan up to its day, and none of them was asked."""
+    """What looks at a followed idea calculated, all but the latest look of each idea: each calculates the plan up to its day, and none of them was asked."""
+    from strata.plan import follow
     looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0))
-    last = {e.get("_again") or e["_id"]: e["_id"] for e in looks}
-    return {e["_id"] for e in looks} - set(last.values())
+    if not looks:
+        return set()
+    now = {str((x.get("latest") or {}).get("result")) for x in follow._all()}
+    stand = {e.get("_again") or e["_id"] for e in looks if e["_id"] in now}
+    last = {of: e["_id"] for e in looks if (of := e.get("_again") or e["_id"]) not in stand}   # of an idea whose record is not here: its newest look
+    return {e["_id"] for e in looks} - now - set(last.values())
 
 
 def _by_plan() -> dict[str, list[dict]]:

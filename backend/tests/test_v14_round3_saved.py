@@ -735,3 +735,14 @@ def test_a_history_that_begins_after_the_first_session_of_a_period_does_not_hold
     assert "5 Jan 2016 to 10 Dec 2026 are stored" in C._lacks(up, have("2016-01-05"), list), "507 of 977 is no wrong calculation of 509 of 981"
     new_year = {**up, "plan": {**up["plan"], "period": {"start": "2016-01-01", "end": "2026-12-10"}}}
     assert C._lacks(new_year, have("2016-01-04"), list) is None, "a holiday and a weekend hold no session"
+
+
+def test_two_ideas_from_one_answer_each_keep_their_latest_look(world):  # noqa: F811
+    rid = world.ask({**FOLLOW, "period": {"start": BEFORE[0].isoformat(), "end": BEFORE[-1].isoformat()}})
+    one = F.start(rid, "one", after=10)["id"]
+    world.later(AFTER[2])
+    F.look(one, world.store)
+    two = F.start(rid, "two", after=12)["id"]      # frozen three days later: its days begin later
+    world.later(AFTER[6])
+    looks = {F.look(x, world.store)["result"] for x in (one, two)}
+    assert len(looks) == 2 and looks <= {e["_id"] for es in C._by_plan().values() for e in es}
