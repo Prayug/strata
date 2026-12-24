@@ -1068,7 +1068,53 @@ def _ended_with_its_options(rec: dict, store=None) -> bool | None | str:
     of = _with_shares_settled(rec, store)
     n = sum(1 for _, apart, r in of if apart and r is not None and abs(r - 1) < 5e-5)
     return (f"{n:,} of its trades {'is' if n == 1 else 'are'} said to have been closed by a rule in the minute in which its options were settled. A position whose options are settled ends with them, "
-            "and is now called held to expiration. No amount changes.") if n else False
+            "and is now called held to expiration. No figure changes.") if n else False
+
+
+def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: share prices stored as they were traded on both sides of a split, and conditions that look back over it. (Without one nothing was read across that day.)"""
+    if not any(_plan(rec).get(k) for k in ("entry", "positions")):
+        return False
+    from strata.plan import backtest as B
+    from strata.plan import schema as S
+    tested = (rec.get("period") or {}).get("tested") or {}
+    try:
+        plan = S.Backtest.model_validate(_plan(rec))
+        if not B._conditions_reach(plan):
+            return False
+        if store is None:
+            return None
+        raw = B.raw_across_a_split(plan, store, date.fromisoformat(str(tested["start"])[:10]), date.fromisoformat(str(tested["end"])[:10]))
+    except Exception:  # noqa: BLE001  (a plan of an older form, or no period recorded)
+        return None
+    return (f"The stored prices of {plan.symbol} were not adjusted for {raw[0]}, so to its conditions that day looked like {raw[1]}. Import them again, adjusted for splits, before "
+            "running it again; its trades and every figure can change.") if raw else False
+
+
+def _dollars_before_a_split(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: a dollar amount in an entry condition was one of today's shares on the days before a split. The entry moments of its period are worked out again."""
+    entry = _plan(rec).get("entry") if isinstance(_plan(rec).get("entry"), dict) else {}
+    if not (entry.get("where") or entry.get("trigger") or any(p.get("when") for p in _plan(rec).get("positions") or [] if isinstance(p, dict))):
+        return False
+    from strata.plan import backtest as B
+    from strata.plan import schema as S
+    tested = (rec.get("period") or {}).get("tested") or {}
+    first, last, was = str(tested.get("start") or "")[:10], str(tested.get("end") or "")[:10], (rec.get("_raw") or {}).get("moments")
+    try:
+        plan = S.Backtest.model_validate(_plan(rec))
+        if not B.dollars_in_conditions(plan):
+            return False
+        if store is None or not first or not last or not isinstance(was, list):
+            return None
+        if store.price_adjustment(plan.symbol) != "split" or store.split_factor(plan.symbol, date.fromisoformat(first)) == 1:
+            return False
+        now = B.moments(plan, store)["moments"]
+    except Exception:  # noqa: BLE001  (a plan of an older form, or a store that no longer holds its prices: it may be affected)
+        return None
+    asked = lambda ms: {(m.get("position"), str(m.get("date")), int(m.get("minute") or 0)) for m in ms if first <= str(m.get("date")) <= last}  # noqa: E731
+    n = len(asked(was) ^ asked(now))
+    return (f"A dollar amount in its conditions was read in today's shares, and {plan.symbol} was split since: {n:,} of its entry moments {'is' if n == 1 else 'are'} different in the shares of "
+            "each day. Its trades and every figure can change.") if n else False
 
 
 def _price_exit_slipped(rec: dict) -> bool | None | str:
@@ -1360,6 +1406,10 @@ FIXES: tuple[Fix, ...] = (
     Fix("options-crossed-quote", "7.3.0", ("backtest",), _crossed_quote,
         "It was withheld because the strike nearest the price or delta asked for was passed over. Where that strike's bid stood above its ask, which is no price, such an entry is now skipped, "
         "and a new run can be confirmed.", changes="recheck"),
+    Fix("options-prices-never-adjusted", "7.3.0", ("backtest",), _raw_across_a_split,
+        "A test is now refused where its share prices were never adjusted for a split inside its period; to its conditions that day looked like a large fall or rise.", uses_store=True),
+    Fix("options-dollars-before-a-split", "7.3.0", ("backtest",), _dollars_before_a_split,
+        "A dollar amount in an entry condition is now meant in the shares of the day it is looked at; before a split it was read in today's, so other days were entered.", uses_store=True),
 )
 
 

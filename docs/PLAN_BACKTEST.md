@@ -504,7 +504,13 @@ A trade still open when the stored prices end fails a check (section 10); such m
 - For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined. A position whose options are all
   settled cannot lose more than it: its shares end at the same official close.
 - **Splits.** Every question about a period with a split uses the shares of each day, for the share's price, the strikes and the settlement
-  alike, and the check allows for the split by its own means (V14). A position held across the split itself is withheld.
+  alike, and the check allows for the split by its own means (V14). A position held across the split itself is withheld. An amount of
+  dollars in an entry condition (a distance from a price, "$1.00 above the previous close", or a price itself, "above $500") is meant
+  in the shares of the day it is looked at as well (round 3; it was read in today's shares): on the days before a split both
+  calculations of the entry moments turn the stored prices back into those shares, each in its own code, and the result says so.
+  Share prices that were never adjusted for a recorded split of 3-for-2 or more are refused when the period, or what a condition
+  looks back at, reaches across that day: the split would look like a fall of half to every condition. That is told from the prices
+  themselves (the close before and the first price of the day stand as far apart as the split), never from how they are described.
 
 Shares held through many trades, with calls sold against them, are tested as the calls alone; the figure
 `underlying_change_per_100_shares` is what 100 shares held over the period did.

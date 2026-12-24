@@ -226,6 +226,39 @@ class _Kept:
 KEPT = _Kept()
 
 
+class SharesAsTraded:
+    """A store whose prices of one share are what was paid on the days of a stretch that begins on `day`: the stored ones are divided by every split since. For the second calculation
+    of a plan's entry moments, so that a dollar in a condition is a dollar of that day (V14, round 3)."""
+
+    def __init__(self, store, symbol: str, day: date):
+        self.under, self.sym = store, symbol
+        self.times = _Data(store, symbol, "intraday").shares_since(day)
+        self.root = store.root.parent / f"{store.root.name} as traded from {day}"
+
+    def __getattr__(self, name):
+        return getattr(self.under, name)
+
+    def _paid(self, frame):
+        import polars as pl
+        for name in ("open", "high", "low", "close"):
+            stored = frame[name].cast(pl.Float64).to_list()
+            paid = []
+            for x in stored:
+                y = None if x is None else x * self.times
+                # a price is a whole number of cents, and a quotient is stored with four decimals: back to the cent when it can only be that one
+                paid.append(y if y is None or y != y or abs(y * 100 - round(y * 100)) > 0.007 * self.times else round(y * 100) / 100)
+            frame = frame.with_columns(pl.Series(name, paid, dtype=pl.Float64))
+        return frame
+
+    def read_daily(self, symbol, *a, **k):
+        got = self.under.read_daily(symbol, *a, **k)
+        return self._paid(got) if symbol == self.sym else got
+
+    def read_minutes(self, symbol, *a, **k):
+        got = self.under.read_minutes(symbol, *a, **k)
+        return self._paid(got) if symbol == self.sym else got
+
+
 class _Data:
     _splits: list[tuple[date, float]] | None = None  # (the day it took effect, new shares for one), once read
 

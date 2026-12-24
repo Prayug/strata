@@ -532,3 +532,103 @@ def test_a_result_withheld_over_a_crossed_quote_says_that_a_new_run_can_confirm_
            "check": {"checks": [{"name": "strikes", "ok": False, "examples": ["trade 9: leg c: strike 96 costs 1.31; another listed strike was nearer 1.00"]}]}}
     said = lambda r: [level for level, s in A.corrections(r) if "bid stood above its ask" in s]  # noqa: E731
     assert len(said(rec)) == 1 and said({**rec, "status": "confirmed"}) == said({**rec, "prices": {"used": "intraday"}}) == []
+
+
+# ----------------------------------------------------------------------------- 12: share prices that were never adjusted for a split
+def four_days(root, adjusted: bool, step: float = 2.0, described: bool = False):
+    """The ETF of round 2 that split 2 for 1 on Wednesday, its share prices as they were traded (100, 101, then 51, 51.50), or divided by `step`."""
+    level = {R2.MON: 100.0, R2.TUE: 101.0, R2.WED: 51.0, R2.THU: 51.5}
+    spot = lambda d, i: round(level.get(d, 99.0) / (step if adjusted and d < R2.WED else 1) + 0.5 * max(i, 0) / 390, 4)  # noqa: E731
+    prints = [(d, fx.hm(571 + i), k, "C", d, 1.0) for d in level for i in range(cal.session_minutes(d)) for k in (range(98, 104) if d < R2.WED else range(49, 55))]
+    st = fx.build(root, list(level), spot, prints, symbol="TQQQ")
+    if described:
+        for key in st.datasets("TQQQ", "underlying"):
+            st.ensure_dataset(key.provider, "TQQQ", "underlying", key.obs, key.res, adjustment="split")
+    st.write_corporate_actions("TQQQ", pl.DataFrame([{"ex_date": R2.WED, "action": "split", "ratio": 2.0}]))
+    return st
+
+
+GAP = [{"type": "compare", "left": "gap_percent", "op": "<=", "right": -5}]
+
+
+@pytest.mark.parametrize("first, last, where, refused", [
+    (R2.MON, R2.THU, [], True), (R2.MON, R2.THU, GAP, True), (R2.WED, R2.THU, GAP, True),
+    (R2.WED, R2.THU, [], False), (R2.THU, R2.THU, GAP, False), (R2.MON, R2.TUE, [], False)],
+    ids=["across", "across, with a condition", "from that day, looking back", "from that day", "after it", "before it"])
+def test_a_plan_across_a_split_its_prices_were_not_adjusted_for_is_refused(tmp_path, first, last, where, refused):
+    st = four_days(tmp_path, adjusted=False)
+    ask = lambda: fx.run(st, fx.plan(symbol="TQQQ", period={"start": first.isoformat(), "end": last.isoformat()}, legs=[R2.leg()], entry={"at": ["10:00"], "where": where}, exits={"time": "15:00"}))  # noqa: E731
+    if refused:
+        with pytest.raises(PlanError, match="The stored prices of TQQQ were not adjusted for the 2-for-1 split of 6 Mar 2024, so that day would look like a fall of 50%. Import them again, adj"):
+            ask()
+    else:
+        assert ask()["status"] in ("confirmed", "empty")
+    # a stored result is marked where a condition looked back over that day, and only there
+    old = {"kind": "backtest", "symbol": "TQQQ", "engine_version": "7.2.4", "period": {"tested": {"start": first.isoformat(), "end": last.isoformat()}},
+           "plan": fx.plan(symbol="TQQQ", legs=[R2.leg()], entry={"at": ["10:00"], "where": where}, exits={"time": "15:00"}).model_dump(mode="json", by_alias=True, exclude_none=True)}
+    said = A._raw_across_a_split(old, st)
+    assert ("looked like a fall of 50%" in said) if refused and where else said is False
+
+
+@pytest.mark.parametrize("step, described", [(2.0, True), (2.0, False), (1.6, True), (2.6, False)], ids=["described", "not described", "a fall of a fifth that day", "a rise of a third that day"])
+def test_adjusted_prices_are_never_refused_for_a_split(tmp_path, step, described):
+    st = four_days(tmp_path, True, step, described)
+    assert B.raw_across_a_split(fx.plan(symbol="TQQQ", period={"start": "2024-03-04", "end": "2024-03-07"}, legs=[R2.leg()], entry={"at": ["10:00"], "where": GAP}, exits={"time": "15:00"}), st, R2.MON, R2.THU) is None
+
+
+# ----------------------------------------------------------------------------- 11: a dollar in a condition, before a split
+ABOVE = {"type": "compare", "left": {"type": "price", "at": "entry"}, "op": ">", "right": {"type": "level", "base": {"type": "open"}, "points": 0.05}}
+
+
+def condition(**kw) -> list[dict]:
+    return [{"type": "compare", **kw}]
+
+
+@pytest.mark.parametrize("where, dollars", [
+    ([ABOVE], True), (condition(left={"type": "price", "at": "entry"}, op=">", right=500), True), (condition(left="gap_percent", op=">", right=1), False),
+    (condition(left={"type": "change", "from": "prev_close", "to": "open", "unit": "points"}, op=">", right=1), True),
+    (condition(left={"type": "change", "from": "prev_close", "to": "open", "unit": "points"}, op=">", right=0), False),
+    (condition(left="open", op=">", right={"type": "level", "base": "prev_close", "percent": 1}), False), (condition(left="volume", op=">", right=1000000), False),
+    (condition(left="open", op=">", right={"type": "math", "op": "multiply", "of": ["prev_close", 1.01]}), False),
+    ([{"type": "touches", "level": 500, "side": "at_or_above", "from": "open", "to": "09:45"}], True)])
+def test_which_conditions_hold_an_amount_of_dollars(where, dollars):
+    assert B.dollars_in_conditions(fx.plan(symbol="TQQQ", legs=[R2.leg()], entry={"at": ["10:00"], "where": where}, exits={"time": "15:00"})) is dollars
+
+
+def test_a_dollar_in_a_condition_is_one_of_the_day_it_is_looked_at(tmp_path):
+    """The ETF of round 2, split 2 for 1 on Wednesday, its stored prices divided. Each day it stands 0.037 above its open at 10:00: 0.074 in the shares of Monday and
+    Tuesday. "More than $0.05 above the open" is true of those two days only, and was true of none in today's shares; "above $51" of the four, and was of the last two."""
+    st = R2.split_store(tmp_path)
+    ask = lambda where, first=R2.MON: fx.run(st, fx.plan(symbol="TQQQ", period={"start": first.isoformat(), "end": R2.THU.isoformat()}, legs=[R2.leg()], exits={"hold_to_expiration": True},  # noqa: E731
+                                                         entry={"at": ["10:00"], "where": where}), real_audit=True)
+    rec = ask([ABOVE])
+    assert (rec["status"], R2.trades_of(rec)) == ("confirmed", R2.SPLIT_DAYS[:2]), [c for c in rec["check"]["checks"] if not c["ok"]]
+    assert any(x.startswith("TQQQ was split since. A dollar amount in the conditions is meant in the shares of the day") and "up to 5 Mar 2024 2 times" in x for x in rec["notes"])
+    assert rec["entries"]["sessions_in_period"] == 4 and rec["entries"]["sessions_meeting_conditions"] == 2
+    price = condition(left={"type": "price", "at": "entry"}, op=">", right=51)
+    assert R2.trades_of(ask(price)) == R2.SPLIT_DAYS
+    after = ask([ABOVE], R2.WED)
+    assert after["status"] == "empty" and not any("was split since" in x for x in after["notes"])
+    # what an older engine stored: marked only where other days are entered
+    old = {**rec, "engine_version": "7.2.4", "_raw": {**rec["_raw"], "moments": []}}
+    assert "2 of its entry moments are different in the shares of each day" in A._dollars_before_a_split(old, st)
+    assert A._dollars_before_a_split(rec, st) is False and A._dollars_before_a_split(after, st) is False and A._dollars_before_a_split(old) is None
+
+
+def test_both_calculations_turn_a_stored_quotient_back_into_the_price_that_was_paid():
+    """A third of 100.00, 101.01 and 7.05 is stored with four decimals; a price with more than cents stays what it is."""
+    from pathlib import Path
+
+    from strata.plan.audit import SharesAsTraded
+    paid = [100.00, 101.01, 7.05, 33.3333 * 3 + 0.004, None]
+    frame = pl.DataFrame({c: [None if x is None else round(x / 3, 4) for x in paid] for c in ("open", "high", "low", "close")})
+
+    class Three:
+        root = Path("/nowhere")
+        read_daily = read_minutes = staticmethod(lambda symbol, *a, **k: frame)
+        datasets, descriptor = staticmethod(lambda *a, **k: ["x"]), staticmethod(lambda k: {"adjustment": "split"})
+        read_corporate_actions = staticmethod(lambda sym: pl.DataFrame({"ex_date": [R2.WED], "action": ["split"], "ratio": [3.0]}))
+    for store in (B._InTheSharesOf(Three(), "TQQQ", 3.0), SharesAsTraded(Three(), "TQQQ", R2.MON)):
+        got = [None if x is None else round(x, 4) for x in store.read_minutes("TQQQ")["close"].to_list()]
+        assert got == [100.0, 101.01, 7.05, 100.0038, None]
+        assert store.read_daily("OTHER")["close"].to_list() == frame["close"].to_list()   # another symbol is left as it is
