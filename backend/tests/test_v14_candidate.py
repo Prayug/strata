@@ -223,8 +223,10 @@ def _library(root: Path, research: str = "mine") -> Path:
 
 
 def _files(root: Path) -> dict:
-    """Every file with its time and contents. (Not app.db-shm: SQLite notes in it who is reading.)"""
-    return {p.relative_to(root).as_posix(): (p.stat().st_mtime_ns, p.read_bytes()) for p in sorted(root.rglob("*")) if p.is_file() and not p.name.endswith("-shm")}
+    """Every file with its time and contents. (Not what SQLite leaves beside a database that was only read: a note of who is
+    reading, app.db-shm, and a log with nothing in it, app.db-wal.)"""
+    return {p.relative_to(root).as_posix(): (p.stat().st_mtime_ns, p.read_bytes()) for p in sorted(root.rglob("*"))
+            if p.is_file() and not p.name.endswith("-shm") and not (p.name.endswith("-wal") and p.stat().st_size == 0)}
 
 
 def test_a_fresh_copy_that_never_had_a_data_folder_starts_with_an_empty_library_without_a_question(usual):
@@ -253,6 +255,7 @@ def test_only_opening_a_library_loads_the_module_the_trace_is_left_by(tmp_path):
                            capture_output=True, text=True, timeout=60)
         return {"True": True, "False": False}[r.stdout.splitlines()[-1]]
     assert loads("from strata import desktop\ndesktop.main(['where'])\ndesktop.main(['folder', '/'])\ndesktop.main(['updates', '--no-fetch'])") is False
+    (tmp_path / "data").mkdir()
     assert loads("from strata import cli\ncli.main(['init'])") is True
 
 
