@@ -1,33 +1,65 @@
 """Is a stored result still what the current engine would calculate on the data as it is now? (V13, the staleness contract)
 
-Every library entry, result view and the assistant's get_result / list_research answers carry `stale`:
-  - None when the stored record was calculated by the current engine (ENGINE_VERSION) and no session was stored after the
-    last one of an open-ended period;
+Every library entry, result view, comparison and answer to the assistant carries `stale`:
+  - None when the stored record was calculated by the current engine (ENGINE_VERSION) on the data as it is now;
   - otherwise {"engine": <version that calculated it, or None when none was recorded>, "current": ENGINE_VERSION,
-    "reasons": [one plain sentence each], "can_rerun": bool}.
+    "reasons": [one plain sentence each], "can_rerun": bool, "level": the strongest of LEVELS that a reason has}.
 It is worked out when a record is read. A stored record is never rewritten to carry it; running again stores a NEW record.
 
-FIXES is the table of the corrections that can change a stored figure, built from the "effect on stored results" parts of the
+LEVELS, the strongest first:
+  affected  a correction made since touches a figure of this record, or its data changed while it was calculated
+  data      the stored data of its period is not what it was: sessions were added to it, or prices inside it changed
+  recheck   it was withheld, and a correction made since may let it be confirmed
+  report    no trade or result changes; the record says less about them than one made now
+  older     an earlier engine made it; no correction in the table touches it
+A result built on another one's days takes over that one's level when it is affected or its data changed; "older" otherwise.
+
+FIXES is the table of the corrections that can touch a stored record, built from the "effect on stored results" parts of the
 V13 fix reports (and the ENGINE_VERSION history in config.py). Each entry names the version it was made in, a test of the stored
 record (True: this record is affected; False: it is not; None: it cannot be decided from the record, so it "may be affected"),
-and the sentence said. An entry is applied only to a record whose engine is older than the entry's version (or unrecorded), and
-only once the current engine has reached that version.
+the sentence said, and what it changes (`changes`: "figures", "report" or "recheck"). An entry is applied only to a record whose
+engine is older than the entry's version (or unrecorded), and only once the current engine has reached that version.
 
-`notices` does the same for the older runs (results/<run id>/result.json): the V13 audit found that the engine's maximum
-drawdown left out the fall from the starting capital (statistics-1); that is decided from the run's stored equity curve.
+`notices` and `run_stale` do the same for the older runs (results/<run id>/result.json), decided from what each one stored: its
+equity curve, its settings and the engine that made it.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
+import json
+import re
 import statistics
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 NOT_RECORDED = ("No engine version was recorded with this result: it was calculated before the engine stamped its version on "
                 "results (engine 7.0.3 or earlier).")
+LEVELS = ("affected", "data", "recheck", "report", "older")  # the strongest first; the module text says what each one means
+LEVEL_OF = {"figures": "affected", "recheck": "recheck", "report": "report"}  # what a correction changes -> its level
+DATA_CHANGED_MEANWHILE = "The stored data changed while this was calculated; run it again."
+
+
+LEVEL_WORDS = {"affected": "Out of date: figures of this result can change when it is run again.",
+               "data": "Out of date: the stored data of its period is not what it was.",
+               "recheck": "It was withheld, and running it again may confirm it.",
+               "report": "An earlier engine calculated it: no figure changes, and one made now says more about them.",
+               "older": "An earlier engine calculated it, or a result its days come from."}
+
+
+def strongest(levels) -> str:
+    return min(levels, key=LEVELS.index, default="older")
+
+
+def in_words(stale: dict | None) -> str:
+    """One line for a place that shows no mark of its own (a terminal, an exported file); "" for a current result."""
+    return " ".join([LEVEL_WORDS[stale["level"]], *stale["reasons"]]) if stale else ""
 
 
 def _v(s: Any) -> tuple:
@@ -59,6 +91,29 @@ def _legs(rec: dict) -> list[dict]:
         if isinstance(pos, dict):
             legs += [l for l in pos.get("legs") or [] if isinstance(l, dict)]
     return legs
+
+
+def _nodes(rec: dict):
+    """Every object of the record's plan, at any depth."""
+    stack: list = [_plan(rec)]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            yield x
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+
+
+def _names(rec: dict, *types: str) -> bool:
+    return any(x.get("type") in types for x in _nodes(rec))
+
+
+def _failures(rec: dict) -> str:
+    """What the failed checks of a withheld record say, in one text."""
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+    failed = [c for c in chk.get("checks") or [] if isinstance(c, dict) and not c.get("ok")] + [c for c in chk.get("failed") or [] if isinstance(c, dict)]
+    return " | ".join(str(x) for c in failed for x in [c.get("detail") or "", *(c.get("examples") or [])])
 
 
 def _several_positions(rec: dict) -> bool | None:
@@ -138,6 +193,12 @@ def _spans_sessions(rec: dict) -> bool | None:
         return None
 
 
+def _block_range(rec: dict) -> bool:
+    """review2 E2-7 (engine 7.3.0): a study that gives a range from blocks of weeks as engines 7.2.1 to 7.2.4 worked it out."""
+    import json
+    return "cluster-robust" in json.dumps(rec.get("figures") or {})
+
+
 def _small_counts(rec: dict) -> bool | None:
     m = (rec.get("figures") or {}).get("measure") if isinstance(rec.get("figures"), dict) else None
     if not isinstance(m, dict) or m.get("type") != "frequency":
@@ -203,6 +264,256 @@ def _futures_race(rec: dict) -> bool | None:
     import json
     text = json.dumps(_plan(rec))
     return None if ('"level_break"' in text or '"first_passage"' in text) else False
+
+
+# ----------------------------------------------------------------------------- what the stored bars hold (kept per file)
+_bars_lock = threading.Lock()
+_bars: dict = {}  # what was worked out from stored files: subject -> (the version of the files, the answer); only the latest is kept
+_states: dict = {}  # (store root, symbol) -> (time read, `_stored_state`)
+MOST_KEPT = 20_000
+
+
+def _once(subject: tuple, version, work: Callable):
+    """The answer of `work` about a subject, worked out again only when the files it was read from have another version."""
+    with _bars_lock:
+        hit = _bars.get(subject)
+    if hit is not None and hit[0] == version:
+        return hit[1]
+    got = work()
+    with _bars_lock:
+        if len(_bars) >= MOST_KEPT:
+            _bars.clear()
+        _bars[subject] = (version, got)
+    return got
+
+
+def _stored_state(store, symbol: str, fresh: bool = False) -> tuple:
+    """What names the present state of an instrument's stored data, a row for each dataset and file: its bar files with their sizes and
+    times, and the current manifest of its option and futures data. Looked at again after SESSIONS_KEPT_SECONDS, or when `fresh`."""
+    key = (str(store.root), symbol)
+    with _bars_lock:
+        hit = _states.get(key)
+    if hit is not None and not fresh and time.monotonic() - hit[0] < SESSIONS_KEPT_SECONDS:
+        return hit[1]
+    out: list = []
+    for k in store.datasets(symbol):
+        if k.dtype == "underlying":
+            for f in sorted((store.dataset_dir(k) / "data").glob("*.parquet")) if k.res in ("1d", "1m") else ():
+                st = f.stat()
+                out.append((k.id, k.res, f.name, st.st_size, st.st_mtime_ns))
+        else:
+            out.append((k.id, k.res, _manifest_now(store, k)))
+    with _bars_lock:
+        _states[key] = (time.monotonic(), tuple(out))
+    return tuple(out)
+
+
+def _bar_files(store, symbol: str, res: str, name: str) -> tuple:
+    """The files called `name` that an instrument's bars of this size are read from, each with its size and time."""
+    return tuple(x for x in _stored_state(store, symbol) if x[1] == res and x[2] == name)
+
+
+def _daily_rows(store, symbol: str):
+    """(sessions, an array with a row each: open, high, low, close, volume) of the daily bars stored now; None without any."""
+    files = _bar_files(store, symbol, "1d", "daily.parquet")
+    if not files:
+        return None
+
+    def work():
+        import numpy as np
+        import polars as pl
+        df = store.read_daily(symbol)
+        return [str(d)[:10] for d in df["date"].to_list()], np.column_stack(
+            [df[c].cast(pl.Float64).fill_null(float("nan")).to_numpy() for c in ("open", "high", "low", "close", "volume")])
+    return _once(("daily", str(store.root), symbol), files, work)
+
+
+def _minute_days(store, symbol: str, year: int) -> dict[str, tuple[int, float]]:
+    """{session: (the most minutes in a row without a bar between two of its bars, the sum of its bars' volumes)} of a year's
+    one-minute bars, for the sessions a study reads them on: those whose bars reach from the open to the close, within 15 minutes at
+    each end. One with a bar in under three quarters of its minutes gets no gap (there, a minute without a bar is a minute without a
+    trade), and the minutes of a market-wide halt are not a gap."""
+    files = _bar_files(store, symbol, "1m", f"{year}.parquet")
+    if not files:
+        return {}
+
+    def work():
+        import polars as pl
+        from strata.audit.bars import MARKET_WIDE_HALTS
+        from strata.core import calendar as cal
+        ny = pl.col("ts").dt.convert_time_zone("America/New_York")
+        df = (store.read_minutes(symbol, date(year, 1, 1), date(year, 12, 31)).drop_nulls(["open", "high", "low", "close"])
+              .select(ny.dt.date().alias("d"), (ny.dt.hour().cast(pl.Int32) * 60 + ny.dt.minute().cast(pl.Int32)).alias("m"),
+                      pl.col("volume").cast(pl.Float64).fill_null(0.0))
+              .filter(pl.col("m").is_between(570, 959)).sort("d", "m"))
+        df = df.filter((pl.col("m") < 780) | ~pl.col("d").is_in(sorted(cal.early_closes(year))))
+        ends, out = {d: 780 for d in cal.early_closes(year)}, {}
+        for d, first, last, step, n, vol in df.group_by("d", maintain_order=True).agg(
+                pl.col("m").min().alias("first"), pl.col("m").max().alias("last"), pl.col("m").diff().max().alias("step"), pl.col("m").n_unique().alias("n"),
+                pl.col("volume").sum()).iter_rows():
+            end = ends.get(d, 960)
+            if first > 585 or last + 1 < end - 15:
+                continue
+            if d in MARKET_WIDE_HALTS:
+                a, b = (int(x[:2]) * 60 + int(x[3:]) for x in MARKET_WIDE_HALTS[d].split("-"))
+                have = sorted(set(df.filter(pl.col("d") == d)["m"].to_list()) | set(range(a, b + 1)))
+                step = max((y - x for x, y in zip(have, have[1:])), default=0)
+            out[str(d)] = ((step or 1) - 1 if n >= 0.75 * (end - 570) else 0, float(vol or 0.0))
+        return out
+    return _once(("minutes", str(store.root), symbol, year), files, work)
+
+
+def _periods(rec: dict) -> list[tuple[str, str, str | None, str | None]]:
+    """(first session, last session, the end the plan asks for, the start it asks for) of each period a record covers: the plan's own and,
+    in a study, those of the groups that have one of their own (when every group has, only theirs are measured)."""
+    def one(a, b, asked) -> list[tuple[str, str, str | None, str | None]]:
+        end, start = ((str(asked[k])[:10] if isinstance(asked, dict) and asked.get(k) else None) for k in ("end", "start"))
+        return [(str(a or b)[:10], str(b)[:10], end, start if a else str(b)[:10])] if b else []  # a record that names no first session: nothing is said of earlier ones
+    per, asked = rec.get("period") if isinstance(rec.get("period"), dict) else {}, _plan(rec).get("period")
+    if rec.get("asset_class") == "future":
+        return one(per.get("first"), per.get("last"), asked)
+    if rec.get("kind") == "backtest":
+        tested = per.get("tested") if isinstance(per.get("tested"), dict) else {}
+        return one(tested.get("start"), tested.get("end"), asked)
+    held = rec.get("sessions") if isinstance(rec.get("sessions"), dict) else {}
+    whole = one(held.get("first"), held.get("last"), asked)
+    groups = [g for g in _plan(rec).get("groups") or [] if isinstance(g, dict)]
+    raw = rec.get("_raw") if isinstance(rec.get("_raw"), dict) else {}
+    held = [(g or {}).get("sessions") or {} for g in ((raw.get("first") or {}).get("groups") or [])]
+    own = [x for g, s in zip(groups, held) if g.get("period") for x in one(s.get("first"), s.get("last"), g["period"])]
+    return own if own and all(g.get("period") for g in groups) else whole + own
+
+
+def _covered(rec: dict) -> tuple[str, str] | None:
+    """The first and the last session a record covers."""
+    held = _periods(rec)
+    return (min(x[0] for x in held), max(x[1] for x in held)) if held else None
+
+
+def _minutes_covered(rec: dict, store) -> dict[str, tuple[int, float]] | None:
+    """`_minute_days` of the sessions the record covers; None when the store cannot say (no store, no period, no one-minute bars)."""
+    span_ = _covered(rec)
+    if store is None or span_ is None or not rec.get("symbol"):
+        return None
+    out: dict = {}
+    for y in range(int(span_[0][:4]), int(span_[1][:4]) + 1):
+        out.update({d: v for d, v in _minute_days(store, str(rec["symbol"]), y).items() if span_[0] <= d <= span_[1]})
+    return out or None
+
+
+def _of_its_period(days: list[str], what: str) -> str:
+    """"1 session of its period has `what` (2024-03-05)", "3 sessions of its period have `what` (the first on 2024-03-05)"."""
+    n = len(days)
+    return f"{n:,} session{'s' if n != 1 else ''} of its period {'has' if n == 1 else 'have'} {what} ({'' if n == 1 else 'the first on '}{min(days)})"
+
+
+def _minute_gaps(rec: dict, store=None) -> bool | None | str:
+    """recompute-studies-1 (engine 7.2.1): three or more minutes in a row without a bar inside a session. With the store, the sessions
+    of its period that have such a stretch as stored now; whether its outcome needed those minutes is not known, so it "may be"."""
+    try:
+        from strata.plan import schema as S
+        from strata.plan import validate as V
+        if not V.uses_minutes(S.Study.model_validate(_plan(rec))):
+            return False
+    except Exception:  # noqa: BLE001  (a plan this code cannot read: undecided)
+        return None
+    held = _minutes_covered(rec, store)
+    if held is None:
+        return None
+    gone = [d for d, (gap, _) in held.items() if gap >= 3]
+    return ("May be affected: " + _of_its_period(gone, "three or more minutes in a row without a price") + ". What the price did there now counts as "
+            "unknown; before, it counted as did not happen, or an earlier price was used.") if gone else False
+
+
+def _odd_volume_days(store, symbol: str) -> list[str] | None:
+    """The sessions whose stored daily volume is under a twentieth of the median of the 21 sessions around it."""
+    held = _daily_rows(store, symbol)
+    if held is None:
+        return None
+
+    def work() -> list[str]:
+        vol = [float(v) for v in held[1][:, 4]]
+        return [held[0][i] for i, v in enumerate(vol) if v == v and 20 * v < statistics.median(x for x in vol[max(0, i - 10):i + 11] if x == x)]
+    return _once(("odd volumes", str(store.root), symbol), _bar_files(store, symbol, "1d", "daily.parquet"), work)
+
+
+def _odd_volume(rec: dict, store=None) -> bool | None | str:
+    """study-engine-2 (engine 7.2.0): a condition or a value on the day's volume, and a stored volume under a twentieth of the median of
+    the 21 sessions around it. With the store, the sessions up to its last one (and three years before its first: averages look back)."""
+    if not _names(rec, "volume"):
+        return False
+    span_ = _covered(rec)
+    days = _odd_volume_days(store, str(rec["symbol"])) if store is not None and span_ is not None and rec.get("symbol") else None
+    if days is None:
+        return None
+    odd = [d for d in days if f"{int(span_[0][:4]) - 3}{span_[0][4:]}" <= d <= span_[1]]
+    return ("May be affected: " + _of_its_period(odd, "a daily volume that cannot be right, under a twentieth of the days around it") + ". It has no "
+            "value now; before, it was used.") if odd else False
+
+
+def _bar_volumes(rec: dict, store=None) -> bool | None | str:
+    """study-engine-6 (engine 7.2.0): the volume-weighted price or the volume between two times, on a session whose one-minute volumes add
+    up to more than 1.5 times the day's (seen on Yahoo's bars). With the store, the sessions of its period that are so as stored now."""
+    if not _names(rec, "vwap", "volume_between"):
+        return False
+    held = _minutes_covered(rec, store)
+    day = _daily_rows(store, str(rec["symbol"])) if held else None
+    if not held or day is None:
+        return None
+    whole = dict(zip(day[0], (float(v) for v in day[1][:, 4])))
+    for d in _odd_volume_days(store, str(rec["symbol"])) or []:
+        whole.pop(d, None)  # a daily volume that cannot be right is not compared with
+    odd = [d for d, (_, vol) in held.items() if vol > 1.5 * whole.get(d, float("nan"))]
+    return ("May be affected: " + _of_its_period(odd, "one-minute volumes that add up to more than one and a half times the day's volume") + ". The "
+            "volume-weighted price and the volume between two times have no value there now; before, they were used.") if odd else False
+
+
+def _said_in_gmt(rec: dict) -> bool | None:
+    """study-engine-5 (engine 7.2.0): until then a time said in GMT was stored as London's clock, so the plan alone does not say which
+    was meant: the question does, when it names one of them."""
+    zones = {str(x.get("zone") or "") for x in _nodes(rec)}
+    if "GMT" in {z.upper() for z in zones}:
+        return True
+    if "Europe/London" not in zones:
+        return False
+    said = str(rec.get("question") or "")
+    if re.search(r"\bgmt\b", said, re.I):
+        return True
+    return False if re.search(r"\b(london|uk|bst|british)\b", said, re.I) else None
+
+
+# V14: the corrections of the futures studies and backtests; `_futures_*` read a stored futures record
+def _futures_refused(rec: dict, store=None) -> bool | str:
+    from strata.futures.plan import refused_now
+    why = refused_now(rec, store)
+    return f"Strata now refuses this plan before it runs, because it cannot happen as written. {why[0].upper()}{why[1:]}{'' if why.endswith('.') else '.'}" if why else False
+
+
+def _futures_after_flat(rec: dict) -> bool:
+    """A trade whose first bar could not end by the plan's flat time on its trade date."""
+    from datetime import datetime, timedelta
+
+    from strata.futures import sessions
+    from strata.futures import types as T
+    ex = _plan(rec).get("exits") or {}
+    if not ex.get("flat_at") or ex.get("overnight"):
+        return False
+    flat, bar = T.Exits.model_validate(ex).flat_at, timedelta(minutes=_plan(rec)["bar_minutes"])
+    return any(datetime.fromisoformat(t["entry_time"].replace("Z", "+00:00")) + bar > sessions.resolve(flat, date.fromisoformat(t["trade_date"])) for t in _trades(rec))
+
+
+def _futures_signal(rec: dict) -> bool | None:
+    p = _plan(rec)
+    return None if _trades(rec) and ((p.get("entry") or {}).get("type") in ("on_move", "on_break") or p.get("adds")) else False
+
+
+def _futures_undecided_break(rec: dict) -> bool | None:
+    p, f = _plan(rec), (rec.get("figures") or {}).get("all") or {}
+    return None if (p.get("measure") or {}).get("type") == "level_break" and (p.get("bar_minutes") or 0) > 1 and (f.get("undecided_in_break_bar") or f.get("both_in_one_bar")) else False
+
+
+def _futures_cut_paths(rec: dict) -> bool | None:
+    return None if (_plan(rec).get("measure") or {}).get("type") in ("first_passage", "excursion", "time_to_move") and (rec.get("quality") or {}).get("short_sessions") else False
 
 
 # ----------------------------------------------------------------------------- review E1: a trade taken inside a hole of the ladder
@@ -308,6 +619,143 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
     return None if unsure else False
 
 
+# ----------------------------------------------------------------------------- 7.3.0, options backtests (V14; tests/test_v14_options.py)
+def _options(t: dict) -> list[dict]:
+    return [l for l in t.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option" and isinstance(l.get("strike"), (int, float))]
+
+
+def _opened(rec: dict) -> list[dict]:
+    """The positions a backtest opened at recorded option trades: its trades, and those that have no exit price."""
+    return [t for t in [*_trades(rec), *(rec.get("_unresolved") or [])] if isinstance(t, dict) and _options(t)] if _source(rec) == "options" else []
+
+
+def _who(found: list, of: list) -> str:
+    return "Its only entry was" if len(of) == 1 else f"{len(found):,} of its {len(of):,} entries {'was' if len(found) == 1 else 'were'}"
+
+
+def _first(found: list[dict]) -> str:
+    return f"({'the first ' if len(found) > 1 else ''}on {str(found[0].get('entry_time') or found[0].get('entry_date'))[:16].replace('T', ' at ')})"
+
+
+def _skipped(rec: dict) -> dict[str, int]:
+    """{reason: how many entries were skipped for it}."""
+    e = rec.get("entries") if isinstance(rec.get("entries"), dict) else {}
+    return {str(s.get("reason")): int(s.get("count") or 0) for s in e.get("skipped") or [] if isinstance(s, dict)}
+
+
+def _asked_later(rec: dict, store=None) -> bool | None | str:
+    """A1: an entry on an option of which the store says that it was first asked for later in that session."""
+    of = _opened(rec)
+    if not of or store is None:
+        return None if of else False
+    ix = store.option_bar_index(str(rec.get("symbol")))
+    rows = ix.filter(ix["asked_ts"] > 0).select("date", "expiration", "right", "strike", "asked_ts").iter_rows() if "asked_ts" in ix.columns else ()
+    asked = {(str(d), str(e), r, round(k, 3)): t for d, e, r, k, t in rows}
+    found = [t for t in of if any(asked.get((str(t.get("entry_date"))[:10], str(l.get("expiration"))[:10], str(l.get("right"))[:1], round(float(l["strike"]), 3)), 0)
+                                  > (t.get("entry_ts") or float("inf")) for l in _options(t))]
+    return (f"{_who(found, of)} on an option that was first downloaded for a later moment of the same day {_first(found)}: the price went there after the entry, and nobody "
+            "could have known it then. An entry is now offered only what had been asked for by its own minute, so its trades and every figure can change.") if found else False
+
+
+def _not_dated(rec: dict, store=None) -> bool | None | str:
+    """A1, where the store does not say when an option was asked for: the entries on one that a usual download would not have asked for."""
+    of = _opened(rec)
+    if not of or store is None or (rec.get("coverage") or {}).get("entries_moment_not_recorded"):
+        return None if of and store is None else False
+    from strata.plan.backtest import entries_not_recorded
+    n = entries_not_recorded(SimpleNamespace(symbol=str(rec.get("symbol"))), of, store)
+    return (f"{_who(of[:n], of)} on an option outside what is usually downloaded for a session, and the store does not say when it was asked for. It may be stored "
+            "only because the price went there later in the day. A result made now says so; no figure changes.") if n else False
+
+
+def _no_such_entry(rec: dict) -> bool | str:
+    """A3: entries at prices that cannot have existed together, and sizes worked out from less than a cent a share at risk (or paid)."""
+    from strata.plan.audit import _priced_impossibly
+    of, kind = _opened(rec), str((_plan(rec).get("size") or {}).get("type"))
+
+    def thin(t: dict) -> bool:
+        one = (t.get("max_risk") if kind.startswith("risk") else -(t.get("entry_cash") or 0) if kind.startswith("premium") else None)
+        return one is not None and one / (t.get("units") or 1) < 0.01 * sum(abs(l.get("ratio") or 0) * (l.get("multiplier") or 100) for l in _options(t)) - 1e-6
+    never = [t for t in of if _priced_impossibly(t)]
+    sized = [t for t in of if t not in never and thin(t)]
+    said = ([f"{_who(never, of)} made at prices no order could have had {_first(never)}: each option at its own last trade, and together the position could not lose, "
+             "or could not earn back what it cost."] if never else []) + (
+            [f"{_who(sized, of)} sized from almost nothing at risk {_first(sized)}, so that the budget bought any number of units."] if sized else [])
+    return " ".join([*said, "Such an entry is now skipped: its trades and every figure can change."]) if said else False
+
+
+def _nearer_listed(rec: dict, store=None) -> bool | None | str:
+    """A4: the trades whose strike lies more than half a dollar from the price their rule names (N strikes away: more than N dollars, and the
+    half), where the exchange is known to list every whole dollar: a nearer strike was listed. None where half dollars are stored as well (an
+    entry skipped for a gap may be taken there now): the stored strikes themselves now say whether a whole dollar is the nearest one."""
+    from strata.data.providers.sources import STRIKE_STEP
+    from strata.engine.selection import NEAR_PCT, SHORT_DAYS
+    sym, of, (by_label, flat) = str(rec.get("symbol")), _opened(rec), _leg_rules(rec)
+    step = STRIKE_STEP.get(sym) if _source(rec) == "options" else None
+    if step is None:
+        return False
+    ladders, found, named = _listed_ladders(store, sym) if store is not None else {}, [], []
+    halves = lambda ks: any(abs(k / step - round(k / step)) > 1e-9 for k in ks)  # noqa: E731
+    unsure = any("falls in a gap" in why for why in _skipped(rec)) and (not ladders or any(map(halves, ladders.values())))
+    for t in of:
+        rules, spot, day = by_label.get(t.get("strategy")) or flat, t.get("entry_spot"), str(t.get("entry_date"))[:10]
+        at = {str(l.get("id")): float(l["strike"]) for l in _options(t)}
+        for l in _options(t) if isinstance(spot, (int, float)) else ():
+            rule, right, exp = rules.get(str(l.get("id"))) or {}, str(l.get("right"))[:1], str(l.get("expiration"))[:10]
+            n, points, from_leg = int(rule.get("strikes") or 0), float(rule.get("points") or 0), rule.get("type") == "from_leg"
+            tg = (at.get(str(rule.get("leg"))), f"leg {rule.get('leg')}") if from_leg and n else None if from_leg else _hole_target(rule, float(spot), right)
+            if tg is None or tg[0] is None or abs(tg[0] - spot) > spot * NEAR_PCT / 100 or (date.fromisoformat(exp) - date.fromisoformat(day)).days > SHORT_DAYS:
+                continue
+            off, room = abs(at[str(l.get("id"))] - tg[0] - points), abs(n) * step + (0 if from_leg else step / 2)
+            if off > room + 1e-9:
+                found.append(t)
+                named.append(f"{day} at {str(t.get('entry_time'))[11:16]}, leg {l.get('id')}: {tg[1]}{f' {n:+d} strikes' if n else f' {points:+g} dollars' if points else ''}, "
+                             f"traded {at[str(l.get('id'))]:g}")
+            elif (n or off > step / 4 + 1e-9) and any(halves(ladders.get((day, exp, r), ())) for r in "CP"):
+                unsure = True
+    if not found:
+        return None if unsure else False
+    who, more = _who(list({id(t): t for t in found}), of), f"; and {len(named) - 3:,} more" if len(named) > 3 else ""
+    return (f"{who} on a strike although a nearer one was listed ({'; '.join(named[:3])}{more}). Near its price {sym} lists every whole dollar in the expirations of the "
+            "coming week. A neighbour is no longer taken for the strike asked for, so its trades and every figure can change.")
+
+
+def _absent_or_not_stored(rec: dict) -> bool | str:
+    """A6: skipped entries put down to a strike, or an expiration, that does not exist, in words that were also used where the store lacks it."""
+    skipped, rules = _skipped(rec), [l.get("strike") or {} for l in _legs(rec)]
+    n = skipped.get("no strike near enough", 0)
+    if any(r.get("type") == "from_leg" and r.get("strikes") for r in rules):
+        n += skipped.get("no contract with that expiration", 0)
+    return (f"May be affected: for {n:,} of its skipped entries it says that no such strike or expiration was listed. It may be listed and not stored; such entries are now "
+            "counted as not stored. No figure changes.") if n else False
+
+
+def _open_unsaid(rec: dict) -> bool | str:
+    """A7: positions that were opened and have no exit price, and a headline that does not say so."""
+    n = len(rec.get("_unresolved") or [])
+    return (f"{n:,} position{' was' if n == 1 else 's were'} opened and {'has' if n == 1 else 'have'} no exit price, and its headline does not say so. One made now does. "
+            "No figure changes.") if n and "no exit price" not in str(rec.get("headline")) else False
+
+
+def _sold_after_the_first_end(rec: dict) -> bool:
+    """A8: withheld by the check of its exits, with a later option that was sold after the day an earlier one ended."""
+    checks = (rec.get("check") or {}).get("checks") or [] if rec.get("status") == "withheld" else []
+    ends = lambda t: {str(l.get("expiration"))[:10] for l in _options(t)}  # noqa: E731
+    return any(c.get("name") == "exits" and not c.get("ok") for c in checks) and any(len(ends(t)) > 1 and str(t.get("exit_time"))[:10] > min(ends(t)) for t in _trades(rec))
+
+
+def _dividends_unsaid(rec: dict, store=None) -> bool | None:
+    """A11: shares held overnight, a record that counts no dividend left out, and a store that does not hold the dividends of those days."""
+    said = rec.get("dividends_left_out") or {}
+    over = [t for t in _trades(rec) if str(t.get("exit_time"))[:10] > str(t.get("entry_date"))[:10] and any(l.get("kind") == "stock" and l.get("contracts") for l in t.get("legs") or [])]
+    if not over or said.get("trades") or said.get("unknown"):
+        return False
+    if store is None:
+        return None
+    from strata.plan.backtest import dividends_left_out
+    return "unknown" in dividends_left_out(SimpleNamespace(symbol=str(rec.get("symbol"))), over, store)
+
+
 def _price_exit_slipped(rec: dict) -> bool | None | str:
     """users r1 A1 (engine 7.2.3): a backtest with a profit target or a stop and slippage other than zero. Until 7.2.3 those were checked
     on the position's value after slippage against its entry after slippage, so every one of its trades could have closed at another
@@ -348,21 +796,53 @@ def _price_exit_unrecorded(rec: dict) -> bool:
     return any(t.get("exit_reason") in ("profit_target", "stop_loss", "trailing_stop") and not t.get("price_exit") for t in _trades(rec))
 
 
+def _price_rules(rec: dict) -> set[str]:
+    x = _plan(rec).get("exits") if isinstance(_plan(rec).get("exits"), dict) else {}
+    return {k for k in ("profit_target", "stop_loss") if x.get(k)}
+
+
+def _most_legs(rec: dict) -> int:
+    p = _plan(rec)
+    return max(len(x.get("legs") or []) for x in [p, *(q for q in p.get("positions") or [] if isinstance(q, dict))])
+
+
+def _shares(rec: dict) -> bool:
+    p = _plan(rec)
+    return any(x.get("shares") for x in [p, *(q for q in p.get("positions") or [] if isinstance(q, dict))])
+
+
+def _late_exit(rec: dict) -> bool:
+    """review2 E2-2 and E2-6 (engine 7.2.4): a target or stop carried out later than it was reached. Its record names the first minute
+    ANY of them was reached and only the legs waited for at first, so it can be wrong when the plan has two such rules or two legs."""
+    return (len(_price_rules(rec)) > 1 or _most_legs(rec) > 1) and any(isinstance(t.get("price_exit"), dict) and bool(t["price_exit"].get("late")) for t in _trades(rec))
+
+
+def _never_carried_out(rec: dict) -> bool | None:
+    """review2 E2-4 (engine 7.2.4): a target or stop reached at the last known prices of a trade that something else closed. An older
+    record holds nothing of it, so it "may be" whenever a trade was closed by anything but the plan's only such rule."""
+    ts, rules = _trades(rec), _price_rules(rec)
+    if not rules or any("price_exit_unfilled" in t for t in ts):
+        return False
+    return None if any(rules - {t.get("exit_reason")} for t in ts) else False
+
+
 @dataclass(frozen=True)
 class Fix:
     key: str                      # the audit finding it corrects
     fixed_in: str                 # the ENGINE_VERSION that carries it
-    kinds: tuple                  # "study" / "backtest"
+    kinds: tuple                  # "study" / "backtest" / "future"
     test: Callable[..., bool | None | str]  # (rec) or, with uses_store, (rec, store); a str is said as it is (it names what it found)
     sentence: str
-    uses_store: bool = False      # the test reads the market store (the listed strike ladder); without one it is undecided
+    uses_store: bool = False      # the test reads the market store (listed strikes, stored bars); without one it is undecided
+    changes: str = "figures"      # "figures": a trade or a result can change; "report": only what the record says of them;
+    #                               "recheck": it was withheld, and running it again may confirm it
 
 
 FIXES: tuple[Fix, ...] = (
     # 7.1.0 (V12): what a backtest records and how it executes
     Fix("v12-exit-kinds", "7.1.0", ("backtest",), _no_exit_kinds,
         "Its trades do not record how each one was closed (on time, at an older price, at settlement), when the exit was decided, "
-        "or how old each price was: engine 7.1.0 records them."),
+        "or how old each price was: engine 7.1.0 records them.", changes="report"),
     Fix("v12-end-of-data", "7.1.0", ("backtest",), _end_of_data,
         "A position left without an exit price when the stored data ends is now reported apart and is in no figure."),
     Fix("v12-atm-listed", "7.1.0", ("backtest",), _atm,
@@ -376,7 +856,7 @@ FIXES: tuple[Fix, ...] = (
         "have had an entry skipped as \"a position was already open\"."),
     Fix("verification-claims-2", "7.2.0", ("backtest",), _withheld_end_of_day,
         "An end-of-day or modeled backtest is now audited against its own kind of price; before, it was always withheld, so "
-        "running it again can confirm it."),
+        "running it again can confirm it.", changes="recheck"),
     Fix("backtest-engine-3", "7.2.0", ("backtest",), _percent_or_fixed,
         "A percent-out-of-the-money or fixed strike is now the listed strike nearest it, or no trade; before, a traded "
         "neighbouring strike could be used."),
@@ -391,6 +871,18 @@ FIXES: tuple[Fix, ...] = (
         "blocks taken as independent draws (or is not given) and it gets no z-test (the stored range is too narrow)."),
     Fix("statistics-4", "7.2.0", ("study",), _small_counts,
         "Its counts are small, and a small expected count now gets the exact test instead of the normal approximation."),
+    # 7.2.0, how a study reads a day (fixes of V13_AUDIT.md section 2.15; entries added in V14)
+    Fix("study-engine-2", "7.2.0", ("study", "backtest"), _odd_volume,
+        "A daily volume that cannot be right (under a twentieth of the days around it) now has no value; before, it was used.", uses_store=True),
+    Fix("study-engine-4", "7.2.0", ("study", "backtest"), lambda rec: None if any(
+        x.get("type") == "calendar" and x.get("field") in ("trading_day_of_month", "trading_days_left_in_month") for x in _nodes(rec)) else False,
+        "A session's place in its month (its first or last trading day) is now counted on the exchange calendar; before, it was counted on "
+        "the stored days, so the latest stored day of an unfinished month counted as its last."),
+    Fix("study-engine-5", "7.2.0", ("study", "backtest"), _said_in_gmt,
+        "A time said in GMT is now read as GMT all year; before, it was read as London's clock, which is an hour ahead of it in summer."),
+    Fix("study-engine-6", "7.2.0", ("study", "backtest"), _bar_volumes,
+        "On a session whose one-minute volumes add up to more than one and a half times the day's volume, the volume-weighted price and the "
+        "volume between two times now have no value; before, they were used.", uses_store=True),
     # after 7.2.0 (V13 second wave): applied only once ENGINE_VERSION is moved past 7.2.0
     Fix("recompute-backtests-1", "7.2.1", ("backtest",), _settled,
         "A position settled at expiration is now settled against the official close in cents (before, a rounded stored close "
@@ -399,6 +891,9 @@ FIXES: tuple[Fix, ...] = (
         "The age of a recorded price is now measured from the start of its bar, which can change which prices count as recent."),
     Fix("data-time-2", "7.2.1", ("study", "backtest"), _vix,
         "A VIX value is no longer taken from a VIX record of any age: a session after the last stored VIX day now has no value."),
+    Fix("recompute-studies-1", "7.2.1", ("study",), _minute_gaps,
+        "A stretch of three or more minutes in a row without a price inside a session now counts as unknown; before, it counted as did not "
+        "happen, or an earlier price was used.", uses_store=True),
     # 7.2.1, the statistics review (fixes/w3-FX-stats.md S1-S8; S2 and S5 are worked out when comparisons are read, nothing stored)
     Fix("statistics-review-S1-S3", "7.2.1", ("study",), _spans_sessions,
         "Its outcome reads several sessions (a rolling window, a calendar period's final close, a streak, or an open to a later close "
@@ -417,11 +912,11 @@ FIXES: tuple[Fix, ...] = (
         "stored strike was taken however far away it was.", uses_store=True),
     Fix("engine-review-E2", "7.2.2", ("backtest",), lambda rec: None if rec.get("status") == "withheld" else False,
         "A waiting exit that reached the close of a leg's last session is now a settlement for the audit too; such a run was withheld "
-        "although its trades were right, so running it again can confirm it."),
+        "although its trades were right, so running it again can confirm it.", changes="recheck"),
     Fix("users-r1-A15", "7.2.2", ("backtest",), lambda rec: None if _withheld_end_of_day(rec) else False,
         "An end-of-day or modeled backtest is no longer audited against sessions whose intraday trade record is stored only in part "
         "(it does not read those prices); such a run could be withheld for a flag its prices never need, so running it again can "
-        "confirm it."),
+        "confirm it.", changes="recheck"),
     # 7.2.3 (fixes/w5-ENG-exits.md, users r1 A1): targets and stops on recorded prices. A2 (when a late price exit's condition was met)
     # changes no trade and has no entry: an older record simply lacks the fields
     Fix("users-r1-A1", "7.2.3", ("backtest",), _price_exit_slipped,
@@ -432,17 +927,55 @@ FIXES: tuple[Fix, ...] = (
     Fix("v13-fix6-not-stored-kind", "7.2.3", ("backtest",), lambda rec: None if _skips_without_recent_price(rec) else False,
         "An entry skipped because no stored contract had a recent price, while the contract asked for lies beyond the strikes stored "
         "for the session, is now counted as a strike not stored instead of as no recorded price within five minutes; no trade or "
-        "figure changes, only how its skipped entries are counted."),
+        "figure changes, only how its skipped entries are counted.", changes="report"),
     # 7.2.3, users r1 A2 (decided by review2 LEAD item 7): a price exit with no record of when its level was reached. "May be" only:
     # whether the rule waited for a leg is not in an older record
     Fix("users-r1-A2", "7.2.3", ("backtest",), lambda rec: None if _price_exit_unrecorded(rec) else False,
         "Before engine 7.2.3 a target or stop was held while a leg had no fresh trade, and the record does not say when its level was "
-        "reached."),
+        "reached.", changes="report"),
     # 7.2.4, the second adversarial review (fixes/w7-eng.md E2-1)
     Fix("review2-E2-1", "7.2.4", ("backtest",), _sized_at_stop_slipped,
         "It is sized by the loss at the stop and has slippage: its position sizes were too large (the loss at the stop left the "
         "slippage out); every dollar figure changes."),
-    # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md); these are the only entries a futures record is tested against
+    Fix("review2-E2-2-E2-6", "7.2.4", ("backtest",), _late_exit,
+        "A target or stop of it was carried out late. Its record can name the minute another rule was reached, and can leave out a contract it "
+        "waited for; both are named rightly now. No trade changes, only what is said of its late exits.", changes="report"),
+    Fix("review2-E2-4", "7.2.4", ("backtest",), _never_carried_out,
+        "A target or stop that was reached at the last known prices but never carried out, because something else closed the trade first, is now "
+        "recorded and counted; this record does not say whether it had one. No trade changes.", changes="report"),
+    Fix("review2-E2-5", "7.2.4", ("backtest",), lambda rec: rec.get("status") == "withheld"
+        and "recorded as settlement, but the stored bars make it on_time" in _failures(rec),
+        "It was withheld because the check said an exit was on time where the calculation said it was settled at expiration. One rule decides "
+        "that for both now, so running it again can confirm it.", changes="recheck"),
+    Fix("review2-E2-3", "7.2.4", ("backtest",), lambda rec: rec.get("status") == "withheld" and _shares(rec) and "was already met at" in _failures(rec),
+        "It was withheld because the check of a late target or stop left the position's shares out. They are counted now, so running it again "
+        "can confirm it.", changes="recheck"),
+    # 7.3.0 (V14)
+    Fix("review2-E2-7", "7.3.0", ("study",), _block_range,
+        "Its 95% range is 3 to 6% too narrow: an outcome that spans several sessions is shared by the weeks next to each other, and that part was "
+        "left out. Its counts and averages do not change."),
+    # 7.3.0 (V14, tests/test_v14_futures.py): futures studies, backtests and their intervals; a futures record is tested against these and the 7.2.1 ones below, no others
+    Fix("v14-futures-refused", "7.3.0", ("future",), _futures_refused,
+        "Strata now refuses a plan that cannot happen as written before it runs, and this one may be such a plan.", uses_store=True),
+    Fix("v14-futures-after-flat", "7.3.0", ("future",), _futures_after_flat,
+        "Some of its trades were entered at or after its own flat time and could run to 17:00 New York time; such entries are left out now, so its trades and figures differ."),
+    Fix("v14-futures-finer-holes", "7.3.0", ("future",), lambda rec: None if (rec.get("ambiguous") or {}).get("resolved_with_finer_bars") else False,
+        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment; before, a hole in them could name the wrong one, so a trade "
+        "can have ended the other way."),
+    Fix("v14-futures-joined-finer", "7.3.0", ("future",),
+        lambda rec: None if (rec.get("series") or {}).get("kind") == "built_continuous" and (rec.get("ambiguous") or {}).get("bars") else False,
+        "Bars of a series joined from contracts that reached both levels are now settled with the finer bars stored for each contract; before, they were left undecided."),
+    Fix("v14-futures-late-signal", "7.3.0", ("future",), _futures_signal,
+        "A signal is now filled only when the next bar begins within five minutes (or one bar) of it; before, a gap in the stored bars could put the fill hours later at another price."),
+    Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
+        "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
+        "reversed and continued can differ."),
+    Fix("v14-futures-cut-paths", "7.3.0", ("future",), _futures_cut_paths,
+        "A path on a trade date whose bars end before the path does is now left out by name; before, only those of the last date were, so its shares and averages can differ."),
+    Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: rec.get("status") != "empty" and any(isinstance(x, list) for x in (rec.get("intervals") or {}).values()),
+        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
+        "changes by that."),
+    # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md)
     Fix("futures-F1", "7.2.1", ("future",), _futures_loss_limit_overnight,
         "Its daily loss limit now counts a trade carried overnight against the trade date it is in, so trades and figures can differ."),
     Fix("futures-F2-F3", "7.2.1", ("future",), _futures_race,
@@ -451,6 +984,31 @@ FIXES: tuple[Fix, ...] = (
     Fix("futures-F4-F12", "7.2.1", ("future",), lambda rec: None,
         "Trades and paths cut by the end of the stored bars, the favourable excursion after a stop, sessions grouped by the exchange's "
         "clock, risk per contract (slippage counted once) and short-history notes were corrected."),
+    # 7.3.0, options backtests (V14, tests/test_v14_options.py)
+    Fix("options-A1", "7.3.0", ("backtest",), _asked_later,
+        "An entry is now offered only the options that had been asked for by its own minute, never one that was downloaded for a later moment of the "
+        "same day; its trades and every figure can change.", uses_store=True),
+    Fix("options-A1-not-dated", "7.3.0", ("backtest",), _not_dated,
+        "An entry on an option outside what is usually downloaded for a session, of which the store does not say when it was asked for, is now "
+        "counted and said; no figure changes.", uses_store=True, changes="report"),
+    Fix("options-A2-A5", "7.3.0", ("backtest",), lambda rec: None if _strike_types(rec) & {"delta", "premium"} and _opened(rec) else False,
+        "A leg set by its delta or its price took the nearest strike that had a recent price, also when a nearer one had not traded for five minutes "
+        "or was not stored. Such an entry is now skipped: its trades and every figure can change."),
+    Fix("options-A3", "7.3.0", ("backtest",), _no_such_entry,
+        "An entry at prices no order could have had, or sized from almost nothing at risk, is now skipped; its trades and every figure can change."),
+    Fix("options-A4", "7.3.0", ("backtest",), _nearer_listed,
+        "Near the price of SPY, QQQ and IWM every whole dollar now counts as listed in the expirations of the coming week. Beside half dollar strikes "
+        "one is taken only where the stored strikes show that it is the nearest, so an entry can be taken or skipped that was not before.", uses_store=True),
+    Fix("options-A6", "7.3.0", ("backtest",), _absent_or_not_stored,
+        "A strike or an expiration that the store does not hold is now counted as not stored, however the plan asks for it. No figure changes.", changes="report"),
+    Fix("options-A7", "7.3.0", ("backtest",), _open_unsaid,
+        "A position that was opened and has no exit price is now said in the headline. No figure changes.", changes="report"),
+    Fix("options-A8", "7.3.0", ("backtest",), _sold_after_the_first_end,
+        "It was withheld because the later option of a position was sold after the day its earlier one ended, which the check did not allow. That is right "
+        "when the later option did not trade that day, so running it again can confirm it.", changes="recheck"),
+    Fix("options-A11", "7.3.0", ("backtest",), _dividends_unsaid,
+        "It held shares overnight, and the store does not hold the dividends of those days. It does not say that a dividend may be missing from its "
+        "profit; a result made now does. No figure changes.", uses_store=True, changes="report"),
 )
 
 
@@ -458,13 +1016,18 @@ def _applies(fix: Fix, engine: str | None, now: str) -> bool:
     return _v(fix.fixed_in) <= _v(now) and (engine is None or _v(engine) < _v(fix.fixed_in))
 
 
-def engine_reasons(rec: dict, store=None) -> list[str]:
-    """The sentences that say what changed since the engine that calculated `rec` (empty when it is the current one). `store` (the
-    market store) lets the entries that need its listed strike ladder decide; without it they say "may be affected"."""
+def _made_by(engine: str, now: str) -> str:
+    return f"It was calculated by engine {engine}; the current engine is {now}."
+
+
+def corrections(rec: dict, store=None) -> list[tuple[str, str]]:
+    """(level, sentence) of what changed since the engine that calculated `rec`: its version first ("older"), then every correction
+    that touches it; empty when it is the current engine. `store` (the market store) lets the entries that read stored strikes or
+    bars decide; without it they say "may be affected"."""
     engine, now = rec.get("engine_version") or None, current()
     if engine is not None and _v(engine) >= _v(now):
         return []
-    out = [NOT_RECORDED if engine is None else f"It was calculated by engine {engine}; the current engine is {now}."]
+    out = [("older", NOT_RECORDED if engine is None else _made_by(engine, now))]
     kind = "study" if rec.get("kind") in ("study", "futures_study") else "backtest"
     if rec.get("asset_class") == "future":
         kind = "future"  # the futures engine is new in V13: only its own corrections apply to it, none of the option and study ones
@@ -475,27 +1038,28 @@ def engine_reasons(rec: dict, store=None) -> list[str]:
             got = fix.test(rec, store) if fix.uses_store else fix.test(rec)
         except Exception:  # noqa: BLE001  (a record this test cannot read: undecided)
             got = None
-        if isinstance(got, str):
-            out.append(got)
-        elif got is True:
-            out.append(fix.sentence)
-        elif got is None:
-            out.append("May be affected: " + fix.sentence[0].lower() + fix.sentence[1:])
+        if got is False:
+            continue
+        sentence = got if isinstance(got, str) else fix.sentence if got is True else "May be affected: " + fix.sentence[0].lower() + fix.sentence[1:]
+        out.append((LEVEL_OF[fix.changes], sentence))
     return out
+
+
+def engine_reasons(rec: dict, store=None) -> list[str]:
+    """The sentences of `corrections`."""
+    return [sentence for _, sentence in corrections(rec, store)]
 
 
 # ----------------------------------------------------------------------------- data stored since
 def span(rec: dict) -> dict | None:
-    """{"last": the last session the result covers, "open": the plan's period has no end} or None when it cannot be read."""
-    plan = _plan(rec)
-    per = plan.get("period") if isinstance(plan.get("period"), dict) else {}
-    if rec.get("kind") == "backtest":
-        last = (((rec.get("period") or {}).get("tested") or {}).get("end")) if isinstance(rec.get("period"), dict) else None
-    else:
-        last = (rec.get("sessions") or {}).get("last") if isinstance(rec.get("sessions"), dict) else None
-    if not last:
+    """{"last": the last session the result covers, "open": the plan's period has no end, "end": the end it asks for, which may not
+    have come when it was calculated, "first": the first session it covers, "start": the start its plan asks for, which may lie before
+    what was stored} or None when it cannot be read; of the periods that reach furthest, when it has several."""
+    held = _periods(rec)
+    if not held:
         return None
-    return {"last": str(last)[:10], "open": not per.get("end")}
+    late, early = max(held, key=lambda x: (x[1], x[2] is None, x[2] or "")), min(held, key=lambda x: (x[0], x[3] is not None, x[3] or ""))
+    return {"last": late[1], "open": late[2] is None, "end": late[2], "first": early[0], "start": early[3]}
 
 
 _sessions_lock = threading.Lock()
@@ -518,9 +1082,12 @@ def _stored_sessions(store, symbol: str, which: str) -> list[str]:
             days = sorted({d.isoformat() if isinstance(d, date) else str(d)[:10] for d in option_sessions(store, symbol, "end_of_day")[1]})
             if not days:
                 return []  # no end-of-day quotes stored now: nothing is known of data added since, never another source's sessions
+        elif which == "minutes":
+            years = {str(x[2])[:4] for x in _stored_state(store, symbol) if x[1] == "1m" and re.fullmatch(r"\d{4}\.parquet", str(x[2]))}
+            return sorted(d for y in years for d in (_day_marks(store, {"what": "minutes", "symbol": symbol}, int(y)) or ({}, ""))[0])
         if not days:
             df = store.read_daily(symbol)
-            days = [d.isoformat() if isinstance(d, date) else str(d)[:10] for d in df["date"].to_list()]
+            days = [d.isoformat() if isinstance(d, date) else str(d)[:10] for d in df.filter(df["close"].is_not_null())["date"].to_list()]  # as a study takes them
     except Exception:  # noqa: BLE001  (a symbol no longer stored: nothing can be said about data added since)
         days = []
     with _sessions_lock:
@@ -530,22 +1097,598 @@ def _stored_sessions(store, symbol: str, which: str) -> list[str]:
 
 def _source(rec: dict) -> str:
     """Which stored sessions a record's period was cut to (review2 R2-4): a backtest's own price source (`prices.used`: the recorded
-    intraday option trades, the end-of-day option quotes, or prices modeled from the underlying's bars), a study's daily bars. Before,
-    every backtest was measured against the intraday trades, so an end-of-day backtest tested to the last stored end-of-day quote was
-    told hundreds of sessions had been stored after it."""
+    intraday option trades, the end-of-day option quotes, or, for prices modeled from the underlying, its one-minute bars, or its daily
+    ones when everything happens at the close), a study's daily bars. Before, every backtest was measured against the intraday trades, so
+    an end-of-day backtest tested to the last stored end-of-day quote was told hundreds of sessions had been stored after it."""
     if rec.get("source"):
         return str(rec["source"])  # worked out already (facts_of)
     if rec.get("kind") != "backtest":
         return "daily"
     used = (rec.get("prices") or {}).get("used") if isinstance(rec.get("prices"), dict) else None
-    return {"end_of_day": "eod_options", "modeled": "daily"}.get(str(used or _plan(rec).get("prices")), "options")
+    mode = str(used or _plan(rec).get("prices"))
+    return ("daily" if _all_at_close(_plan(rec)) else "minutes") if mode == "modeled" else "eod_options" if mode == "end_of_day" else "options"
+
+
+def _all_at_close(plan: dict) -> bool:
+    from strata.plan import prices as P
+    from strata.plan import schema as S
+    try:
+        return P.all_at_close(S.Backtest.model_validate(plan))
+    except ValueError:  # a stored plan this version does not read
+        return False
+
+
+# ----------------------------------------------------------------------------- the stored data inside a result's period
+# A new record keeps `period_data` (V14): a mark of every month of the stored data its calculation could read, over the sessions it
+# covers together with those its conditions look back to and its outcomes look ahead to. Read again, the same marks are worked out from the
+# store as it is now: a price corrected or filled inside the period changes the mark of its month, a session added after it changes none.
+# {"from", "to": the first and last session marked, "ahead": sessions after `to` it needs that were not stored yet (its outcomes look
+#  ahead to them, or its open positions were waiting for them), "behind": sessions before `from` it looks back to that were not stored,
+#  "parts": [{"what", "symbol", "dataset" (option and futures data), "from" and "to" (a contract of a joined series: the trade dates read
+#  from it), "marks": {year: twelve six-character marks, "000000" without data}}]}
+# The part of the recorded option trades also has "entry" and "contracts", see `_contract_marks`.
+# A record without it (stored before) is judged only by what the store's own history of its files can decide: option prices by session,
+# and one-minute prices by whole years.
+NO_DATA = "000000"
+READS_MINUTES = {"open", "high", "low", "highest", "lowest", "touches", "time_of", "first_time", "before", "race", "path", "vwap", "volume_between"}
+PERIOD_SESSIONS = {"week": 5, "month": 23, "quarter": 66, "year": 253}  # the most sessions a calendar period has
+MARKED = {"daily": "daily prices", "daily volume": "daily volumes", "minutes": "one-minute prices", "minute volume": "one-minute volumes",
+          "options": "option prices", "futures": "bars"}
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def _reach(x: Any) -> tuple[int, int]:
+    """(sessions before, sessions after) the one looked at that a part of a plan reads; a streak is taken to look back 60 sessions."""
+    if not isinstance(x, (dict, list)):
+        return 0, 0
+    got = [_reach(v) for v in (x.values() if isinstance(x, dict) else x)]
+    back, ahead = max((b for b, _ in got), default=0), max((a for _, a in got), default=0)
+    if isinstance(x, dict):
+        kind, day = x.get("type"), x.get("ending_day", x.get("day"))
+        day = day if isinstance(day, int) else 0
+        if kind == "period_close":
+            n, k = PERIOD_SESSIONS.get(str(x.get("unit")), 253), int(x.get("offset", -1))
+            back, ahead = max(back, -k * n), max(ahead, (k + 1) * n)
+        back, ahead = back - day + (int(x.get("sessions") or 1) - 1 if kind == "rolling" else 60 if kind == "streak" else 0), ahead + day
+    return max(0, back), max(0, ahead)
+
+
+def _reads_minutes(rec: dict) -> bool:
+    def at_close(at) -> bool:
+        return at == "close" or (isinstance(at, dict) and at.get("anchor") == "close" and not at.get("minutes"))
+    return rec.get("kind") == "backtest" or any(x.get("type") in READS_MINUTES or (x.get("type") == "price" and not at_close(x.get("at"))) for x in _nodes(rec))
+
+
+def _option_dataset(rec: dict, store):
+    """The dataset of option prices a backtest reads (backtest.option_sessions says which); None when it prices from the underlying."""
+    used = (rec.get("prices") or {}).get("used") if isinstance(rec.get("prices"), dict) else None
+    if rec.get("kind") != "backtest" or used not in ("intraday", "end_of_day"):
+        return None
+    from strata.plan.backtest import option_sessions
+    return _once(("option dataset", str(store.root), rec["symbol"], used), _stored_state(store, str(rec["symbol"])),
+                 lambda: option_sessions(store, str(rec["symbol"]), used)[0])
+
+
+@functools.lru_cache(maxsize=32)
+def _manifest_files(path: str) -> dict[str, str]:
+    """{file: the start of its hash} of one manifest of the store; a manifest is never written over."""
+    files = json.loads(Path(path).read_text()).get("files") or {}
+    return {rel: str(v.get("sha256"))[:16] for rel, v in files.items() if rel.startswith("data/")}
+
+
+def _manifest_now(store, key) -> str | None:
+    base = store.dataset_dir(key)
+    try:
+        return str(base / "manifests" / (base / "HEAD").read_text().strip())
+    except OSError:
+        return None
+
+
+def _row_marks(days, table) -> dict[str, str]:
+    """{day: a mark of its rows, the prices as the calculations round them}; `days` in order, `table` with a row for each of them."""
+    import numpy as np
+    d, x = np.asarray(days), np.round(np.asarray(table, dtype=np.float64), 4) + 0.0  # + 0.0: no negative zero
+    if not len(d):
+        return {}
+    cut = [0, *(np.flatnonzero(d[1:] != d[:-1]) + 1).tolist(), len(d)]
+    return {str(d[i])[:10]: hashlib.sha256(np.ascontiguousarray(x[i:j]).tobytes()).hexdigest()[:16] for i, j in zip(cut, cut[1:])}
+
+
+def _months_of(days: dict[str, str]) -> str:
+    """The twelve marks of one year, from the marks of its days."""
+    months: dict[str, list[str]] = {}
+    for d in sorted(days):
+        months.setdefault(d[5:7], []).append(d + days[d])
+    return "".join(hashlib.sha256("".join(months[m]).encode()).hexdigest()[:6] if m in months else NO_DATA for m in (f"{k:02d}" for k in range(1, 13)))
+
+
+def _by_year(days: dict[str, str]) -> dict[str, tuple[dict[str, str], str]]:
+    """{year: ({day: mark}, the marks of the year's months)}."""
+    out: dict[str, dict[str, str]] = {}
+    for d, m in days.items():
+        out.setdefault(d[:4], {})[d] = m
+    return {y: (held, _months_of(held)) for y, held in out.items()}
+
+
+def _day_marks(store, part: dict, year: int, manifest: str | None = None) -> tuple[dict[str, str], str] | None:
+    """({day: a mark of what is stored for it}, the marks of the year's months) of one part of the data, worked out once for each version
+    of its files; None for a year without any."""
+    what, symbol, root = part["what"], part["symbol"], str(store.root)
+    if what in ("daily", "daily volume"):
+        def daily():
+            held = _daily_rows(store, symbol)
+            return _by_year(_row_marks(held[0], held[1][:, :4] if what == "daily" else held[1][:, 4:])) if held else {}
+        return _once(("marks", what, root, symbol), _bar_files(store, symbol, "1d", "daily.parquet"), daily).get(str(year))
+    if what in ("minutes", "minute volume"):
+        files = _bar_files(store, symbol, "1m", f"{year}.parquet")
+
+        def minutes():
+            import numpy as np
+            import polars as pl
+            df = store.read_minutes(symbol, date(year, 1, 1), date(year, 12, 31)).sort("ts")
+            cols = [df[c].cast(pl.Float64).fill_null(float("nan")).to_numpy() for c in (("open", "high", "low", "close") if what == "minutes" else ("volume",))]
+            return _by_year(_row_marks(df["ts"].dt.convert_time_zone("America/New_York").dt.date().to_numpy(), np.column_stack([df["ts"].dt.epoch("s").to_numpy(), *cols])))
+        return _once(("marks", what, root, symbol, year), files, minutes).get(str(year)) if files else None
+    from strata.data.store import DatasetKey
+    key = DatasetKey.parse(part["dataset"])
+    if what == "options":  # one file a session: its hash stands in the manifest
+        def options(path: str) -> dict:
+            return _by_year({rel[-18:-8]: sha for rel, sha in _manifest_files(path).items() if manifest is None or rel[-18:-14] == str(year)})
+        now = manifest or _manifest_now(store, key)
+        if now is None:
+            return None
+        return (options(now) if manifest else _once(("marks", what, root, key.id), now, lambda: options(now))).get(str(year))
+
+    def futures():
+        import numpy as np
+        import polars as pl
+        from strata.futures.sessions import trade_date_expr
+        files = sorted(x for x in (store.dataset_dir(key) / "data").glob("*.parquet") if x.stem.isdigit())
+        df = pl.concat([pl.read_parquet(x) for x in files], how="diagonal").sort("ts")
+        cols = [df[c].cast(pl.Float64).fill_null(float("nan")).to_numpy() for c in ("open", "high", "low", "close", "volume")]
+        return _by_year(_row_marks(df.select(trade_date_expr("ts"))["ts"].to_numpy(), np.column_stack([df["ts"].dt.epoch("s").to_numpy(), *cols])))
+    return _once(("marks", what, root, key.id), store.head(key).get("version"), futures).get(str(year))
+
+
+def _entry_moments(plan: dict) -> dict:
+    """When a backtest's entries can be made, in the plan's own words: {"at": its times} or {"from", "to"} of a trigger."""
+    from strata.plan import schema as S
+    entry = S.Entry.model_validate(plan["entry"])
+    said = lambda at: at.model_dump(exclude_none=True, exclude_defaults=True)  # noqa: E731
+    return {"at": [said(x) for x in entry.at]} if entry.trigger is None else {"from": said(entry.trigger.from_), "to": said(entry.trigger.to)}
+
+
+def _mixed(x):
+    """Every number of an array turned into another one, so that the sum of a set of them tells it from any other set. Written out here
+    (splitmix64) because the marks are kept for years, and what a library calls a hash changes with its versions."""
+    import numpy as np
+    for shift, by in ((30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)):
+        x = (x ^ (x >> np.uint64(shift))) * np.uint64(by)
+    return x ^ (x >> np.uint64(31))
+
+
+def _asked_for(store, key) -> list[tuple[str, int, int, int]]:
+    """The list of contracts of a dataset of option trades, a row for each session and moment at which contracts were first asked for
+    (the store's `asked_ts`; 0: by the open, or not recorded): (session, moment, a number for which contracts, a number for that and
+    for when each was fetched). Worked out once for each version of the list."""
+    def work() -> list[tuple[str, int, int, int]]:
+        import numpy as np
+        import polars as pl
+        ix = store.option_bar_index(key.symbol, dataset=key)
+        if ix.is_empty():
+            return []
+        whole = lambda name, x: (x.fill_null(0) if name in ix.columns else pl.lit(0)).cast(pl.Int64)  # noqa: E731  (a list written before the column existed)
+        x = ix.select(pl.col("date").cast(pl.Date).alias("day"), whole("asked_ts", pl.col("asked_ts")).alias("asked"),
+                      whole("fetched_at", pl.col("fetched_at").dt.epoch("us")).alias("fetched"),
+                      (pl.col("expiration").cast(pl.Int32).cast(pl.Int64) * 2**34 + (pl.col("strike") * 1000).round().cast(pl.Int64) * 2
+                       + (pl.col("right") == "C").cast(pl.Int64)).alias("contract")).sort("day", "asked")
+        d, a = x["day"].cast(pl.Int32).to_numpy(), x["asked"].to_numpy()
+        which = _mixed(x["contract"].to_numpy().astype(np.uint64))
+        fetched = _mixed(which ^ _mixed(x["fetched"].to_numpy().astype(np.uint64)))
+        first = np.flatnonzero(np.r_[True, (d[1:] != d[:-1]) | (a[1:] != a[:-1])])
+        return list(zip(map(str, x["day"].gather(first).to_list()), a[first].tolist(), np.add.reduceat(which, first).tolist(), np.add.reduceat(fetched, first).tolist()))
+    now = _manifest_now(store, key)
+    return _once(("asked for", str(store.root), key.id), now, work) if now else []
+
+
+def _contract_marks(store, part: dict, first: str, last: str) -> dict[str, dict[str, str]]:
+    """Marks by year and month, as in "marks", of the list of contracts beside the option prices. An entry is offered the contracts that had
+    been asked for by its own minute: "offered" says which ones each entry is, "fetched" when those were downloaded, and "later" is all of
+    it for the contracts asked for after the last entry of their day, which no entry of this result is offered."""
+    from datetime import datetime
+    from strata.data.store import DatasetKey
+    from strata.plan import schema as S
+    from strata.plan.audit import NY, _at_minute
+    when, any_minute = part["entry"], "at" not in part["entry"]
+    moments = [S.At.model_validate(x) for x in (when.get("at") or (when["from"], when["to"]))]
+    held: dict[str, dict[str, dict]] = {}  # session -> {"offered": {from which entry on: which contracts}, "fetched", "later": {0: number}}
+    for d, asked, which, fetched in _asked_for(store, DatasetKey.parse(part["dataset"])):
+        if not first <= d <= last:
+            continue
+        if d not in held:  # a session with nothing for its entries is still one with option prices
+            x, held[d] = date.fromisoformat(d), {"offered": {}, "fetched": {}, "later": {}}
+            times = [int(datetime(x.year, x.month, x.day, tzinfo=NY).timestamp()) + 60 * _at_minute(m, x) for m in moments]
+        late = asked > max(times)
+        since = 0 if late else max(0, asked - times[0]) if any_minute else sum(t < asked for t in times)
+        for kind, k, n in (("later", 0, fetched),) if late else (("offered", since, which), ("fetched", 0, fetched)):
+            held[d][kind][k] = (held[d][kind].get(k, 0) + n) % 2**64
+    out: dict[str, dict[str, dict[str, str]]] = {"offered": {}, "fetched": {}, "later": {}}
+    for d, kinds in held.items():
+        for kind, sums in kinds.items():
+            if sums or kind == "offered":
+                out[kind].setdefault(d[:4], {})[d] = " ".join(f"{k}:{n:x}" for k, n in sorted(sums.items()))
+    return {kind: {y: _months_of(days) for y, days in years.items()} for kind, years in out.items()}
+
+
+def _marks(store, part: dict, first: str, last: str, manifest: str | None = None) -> dict[str, str]:
+    """{year: a mark for each month, one after the other} of one part of the stored data from `first` to `last`; of the whole file for
+    a year of "minute files". `manifest`: as the store was then, for the parts its own history can tell."""
+    years = range(int(first[:4]), int(last[:4]) + 1)
+    if part["what"] == "minute files":
+        from strata.data.store import DatasetKey
+        manifest = manifest or _manifest_now(store, DatasetKey.parse(part["dataset"]))
+        files = _manifest_files(manifest) if manifest else {}
+        return {str(y): files[f"data/{y}.parquet"] for y in years if f"data/{y}.parquet" in files}
+    out = {}
+    for y in years:
+        days, months = _day_marks(store, part, y, manifest) or ({}, "")
+        if days and (first > min(days) or last < max(days)):
+            days = {d: m for d, m in days.items() if first <= d <= last}
+            months = _months_of(days)
+        if days:
+            out[str(y)] = months
+    return out
+
+
+def period_data(rec: dict, store) -> dict | None:
+    """The marks of the stored data a calculation could read, for the record it is about to be stored in; None when it covers no session."""
+    held = _covered(rec)
+    if store is None or held is None or not rec.get("symbol"):
+        return None
+    (first, last), symbol, ahead, behind = held, str(rec["symbol"]), 0, 0
+    volatility = store.symbol_meta(symbol).vol_index or "VIX" if rec.get("asset_class") != "future" else symbol
+    for x in {symbol, volatility}:
+        _stored_state(store, x, fresh=True)  # what was stored a moment ago counts: these marks are kept for good
+    with _sessions_lock:
+        _sessions.clear()
+    if rec.get("asset_class") == "future":
+        parts = _futures_parts(rec)
+    else:
+        plan, daily = _plan(rec), _daily_rows(store, symbol)
+        days = daily[0] if daily else []
+        back, on = _reach([v for k, v in plan.items() if k != "period"])
+        exits = [str(t.get("exit_date") or t.get("exit_time") or "")[:10] for t in _trades(rec)]
+        last = max([last, *exits])  # a position opened inside the period can be closed after it
+        i, j = sum(1 for d in days if d < first), sum(1 for d in days if d <= last)
+        first, behind = days[max(0, i - back)] if i < len(days) else first, max(0, back - i) if days else 0
+        if on and j:
+            last, ahead = days[min(len(days), j + on) - 1], max(0, j + on - len(days))
+        waiting = [str(l["expiration"])[:10] for t in rec.get("_unresolved") or [] for l in t.get("legs") or [] if l.get("expiration")]
+        if rec.get("_unresolved") and days:  # positions without an exit price: followed to the last stored session, and to their expiration later
+            from strata.core import calendar as cal
+            end = date.fromisoformat(max([days[-1], *waiting]))
+            last, ahead = days[-1], max(1, len(cal.trading_days(date.fromisoformat(days[-1]), end)) - 1)
+        names = {x.get("type") for x in _nodes(rec)}
+        parts = [{"what": "daily", "symbol": symbol}]
+        if names & {"volume", "vwap", "volume_between"}:
+            parts.append({"what": "daily volume", "symbol": symbol})
+        if _reads_minutes(rec) or not days:  # without daily bars the day's figures come from the minutes
+            parts.append({"what": "minutes", "symbol": symbol})
+        if names & {"vwap", "volume_between"}:
+            parts.append({"what": "minute volume", "symbol": symbol})
+        if "vix" in names or (rec.get("prices") or {}).get("used") == "modeled":
+            parts.append({"what": "daily", "symbol": volatility})
+        options = _option_dataset(rec, store)
+        if options is not None:
+            parts.append({"what": "options", "symbol": symbol, "dataset": options.id, **({"entry": _entry_moments(plan)} if options.obs == "trade" else {})})
+    parts = [{**p, "marks": _marks(store, p, p.get("from", first), p.get("to", last)), **({"contracts": _contract_marks(store, p, first, last)} if "entry" in p else {})}
+             for p in parts]
+    return {"from": first, "to": last, **({"ahead": ahead} if ahead else {}), **({"behind": behind} if behind else {}), "parts": parts}
+
+
+def _period_data_then(rec: dict, store) -> dict | None:
+    """`period_data` of a record stored without one, for what the store's history of its files can tell of the time it was made."""
+    held = _covered(rec)
+    if store is None or held is None or not rec.get("symbol") or not rec.get("created") or rec.get("asset_class") == "future":
+        return None
+    first, last = held
+    parts = []
+    options = _option_dataset(rec, store)
+    if options is not None:
+        parts.append(({"what": "options", "symbol": str(rec["symbol"]), "dataset": options.id}, options, first, last))
+    if _reads_minutes(rec):  # one file a year: only a year that lies in the period from its first session to its last
+        a, b = int(first[:4]) + (first[5:] > "01-05"), int(last[:4]) - (last[5:] < "12-28")
+        parts += [({"what": "minute files", "symbol": str(rec["symbol"]), "dataset": k.id}, k, str(a), str(b))
+                  for k in store.datasets(str(rec["symbol"]), "underlying", res="1m") if a <= b]
+    out = []
+    for part, key, x, y in parts:
+        then = store.manifest_at(key, str(rec["created"]))
+        if then is not None:
+            out.append({**part, "marks": _marks(store, part, x, y, str(then))})
+    return {"from": first, "to": last, "parts": out} if out else None
+
+
+def _months_words(months: list[str]) -> str:
+    """"March 2024", "March and May 2024", "5 months from March 2024 to April 2025", "2019" (a whole year)."""
+    def words(m: str) -> str:
+        return f"{MONTHS[int(m[5:]) - 1]} {m[:4]}" if len(m) > 4 else m
+    if len(months) == 1:
+        return words(months[0])
+    if len(months) == 2:
+        same = len(months[0]) > 4 and months[0][:4] == months[1][:4]
+        return f"{MONTHS[int(months[0][5:]) - 1] if same else words(months[0])} and {words(months[1])}"
+    return f"{len(months)} {'months' if len(months[0]) > 4 else 'years'} from {words(months[0])} to {words(months[-1])}"
+
+
+def _months_that_differ(then: dict[str, str], now: dict[str, str]) -> list[str]:
+    """["2024-03", ...]: the months whose marks are not the same."""
+    pairs = ((y, then.get(y, NO_DATA * 12), now.get(y, NO_DATA * 12)) for y in sorted({*then, *now}))
+    return [f"{y}-{k + 1:02d}" for y, a, b in pairs for k in range(12) if a[6 * k:6 * k + 6] != b[6 * k:6 * k + 6]]
+
+
+def _period_reasons(store, pd: dict, name: str) -> list[str]:
+    """What of the data a result was calculated on is not what it was, a sentence for each part; worked out once for each state of the
+    stored data. `name` names the marks (`facts_of`)."""
+    from strata.data.store import DatasetKey
+
+    def work() -> list[str]:
+        out = []
+        for part in pd.get("parts") or []:
+            then = part.get("marks") or {}
+            span_ = (min(then), max(then)) if part["what"] == "minute files" and then else (part.get("from", pd["from"]), part.get("to", pd["to"]))
+            now = _marks(store, part, *span_)
+            changed = sorted(y for y in {*then, *now} if then.get(y) != now.get(y)) if part["what"] == "minute files" else _months_that_differ(then, now)
+            if part.get("contracts"):  # a session's file also holds what later questions asked for, which this result's entries are not offered
+                lists = _contract_marks(store, part, *span_)
+                offered, fetched, later = (_months_that_differ(part["contracts"][k], lists[k]) for k in ("offered", "fetched", "later"))
+                changed = sorted({*offered, *(m for m in changed if m in fetched or m not in later)})
+            if changed and part["what"] == "minute files":  # its volumes and the hours around the session are in the file too
+                out.append(f"The one-minute prices of {part['symbol']} for {_months_words(changed)} were stored again after this was calculated, and may not be the same.")
+            elif changed:
+                bars = f"{DatasetKey.parse(part['dataset']).res[:-1]}-minute bars" if part["what"] == "finer bars" else MARKED[part["what"]]
+                out.append(f"The stored {bars} of {part['symbol']} in {_months_words(changed)} are not what they were when this was calculated.")
+        return out
+    state = tuple(_stored_state(store, s) for s in dict.fromkeys(p["symbol"] for p in pd.get("parts") or []))
+    return _once(("period", str(store.root), name), state, work)
+
+
+def _waited_for(store, pd: dict, kind: str | None, earlier: bool = True, later: bool = True) -> list[str]:
+    """The sessions stored since that a result needs before the first one marked (`earlier`) and after the last one (`later`)."""
+    ahead, behind = int(pd.get("ahead") or 0) if later else 0, int(pd.get("behind") or 0) if earlier else 0
+    held = _daily_rows(store, pd["parts"][0]["symbol"]) if ahead or behind else None
+    if not held:
+        return []
+    found = ((min(behind, sum(1 for d in held[0] if d < pd["from"])), "it looks back to"),
+             (min(ahead, sum(1 for d in held[0] if d > pd["to"])), "its open positions were waiting for" if kind == "backtest" else "its last days look ahead to"))
+    return [f"{n:,} session{'s' if n != 1 else ''} that {who} {'were' if n != 1 else 'was'} stored since." for n, who in found if n]
+
+
+def same_data(rec: dict, store) -> bool | None:
+    """Is all the stored data a result was calculated on what it was, with nothing stored since that it was waiting for? Looked at now,
+    not SESSIONS_KEPT_SECONDS ago. None when the record keeps no marks of it (one stored before V14)."""
+    marks = rec.get("period_data")
+    if store is None or not isinstance(marks, dict) or rec.get("data_changed_during_run"):
+        return None
+    for symbol in {p["symbol"] for p in marks.get("parts") or []}:
+        _stored_state(store, symbol, fresh=True)
+    return not (_period_reasons(store, marks, _name_of(marks)) or _waited_for(store, marks, rec.get("kind")))
+
+
+def _name_of(marks: dict | None) -> str:
+    return hashlib.sha256(json.dumps(marks, sort_keys=True).encode()).hexdigest()[:16] if marks else ""
+
+
+# ----------------------------------------------------------------------------- futures: the series a record was calculated on
+def _futures_facts(rec: dict) -> list[dict] | None:
+    """What a futures record says of each series it read, its own first: the symbol and the plan's words for the series (they are part
+    of its fingerprint when Strata built it from dated contracts), and its name, provider, kind and fingerprint."""
+    if rec.get("asset_class") != "future" or not isinstance(rec.get("series"), dict):
+        return None
+    plan, own = _plan(rec), rec["series"]
+    measure = plan.get("measure") if isinstance(plan.get("measure"), dict) else {}
+    out = [{"symbol": plan.get("symbol") or rec.get("symbol"), "series": plan.get("series") or {}, "read": own}]
+    if isinstance(own.get("other"), dict):
+        out.append({"symbol": measure.get("other"), "series": {"provider": measure.get("other_provider")}, "read": own["other"]})
+    return [{"symbol": str(x["symbol"] or ""), "series": x["series"], "minutes": plan.get("bar_minutes"),
+             "period": {k: v for k, v in (plan.get("period") or {}).items() if v}, **{k: x["read"].get(k) for k in ("id", "provider", "kind", "fingerprint")}} for x in out]
+
+
+def _trade_dates(store, k) -> list[str]:
+    """The trade dates of one stored futures dataset, read once for each version of its files."""
+    def work() -> list[str]:
+        import polars as pl
+        from strata.futures.sessions import trade_date_expr
+        files = [x for x in (store.dataset_dir(k) / "data").glob("*.parquet") if x.stem.isdigit()]
+        return sorted({str(d) for x in files for d in pl.read_parquet(x, columns=["ts"]).select(trade_date_expr("ts"))["ts"].unique().to_list()})
+    return _once(("trade dates", str(store.root), k.id), store.head(k).get("version"), work)
+
+
+def _futures_keys(store, f: dict) -> list:
+    """The stored datasets one series of `_futures_facts` is read from now, chosen as `FuturesStore.choose` chooses them."""
+    from strata.futures import specs
+    from strata.futures import types as FT
+    from strata.futures.store import FuturesStore
+    fs, sid, secs = FuturesStore(store), str(f["id"]), int(f["minutes"]) * 60
+    built = f["kind"] == "built_continuous"
+    keys = [k for k in fs.keys(sid[:-2] if built else specs.parse_series(sid)["root"])
+            if k.provider == f["provider"] and k.res != "1d" and FT.BAR_SIZES[k.res] <= secs and secs % FT.BAR_SIZES[k.res] == 0
+            and (specs.parse_series(k.symbol)["kind"] == "contract" if built else k.symbol == sid)]
+    keys = [k for k in keys if _trade_dates(store, k)]
+    if not keys or not built:
+        return [max(keys, key=lambda k: FT.BAR_SIZES[k.res])] if keys else []
+    listed: dict = {}  # each contract at the first bar size listed; the bar size of the earliest one is the size all are read at
+    for k in keys:
+        listed.setdefault(k.symbol, k)
+    res = min(listed.values(), key=lambda k: _trade_dates(store, k)[0]).res
+    return [k for k in keys if k.res == res]
+
+
+def _root(store, symbol: str) -> str:
+    """The contract's root of what a plan calls an instrument, which can be the name of one of its series ("ES.c")."""
+    from strata.futures import specs
+    named = "." in symbol or any(c.isdigit() for c in symbol)
+    return specs.parse_series(symbol)["root"] if named and symbol.upper() not in specs.all_specs(store) else symbol
+
+
+def _plan_series(f: dict):
+    from strata.futures import types as FT
+    return FT.Series.model_validate({k: v for k, v in f["series"].items() if v is not None})
+
+
+def _joined(store, f: dict) -> tuple[list[str], list]:
+    """(the trade dates of a series joined from dated contracts over all that is stored, the datasets it is read from), chosen for the plan's
+    own period, as the run chooses them; worked out once for each version of their files. It can end before the last stored date: a contract that is
+    missing ends it."""
+    from strata.futures import types as FT
+    from strata.futures.store import FuturesStore
+    fs, asked = FuturesStore(store), _plan_series(f)
+
+    def work() -> tuple[list[str], list]:
+        got = fs.choose(_root(store, f["symbol"]), FT.Series(provider=f["provider"], roll=asked.roll or FT.RollRule(), adjust=asked.adjust),
+                        int(f["minutes"]), FT.Period.model_validate(f["period"]))
+        return [str(d) for d in got["stored_dates"]], got["parts"]
+    subject = ("joined", str(store.root), f["symbol"], f["provider"], int(f["minutes"]), json.dumps([f["series"], f["period"]], sort_keys=True, default=str))
+    return _once(subject, tuple((k.id, store.head(k).get("version")) for k in fs.keys(str(f["id"])[:-2])), work)
+
+
+def _futures_parts(rec: dict) -> list[dict]:
+    """The stored datasets a futures result read, as its engine recorded them (`bars_read`), each with the trade dates read from it. A change of
+    contract that goes by the volumes rests on bars of both contracts around it: those are marked over the whole period."""
+    from strata.data.store import DatasetKey
+    volumes = ((_plan(rec).get("series") or {}).get("roll") or {}).get("type") == "volume"
+    return [{"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
+             **({} if volumes and x["for"] != "finer" else {"from": min(x["days"]), "to": max(x["days"])})} for x in rec.get("bars_read") or [] if x.get("days")]
+
+
+def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
+    """(the trade dates its plan would read were its period all of time, the fingerprints it can have) of one series of `_futures_facts` as
+    stored now; None when it is no longer stored. A dated contract is read from the day it becomes the front one, unless the plan asks for a start."""
+    from strata.futures import specs
+    from strata.futures.store import FuturesStore
+    fs, keys = FuturesStore(store), _futures_keys(store, f)
+    if not keys:
+        return None
+    if f["kind"] != "built_continuous":
+        info, dates = fs.info_of(keys[0]), _trade_dates(store, keys[0])
+        front = str(info.front_from) if info.kind == "contract" and info.front_from and not f["period"].get("start") else ""
+        return [d for d in dates if d >= front], {info.fingerprint}
+    dates, read = _joined(store, f)
+    spec, series = specs.get(_root(store, f["symbol"]), store), _plan_series(f)
+    return dates, {fs.fingerprint(read, spec, series), fs.fingerprint(keys, spec, series)}  # of what it reads; before V14, of all contracts at one bar size
+
+
+def same_series(rec: dict, store) -> bool:
+    """Is every series a futures result read stored as it was (its files, the contract and the roll rule)? Looked at now."""
+    facts = _futures_facts(rec)
+    try:
+        now = [_futures_series(store, f) for f in facts or []]
+    except Exception:  # noqa: BLE001  (a series this code cannot read)
+        return False
+    return bool(now) and all(x is not None and f["fingerprint"] in x[1] for x, f in zip(now, facts))
+
+
+def _futures_now(store, series: list[dict] | None) -> dict | None:
+    """{"dates": the trade dates stored now of the series a futures record is about, "same": every series it read is stored as it was},
+    looked at again after SESSIONS_KEPT_SECONDS; None when it cannot be said."""
+    if store is None or not series or not series[0].get("id"):
+        return None
+    key = ("futures", str(store.root), *((f["id"], f["provider"], f["minutes"], f["fingerprint"], str(f["period"])) for f in series))
+    with _sessions_lock:
+        hit = _sessions.get(key)
+        if hit is not None and time.monotonic() - hit[0] < SESSIONS_KEPT_SECONDS:
+            return hit[1]
+    try:
+        now = [_futures_series(store, f) for f in series]
+        got = None if now[0] is None else {"dates": now[0][0], "same": all(x is None or not f["fingerprint"] or f["fingerprint"] in x[1] for x, f in zip(now, series))}
+    except Exception:  # noqa: BLE001  (a series this code cannot read: nothing can be said about bars stored since)
+        got = None
+    with _sessions_lock:
+        _sessions[key] = (time.monotonic(), got)
+    return got
+
+
+def _sessions_now(store, rec: dict) -> list[str]:
+    """The sessions stored now that a result's period is cut to, in order."""
+    if rec.get("asset_class") == "future":
+        now = _futures_now(store, rec.get("futures") or _futures_facts(rec))
+        return now["dates"] if now else []
+    return _stored_sessions(store, str(rec["symbol"]), _source(rec))
 
 
 def sessions_after(store, rec: dict, sp: dict | None) -> int:
-    if store is None or sp is None or not sp.get("open") or rec.get("asset_class") == "future" or not rec.get("symbol"):
+    """How many sessions are stored now after the last one a result covers and not after the end its plan asks for."""
+    if store is None or sp is None or not rec.get("symbol") or not (sp.get("open") or (sp.get("end") or "") > sp["last"]):
         return 0
-    days = _stored_sessions(store, str(rec["symbol"]), _source(rec))
-    return sum(1 for d in days if d > sp["last"])
+    days = _sessions_now(store, rec)
+    return (len(days) if sp.get("open") else bisect_right(days, sp["end"])) - bisect_right(days, sp["last"])
+
+
+def sessions_before(store, rec: dict, sp: dict | None) -> int:
+    """How many sessions are stored now before the first one a result covers and not before the start its plan asks for."""
+    if store is None or sp is None or not rec.get("symbol") or (sp.get("start") or "") >= sp["first"]:
+        return 0
+    days = _sessions_now(store, rec)
+    return bisect_left(days, sp["first"]) - bisect_left(days, sp.get("start") or "")
+
+
+def data_reasons(store, f: dict) -> list[str]:
+    """What the stored data of a result's period has that it had not when the result was calculated, one sentence each."""
+    sp, out = f["span"], []
+    n = sessions_after(store, f, sp)
+    if n:
+        period = "Its period has no end date" if sp.get("open") else f"Its period runs to {sp['end']}"
+        out.append(f"{period}, and {n:,} session{'s were' if n != 1 else ' was'} stored after its last one ({sp['last']}).")
+    early = sessions_before(store, f, sp)
+    if early:
+        period = f"Its period begins on {sp['start']}" if sp.get("start") else "Its period has no first date"
+        out.append(f"{period}, and {early:,} session{'s were' if early != 1 else ' was'} stored before its first one ({sp['first']}).")
+    if f.get("period_data"):
+        try:
+            out += (_period_reasons(store, f["period_data"], f["period_name"]) + _waited_for(store, f["period_data"], f.get("kind"), not early, not n)) if store is not None else []
+        except Exception:  # noqa: BLE001  (data no longer stored, or a mark this code cannot read: nothing is said of it)
+            pass
+    elif f.get("asset_class") == "future" and sp:
+        now = _futures_now(store, f.get("futures"))
+        # a trade date stored outside its period changes the fingerprint too: only without one can it be the bars it was calculated on
+        if now and not now["same"] and not any(d < sp["first"] or d > sp["last"] for d in now["dates"]):
+            out.append("The bars of its series, or what is set for the contract, were stored again since it was calculated, and may not be the same.")
+    return out
+
+
+# ----------------------------------------------------------------------------- the results its days come from
+_DAYS_OF = re.compile(r"\bof result ([0-9a-f]{12})$")  # the label the toolkit gives to days taken from another result (`_dates_of`)
+
+
+def days_from(plan: Any, uses: Any = ()) -> list[str]:
+    """The ids of the results a plan's days come from: those its origin names (`uses`) and, in a plan sent again from a page with the
+    days themselves in it, the one each list of days is labelled with."""
+    out = [u for u in uses or [] if isinstance(u, str)] if isinstance(uses, (list, tuple)) else []
+    for x in _nodes({"plan": plan if isinstance(plan, dict) else {}}):
+        m = _DAYS_OF.search(str(x.get("label") or "")) if x.get("type") == "dates" else None
+        if m:
+            out.append(m.group(1))
+    return list(dict.fromkeys(out))
+
+
+def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset = frozenset()) -> list[tuple[str, str]]:
+    """(level, sentence) for each result the days come from that is not what it was: out of date in a way that can change its days,
+    withheld, gone, or only of an earlier engine."""
+    out = []
+    for rid in ids:
+        if folder is None or rid in seen or not re.fullmatch(r"[0-9a-f]{12}", rid):
+            continue
+        f = facts_of(folder / f"{rid}.json", None, store)
+        if f is None:
+            out.append(("data", f"Its days come from result {rid}, which is no longer stored."))
+        elif f["status"] == "withheld":
+            out.append(("affected", f"Its days come from result {rid}, which is withheld: its two calculations do not agree."))
+        else:
+            old = stale_of_facts(f, store, seen | {rid})
+            if old and old["level"] in ("affected", "data"):
+                out.append((old["level"], f"Its days come from result {rid}, which is out of date: run that one again first."))
+            elif old:
+                out.append(("older", f"Its days come from result {rid}, which an earlier engine calculated."))
+    return out
 
 
 def can_rerun(rec: dict) -> bool:
@@ -553,26 +1696,35 @@ def can_rerun(rec: dict) -> bool:
 
 
 def stale(rec: dict, store=None) -> dict | None:
-    """The staleness of one stored plan result (see the module text); `store` is the market store, for data added since."""
-    reasons = engine_reasons(rec, store)
-    sp = span(rec)
-    n = sessions_after(store, rec, sp)
-    if n:
-        reasons.append(f"Its period has no end date, and {n:,} session{'s were' if n != 1 else ' was'} stored after its last one "
-                       f"({sp['last']}).")
-    if not reasons:
-        return None
-    return {"engine": rec.get("engine_version") or None, "current": current(), "reasons": reasons, "can_rerun": can_rerun(rec)}
+    """The staleness of one plan result that is not in a folder (see the module text); `store` is the market store, for data added
+    since. The results its days come from are looked up only for a stored one (`stale_at`)."""
+    return stale_of_facts(_facts(rec, store, None), store)
 
 
 # ----------------------------------------------------------------------------- kept per file (records never change)
 _kept_lock = threading.Lock()
-_kept: dict = {}  # path -> (size, mtime_ns, {"engine_reasons", "span", "symbol", "kind", ...})
+_kept: dict = {}  # path -> (size, mtime_ns, {"corrections", "span", "symbol", "kind", ...})
+
+
+def _facts(rec: dict, store, folder: Path | None) -> dict:
+    said = corrections(rec, store)
+    marks = rec.get("period_data") if isinstance(rec.get("period_data"), dict) else None
+    if marks is None and not rec.get("data_changed_during_run"):
+        try:
+            marks = _period_data_then(rec, store)
+        except Exception:  # noqa: BLE001  (a history that cannot be read decides nothing)
+            marks = None
+    return {"engine": rec.get("engine_version") or None, "current": current(), "corrections": said, "engine_reasons": [x for _, x in said], "span": span(rec),
+            "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
+            "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
+            "futures": _futures_facts(rec), "folder": folder, "period_data": marks,
+            "period_name": _name_of(marks),
+            "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
 
 def facts_of(path: Path, rec: dict | None = None, store=None) -> dict | None:
     """What staleness needs of a stored record, worked out once per file (keyed by size, modification time and the market store
-    it was judged against: review E1 reads the store's strike ladder)."""
+    it was judged against: some corrections are decided by what the store holds)."""
     try:
         st = path.stat()
     except OSError:
@@ -583,32 +1735,29 @@ def facts_of(path: Path, rec: dict | None = None, store=None) -> dict | None:
         if hit is not None and hit[:3] == sig and hit[3]["current"] == current():
             return hit[3]
     if rec is None:
-        import json
         try:
             rec = json.loads(path.read_text())
         except (OSError, ValueError):
             return None
     if not isinstance(rec, dict):
         return None
-    f = {"engine": rec.get("engine_version") or None, "current": current(), "engine_reasons": engine_reasons(rec, store), "span": span(rec),
-         "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
-         "source": _source(rec)}
+    f = _facts(rec, store, path.parent)
     with _kept_lock:
         _kept[str(path)] = (*sig, f)
     return f
 
 
-def stale_of_facts(f: dict | None, store=None) -> dict | None:
+def stale_of_facts(f: dict | None, store=None, seen: frozenset = frozenset()) -> dict | None:
     if f is None:
         return None
-    reasons = list(f["engine_reasons"])
-    n = sessions_after(store, {"symbol": f["symbol"], "kind": f["kind"], "asset_class": f["asset_class"], "source": f.get("source")}, f["span"])
-    if n:
-        reasons.append(f"Its period has no end date, and {n:,} session{'s were' if n != 1 else ' was'} stored after its last one "
-                       f"({f['span']['last']}).")
-    if not reasons:
+    said = list(f["corrections"])
+    if f["changed_meanwhile"]:
+        said.append(("affected", DATA_CHANGED_MEANWHILE))
+    said += [("data", x) for x in data_reasons(store, f)] + parent_reasons(f["folder"], f["days_from"], store, seen)
+    if not said:
         return None
-    return {"engine": f["engine"], "current": f["current"], "reasons": reasons, "can_rerun": f["can_rerun"]}
+    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said], "can_rerun": f["can_rerun"],
+            "level": strongest([x for x, _ in said])}
 
 
 def stale_at(path: Path, store=None, rec: dict | None = None) -> dict | None:
@@ -623,6 +1772,9 @@ def clear() -> None:
         _sessions.clear()
     with _ladders_lock:
         _ladders.clear()
+    with _bars_lock:
+        _bars.clear()
+        _states.clear()
 
 
 # ----------------------------------------------------------------------------- older runs (results/<run id>/result.json)
@@ -630,11 +1782,67 @@ def _usd(x: float) -> str:
     return f"{'-' if x < 0 else ''}${abs(x):,.0f}"
 
 
-def notices(result: dict) -> list[str]:
-    """Plain sentences about what the V13 corrections change in an older run's stored figures, decided from what it stored."""
-    out: list[str] = []
+SLIPPAGE = ("slippage_per_contract", "extra_slippage_pct", "auction_extra_pct", "expiry_day_extra_pct")  # of an older run's `execution`
+
+
+def _run_stops(result: dict, engine: str | None) -> list[str]:
+    """What the corrections of 7.2.3 (users r1 A1: targets and stops on recorded prices) and 7.2.4 (review2 E2-1: sizing by the loss at
+    the stop) change in an older run, from its settings: only a run with slippage is touched by either."""
+    cfg = result.get("config") if isinstance(result.get("config"), dict) else {}
+    ex = cfg.get("execution") if isinstance(cfg.get("execution"), dict) else {}
+    trades = isinstance(cfg.get("pricing"), dict) and cfg["pricing"].get("mode") == "trades"
+    said: dict[str, None] = {}
+    for one in cfg.get("strategies") or []:
+        if not isinstance(one, dict):
+            continue
+        slips = [k for k in SLIPPAGE if ex.get(k)] + (["trade_bar_slippage_pct"] if trades and ex.get("trade_bar_slippage_pct") else [])
+        if sum(1 for l in one.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option") > 1 and ex.get("multi_leg_extra_pct"):
+            slips.append("multi_leg_extra_pct")
+        x = one.get("exits") if isinstance(one.get("exits"), dict) else {}
+        has = [w for k, w in (("profit_target", "a profit target"), ("stop_loss", "a stop"), ("trailing_stop", "a trailing stop"))
+               if isinstance(x.get(k), dict) and x[k].get("enabled")]
+        has += [w for k, w in (("stages", "a partial exit"), ("leg_rules", "a target or stop on one leg")) if x.get(k)]
+        if not slips or not has:
+            continue
+        if engine is None or _v(engine) < (7, 2, 3):
+            said[f"It has {' and '.join(has)} and slippage. Before engine 7.2.3 those were checked on the prices after slippage, so stops fired early "
+                 "and targets late; they are now checked on the recorded prices. Its trades and every figure can change when it is run again."] = None
+        z = one.get("sizing") if isinstance(one.get("sizing"), dict) else {}
+        if z.get("method") in ("risk_pct", "risk_dollars") and z.get("risk_basis") == "stop" and "a stop" in has and (engine is None or _v(engine) < (7, 2, 4)):
+            said["It is sized by the loss at the stop and has slippage: its positions were too large, because that loss left the slippage out. Every "
+                 "dollar figure changes when it is run again."] = None
+    return list(said)
+
+
+def notices(result: dict, engine: str | None = None) -> list[str]:
+    """Plain sentences about what the corrections made since change in an older run's stored figures, decided from what it stored; for a
+    run of an earlier engine that none of them touches, one line naming its engine. `engine`: the version kept beside the run, for
+    a file that names none itself."""
+    return [x for _, x in _run_reasons(result, engine)]
+
+
+def run_stale(result: dict, engine: str | None = None) -> dict | None:
+    """`stale` of an older run, with the sentences its own page shows (`notices`)."""
+    said = _run_reasons(result, engine)
+    meta = result.get("meta") if isinstance(result, dict) and isinstance(result.get("meta"), dict) else {}
+    return {"engine": meta.get("engine_version") or engine, "current": current(), "reasons": [x for _, x in said], "can_rerun": False,
+            "level": strongest([x for x, _ in said])} if said else None
+
+
+def _run_reasons(result: dict, engine: str | None = None) -> list[tuple[str, str]]:
     if not isinstance(result, dict):
-        return out
+        return []
+    made = (result.get("meta") or {}).get("engine_version") if isinstance(result.get("meta"), dict) else None
+    made = made or engine
+    said = [("affected", x) for x in _run_figures(result) + _run_stops(result, made)]
+    if not said and made and _v(made) < _v(current()):
+        said = [("older", _made_by(made, current()))]
+    return said
+
+
+def _run_figures(result: dict) -> list[str]:
+    """What the V13 corrections of the drawdown and of buy and hold change in an older run's figures, from its equity curve."""
+    out: list[str] = []
     m = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
     s = result.get("series") if isinstance(result.get("series"), dict) else {}
     cap = ((result.get("config") or {}).get("capital") or {}).get("initial_capital") if isinstance(result.get("config"), dict) else None

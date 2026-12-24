@@ -1,8 +1,8 @@
 """V14: Blind Replay. A past session is shown up to one moment, a decision is recorded, and only then is the rest of the day sent.
 
 What must be true, in this order: nothing about the future or the date leaves the server before the decision is on disk; a recorded decision
-is never lost, changed or recorded twice; the figures are those of a plain loop written here, not the engine's own word; the three answers are
-the arithmetic a reader can repeat by hand. Every price here is made up for the test and says nothing about a market.
+is never lost, changed or recorded twice; the figures are those of a plain loop written here, not the engine's own word. The three answers of a
+set are in test_v14_practice_answers.py. Every price here is made up for the test and says nothing about a market.
 """
 from __future__ import annotations
 
@@ -385,7 +385,27 @@ def test_a_restart_in_every_state_goes_on_where_it_was(use, tmp_path):
     ended = c.get(f"{API}/sets/{other}/rounds/2").json()["detail"]
     assert ended["kind"] == "stopped" == decide(c, other, 2).json()["detail"]["kind"]
     assert c.get(f"{API}/sets/{other}").json()["drawn"]["seed"] is None and c.get(f"{API}/sets/{sid}").json()["drawn"]["seed"] == "s1"
-    names_nothing(c.get(f"{API}/sets/{other}").text.replace(c.get(f"{API}/sets/{other}").json()["rounds"][0]["date"], ""), {**private(tmp_path, other), "dates": private(tmp_path, other)["dates"][1:]}, months=True)
+    meta, text = private(tmp_path, other), c.get(f"{API}/sets/{other}").text
+    names_nothing(text.replace(meta["dates"][0], ""), {**meta, "dates": meta["dates"][1:]}, months=True)
+
+
+def test_a_set_that_is_ended_while_a_decision_is_on_its_way_takes_none(use, tmp_path, monkeypatch):
+    """A date is free again once its set has ended, and a new set may hold it by then: what the late decision would tell is the future of that one."""
+    from strata.practice import sets
+    c = use(world(tmp_path, days=weekdays()[:5]))
+    sid, real, others = start(c)["id"], sets._deciding, []
+
+    def meanwhile(k, n):
+        out = real(k, n)
+        if k.id == sid:
+            assert c.post(f"{API}/sets/{sid}/stop").status_code == 200
+            others.append(start(c, repeats=True)["id"])
+        return out
+    monkeypatch.setattr(sets, "_deciding", meanwhile)
+    r = decide(c, sid, 1)
+    assert (r.status_code, r.json()["detail"]["kind"]) == (409, "stopped") and not list((tmp_path / "practice" / sid).glob("decision-*"))
+    assert private(tmp_path, others[0])["dates"] == private(tmp_path, sid)["dates"] and c.get(f"{API}/sets/{others[0]}").json()["current"] == 1
+    names_nothing(r.text, private(tmp_path, sid))
 
 
 def test_nothing_is_told_when_the_disk_does_not_take_it(use, tmp_path, monkeypatch):
@@ -403,6 +423,12 @@ def test_nothing_is_told_when_the_disk_does_not_take_it(use, tmp_path, monkeypat
         assert [(r.status_code, r.json()["detail"]["kind"]) for r in said] == [(500, "not_saved")] * 4
         assert c.get(f"{API}/sets/{sid}/rounds/2").json()["state"] == "deciding" and c.get(f"{API}/sets/{sid}").json()["current"] == 2
     assert decide(c, sid, 2, "short").json()["already"] is False and len(c.get(f"{API}/sets").json()["sets"]) == 1
+    c = use(world(tmp_path / "other", days=weekdays()[:5]))
+    lock = tmp_path / "other" / "practice" / ".sets.lock"
+    lock.mkdir(parents=True)  # something else stands where the lock file goes
+    r = c.post(f"{API}/sets", json=ask())
+    lock.rmdir()
+    assert (r.status_code, r.json()["detail"]["kind"]) == (500, "not_saved") and start(c)["current"] == 1
 
 
 def test_a_note_is_dated_and_never_touches_the_thesis(use, tmp_path):
@@ -450,21 +476,29 @@ def by_hand(rows, finer, at, flat, side, stop, target, q, fee, slip, value) -> d
         at_stop, at_target = up * (worst - s) <= 0, up * (best - g) >= 0
         return "both" if at_stop and at_target else (s, "stop") if at_stop else (g, "target") if at_target else None
 
-    def worth(price, reason, end) -> dict:
+    marks = []
+
+    def mark(end, h, l, c) -> None:  # noqa: E741 - open at the bar's end: its worst and best price, one commission paid
+        marks.append((end, *(up * (x - fill) * value * q - fee * q for x in ((l, h) if up > 0 else (h, l))), up * (c - fill) * value * q - fee * q))
+
+    def worth(price, reason, end, h, l) -> dict:  # noqa: E741
         slipped = 0 if reason == "target" else slip * TICK
         gross, fees, lost = up * (price - start_) * value * q, 2 * fee * q, (slip * TICK + slipped) * value * q
-        return {"entry": fill, "stop": s, "target": g, "exit": price - up * slipped, "minute": int((end - at) / timedelta(minutes=1)), "reason": reason, "points": up * (price - up * slipped - fill),
-                "gross": gross, "commission": fees, "slippage": lost, "net": gross - fees - lost, "ambiguous": False, "gap": price not in (s, g) and reason != "flat_time"}
+        out, (worst, best) = up * (price - up * slipped - fill), (max(l, s), min(h, g)) if up > 0 else (min(h, s), max(l, g))  # no further than its stop and its target
+        last = (end, *(x * value * q - fees for x in (min(up * (worst - fill), out), max(up * (best - fill), out))), gross - fees - lost)
+        return {"marks": [*marks, last], "entry": fill, "stop": s, "target": g, "exit": price - up * slipped, "minute": int((end - at) / timedelta(minutes=1)), "reason": reason,
+                "points": up * (price - up * slipped - fill), "gross": gross, "commission": fees, "slippage": lost, "net": gross - fees - lost, "ambiguous": False, "gap": price not in (s, g) and reason != "flat_time"}
     for k, (t, o, h, l, c, _) in enumerate(rows):  # noqa: E741
         end, got = t + size, reached(o, h, l)
         if got == "both" and finer:
             got = next((x for x in (reached(*r[1:4]) for r in finer if t <= r[0] < end) if x), None)
         if got == "both":
-            return {**worth(s, "stop", end), "ambiguous": True, "other": worth(g, "target", end)}
+            return {**worth(s, "stop", end, h, l), "ambiguous": True, "other": worth(g, "target", end, h, l)}
         if got:
-            return worth(*got, end)
+            return worth(*got, end, h, l)
         if end <= flat and (k + 1 == len(rows) or rows[k + 1][0] + size > flat):
-            return worth(c, "flat_time", end)
+            return worth(c, "flat_time", end, h, l)
+        mark(end, h, l, c)
     raise AssertionError("the trade never ends")
 
 
@@ -568,6 +602,14 @@ def test_a_flat_time_outside_the_day_in_some_weeks_leaves_those_days_out(use, tm
     assert early["longest_warmup"] == 30 and early["dates"]["left_out"] == [{"reason": "no_bar_at_the_time", "words": "No price is stored at the decision time.", "count": 3}]
 
 
+def test_a_day_that_is_not_over_is_not_offered(use, tmp_path, monkeypatch):
+    from strata.practice import sets
+    c = use(world(tmp_path))
+    for clock, left in (("2025-11-14T21:59:00+00:00", [("not_over", 1)]), ("2025-11-14T22:00:00+00:00", [])):  # the last stored day ends at 17:00 in New York
+        monkeypatch.setattr(sets, "now", lambda: clock)
+        assert [(x["reason"], x["count"]) for x in c.post(f"{API}/check", json=ask()).json()["dates"]["left_out"]] == left
+
+
 def test_two_contracts_are_read_one_after_the_other_and_never_in_one_day(use, tmp_path):
     from strata.practice import bars
     days = weekdays(date(2025, 12, 3), date(2025, 12, 17))
@@ -594,9 +636,33 @@ def test_made_up_prices_are_refused_and_an_import_says_what_it_is(use, tmp_path)
     assert r.status_code == 422 and [p["field"] for p in r.json()["detail"]["problems"]] == ["symbol"] and "made-up prices" in r.json()["detail"]["message"]
     write(tmp_path, [day_bars(d) for d in weekdays()[5:20]], "NQ.c", provider="cnbc")
     o = c.get(f"{API}/options").json()  # real prices beside the made-up ones: only those are read
-    assert o["available"] and [s["symbol"] for s in o["symbols"]] == ["NQ", "MNQ"] and "ready-made continuous history" in o["symbols"][0]["series_words"]
+    assert o["available"] and [(s["symbol"], s["bar_sizes"]) for s in o["symbols"]] == [("NQ", [1, 5]), ("MNQ", [1, 5])] and "ready-made continuous history" in o["symbols"][0]["series_words"]
     assert (o["symbols"][0]["first_month"], o["symbols"][0]["last_month"]) == ("October 2025", "November 2025")
     assert c.post(f"{API}/check", json=ask()).json()["dates"]["stored"] == 15 and len(private(tmp_path, start(c)["id"])["eligible"]) == 15
+
+
+def test_prices_that_cannot_be_read_take_nothing_else_away(use, tmp_path):
+    """A contract loaded before it is the one mostly traded is read by nobody yet: its symbol says so, and the others go on. Made-up prices hide no real ones, wherever they came from."""
+    few = weekdays()[:8]
+    write(tmp_path / "a", [day_bars(d) for d in few], "NQH2026"), write(tmp_path / "a", [day_bars(d) for d in few], "ESZ2025")
+    c = use(tmp_path / "a")
+    o = c.get(f"{API}/options?symbol=NQ").json()
+    assert o["available"] is False and "before their contract was the one mostly traded" in o["why_not"] and [s["symbol"] for s in o["symbols"]] == ["ES", "MES"]
+    assert [p["field"] for p in c.post(f"{API}/check", json=ask()).json()["problems"]] == ["symbol"] and start(c, symbol="ES")["symbol"] == "ES"
+    write(tmp_path / "a", [day_bars(d) for d in few[:5]], "NQ.c", provider="cnbc")
+    c = use(tmp_path / "a")
+    assert "ready-made" in c.get(f"{API}/options?symbol=NQ").json()["symbols"][0]["series_words"] and c.post(f"{API}/check", json=ask()).json()["dates"]["stored"] == 5
+    write(tmp_path / "b", [day_bars(d) for d in weekdays()], "NQ.c", synthetic=True), write(tmp_path / "b", [day_bars(d) for d in few])
+    c = use(tmp_path / "b")
+    assert "of one contract, imported by you" in c.get(f"{API}/options?symbol=NQ").json()["symbols"][0]["series_words"] and c.post(f"{API}/check", json=ask()).json()["dates"]["stored"] == 8
+
+
+@pytest.mark.parametrize("adjustment, words", [("difference", "moved up or down to join the contracts"), ("ratio", "only about right"), ("none", None), ("unknown", None)])
+def test_a_history_whose_older_prices_were_changed_says_so(adjustment, words, use, tmp_path):
+    write(tmp_path, [day_bars(d) for d in weekdays()[:6]], "NQ.c", adjustment=adjustment)
+    c = use(tmp_path)
+    said = {c.get(f"{API}/options").json()["symbols"][0]["series_words"], c.post(f"{API}/check", json=ask()).json()["series_words"], start(c)["series_words"]}
+    assert len(said) == 1 and ("not the prices of the day" in min(said)) == bool(words) and (words or "") in min(said)
 
 
 # ------------------------------------------------------------------------------------------------ 6. the draw
@@ -680,7 +746,8 @@ def test_too_few_days_are_refused_with_what_can_be_done(use, tmp_path):
 @pytest.mark.parametrize("more, field, words", [
     ({"stop_points": 0}, "stop_points", "above zero"), ({"target_points": -5}, "target_points", "above zero"), ({"stop_points": 20.1}, "stop_points", "Write 20 or 20.25"),
     ({"target_points": 0.1}, "target_points", "Write 0.25"), ({"stop_points": "20"}, "stop_points", "in points"), ({"target_points": 1e400}, "settings", "could not be read"),
-    ({"contracts": 1.5}, "contracts", "whole number"), ({"contracts": 101}, "contracts", "1 to 100"), ({"contracts": True}, "contracts", "whole number"),
+    ({"contracts": 1.5}, "contracts", "whole number"), ({"contracts": 10 ** 400}, "contracts", "whole number"), ({"stop_points": 10 ** 400}, "stop_points", "in points"),
+    ({"contracts": 101}, "contracts", "1 to 100"), ({"contracts": True}, "contracts", "whole number"),
     ({"at": "17:30"}, "at", "rests from 17:00 to 18:00"), ({"at": "18:05"}, "at", "only begun"), ({"at": "9"}, "at", "Write a time"), ({"at": "24:00"}, "at", "Write a time"),
     ({"flat_at": "09:35"}, "flat_at", "after the decision"), ({"flat_at": "17:30"}, "flat_at", "Write 17:00"), ({"flat_at": "19:00"}, "flat_at", "after the decision"),
     ({"warmup_minutes": 9}, "warmup_minutes", "from 10 to 600"), ({"warmup_minutes": 601}, "warmup_minutes", "from 10 to 600"),
@@ -700,6 +767,33 @@ def test_a_setting_that_cannot_be_used_says_why_beside_its_field(more, field, wo
     refused = c.post(f"{API}/sets", json=ask(count=1, **more))
     assert refused.status_code == 422 and refused.json()["detail"]["problems"] == r["problems"] and not (tmp_path / "practice").exists()
     assert not re.search(r"[\u2014`_{}]|/api|null", r["problems"][0]["message"])
+
+
+def test_settings_the_engine_does_not_take_are_refused_before_a_day_is_drawn(use, tmp_path, monkeypatch):
+    """A round that could never be calculated must not be drawn. The engine's own words can name the contract, so they are not passed on."""
+    from strata.futures import plan as FP
+    c = use(world(tmp_path, days=weekdays()[:5]))
+
+    def refuses(plan, store):
+        assert plan["entry"] == {"type": "at_time", "at": {"clock": "09:35", "zone": "America/New_York"}} and plan["exits"]["stop"] == 20
+        raise FP.PlanError([FP.Problem("exits.stop", f"{CONTRACT} never moved this far on 2025-10-13"), FP.Problem("somewhere.else", CONTRACT)])
+    monkeypatch.setattr(FP, "parse", refuses)
+    r = c.post(f"{API}/sets", json=ask())
+    assert r.status_code == 422 and [p["field"] for p in r.json()["detail"]["problems"]] == ["stop_points", "settings"] and not (tmp_path / "practice").exists()
+    assert CONTRACT not in r.text and "2025" not in r.text
+
+
+def test_a_time_that_fails_on_most_days_is_practised_on_the_others(use, tmp_path):
+    """07:30 in Tokyo is 18:30 in New York the evening before in summer, and 17:30, when the market rests, in winter. What the count promises, the draw keeps."""
+    days = [d for d in weekdays(date(2025, 10, 6), date(2025, 12, 19)) if d not in (date(2025, 11, 27), date(2025, 11, 28))]
+    c = use(world(tmp_path, "asia", days=days))
+    body = ask("asia", 5, at="07:30", warmup_minutes=30, flat_at="12:00")
+    told = c.post(f"{API}/check", json=body).json()
+    summer = [str(d) for d in days if d < date(2025, 11, 3)]
+    assert told["ok"] and told["dates"]["eligible"] == len(summer) == 20 and 2 * len(summer) < len(days)
+    sid = c.post(f"{API}/sets", json=body).json()["id"]
+    dates = [decide(c, sid, n).json() for n in range(1, 6)]
+    assert all(r["date"] in summer and r["trade"] for r in dates) and c.get(f"{API}/sets/{sid}").json()["state"] == "finished"
 
 
 def test_settings_are_completed_and_said_in_money(use, tmp_path):

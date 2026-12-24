@@ -94,9 +94,13 @@ def folder(path: Path) -> Path:
 
 @contextmanager
 def alone(root: Path):
-    """One set is drawn at a time, in this process and in any other on the same data folder: two draws at once could take the same date."""
+    """One set is drawn, decided on or ended at a time, in this process and in any other on the same data folder: two at once could hold the same date."""
     with _ONE:
-        with open(folder(root) / ".lock", "a") as f:
+        try:
+            f = open(folder(root) / ".sets.lock", "a")
+        except OSError as e:
+            raise NotSaved(type(e).__name__) from None
+        with f:
             if fcntl is not None:
                 fcntl.flock(f, fcntl.LOCK_EX)
             yield

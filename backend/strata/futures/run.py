@@ -8,11 +8,14 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import asdict
+from datetime import date
 
 import numpy as np
 
+from strata.futures import changed, intervals
 from strata.futures import plan as P
 from strata.futures import render as R
+from strata.futures import sessions
 from strata.futures import types as T
 
 SHORT_HISTORY_DATES = 250  # under about a year of trade dates a result is a short sample of one market regime, and the notes say so (F7)
@@ -51,19 +54,20 @@ def job(payload: dict, store) -> dict:
     t_load = time.perf_counter() - t0
     first, last = str(frame["trade_date"].min()), str(frame["trade_date"].max())
     quality = _quality(frame, info, spec)
+    said = P.cautions(node, store)
     series = {"provider": info.provider, "id": info.series_id, "res": info.res, "kind": info.kind, "rolls": info.rolls, "contract": info.contract,
               "priced_from": info.priced_from, "fingerprint": info.fingerprint, "limitations": list(info.limitations), "synthetic": info.synthetic,
-              "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique()}
+              "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique(),
+              "contracts": list(info.contracts), "left_out": list(info.left_out)}
     rec: dict = {"kind": "study" if node.kind == "futures_study" else "backtest", "asset_class": "future", "plan": P.plan_json(node), "symbol": node.symbol,
-                 "reading": R.sentence(node, info, spec, first, last), "parts": R.parts(node, info, spec, first, last),
+                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": said,
                  "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "series": series, "quality": quality,
                  "period": {"first": first, "last": last}}
     if node.kind == "futures_backtest" and start_given(payload) is not None:
         rec["account_start_given"] = start_given(payload)
-    if node.kind == "futures_study":
-        _study(rec, node, frame, info, spec, fs)
-    else:
-        _backtest(rec, node, frame, info, spec, fs)
+    read = {"plan": info}
+    (_study if node.kind == "futures_study" else _backtest)(rec, node, frame, info, spec, fs, read)
+    rec["bars_read"] = changed.kept(fs, **read)
     rec["seconds"] = {**(rec.get("seconds") or {}), "load": round(t_load, 4), "total": round(time.perf_counter() - t0, 4)}
     return rec
 
@@ -78,9 +82,31 @@ def _quality(frame, info, spec) -> dict:
         return {"warnings": [f"the data-quality report could not be made: {type(e).__name__}"]}
 
 
-def _study(rec, node, frame, info, spec, fs) -> None:
+def _finer(node, frame, info, fs) -> tuple[tuple | None, dict]:
+    """The stored finer bars that can say what came first inside one bar of the plan, and which were used, in words."""
+    if not getattr(node, "finer_bars", True):
+        return None, {"used": False, "res": None, "without": [], "words": "no finer bars were used, as the plan asks"}
+    got, why = None, "1-minute bars are the finest there are"
+    if node.bar_minutes > 1:
+        why = f"nothing finer than {node.bar_minutes}-minute bars is stored for {' and '.join(info.contracts) or info.series_id}"
+        try:
+            got = fs.finer(info, frame["trade_date"].min(), frame["trade_date"].max(), frame)
+        except Exception:  # finer bars only narrow what one bar leaves open: a file that cannot be read must not stop the result
+            why = "the finer bars stored could not be read"
+    if got is None:
+        return None, {"used": False, "res": None, "without": list(info.contracts), "words": f"no finer bars were used: {why}"}
+    without = [c for c in info.contracts if c not in got[1].contracts] if info.kind == "built_continuous" else []
+    return got, {"used": True, "res": got[1].res, "without": without,
+                 "words": f"the stored {got[1].bar_seconds // 60}-minute bars were read for this" + (f", except for {' and '.join(without)}, which has none" if without else "")}
+
+
+def _study(rec, node, frame, info, spec, fs, read) -> None:
+    """Writes the study into `rec`, and into `read` the other bars it read."""
     from strata.futures import studies
-    other = None
+    other = finer = None
+    if node.measure.type == "level_break":  # the one study that asks what came after a moment inside a bar
+        finer, rec["finer"] = _finer(node, frame, info, fs)
+        read["finer"] = finer[1] if finer else None
     if node.measure.type == "relationship":
         o = node.measure.other.strip()
         dotted = "." in o or any(c.isdigit() for c in o)
@@ -88,11 +114,11 @@ def _study(rec, node, frame, info, spec, fs) -> None:
         root = specs.parse_series(o)["root"] if dotted else o.upper()
         s = T.Series(id=o, provider=node.measure.other_provider) if dotted else T.Series(provider=node.measure.other_provider)
         of, oi, ospec = fs.load_plan(root, s, node.bar_minutes, node.period)
-        other = (of, oi, ospec)
+        other, read["other"] = (of, oi, ospec), oi
         rec["series"]["other"] = {"provider": oi.provider, "id": oi.series_id, "res": oi.res, "kind": oi.kind, "fingerprint": oi.fingerprint,
                                   "first": str(of["trade_date"].min()), "last": str(of["trade_date"].max())}
     try:
-        out = studies.run(frame, info, spec, node, other)
+        out = studies.run(frame, info, spec, node, other, finer)
     except Exception as e:
         out = {"status": "withheld", "result": None, "unconfirmed": None, "intervals": {}, "seconds": {},
                "check": {"agree": False, "method": "studies.py and studies_ref.py", "differences": [], "differences_total": 0,
@@ -115,14 +141,12 @@ def _study(rec, node, frame, info, spec, fs) -> None:
     rec["notes"] = notes(rec, info, rec["quality"])
 
 
-def _backtest(rec, node, frame, info, spec, fs) -> None:
+def _backtest(rec, node, frame, info, spec, fs, read: dict | None = None) -> None:
+    """Writes the backtest into `rec`, and into `read`, when it is given, the other bars it read."""
     from strata.futures import engine
-    finer = None
-    if node.finer_bars:
-        try:
-            finer = fs.finer(info, frame["trade_date"].min(), frame["trade_date"].max()) if info.kind != "built_continuous" else None
-        except Exception:
-            finer = None
+    finer, rec["finer"] = _finer(node, frame, info, fs)
+    if read is not None:
+        read["finer"] = finer[1] if finer else None
     try:
         out = engine.run(frame, info, spec, node, finer)
     except Exception as e:
@@ -131,7 +155,6 @@ def _backtest(rec, node, frame, info, spec, fs) -> None:
                          "error": f"the calculation failed: {type(e).__name__}: {e}"}}
     rec["check"] = {k: out["check"].get(k) for k in ("agree", "method", "differences", "differences_total", "trades_compared", "error") if k in out["check"]}
     rec["seconds"] = out.get("seconds") or {}
-    rec["finer"] = {"used": finer is not None, "res": finer[1].res if finer else None}
     if out["status"] != "confirmed":
         rec["status"] = "withheld"
         un = out.get("unconfirmed") or {}
@@ -145,6 +168,10 @@ def _backtest(rec, node, frame, info, spec, fs) -> None:
     rec["status"] = "confirmed" if cons.get("trades") else "empty"
     rec["figures"] = figs
     rec["entries"] = {"due": cons.get("entries_due", 0), "traded": len(cons.get("trades") or []), "skipped": dict(cons.get("skipped_counts") or {})}
+    on: dict[str, set] = {}
+    for s in cons.get("skipped") or []:
+        on.setdefault(s["reason"], set()).add(s["trade_date"])
+    rec["skipped_dates"] = {k: sorted(v) for k, v in sorted(on.items())}  # a comparison leaves out the dates on which a plan could not trade
     rec["bounds"] = {"net_pnl_optimistic": figs.get("net_pnl_optimistic"), "win_rate_percent_optimistic": figs.get("win_rate_percent_optimistic")}
     rec["ambiguous"] = cons.get("ambiguous") or {}
     rec["_trades"] = cons.get("trades") or []
@@ -155,7 +182,7 @@ def _backtest(rec, node, frame, info, spec, fs) -> None:
     rec["_trades_optimistic"] = [t for t in (opt.get("trades") or []) if any(by_id.get(t["id"], {}).get(k) != t[k] for k in same)]
     rec["_optimistic_ids"] = [t["id"] for t in (opt.get("trades") or [])]
     rec["equity"] = cons.get("equity") or []
-    rec["engine_notes"] = cons.get("notes") or []
+    rec["engine_notes"] = [*(cons.get("notes") or []), *_early_ends(rec["_trades"], frame)]
     risks = [t["risk"] for t in rec["_trades"] if t.get("risk") is not None]
     rec["sizing"] = {"contracts_min": min((t["contracts"] for t in rec["_trades"]), default=None), "contracts_max": max((t["contracts"] for t in rec["_trades"]), default=None),
                      "risk_dollars_mean": sum(risks) / len(risks) if risks else None, "multiplier": spec.multiplier, "tick_value": spec.tick_value,
@@ -165,27 +192,33 @@ def _backtest(rec, node, frame, info, spec, fs) -> None:
     rec["notes"] = notes(rec, info, rec["quality"])
 
 
-def backtest_intervals(equity: list[dict]) -> dict:
-    """T.INTERVAL for a backtest (F7): a moving-block bootstrap over its trade dates (blocks of 5 neighbouring dates, 1,000 draws, seed 0),
-    of the net result and of the average trade, from each date's realised result and number of trades. Nothing under 10 trade dates."""
-    n = len(equity)
-    if n < 10:
-        return {}
-    real = np.array([float(e.get("realised") or 0.0) for e in equity])
-    cnt = np.array([int(e.get("trades") or 0) for e in equity])
-    rng = np.random.default_rng(0)
-    block, nblocks = 5, math.ceil(n / 5)
-    nets, avgs = [], []
-    for _ in range(1000):
-        starts = rng.integers(0, n - block + 1, size=nblocks)
-        pick = np.concatenate([np.arange(a, a + block) for a in starts])[:n]
-        nets.append(float(real[pick].sum()))
-        if cnt[pick].sum():
-            avgs.append(float(real[pick].sum() / cnt[pick].sum()))
-    out = {"net_pnl": [float(np.percentile(nets, 2.5)), float(np.percentile(nets, 97.5))]}
-    if len(avgs) >= 500:
-        out["average_trade"] = [float(np.percentile(avgs, 2.5)), float(np.percentile(avgs, 97.5))]
+def _some(dates: list[str], n: int = 6) -> str:
+    return ", ".join(dates[:n]) + (f" and {len(dates) - n} more" if len(dates) > n else "")
+
+
+def _early_ends(trades: list[dict], frame) -> list[str]:
+    """The trades closed where a trade date's bars stop, before the time the plan set or before its session usually ends, with their dates (FU15)."""
+    out = []
+    cut = [t for t in trades if t["exit_reason"] == "data_end_early"]
+    if cut:
+        out.append(f"{len(cut)} trade{'s were' if len(cut) != 1 else ' was'} closed before the planned time, at the last bar before it, because the stored bars stop there "
+                   f"(an early close, or bars that are missing): {_some(sorted({t['trade_date'] for t in cut}))}.")
+    usual, early = sessions.early_dates(frame)
+    held = [t for t in trades if t["exit_reason"] == "session_end" and date.fromisoformat(t["trade_date"]) in early]
+    if held:
+        days = sorted({t["trade_date"] for t in held})
+        out.append(f"{len(held)} trade{'s' if len(held) != 1 else ''} held to the end of the session ended before the usual {usual} New York time, because the stored bars of "
+                   f"the date stop earlier (an early close, or bars that are missing): {_some([f'{d} at {early[date.fromisoformat(d)]}' for d in days])}.")
     return out
+
+
+def backtest_intervals(equity: list[dict]) -> dict:
+    """T.INTERVAL of a backtest's net result and of its average trade (F7), from each trade date's realised result and number of trades."""
+    real = np.array([float(e.get("realised") or 0.0) for e in equity])
+    count = np.array([int(e.get("trades") or 0) for e in equity])
+    got = {"net_pnl": intervals.interval(len(equity), lambda pick: float(real[pick].sum())),
+           "average_trade": intervals.interval(len(equity), lambda pick: float(real[pick].sum() / count[pick].sum()) if count[pick].sum() else None)}
+    return {k: v for k, v in got.items() if v is not None}
 
 
 # the named windows in words for a headline; a custom window keeps its own label
@@ -345,8 +378,14 @@ def _headline(rec: dict) -> str:
              f"{(f.get('reversal_first') or 0) + (f.get('continuation_first') or 0)} decided")
         ud, bo = f.get("undecided_in_break_bar") or 0, f.get("both_in_one_bar") or 0
         if ud or bo:
-            s += (f"; {ud + bo} of {f.get('broken')} breaks could not be ordered inside one bar ({ud} in the break bar itself), so reversal first is "
+            # both shares get their bounds, the first one first (V13 bounded only the reversal)
+            both = f"continuation first is between {_pct(f['continuation_percent_low'])} and {_pct(f['continuation_percent_high'])}, and " if f.get("continuation_percent_low") is not None else ""
+            s += (f"; {ud + bo} of {f.get('broken')} breaks could not be ordered inside one bar ({ud} in the break bar itself), so {both}reversal first is "
                   f"between {_pct(f.get('reversal_percent_low'))} and {_pct(f.get('reversal_percent_high'))}")
+            if ud:
+                s += ". The share of the decided ones leans towards continuation: a break bar that also touched the reversal level is what cannot be ordered"
+        if (rec["plan"]["measure"] or {}).get("start") == "after_break_bar":
+            s += " (counted from the bar after the break)"
         return s + "."
     if m == "opening_range":
         return f"Both sides of the opening range were passed on {_pct(f.get('both_percent'))} of {f.get('dates')} trade dates{ivs('both_percent')}."
@@ -399,11 +438,15 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
             out.append(f"Only {tr} trades: a result this small is decided by a few trades.")
         biv = (rec.get("intervals") or {}).get("net_pnl")
         if biv and biv[0] < 0 < biv[1]:
-            out.append(f"The sign of the net result is not established: its {T.INTERVAL} runs from ${biv[0]:,.0f} to ${biv[1]:,.0f}.")
+            out.append(f"The sign of the net result is not established: its 95% interval runs from {_usd(biv[0])} to {_usd(biv[1])}.")
         plan_ = rec.get("plan") or {}
         if plan_.get("direction") == "random":
             out.append("The direction of each trade was drawn at random from the seed: another seed gives other trades and another result.")
         fr = [float(t.get("fraction", 1.0)) for t in ((plan_.get("exits") or {}).get("targets") or [])]
+        if len(fr) == 1 and fr[0] < 1:  # a size worked out from the risk can be one contract, and no less than one can be closed (FU3)
+            all_ = sum(1 for t in rec.get("_trades") or [] if t.get("exit_reason") == "target" and max(1, math.floor(fr[0] * t["contracts"] + 0.5)) >= t["contracts"])
+            if all_:
+                out.append(f"On {all_} trade{'s' if all_ != 1 else ''} the target closed the whole position, not {100 * fr[0]:g}% of it: one contract is the least that can be closed.")
         if len(fr) > 1:  # F10: a target closes at least one contract, so with few contracts the first target can take them all
             short = sum(1 for t in rec.get("_trades") or [] if sum(max(1, int(math.floor(x * t["contracts"] + 0.5))) for x in fr) > t["contracts"])
             if short:
@@ -413,12 +456,51 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
             out.append("Commission is Strata's assumption (2.25 a side a mini, 0.60 a micro); set costs.commission_per_side to your own.")
         out.append("Simulated trades on recorded bars: fills are bar-based (no order book, queue or market impact).")
         out += [str(x) for x in rec.get("engine_notes") or []]
-    out += [str(x) for x in rec.get("study_notes") or [] if str(x) not in out]
+        if biv:
+            out.append(f"95% intervals: {T.INTERVAL}.")
+    out += _order_notes(rec)
+    none = _no_interval(rec)
+    out += [str(x) for x in rec.get("study_notes") or [] if str(x) not in out and not (none and str(x).startswith("95% intervals: "))]
+    if none:
+        out.append(none)
     for lim in info.limitations:
         if lim not in out:
             out.append(lim)
     out += [f"Data quality: {w}" for w in (quality.get("warnings") or [])[:3]]
     return out
+
+
+def _order_notes(rec: dict) -> list[str]:
+    """How many bars that reached two levels were put in order by finer bars, how many could not be, and why (FU6, FU18)."""
+    fin, amb = rec.get("finer"), rec.get("ambiguous") or {}
+    if not fin or not rec.get("figures"):
+        return []
+    f = rec["figures"].get("all") or {}
+    if rec.get("kind") == "backtest":
+        settled = amb.get("resolved_with_finer_bars") or 0
+        left = (amb.get("bars") or 0) - settled  # `bars` counts every bar that reached two levels, put in order or not
+    else:
+        settled, left = f.get("ordered_with_finer_bars") or 0, (f.get("both_in_one_bar") or 0) + (f.get("undecided_in_break_bar") or 0)
+    out = []
+    if settled:
+        out.append(f"{settled} {'bars that reached two levels were' if settled != 1 else 'bar that reached two levels was'} put in order: {fin['words']}.")
+    if left:
+        why = f"some of {'its' if left == 1 else 'their'} finer bars are missing, or one of them reached both levels itself" if fin.get("used") and not fin.get("without") else fin["words"]
+        out.append(f"{left} {'bars that reached two levels' if left != 1 else 'bar that reached two levels'} could not be put in order, so both orders are given: {why}.")
+    return out
+
+
+def _no_interval(rec: dict) -> str | None:
+    """Why a result that would carry a 95% interval has none."""
+    iv = rec.get("intervals")
+    if rec.get("status") != "confirmed" or iv is None:
+        return None
+    n = len(rec.get("equity") or []) if rec.get("kind") == "backtest" else (rec.get("trade_dates") or {}).get("used")
+    if (iv.get("net_pnl") if rec.get("kind") == "backtest" else not iv or any(iv.values())):
+        return None
+    if n is not None and n < intervals.LEAST_DATES:
+        return f"No 95% interval is given: {n} trade date{'s are' if n != 1 else ' is'} too few to tell how much the figures can vary (it takes {intervals.LEAST_DATES})."
+    return "No 95% interval is given: the trade dates came out alike, so they do not show how much the figures can vary."
 
 
 def info_dict(info: T.SeriesInfo) -> dict:

@@ -6,9 +6,10 @@ import { Link } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { ApiError } from "@/lib/api";
 import { useCard, useEntries, type Entry } from "@/pages/v12/api";
-import { num, staleLine3, when } from "@/pages/v12/format";
+import { num, when } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { useChoice } from "../choice";
+import { staleLine } from "../stale";
 import { useDeleteRuleSet, usePassRate, useRuleSets, useSaveRuleSet, type RuleSet } from "./api";
 import { Answer } from "./Answer";
 import { askedOf, differsFrom, dropped, droppedNames, editedSource, EMPTY, fieldWords, fromRules, keepLast, lastRules, questionOf, readSize, SIZE_PROBLEM, toRules, type Form } from "./form";
@@ -96,7 +97,7 @@ export default function AccountPage() {
           <select id="acc-bt" value={id} data-testid="account-backtest" onChange={(e) => set({ backtest: e.target.value, result: null, start: null, show: null, by: null, find: null })}>
             {unlisted && <option value={id}>{card.data?.question || id}</option>}
             {!entries.data && <option value={id}>Reading the library…</option>}
-            {backtests.map((e) => <option key={e.ref} value={idOf(e)}>{nameOf(e)}, {e.created ? e.created.slice(0, 10) : ""}{e.stale ? `, ${staleLine3(e.stale)}` : ""}</option>)}
+            {backtests.map((e) => <option key={e.ref} value={idOf(e)}>{nameOf(e)}, {e.created ? e.created.slice(0, 10) : ""}{e.stale ? `, ${staleLine(e.stale)}` : ""}</option>)}
           </select>
           <Link to={`/r/${id}`}>Open it</Link>
           <span className="acc-size" data-problem={sizeProblem ? true : undefined}>

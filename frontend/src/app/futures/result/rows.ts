@@ -1,14 +1,22 @@
 /* What a futures result lists and draws, read from its stored record: the outcome of each day or trade in words, which rows a filter
    leaves, and the same trades in other cases. The arithmetic here only adds up trades the engine calculated. */
-import type { FResult, FTrade } from "@/pages/v13/futures/api";
+import type { FResult, FTrade } from "../api";
 import { dateMatches, type Sort } from "../../result/desk";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
+/** "4 Nov, 5 Nov and 3 more": the dates behind a count, the first few by name. */
+export function someDates(dates: string[] | undefined, say: (d: string) => string, most = 6): string {
+  const d = dates ?? [], more = d.length - most;
+  if (!d.length) return "";
+  if (more > 1) return `${d.slice(0, most).map(say).join(", ")} and ${more} more`;
+  return d.length === 1 ? say(d[0]) : `${d.slice(0, -1).map(say).join(", ")} and ${say(d[d.length - 1])}`;
+}
+
 /* ------------------------------------------------------------------------------------------------ trades */
 export const CLOSED: Record<string, string> = {
   stop: "Stop", target: "Target", flat_at: "Closed at the set time", session_end: "End of the day", max_minutes: "Time limit", roll: "Contract change", roll_flat: "Contract change", daily_loss_limit: "Daily loss limit",
-  end_of_data: "End of the data", trail: "Trailing stop", break_even: "Break-even stop",
+  end_of_data: "End of the data", data_end_early: "The day’s bars ended early", trail: "Trailing stop", break_even: "Break-even stop",
 };
 export interface TradeChoice { show: string; exit: string | null; session: string | null; find: string; sort: Sort }
 
@@ -79,3 +87,12 @@ export function chooseRows(rows: StudyRow[], c: { show: string; side: string | n
     return by * (a.value - b.value) || days(a, b) || at(a) - at(b);
   });
 }
+
+/** Why a trading day was not used, in words that follow its count. */
+export const LEFT_OUT_WORD: Record<string, string> = {
+  no_bars: "no bars on that day", window_missing: "the window had no bars", window_incomplete: "the window was cut short (an early close or a gap)",
+  windows_overlap: "the two windows overlap", holiday: "an exchange holiday", spans_roll: "it runs across a change of contract", not_enough_history: "not enough earlier bars",
+  not_aligned: "the two series had no bars at the same times", no_bar: "no bar near the moment asked", market_closed: "the market is closed at that moment",
+  distance_unavailable: "the distance could not be worked out yet", path_incomplete: "the stored bars stop before the end of the time measured",
+  path_too_short: "the time measured ends before its first bar does",
+};

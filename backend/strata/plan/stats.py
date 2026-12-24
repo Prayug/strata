@@ -316,11 +316,14 @@ def block_weeks(span: int) -> int:
 def block_mean_interval(values: list[float], dates: list[str], span: int, reps: int = BLOCK_REPS, seed: int = 7) -> dict:
     """A 95% interval for the mean of `values` that takes whole calendar blocks of `block_weeks(span)` weeks as the independent
     draws: mean +- t(G - 1) x the cluster-robust standard error sqrt(G / (G - 1) x sum over blocks of (block sum - block count x
-    mean)^2) / n, with G the blocks holding an observation. On a driftless walk it missed the true rate 4.4-7.2% of the time,
-    about 7% for some outcomes of 5 to 10 sessions (second review E2-7, and fix 7: blocks of four times the window instead of
-    three left 5.3-7.1%, so the length was kept; a percentile of resampled blocks missed 8-17%). `low`/`high` are None, with `withheld` saying why, when fewer than
-    MIN_PERIODS blocks hold an observation, when the outcome has no bound (a streak), or when the blocks show no spread.
-    `reps` and `seed` are kept for callers of the resampled version; the interval no longer draws at random."""
+    mean)^2 / seen) / n, with G the blocks holding an observation. `seen` is the part of the variance the blocks can show (engine
+    7.3.0, second review E2-7): the sessions on either side of a block's edge still share outcomes, which no block holds. Of an
+    outcome spanning s sessions, blocks of b sessions miss 2 x sum over the lags k < s of (1 - k / s) x k / b, over the whole s:
+    (s^2 - 1) / (3bs), 10.7% for 5 sessions in blocks of 3 weeks. On driftless walks (42 settings of 8,000 histories) the range missed
+    the truth 4.2-5.9% of the time with it and 5.2-7.4% without. When a condition leaves only a few sessions they share less, and
+    the range is up to 6% wider than it need be. `low`/`high` are None, with `withheld` saying why, when fewer than MIN_PERIODS
+    blocks hold an observation, when the outcome has no bound (a streak), or when the blocks show no spread. `reps` and `seed` are
+    kept for callers of the resampled version; the interval no longer draws at random."""
     from datetime import date as _date
 
     from scipy import stats as _st
@@ -341,7 +344,8 @@ def block_mean_interval(values: list[float], dates: list[str], span: int, reps: 
     n = sum(len(g) for g in groups.values())
     m = sum(sum(g) for g in groups.values()) / n
     resid = sum((sum(g) - len(g) * m) ** 2 for g in groups.values())
-    se = math.sqrt(G / (G - 1) * resid) / n
+    seen = 1 - (span * span - 1) / (3 * 5 * w * span)
+    se = math.sqrt(G / (G - 1) * resid / seen) / n
     if not _usable(se, m):
         out["withheld"] = "every block has the same share or average, so the blocks show no spread to build a range from"
         return out
@@ -379,7 +383,7 @@ def allow_for_overlap(out: dict, m: dict, span: int) -> dict:
         lo, hi = (max(0.0, r["low"]), min(1.0, r["high"])) if t == "frequency" else (r["low"], r["high"])  # a share stays in 0..100%
         out[key] = [round(scale * lo, 4), round(scale * hi, 4)]
         out["interval_method"] = (f"whole {r['block_weeks']}-week blocks taken as the independent draws, {r['blocks']} of them, with a "
-                                  f"cluster-robust standard error, because {why}")
+                                  f"cluster-robust standard error that allows for what neighbouring blocks share, because {why}")
     else:
         out["interval_withheld"] = r["withheld"]
     other = out.get("against_other_sessions")

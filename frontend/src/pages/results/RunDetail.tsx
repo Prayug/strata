@@ -14,7 +14,7 @@ import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL, tone } from "@
 import { useBuilder, useUi } from "@/lib/store";
 import type { RunRow, Trade } from "@/lib/types";
 import { runPage } from "./runPage";
-import { staleLine3 } from "../v12/format";
+import { staleLine } from "@/app/stale";
 
 export function RunDetail({ id }: { id: string }) {
   const run = useRun(id, true);
@@ -181,7 +181,7 @@ function RunNotices({ run }: { run: RunRow }) {
   return (
     <div className="border-b border-line px-3 py-2 text-xs text-fg-2" role="note" data-testid="run-notices">
       {/* recheck E: the Library lists exactly these runs (the same notices, plan/library.py _run_stale) at level "affected", in these words */}
-      <span className="text-warn">{staleLine3({ level: "affected" })}.</span> {list.join(" ")}
+      <span className="text-warn">{staleLine({ level: "affected" })}.</span> {list.join(" ")}
       {run.kind !== "study" && <span className="text-muted"> Re-run calculates it again and keeps this one.</span>}
     </div>
   );

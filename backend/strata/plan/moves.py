@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from strata.plan import affected as AF
 from strata.plan.words import _clock
 
 MOST = 3  # columns: the last ones, nearest to what was measured
@@ -90,7 +91,10 @@ def moves(rec: dict, kit: Any) -> dict:
     if rec.get("kind") != "study" or not cols:
         return {**none, "why": None}
     plan = S.Study.model_validate(rec["plan"])
-    if rec.get("data_fingerprint") and rec["data_fingerprint"] != kit._mark(plan.symbol):
+    same = AF.same_data(rec, kit.store)
+    if same is None:  # a record that keeps no marks of its own period: anything stored for the symbol since counts as a change
+        same = not rec.get("data_fingerprint") or rec["data_fingerprint"] == kit._mark(plan.symbol)
+    if not same:
         return {**none, "why": "The stored prices have changed since this was calculated, so the size of each day's move is not shown beside its outcome. Run it again to see both."}
     ev = S.Study(symbol=plan.symbol, period=plan.period, measure=S.Rows(order="date", limit=10_000, columns=[
         S.Column.model_validate({"label": c["label"], "value": {"type": "change", "from": c["from"], "to": c["to"]}}) for c in cols]))

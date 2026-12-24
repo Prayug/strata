@@ -33,17 +33,14 @@ def test_the_earlier_run_still_names_what_differs_from_a_changed_plan():
 
 
 def test_stale_level_is_affected_when_a_named_correction_applies_and_older_when_only_the_version_sentence_does():
-    version = "It was calculated by engine 7.1.0; the current engine is 7.2.4."
-    fix = "May be affected: a session on which a condition could not be checked is now in neither the count nor the baseline."
-    older = T.with_stale_level({"engine": "7.1.0", "current": "7.2.4", "reasons": [version], "can_rerun": True}, [version])
-    assert older["level"] == "older" and older["reasons"] == [version]
-    named = T.with_stale_level({"engine": "7.1.0", "current": "7.2.4", "reasons": [version, fix], "can_rerun": True}, [version, fix])
-    assert named["level"] == "affected"
-    data = "Its period has no end date, and 3 sessions were stored after its last one (2026-12-04)."
-    added = T.with_stale_level({"engine": "7.2.4", "current": "7.2.4", "reasons": [data], "can_rerun": True}, [])
-    # V13 fix9 contract C-C: running it again would change it (more sessions), but no correction applies: its own level, "data"
-    assert added["level"] == "data"
-    assert T.with_stale_level(None, []) is None
+    # V14 (A12): `stale` carries the level itself, from plan/affected.py (before, the toolkit worked it out from how many sentences there were)
+    rec = {"kind": "study", "symbol": "SPY", "engine_version": "7.1.0", "status": "confirmed", "sessions": {"first": "2024-01-02", "last": "2024-01-31"},
+           "plan": {"kind": "study", "symbol": "SPY", "period": {"start": "2024-01-02", "end": "2024-01-31"}, "measure": {"type": "count"}}}
+    older = AF.stale(rec)
+    assert older["level"] == "older" and older["reasons"] == [f"It was calculated by engine 7.1.0; the current engine is {AF.current()}."]
+    named = AF.stale({**rec, "not_evaluable": 3})
+    assert named["level"] == "affected" and any("condition could not be checked" in s for s in named["reasons"])
+    assert AF.stale({**rec, "engine_version": AF.current()}) is None
 
 
 def test_stale_level_reaches_the_tool_and_the_library_from_the_stored_record(tmp_path, monkeypatch):

@@ -7,6 +7,7 @@ import { when } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
+import { levelOf, staleNotice } from "../stale";
 import { basis, changesFrom, mainFigure } from "./words";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -36,26 +37,17 @@ export function Answer({ v }: { v: ResultView }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ out of date */
-const LEVEL: Record<string, string> = {
-  affected: "This may be wrong: a mistake corrected since applies to it.",
-  data: "Trading days were added to your data after this was calculated.",
-  recheck: "A check added since has not been made on this result.",
-  report: "Its calculation still stands; how some of it is reported was corrected since.",
-  older: "It was made with an earlier version of the calculation. No known mistake applies to it.",
-};
-
 /** One line on a stored result that is not current, the way to calculate it again, and the exact reasons behind one click. */
 function OutOfDate({ v }: { v: ResultView }) {
   const run = useRun();
   const st = staleOf(v.stale);
   if (!st) return null;
-  const level = String((v.stale as any)?.level ?? "");
   const words = staleWords(st);
   const plan = v.plan && Object.keys(v.plan).length ? v.plan : null;
   return (
-    <div className="old" data-testid="stale-note" data-level={level} role="note">
+    <div className="old" data-testid="stale-note" data-level={levelOf(v.stale) ?? ""} role="note">
       <p>
-        {LEVEL[level] ?? "It may be out of date: what it was calculated from has changed since."}{" "}
+        {staleNotice(v.stale)}{" "}
         {st.can_rerun && plan
           ? <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
               onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || v.title || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button>

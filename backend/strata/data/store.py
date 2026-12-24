@@ -99,7 +99,22 @@ INDEX_SCHEMA: dict[str, pl.DataType] = {
     "pages": pl.Int32,  # provider pages consumed for the request that covered this row
     "fetched_at": pl.Datetime("us", "UTC"),
     "window": pl.String,  # the request window that was fully consumed, e.g. 09:30-16:00
+    # when the contract was first asked for, in MARKET time (never the clock of the download, which is fetched_at): 0 = by the session's
+    # open (the band around the previous close and the open, or a position opened on an earlier session), else the unix second of the
+    # signal of this session whose price chose it. null = not recorded (rows from before V14, or a caller that does not say). V14
+    "asked_ts": pl.Int64,
 }
+# Two requests for one pair leave the earlier moment, whatever their order: by the open (0), then "not recorded", then the seconds of the
+# session. "Not recorded" comes before every second because the pair may have been known earlier; were it to give way to a later signal's
+# second, that signal would take away a strike that an earlier entry had been given. This number stands for it while moments are compared.
+UNRECORDED = 1
+
+
+def first_asked(*moments: int | None) -> int | None:
+    t = min(UNRECORDED if m is None else int(m) for m in moments)
+    return None if t == UNRECORDED else t
+
+
 CONTRACT_SCHEMA: dict[str, pl.DataType] = {
     "occ": pl.String,
     "root": pl.String,
@@ -786,11 +801,20 @@ class MarketStore:
                     _atomic_parquet(part.sort(["ts", "expiration", "right", "strike"]), p, compression="zstd", statistics=True)
                     self._note(key, p, source=source, rows=part.height, contracts=int(part["occ"].n_unique()))
                     written += part.height
+                # "no trade of any contract asked for" (quality.assess_trade_session) ends with the first trade: which download came first must not decide
+                states = self._sessions(key)
+                traded = [d for d in bars["_d"].unique().cast(pl.String).to_list() if (states.get(d) or {}).get("kind") == "empty"]
+                if traded:
+                    for d in traded:
+                        del states[d]
+                    self._save_sessions(key)
             if index_rows:
                 idx = self._conform(pl.DataFrame(index_rows, infer_schema_length=None), INDEX_SCHEMA, ["date", "occ", "status"])
                 ip = base / "index.parquet"
                 if ip.exists():
-                    idx = pl.concat([pl.read_parquet(ip), idx]).unique(subset=["date", "occ"], keep="last")
+                    idx = pl.concat([self._read_index(ip), idx])
+                    first = pl.col("asked_ts").fill_null(UNRECORDED).min().over("date", "occ")
+                    idx = idx.with_columns(first.replace(UNRECORDED, None).alias("asked_ts")).unique(subset=["date", "occ"], keep="last")
                 _atomic_parquet(idx.sort(["date", "expiration", "right", "strike"]), ip, compression="zstd")
                 self._dirty(key)
             if contracts is not None and not contracts.is_empty():
@@ -863,12 +887,40 @@ class MarketStore:
                 self._opt_cache.clear()
         return out
 
+    @staticmethod
+    def _read_index(ip: Path) -> pl.DataFrame:
+        """An index file, with `asked_ts` empty (not recorded) when it was written before that column existed."""
+        idx = pl.read_parquet(ip)
+        return idx if "asked_ts" in idx.columns else idx.with_columns(pl.lit(None, dtype=pl.Int64).alias("asked_ts"))
+
+    def note_asked(self, key: DatasetKey | None, asked: dict[tuple[date, str], int | None]) -> int:
+        """Record that these (session, contract) pairs were asked for (again) at this moment: {(session, contract): `asked_ts`}. Only
+        pairs already in the index are touched, and only to an earlier moment (first_asked: a request that does not say its moment takes
+        away the later second it finds); returns how many changed (only then is the file rewritten, and the dataset gets a new version).
+        A download skips the pairs it holds, so without this the moment of a pair would depend on which request came first."""
+        ip = self.dataset_dir(key) / "index.parquet" if key is not None else None
+        if ip is None or not asked or not ip.exists():
+            return 0
+        with self._lock:
+            idx = self._read_index(ip)
+            new = pl.DataFrame({"date": [d for d, _ in asked], "occ": [o for _, o in asked], "_t": [UNRECORDED if t is None else int(t) for t in asked.values()]},
+                               schema={"date": pl.Date, "occ": pl.String, "_t": pl.Int64})
+            idx = idx.join(new, on=["date", "occ"], how="left", maintain_order="left")
+            earlier = pl.col("_t") < pl.col("asked_ts").fill_null(UNRECORDED)
+            n = idx.filter(earlier).height
+            if n:
+                idx = idx.with_columns(pl.when(earlier).then(pl.col("_t").replace(UNRECORDED, None)).otherwise("asked_ts").alias("asked_ts")).drop("_t")
+                _atomic_parquet(idx, ip, compression="zstd")
+                self._dirty(key)
+                self.commit(key)  # here, because often nothing is downloaded after it that would
+        return n
+
     def option_bar_index(self, sym: str, provider: str | None = None, dataset: DatasetKey | None = None) -> pl.DataFrame:
         ds = dataset or self.option_dataset(sym, "trade", provider)
         ip = self.dataset_dir(ds) / "index.parquet" if ds is not None else None
         if ip is None or not ip.exists():
             return pl.DataFrame(schema=INDEX_SCHEMA)
-        return pl.read_parquet(ip)
+        return self._read_index(ip)
 
     def read_option_bars(self, sym: str, d: date, provider: str | None = None, dataset: DatasetKey | None = None, columns: list[str] | None = None, where: pl.Expr | None = None) -> pl.DataFrame | None:
         """One session's option trade bars. `columns` and `where` are applied while the file is read, so a reader that needs
@@ -977,6 +1029,20 @@ class MarketStore:
             return {}
         f = base / "manifests" / h.read_text().strip()
         return json.loads(f.read_text()) if f.exists() else {}
+
+    def manifest_at(self, key: DatasetKey, when: str) -> Path | None:
+        """The file of the manifest that was in force at a time (ISO, with its offset): the last one written by then. None when the dataset
+        had none yet. Only the beginning of a few files is read: `created` stands before the list of files."""
+        import bisect
+        md = self.dataset_dir(key) / "manifests"
+
+        def created(name: str) -> datetime:
+            with open(md / name, encoding="utf-8") as f:
+                m = re.search(r'"created": "([^"]+)"', f.read(2000))
+            return datetime.fromisoformat(m.group(1)) if m else datetime.max.replace(tzinfo=timezone.utc)
+        names = sorted(p.name for p in md.glob("*.json")) if md.exists() else []
+        i = bisect.bisect_right(names, datetime.fromisoformat(when), key=created)
+        return md / names[i - 1] if i else None
 
     def commit(self, key: DatasetKey) -> dict:
         """Write a new immutable manifest when the dataset's files changed. Returns HEAD."""

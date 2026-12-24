@@ -5,8 +5,8 @@ import type { ResultView } from "@/pages/v12/api";
 import { EquityChart } from "@/pages/v12/BacktestView";
 import { useTimeLink } from "@/pages/v12/charts/TimeSeries";
 import { date as fmtDate, int, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
-import { SESSION_WORD, unix, WEEKDAY_WORD, type FGroup, type FResult, type FTrade } from "@/pages/v13/futures/api";
-import { useMyZone, zoneClock, zoneWord } from "@/pages/v13/futures/common";
+import { SESSION_WORD, unix, WEEKDAY_WORD, type FGroup, type FResult, type FTrade } from "../api";
+import { useMyZone, zoneClock, zoneWord } from "../zones";
 import { useChoice, useRested, type Change } from "../../choice";
 import { Fold } from "../../Fold";
 import { sortFrom, sortTo } from "../../result/desk";
@@ -14,7 +14,8 @@ import { List, Step, type Col } from "../../result/List";
 import { CaseBars } from "../../result/WhatIf";
 import { NY } from "../forms";
 import { level, Prices } from "./Prices";
-import { casesOf, chooseTrades, CLOSED } from "./rows";
+import { casesOf, chooseTrades, CLOSED, someDates } from "./rows";
+import { Sides } from "./Sides";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : x > 0 ? "up" : "down");
@@ -49,12 +50,13 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
           <CaseBars rows={casesOf(r)} testid="futures-case" />
           <p className="cap">
             {(r.ambiguous?.trades ?? 0) > 0 ? <>In {plural(r.ambiguous!.trades, "trade")} one bar held both the stop and the target; the bars do not say which came first, so the stop is counted. </>
-              : (r.ambiguous?.bars ?? 0) > 0 ? <>{plural(r.ambiguous!.bars, "bar")} held both the stop and the target; finer bars settled every one. </> : "No bar held both the stop and the target. "}
+              : (r.ambiguous?.bars ?? 0) > 0 ? <>{plural(r.ambiguous!.bars, "bar")} held both the stop and the target; {r.ambiguous!.resolved_with_finer_bars >= r.ambiguous!.bars ? "finer bars settled every one" : "no trade’s end depends on which came first"}. </> : "No bar held both the stop and the target. "}
             Worked out on paper from these trades, not a new test.
           </p>
         </section>
       </div>
       <Facts r={r} />
+      <Sides r={r} />
       <section className="desk" id="trades" data-testid="futures-trades" aria-label="Every trade">
         <div className="desk-bar">
           <h2>Every trade</h2>
@@ -185,15 +187,15 @@ function Basis({ r }: { r: FResult }) {
 /** What the result rests on: which bars, how many days, what was skipped and what was found in the file. */
 export function Sample({ r }: { r: FResult }) {
   const skipped = Object.entries(r.entries?.skipped ?? {}).filter(([, n]) => n > 0), s = r.series ?? {};
-  const say: Record<string, string> = { no_bar: "no bar at that time", incomplete_window: "the day was cut short", max_open_trades: "a trade was still open", max_contracts: "the largest position was reached", max_trades_per_day: "the most trades a day were made",
+  const say: Record<string, string> = { no_bar: "no bar at that time", market_closed: "nothing trades from 17:00 to 18:00 New York time", after_flat: "it was at or after the time everything is closed", incomplete_window: "the day was cut short", max_open_trades: "a trade was still open", max_contracts: "the largest position was reached", max_trades_per_day: "the most trades a day were made",
     daily_loss_limit: "the daily loss limit had been reached", risk_too_small: "one contract would have risked more than allowed", distance_unavailable: "the distance could not be worked out yet", segment_end: "a gap in the bars", end_of_data: "the bars ended" };
   return (
     <div className="exact">
-      {r.entries && <p>{int(r.entries.traded)} of {int(r.entries.due)} planned entries became trades{skipped.length ? <>. Skipped: {skipped.map(([k, n]) => `${int(n)} because ${say[k] ?? k.replace(/_/g, " ")}`).join("; ")}</> : ""}.</p>}
+      {r.entries && <p>{int(r.entries.traded)} of {int(r.entries.due)} planned entries became trades{skipped.length ? <>. Skipped: {skipped.map(([k, n]) => { const on = someDates(r.skipped_dates?.[k], fmtDate); return `${int(n)} because ${say[k] ?? k.replace(/_/g, " ")}${on ? ` (${on})` : ""}`; }).join("; ")}</> : ""}.</p>}
       <p>{int(r.sample.in_period)} trading days{r.sample.used !== r.sample.in_period && r.sample.used !== null ? `, ${int(r.sample.used)} of them used` : ""}, from {String(s.id ?? r.symbol)}{s.provider ? ` (${s.provider === "import" ? "your file" : s.provider === "cnbc" ? "the CNBC sample" : s.provider})` : ""}.
         {r.sample.short_history ? ` A year is about ${int(r.sample.short_history_dates ?? 250)}, so this shows how the rule behaved in these weeks, not that it works.` : ""}</p>
       {s.priced_from && <p>Priced from {s.priced_from}’s bars at {r.symbol}’s own point value: the micro contract’s bars are not stored.</p>}
-      {r.finer?.used && <p>Where one bar held both the stop and a target, the {r.finer.res} bars settled which came first.</p>}
+      {r.finer?.used && <p>Where one bar held both the stop and a target, the {r.finer.res} bars settled which came first{r.finer.without?.length ? `, except in ${r.finer.without.join(" and ")}, which has none stored` : ""}.</p>}
       {(r.quality?.short_sessions ?? 0) > 0 && <p>{plural(r.quality!.short_sessions, "day")} ended before 17:00 New York in the bars: an early close, a halt, or bars the file does not hold.</p>}
       {(r.quality?.warnings ?? []).map((w) => <p key={w}>{w}</p>)}
       {(s.limitations as string[] | undefined)?.map((w) => <p key={w} className="q">{w}</p>)}

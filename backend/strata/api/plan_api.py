@@ -18,7 +18,7 @@ from strata.api.research_api import J
 
 router = APIRouter()
 
-STATUS = {"not_found": 404, "invalid_plan": 422, "invalid_arguments": 422, "unknown_tool": 422, "unsupported": 422, "unconfirmed": 409, "busy": 503,
+STATUS = {"not_found": 404, "invalid_plan": 422, "invalid_arguments": 422, "unknown_tool": 422, "unsupported": 422, "unconfirmed": 409, "data_changed": 409, "busy": 503,
           "timeout": 504, "memory": 507, "limit": 422, "code_changed": 409, "stopped": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
 
 
@@ -91,6 +91,8 @@ class RunReq(PlanReq):
     # V13 (users r1, "change and run again"): the stored result this plan was changed from, so that the new result names it in
     # its origin (`run_again_from`) and each one's page links to the other; the stored result itself is never changed
     run_again_from: Optional[str] = None
+    # V14: what was changed in that result's plan, in a few short texts, kept beside the question and never in it (`origin.changes`)
+    changes: Optional[list[str]] = None
 
 
 @router.post("/api/plan/check")
@@ -98,27 +100,25 @@ def plan_check(req: PlanReq):
     return _tool(_kit().call("check_plan", {"plan": req.plan}))
 
 
-def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[dict]:
-    """Run a study's or an options backtest's plan that was changed from the stored result `source`, so that the new result
-    names it in its origin (`run_again_from`), as the toolkit's own run_again does after missing prices are fetched. A new
+def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Optional[list[str]] = None) -> Optional[dict]:
+    """Run a plan (a study, a backtest, or either on futures) that was changed from the stored result `source`, so that the new
+    result names it in its origin (`run_again_from`, with what was changed), as the toolkit's own run_again does after missing
+    prices are fetched; when `source` cannot be named, the answer's `not_linked` says why and the plan is run all the same. A new
     result is stored beside any other, never over it. V13 fix9 (contract C-E): when an identical current record is stored (the
     same plan on the same data by the same engine version and code), that record is returned (`reused`) instead of
     calculating for seconds and storing a copy at a new address (the final walk: /r/f33b51e694ad, then /r/923a6edf7263, equal but
     for id and time); its own link is not rewritten, and a record made on data that changed during its run is never reused.
-    None when this cannot be done here (a futures plan, a plan that is not an object, a toolkit without the hook): the caller
-    then runs the plan the ordinary way, without the link."""
-    from strata.plan import schema as S
+    None for something that is not a plan of any kind: the caller then lets the tool itself say what is wrong with it."""
     from strata.plan import toolkit as TK
     run, safely = getattr(kit, "_run", None), getattr(kit, "_safely", None)
-    if run is None or safely is None or not isinstance(plan, dict) or plan.get("kind") not in ("study", "backtest"):
+    if run is None or safely is None or not isinstance(plan, dict) or plan.get("kind") not in ("study", "backtest", *TK.FUTURES_KINDS):
         return None
 
     def go():
-        node = kit.parse(plan)
-        kind = "backtest" if isinstance(node, S.Backtest) else "study" if isinstance(node, S.Study) else None
-        if kind is None:
-            raise TK.ToolError("invalid_arguments", "Only a study or an options backtest is run again this way.")
-        return run(node, kind, question, TK._uses_of(plan), again=source, reuse=True)
+        node, how = kit.parse(plan), {"again": source, "changes": TK._changes(changes)}
+        if node.kind in TK.FUTURES_KINDS:
+            return kit._run_futures(node, question, TK._uses_of(plan), **how)
+        return run(node, node.kind, question, TK._uses_of(plan), reuse=True, **how)
     by = getattr(kit, "made_by", None)  # a person's button on a page, not the website's assistant (users r2 A9)
     with (by("page") if by else contextlib.nullcontext()):
         out = safely(go)
@@ -142,10 +142,9 @@ def plan_run(req: RunReq):
             plan = json.loads(plan)
         except ValueError:
             pass  # the tool itself says what is wrong with the text
-    from strata.plan.toolkit import RESULT_ID
     source = (req.run_again_from or "").strip()
-    if source and RESULT_ID.match(source):
-        out = _run_from(_kit(), plan, req.question, source)
+    if source:
+        out = _run_from(_kit(), plan, req.question, source, req.changes)
         if out is not None:
             return _tool(_page_answer(out))
     name = "run_backtest" if isinstance(plan, dict) and plan.get("kind") in ("backtest", "futures_backtest") else "run_study"
@@ -319,16 +318,18 @@ def plan_result_missing(result_id: str):
 def plan_result_fill(result_id: str):
     """Start a job that fetches exactly the missing pairs (adding to the store, never replacing), then runs the stored plan
     again with the stored question through the toolkit. The job finishes with {"fetched", "result_id", "status"}."""
-    _rec, s, est = _fill_state(result_id)
+    from strata.plan.words import title
+    rec, s, est = _fill_state(result_id)
     if s["stored_since"]:
         # nothing is left to fetch; the plan is run again only when it has not been since the prices were stored
         if s["run_again_as"]:
             raise HTTPException(409, _fill_body(result_id, s, est)["what"])
-        jid = _launch_fill(result_id, f"Run result {result_id} again now that the prices it was missing are stored")
+        jid = _launch_fill(result_id, f"Run again with the prices it was missing: {title(rec.get('plan'))}")
         return J({**_fill_body(result_id, s, est), "id": jid, "job": jid})
     if not est["possible"]:
         raise HTTPException(409, _fill_body(result_id, s, est)["what"])
-    jid = _launch_fill(result_id, f"Fetch the missing prices of result {result_id} ({s['pairs_missing']:,} contract-days), then run it again")
+    n = s["pairs_missing"]
+    jid = _launch_fill(result_id, f"Fetch {n:,} missing contract-day{'s' if n != 1 else ''}, then run again: {title(rec.get('plan'))}")
     return J({**_fill_body(result_id, s, est), "id": jid, "job": jid})
 
 

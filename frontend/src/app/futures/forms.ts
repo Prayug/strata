@@ -1,7 +1,7 @@
 /* The four questions the Futures page asks by itself: what each one's fields are, the plan they make, the sentence that says it, and
    what a distance is in dollars. The choices are plain text, as they stand in the page's address; a choice left at its default is
    not written there. Nothing here works out a result: the plan is checked and calculated by the engine. */
-import type { Instrument, Overview, SessionDef, StoredSeries } from "@/pages/v13/futures/api";
+import type { Instrument, Overview, SessionDef, StoredSeries } from "./api";
 import type { Plan } from "../plan/send";
 
 export type FormId = "first" | "sessions" | "break" | "test";

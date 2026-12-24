@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { Blocks, FlaskConical, FolderOpen as Library } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { StatusDot } from "@/components/common";
 import { api } from "@/lib/api";
@@ -15,6 +15,13 @@ import { ALL_PLACES } from "./nav";
     runs_search; db.list_runs splits the parameter on commas), so an optimization or ML run, which opens on its own page
     (results/runPage.ts), could never be found here. */
 const PALETTE_RUN_KINDS = "backtest,study,discovery,portfolio,optimization,ml";
+
+const SHORTCUTS: [string, string][] = [
+  ["\u2318K", "Search everything"], ["?", "Open this list"], ["g, then a letter", "Go to a page: its letter stands beside it above"], ["\u2318\\", "Narrow or widen the sidebar"],
+  ["\u2191 \u2193", "Walk through a list of trades or days"], ["\u2190 \u2192", "Read a chart bar by bar, once it is selected"], ["+  \u2212  0", "Zoom a chart in, out, and back to the whole day"],
+  ["L  S  X, then \u21b5", "Practice: long, short or skip, then decide"], ["space  \u2192  J  N", "Practice: play, one bar, the outcome, the next day"],
+  ["\u2318\u21b5  \u2318S", "Strategy builder: run, save"], ["space  \u2190 \u2192", "Trade replay: play, step"],
+];
 
 export function Palette({ onClose }: { onClose: (navigated: boolean) => void }) {
   const nav = useNavigate();
@@ -41,10 +48,6 @@ export function Palette({ onClose }: { onClose: (navigated: boolean) => void }) 
     nav(to);
     onClose(true);
   };
-  const shortcuts = useMemo(() => [
-    ["⌘K", "Command palette"], ["↵", "Send a request (AI Lab)"], ["⌘↵", "Run backtest (builder)"], ["⌘S", "Save strategy (builder)"], ["⌘\\", "Narrow or widen the sidebar"], ["g + key", "Go to page"],
-    ["space / ← →", "Play / step (trade replay)"],
-  ], []);
   return (
     <div className="cmdk-overlay" onClick={() => onClose(false)}>
       {/* a dialog: Tab stays inside it (users r2 B4: Tab reached the page behind it); Escape gives the focus back to the opener */}
@@ -97,7 +100,7 @@ export function Palette({ onClose }: { onClose: (navigated: boolean) => void }) 
             ))}
           </Command.Group>
           <Command.Group heading="Keyboard shortcuts" className="[&_[cmdk-group-heading]]:label [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
-            {shortcuts.map(([k, l]) => (
+            {SHORTCUTS.map(([k, l]) => (
               <Command.Item key={k} value={`shortcut ${l}`} className="flex items-center gap-2 rounded-sm px-2 py-1 text-muted data-[selected=true]:bg-bg-3">
                 <span className="w-28 font-mono text-fg-2">{k}</span> {l}
               </Command.Item>

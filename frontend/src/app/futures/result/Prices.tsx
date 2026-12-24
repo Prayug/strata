@@ -1,7 +1,7 @@
 /* The bars of one trading day around what happened in it, on the same day chart as every other result. A trade decided in minutes
    would be lost in a 23-hour day, so the chart opens on the half hour before and the half hour after it. */
 import { useState } from "react";
-import { useDayBars } from "@/pages/v13/futures/api";
+import { useDayBars } from "../api";
 import { DayChart, type DayMark, type DayPane } from "../../charts/DayChart";
 
 /** A futures price is index points, not dollars: "25,237.25". */

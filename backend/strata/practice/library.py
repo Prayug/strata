@@ -14,5 +14,6 @@ def _entry(r: dict) -> dict:
              "stopped": f"Ended after {r['decided']} of {many(r['count'], 'round')}"}[r["state"]]
     if r["traded"]:
         words += f". {money(r['net'], plus=True)} over {many(r['traded'], 'trade')}, a coin flip {money(r['coin_net'], plus=True)}"
-    return {"ref": f"practice:{r['id']}", "kind": "practice", "stale": False, "title": r["title"], "question": "", "headline": words + ".", "figure": words + ".", "symbol": r["symbol"],
-            "status": r["state"], "created": r["created"], "source": "practice", "source_label": "Practice", "href": f"/practice/{r['id']}", "group": "", "seq": None, "uses": [], "consulted": []}
+    return {"ref": f"practice:{r['id']}", "kind": "practice", "stale": None, "title": r["title"], "question": "", "headline": words + ".", "figure": words + ".",
+            "symbol": r["symbol"], "status": r["state"], "created": r["created"], "source": "practice", "source_label": "Practice", "href": f"/practice/{r['id']}",
+            "group": "", "seq": None, "uses": [], "consulted": [], "_id": r["id"], "_reading": "", "_origin": None}  # the last three are for its list alone

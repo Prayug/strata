@@ -5,6 +5,12 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# 7.3.0: V14. Every correction of V14 that can change a stored figure carries this number, whatever part it is in (options, futures,
+#        studies, account rules); plan/affected.py names each one and tells the stored results it applies to. Statistics (review2 E2-7):
+#        the 95% range of a study whose outcome spans several sessions is 3 to 6% wider, because sessions on either side of a block's
+#        edge share outcomes and that part of the spread was in no block. Point in time: an entry is decided only from what was known
+#        at its moment (before, a strike whose prices were asked for because of a later signal of the same session could decide an
+#        earlier entry).
 # 7.2.4: the second adversarial review of V13 (review2/engine2, fixes/w7-eng.md; plan/affected.py names what each changes). Sizing by
 #        the loss at the stop counts the money a unit loses when its stop fires: the stop's level at recorded prices plus the slippage
 #        of the entry fills and of the closing fills at the stop's prices (before, value% of the premium after slippage: for a credit
@@ -63,7 +69,7 @@ from pathlib import Path
 #        and an expiring option was exercised or expired (V11, after its evaluation). Results stored under 7.0.2 are
 #        calculated again when asked for.
 # 7.0.2: a study horizon that ends at a session close ends at the official close (V9)
-ENGINE_VERSION = "7.2.4"
+ENGINE_VERSION = "7.3.0"
 
 
 def _load_dotenv() -> None:

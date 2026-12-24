@@ -2,9 +2,8 @@
    its bars. The figures are the engine's; what each kind of study shows is decided here and nowhere else. */
 import { useMemo, type ReactNode } from "react";
 import { date as fmtDate, int, num, pct, plural } from "@/pages/v12/format";
-import { SESSION_WORD, unix, useOverview, type FResult } from "@/pages/v13/futures/api";
-import { LEFT_OUT_WORD } from "@/pages/v13/futures/common";
-import { AllFigures } from "@/pages/v13/futures/StudyPage";
+import { SESSION_WORD, unix, useOverview, type FResult } from "../api";
+import { AllFigures } from "./AllFigures";
 import type { DayMark, DayPane } from "../../charts/DayChart";
 import { useChoice, useRested, type Change } from "../../choice";
 import { Fold } from "../../Fold";
@@ -14,7 +13,7 @@ import { List, Step, type Col } from "../../result/List";
 import { Odds, type Odd } from "../../result/Odds";
 import { instant, NY, windowOf } from "../forms";
 import { level, Prices } from "./Prices";
-import { chooseRows, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
+import { chooseRows, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
 import { Sample } from "./Trades";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);

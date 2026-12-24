@@ -1,5 +1,6 @@
 /* The sentences of the Account rules page: text only, no markup. Every count is the server's. */
-import { date, dateRange, int, num, pct, plural, staleLevel3 } from "@/pages/v12/format";
+import { date, dateRange, int, num, pct, plural } from "@/pages/v12/format";
+import { staleBecause } from "../stale";
 import type { CalendarDays, FirstRule, PassRate, Quantiles, Rate, Rules, StartResult, StartRow, Survival } from "./api";
 
 // users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
@@ -40,10 +41,7 @@ export function twoRates(d: PassRate): [string, string] | null {
 
 /** The backtest the figures are made from is out of date: one line above them, or "" when it is not. */
 export function staleText(d: PassRate): string {
-  if (!d.backtest.stale) return "";
-  const why = { affected: "may change: a correction made since applies to it", data: "may change: days were added to the data after it was made",
-                older: "was made with an earlier engine; no known correction applies to it", unknown: "may be out of date" };
-  return `The backtest behind these figures ${why[staleLevel3(d.backtest.stale) ?? "unknown"]}.`;
+  return d.backtest.stale ? `The backtest behind these figures ${staleBecause(d.backtest.stale)}.` : "";
 }
 
 /** What one start came to, for a table: "Failed on 12 Jan 2023 by the drawdown limit". */

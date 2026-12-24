@@ -11,7 +11,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Depends, Request, Response
 
 from strata.api.results import dumps
-from strata.practice import keep, sets
+from strata.practice import account, keep, review, sets
 from strata.practice.sets import Refusal
 
 router = APIRouter(prefix="/api/practice", tags=["practice"])
@@ -92,3 +92,13 @@ def decide(id_: str, n: str, body: Any = Depends(_sent)) -> Response:
 @router.post("/sets/{id_}/rounds/{n}/note")
 def note(id_: str, n: str, body: Any = Depends(_sent)) -> Response:
     return _answer(lambda: sets.note(id_, n, body))
+
+
+@router.get("/sets/{id_}/review")
+def reviewed(id_: str) -> Response:
+    return _answer(lambda: review.review(id_))
+
+
+@router.post("/sets/{id_}/account")
+def account_answer(id_: str, body: Any = Depends(_sent)) -> Response:
+    return _answer(lambda: account.answer(id_, body))

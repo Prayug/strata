@@ -9,7 +9,7 @@ import { EMPTY, fromRules, keepLast, lastRules, readSize, toRules, type Form } f
 import { RulesForm } from "../account/RulesForm";
 import { Fold } from "../Fold";
 import { useAccountAnswer, usePracticeActions, useReview, useStart, type AccountAnswer, type PracticeSet, type Review, type RoundFact } from "./api";
-import { CoinChart } from "./CoinChart";
+import { CoinChart } from "../charts/CoinChart";
 import "../account/account.css";
 import "./practice.css";
 
@@ -53,7 +53,8 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
               <p className="note">All four on the same {int(d.n)} {d.n === 1 ? "day" : "days"}, with the same stop, target and costs.</p>
               {d.difference && <Fold q="How far luck alone goes" plain><p className="note">{d.difference.method}</p></Fold>}
             </div>
-            <CoinChart bins={d.coin.drawn.bins} sets={d.coin.drawn.sets} yours={d.totals.yours} long={d.totals.long} short={d.totals.short} />
+            <CoinChart bins={d.coin.drawn.bins} of={d.coin.drawn.sets} what="coin-flip sets" title={`Where ${int(d.coin.drawn.sets)} sets of coin flips on the same days end`}
+              marks={[["You", d.totals.yours], ["long", d.totals.long], ["short", d.totals.short]]} />
           </div>
         ) : null}
       </section>
@@ -63,7 +64,7 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
         <p>{k.lead} {k.second}</p>
         {k.limits && k.skipped > 0 && <p className="note">{k.limits}</p>}
         {k.skipped > 0 && (
-          <table className="prac-sums wide">
+          <table className="prac-sums four">
             <thead><tr><th>If every trade were</th><th className="r">All {int(k.offered)} days</th><th className="r">Only the days you traded</th><th className="r">Skipping did</th></tr></thead>
             <tbody>{k.policies.map((p) => <tr key={p.id}><th scope="row">{p.id === "coin" ? "a coin flip" : p.id}</th><td className="r">{moneySigned(p.every_date)}</td><td className="r">{moneySigned(p.chosen_dates)}</td><td className="r" data-tone={tone(p.effect)}>{moneySigned(p.effect)}</td></tr>)}</tbody>
           </table>
@@ -124,7 +125,7 @@ function Drawn({ set }: { set: PracticeSet }) {
   const d = set.drawn!, out: { date: string; words?: string; reason?: string }[] = Array.isArray(d.left_out) ? d.left_out : [];
   return (
     <Fold q="How the days were drawn" plain testid="review-drawn">
-      <p className="note">Drawn by chance from {int(Array.isArray(d.eligible) ? d.eligible.length : d.eligible)} days, before anything was shown. The choice of days never looked at their prices, only at which minutes are stored. With the seed {String(d.seed)} the same days come out again.</p>
+      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` With the seed ${d.seed} the same days come out again.`}</p>
       {out.length > 0 && <p className="note">Left out: {out.map((x) => `${longDate(x.date)} (${(x.words ?? x.reason ?? "").replace(/\.$/, "").toLowerCase()})`).join("; ")}.</p>}
       {set.state === "stopped" && <p className="note">The days you did not decide stay hidden and can come again.</p>}
     </Fold>

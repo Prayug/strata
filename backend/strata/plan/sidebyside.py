@@ -51,6 +51,15 @@ def _settings(rec: dict) -> dict[str, str]:
         out["slippage"] = f"{c['slippage_percent']:g}% slippage" if c["slippage_percent"] else "no slippage"
     if c["slippage_dollars"]:
         out["slippage_dollars"] = f"${c['slippage_dollars']:.2f} a share slippage"
+    if c.get("slippage_ticks") is not None:  # a futures backtest: strata.plan.compare.costs_setting
+        n = c["slippage_ticks"]
+        out["slippage"] = f"{n:g} tick{'' if n == 1 else 's'} slippage" if n else "no slippage"
+    if size.get("contracts") is not None:
+        out["size"] = f"{size['contracts']} contract{'' if size['contracts'] == 1 else 's'}"
+    if p.get("direction") == "random":
+        out["seed"] = f"draw {p.get('seed', 0)}"
+    if p.get("bar_minutes"):
+        out["bars"] = f"{p['bar_minutes']}-minute bars"
     if size.get("value") is not None:
         out["size"] = f"{size['value']:g} {str(size.get('type') or 'contracts').replace('_', ' ')}"
     if account.get("capital") is not None:
@@ -65,13 +74,14 @@ def _settings(rec: dict) -> dict[str, str]:
 
 def names(recs: list[dict]) -> dict[str, str]:
     """A short distinct name for each result: the label it was given when several were run together, when that label says
-    something and states no number that could have been left behind; else what its plan does, without the parts all share."""
+    something and states no number that could have been left behind; else what its plan does, without the parts all share. Costs
+    are not part of what it does: two results of one rule at two prices are told apart by `_settings`."""
     ids = [r["result_id"] for r in recs]
     given, titles = {}, {}
     for r in recs:
         label = str((((r.get("origin") or {}).get("batch") or {}).get("label")) or "").strip()
         given[r["result_id"]] = "" if not label or len(label) > 60 or GENERIC.fullmatch(label) else label
-        titles[r["result_id"]] = W.title(r.get("plan") or {}) if (r.get("plan") or {}).get("legs") or (r.get("plan") or {}).get("positions") else ""
+        titles[r["result_id"]] = W.title({**r["plan"], "costs": None}) if (r.get("plan") or {}).get("legs") or (r.get("plan") or {}).get("positions") or r.get("asset_class") == "future" else ""
     one_symbol = len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) == 1
     own = [i for i in ids if not given[i]]
     base = dict(given)

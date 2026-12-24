@@ -223,11 +223,6 @@ export function measureValue(kind: string | null | undefined, unitLabel?: string
   return (x) => unsigned0(f(x));
 }
 
-export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
-  affected: "May change: a correction made since applies to it",
-  older: "Made with an earlier engine; no known correction applies",
-  unknown: "May be out of date",
-};
 /** V13 round r2 (users r2 A7): the SIMULATED symbols the developer sandbox generates (DEMO, DEMOX, DEMOVIX) are not market
     data; anything run on them says so (the same test as lib/store.ts `usesSandbox`). */
 export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);
@@ -263,17 +258,3 @@ export function fixedLikeServer(x: number, d = 1): string {
   }
   return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}`;
 }
-
-/** Final walk (contract C-C): `stale.level` has a third value, "data": no correction applies, but sessions were stored after the
-    last one of a period with no end date, so running it again would change it. Precedence (the server's): affected, data, older.
-    The two functions above know only "affected" and "older" and are kept for the pages that still read them. */
-export type StaleLevelOf3 = "affected" | "data" | "older" | null;
-export function staleLevel3(stale: unknown): StaleLevelOf3 {
-  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
-  return l === "affected" || l === "data" || l === "older" ? l : null;
-}
-export const STALE_LINE3: Record<"affected" | "data" | "older" | "unknown", string> = {
-  ...STALE_LINE,
-  data: "May change: sessions were stored after it was made",
-};
-export const staleLine3 = (stale: unknown): string => STALE_LINE3[staleLevel3(stale) ?? "unknown"];

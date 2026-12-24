@@ -30,9 +30,9 @@ from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
-from strata.engine.margin import MLeg, max_profit_loss, requirement, spot_independent
-from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain, day_num,
-                                  expand_trade_bars, from_day_num)
+from strata.engine.margin import MLeg, max_profit_loss, outside_its_value, requirement, spot_independent
+from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain,
+                                  contract_key, day_num, expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
 from strata.engine.selection import Selected, listed_not_traded, select_contracts
@@ -333,13 +333,10 @@ class Context:
             pi = s.prev_day_index(self.today) if s is not None and not s.empty() else -1
             return float(ser.d_c[i]) if i >= 0 and pi >= 0 and ser.days[i] >= s.days[pi] else nan
         if name == "iv":
-            ch = self.bt.chains.get(sym)
-            if ch is None:
+            ch, si = self.chain(sym)
+            if ch is None or si < 0:
                 return nan
-            si = ch.snapshot_at(t)
-            if si < 0:
-                return nan
-            ck = ("_iv", sym, si, self.today_num)
+            ck = ("_iv", sym, si if ch is self.bt.chains.get(sym) else ("known at", t), self.today_num)
             if ck not in self.bt.iv_cache:
                 spot = self._feature("price", sym, t)
                 v = atm_iv_from_chain(ch, si, spot, 30.0)
@@ -383,10 +380,12 @@ class Context:
 
     # --- chain & orders
     def chain(self, sym: str | None = None) -> tuple[DayChain | None, int]:
-        ch = self.bt.chains.get(sym or self.symbol)
+        """Today's option chain as it is known now, and the number of its latest snapshot (see Backtester.known_chain)."""
+        sym = sym or self.symbol
+        ch = self.bt.chains.get(sym)
         if ch is None:
             return None, -1
-        return ch, ch.snapshot_at(self.t)
+        return self.bt.known_chain(sym, ch, self.today, self.t)
 
     def positions(self, all_strategies: bool = False) -> list[Position]:
         if all_strategies:
@@ -403,8 +402,9 @@ class Context:
         # engine 7.1.0 (research plans: `exact_strike_offsets` on recorded trades): "at the money" and strike offsets are counted
         # over the strikes LISTED in the store's index for this session, expiration and right, not over those that happen to
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
-        listed = self.bt._listed_strikes(sym or self.symbol, self.today) if exact and self.bt.trades else None
-        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed)
+        listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
+        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
+                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -422,9 +422,9 @@ class Context:
         if not (self.bt.cfg.execution.exact_strike_offsets and self.bt.trades):
             return None
         sym = sym or self.symbol
-        listed = self.bt._listed_strikes(sym, self.today)
+        listed = self.bt._listed_strikes(sym, self.today, self.t)
         ch, si = self.chain(sym)
-        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed)
+        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed, self.bt._known_strikes(sym))
 
     def open(self, selected: list[Selected], units: int, explain: list | None = None, tag: str = "", meta: dict | None = None):
         return self.bt.open_position(self.strategy, selected, units, self, explain or [], tag, meta or {})
@@ -619,6 +619,9 @@ class Backtester:
                         dd = defs.filter(pl.col("multiplier").is_not_null() & (pl.col("multiplier") > 0))
                         keys = contract_key(dd["expiration"].cast(pl.Int32).to_numpy(), (dd["right"] == "C").to_numpy(), dd["strike"].to_numpy())
                         self._mults[sym] = dict(zip(keys.tolist(), dd["multiplier"].to_list()))
+                        named = defs.filter(pl.col("source").fill_null("").str.contains("constructed"))
+                        self._named_here = getattr(self, "_named_here", {})
+                        self._named_here[sym] = set(contract_key(named["expiration"].cast(pl.Int32).to_numpy(), (named["right"] == "C").to_numpy(), named["strike"].to_numpy()).tolist())
             self.iv_hist[sym] = IvHistory.load(self.store, sym, None if self.trades else ds)
             ca = self.store.read_corporate_actions(sym)
             for r in ca.iter_rows(named=True):
@@ -785,14 +788,40 @@ class Backtester:
             extra += ex.expiry_day_extra_pct
         return max(0.0, px * (1 + side * extra / 100.0)) if extra else px
 
+    def impossible_price(self, sel: list[Selected], ctx: Context, sym: str) -> str:
+        """"" or why these legs have no price together. Each leg is priced from its own last recorded trade, and those are up to five
+        minutes apart: two or more options of one expiration can add up to a price at which the position could not lose, or could not
+        gain, wherever the underlying ends. Nobody takes the other side of that, so it is no entry (V14, defect A3: a $5.40 credit on
+        a $5 spread was a trade, and a size worked out from its risk of nothing was a million units)."""
+        ch, _ = ctx.chain(sym)
+        opts = [s for s in sel if s.row >= 0]
+        if len(opts) < 2 or len({s.expiration for s in opts}) > 1 or not any(ch.trade_based[s.row] for s in opts):
+            return ""
+        legs, shares, cash = [], 0.0, 0.0
+        for s in sel:
+            n = s.leg.sign * s.leg.quantity
+            if s.row < 0:
+                shares, cash = shares + n, cash - n * ctx.price(sym)
+                continue
+            m = float(ch.multipliers.get(int(ch.key[s.row]), self.metas[sym].multiplier))
+            cash -= n * m * recorded_price(float(ch.bid[s.row]), float(ch.ask[s.row]), s.leg.sign, self.ex)
+            legs.append(MLeg(bool(ch.is_call[s.row]), float(ch.strike[s.row]), n, m, 0.0))
+        cannot = outside_its_value(legs, shares, cash)
+        ages = [ctx.t - int(ch.quote_ts[s.row]) for s in opts]
+        return (f"the legs' last recorded trades, made up to {max(ages) - min(ages):.0f} seconds apart, make one unit {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f}, "
+                f"at which it cannot {cannot} whatever happens: a price no order could have had") if cannot else ""
+
     def open_position(self, strat: Strategy, sel: list[Selected], units: int, ctx: Context, explain: list, tag: str, meta: dict):
         ex = self.ex
-        ch = self.chains.get(strat.symbol)
+        ch, _ = ctx.chain(strat.symbol)  # the chain `sel` was chosen from: its rows are numbered in it
         mult = self.metas[strat.symbol].multiplier
         if units < 1:
             return None, "size below one unit"
         if len(self.account.positions) >= self.cfg.capital.max_concurrent_positions:
             return None, "portfolio max concurrent positions reached"
+        no_price = self.impossible_price(sel, ctx, strat.symbol)
+        if no_price:
+            return None, no_price
         spot = ctx.price(strat.symbol)
         # liquidity
         max_units = units
@@ -1262,10 +1291,11 @@ class Backtester:
             for a_, b_ in spans:
                 keep = keep | ((pl.col("expiration") >= a_) & (pl.col("expiration") <= b_))
             bars = self.store.read_option_bars(sym, d, dataset=ds, columns=cols, where=keep)  # only those expirations leave the file
-            if bars is not None and bars.is_empty():
+            if bars is not None and (bars.is_empty() or not self._known_by_the_open(sym, d, exact, spans)):
                 bars = None
-            # none of them is stored for this session: the whole chain is kept, so that the selection says exactly which
-            # expiration was missing instead of this looking like a session with no option data at all
+            # none of them is stored for this session (or none was by its open, so that an entry may come before the first of them
+            # was asked for): the whole chain is kept, so that the selection says exactly which expiration was missing instead of
+            # this looking like a session with no option data at all
         if bars is None:
             bars = self.store.read_option_bars(sym, d, dataset=ds, columns=cols)
         if not self.plain and bars is not None and not bars.is_empty() and bars["right"].null_count() == 0:
@@ -1310,10 +1340,11 @@ class Backtester:
             cache[sym] = {k: (v.get("reason") or "the stored option trade history for this session is incomplete") for k, v in self.store.session_states(ds).items() if v.get("status") == "partial"}
         return cache[sym]
 
-    def _listed_strikes(self, sym: str, d: date) -> dict | None:
-        """{(expiration day number, is call): sorted strikes} of every contract that has a row in the store's option-bar index for
-        this session, whatever its status (engine 7.1.0: the LISTED strikes, over which "at the money" and strike offsets are
-        counted). None when the dataset has no index or the index holds no row for the session."""
+    def _index_day(self, sym: str, d: date) -> dict | None:
+        """The session's rows of the store's option-bar index, in the order of expiration, right and strike: the arrays "e"
+        (expiration day number), "c" (is call), "k" (strike), "asked" (the second the contract was first asked for; 0 when that was
+        by the session's open, or is not recorded) and "last" (the largest of "asked"). None when the dataset has no index or the
+        index holds no row for the session."""
         cache = self.__dict__.setdefault("_listed_cache", {})
         if sym not in cache:
             ds = self.opt_ds.get(sym)
@@ -1321,25 +1352,64 @@ class Backtester:
             if idx is None or idx.is_empty():
                 cache[sym] = None
             else:
-                x = idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
-                               pl.col("strike").cast(pl.Float64).alias("k")).unique().sort(["d", "e", "c", "k"])
+                x = (idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
+                                pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"))
+                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min()).sort(["d", "e", "c", "k"]))
                 dn = x["d"].to_numpy().astype(np.int64)
-                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), {})
+                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), x["a"].to_numpy().astype(np.int64), {})
         got = cache[sym]
         if got is None:
             return None
-        dn, e, c, k, by_day = got
+        dn, e, c, k, asked, by_day = got
         n = day_num(d)
         if n not in by_day:
             a, b = int(np.searchsorted(dn, n)), int(np.searchsorted(dn, n, side="right"))
-            out: dict = {}
-            if b > a:
-                ee, cc, kk = e[a:b], c[a:b], k[a:b]
-                cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
-                for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]):
-                    out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
-            by_day[n] = out or None
+            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "last": int(asked[a:b].max()), "listed": {}} if b > a else None
         return by_day[n]
+
+    def _listed_strikes(self, sym: str, d: date, t: int) -> dict | None:
+        """{(expiration day number, is call): sorted strikes} of every contract that has a row in the store's option-bar index for
+        this session, whatever its status (engine 7.1.0: the LISTED strikes, over which "at the money" and strike offsets are
+        counted), and that had been asked for by `t` (V14, see known_chain). None when the dataset has no index or the index holds
+        no row for the session; empty when it holds rows and none of them was known yet."""
+        day = self._index_day(sym, d)
+        if day is None:
+            return None
+        known = day["asked"] <= t
+        n = int(known.sum())  # the contracts known at one moment are among those known at any later one: their number names them
+        if n not in day["listed"]:
+            out: dict = {}
+            ee, cc, kk = day["e"][known], day["c"][known], day["k"][known]
+            cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
+            for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]) if n else ():
+                out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
+            day["listed"][n] = out
+        return day["listed"][n]
+
+    def _known_strikes(self, sym: str) -> tuple[float, set] | None:
+        """What is known of the strikes the exchange lists beside the stored ones: (their step near the money in short expirations, the
+        contracts whose symbol the application put together itself). None for a symbol whose step is not known."""
+        from strata.data.providers.sources import STRIKE_STEP
+        step = STRIKE_STEP.get(sym)
+        return None if step is None else (step, getattr(self, "_named_here", {}).get(sym) or set())
+
+    def _known_by_the_open(self, sym: str, d: date, exact: set, spans: list) -> bool:
+        """Whether a contract of these expirations (dates, or first and last of a range) had been asked for by the session's open."""
+        day = self._index_day(sym, d)
+        if day is None or day["last"] <= int(cal.session_bounds(d)[0].timestamp()):
+            return True
+        return any(x in exact or any(a <= x <= b for a, b in spans) for x in map(from_day_num, np.unique(day["e"][day["asked"] == 0]).tolist()))
+
+    def known_chain(self, sym: str, ch: DayChain, d: date, t: int) -> tuple[DayChain | None, int]:
+        """(the session's chain as it was known at `t`, its latest snapshot): DayChain.known_at. What an entry is chosen from. Marks and
+        exits of an open position read the whole chain: its contracts are chosen already, and a recorded price is a recorded price."""
+        day = self._index_day(sym, d)
+        if day is None or day["last"] <= t:
+            return ch, ch.snapshot_at(t)
+        cache = self.__dict__.setdefault("_known_chain", {})  # the last one asked for: an entry reads it several times in its minute
+        if sym not in cache or cache[sym][0] != (d, t):
+            cache[sym] = ((d, t), ch.known_at(t, contract_key(day["e"], day["c"], day["k"]), day["asked"]))
+        return cache[sym][1]
 
     def settle_expiring(self, d: date, am: bool):
         """Settle what expires on this session: at its open for contracts settled in the morning, at its close for the rest.
