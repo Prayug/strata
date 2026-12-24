@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useEntries, useLibraryLive } from "@/pages/v12/api";
+import { apart } from "./apart";
 import { PLACES, SUPPORT, TOOLS, isAt, type Place } from "./nav";
 import { Notes } from "./Notes";
 import { stopWork, useNow, useWork, workLine, type WorkItem } from "./work";
@@ -53,6 +54,7 @@ export function Sidebar({ onSearch, onExpand, narrow, offline, invented }: { onS
   const entries = useEntries({ limit: 12, recent: true });
   useLibraryLive();
   const recent = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.href).slice(0, 6), [entries.data]);
+  const names = useMemo(() => apart(recent.map((e) => e.title)), [recent]);
   const tool = TOOLS.flatMap((g) => g.items).find((p) => isAt(p, pathname));
   // the window's own title says where you are (the Mac's Window menu and Mission Control show it)
   const here = [...PLACES, ...SUPPORT].find((p) => isAt(p, pathname)) ?? tool;
@@ -67,7 +69,7 @@ export function Sidebar({ onSearch, onExpand, narrow, offline, invented }: { onS
         <>
           <h2>Recent <Link to="/library">See all</Link></h2>
           <div className="side-recent" data-testid="side-recent">
-            {recent.map((e) => <Link key={e.ref} to={e.href} title={e.title} aria-current={e.href === pathname ? "page" : undefined}>{e.title}</Link>)}
+            {recent.map((e, i) => <Link key={e.ref} to={e.href} title={e.title} aria-label={e.title} aria-current={e.href === pathname ? "page" : undefined}>{names[i]}</Link>)}
           </div>
         </>
       )}
