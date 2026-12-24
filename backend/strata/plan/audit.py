@@ -227,12 +227,13 @@ KEPT = _Kept()
 
 
 class _Data:
+    _splits: list[tuple[date, float]] | None = None  # (the day it took effect, new shares for one), once read
+
     def __init__(self, store, symbol: str, prices: str):
         self.store, self.sym, self.prices = store, symbol, prices
         self._bars: dict[date, dict[int, tuple]] = {}
         self._loaded: tuple[date, date] | None = None
         self._daily: dict[date, float] | None = None
-        self._splits: list[tuple[date, float]] | None = None
         self._index: dict[date, dict[date, int]] | None = None
         self._opt: dict[date, Any] = {}
         self._series: dict[tuple, dict[int, float]] = {}
@@ -1446,8 +1447,10 @@ def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, 
 
     The traded contract must have the nearest delta (or price) of the listed ones that had traded in the five minutes before the entry.
     And between it and the target no listed strike without such a trade, and none that may be listed and is not stored, may be nearer: of
-    those the delta is not known, so the rule takes no trade there. Here they are given the traded contract's own usual move. Whatever is
-    nearer by less than a hundredth (by a cent or 5% of a price) is let pass: that is within what such an estimate can tell."""
+    those the delta is not known, so the rule takes no trade there. Here they are given the traded contract's own usual move, and that of
+    the first contract with a price on the target's other side: between two strikes that traded, the usual move lies between theirs, and so
+    does the worth. Whatever is nearer by less than a hundredth (by a cent or 5% of a price) is let pass: that is within what such an
+    estimate can tell."""
     call, k, by_delta = right == "C", round(float(l["strike"]), 3), isinstance(sk, S.DeltaStrike)
     target = float(sk.delta if by_delta else sk.dollars)
     margin = 0.01 if by_delta else max(CENT, 0.05 * target)
@@ -1496,11 +1499,19 @@ def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, 
     move = next((v for x in near if (v := moves[x] if by_delta else _move_in(seen[x][0], seen[x][1], x, call))), None)
     if move is None and by_delta:
         return None
-    guess = lambda x: _option(seen[k][1], x, move or 0.0, call)[1 if by_delta else 0]  # noqa: E731
+    move = move or 0.0
+    other = None if end is None else moves[end] if by_delta else _move_in(seen[end][0], seen[end][1], end, call)
+    guess = lambda x, by: _option(seen[k][1], x, by, call)[1 if by_delta else 0]  # noqa: E731
+
+    def nearest_worth(x: float) -> float:
+        """The worth nearest the target that the strike can have."""
+        one = guess(x, move)
+        two = one if other is None else guess(x, other)
+        return target if (one - target) * (two - target) <= 0 else min((one, two), key=lambda v: abs(v - target))
     for some, what in ((silent, "had not traded in the five minutes before the entry"), (unstored, "may be listed and is not stored")):
-        x = min(some, key=lambda x: abs(guess(x) - target), default=None)
-        if x is not None and abs(guess(x) - target) < off - margin:
-            return (f"strike {k:g} has {word(has[k])} where the plan asks for {target:g}; {x:g}, which {what}, would have about {guess(x):.2f} and be nearer, "
+        x = min(some, key=lambda x: abs(nearest_worth(x) - target), default=None)
+        if x is not None and abs(nearest_worth(x) - target) < off - margin:
+            return (f"strike {k:g} has {word(has[k])} where the plan asks for {target:g}; {x:g}, which {what}, can have about {nearest_worth(x):.2f} and be nearer, "
                     "so the rule takes no trade there rather than a different contract")
     return ""
 

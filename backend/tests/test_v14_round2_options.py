@@ -630,3 +630,48 @@ def test_the_largest_share_of_the_account_counts_what_the_day_lost_before(tmp_pa
                              size={"type": "premium_dollars", "value": 400}, account={"capital": 1000, "reinvest": True}), real_audit=True)
     assert (rec["status"], [(t["units"], round(t["pnl"], 2)) for t in rec["_trades"]]) == ("confirmed", [(4, -360.0), (2, 0.0)])
     assert [n for n in rec["notes"] if "tied up" in n] == ["The largest position tied up 62.5% of the account at its entry (2024-03-04, 2 units, buying power $400.00)."]
+
+
+# ============================================================================ the contract nearest a price or a delta, when a strike beside it is silent
+PUTS = {500: .01, 502.5: .01, 505: .03, 507.5: .05, 510: .11, 512.5: .23, 515: 1.36, 517.5: 3.72, 520: 6.14}
+
+
+def one_hour_left(tmp_path: Path, silent: float | None = None, stored: bool = True) -> MarketStore:
+    """An ETF at 513.92, an hour before its puts expire. Each put of PUTS trades every minute; `silent` not between 14:50 and 15:05, or, not `stored`, never.
+    What the prices say of the volatility differs from strike to strike: 52% from the 510 put, 31% from the 515 put, 33% from the 512.5 put between them. At
+    52% the 512.5 put would cost 0.57 and have a delta of 0.31, at 31% 0.20 and 0.21; it costs 0.23 and has 0.22 (Black and Scholes, worked out apart)."""
+    prints = [(MON, fx.hm(m), k, "P", MON, px) for m in range(600, 961) for k, px in PUTS.items() if k != silent or (stored and not 890 <= m <= 905)]
+    return fx.build(tmp_path, [MON], lambda d, i: 513.92, prints, symbol="XYZ")
+
+
+def nearest(st: MarketStore, strike: dict) -> tuple:
+    rec = fx.run(st, fx.plan(symbol="XYZ", period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg(strike, "put")], entry={"at": ["15:00"]}, exits={"time": "15:30"}), real_audit=True)
+    assert rec["status"] in ("confirmed", "empty"), [c for c in rec["check"]["checks"] if not c["ok"]]
+    return [t["legs"][0]["strike"] for t in rec["_trades"]], [x["reason"] for x in rec["entries"]["skipped"]]
+
+
+NEAREST = {"a price of 0.20": {"type": "premium", "dollars": 0.20}, "a delta of 0.16": {"type": "delta", "delta": 0.16}}
+
+
+@pytest.mark.parametrize("name", NEAREST)
+def test_a_neighbour_is_not_taken_while_a_silent_strike_can_be_nearer(tmp_path, name):
+    """0.20 is nearest 0.23, the 512.5 put, and a delta of 0.16 is nearest its 0.22 (the 510 put has 0.08). While that one is silent the 510 put was bought instead, for 0.11."""
+    assert nearest(one_hour_left(tmp_path / "all"), NEAREST[name]) == ([512.5], [])
+    assert nearest(one_hour_left(tmp_path / "silent", 512.5), NEAREST[name]) == ([], ["the chosen contract had not traded in the five minutes before the entry"])
+    assert nearest(one_hour_left(tmp_path / "absent", 512.5, stored=False), NEAREST[name]) == ([], [B.STRIKE_IN_GAP])
+
+
+def test_a_silent_strike_that_cannot_be_nearer_changes_nothing(tmp_path):
+    """0.12 is a cent from the 510 put's 0.11, and the silent 512.5 put is worth at least 0.20; 0.05 is the 507.5 put exactly."""
+    st = one_hour_left(tmp_path, 512.5)
+    assert nearest(st, {"type": "premium", "dollars": 0.12}) == ([510.0], []) and nearest(st, {"type": "premium", "dollars": 0.05}) == ([507.5], [])
+
+
+@pytest.mark.parametrize("name", NEAREST)
+def test_the_check_finds_by_itself_that_a_silent_strike_can_be_nearer(tmp_path, monkeypatch, name):
+    from strata.engine import selection as SEL
+    monkeypatch.setattr(SEL, "_nearer_without_a_price", lambda *a: "")
+    rec = fx.run(one_hour_left(tmp_path, 512.5), fx.plan(symbol="XYZ", period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg(NEAREST[name], "put")], entry={"at": ["15:00"]},
+                                                         exits={"time": "15:30"}), real_audit=True)
+    assert [t["legs"][0]["strike"] for t in rec["_trades"]] == [510.0]
+    assert [c["name"] for c in rec["check"]["checks"] if not c["ok"]] == ["strikes"]

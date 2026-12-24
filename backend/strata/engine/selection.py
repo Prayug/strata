@@ -339,7 +339,10 @@ def _nearer_without_a_price(ch: DayChain, leg: LegSpec, e: int, t: int, cand: np
     """A delta or premium leg under the listed-strike rule (V14). Among the contracts with a recent price (`cand`, their deltas or prices `v`)
     the nearest to the target is chosen; but a listed strike that has not traded lately, or one that may be listed and is not stored,
     can be nearer still, and then the contract asked for is not the one chosen. What such a strike would be worth is worked out at the chosen
-    contract's own implied volatility. That estimate can only refuse: why there is no trade (without "leg x: "), or '' when none is nearer.
+    contract's own implied volatility, and at that of the contract on its other side: volatility differs from strike to strike, and the
+    silent one's lies between (V14, round 2: 512.5 was worth 0.57 at the 510 put's and 0.20 at the 515 put's; it had cost 0.23, 0.20 was
+    asked for, and the 510 put was bought at 0.11). Where any worth in between would be nearer, it cannot be told that the chosen one is
+    the nearest. The estimate can only refuse: why there is no trade (without "leg x: "), or '' when none is nearer.
     A stored strike is named before one that is not: that it has not traded is known, what is not stored is only supposed.
 
     The strikes looked at lie from the chosen one towards the target, up to the first contract with a recent price on its other side:
@@ -372,14 +375,21 @@ def _nearer_without_a_price(ch: DayChain, leg: LegSpec, e: int, t: int, cand: np
     else:
         i, sigma = (int(cand[p]), 0.0) if row is None else (row, float(ch.iv[row]))  # every price at what the option is worth now: so is the next one's
         years = max((int(exp_close_epoch(np.array([e]))[0]) - t) / (365 * 86400.0), 0.0)
-        at = lambda k: bs_greeks_scalar(float(ch.under[i]), k, years, ch.r, 0.0, sigma, is_call)  # noqa: E731
-        off = {k: abs((abs(at(k)[1]) if leg.strike.method == "delta" else at(k)[0]) - target) for k, _ in tries}
+        beyond = None if stop is None else float(ch.iv[int(cand[ks == stop][0])])  # the volatility of the first contract with a price on the other side
+        sigmas = [sigma, beyond] if beyond is not None and np.isfinite(beyond) and beyond > 0 else [sigma]
+
+        def least(k: float) -> float:
+            """How near the target the strike can be, at a volatility between those of its two neighbours."""
+            worth = [bs_greeks_scalar(float(ch.under[i]), k, years, ch.r, 0.0, s, is_call)[1 if leg.strike.method == "delta" else 0] for s in sigmas]
+            lo, hi = min(map(abs, worth)), max(map(abs, worth))
+            return max(lo - target, target - hi, 0.0)
+        off = {k: least(k) for k, _ in tries}
         nearer = sorted((x for x in tries if off[x[0]] < err - 1e-9), key=lambda x: off[x[0]])
         if not nearer:
             return ""
     k, gap = min(nearer, key=lambda x: x[1] is not None)
     if gap is None:
-        return f"the contract nearest {label}, the {k:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, {NOT_TRADED}"
+        return f"the contract nearest {label} can be the {k:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, which {NOT_TRADED}"
     if gap:
         return (f"{label} lies in a gap of the stored strike range, between the stored strikes {gap[0]:g} and {gap[1]:g}, further apart than the usual "
                 f"spacing ({ladder.between(*gap):g}): a nearer strike may exist that is not stored, so no other contract is taken in its place")
