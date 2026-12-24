@@ -222,5 +222,10 @@ def test_a_run_continued_session_by_session_is_the_run_made_in_one_piece(tmp_set
     assert len(held["positions"]) == 1 and [l["price_source"] for l in mid.meta["open_positions"][0]["legs"]] == ["quote", "quote"]
     nxt = run_backtest(cfg(D[1], D[1]), store=st, record_paths=False, keep_open=True, resume=held)
     assert [l["price_source"] for l in nxt.trades[0]["legs"]] == ["quote", "quote"] and nxt.trades[0]["pnl"] == pytest.approx(48.70) and nxt.trades[0]["entry_date"] == "2024-03-04"
+    # what the engine keeps only for itself is not in the state, and a state of Strata 13, which had one value where there are two now, goes on alike
+    assert "settle" not in held["positions"][0]
+    old = {**held, "positions": [{k: v for k, v in p.items() if k != "mid_value"} for p in held["positions"]]}
+    again = run_backtest(cfg(D[1], D[1]), store=st, record_paths=False, keep_open=True, resume=old)
+    assert strip(again.trades[0]) == strip(nxt.trades[0]) and again.meta["state"]["cash"] == nxt.meta["state"]["cash"]
     with pytest.raises(ValueError, match="format this engine does not read"):
         run_backtest(cfg(D[1], D[1]), store=st, record_paths=False, resume={**state, "version": 2})

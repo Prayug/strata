@@ -2414,8 +2414,9 @@ class Backtester:
         return clean({"version": 1, "engine_version": ENGINE_VERSION, "through": self.daily[-1]["date"] if self.daily else None, "initial": acct.initial, "cash": acct.cash, "commissions": acct.commissions,
                       "slippage": acct.slippage, "interest": getattr(acct, "interest", 0.0), "next_pos_id": self.next_pos_id, "peak_equity": getattr(self, "_peak_equity", acct.initial),
                       # every attribute, not only the declared fields: the engine also notes on a leg whether it was priced from a
-                      # trade print, the volume it saw at entry, and on a position the instant of its signal
-                      "positions": [{**{k: v for k, v in vars(p).items() if k != "legs"}, "legs": [dict(vars(l)) for l in p.legs]} for p in acct.positions],
+                      # trade print, the volume it saw at entry, and on a position the instant of its signal; not `settle`, which is worked out again
+                      # from the legs and holds the legs themselves
+                      "positions": [{**{k: v for k, v in vars(p).items() if k not in ("legs", "settle")}, "legs": [dict(vars(l)) for l in p.legs]} for p in acct.positions],
                       "strategies": [{"idx": st.idx, "name": st.name, "last_exit_t": getattr(st, "last_exit_t", None), "last_exit_reason": getattr(st, "last_exit_reason", None)} for st in self.strategies],
                       "closed": len(acct.closed) + int((self._resume or {}).get("closed") or 0),
                       "realised": sum(p.entry_cash + p.exit_cash - p.commissions for p in acct.closed) + float((self._resume or {}).get("realised") or 0.0)})
@@ -2454,7 +2455,8 @@ class Backtester:
         acct.cash, acct.commissions, acct.slippage = float(st["cash"]), float(st.get("commissions") or 0.0), float(st.get("slippage") or 0.0)
         if st.get("interest"):
             acct.interest = float(st["interest"])
-        acct.positions = [build(Position, p, legs=[build(LegState, l) for l in p.get("legs") or []]) for p in st.get("positions") or []]
+        acct.positions = [build(Position, {"mid_value": p.get("mark_value"), **p}, legs=[build(LegState, l) for l in p.get("legs") or []], settle=None)
+                          for p in st.get("positions") or []]   # a state of Strata 13 has one value for both
         self.next_pos_id = int(st.get("next_pos_id") or 1)
         self._peak_equity = float(st.get("peak_equity") or acct.initial)
         by = {x.get("idx"): x for x in st.get("strategies") or []}
