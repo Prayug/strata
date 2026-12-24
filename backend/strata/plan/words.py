@@ -2,8 +2,10 @@
 
 `title(plan)` names a result by its plan: the instrument, what was counted or traded, and when. The question somebody typed is
 kept with the result and shown as "You asked", but it never names it: a plan changed from "no commission" to $1 a contract
-would otherwise still be called "no commission". A label an author gave to a group or a position is used only when it states
-no number and no cost, because such a label can be left behind by a change in the same way.
+would otherwise still be called "no commission". A label an author gave to a group or a position is used only when the plan's
+own words are too long and it states no number and no cost, because such a label can be left behind by a change in the same way.
+A title is at most MAX characters. What does not fit is said shorter, and a condition that does not fit is counted ("under 2
+conditions"): a title cut at its end read as if every day counted.
 
 `conclusion(record)` says what happened, against the comparison the plan holds, with the counts in the sentence. It reads the
 stored figures and works out nothing but differences of them; a withheld result has no conclusion.
@@ -13,7 +15,8 @@ Both take plain JSON (a stored plan of any version) and never raise for one: a t
 from __future__ import annotations
 
 import re
-from typing import Any
+from functools import lru_cache
+from typing import Any, Callable
 
 STALE_IN_LABEL = re.compile(r"\d|%|\$|commission|slippage|\bcosts?\b|\bfees?\b|\bfree\b", re.I)
 ALWAYS = re.compile(r"\balways\b|\bevery (day|session|time)\b|\bbaseline\b|\bbenchmark\b|\bcoin ?flip\b", re.I)
@@ -31,7 +34,14 @@ def money(x: float, cents: bool | None = None) -> str:
 
 
 def plain(x: float) -> str:
-    return f"{x:,.2f}".rstrip("0").rstrip(".") if x != int(x) else f"{int(x):,}"
+    """A number of a plan as it was written: 0.125 is not 0.13."""
+    return f"{x:,.6f}".rstrip("0").rstrip(".") if x != int(x) else f"{int(x):,}"
+
+
+def _dollars(x: float) -> str:
+    """"$5", "$2.50", "$0.655": an amount of a plan, exactly."""
+    s = plain(x)
+    return "$" + (s + "0" if "." in s and len(s.split(".")[1]) == 1 else s)
 
 
 def percent(x: float) -> str:
@@ -40,6 +50,11 @@ def percent(x: float) -> str:
 
 def _n(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
+def _and(xs: list[str], word: str = "and") -> str:
+    xs = [x for x in xs if x]
+    return "".join(xs) if len(xs) < 2 else ", ".join(xs[:-1]) + f" {word} {xs[-1]}"
 
 
 def _cut(s: str, most: int = MAX) -> str:
@@ -57,6 +72,26 @@ def _label(text: Any) -> str:
     """An author's label when it can be trusted to still describe the plan, else ""."""
     t = str(text or "").strip()
     return "" if not t or STALE_IN_LABEL.search(t) or re.fullmatch(r"(plan|group|position|strategy)\s*\w?", t, re.I) else t
+
+
+def _fit(parts: list[list[str]], order: tuple[int, ...], say: Callable[[list[str]], str]) -> str:
+    """One title from parts that each have a fullest form and shorter ones. When the whole is too long the parts are shortened,
+    the first of `order` first and no further than needed. The conditions come last in it, and their shortest form still says
+    that there are some: a title cut at its end read as if every day counted."""
+    at = [0] * len(parts)
+    text = lambda: say([forms[i] for forms, i in zip(parts, at)])  # noqa: E731
+    while len(text()) > MAX and (k := next((k for k in order if at[k] + 1 < len(parts[k])), None)) is not None:
+        at[k] += 1
+    for k in reversed(order):  # a part that was shortened before another one made the room is said in full again
+        for i in range(at[k]):
+            was, at[k] = at[k], i
+            if len(text()) <= MAX:
+                break
+            at[k] = was
+    if len(text()) <= MAX:
+        return text()
+    first = parts[0][at[0]]
+    return say([_cut(first, max(24, len(first) - (len(text()) - MAX))), *(forms[i] for forms, i in zip(parts[1:], at[1:]))])
 
 
 # ----------------------------------------------------------------------------- moments
@@ -86,242 +121,631 @@ def _clock(at: Any) -> str:
     return name if not m else f"{abs(m)} min {'after' if m > 0 else 'before'} {name}"
 
 
+def _at(at: Any) -> str:
+    """"at 10:00", "at the close", "1 min after the open"."""
+    t = _clock(at)
+    return t if " min " in t else f"at {t}" if t else ""
+
+
 # ----------------------------------------------------------------------------- options
+def _spot(leg: dict, legs: list[dict], depth: int = 0) -> tuple | None:
+    """Where a leg's strike is, as (what it is counted from, dollars above it, strikes above it). Two legs with the same answer
+    are at one strike: `from_leg` with 0 points is the strike of that leg. A delta or a premium names another strike for a call
+    than for a put, so it is counted from the leg that names it."""
+    st = leg.get("strike") or {}
+    kind = st.get("type")
+    if kind == "from_leg":
+        other = next((l for l in legs if str(l.get("id") or "").lower() == str(st.get("leg") or "").lower()), None)
+        base = _spot(other, legs, depth + 1) if other is not None and other is not leg and depth < len(legs) else None
+        return None if base is None else (base[0], base[1] + float(st.get("points") or 0), base[2] + float(st.get("strikes") or 0))
+    if kind == "atm":
+        return ("percent", 0.0), float(st.get("points") or 0), float(st.get("strikes") or 0)
+    if kind == "percent_otm":
+        up = float(st.get("percent") or 0)
+        return ("percent", up if leg.get("right") == "call" else -up), 0.0, 0.0
+    if kind == "fixed":
+        return ("fixed", 0.0), float(st.get("strike") or 0), 0.0
+    if kind in ("delta", "premium"):
+        size = float(st.get("delta") or st.get("dollars") or 0)
+        return (kind, -size if leg.get("right") == "call" else size, id(leg)), 0.0, 0.0
+    return None
+
+
+def _higher(a: dict, b: dict, legs: list[dict]) -> bool | None:
+    """Whether leg `a`'s strike is above leg `b`'s, from the plan alone. None when only the prices of the day can tell."""
+    x, y = _spot(a, legs), _spot(b, legs)
+    if x is None or y is None:
+        return None
+    if x[0] == y[0]:
+        dollars, strikes = x[1] - y[1], x[2] - y[2]
+        return None if dollars * strikes < 0 or not (dollars or strikes) else dollars + strikes > 0
+    if x[1:] != (0.0, 0.0) or y[1:] != (0.0, 0.0) or "fixed" in (x[0][0], y[0][0]):
+        return None
+    if x[0][0] == y[0][0]:  # two deltas, two premiums or two percentages of the same right: the size itself orders the strikes
+        return None if x[0][1] == y[0][1] or (x[0][0] != "percent" and a.get("right") != b.get("right")) else x[0][1] > y[0][1]
+    side = {"percent": lambda v, l: v, "delta": lambda v, l: v + 0.5 if l.get("right") == "call" else v - 0.5}  # above or below the money
+    if x[0][0] not in side or y[0][0] not in side:
+        return None
+    u, v = side[x[0][0]](x[0][1], a), side[y[0][0]](y[0][1], b)
+    return None if u * v > 0 or u == v else u > v
+
+
+def _strike(leg: dict) -> tuple[str, str]:
+    """A leg's own strike as the words before and after what it is: "ATM" call, "25-delta" put, "500" call, call "$5 above the
+    money", put "near $1.00". ("", "") for a strike counted from another leg."""
+    st = leg.get("strike") or {}
+    kind = st.get("type")
+    if kind == "atm" and (st.get("points") or st.get("strikes")):
+        off = float(st.get("points") or st["strikes"])
+        size = _dollars(abs(off)) if st.get("points") else _n(int(abs(off)), "strike")
+        return "", f"{size} {'above' if off > 0 else 'below'} the money"
+    if kind == "atm" or (kind == "percent_otm" and not st.get("percent")):
+        return "ATM", ""
+    if kind == "delta" and st.get("delta"):
+        d = float(st["delta"])
+        return f"{plain(round(d if d > 1 else d * 100, 6))}-delta", ""
+    if kind == "percent_otm":
+        return f"{plain(abs(float(st['percent'])))}% {'OTM' if float(st['percent']) > 0 else 'ITM'}", ""
+    if kind == "fixed" and st.get("strike"):
+        return plain(float(st["strike"])), ""
+    if kind == "premium" and st.get("dollars"):
+        x = float(st["dollars"])
+        return "", f"near ${x:,.2f}" if round(x, 2) == x else f"near {_dollars(x)}"
+    return "", ""
+
+
+def _around(name: str, strike: tuple[str, str], tail: str = "") -> str:
+    return " ".join(x for x in (strike[0], name, strike[1], tail) if x)
+
+
+def _width(legs: list[dict], pairs: list[tuple[dict, dict]]) -> str:
+    """"$5 wide" when every pair of strikes is the same distance apart, else ""."""
+    gaps = set()
+    for a, b in pairs:
+        x, y = _spot(a, legs), _spot(b, legs)
+        if x is None or y is None or x[0] != y[0] or x[0][0] == "fixed":
+            return ""
+        gaps.add((abs(x[1] - y[1]), abs(x[2] - y[2])))
+    if len(gaps) != 1:
+        return ""
+    dollars, strikes = gaps.pop()
+    return f"{_dollars(dollars)} wide" if dollars and not strikes else f"{_n(int(strikes), 'strike')} wide" if strikes and not dollars else ""
+
+
+def _expires(leg: dict) -> dict:
+    return {k: v for k, v in (leg.get("expiration") or {}).items() if v is not None and k != "pick"}
+
+
 def structure(legs: list[dict], shares: int = 0) -> str:
-    """What a set of legs is called: "ATM call", "call spread", "iron condor"."""
+    """What a set of legs is called, with the strike it is built on: "ATM call", "20-delta put spread $5 wide", "iron condor"."""
     legs = [l for l in legs or [] if isinstance(l, dict)]
     if not legs:
         return f"{abs(shares):,} shares" if shares else "nothing"
     rights, sides = [l.get("right") for l in legs], [l.get("side") for l in legs]
     if len(legs) == 1:
         l = legs[0]
-        if shares and l.get("side") == "sell" and l.get("right") == "call" and shares > 0:
-            return "covered call"
-        if shares and l.get("side") == "buy" and l.get("right") == "put" and shares > 0:
-            return "protective put"
-        st = l.get("strike") or {}
-        kind = st.get("type")
-        at = "ATM" if kind == "atm" and not st.get("points") and not st.get("strikes") else (
-            f"{plain(float(st['delta']) if float(st['delta']) > 1 else float(st['delta']) * 100)}-delta" if kind == "delta" and st.get("delta") else
-            f"{plain(abs(float(st['percent'])))}% {'OTM' if float(st['percent']) > 0 else 'ITM'}" if kind == "percent_otm" and st.get("percent") else "")
-        return f"{at} {l.get('right')}".strip()
+        name = "covered call" if shares > 0 and (l.get("side"), l.get("right")) == ("sell", "call") else \
+               "protective put" if shares > 0 and (l.get("side"), l.get("right")) == ("buy", "put") else str(l.get("right"))
+        return _around(name, _strike(l))
     if len(legs) == 2:
+        a, b = legs
+        root = next((l for l in legs if (l.get("strike") or {}).get("type") != "from_leg"), a)
+        own, other = _strike(root), _strike(b if root is a else a)
+        one = _spot(a, legs) is not None and _spot(a, legs) == _spot(b, legs)
+        both = own if own == other or not any(other) else ("", "")
         if len(set(rights)) == 1 and len(set(sides)) == 2:
-            exp = [str(l.get("expiration")) for l in legs]
-            return f"{rights[0]} calendar" if exp[0] != exp[1] else f"{rights[0]} spread"
+            if _expires(a) != _expires(b):
+                return _around(f"{rights[0]} calendar" if one or own == other else f"{rights[0]} diagonal", both)
+            if (a.get("quantity") or 1) != (b.get("quantity") or 1):
+                return _around(f"{rights[0]} ratio spread", both)
+            if both != own and own[0] and other[0] and not own[1] + other[1]:  # both strikes named outright: "30/15-delta", "505/510"
+                x, y = own[0].split("-delta"), other[0].split("-delta")
+                pair = f"{x[0]}/{y[0]}-delta" if len(x) == len(y) == 2 else f"{own[0]}/{other[0]}"
+                return _around(f"{rights[0]} spread", (pair if "ATM" not in pair else "", ""))
+            return _around(f"{rights[0]} spread", both, _width(legs, [(a, b)]))
         if len(set(rights)) == 2 and len(set(sides)) == 1:
-            atm = all((l.get("strike") or {}).get("type") == "atm" and not (l["strike"].get("points") or l["strike"].get("strikes")) for l in legs)
-            return "straddle" if atm else "strangle"
+            return _around("straddle" if one else "strangle", both)
         return "two-leg position"
     if len(legs) == 3 and len(set(rights)) == 1:
-        return f"{rights[0]} butterfly"
+        body = next((l for l in legs if sides.count(l.get("side")) == 1), None)
+        wings = [l for l in legs if l is not body]
+        return _around(f"{rights[0]} butterfly", _strike(body) if body else ("", ""), _width(legs, [(body, w) for w in wings]) if body else "")
     if len(legs) == 4 and sorted(rights) == ["call", "call", "put", "put"] and sides.count("buy") == 2:
-        short = [l for l in legs if l.get("side") == "sell"]
-        same = len(short) == 2 and all((l.get("strike") or {}).get("type") == "atm" and not (l["strike"].get("points") or l["strike"].get("strikes")) for l in short)
-        return "iron butterfly" if same else "iron condor"
+        short = {l.get("right"): l for l in legs if l.get("side") == "sell"}
+        long = {l.get("right"): l for l in legs if l.get("side") == "buy"}
+        if len(short) == 2 and len(long) == 2:
+            c, p = short["call"], short["put"]
+            fly = _spot(c, legs) is not None and _spot(c, legs) == _spot(p, legs)
+            bought = _higher(long["call"], c, legs) is False or _higher(long["put"], p, legs) is True  # the wings inside: the other way round
+            own, other = _strike(c), _strike(p)
+            words = own if own == other or not any(other) else other if not any(own) else ("", "")
+            return _around(("reverse " if bought else "") + ("iron butterfly" if fly else "iron condor"), words, _width(legs, [(long["call"], c), (long["put"], p)]))
     return f"{len(legs)}-leg position"
 
 
 def _verb(legs: list[dict], shares: int) -> str:
-    """"Sold" for a position that is sold to open. Buying is not said: a title is short, and a position is bought unless it says so."""
-    sides = {l.get("side") for l in legs or []}
+    """"Sold" for a position that is sold to open. Buying is not said (a position is bought unless its title says so), except of a
+    spread, whose name alone does not tell: a call costs more the lower its strike, a put the higher."""
+    legs = [l for l in legs or [] if isinstance(l, dict)]
+    sides = [l.get("side") for l in legs]
     if not legs:
         return "Buy" if shares > 0 else "Short"
-    return "Sold" if sides == {"sell"} and not (shares > 0 and len(legs) == 1) else ""
+    if set(sides) == {"sell"}:
+        return "" if shares > 0 and len(legs) == 1 else "Sold"
+    if shares or len({l.get("right") for l in legs}) != 1 or len(set(sides)) != 2:
+        return ""
+    if len(legs) == 2 and (legs[0].get("quantity") or 1) == (legs[1].get("quantity") or 1):
+        long, short = sorted(legs, key=lambda l: str(l.get("side")))
+        if _expires(long) == _expires(short):
+            up = _higher(long, short, legs)
+            return "" if up is None else "Bought" if up == (long.get("right") == "put") else "Sold"
+        far = [_expires(l).get("days", _expires(l).get("sessions")) for l in (long, short)]
+        return "Sold" if None not in far and far[0] < far[1] else ""  # a calendar is bought when the later option is
+    if len(legs) == 3:
+        return "Sold" if sides.count("buy") == 1 else ""  # a butterfly is bought when its wings are
+    return ""
 
 
 def _expiry(legs: list[dict]) -> str:
-    e = (legs[0].get("expiration") or {}) if legs else {}
+    e = _expires(legs[0]) if legs else {}
     days = e.get("days") if e.get("days") is not None else e.get("sessions")
     if days == 0:
         return "same-day"
     if days is not None:
         return f"{days}-day"
     if e.get("weekday"):
-        return f"{DAYS.get(e['weekday'], '')} expiry".strip()
-    return ""
+        ahead = int(e.get("weeks_ahead") or 0)
+        return f"{'' if not ahead else 'next-week ' if ahead == 1 else f'{ahead}-weeks-out '}{DAYS.get(e['weekday'], '')} expiry".strip()
+    return f"{e['date']} expiry" if e.get("date") else ""
+
+
+def _opened(legs: list[dict], shares: int, expiry: bool = True) -> str:
+    """"Sold same-day 20-delta put spread $5 wide"."""
+    legs = [l for l in legs or [] if isinstance(l, dict)]
+    return " ".join(x for x in (_verb(legs, shares), _expiry(legs) if expiry else "", structure(legs, shares)) if x)
+
+
+# ----------------------------------------------------------------------------- conditions
+@lru_cache(maxsize=1)
+def _reader():
+    """The plan's own reading, and what turns stored JSON back into the parts it reads. Loaded when a title first needs it."""
+    from types import SimpleNamespace
+
+    from pydantic import TypeAdapter
+
+    from strata.plan import render as R
+    from strata.plan import schema as S
+    return SimpleNamespace(R=R, S=S, condition=TypeAdapter(S.Condition).validate_python, measure=TypeAdapter(S.Measure).validate_python,
+                           period=TypeAdapter(S.Period).validate_python, trigger=TypeAdapter(S.Trigger).validate_python, split=TypeAdapter(S.Buckets).validate_python)
+
+
+# What the reading says in full, as a trader says it in a title. Each of these keeps the meaning; the reading stands beside the title.
+_SHORTER = [(re.compile(a), b) for a, b in (
+    (r"(\d\d:\d\d) [A-Z][A-Za-z ]* time \((\d\d:\d\d) New York time\)", r"\2"),
+    (r"(\d\d:\d\d) New York time", r"\1"),
+    (r" \((?:both included|ignoring its direction)\)", ""),
+    (r"(the high-to-low range.*?), as a percentage of the low", r"\1"),
+    (r"the average of the close over the (\d+) sessions up to and including (?:this|the|that) session", r"the \1-day average"),
+    (r"the average of the close over the (\d+) sessions up to and including the previous session", r"the \1-day average of the day before"),
+    (r"the VWAP from the open up to the moment of entry", "the VWAP"),
+    (r"the VWAP from the open up to (\d\d:\d\d)", r"the VWAP at \1"),
+    (r"the price at the moment of entry", "the price at entry"),
+    (r"^the price at entry is ((?:at or )?(?:above|below) (?:the open|the VWAP|the previous close))$", r"it is \1 at entry"),
+    (r"(the price (?:never )?trades? [^,;]*?) from the open until (\S+)", r"\1 by \2"),
+    (r"at some point (?:in|during) the session, ", ""),
+    (r" at some point (?:in|during) the session", ""),
+    (r"the previous session's", "the prior day's"),
+    (r"this session's", "the"),
+    (r"the session's (low|high)", r"the day's \1"),
+    (r"percent change", "change"),
+)]
+_NAMED_DAYS = r"[A-Z]\w+day(?:(?:, or |, | or )[A-Z]\w+day)*"
+
+
+def _said(text: str) -> str:
+    for pattern, by in _SHORTER:
+        text = pattern.sub(by, text)
+    return text
+
+
+def _minutes_in(at: Any) -> int | None:
+    """How many minutes after the open a moment is, when the plan says it in New York time or from the open."""
+    at = at if isinstance(at, dict) else {}
+    if at.get("anchor") == "open":
+        return int(at.get("minutes") or 0)
+    m = re.fullmatch(r"(\d\d):(\d\d)", str(at.get("clock") or ""))
+    return int(m[1]) * 60 + int(m[2]) - 570 if m and (at.get("zone") or "America/New_York") == "America/New_York" else None
+
+
+def _compared(c: Any) -> tuple[dict, str, dict]:
+    """(left, operator, right) of a comparison; empty for anything else."""
+    c = c if isinstance(c, dict) and c.get("type") == "compare" else {}
+    left, right = c.get("left"), c.get("right")
+    return left if isinstance(left, dict) else {}, str(c.get("op") or ""), right if isinstance(right, dict) else {}
+
+
+def _against_open(c: Any) -> tuple[int, str] | None:
+    """(minutes after the open, operator) of the one condition that says where the price at a time is against the open."""
+    left, op, right = _compared(c)
+    if left.get("type") != "price" or right.get("type") != "open" or left.get("day") or right.get("day"):
+        return None
+    m = _minutes_in(left.get("at"))
+    return (m, op) if m else None
 
 
 def _candle(when: list[dict]) -> str:
-    """"after a green candle" for the one condition that says the price at a time is above or below the open."""
-    if len(when or []) != 1 or not isinstance(when[0], dict) or when[0].get("type") != "compare":
-        return ""
-    c = when[0]
-    left, right, op = c.get("left") or {}, c.get("right") or {}, c.get("op")
-    if left.get("type") == "price" and right.get("type") == "open" and not left.get("day") and not right.get("day") and op in (">", "<"):
-        return f"after a {'green' if op == '>' else 'red'} candle"
-    return ""
+    """"after a green 5-minute candle" for the one condition that says the price at a time is above or below the open."""
+    x = _against_open(when[0]) if len(when or []) == 1 else None
+    return f"after a {'green' if x[1] == '>' else 'red'} {x[0]}-minute candle" if x and x[1] in (">", "<") and x[0] in (1, 2, 3, 5, 10, 15, 20, 30, 45, 60) else ""
+
+
+def _flat(c: Any) -> str:
+    """"days flat at 09:35 left out" for the condition that only leaves out the days on which there is nothing to follow."""
+    x = _against_open(c)
+    return f"days flat at {_clock(c['left']['at'])} left out" if x and x[1] == "!=" else ""
 
 
 def _move(c: Any) -> str:
     """"moves of at least 0.25% only" for the size of a change between two moments, whichever way it went."""
-    c = c if isinstance(c, dict) else {}
-    left, right = c.get("left") or {}, c.get("right") or {}
-    if c.get("type") == "compare" and left.get("type") == "math" and left.get("op") == "abs" and right.get("type") == "number" and c.get("op") in (">=", ">", "<", "<="):
-        inner = (left.get("of") or [{}])[0]
-        if inner.get("type") == "change":
-            unit = "%" if (inner.get("unit") or "percent") == "percent" else " points"
-            return f"moves of {'at least' if c['op'] == '>=' else 'more than' if c['op'] == '>' else 'less than' if c['op'] == '<' else 'at most'} {plain(float(right['value']))}{unit} only"
-    return ""
+    left, op, right = _compared(c)
+    size = {">=": "at least", ">": "more than", "<": "less than", "<=": "at most"}.get(op)
+    inner = (left.get("of") or [{}])[0] if left.get("type") == "math" and left.get("op") == "abs" and right.get("type") == "number" and size else {}
+    to = inner.get("to") or {}
+    if inner.get("type") != "change" or _named(inner.get("from")) != "open" or to.get("day") or to.get("type") not in ("price", "close"):
+        return ""
+    until = "" if to["type"] == "close" else f" by {_clock(to.get('at'))}"
+    return f"moves of {size} {plain(float(right['value']))}{'%' if (inner.get('unit') or 'percent') == 'percent' else ' points'}{until} only"
 
 
 def _named(v: Any) -> str:
-    """"prev_close", "close", "open", "next_close" for the four prices of a day that common questions are about, else ""."""
+    """"prev_close", "close", "open", "next_close" for the few prices of a day that common questions are about, else ""."""
     v = v if isinstance(v, dict) else {}
     kind, day = v.get("type"), int(v.get("day") or 0)
-    return {("close", -1): "prev_close", ("close", 0): "close", ("open", 0): "open", ("close", 1): "next_close", ("open", 1): "next_open"}.get((kind, day), "")
+    return {("close", -2): "earlier_close", ("close", -1): "prev_close", ("close", 0): "close", ("open", 0): "open", ("close", 1): "next_close", ("open", 1): "next_open"}.get((kind, day), "")
 
 
-def _after(c: Any) -> str:
-    """"after a fall of 1% or more" / "after a gap down of 0.5% or more" for a day's change or gap against a size, else ""."""
-    c = c if isinstance(c, dict) else {}
-    left, right = c.get("left") or {}, c.get("right") or {}
-    if c.get("type") != "compare" or c.get("op") not in ("<=", ">=", "<", ">") or left.get("type") != "change" or right.get("type") != "number" or (left.get("unit") or "percent") != "percent":
+def _sizes(c: Any) -> tuple[str, str, str, float] | None:
+    """(from, to, operator, percent) of a condition on the change between two named prices, written as a change against a size or as
+    one price against the other (the close below the previous close is a change below zero)."""
+    left, op, right = _compared(c)
+    if op not in ("<=", ">=", "<", ">"):
+        return None
+    if left.get("type") == "change" and right.get("type") == "number" and (left.get("unit") or "percent") == "percent":
+        ends, x = (_named(left.get("from")), _named(left.get("to"))), float(right["value"])
+    else:
+        ends, x = (_named(right), _named(left)), 0.0
+    return (*ends, op, x) if all(ends) else None
+
+
+def _after(c: Any, later: bool = True) -> str:
+    """"after a fall of 1% or more", "after a gap down of 0.5% or more", "after an up day" for a day's change or gap, else "". `later`:
+    what is measured lies on a later day; otherwise the day itself is meant ("on days down 1% or more")."""
+    s = _sizes(c)
+    if s is None:
         return ""
-    ends, x, down = (_named(left.get("from")), _named(left.get("to"))), float(right["value"]), c["op"].startswith("<")
-    what = {("prev_close", "open"): "gap", ("prev_close", "close"): "day"}.get(ends)
-    if not what or (x >= 0 if down else x <= 0):
+    down, x = s[2].startswith("<"), s[3]
+    what = {("prev_close", "open"): "gap", ("prev_close", "close"): "day", ("earlier_close", "prev_close"): "before"}.get(s[:2])
+    if not what or (x > 0 if down else x < 0) or (x == 0 and s[2].endswith("=")):  # "at most 1% up" is no fall, and "not up" may be flat
         return ""
-    size = f"{plain(abs(x))}% or more" if c["op"].endswith("=") else f"more than {plain(abs(x))}%"
-    return f"after a gap {'down' if down else 'up'} of {size}" if what == "gap" else f"after a {'fall' if down else 'rise'} of {size}"
+    size = "" if x == 0 else f"{plain(abs(x))}% or more" if s[2].endswith("=") else f"more than {plain(abs(x))}%"
+    if what == "gap":
+        return f"after a gap {'down' if down else 'up'}" + (f" of {size}" if size else "")
+    if what == "day" and not later:
+        return f"on days {'down' if down else 'up'} {size}" if size else f"on {'down' if down else 'up'} days"
+    if not size:
+        return f"after {'a down' if down else 'an up'} day"
+    return f"after a {'fall' if down else 'rise'} of {size}" + (" the day before" if what == "before" else "")
 
 
-_OUTCOMES = {("close", ">", "open"): "it closes above its open", ("close", "<", "open"): "it closes below its open", ("next_close", ">", "close"): "the next day is up",
-             ("next_close", "<", "close"): "the next day is down", ("close", ">", "prev_close"): "it closes up on the day", ("close", "<", "prev_close"): "it closes down on the day",
-             ("next_open", ">", "close"): "it opens higher the next day", ("next_open", "<", "close"): "it opens lower the next day"}
+def _streak(c: Any, later: bool) -> str:
+    """"after 3 or more down days in a row"."""
+    left, op, right = _compared(c)
+    if left.get("type") != "streak" or right.get("type") != "number" or op not in (">=", ">"):
+        return ""
+    s = _sizes(left.get("of"))
+    if s is None or s[:2] != ("prev_close", "close") or s[2] not in ("<", ">") or s[3] or not (left.get("ending_day") == -1 or (left.get("ending_day") == 0 and later)):
+        return ""
+    n = float(right["value"]) + (1 if op == ">" else 0)
+    return f"after {int(n)} or more {'down' if s[2] == '<' else 'up'} days in a row" if n == int(n) and n > 1 else ""
+
+
+def _phrase(c: Any, later: bool = True) -> str:
+    """One condition as words that follow what is measured or traded: "on Mondays", "after a gap up", "when the price at 10:00 is
+    above the open". "" for one this version cannot read."""
+    special = _candle([c]) or _flat(c) or _move(c) or _after(c, later) or _streak(c, later)
+    if special:
+        return special
+    try:
+        w = _reader()
+        text = _said(w.R.condition(w.condition(c)))
+    except Exception:  # noqa: BLE001  (an older plan this version does not read: the count says enough)
+        return ""
+    if c.get("type") == "dates" and not c.get("day"):
+        ds = c.get("dates") or []
+        return f"on {ds[0]}" if len(ds) == 1 else f"on {len(ds):,} listed dates"
+    if m := re.fullmatch(rf"the session is (not )?an? ({_NAMED_DAYS})", text):
+        days = _and([f"{d}s" for d in re.findall(r"[A-Z]\w+day", m[2])])
+        return f"except on {days}" if m[1] else f"on {days}"
+    if m := re.fullmatch(r"the session is (in .+?|one of .+?|the .+?) of its (month|year)", text):
+        return f"{'' if m[1].startswith('in ') else 'on '}{m[1]} of the {m[2]}"
+    if m := re.fullmatch(r"the session is (in [A-Z\d].*)", text):
+        return m[1]
+    return f"when {text}"
+
+
+def _count(conds: list) -> str:
+    return "" if not conds else "on some days" if len(conds) == 1 else f"under {len(conds)} conditions"
+
+
+def _where(conds: list, later: bool = True) -> list[str]:
+    """The conditions in words, and then only how many there are. Never nothing when there is one."""
+    count = _count(conds)
+    if not conds:
+        return [""]
+    said = [_phrase(c, later) for c in conds]
+    if not all(said):
+        return [count]
+    try:  # the reading says two limits of one value as a range: "is between 15 and 20"
+        w = _reader()
+        whole, each = w.R.conds([w.condition(c) for c in conds]), [w.R.condition(w.condition(c)) for c in conds]
+        if len(whole) < len(conds):
+            said = [said[each.index(t)] if t in each else f"when {_said(t)}" for t in whole]
+    except Exception:  # noqa: BLE001  (an older plan: each condition on its own)
+        pass
+    rank = lambda t: 0 if t.startswith(("on ", "in ", "except ")) else 1 if t.startswith("after ") else 2 if t.startswith("when ") else 3  # noqa: E731
+    said.sort(key=rank)
+    out = said[0]
+    for before, t in zip(said, said[1:]):
+        same = rank(before) == rank(t)
+        out += ", " + t if rank(t) == 3 else " and " + (t.split(" ", 1)[1] if rank(t) in (1, 2) else t) if same else " " + t
+    return [out, count]
+
+
+def _joined(what: str, where: str) -> str:
+    """What is measured and its condition, with a comma where the two would run into each other."""
+    if not where:
+        return what
+    comma = "," in what or what.startswith(("The ", "List ")) or re.search(r"(after the open|later|day before)$", what) or where.startswith(("moves of", "days flat"))
+    return what + (", " if comma else " ") + where
+
+
+_OUTCOMES = {("open", ">", "close"): "it closes above its open", ("open", "<", "close"): "it closes below its open", ("close", ">", "next_close"): "the next day is up",
+             ("close", "<", "next_close"): "the next day is down", ("prev_close", ">", "close"): "it closes up on the day", ("prev_close", "<", "close"): "it closes down on the day",
+             ("close", ">", "next_open"): "it opens higher the next day", ("close", "<", "next_open"): "it opens lower the next day"}
 
 
 def _outcome(c: Any) -> str:
-    c = c if isinstance(c, dict) else {}
-    return _OUTCOMES.get((_named(c.get("left")), c.get("op"), _named(c.get("right"))), "") if c.get("type") == "compare" else ""
+    s = _sizes(c)
+    return _OUTCOMES.get((s[0], s[2], s[1]), "") if s and not s[3] else ""
 
 
-def _exits(x: dict) -> str:
+# ----------------------------------------------------------------------------- a backtest
+def _exits(x: dict) -> list[str]:
     out = []
     t, s = x.get("profit_target") or {}, x.get("stop_loss") or {}
     if t:
-        out.append(f"+{plain(t['percent'])}%" if t.get("percent") else f"+${plain(t['dollars'])}" if t.get("dollars") else f"{plain(t['multiple'])}\u00d7 target" if t.get("multiple") else "target")
+        out.append(f"+{plain(t['percent'])}%" if t.get("percent") else f"+{_dollars(t['dollars'])}" if t.get("dollars") else f"{plain(t['multiple'])}\u00d7 target" if t.get("multiple") else "target")
     if s:
-        out.append(f"\u2212{plain(s['percent'])}%" if s.get("percent") else f"\u2212${plain(s['dollars'])}" if s.get("dollars") else f"{plain(s['multiple'])}\u00d7 stop" if s.get("multiple") else "stop")
-    if x.get("underlying_up") or x.get("underlying_down"):
-        out.append("price stop")
+        out.append(f"\u2212{plain(s['percent'])}%" if s.get("percent") else f"\u2212{_dollars(s['dollars'])}" if s.get("dollars") else f"{plain(s['multiple'])}\u00d7 stop" if s.get("multiple") else "stop")
+    up, down = x.get("underlying_up"), x.get("underlying_down")
+    if up or down:
+        out.append(f"out on a {plain(up)}% move" if up == down else "out if it " + _and([f"rises {plain(up)}%" if up else "", f"falls {plain(down)}%" if down else ""], "or"))
     late = int(x.get("sessions_later") or 0)
     if x.get("time"):
-        at = _clock(x["time"])
-        out.append(f"out at {at}" + (f", {_n(late, 'session')} later" if late else " on expiry day" if x.get("on_expiration_day") else ""))
+        out.append(f"out {_at(x['time'])}" + (" the next day" if late == 1 else f" {late} sessions later" if late else " on expiry day" if x.get("on_expiration_day") else ""))
     elif x.get("after_minutes"):
         out.append(f"out after {x['after_minutes']} min")
     elif x.get("hold_to_expiration"):
         out.append("held to expiry")
-    return ", ".join(out)
+    return out
 
 
-def _when(e: dict, x: dict) -> str:
-    """"09:35 to 15:30": when it is opened and, for a plan closed by the clock on the same day, when it is closed."""
-    at = [_clock(a) for a in e.get("at") or []]
-    first = f"at {at[0]}" if len(at) == 1 else f"{len(at)} times a day" if at else "on a trigger" if e.get("trigger") else ""
+def _trigger(t: dict) -> list[str]:
+    """"when it first reaches 0.3% above the open between 09:45 and 11:00", and then less of it."""
+    try:
+        w = _reader()
+        n = w.trigger(t)
+        what = f"when it first {'reaches' if n.event.side.startswith('at_or') else 'passes'} {_said(w.R.priced(n.event.level))}"
+        return [what + _said(w.R.window(n.from_, n.to)), what, "on a trigger"]
+    except Exception:  # noqa: BLE001  (an older plan)
+        return ["on a trigger"]
+
+
+def _when(e: dict, x: dict) -> list[str]:
+    """"09:35 to 15:30, +50%": when it is opened and how it is closed, and then less of it."""
+    at, ways = [_clock(a) for a in e.get("at") or []], _exits(x)
     if len(at) == 1 and x.get("time") and not x.get("sessions_later") and not x.get("on_expiration_day"):
-        others = _exits({k: v for k, v in x.items() if k != "time"})
-        return f"{at[0]} to {_clock(x['time'])}" + (f", {others}" if others else "")
-    tail = _exits(x)
-    return ", ".join(t for t in (first, tail) if t)
+        first, ways = [f"{at[0]} to {_clock(x['time'])}"], _exits({k: v for k, v in x.items() if k != "time"})
+    elif at:
+        first = ([_at(e["at"][0])] if len(at) == 1 else [f"at {_and(at)}"] if len(at) <= 3 else []) + ([f"{len(at)} times a day"] if len(at) > 1 else [])
+    else:
+        first = _trigger(e["trigger"]) if e.get("trigger") else [""]
+    said = [", ".join(y for y in (f, *ways) if y) for f in first]
+    return said + ([", ".join(y for y in (first[-1], f"{len(ways)} ways out") if y)] if len(ways) > 1 else [])
 
 
-def _where(conds: list) -> str:
-    """One short condition in words, or how many there are."""
-    if not conds:
-        return ""
-    if len(conds) == 1:
-        c = _candle(conds) or _move(conds[0]) or _after(conds[0])
-        if c:
-            return c
-        try:
-            from pydantic import TypeAdapter
+def _costs(c: Any) -> list[str]:
+    """What it is charged when that is not the usual assumption, which is not said: costs tell two results of one rule apart."""
+    from strata.plan.schema import Costs
+    c = c if isinstance(c, dict) else {}
+    usual = Costs()
+    fee, pct, more = (float(c[k]) if c.get(k) is not None else getattr(usual, k) for k in ("commission_per_contract", "slippage_percent", "slippage_dollars"))
+    said = []
+    if not (fee or pct or more):
+        return ["no costs"]
+    if fee != usual.commission_per_contract:
+        said.append(f"commission {money(fee, True) if round(fee, 2) == fee else _dollars(fee)}" if fee else "no commission")
+    if (pct, more) != (usual.slippage_percent, usual.slippage_dollars):
+        said.append("slippage " + " + ".join(([f"{plain(pct)}%"] if pct else []) + ([f"{_dollars(more)} a share"] if more else [])) if pct or more else "no slippage")
+    return [", ".join(said), "custom costs"] if said else [""]
 
-            from strata.plan import render as R
-            from strata.plan import schema as S
-            text = R.condition(TypeAdapter(S.Condition).validate_python(conds[0]))
-            if len(text) <= 62:
-                return f"when {text}"
-        except Exception:  # noqa: BLE001  (an older plan this version does not read: the count says enough)
-            pass
-        return "on some days"
-    return f"under {len(conds)} conditions"
+
+def _what(p: dict) -> list[str]:
+    """What is traded, from the fullest words to the shortest."""
+    positions = [x for x in p.get("positions") or [] if isinstance(x, dict)]
+    if len(positions) < 2:
+        one = positions[0] if positions else p
+        what = _opened(one.get("legs") or [], int(one.get("shares") or 0))
+        return [_joined(what, w) for w in _where(one.get("when") or [])] if positions else [what]
+    legs, shares = [x.get("legs") or [] for x in positions], [int(x.get("shares") or 0) for x in positions]
+    whens = [x.get("when") or [] for x in positions]
+    candles, forms = [_candle(w) for w in whens], []
+    if len(positions) == 2:
+        same = all(len(l) == 1 for l in legs) and not any(shares) and len({(l[0].get("side"), _expiry(l), _strike(l[0])) for l in legs}) == 1
+        opposite = all(candles) and candles[0].replace("green", "red") == candles[1].replace("green", "red") and candles[0] != candles[1]
+        if same and opposite:  # one trade whose direction the candle picks
+            return [f"{_opened(legs[0], 0)} {candles[0]}, {legs[1][0].get('right')} after a {'red' if ' red ' in candles[1] else 'green'} one"]
+        said = [_where(w)[0] for w in whens]
+        once = _expiry(legs[0]) == _expiry(legs[1])  # one expiry is said once
+        forms.append(" or ".join(_joined(_opened(l, s, not (i and once)), w) for i, (l, s, w) in enumerate(zip(legs, shares, said))))
+        if all(len(l) == 1 for l in legs) and not any(shares):
+            forms.append(" or ".join(_joined(f"{'sold ' if l[0].get('side') == 'sell' else ''}{l[0].get('right')}s", w) for l, w in zip(legs, said)))
+        named = [_label(x.get("label")) for x in positions]
+        forms += [" or ".join(named)] if all(named) else []
+    own = ", each on its own condition" if any(whens) else ""
+    names = ", ".join(dict.fromkeys(structure(l, s) for l, s in zip(legs, shares)))
+    return forms + [f"{len(positions)} positions ({names}){own}", f"{len(positions)} positions{own}"]
 
 
 def _backtest(p: dict) -> str:
-    sym, positions = p.get("symbol") or "", [x for x in p.get("positions") or [] if isinstance(x, dict)]
     entry = p.get("entry") or {}
-    where, when = _where(entry.get("where") or []), _when(entry, p.get("exits") or {})
-    if len(positions) >= 2:
-        legs = [x.get("legs") or [] for x in positions]
-        names = [structure(l, int(x.get("shares") or 0)) for l, x in zip(legs, positions)]
-        candles = [_candle(x.get("when")) for x in positions]
-        single = all(len(l) == 1 for l in legs) and len({(l[0].get("side"), _expiry(l), n.rsplit(" ", 1)[0]) for l, n in zip(legs, names)}) == 1
-        if len(positions) == 2 and all(candles) and single:  # one trade whose direction the candle picks
-            first, second = names[0], legs[1][0].get("right")
-            what = f"{_verb(legs[0], 0)} {_expiry(legs[0])} {first} {candles[0]}, {second} {candles[1].replace(' candle', ' one')}"
-        elif len(positions) == 2 and all(candles):
-            what = " or ".join(f"{n} {c}" for n, c in zip(names, candles))
-        else:
-            named = [_label(x.get("label")) for x in positions]
-            what = " or ".join(named) if len(positions) == 2 and all(named) else f"{len(positions)} positions ({', '.join(dict.fromkeys(names))})"
-    else:
-        one = positions[0] if positions else p
-        legs1, shares = one.get("legs") or [], int(one.get("shares") or 0)
-        exp = _expiry(legs1) if legs1 else ""
-        what = f"{_verb(legs1, shares)} {exp + ' ' if exp else ''}{structure(legs1, shares)}".strip()
-        if positions and _where(one.get("when") or []):
-            what += f" {_where(one['when'])}"
-    text = ", ".join(x for x in (what.strip(), when, where) if x)
-    return f"{sym}: {_cap(' '.join(text.split()))}"
+    say = lambda xs: f"{p.get('symbol') or ''}: " + _cap(", ".join(" ".join(x.split()) for x in xs if x))  # noqa: E731
+    return _fit([_what(p), _when(entry, p.get("exits") or {}), _where(entry.get("where") or []), _costs(p.get("costs"))], (3, 1, 0, 2), say)
 
 
 # ----------------------------------------------------------------------------- studies
+def _noun(v: Any) -> str:
+    """A value as what an average is taken of: "change from the previous close to the close"."""
+    text = _said(_reader().R.value(v))
+    return text[4:] if text.startswith("the ") else f"of {text}"
+
+
+def _measure(m: dict) -> list[str]:
+    """What is counted or measured, from the fullest words to the shortest."""
+    if m.get("type") == "frequency" and _outcome(m.get("outcome")):
+        return [f"How often {_outcome(m['outcome'])}"]
+    try:
+        w = _reader()
+        R, n = w.R, w.measure(m)
+    except Exception:  # noqa: BLE001  (an older plan)
+        return ["Study"]
+    if n.type == "frequency":
+        return [f"How often {_said(R.condition(n.outcome))}"]
+    if n.type == "statistics":
+        what = f"Average {_noun(n.value)}"
+        return list(dict.fromkeys([what, what.replace("change from the previous close to the close", "close-to-close change")]))
+    if n.type == "time_distribution":
+        if n.value.type in ("time_of", "first_time"):
+            return [f"When {_said(R.event(n.value))}, in {n.bucket_minutes}-minute parts"]
+        return [f"In which {n.bucket_minutes}-minute part of the day {_said(R.value(n.value))} falls"]
+    if n.type == "path":
+        what = f"Typical path of the price from {_said(R.at(n.from_))} to {_said(R.at(n.to))}" + (f" against {_said(R.value(n.relative_to))}" if n.relative_to is not None else "")
+        return [what] if n.step_minutes == type(n).model_fields["step_minutes"].default else [f"{what}, in {n.step_minutes}-minute steps", what]
+    if n.type == "race":
+        a, b = (_said(R.priced(x.level)) for x in (n.a, n.b))
+        way = lambda x: "up to" if x.side.endswith("above") else "down to"  # noqa: E731
+        during = _said(R.window(n.from_, n.to)).strip()
+        return [f"Which comes first{' ' + during if during else ''}, {way(n.a)} {a} or {way(n.b)} {b}", f"Which comes first, {a} or {b}" + (f", {during}" if during else "")]
+    if n.type == "rows":
+        first = _noun(n.columns[0].value) if n.columns else ""
+        if first and n.order.startswith("first_column"):
+            most = f"with the {'largest' if n.order.endswith('desc') else 'smallest'} {first}"
+            return [f"The day {most}" if n.limit == 1 else f"The {n.limit:,} days {most}"]
+        few = n.limit != type(n).model_fields["limit"].default
+        what = "List of the " + ((f"latest {_n(n.limit, 'day')}" if n.order == "date_desc" else f"first {_n(n.limit, 'day')}") if few else "days")
+        return [f"{what} with the {first}", what] if first else [what]
+    return ["How many sessions"]
+
+
+def _looks_ahead(m: Any) -> bool:
+    """Whether a measure reads a later session than the one its conditions are about."""
+    if isinstance(m, dict):
+        return any(isinstance(m.get(k), int) and m[k] > 0 for k in ("day", "ending_day", "offset")) or any(_looks_ahead(v) for v in m.values())
+    return isinstance(m, list) and any(_looks_ahead(v) for v in m)
+
+
+def _group(g: dict, later: bool) -> str:
+    """A group by its own condition and period: "Mondays", "days with a gap up of 0.5% or more", "2016 through 2019". "" when only a count could be said."""
+    conds, out = g.get("where") or [], ""
+    if conds:
+        out = _where(conds, later)[0]
+        if out == _where(conds, later)[-1]:
+            return ""
+        out = re.sub(r"^after (?=a gap|a green|a red)", "with ", out)
+        out = out[3:] if out.startswith("on ") else f"days {out}" if not out.startswith("days ") else out
+    if g.get("period"):
+        try:
+            w = _reader()
+            out = f"{out} {_said(w.R.period(w.period(g['period'])))}".strip()
+        except Exception:  # noqa: BLE001  (an older plan)
+            return ""
+    return out or "all days"
+
+
+def _groups(groups: list[dict], later: bool) -> list[str]:
+    """", Mondays against Fridays", and then only how many groups there are."""
+    if not groups:
+        return [""]
+    if len(groups) == 1:
+        return [f", {_group(groups[0], later) or 'one group'}", ", one group"]
+    out = []
+    for names in ([_group(g, later) for g in groups], [_label(g.get("label")) for g in groups]):
+        if all(names) and len(set(names)) == len(names):
+            out.append(", " + (" against ".join(names) if len(names) == 2 else f"{_and(names)} compared"))
+    return out + [f", {len(groups)} groups compared"]
+
+
+def _split(s: Any) -> list[str]:
+    s = s if isinstance(s, dict) else {}
+    if not s:
+        return [""]
+    if s.get("type") in ("weekday", "month", "quarter", "year"):
+        return [f", by {s['type']}"]
+    try:
+        w = _reader()
+        return [f", by bands of the {_noun(w.split(s).value)}", ", in bands"]
+    except Exception:  # noqa: BLE001  (an older plan)
+        return [", in bands"]
+
+
 def _study(p: dict) -> str:
-    sym, m = p.get("symbol") or "", p.get("measure") or {}
-    groups = [g for g in p.get("groups") or [] if isinstance(g, dict)]
-    where = p.get("where") or []
-    names = [_label(g.get("label")) for g in groups]
-    own = [bool(g.get("measure")) for g in groups]
+    m, groups = p.get("measure") or {}, [g for g in p.get("groups") or [] if isinstance(g, dict)]
+    names, own = [_label(g.get("label")) for g in groups], [g.get("measure") for g in groups]
+    later = _looks_ahead([m, *(x for x in own if x)])
     if len(groups) >= 2 and any(own) and names[0]:  # each group counts a thing of its own: the first is what was asked
         other = next((n for n in names[1:] if n and ALWAYS.search(n)), next((n for n in names[1:] if n), ""))
-        return f"{sym}: {_cap(names[0])}" + (f" against {other[:1].lower() + other[1:]}" if other else "")
-    try:
-        from pydantic import TypeAdapter
-
-        from strata.plan import render as R
-        from strata.plan import schema as S
-        kind = m.get("type")
-        if kind == "frequency":
-            what = f"How often {_outcome(m['outcome']) or R.condition(TypeAdapter(S.Condition).validate_python(m['outcome']))}"
-        elif kind == "count":
-            what = "How many sessions"
-        else:
-            what = _cap(R.measure(TypeAdapter(S.Measure).validate_python(m)))
-    except Exception:  # noqa: BLE001  (an older plan)
-        what = "Study"
-    c = _where(where)
-    split = p.get("split_by") or {}
-    by = f", by {split['type']}" if split.get("type") in ("weekday", "month", "quarter", "year") else ", in bands" if split else ""
-    return f"{sym}: {what}" + (f" {c}" if c else "") + by
+        what, versus = [_cap(names[0]) + (f" against {other[:1].lower() + other[1:]}" if other else "")], [""]
+        say = lambda xs: f"{p.get('symbol') or ''}: {xs[0]}" + (f", {xs[1]}" if xs[1] else "") + xs[2] + xs[3]  # noqa: E731
+    else:
+        what, versus = _measure(own[0] if own and all(own) else m), _groups(groups, later)
+        say = lambda xs: f"{p.get('symbol') or ''}: {_joined(_cap(xs[0]), xs[1])}{xs[2]}{xs[3]}"  # noqa: E731
+    return _fit([what, _where(p.get("where") or [], later), versus, _split(p.get("split_by"))], (3, 0, 2, 1), say)
 
 
 # ----------------------------------------------------------------------------- futures
 def _distance(d: Any) -> str:
     d = d if isinstance(d, dict) else {}
-    for key, unit in (("points", " points"), ("ticks", " ticks"), ("percent", "%"), ("atr", " ATR")):
+    for key, unit in (("points", "point"), ("ticks", "tick")):
         if d.get(key):
-            return f"{plain(float(d[key]))}{unit}"
-    return ""
+            return f"{plain(float(d[key]))} {unit}{'' if d[key] == 1 else 's'}"
+    if d.get("atr"):
+        bars = int(d.get("atr_bars") or 14)
+        return f"{plain(float(d['atr']))} {'daily ' if d.get('atr_of') == 'day' else ''}ATR" + (f" of {bars}" if bars != 14 else "")
+    return f"{plain(float(d['percent']))}%" if d.get("percent") else ""
 
 
 def _window(w: Any) -> str:
+    """"London", "London until 09:30", "15:00 Tokyo to 16:00"."""
     w = w if isinstance(w, dict) else {}
-    if w.get("session"):
-        return SESSION_NAMES.get(w["session"], w["session"])
     a, b = _clock(w.get("start")), _clock(w.get("end"))
+    if w.get("session"):
+        return SESSION_NAMES.get(w["session"], w["session"]) + (f" from {a}" if a else "") + (f" until {b}" if b else "")
     return f"{a} to {b}" if a and b else ""
+
+
+def _during(w: Any) -> str:
+    text = _window(w)
+    return "" if not text else f" in {text}" if (w or {}).get("session") else f" from {text}"
 
 
 def _futures_entry(e: dict) -> str:
@@ -329,47 +753,89 @@ def _futures_entry(e: dict) -> str:
     if kind == "at_time":
         return f"at {_clock(e.get('at'))}"
     if kind == "every":
-        w = _window(e.get("window"))
-        return f"every {e.get('minutes')} min" + (f" in {w}" if w else "")
+        return f"every {e.get('minutes')} min{_during(e.get('window'))}"
     if kind == "on_move":
-        return f"after a move of {_distance(e.get('move'))}"
+        return f"after a move of {_distance(e.get('move'))} within {e.get('within_minutes')} min{_during(e.get('window'))}"
     if kind == "on_break":
         side = {"high": "high", "low": "low"}.get(str(e.get("side")), "range")
-        return f"on a break of the {_window(e.get('of'))} {side}"
+        return f"on a break of the {_window(e.get('of'))} {side}{_during(e.get('watch'))}"
     return ""
 
 
-def _futures(p: dict) -> str:
-    sym = p.get("symbol") or ""
-    if p.get("kind") == "futures_backtest":
-        x = p.get("exits") or {}
-        side = {"long": "Buy", "short": "Sell short", "random": "Random long or short", "alternate": "Alternate long and short", "follow": "Follow", "fade": "Fade"}.get(str(p.get("direction")), "Trade")
-        targets = [_distance(t.get("distance")) for t in x.get("targets") or []]
-        bits = [f"+{t}" for t in targets if t] + ([f"\u2212{_distance(x['stop'])}"] if x.get("stop") else [])
-        flat = f"flat by {_clock(x['flat_at'])}" if x.get("flat_at") else ""
-        return f"{sym}: {side} {_futures_entry(p.get('entry') or {})}" + (f", {' / '.join(bits)}" if bits else "") + (f", {flat}" if flat else "")
-    m = p.get("measure") or {}
+def _futures_exits(x: dict) -> list[str]:
+    targets = [_distance(t.get("distance")) for t in x.get("targets") or []]
+    trail, even = x.get("trail") or {}, x.get("break_even") or {}
+    ways = [y for y in (" / ".join([f"+{t}" for t in targets if t] + ([f"\u2212{_distance(x['stop'])}"] if x.get("stop") else [])),
+                        f"trailing {_distance(trail.get('distance'))}" if trail else "", f"break-even after {_distance(even.get('after'))}" if even else "",
+                        f"out after {x['max_minutes']} min" if x.get("max_minutes") else "", f"flat by {_clock(x['flat_at'])}" if x.get("flat_at") else "",
+                        "held overnight" if x.get("overnight") else "") if y]
+    n = len(ways) + max(0, len(targets) + bool(x.get("stop")) - 1)
+    return [", ".join(ways), f"{n} ways out"] if n > 1 else [", ".join(ways)]
+
+
+def _futures_costs(c: Any) -> list[str]:
+    """What it is charged when a plan names it: left out, a futures plan is charged this program's assumption."""
+    c = c if isinstance(c, dict) else {}
+    fee, ticks, target = c.get("commission_per_side"), c.get("slippage_ticks"), c.get("slippage_ticks_target") or 0
+    ticks = 1 if ticks is None else ticks
+    if fee == 0 and not ticks and not target:
+        return ["no costs"]
+    said = ([] if fee is None else [f"commission {money(fee, True) if round(fee, 2) == fee else _dollars(fee)} a side" if fee else "no commission"]) + \
+           ([] if ticks == 1 else [f"slippage {_n(ticks, 'tick')}" if ticks else "no slippage"]) + ([f"{_n(target, 'tick')} on targets"] if target else [])
+    return [", ".join(said), "custom costs"] if said else [""]
+
+
+def _moved(m: Any) -> str:
+    """"rose 50 points or more" for the size of a window's move."""
+    m = m if isinstance(m, dict) else {}
+    key = next((k for k in ("points", "percent", "sigma") if m.get(k) is not None), None)
+    if key is None:
+        return "moved"
+    x, up = float(m[key]), m.get("op") == ">="
+    size = f"{plain(abs(x))}{'%' if key == 'percent' else ' point' if key == 'points' else ' standard deviation'}{'s' if key != 'percent' and abs(x) != 1 else ''}"
+    if x and up == (x > 0):
+        return f"{'rose' if up else 'fell'} {size} or more"
+    return f"was {'at least' if up else 'at most'} {'up' if x > 0 else 'down'} {size}" if x else f"was {'not down' if up else 'not up'}"
+
+
+def _futures_measure(m: dict) -> list[str]:
     kind = m.get("type")
     if kind == "first_passage":
         side = {"short": " short", "both": " either way", "random": " random side"}.get(str(m.get("side")), "")
-        return f"{sym}: +{_distance(m.get('target'))} before \u2212{_distance(m.get('stop'))}{side}, {_futures_entry(m.get('entries') or {})}"
+        return [f"+{_distance(m.get('target'))} before \u2212{_distance(m.get('stop'))}{side}, {_futures_entry(m.get('entries') or {})}"]
     if kind == "sessions":
-        return f"{sym}: {' against '.join(_window(w) for w in m.get('windows') or [])}"
+        names = [_window(w) for w in m.get("windows") or []]
+        return [" against ".join(names) if len(names) <= 2 else f"{_and(names)} compared", f"{len(names)} parts of the day compared"]
     if kind == "level_break":
-        return f"{sym}: After a break of the {_window(m.get('of'))} range, continue or reverse"
+        side = {"high": "high", "low": "low"}.get(str(m.get("side")), "range")
+        return [f"After a break of the {_window(m.get('of'))} {side}{_during(m.get('watch'))}, continue or reverse", f"After a break of the {_window(m.get('of'))} {side}, continue or reverse"]
     if kind == "opening_range":
-        return f"{sym}: The first {m.get('minutes', 30)} minutes from {_clock(m.get('start') or {'clock': '09:30'})}"
+        return [f"The first {m.get('minutes', 30)} minutes from {_clock(m.get('start') or {'clock': '09:30'})}"]
     if kind == "session_conditional":
-        return f"{sym}: {_window(m.get('then'))} after a move in {_window(m.get('given'))}"
+        return [f"{_window(m.get('then'))} after {_window(m.get('given'))} {_moved(m.get('move'))}"]
     if kind == "relationship":
-        return f"{sym}: How it moves with {m.get('other')}"
+        return [f"How it moves with {m.get('other')}{_during(m.get('window'))}"]
     if kind == "time_profile":
-        return f"{sym}: Movement by time of day"
+        return [f"Movement by time of day{_during(m.get('window')) if (m.get('window') or {}).get('session') != 'eth' else ''}"]
     if kind == "time_to_move":
-        return f"{sym}: How long a move takes"
+        moves = _and([plain(float(x)) for x in m.get("moves") or []], "or")
+        way = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
+        return [f"How long a move{way} of {moves} points takes, {_futures_entry(m.get('entries') or {})}"] if moves else ["How long a move takes"]
     if kind == "excursion":
-        return f"{sym}: How far it goes for and against, {_futures_entry(m.get('entries') or {})}"
-    return f"{sym}: Futures study"
+        return [f"How far it goes for and against, {_futures_entry(m.get('entries') or {})}"]
+    return ["Futures study"]
+
+
+def _futures(p: dict) -> str:
+    days = "on " + _and([f"{DAYS[d]}s" for d in p.get("weekdays") or [] if d in DAYS]) if p.get("weekdays") else ""
+    say = lambda xs: f"{p.get('symbol') or ''}: " + ", ".join(x for x in xs if x)  # noqa: E731
+    if p.get("kind") != "futures_backtest":
+        return _fit([_futures_measure(p.get("measure") or {}), [days]], (0,), say)
+    side = {"long": "Buy", "short": "Sell short", "random": "Random long or short", "alternate": "Alternate long and short", "follow": "Follow", "fade": "Fade"}.get(str(p.get("direction")), "Trade")
+    entry = _futures_entry(p.get("entry") or {})
+    if side in ("Follow", "Fade"):
+        entry = re.sub(r"^(after|on) ", "", entry)
+    return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), [days], _futures_costs(p.get("costs"))], (3, 1), say)
 
 
 def title(plan: Any) -> str:
@@ -379,7 +845,9 @@ def title(plan: Any) -> str:
         kind = str(p.get("kind") or "")
         text = _futures(p) if kind.startswith("futures") else _backtest(p) if kind == "backtest" else _study(p)
     except Exception:  # noqa: BLE001  (a stored plan of another version, or a damaged one)
-        text = f"{p.get('symbol') or ''} {str(p.get('kind') or 'result').replace('_', ' ')}".strip()
+        entry = p.get("entry")
+        conds = p.get("where") or (entry.get("where") if isinstance(entry, dict) else None)
+        text = " ".join(x for x in (str(p.get("symbol") or ""), str(p.get("kind") or "result").replace("_", " "), _count(conds) if isinstance(conds, list) else "") if x)
     return _cut(text)
 
 

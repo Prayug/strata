@@ -265,9 +265,25 @@ def _ids(x: Any) -> list[str]:
     return [str(i) for i in x if isinstance(i, str) and RESULT_ID.match(i)] if isinstance(x, list) else []
 
 
+# what a page wrote behind the question until V14, once for every change in a row: "... (changed: a; b) (changed: c)"
+_WRITTEN_BEHIND = re.compile(r"^(.*?)((?: \(changed: (?:[^()]|\([^()]*\))*\))+)$", re.S)
+_ONE_CHANGE = re.compile(r" \(changed: ((?:[^()]|\([^()]*\))*)\)")
+
+
+def asked_and_changed(question: Any, origin: Any) -> tuple[str, list[str]]:
+    """(the question as it was typed, what was changed in the plan of the result this one was run again from). Only the last
+    change is this result's own: the ones before it belong to the results in between."""
+    q, o = str(question or ""), origin if isinstance(origin, dict) else {}
+    if isinstance(o.get("changes"), list):
+        return q, [str(x) for x in o["changes"]]
+    m = _WRITTEN_BEHIND.match(q) if o.get("run_again_from") else None
+    return (m[1], [x.strip() for x in _ONE_CHANGE.findall(m[2])[-1].split("; ") if x.strip()]) if m else (q, [])
+
+
 def _result_entry(h: dict) -> dict:
     rid = str(h["result_id"])
     origin = h.get("origin") if isinstance(h.get("origin"), dict) else None
+    asked, changes = asked_and_changed(h.get("question"), origin)
     source, label = _source_of(origin)
     if origin is not None:
         uses, consulted, seq = _ids(origin.get("uses")), _ids(origin.get("consulted")), origin.get("seq")
@@ -276,7 +292,7 @@ def _result_entry(h: dict) -> dict:
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
-            "title": _title_of(rid, h), "question": str(h.get("question") or ""), "headline": public_head(h).get("headline") or "",
+            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "",
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
@@ -718,7 +734,7 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] == kind]
     needle = (q or "").strip().lower()[:200]
     if needle:
-        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e.get("question"), e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e["symbol"], e["_id"], e["_reading"]))]
     keep = {e["group"] for e in items}
     return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "groups": [g for g in groups if g["id"] in keep]}
 
@@ -800,7 +816,8 @@ def _base_view(rec: dict) -> dict:
     rid = rec.get("result_id")
     origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else None
     source, label = _source_of(origin)
-    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": rec.get("question") or "", "created": rec.get("created") or "",
+    asked, changes = asked_and_changed(rec.get("question"), origin)
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": asked, "changes": changes, "created": rec.get("created") or "",
             "symbol": rec.get("symbol"), "conclusion": None, "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
             "asset_class": rec.get("asset_class")}
     if rec.get("asset_class") == "future":
@@ -1097,7 +1114,8 @@ def _asked_again(rid: str) -> list[dict]:
         if isinstance(e, dict):
             source, label = _source_of(e.get("origin"))
             conv = (e.get("origin") or {}).get("conversation") if isinstance(e.get("origin"), dict) else None
-            out.append({"created": e.get("created") or "", "question": e.get("question") or "", "source": source, "source_label": label,
+            asked, changes = asked_and_changed(e.get("question"), e.get("origin"))
+            out.append({"created": e.get("created") or "", "question": asked, "changes": changes, "source": source, "source_label": label,
                         "conversation": conv if isinstance(conv, str) else None})
     return out
 
@@ -1297,7 +1315,8 @@ def card_of(rec: dict) -> dict:
     picture, for a withheld result only why it is withheld, and for a backtest that made no trade (status "empty", every
     check passed) its own headline, which says why there was none."""
     rid = rec.get("result_id")
-    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": rec.get("question") or "", "created": rec.get("created") or "",
+    asked, _ = asked_and_changed(rec.get("question"), rec.get("origin"))
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": asked, "created": rec.get("created") or "",
             "symbol": rec.get("symbol"), "status": "confirmed" if I.confirmed(rec) else "withheld",
             "answer": {"lead": "", "short": [], "figure": None}, "line": None, "picture": None, "why": None,
             "batch": _batch_of(rec), "row": None}
@@ -1955,7 +1974,9 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
     if any(r.get("kind") != "backtest" for r in recs):
         raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
     try:
-        out = CP.view(recs, costs)
+        # each is named by its label in the batch it was run in, else by its plan (compare.view reads the name from `question`): what
+        # somebody typed can be about the plan it was changed from
+        out = CP.view([{**r, "question": W.title(r.get("plan"))} for r in recs], costs)
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
     subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)
@@ -2026,7 +2047,8 @@ async def stream_events(disconnected: Callable[[], Awaitable[bool]], root: Path 
                 now.pop(name, None)  # written as we looked: try again next time
                 continue
             if isinstance(h, dict):
-                yield _event({"type": "result", "head": public_head(h)})
+                rid = str(h.get("result_id") or "")
+                yield _event({"type": "result", "head": {**public_head(h), "title": _title_of(rid, h) if RESULT_ID.match(rid) else ""}})
                 quiet = time.monotonic()
         seen = {**{k: v for k, v in seen.items() if k in now}, **now}
         if time.monotonic() - quiet >= keep_alive:

@@ -746,3 +746,309 @@ def test_rows_of_a_result_of_an_earlier_engine_are_checked_against_the_present_c
     edit_record(kit, rid, _raw=rec["_raw"])
     got = kit.call("get_rows", {"result_id": rid, "limit": 5})
     assert got["error"]["kind"] == "data_changed" and "it says no; now it is yes" in got["error"]["message"]
+
+
+# ------------------------------------------------------------------------------------------------ a result is named by its plan
+def stored_plan(p: dict) -> dict:
+    """A plan as a record keeps it: checked, with its defaults written out."""
+    from strata.plan import result as RS
+    return RS.plan_json(T.PLAN.validate_python(p))
+
+
+def named(p: dict) -> str:
+    from strata.plan import words
+    return words.title(stored_plan(p))
+
+
+def option(strike: dict, *, right: str = "call", side: str = "buy", expires: dict | None = None, id: str = "a", n: int = 1) -> dict:
+    return {"id": id, "right": right, "side": side, "strike": strike, "expiration": expires or {"days": 0}, "quantity": n}
+
+
+def trade(*legs: dict, **more) -> dict:
+    return {"kind": "backtest", "symbol": "SPY", "legs": list(legs), "entry": {"at": ["10:00"]}, "exits": {"time": "15:55"}, **more}
+
+
+def ask(measure: dict | None = None, **more) -> dict:
+    return {"kind": "study", "symbol": "SPY", "measure": measure or {"type": "frequency", "outcome": UP}, **more}
+
+
+ATM = {"type": "atm"}
+CHANGE = {"type": "statistics", "value": {"type": "change", "from": "prev_close", "to": "close"}}
+
+
+def is_(left, op: str, right) -> dict:
+    return {"type": "compare", "left": left, "op": op, "right": right}
+
+
+def at(clock: str) -> dict:
+    return {"type": "price", "at": {"clock": clock}}
+
+
+@pytest.mark.parametrize("plan, title", [
+    # a strike that is not at the money, and costs that are not the usual ones, tell two results of one rule apart
+    (trade(option(ATM)), "SPY: Same-day ATM call, 10:00 to 15:55"),
+    (trade(option({**ATM, "points": 5})), "SPY: Same-day call $5 above the money, 10:00 to 15:55"),
+    (trade(option({**ATM, "strikes": -2}, right="put")), "SPY: Same-day put 2 strikes below the money, 10:00 to 15:55"),
+    (trade(option({"type": "fixed", "strike": 500})), "SPY: Same-day 500 call, 10:00 to 15:55"),
+    (trade(option({"type": "premium", "dollars": 1.25})), "SPY: Same-day call near $1.25, 10:00 to 15:55"),
+    (trade(option({"type": "percent_otm", "percent": -1})), "SPY: Same-day 1% ITM call, 10:00 to 15:55"),
+    (trade(option(ATM), costs={"commission_per_contract": 1, "slippage_percent": 0}), "SPY: Same-day ATM call, 10:00 to 15:55, commission $1.00, no slippage"),
+    (trade(option(ATM), costs={"commission_per_contract": 0, "slippage_percent": 0}), "SPY: Same-day ATM call, 10:00 to 15:55, no costs"),
+    (trade(option(ATM), costs={"slippage_percent": 0.125, "slippage_dollars": 0.05}), "SPY: Same-day ATM call, 10:00 to 15:55, slippage 0.125% + $0.05 a share"),
+    # two options at one strike are a straddle, however the second strike is written; two strikes are a strangle
+    (trade(option(ATM), option({"type": "from_leg", "leg": "a", "points": 0}, right="put", id="b")), "SPY: Same-day ATM straddle, 10:00 to 15:55"),
+    (trade(option(ATM), option(ATM, right="put", id="b")), "SPY: Same-day ATM straddle, 10:00 to 15:55"),
+    (trade(option({"type": "delta", "delta": 0.3}, side="sell"), option({"type": "from_leg", "leg": "a", "strikes": 0}, right="put", side="sell", id="b")),
+     "SPY: Sold same-day 30-delta straddle, 10:00 to 15:55"),
+    (trade(option({"type": "percent_otm", "percent": 1}), option({"type": "percent_otm", "percent": 1}, right="put", id="b")), "SPY: Same-day 1% OTM strangle, 10:00 to 15:55"),
+    (trade(option({"type": "delta", "delta": 0.5}), option({"type": "delta", "delta": 0.5}, right="put", id="b")), "SPY: Same-day 50-delta strangle, 10:00 to 15:55"),
+    # a spread says whether it is sold or bought: a call costs more the lower its strike, a put the higher
+    (trade(option({"type": "delta", "delta": 0.2}, right="put", side="sell"), option({"type": "from_leg", "leg": "a", "points": -5}, right="put", id="b")),
+     "SPY: Sold same-day 20-delta put spread $5 wide, 10:00 to 15:55"),
+    (trade(option({"type": "delta", "delta": 0.2}, right="put"), option({"type": "from_leg", "leg": "a", "points": -5}, right="put", side="sell", id="b")),
+     "SPY: Bought same-day 20-delta put spread $5 wide, 10:00 to 15:55"),
+    (trade(option(ATM), option({"type": "from_leg", "leg": "a", "strikes": 3}, side="sell", id="b")), "SPY: Bought same-day ATM call spread 3 strikes wide, 10:00 to 15:55"),
+    (trade(option({"type": "fixed", "strike": 505}, side="sell"), option({"type": "fixed", "strike": 510}, id="b")), "SPY: Sold same-day 505/510 call spread, 10:00 to 15:55"),
+    (trade(option({"type": "delta", "delta": 0.3}, right="put", side="sell"), option({"type": "delta", "delta": 0.15}, right="put", id="b")),
+     "SPY: Sold same-day 30/15-delta put spread, 10:00 to 15:55"),
+    # a premium names no strike until the prices of the day are known, so nothing is claimed about which one is higher
+    (trade(option({"type": "premium", "dollars": 1}), option(ATM, side="sell", id="b")), "SPY: Same-day call spread, 10:00 to 15:55"),
+    # an opening candle says how long it is, so 5 and 15 minutes are two titles
+    (trade(option(ATM), entry={"at": ["09:45"], "where": [is_(at("09:45"), ">", "open")]}), "SPY: Same-day ATM call, 09:45 to 15:55, after a green 15-minute candle"),
+    # what is asked of a study comes first and short; its condition is always there
+    (ask(CHANGE), "SPY: Average change from the previous close to the close"),
+    (ask(CHANGE, where=[is_("open", "<", "prev_close")]), "SPY: Average change from the previous close to the close after a gap down"),
+    (ask(CHANGE, where=[is_("prev_day_change_percent", "<=", -1)]), "SPY: Average change from the previous close to the close after a fall of 1% or more the day before"),
+    (ask(where=[is_("day_change_percent", ">=", 1.5)]), "SPY: How often it closes above its open on days up 1.5% or more"),
+    (ask(where=[is_("close", ">", "prev_close")]), "SPY: How often it closes above its open on up days"),
+    (ask({"type": "frequency", "outcome": is_("next_close", ">", "close")}, where=[is_("day_change_percent", "<=", -1)]), "SPY: How often the next day is up after a fall of 1% or more"),
+    (ask(where=[{"type": "weekday", "days": ["mon", "fri"]}, is_("gap_percent", ">", 0.5)]), "SPY: How often it closes above its open on Mondays and Fridays after a gap up of more than 0.5%"),
+    (ask({"type": "frequency", "outcome": is_("close", "<", "prev_close")},
+         groups=[{"label": "A", "where": [{"type": "weekday", "days": ["mon"]}]}, {"label": "Fridays", "where": [{"type": "weekday", "days": ["fri"]}]}]),
+     "SPY: How often it closes down on the day, Mondays against Fridays"),
+    (ask({"type": "rows", "columns": [{"label": "x", "value": "day_change_percent"}], "order": "first_column", "limit": 10}, where=[{"type": "weekday", "days": ["mon"]}]),
+     "SPY: The 10 days with the smallest change from the previous close to the close, on Mondays"),
+    (ask({"type": "race", "a": {"level": {"type": "level", "percent": 1, "base": "prev_close"}, "side": "at_or_above"}, "b": {"level": "prev_close", "side": "at_or_below"}, "from": "10:30"},
+         where=[is_(at("10:30"), ">", "prev_close"), is_("gap_percent", ">", 0.5), {"type": "weekday", "days": ["tue"]}]),
+     "SPY: Which comes first, 1% above the previous close or the previous close, from 10:30 to the close, under 3 conditions"),
+])
+def test_a_title_says_what_the_plan_does(plan, title):
+    assert named(plan) == title and len(title) <= 118
+
+
+def _guide_plans() -> list[dict]:
+    from strata.futures import guide as FG
+    from strata.futures import plan as FP
+    from strata.futures import types as FT
+    from strata.plan import guide as G
+    futures = lambda o: FP.plan_json((FT.FuturesStudy if o["kind"] == "futures_study" else FT.FuturesBacktest).model_validate(o))  # noqa: E731
+    out = []
+    for text, read in ((G.guide("all"), stored_plan), (FG.GUIDE, futures)):
+        i = 0
+        while (i := text.find('{"kind"', i)) >= 0:
+            try:
+                o, n = json.JSONDecoder().raw_decode(text[i:])
+            except ValueError:
+                i += 1
+                continue
+            i += n
+            try:
+                out.append(read(o))
+            except Exception:  # noqa: BLE001  (the guide shows two plans that are refused on purpose)
+                continue
+    return out
+
+
+def test_no_title_loses_a_condition_or_runs_on():
+    """Every example of both plan guides: at most 118 characters, and a plan with a condition is never named like the same plan
+    without it, nor one with two conditions like the same plan with one of them."""
+    from strata.plan import words
+    plans = _guide_plans()
+    assert len(plans) > 40
+    seen = 0
+    for p in plans:
+        title = words.title(p)
+        assert len(title) <= 118, title
+        for path in (("where",), ("entry", "where"), ("weekdays",)):
+            holder = p
+            for key in path[:-1]:
+                holder = holder.get(key) or {}
+            conds = holder.get(path[-1]) or []
+            for i in range(len(conds)):
+                other = json.loads(json.dumps(p))
+                h = other
+                for key in path[:-1]:
+                    h = h[key]
+                h[path[-1]].pop(i)
+                assert words.title(other) != title, (title, conds[i])
+                seen += 1
+        for j, pos in enumerate(p.get("positions") or []):
+            if pos.get("when"):
+                other = json.loads(json.dumps(p))
+                other["positions"][j]["when"] = []
+                assert words.title(other) != title, title
+                seen += 1
+    assert seen > 25
+
+
+def test_a_long_condition_is_counted_and_never_cut():
+    """The condition does not fit: the title says that there is one. The thing that was measured may be cut, where it can be seen."""
+    from strata.plan import words
+    long = is_({"type": "math", "op": "subtract", "of": ["high", {"type": "math", "op": "multiply", "of": ["low", 1.0123]}]}, ">",
+               {"type": "rolling", "stat": "std", "value": {"type": "math", "op": "subtract", "of": ["close", "open"]}, "sessions": 33, "ending_day": -1})
+    assert named(ask(where=[long])).endswith("on some days")
+    two = named(ask({"type": "frequency", "outcome": {"type": "all", "of": [long, UP]}}, where=[long, long]))
+    assert len(two) <= 118 and two.endswith("under 2 conditions") and "\u2026" in two
+    assert words.title({"kind": "study", "symbol": "SPY", "where": [{"type": "no such thing"}], "measure": {"type": "frequency", "outcome": UP}}).endswith("on some days")
+
+
+FUTURES = {"kind": "futures_backtest", "symbol": "NQ", "bar_minutes": 5, "entry": {"type": "at_time", "at": "09:30"}, "direction": "long",
+           "exits": {"stop": 20, "targets": [{"distance": 40}], "flat_at": "16:00"}, "size": {"contracts": 1}}
+
+
+@pytest.mark.parametrize("more, title", [
+    ({}, "NQ: Buy at 09:30, +40 points / \u221220 points, flat by 16:00"),
+    ({"weekdays": ["mon", "wed"]}, "NQ: Buy at 09:30, +40 points / \u221220 points, flat by 16:00, on Mondays and Wednesdays"),
+    ({"costs": {"commission_per_side": 2.5, "slippage_ticks": 0}}, "NQ: Buy at 09:30, +40 points / \u221220 points, flat by 16:00, commission $2.50 a side, no slippage"),
+    ({"entry": {"type": "on_break", "of": "asia", "side": "high", "watch": {"session": "london", "end": "09:30"}}, "direction": "follow"},
+     "NQ: Follow a break of the Asia high in London until 09:30, +40 points / \u221220 points, flat by 16:00"),
+    ({"entry": {"type": "on_move", "move": 100, "within_minutes": 30, "window": "rth"}, "direction": "fade", "exits": {"stop": {"atr": 1.5}, "trail": {"distance": 1}}},
+     "NQ: Fade a move of 100 points within 30 min in regular hours, \u22121.5 ATR, trailing 1 point"),
+])
+def test_a_futures_title_says_when_it_trades_how_it_ends_and_its_own_costs(more, title):
+    from strata.futures import plan as FP
+    from strata.futures import types as FT
+    from strata.plan import words
+    assert words.title(FP.plan_json(FT.FuturesBacktest.model_validate({**FUTURES, **more}))) == title
+
+
+def test_the_label_of_a_group_names_it_only_when_the_plan_cannot():
+    """A label can be left behind when its group is changed: the condition itself comes first."""
+    g = [{"label": "Mondays", "where": [{"type": "weekday", "days": ["tue"]}]}, {"label": "Gaps up", "where": [is_("gap_percent", ">", 0)]}]
+    assert named(ask(groups=g)) == "SPY: How often it closes above its open, Tuesdays against days with a gap up"
+
+
+# ---- the question is kept as it was typed, and what a page changed is kept beside it
+ASKED = "Buy a call at ten, no commission and no slippage"
+
+
+def page(monkeypatch, tk):
+    """The plan routes over one toolkit, without the rest of the application."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from strata.api import plan_api
+    monkeypatch.setattr(plan_api, "_kit", lambda: tk)
+    app = FastAPI()
+    app.include_router(plan_api.router)
+    return TestClient(app)
+
+
+def run_from(web, plan: dict, question: str = ASKED, **more) -> str:
+    r = web.post("/api/plan/run", json={"plan": plan, "question": question, **more})
+    assert r.status_code == 200, r.text[:300]
+    return r.json()["result_id"]
+
+
+def at_costs(plan: dict, commission: float) -> dict:
+    return {**plan, "costs": {"commission_per_contract": commission, "slippage_percent": 0}}
+
+
+@pytest.fixture
+def changed_twice(tmp_path, monkeypatch):
+    """One rule asked for without costs, then changed on its page to 65 cents and then to a dollar a contract."""
+    tk, _, _, plan = _backtest_kit(tmp_path)
+    plan = {**plan, "period": {"start": "2024-03-25", "end": "2024-04-01"}}  # not the kit's own result, which nobody asked for
+    tk.origin = {"via": "website", "conversation": None}
+    _shown_from(monkeypatch, tk)
+    web = page(monkeypatch, tk)
+    one = run_from(web, at_costs(plan, 0))
+    two = run_from(web, at_costs(plan, 0.65), run_again_from=one, changes=["commission per contract ($): 0 \u2192 0.65"])
+    three = run_from(web, at_costs(plan, 1), run_again_from=two, changes=["commission per contract ($): 0.65 \u2192 1"])
+    assert len({one, two, three}) == 3
+    return tk, web, plan, one, two, three
+
+
+def test_a_plan_changed_twice_is_named_by_what_it_does_wherever_it_is_named(changed_twice):
+    tk, _, _, one, _, three = changed_twice
+    names = {
+        "entry": next(e for e in L.entries()["entries"] if e["ref"] == f"result:{three}")["title"],
+        "page": L.result_view(three)["title"],
+        "card": L.card_of(L.record(three))["title"],
+        "comparison": next(i for i in L.compare_view([one, three])["items"] if i["id"] == three)["label"],
+        "list of research": next(i for i in tk.call("list_research", {"kind": "result"})["items"] if i["ref"] == f"result:{three}")["title"],
+        "comparison given to the assistant": next(i for i in tk.call("compare_results", {"result_ids": [one, three]})["comparison"]["results"] if i["result_id"] == three)["label"],
+        "a result given to the assistant": tk.call("get_result", {"result_id": three})["title"],
+    }
+    for where, name in names.items():
+        assert name == "SPY: Same-day ATM call, 10:00 to 15:55, commission $1.00, no slippage", (where, name)
+
+
+def test_the_question_stays_as_typed_and_what_was_changed_stands_beside_it(changed_twice):
+    tk, _, _, one, two, three = changed_twice
+    last = ["commission per contract ($): 0.65 \u2192 1"]
+    entries = {e["ref"][7:]: e for e in L.entries()["entries"]}
+    for rid, changes in ((one, []), (two, ["commission per contract ($): 0 \u2192 0.65"]), (three, last)):
+        assert (entries[rid]["question"], entries[rid]["changes"]) == (ASKED, changes)
+        view = L.result_view(rid)
+        assert (view["question"], view["changes"]) == (ASKED, changes)
+    assert L.record(three)["origin"]["changes"] == last and "changes" not in L.record(one)["origin"]
+    listed = next(i for i in tk.call("list_research", {"kind": "result"})["items"] if i["ref"] == f"result:{three}")
+    assert listed["question"] == ASKED
+    for words in ("no commission", "atm call", "commission $1.00"):  # what was asked, and what the plan is called
+        assert f"result:{three}" in [i["ref"] for i in tk.call("list_research", {"kind": "result", "search": words})["items"]], words
+    assert tk.call("list_research", {"kind": "result", "search": "commission $1.00"})["total"] == 1
+
+
+def test_what_was_changed_is_a_short_list_of_short_texts_and_needs_the_result_it_was_changed_from(changed_twice):
+    tk, web, plan, one, _, _ = changed_twice
+    many = [f"  change   {i} " + "x" * 400 for i in range(40)]
+    rid = run_from(web, at_costs(plan, 2), run_again_from=one, changes=["", "   ", *many])
+    kept = L.record(rid)["origin"]["changes"]
+    assert len(kept) == 12 and all(len(x) <= 160 for x in kept) and kept[0].startswith("change 0 xxx")
+    alone = run_from(web, at_costs(plan, 3), changes=["commission per contract ($): 1 \u2192 3"])
+    assert "changes" not in L.record(alone)["origin"] and L.result_view(alone)["changes"] == []
+    assert web.post("/api/plan/run", json={"plan": plan, "run_again_from": one, "changes": "not a list"}).status_code == 422
+
+
+def test_a_change_that_leads_to_a_stored_result_is_noted_beside_it(changed_twice):
+    _, web, plan, one, _, three = changed_twice
+    back = run_from(web, at_costs(plan, 0), question="And without costs again?", run_again_from=three, changes=["commission per contract ($): 1 \u2192 0"])
+    assert back == one
+    asked = L.result_view(one)["asked_again"][-1]
+    assert asked["question"] == "And without costs again?" and asked["changes"] == ["commission per contract ($): 1 \u2192 0"]
+    assert L.result_view(one)["changes"] == [], "the stored result itself was not changed from anything"
+
+
+def test_the_changes_a_page_once_wrote_behind_the_question_are_read_as_changes(changed_twice):
+    """Until V14 the page kept "(changed: ...)" in the question, once for every change in a row."""
+    tk, _, _, _, two, three = changed_twice
+    rec = L.record(three)
+    origin = {k: v for k, v in rec["origin"].items() if k != "changes"}
+    long = f"{ASKED} (changed: commission per contract ($): 0 \u2192 0.65) (changed: commission per contract ($): 0.65 \u2192 1; symbol: QQQ \u2192 SPY)"
+    edit_record(tk, three, question=long, origin=origin)
+    head = tk.results.root / f"{three}.head.json"
+    head.write_text(json.dumps({**json.loads(head.read_text()), "question": long, "origin": origin}))
+    L.clear_cache()
+    both = ["commission per contract ($): 0.65 \u2192 1", "symbol: QQQ \u2192 SPY"]
+    entry = next(e for e in L.entries()["entries"] if e["ref"] == f"result:{three}")
+    assert (entry["question"], entry["changes"]) == (ASKED, both)
+    assert (L.result_view(three)["question"], L.result_view(three)["changes"]) == (ASKED, both)
+    # typed by a person, about nothing that was run again, it is their own words
+    edit_record(tk, two, question="Why (changed: the plan)", origin={k: v for k, v in rec["origin"].items() if k not in ("changes", "run_again_from")})
+    assert L.result_view(two)["question"] == "Why (changed: the plan)"
+
+
+def test_fetching_what_a_result_is_missing_is_named_by_the_plan(tmp_path, monkeypatch):
+    from strata.api import plan_api
+    rec = {"result_id": "0123456789ab", "question": ASKED, "plan": stored_plan(trade(option(ATM)))}
+    started = []
+    standing = {"symbol": "SPY", "pairs_needed": 12, "pairs_missing": 12, "trades_affected": 3, "sessions": 2, "contracts": 6, "first": "2024-03-25", "last": "2024-03-26",
+                "missing": [], "stored_since": False, "run_again_as": None}
+    monkeypatch.setattr(plan_api, "_fill_state", lambda rid: (rec, standing, {"possible": True}))
+    monkeypatch.setattr(plan_api, "_fill_body", lambda *a: {"what": ""})
+    monkeypatch.setattr(plan_api, "_launch_fill", lambda rid, title: started.append(title) or "job")
+    plan_api.plan_result_fill("0123456789ab")
+    standing["stored_since"] = True
+    plan_api.plan_result_fill("0123456789ab")
+    assert started == ["Fetch 12 missing contract-days, then run again: SPY: Same-day ATM call, 10:00 to 15:55", "Run again with the prices it was missing: SPY: Same-day ATM call, 10:00 to 15:55"]

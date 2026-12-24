@@ -438,6 +438,27 @@ def _text(v: Any, limit: int) -> str:
     return (v if isinstance(v, str) else "" if v is None else str(v))[:limit]
 
 
+MAX_CHANGES, CHANGE_CHARS = 12, 160
+
+
+def _changes(v: Any) -> list[str]:
+    """What a page says it changed in a plan before running it again ("commission per contract ($): 0.65 to 1"): a few short texts."""
+    said = [" ".join(x.split())[:CHANGE_CHARS].strip() for x in v if isinstance(x, str)] if isinstance(v, (list, tuple)) else []
+    return [x for x in said if x][:MAX_CHANGES]
+
+
+_titles: dict[str, tuple[tuple[int, int], str]] = {}  # a stored record's file -> (its size and time, the name of the result)
+
+
+def _title_at(path: Path) -> str:
+    """What a stored result is called: its plan in words (plan/words.py), worked out once for each state of its file."""
+    st = path.stat()
+    sig, hit = (st.st_size, st.st_mtime_ns), _titles.get(str(path))
+    if hit is None or hit[0] != sig:
+        hit = _titles[str(path)] = (sig, words.title(json.loads(path.read_text()).get("plan")))
+    return hit[1]
+
+
 def _int(v: Any, name: str, lo: int, hi: int, default: int) -> int:
     if v is None or v == "":
         return default
@@ -655,9 +676,10 @@ class Toolkit:
                 if RESULT_ID.match(rid) and rid not in self._consulted:
                     self._consulted.append(rid)
 
-    def _origin(self, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict | None:
+    def _origin(self, uses: list[str], batch: dict | None = None, again: str | None = None, changes: list[str] | None = None) -> dict | None:
         """The origin of a result about to be stored (None when this toolkit was given none): counts `seq` up. `again` is the
-        result this one was run again from (`run_again`); the key `run_again_from` is there only then."""
+        result this one was run again from (`run_again`) and `changes` what was changed in its plan; the keys `run_again_from` and
+        `changes` are there only then. The question stays as it was typed (V14: a page used to write the changes behind it)."""
         if self.origin is None:
             return None
         with self._lock:
@@ -665,12 +687,14 @@ class Toolkit:
             origin = {**self.origin, "session": self.session, "seq": self._seq, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
         if again:
             origin["run_again_from"] = again
+            if changes:
+                origin["changes"] = list(changes)
         if getattr(self._by, "who", None):
             origin["by"] = self._by.who
         return origin
 
     def _store(self, rec: dict, uses: list[str], batch: dict | None = None, again: str | None = None, node=None, key: str = "",
-               question: Any = None, reuse: bool | None = None) -> dict:
+               question: Any = None, reuse: bool | None = None, changes: list[str] | None = None) -> dict:
         """Store one NEW result and its listing entry, with its provenance, and return the record as stored (V13).
 
         A stored record is never replaced. When its id is taken (the same plan, data and code were stored by another writer
@@ -678,7 +702,7 @@ class Toolkit:
         a run_again that always calculates) this result is stored under a new id, the plan's id with the identity and a count,
         beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
         from strata.config import ENGINE_VERSION
-        origin = self._origin(uses, batch, again)
+        origin = self._origin(uses, batch, again, changes)
         rec["engine_version"] = ENGINE_VERSION
         head = {k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")}
         if rec.get("asset_class"):
@@ -691,6 +715,7 @@ class Toolkit:
                     origin["run_again_from"] = again
                 else:
                     origin.pop("run_again_from", None)
+                    origin.pop("changes", None)
                 rec["origin"] = head["origin"] = origin
             rec["result_id"] = rid
             head_now = {"result_id": rid, "kind": rec.get("kind"), **head}
@@ -699,7 +724,7 @@ class Toolkit:
             if (again is None if reuse is None else reuse) and not _reuse_off():
                 old = self._reusable(rid)
                 if old is not None:
-                    return self._reused(old, question, uses, batch, again)
+                    return self._reused(old, question, uses, batch, again, changes)
             n += 1
             if node is None or n > 1000:
                 raise ToolError("internal", "A result of this id is already stored and no other id could be given to this one; nothing was replaced.")
@@ -747,15 +772,18 @@ class Toolkit:
             return None
         return rec
 
-    def _reused(self, rec: dict, question: Any, uses: list[str], batch: dict | None, again: str | None = None) -> dict:
+    def _reused(self, rec: dict, question: Any, uses: list[str], batch: dict | None, again: str | None = None, changes: list[str] | None = None) -> dict:
         """Hand back a stored record for an identical request. Nothing of it is changed: the repeat is noted beside it (with the
-        result it was asked again from, when a page's "run again" asked it: the stored record's own link is never rewritten)."""
+        result it was asked again from and what was changed, when a page's "run again" asked it: the stored record's own link is
+        never rewritten)."""
         entry = {"created": _now(), "question": _text(question, self.limits.text_chars)}
         if self.origin is not None:
             with self._lock:
                 entry["origin"] = {**self.origin, "session": self.session, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
                 if again:
                     entry["origin"]["run_again_from"] = again
+                    if changes:
+                        entry["origin"]["changes"] = list(changes)
             if getattr(self._by, "who", None):
                 entry["origin"]["by"] = self._by.who  # asked again by a person's button on a page, as `_origin` says of a stored one
         with contextlib.suppress(OSError):
@@ -1217,7 +1245,7 @@ class Toolkit:
                                      "started again with a larger `--results-mb`. Results already stored can still be read.")
 
     def _run(self, node, kind: str, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None,
-             reuse: bool | None = None) -> dict:
+             reuse: bool | None = None, changes: list[str] | None = None) -> dict:
         """Run one checked plan, store its result with its provenance, and return the stored record.
 
         V13 (saved-results-1): the id is the plan's, the data's and the code's (`_identity`). When a record of that id is stored
@@ -1242,14 +1270,15 @@ class Toolkit:
         if reuse:
             old = self._stored_identical(node, key)
             if old is not None:
-                return self._linked(self._reused(old, question, uses, batch, again), not_linked)
+                return self._linked(self._reused(old, question, uses, batch, again, changes), not_linked)
         self._room_for_a_result()
         with self.working(kind, words.title(RS.plan_json(node))) as w:
-            rec = self._calculate(node, kind, question, uses, batch, again, reuse, key)
+            rec = self._calculate(node, kind, question, uses, batch, again, reuse, key, changes)
             w.step(add=0 if batch else 1, result=rec["result_id"])
         return self._linked(rec, not_linked)
 
-    def _calculate(self, node, kind: str, question: Any, uses: list[str], batch: dict | None, again: str | None, reuse: bool, key: str) -> dict:
+    def _calculate(self, node, kind: str, question: Any, uses: list[str], batch: dict | None, again: str | None, reuse: bool, key: str,
+                   changes: list[str] | None = None) -> dict:
         """The calculation of `_run`, from an empty desk: run in a worker, again when the data changed under it, stored."""
         seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         changed = False
@@ -1264,7 +1293,7 @@ class Toolkit:
             elif reuse:  # the data as it is now may have been calculated meanwhile by another request
                 old = self._stored_identical(node, key)
                 if old is not None:
-                    return self._reused(old, question, uses, batch, again)
+                    return self._reused(old, question, uses, batch, again, changes)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
@@ -1280,7 +1309,7 @@ class Toolkit:
             raw.update(self._period_data(raw, node.symbol))
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
-        return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse)
+        return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse, changes=changes)
 
     def _again_source(self, source: str, kind: str) -> tuple[str | None, str]:
         """(source, "") when `source` names a stored result of this kind ("study" or "backtest") with a plan, the only thing a
@@ -1476,9 +1505,10 @@ class Toolkit:
 
     def _comparison(self, recs: list[dict], names: dict[str, str] | None = None) -> dict | None:
         """The comparison of plan/compare.py for confirmed backtests, without its long lists (no equity, no histograms, no
-        months, no sessions): both scopes' figures for each result, the paired tests and the cost grid."""
+        months, no sessions): both scopes' figures for each result, the paired tests and the cost grid. Each is named by its
+        label in the batch it was run in, else by its plan (compare.view reads the name from `question`)."""
         from strata.plan import compare as CP
-        named = [{**r, "question": (names or {}).get(r["result_id"]) or r.get("question") or r["result_id"]} for r in recs]
+        named = [{**r, "question": (names or {}).get(r["result_id"]) or words.title(r.get("plan"))} for r in recs]
         try:
             v = CP.view(named)
         except ValueError as e:
@@ -1504,6 +1534,8 @@ class Toolkit:
     def tool_get_result(self, result_id: str) -> dict:
         rec = self.results.load(result_id)
         out = _with_page(self._brief(rec), rec)
+        if rec.get("status") != "withheld":  # a withheld answer keeps to its few keys
+            out["title"] = words.title(rec.get("plan"))
         out["plan"], out["question"], out["created"] = rec.get("plan"), rec.get("question"), rec.get("created")
         # the stated conventions (how stops are checked, prices chosen, exits labelled), as the result's page shows them: without
         # them the assistant guessed the mechanics and called a stated rule undocumented (users_r1 quant, ALL_ISSUES 57)
@@ -1838,8 +1870,8 @@ class Toolkit:
         if kind in ("all", "result"):
             for h in self.results.heads(None):  # every stored result (V13: not only the 500 most recent)
                 word = ("futures " if h.get("asset_class") == "future" else "") + ("study result" if h.get("kind") == "study" else "backtest result")
-                item = {"ref": f"result:{h.get('result_id')}", "kind": word, "when": h.get("created"),
-                        "title": h.get("question") or h.get("reading"), "status": h.get("status"),
+                item = {"ref": f"result:{h.get('result_id')}", "kind": word, "when": h.get("created"), "title": "", "question": _text(h.get("question"), 200),
+                        "reading": h.get("reading"), "status": h.get("status"),  # the reading is searched and not listed
                         # a withheld result's stored headline may hold values (one stored by older code did): never listed
                         "summary": WITHHELD_SUMMARY if h.get("status") == "withheld" else h.get("headline")}
                 items.append(item)
@@ -1858,14 +1890,16 @@ class Toolkit:
                         items.append({"ref": f"finding:{r['id']}", "kind": "finding", "when": r["created_at"], "title": f"{r['symbol']} ({r['evidence']})", "summary": r["statement"]})
             finally:
                 con.close()
-        if needle:
-            items = [i for i in items if needle in json.dumps(i, default=str).lower()]
+        if needle:  # a result is found by its name too, which only its plan says (each file is read for it once)
+            items = [i for i in items if needle in json.dumps(i, default=str).lower() or needle in self._name_of(i).lower()]
         items.sort(key=lambda i: str(i.get("when") or ""), reverse=True)
         for i in items:
             i["title"], i["summary"] = _text(i.get("title"), 200), _text(i.get("summary"), 400)
         shown = items[:limit]
-        for i in shown:  # staleness only for the results returned: worked out from each record once per process (plan/affected.py)
+        for i in shown:  # name and staleness only for the results returned: worked out from each record once per process
+            reading = _text(i.pop("reading", ""), 200)
             if str(i.get("ref") or "").startswith("result:"):
+                i["title"] = self._name_of(i) or i["question"] or reading
                 try:
                     i["stale"] = self._stale_of_id(i["ref"][7:])
                 except Exception:  # noqa: BLE001  (a record that cannot be read is listed without it, never hidden)
@@ -1873,6 +1907,14 @@ class Toolkit:
         return {"total": len(items), "returned": len(shown), "items": shown, "next": "get_research with a `ref` shows one of these in full."
                 + (" An item whose `stale` is not null is not what would be calculated now: `stale.reasons` says why, and only the levels affected "
                    "and data can change its figures. Running its plan again stores a new result beside it." if any(i.get("stale") for i in shown) else "")}
+
+    def _name_of(self, item: dict) -> str:
+        """The name of a listed result; "" for another kind of item and for a record that cannot be read."""
+        ref = str(item.get("ref") or "")
+        try:
+            return _title_at(self.results._path(ref[7:])) if ref.startswith("result:") else ""
+        except Exception:  # noqa: BLE001
+            return ""
 
     def _stale_of_id(self, rid: str) -> dict | None:
         return stale_with_level(self.results._path(rid), self.store)
@@ -2452,7 +2494,7 @@ TOOLS: list[dict] = [
      "description": "A stored result again (options or futures): its plan, what was calculated, and its figures. " + WITHHELD_SAID,
      "parameters": {"type": "object", "properties": {"result_id": _RID}, "required": ["result_id"]}},
     {"name": "list_research",
-     "description": "What has already been researched here: results of earlier plans, the application's saved strategies, finished backtests and studies, and recorded findings. `kind`: all | result | strategy | backtest | study | finding. `search`: words to look for.",
+     "description": "What has already been researched here: results of earlier plans, the application's saved strategies, finished backtests and studies, and recorded findings. The `title` of a result says what was run, its `question` what was asked. `kind`: all | result | strategy | backtest | study | finding. `search`: words to look for.",
      "parameters": {"type": "object", "properties": {"kind": {"type": "string"}, "search": {"type": "string"}, "limit": {"type": "integer"}}}},
     {"name": "get_research",
      "description": "One item from list_research in full, by its `ref` (for example result:1a2b3c4d5e6f, run:..., strategy:..., finding:12).",
