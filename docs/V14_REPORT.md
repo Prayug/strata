@@ -97,8 +97,9 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 
 ## How the figures were checked
 
-- **Strata 13 against Strata 14 on the same invented market:** all 17 questions with known answers give the same counts and the same dollars. One range is wider on
-  purpose. Six of eight further futures questions are identical; two now leave out, by name, the days whose bars end early.
+- **Strata 13 against Strata 14 on the same invented market:** all 17 questions with known answers give the same counts and the same dollars. One range is wider and
+  one chance figure is now exact, both on purpose. Five of eight further futures questions are identical; three now leave out, by name, days that cannot count: those whose bars end early, and those
+  already beyond the level when the watch begins.
 - **Two calculations of everything**, written separately: 4,000 random futures runs and 1,500 studies agree; 60,000 random option positions; 1,975 option trades
   against plain arithmetic written only for the check: none differ.
 - **By hand:** a futures file of five made-up days, 1,955 bars, was worked out on paper first. Every figure of eleven questions on it matches and is a

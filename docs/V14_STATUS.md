@@ -1,7 +1,7 @@
 # V14 status (checkpoint, kept short)
 
 **Window:** ends Thursday 2026-12-24 13:00 Pacific. Final checks start 12:00, done by 12:40. Check the clock first.
-**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 10:32.
+**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 10:55.
 
 **This is not the Mac V13 ran on** (that was an Apple M5; this is an M1, 8 GB). There is no `data/`, no installed Strata.app, no lab record and no
 futures sample here, and Claude Code is not signed in, so nothing can be checked against the owner's records and no real Claude question can be asked.
@@ -28,7 +28,9 @@ backend suite, one failure, a real one (the saved state of an open position), re
 the last one expected words that had been improved, corrected in `67ec4b1`.
 
 V14 `c2223d4` (09:56): the whole backend suite, 7 of 8,036 failed; all seven expected words or figures corrected on purpose the same morning, corrected in `e913cc9`.
+V14 `245260b` (10:35 to 10:50): the whole backend suite, 7,760 passed, none failed, 298 skipped (they need the owner's data or live providers).
+V14 `7e38cc1` (10:30): the whole browser suite, 219 of 226; one test read a page before its charts were drawn and stopped its file, corrected in `529915f`, 14 of 14 since.
 
-**Next:** from 10:35 whole suites, the lifecycle tests of the Mac application and the speed measurements on a quiet Mac, all from a frozen copy of one revision; the candidate application; the report's open places; from noon the last checks and the final message.
+**Next:** the lifecycle tests of the Mac application (from 10:55), the browser suite once more on the last revision, the speed measurements on a quiet Mac; the candidate application; the report's open places; from noon the last checks and the final message.
 
 **To resume:** `git log --oneline -20`, `git worktree list`, `git branch --no-merged v14`, then the table above.
