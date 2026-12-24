@@ -531,7 +531,7 @@ def test_a_study_on_the_days_of_another_result_is_marked_when_that_result_is_out
     edit_record(kit, parent, engine_version="7.1.0", not_evaluable=3)
     assert kit.call("get_result", {"result_id": parent})["stale"]["level"] == "affected"
     got = kit.call("get_result", {"result_id": child})["stale"]
-    assert got["level"] == "affected" and got["reasons"] == [f"Its days come from result {parent}, which is out of date: run that one again first."]
+    assert got["level"] == "affected" and got["reasons"] == [f"Its days come from result {parent}, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days."]
     # the same is said as a note when a new study is built on it
     other = kit.call("run_study", {"plan": {**child_plan, "measure": {"type": "count"}}})
     assert any(parent in n and "out of date" in n for n in other["notes"]), other["notes"]
@@ -550,7 +550,7 @@ def test_a_study_run_again_from_its_page_still_knows_whose_days_it_uses(kit):
     again = kit.call("run_study", {"plan": {**stored, "measure": {"type": "count"}}})["result_id"]
     edit_record(kit, parent, engine_version="7.1.0", not_evaluable=3)
     assert kit.call("get_result", {"result_id": again})["stale"]["reasons"] == [
-        f"Its days come from result {parent}, which is out of date: run that one again first."]
+        f"Its days come from result {parent}, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days."]
 
 
 # ----------------------------------------------------------------------------- the stored data inside the period (A4)
@@ -1770,7 +1770,7 @@ def test_the_same_futures_plan_asked_twice_at_one_moment_is_calculated_once(tmp_
         one, two = one.result(20), two.result(20)
     assert gate.calls == ["futures_study"] and one["result_id"] == two["result_id"]
     assert "reused" not in one and "reused" in two
-    # bars stored after the first one read them, and before the second took its turn: the second is about the bars as they are now
+    # bars stored after the first one read them: it is calculated again on the bars as they are now, and the second is given that result
     gate = tk.runner = Gate(tk.store.root, after=lambda: put(8))
     later = {**ST, "bar_minutes": 10}
     with at_once(gate) as ask_now:
@@ -1780,7 +1780,8 @@ def test_the_same_futures_plan_asked_twice_at_one_moment_is_calculated_once(tmp_
         assert within(5, lambda: waiting(tk))
         gate.go.set()
         one, two = one.result(20), two.result(20)
-    assert len(gate.calls) == 2 and one["result_id"] != two["result_id"] and "reused" not in two
+    assert len(gate.calls) == 2 and one["result_id"] == two["result_id"] and "reused" in two
+    assert tk.results.load(one["result_id"])["period"]["last"] == "2026-12-07", "Sunday evening's bars were stored while it was calculated"
 
 
 def test_a_folder_that_is_a_record_of_its_own_gets_no_locks(kit, tmp_path):
@@ -2296,7 +2297,7 @@ def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, mo
     assert web.get(f"/api/lib/results/{st}/sessions.csv?outcome=hit").status_code == 422
     about = web.get(f"/api/lib/results/{st}/about.txt").content.decode("utf-8-sig")
     rec = tk.results.load(st)
-    assert rec["series"]["fingerprint"] in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
+    assert f"Stored data: {rec['data_fingerprint']}" in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
     edit_record(tk, st, status="withheld")
     edit_record(tk, bt, status="withheld")
     assert [web.get(f"/api/lib/results/{x}").status_code for x in (f"{st}/sessions.csv", f"{bt}/trades.csv", f"{bt}/about.txt")] == [409, 409, 409]

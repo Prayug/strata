@@ -32,6 +32,7 @@ import time as _time
 from dataclasses import dataclass
 import calendar as _cal
 import contextlib
+import errno
 import copy
 import os
 from datetime import date, datetime, timedelta, timezone
@@ -251,8 +252,32 @@ class ResultStore:
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(name)
-        self._write(rid, ".head", head)
+        with contextlib.suppress(OSError):  # the result is stored: an entry that cannot be written now is written from it later (`complete`)
+            self._write(rid, ".head", head)
         return True
+
+    def complete(self, rid: str | None = None, damaged: bool = False) -> None:
+        """Write the listing entry of every stored record that has none (or of this one, also when it has one that is `damaged`), from the record
+        itself. A program that ended between the two files, or a disk that was full for the second, left a result that was handed back when
+        asked for again and was never listed (V14). A record that cannot be read is left as it is, and so is its entry."""
+        try:
+            names = {e.name for e in os.scandir(self.root)}
+        except OSError:
+            return
+        for name in sorted(names) if rid is None else [f"{rid}.json"]:
+            one = name.removesuffix(".json")
+            if name not in names or not RESULT_ID.match(one) or f"{one}.head.json" in names and not damaged:
+                continue
+            with contextlib.suppress(OSError):  # no room for the entry yet, or a record that cannot be reached now: tried again at the next list
+                at = (str(self.root / name), (self.root / name).stat().st_mtime_ns)
+                if at in _UNREADABLE:
+                    continue
+                try:
+                    entry = _listing(json.loads((self.root / name).read_text()))
+                except (ValueError, AttributeError):
+                    _UNREADABLE.add(at)  # a damaged record is looked at once, not at every list
+                    continue
+                self._write(one, ".head", entry)
 
     def note_asked_again(self, rid: str, entry: dict) -> None:
         """Record that a stored result was asked for again (a reference beside it, one JSON line per repeat; the record and its
@@ -289,11 +314,23 @@ class ResultStore:
                 continue
         return total
 
+    def says(self, rid: str) -> str | None:
+        """What the record stored under this id says was calculated (`_said_by`); None when it cannot be read."""
+        try:
+            return _said_by(json.loads(self._path(rid).read_text()))
+        except (OSError, ValueError):
+            return None
+
     def load(self, rid: str) -> dict:
         p = self._path(rid)
         if not p.is_file():
             raise ToolError("not_found", f"There is no stored result {rid!r}. `list_research` lists the stored results.")
-        return RS.read_units(json.loads(p.read_text()))  # users r2 A1 (C-1): a scaled percent change is said in its unit when read
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):  # half of a file, or a disk that does not give it (V14: said as a failure of Strata to try again)
+            raise ToolError("unreadable", f"The stored result {rid} cannot be read: its file is damaged or the disk does not give it. Calling again does not help; "
+                                          "its plan can be run again, which is stored as a new result.") from None
+        return RS.read_units(rec)  # users r2 A1 (C-1): a scaled percent change is said in its unit when read
 
     def heads(self, limit: int | None = 50) -> list[dict]:
         """Listing entries, newest first by the time each result was made (`created`; a stored record's file time is not its
@@ -301,9 +338,13 @@ class ResultStore:
         file and kept, keyed by its size and modification time."""
         if not self.root.is_dir():
             return []
+        self.complete()
         out = []
         for f in self.root.glob("*.head.json"):
             h = self._head(f)
+            if h is None:
+                self.complete(f.name.removesuffix(".head.json"), damaged=True)
+                h = self._head(f)
             if h is not None:
                 out.append(h)
         out.sort(key=lambda h: (str(h.get("created") or ""), str(h.get("result_id") or "")), reverse=True)
@@ -330,6 +371,48 @@ class ResultStore:
 
 
 _HEADS: dict = {}  # head file -> ((size, mtime_ns), parsed head): heads are small and never change once written
+_UNREADABLE: set = set()  # (record file, mtime_ns) of the records no listing entry could be made from
+
+
+def _listing(rec: dict) -> dict:
+    """The listing entry of a stored record: the few parts of it that a list shows."""
+    return {"result_id": rec.get("result_id"), "kind": rec.get("kind"), **{k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")},
+            **{k: rec[k] for k in ("asset_class", "engine_version", "origin") if rec.get(k) is not None}}  # V13: a futures result is listed as one
+
+
+NOT_SAVED_WHY = {**dict.fromkeys((errno.ENOSPC, errno.EDQUOT), ("there is no space left on the disk", "Make room on it")),
+                 **dict.fromkeys((errno.EACCES, errno.EPERM, errno.EROFS), ("the folder Strata keeps its results in cannot be written", "Make it writable"))}
+
+
+def _not_saved(code: int | None, done: str = "The calculation finished, but") -> ToolError:
+    """A result that cannot be written, said with its cause (V14: the page told its reader to "call it again")."""
+    why, then = NOT_SAVED_WHY.get(code, ("the disk Strata keeps its results on reported an error", "Check that it is connected"))
+    return ToolError("not_saved", f"{done} its result could not be saved: {why}. {then} and run this again. The results saved before are untouched.",
+                     hint="Tell the user this. Calling again gives the same answer until it is put right.")
+
+
+def instrument_set(store: MarketStore, symbol: str) -> dict:
+    """What is set for an instrument, its volatility index and their stored datasets, and is read by a calculation from beside the bars (V14: a
+    contract that settles in cash since, or prices declared adjusted, give other figures from the same files). Part of what names a result, and
+    kept in its record: plan/affected.py tells by it what is set otherwise now."""
+    out = {}
+    for sym in dict.fromkeys((symbol, store.symbol_meta(symbol).vol_index or "VIX")):
+        meta = store.symbol_meta(sym)
+        out[sym] = {**{k: getattr(meta, k) for k in ("kind", "exercise", "settlement", "settlement_time", "multiplier", "synthetic")}, "vol_index": meta.vol_index or "VIX",
+                    "datasets": {k.id: {x: d.get(x) for x in ("adjustment", "complete_chain", "format", "synthetic")} for k in store.datasets(sym) for d in [store.descriptor(k)]}}
+    return out
+
+
+CALCULATED = ("status", "headline", "figures", "unconfirmed", "intervals", "period", "entries", "sessions", "selected", "not_evaluable", "conditions", "measure", "more", "groups",
+              "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved")
+
+
+def _said_by(rec: dict) -> str:
+    """Everything a result says was calculated, in one text to compare: not when it was made, in how many seconds, or what is noted beside it. A stored
+    result is handed back in place of a calculation just made only when both say the same (V14), so that nothing a result depends on can be
+    forgotten in its id and an old answer be given for a new one."""
+    as_stored = json.loads(json.dumps({k: rec.get(k) for k in CALCULATED}, default=str))
+    return json.dumps(as_stored, sort_keys=True)
 
 
 # ----------------------------------------------------------------------------- what a calculation is (V13, saved-results-1)
@@ -714,16 +797,12 @@ class Toolkit:
         """Store one NEW result and its listing entry, with its provenance, and return the record as stored (V13).
 
         A stored record is never replaced. When its id is taken (the same plan, data and code were stored by another writer
-        meanwhile), the stored one is returned if it may be reused; otherwise (it is withheld, reuse is switched off, or this is
-        a run_again that always calculates) this result is stored under a new id, the plan's id with the identity and a count,
-        beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
+        meanwhile), the stored one is returned if it may be reused and says what this one says; otherwise (it is withheld, its figures are
+        others, reuse is switched off, or this is a run_again that always calculates) this result is stored under a new id, the plan's id
+        with the identity and a count, beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
         from strata.config import ENGINE_VERSION
         origin = self._origin(uses, batch, again, changes)
         rec["engine_version"] = ENGINE_VERSION
-        head = {k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")}
-        if rec.get("asset_class"):
-            head["asset_class"] = rec["asset_class"]  # V13: a futures result is listed as one
-        head["engine_version"] = ENGINE_VERSION
         rid, n = rec["result_id"], 1
         while True:
             if origin is not None:
@@ -732,14 +811,17 @@ class Toolkit:
                 else:
                     origin.pop("run_again_from", None)
                     origin.pop("changes", None)
-                rec["origin"] = head["origin"] = origin
+                rec["origin"] = origin
             rec["result_id"] = rid
-            head_now = {"result_id": rid, "kind": rec.get("kind"), **head}
-            if self.results.create(rid, rec, head_now):
+            try:
+                made = self.results.create(rid, rec, _listing(rec))
+            except OSError as e:
+                raise _not_saved(e.errno) from e
+            if made:
                 return rec
             if (again is None if reuse is None else reuse) and not _reuse_off():
                 old = self._reusable(rid)
-                if old is not None:
+                if old is not None and self.results.says(rid) == _said_by(rec):
                     return self._reused(old, question, uses, batch, again, changes)
             n += 1
             if node is None or n > 1000:
@@ -765,10 +847,14 @@ class Toolkit:
 
     def _identity(self, node) -> str:
         """What a result is a calculation of, besides its plan: the data it reads (uncommitted writes included: dataset_version
-        commits them first), the engine version, and in a development tree the calculation sources (`code_fingerprint`)."""
+        commits them first), the engine version, in a development tree the calculation sources (`code_fingerprint`), and what is set for the instrument
+        and its datasets."""
         from strata.config import ENGINE_VERSION
         code = code_fingerprint()
-        return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+        return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "") + f"|set {self._facts_set(node.symbol)}"
+
+    def _facts_set(self, symbol: str) -> str:
+        return hashlib.sha256(json.dumps(instrument_set(self.store, symbol), sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     def _reusable(self, rid: str) -> dict | None:
         """The stored record of this id when it may be returned instead of calculating again: confirmed (or a backtest that made
@@ -795,7 +881,8 @@ class Toolkit:
         entry = {"created": _now(), "question": _text(question, self.limits.text_chars)}
         if self.origin is not None:
             with self._lock:
-                entry["origin"] = {**self.origin, "session": self.session, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
+                self._seq += 1
+                entry["origin"] = {**self.origin, "session": self.session, "seq": self._seq, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
                 if again:
                     entry["origin"]["run_again_from"] = again
                     if changes:
@@ -804,6 +891,7 @@ class Toolkit:
                 entry["origin"]["by"] = self._by.who  # asked again by a person's button on a page, as `_origin` says of a stored one
         with contextlib.suppress(OSError):
             self.results.note_asked_again(rec["result_id"], entry)
+        self.results.complete(rec["result_id"])
         return {**rec, "_reused": True}
 
     # ------------------------------------------------------------------ what is stored
@@ -1203,7 +1291,7 @@ class Toolkit:
         """What this plan changed from the result before it in the same conversation (V14). The result stands also when that cannot be said."""
         try:
             from strata.plan import followup as FU
-            return FU.note(self.results, {**(self.origin or {}), "consulted": self._consulted}, rec, batch)
+            return FU.note(self.results, {**(self.origin or {}), "session": self.session, "consulted": self._consulted}, rec, batch)
         except Exception:  # noqa: BLE001
             return {}
 
@@ -1251,7 +1339,7 @@ class Toolkit:
         return [said for level, said in AF.parent_reasons(self.results.root, uses, self.store) if level in ("affected", "data")]
 
     def _room_for_a_result(self) -> None:
-        """Refuse, before anything is calculated, when the folder of results already holds its limit. Nothing is deleted.
+        """Refuse, before anything is calculated, when the folder of results already holds its limit or cannot be written. Nothing is deleted.
 
         The bound is checked when a run starts, and only then: a run already in progress (or waiting for a worker) still
         stores its result, so the folder can end up above the limit by the results of the runs that were under way.
@@ -1259,6 +1347,8 @@ class Toolkit:
         V11, after the evaluation: the folder is compared with a whole number of bytes, the one the message states (the limit
         in MB times 1,048,576, rounded up), and the message names the folder without its path on this machine, which an AI
         client would read."""
+        if self.results.root.is_dir() and not os.access(self.results.root, os.W_OK):
+            raise _not_saved(errno.EACCES, "Nothing was calculated, because")
         limit = _limit_bytes(self.limits.results_mb)
         held = self.results.size()
         if limit is not None and held >= limit:
@@ -1316,7 +1406,8 @@ class Toolkit:
         for tries in range(1, DATA_CHANGE_TRIES + 1):
             start = key
             raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
-            key = self._identity(node)
+            marks = {**self._period_data(raw, node.symbol), "instrument_set": instrument_set(self.store, node.symbol)}
+            key = self._identity(node)  # read after the marks: data stored between the two would be named as what was calculated on (V14)
             if key == start:
                 break
             if tries == DATA_CHANGE_TRIES:
@@ -1330,14 +1421,14 @@ class Toolkit:
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
         raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-        mark = self._mark(node.symbol)
+        mark = key.split("|engine ", 1)[0]
         if changed:
             raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + list(raw.get("notes") or [])
             raw["data_changed_during_run"] = True
             raw["data_fingerprint_at_start"] = start.split("|engine ", 1)[0]  # of the last run; `data_fingerprint` is at its end
             key = f"{key}|data changed during the run"  # never an id a request is looked up under (`_stored_identical`)
         else:
-            raw.update(self._period_data(raw, node.symbol))
+            raw.update(marks)
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
         return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse, changes=changes)
@@ -1375,8 +1466,8 @@ class Toolkit:
         return {**rec, "_not_linked": not_linked} if not_linked else rec
 
     def _run_futures(self, node, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None, changes: list[str] | None = None) -> dict:
-        """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is
-        the plan's (the series choice included), the bars' fingerprint and the engine version. `again` and `changes` as in `_run`:
+        """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is the plan's (the
+        series choice included), that of all it read (`futures.tools.identity`) and the engine version. `again` and `changes` as in `_run`:
         the result it was changed from on a page, and what was changed (V14, A15: before, a changed futures plan lost that link)."""
         from strata.config import ENGINE_VERSION
         from strata.futures import plan as _fp
@@ -1387,19 +1478,28 @@ class Toolkit:
         seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
         by = "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
-        # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time (an identical one
-        # already stored is returned in place of the new calculation, never written over), but for a request that waited for the same
-        # plan: it is told which result that made
+        # what it reads is known only once the run has read it, so a futures plan is calculated each time (an identical one already
+        # stored is returned in place of the new calculation when it says the same, never written over), but for a request that waited
+        # for the same plan: it is told which result that made
         with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w, self._turn(RS.plan_id(node, by), seconds) as mine:
             old = self._just_made(mine.before)
             if old is not None:
                 rec = self._reused(old, question, uses, batch, again, changes)
             else:
-                raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+                for _ in range(DATA_CHANGE_TRIES):
+                    raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+                    marks = self._period_data(raw, node.symbol)
+                    steady = _ft().still_stored(raw, self.store)  # read, and marked, as it is stored now (as `_run` does for the others: R2-1)
+                    if steady:
+                        break
                 raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-                key = raw["series"]["fingerprint"] + by
+                read = _ft().identity(raw, self.store)
+                key = read + by
+                if not steady:
+                    raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + raw["notes"]
+                    marks, key = {"data_changed_during_run": True}, f"{key}|data changed during the run"
                 rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                       "code_fingerprint": code, **self._period_data(raw, node.symbol)}
+                       "contract_set": _ft().terms(node.symbol, self.store), "data_fingerprint": read, "code_fingerprint": code, **marks}
                 rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
             mine.leave(rec["result_id"])
             w.step(add=0 if batch else 1, result=rec["result_id"])
@@ -1778,15 +1878,22 @@ class Toolkit:
                                         "Run its plan again and list the sessions of the new result; this one stays as it is.")
 
     def tool_get_rows(self, result_id: str, which: str | None = None, group: str | None = None, sort: str | None = None, offset: int | None = None,
-                      limit: int | None = None, measure: int | None = None) -> dict:
+                      limit: int | None = None, measure: int | None = None, by: str | None = None) -> dict:
         rec = self.results.load(result_id)
         if rec.get("kind") != "study":
             raise ToolError("invalid_arguments", "This is a backtest result: its trades are listed by get_trades.")
         if _is_future(rec):
             if rec.get("status") == "withheld":
                 raise ToolError("unconfirmed", "This result is withheld: its two calculations do not agree, so there is no confirmed list of rows to show.")
-            return self._marked(_ft().rows(rec, which or "all", "time", _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)),
-                                self._stale(rec))
+            if _int(measure, "measure", 1, 1_000, 1) != 1:
+                raise ToolError("invalid_arguments", "A futures study has one measure: leave `measure` out.")
+            got = _ft().rows(rec, which, group, sort, by)
+            if "error" in got:
+                raise ToolError(got["error"]["kind"], got["error"]["message"])
+            offset, limit, total = _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50), len(got["items"])
+            page = _fits(got["items"][offset:offset + limit])
+            return self._marked({"result_id": result_id, "total": total, "offset": offset, "returned": len(page), **{k: v for k, v in got.items() if k == "sorted_by"}, "items": page,
+                                 **_more(total, offset, len(page))}, self._stale(rec))
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: the two calculations do not agree on it, so there is no confirmed list of sessions to show.")
         stale = self._stale(rec)
@@ -1816,15 +1923,18 @@ class Toolkit:
         if which == "not_evaluable":  # users r2 B5: each left-out session with the condition it could not check and the value it lacks
             why = RS.not_evaluable_why(plan, ev, by_date, dates, gi)
             rows = [{**r, "why": why.get(r["date"])} for r in rows]
+        labels, sorted_by = [c.label for c in ev.measure.columns], None
         if sort in ("value", "value_desc") and kinds_:
-            raw0 = {d: (by_date.get(d) or [None])[0] for d in dates}
+            c0 = [x.lower() for x in labels].index(_choice(by, "by", tuple(x.lower() for x in labels), labels[0].lower()))
+            sorted_by = labels[c0]
+            raw0 = {d: (by_date.get(d) or [None] * len(labels))[c0] for d in dates}
             have = sorted((r for r in rows if raw0[r["date"]] is not None), key=lambda r: (raw0[r["date"]], r["date"]) if sort == "value" else (-raw0[r["date"]], r["date"]))
             rows = have + [r for r in rows if raw0[r["date"]] is None]
         elif sort == "date_desc":
             rows = rows[::-1]
         page = _fits(rows[offset:offset + limit])
         read_now = self._still_says(rec, plan, group, [r["date"] for r in page])
-        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}),
+        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}), **({"sorted_by": sorted_by} if sorted_by else {}),
                "columns": [{"label": c.label, "what": R.value(c.value), "unit": UNIT.get(k, "")} for c, k in zip(ev.measure.columns, kinds_)], "rows": page}
         if group:
             out["group"] = group
@@ -1891,7 +2001,11 @@ class Toolkit:
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: there is no confirmed figure to draw.")
         if _is_future(rec):
-            return _ft().chart(rec)
+            got = _ft().chart(rec)
+            if "rows" in got:  # a table: as many of its rows as one answer holds, and how many there are
+                page, total = _fits(got["rows"][:self.limits.rows_per_call]), len(got["rows"])
+                got.update({"total": total, "returned": len(page), "rows": page, **({"more": f"{total - len(page):,} more rows by date: `get_rows` gives them, or the largest."} if total > len(page) else {})})
+            return got
         if rec.get("kind") != "study":
             return {"result_id": result_id, **{k: v for k, v in _backtest().chart(rec).items() if k != "result_id"}}
         rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
@@ -2139,7 +2253,7 @@ def stale_with_level(path: Path, store=None, rec: dict | None = None) -> dict | 
 STALE_NEXT = ("`stale` is not null: what calculates this result, or what it was calculated on, is not what it was (`stale.reasons` says which, and "
               "what of it may differ; `stale.level`: affected and data can change its figures, recheck and report cannot, older says only that an "
               "earlier engine made it, or the result its days come from). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
-              "beside this one, which is never changed.")
+              "beside this one, which is never changed (where `stale.can_rerun` is false it would say the same again).")
 WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
 UNCONFIRMED = ("Values of a result that failed its checks. They are not an answer: do not report them as one. They are here only to look "
                "into the failure.")
@@ -2567,9 +2681,10 @@ TOOLS: list[dict] = [
                     "(for example a size worked out from a budget, an exit on a move of the underlying, a daily loss limit, exits in stages, shares). Futures backtests are compared with futures backtests only (over the trade dates all of them traded; no cost grid).",
      "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
     {"name": "get_rows",
-     "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable (each row carries `why`: what could not be checked). `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
+     "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable (each row carries `why`: what could not be checked). `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column, or by the one named in `by`; the answer's `sorted_by` says which). At most 500 rows a call; use `offset` for more. "
+                    "Of a futures study `which` is how a row came out (target | stop | continuation | reached ...), `group` its window, side, move or time (ny_morning, long, high ...) and `by` a value of its rows (range_points, down_points, minutes ...); a word it does not have is answered with those it has.",
      "parameters": {"type": "object", "properties": {"result_id": _RID, "which": {"type": "string"}, "group": {"type": "string"}, "sort": {"type": "string", "enum": ["date", "date_desc", "value", "value_desc"]},
-                                                     "offset": {"type": "integer"}, "limit": {"type": "integer"},
+                                                     "by": {"type": "string", "description": "Which value `sort` goes by, when a row has several."}, "offset": {"type": "integer"}, "limit": {"type": "integer"},
                                                      "measure": {"type": "integer", "description": "For a study with several measures: which one (1 = the first)."}}, "required": ["result_id"]}},
     {"name": "get_bars",
      "description": "The recorded prices of one session of one instrument: the session's open, high, low, close and previous close, and its bars between two moments (`start`, `end`: \"10:30\", \"open\", \"close\"; New York time) at `step_minutes` (default 5). For looking at what happened on a particular day.",

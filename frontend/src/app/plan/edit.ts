@@ -24,6 +24,8 @@ export interface PlanField {
   drop?: PathKey;
   /** the clock's zone, when the value is a time of day */
   zone?: string;
+  /** the two halves of a threshold's label: what is compared, and how */
+  ofWhat?: string; op?: string;
   /** shown first; the others are one click away */
   main: boolean;
 }
@@ -163,7 +165,7 @@ const FUTURES: Rule[] = [
   [/^entry\.within_minutes$/, () => ({ label: "Within", section: "When", main: true, after: "min" })],
   [/^(entry|measure\.entries)\.minutes$/, () => ({ label: "Enter every", section: "When", main: true, after: "min" })],
   [/^measure\.moves\[(\d+)\]$/, (p, path) => ({ label: `Move${many(Number(path[2]), p.measure.moves)}`, section: "Study", main: true, after: "points" })],
-  [/^measure\.move\.(points|percent|sigma)$/, (p, path, x) => { const up = p.measure.move.op === ">="; return { label: `First stretch ${(x >= 0) === up ? (up ? "rises at least" : "falls at least") : up ? "falls at most" : "rises at most"}`, section: "Study", main: true, after: path[2] === "percent" ? "%" : path[2] === "sigma" ? "× its usual move" : "points" }; }],
+  [/^measure\.move\.(points|percent|sigma)$/, (p, path, x) => { const up = p.measure.move.op === ">=", op = (x >= 0) === up ? (up ? "rises at least" : "falls at least") : up ? "falls at most" : "rises at most"; return { label: `First stretch ${op}`, ofWhat: "First stretch", op, section: "Study", main: true, after: path[2] === "percent" ? "%" : path[2] === "sigma" ? "× its usual move" : "points" }; }],
   [/^measure\.minutes$/, () => ({ label: "Opening range of the first", section: "Study", main: true, after: "min" })],
   [/^measure\.bucket_minutes$/, () => ({ label: "Each part of the day", section: "Study", main: true, after: "min" })],
   [/^exits\.max_minutes$/, () => ({ label: "Close after", section: "When", main: true, after: "min" })],
@@ -214,7 +216,8 @@ export function planFields(plan: Plan | null | undefined): PlanField[] {
         out.push({ paths: [path], key: flat, label: "Price read", section: "Conditions", kind, value: x, main: true, after: `min after the ${parent.anchor}` });
       } else if (typeof x === "number" && THRESHOLD.has(last)) {
         const cmp = path[path.length - 2] === "right" ? getAt(plan, path.slice(0, -2)) : null;
-        out.push({ paths: [path], key: flat, section: "Conditions", kind, value: x, main: true, label: cmp?.op ? `${leftWords(cmp.left)}, ${OP[cmp.op] ?? cmp.op}` : last.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), after: cmp ? unitOfLeft(cmp.left) || undefined : last === "percent" ? "%" : undefined });
+        const op = cmp?.op ? OP[cmp.op] ?? cmp.op : undefined, ofWhat = op && `${leftWords(cmp.left)},`;
+        out.push({ paths: [path], key: flat, section: "Conditions", kind, value: x, main: true, label: op ? `${ofWhat} ${op}` : last.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), after: cmp ? unitOfLeft(cmp.left) || undefined : last === "percent" ? "%" : undefined, ...(op ? { ofWhat, op } : {}) });
       }
       return;
     }
@@ -291,20 +294,44 @@ export function withSymbol(plan: Plan, symbol: string): Plan {
 /* ------------------------------------------------------------------------------------------------ what changed */
 const canon = (x: any): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
 
+/** The field and its number as they are told: minutes after a moment that are fewer than none are minutes before it. */
+const told = (f: PlanField, x: number | string): [PlanField, number | string] =>
+  typeof x === "number" && x < 0 && f.after?.startsWith("min after the ") ? [{ ...f, after: f.after.replace(" after ", " before ") }, -x] : [f, x];
 /** A field's value as it is said: "$0.70 a contract", "3% of each price", "none", "06:35 Los Angeles". */
 export function sayValue(f: PlanField, x: number | string | null | undefined): string {
   if (f.kind === "choice" && f.drop) x ??= "";
   if (x === null || x === undefined) return "none";
   if (f.kind === "choice") return f.options?.find(([v]) => v === x)?.[1] ?? String(x);
   if (f.kind === "clock") return `${x}${f.zone && f.zone !== "America/New_York" ? ` ${ZONE(f.zone)}` : ""}`;
-  return `${bare(f, x)}${f.after ? `${f.after.startsWith("%") ? f.after.slice(1) : ` ${f.after}`}` : ""}`;
+  const [g, n] = told(f, x);
+  return `${bare(g, n)}${g.after ? `${g.after.startsWith("%") ? g.after.slice(1) : ` ${g.after}`}` : ""}`;
 }
 /** The number with only its sign of kind: "$0.70", "3%". Money has two decimals, and more when two would not be the number. */
 const bare = (f: PlanField, x: number | string): string =>
   `${f.before ?? ""}${typeof x !== "number" ? x : f.before === "$" && Math.abs(x) < 1000 && Number(x.toFixed(2)) === Number(x.toFixed(6)) ? x.toFixed(2) : x.toLocaleString("en-US", { maximumFractionDigits: 6 })}${f.after?.startsWith("%") ? "%" : ""}`;
-/** "$0.70 → $1.00 a contract": the unit is said once. */
-const sayChange = (f: PlanField, a: number | string | null, b: number | string | null): string =>
-  f.kind === "number" && a !== null && b !== null ? `${bare(f, a)} → ${sayValue(f, b)}` : `${sayValue(f, a)} → ${sayValue(f, b)}`;
+/** "commission $0.70 → $1.00 a contract": one value before, called `f` in its plan, and after, called `g`. What means the same in both is said
+    once; a zone, a moment or a comparison that changed is said on both sides ("close at 15:30 New York → 12:30 Los Angeles"). */
+function sayChange(f: PlanField, a: number | string | null, g: PlanField, b: number | string | null): string {
+  let name = f.label, was = sayValue(f, a), now = sayValue(g, b);
+  if (f.kind === "clock" && ZONE(f.zone) !== ZONE(g.zone)) [was, now] = [`${a} ${ZONE(f.zone)}`, `${b} ${ZONE(g.zone)}`];
+  else if (f.op !== g.op) [name, was, now] = [f.ofWhat ?? name, `${f.op} ${was}`, `${g.op} ${now}`];
+  else if (f.kind === "number" && g.kind === "number" && a !== null && b !== null) {
+    const [f1, x] = told(f, a), [g1] = told(g, b);
+    if ((f1.before ?? "") === (g1.before ?? "") && (f1.after ?? "") === (g1.after ?? "")) was = bare(f1, x);
+  }
+  return `${name.charAt(0).toLowerCase() + name.slice(1)} ${was} → ${now}`;
+}
+
+/** The places next to a value that say what it means: the zone of a time of day, the moment minutes are counted from, how a threshold is
+    compared. Changed with it or without it, they are told with the value. */
+function beside(f: PlanField, path: PathKey): PathKey[] {
+  if (f.kind === "clock") return path[path.length - 1] === "clock" ? [[...path.slice(0, -1), "zone"]] : [];
+  if (f.after?.startsWith("min after the ")) return [[...path.slice(0, -1), "anchor"]];
+  return f.op ? [[...path.slice(0, f.ofWhat === "First stretch" ? -1 : -2), "op"]] : [];
+}
+/** What a number is a number of: what a threshold is compared with (a time of day in that name is a field of its own), and its unit. Minutes
+    are minutes whatever they are counted from: that is said. */
+const named = (f: PlanField): string => `${(f.ofWhat ?? "").replace(/\d\d:\d\d/g, "")}|${f.after?.startsWith("min after the ") ? "min" : f.after ?? ""}`;
 
 /** Where it stands which kind of value a field is (contracts or dollars, a fixed strike or a distance, which study): another kind is not a new value. */
 const kindOf = (f: PlanField): PathKey | null => {
@@ -322,20 +349,21 @@ export function changesBetween(before: Plan, after: Plan): string[] {
   if (p0.start !== p1.start || p0.end !== p1.end) out.push(`dates ${periodWords(p0)} → ${periodWords(p1)}`);
   const its = planFields(after), fields: PlanField[] = [];      // the fields that were compared by themselves
   for (const f of planFields(before)) {
-    const label = f.label.charAt(0).toLowerCase() + f.label.slice(1), kind = kindOf(f);
+    const kind = kindOf(f);
     if (kind && getAt(before, kind) !== getAt(after, kind)) continue;      // a value of another kind now: found in what is left
     if (f.drop) {     // a plan may do without it. A target or stop is one number, in percent, as a multiple or in dollars: said by the kind it has in each plan
       const own = its.filter((x) => canon(x.drop) === canon(f.drop)), g = own.find((x) => x.value !== null) ?? own[0];
-      const was = sayValue(f, f.value), is = g ? sayValue(g, g.value) : "none";
       fields.push(f);
-      if (canon([f.key, f.value]) !== canon([g?.key ?? f.key, g?.value ?? null]) && !(f.kind === "choice" && was === is))
-        out.push(`${label} ${f.kind === "number" && g?.key === f.key ? sayChange(f, f.value, g.value) : `${was} → ${is}`}`);
+      if (canon([f.key, f.value]) !== canon([g?.key ?? f.key, g?.value ?? null]) && !(f.kind === "choice" && sayValue(f, f.value) === (g ? sayValue(g, g.value) : "none")))
+        out.push(sayChange(f, f.value, g ?? f, g?.value ?? null));
       continue;
     }
-    const now = f.paths.map((path) => getAt(after, path));
+    const now = f.paths.map((path) => getAt(after, path)), g = its.find((x) => x.paths.some((path) => canon(path) === canon(f.paths[0]))) ?? f;
     if (now[0] == null || now.some((x) => canon(x) !== canon(now[0]))) continue;      // not there any more, or changed in one of several places: the same
-    fields.push(f);
-    if (canon(now[0]) !== canon(f.value)) out.push(`${label} ${sayChange(f, f.value, now[0])}`);
+    const next = f.paths.map((path) => beside(f, path)), mean = (p: Plan, path: PathKey) => (path[path.length - 1] === "zone" ? ZONE(getAt(p, path)) : getAt(p, path));
+    if (new Set(next.map((paths) => canon(paths.map((path) => getAt(after, path))))).size > 1 || named(f) !== named(g)) continue;      // one time of day in two zones now, or another thing compared: the same
+    fields.push({ ...f, paths: [...f.paths, ...next.flat()] });
+    if (canon(now[0]) !== canon(f.value) || next.flat().some((path) => canon(mean(before, path)) !== canon(mean(after, path)))) out.push(sayChange(f, f.value, g, now[0]));
   }
   // whatever is not one of the fields: compared with every field set aside
   const rest = (p: Plan) => {

@@ -11,6 +11,9 @@ import { patch } from "../choice";
 
 type Do = "change" | "ask" | "compare" | "follow";
 
+/** The things a study can measure that have a day by day list: a count and a course over the day have none. */
+const LISTED = ["frequency", "statistics", "time_distribution", "rows", "race"];
+
 export function Actions({ v }: { v: ResultView }) {
   const [params, setParams] = useSearchParams();
   const confirmed = v.status === "confirmed", trades = v.kind === "backtest" && confirmed && !v.empty;
@@ -21,6 +24,8 @@ export function Actions({ v }: { v: ResultView }) {
     <button className="btn2" aria-expanded={open === d} aria-controls="result-do" onClick={() => toggle(d)} data-testid={`do-${d}`}>{label}</button>
   );
   const file = v.kind === "backtest" ? "trades" : "sessions";
+  const future = (v as { asset_class?: string }).asset_class === "future";
+  const listed = v.kind === "backtest" || future || LISTED.includes(v.study?.measures?.[0]?.type ?? "");      // a futures study always has its rows
   return (
     <div className="acts">
       <div className="acts-row">
@@ -29,7 +34,7 @@ export function Actions({ v }: { v: ResultView }) {
         {trades && but("compare", "Compare with…")}
         {trades && <Link className="btn2" to={`/account?backtest=${v.id}`} data-testid="do-account">Check against account rules</Link>}
         {follows && but("follow", "Follow it forward")}
-        {confirmed && !v.empty && <a className="lnk quiet" href={`/api/lib/results/${v.id}/${file}.csv`} download data-testid="do-csv">{v.kind === "backtest" ? "Trades" : "Days"} as CSV</a>}
+        {confirmed && !v.empty && listed && <a className="lnk quiet" href={`/api/lib/results/${v.id}/${file}.csv`} download data-testid="do-csv">{v.kind === "backtest" ? "Trades" : "Days"} as CSV</a>}
         {confirmed && !v.empty && <a className="lnk quiet" href={`/api/lib/results/${v.id}/about.txt`} download data-testid="do-about" title="What was calculated, on which stored prices, and the exact plan">How it was made</a>}
       </div>
       {open && (
