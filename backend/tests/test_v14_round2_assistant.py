@@ -188,6 +188,10 @@ TURNED += [("DAYS", t) for t in ("Sellers had the last word on 102 of 210 days."
 TURNED += [("AFTER", t) for t in ("The day after, SPY sank again on 75 of 148 occasions.", "It gave up more ground the next day 50.7% of the time.", "It was another losing day on 75 of 148 occasions.")]
 TURNED += [("FUTURES", t) for t in ("$9,362 in 67 trades: 52 targets, 15 stops.", "It risks $795.50 to make $409.50.", "It banked about $140 per trade.")]
 TURNED += [("HALF_HOUR", t) for t in ("When ES left its first half hour, it snapped back 78.9% of the time.", "78.9% of the breaks were traps.", "Breaks of the low fizzled 82.5% of the time.", "On average ES eased by 185.1 points.")]
+TURNED += [("LOSS", t) for t in ("The puts did better than the calls, but both lost: -$4,409.59 against -$9,565.33.", "Losers were almost twice as large as winners ($229 against $125).", "The market fell during 247 of the 474 holding periods, a little over half.",
+                                 "At its best the account was $22,273 above its start.", "The average trade made somewhere between $8.52 and $50.44; zero is outside that range.", "Gains came quickly in 2025 ($14,088.80).", "346 of 474 trades ended above zero.")]
+RIGHT += [("LOSS", t) for t in ("The average trade lost somewhere between $8.52 and $50.44; zero is outside that range.", "At its deepest the account was $22,273 below its earlier peak.", "SPY itself went up 51.1% over the same stretch, so the market was no obstacle for the calls.",
+                                "The market rose during 247 of the 474 holding periods, a little over half.")]
 TURNED += [("TARGETS", t) for t in ("The target comes first most of the time.", "Going long was stopped out in 30.0% of the decided cases.", "The target was struck 77 times.")]
 
 
@@ -211,6 +215,7 @@ def test_what_cannot_be_told_is_said_to_be_not_checked_and_neither_found_nor_wro
             ("FUTURES", "Costs were less than a tenth of the loss.", ["less than a tenth"]),                                 # a part of an amount is no share of the trades
             ("DAYS", "Buyers had the last word 48.6% of the time.", ["48.6%"]),                                               # the days that closed higher: words that say so to a reader, and not to this check
             ("DAYS", "SPY closed near its lows on 48.6% of the days.", ["48.6%"]),
+            ("LOSS", "The calls did better than the puts, but both lost: -$4,409.59 against -$9,565.33.", ["-$4,409.59", "-$9,565.33"]),  # which of the two is which is said to a reader only
             ("DAYS", "On 3 of 4 days it rose.", ["3 of 4 days"])):
         fc = F.figures_check(text, pool(RESULTS[result]))
         assert fc["not_found"] == [] and fc["not_checked"] == left and fc["checked"] == 0, (text, fc)
