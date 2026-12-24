@@ -1,4 +1,5 @@
-/* The backtest's own days strung together in new orders, many times: the spread under stated assumptions, beside the one order that happened. */
+/* Accounts made of the backtest's own days, drawn by chance many times: the spread that chance alone gives under stated assumptions, beside the one run
+   of days that happened. Days are drawn with replacement, so this is not the same days in another order. */
 import { useState } from "react";
 import { Problem } from "@/pages/v12/ui";
 import { int, num, plural } from "@/pages/v12/format";
@@ -16,9 +17,9 @@ export function MonteCarlo({ d, rules, size, survival }: { d: PassRate; rules: R
   const r = mc.data, t = r?.conservative ?? r?.optimistic;
   return (
     <div className="exact">
-      <p>2,000 made-up accounts, each following up to 250 of the backtest’s own days in a new order. It shows how much the order mattered; it is not a forecast.</p>
+      <p>2,000 made-up accounts. Each follows up to 250 days drawn by chance from the backtest’s own, so some of them come more than once and some not at all. It shows how far chance alone moves the result; it is not a forecast.</p>
       <div className="flds">
-        <FieldBox label="What is put in a new order" type="choice" value={method} onChange={(v) => { setMethod(v as typeof method); mc.reset(); }}
+        <FieldBox label="What is drawn" type="choice" value={method} onChange={(v) => { setMethod(v as typeof method); mc.reset(); }}
           choices={[["block_days", "Stretches of 5 days in a row"], ["iid_trades", "Single trades"]]} note={method === "block_days" ? "Keeps what carries over from one day to the next." : "Refused when the trades depend on each other."} />
         <button className="btn2" onClick={run} disabled={mc.isPending} data-testid="account-mc-run">{mc.isPending ? "Simulating…" : "Simulate"}</button>
       </div>

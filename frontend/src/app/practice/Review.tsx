@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Failed } from "@/components/common";
-import { ApiError } from "@/lib/api";
 import { date as longDate, int, moneySigned } from "@/pages/v12/format";
 import { useRuleSets } from "../account/api";
 import { EMPTY, fromRules, keepLast, lastRules, readSize, toRules, type Form } from "../account/form";
@@ -87,16 +86,25 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
 
 /** One press for the next set: the same rules, new hidden days. */
 function Again({ set }: { set: PracticeSet }) {
-  const nav = useNavigate(), start = useStart();
+  const start = useStart();
   return (
     <p className="prac-again">
-      <button className="btn2 main" disabled={start.isPending} data-testid="practice-again"
-        onClick={() => start.mutate({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats }, { onSuccess: (s) => nav(`/practice/${s.id}`) })}>{start.isPending ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
+      <button className="btn2 main" disabled={start.drawing} data-testid="practice-again"
+        onClick={() => start.begin({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats })}>{start.drawing ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
       <Link className="lnk quiet" to="/practice">Change the rules</Link>
-      {start.isError && <span className="note warn" role="alert">{(start.error as ApiError).message}</span>}
+      {start.refused && <span className="note warn" role="alert">{start.refused}</span>}
     </p>
   );
 }
+
+const IN_ONE_BAR = "stop and target in one bar, stop counted";
+/** What the owner's limits did on one day alone. */
+const limitsOf = (x: NonNullable<AccountAnswer["days"]>[number]) => {
+  const daily = x.would_break_daily_limit ? "Daily loss limit reached" : null;
+  if (x.would_use_up_drawdown) return "Drawdown used up";
+  if (x.drawdown_cannot_be_told) return `${daily ? `${daily}. ` : ""}Drawdown: cannot be told`;
+  return daily ?? (x.would_break_daily_limit === null && x.would_use_up_drawdown === null ? "No such limit" : "Kept");
+};
 
 function Days({ set, r }: { set: PracticeSet; r: Review }) {
   const nav = useNavigate();
@@ -106,13 +114,14 @@ function Days({ set, r }: { set: PracticeSet; r: Review }) {
     <table className="prac-days">
       <thead><tr><th>Day</th><th>You</th><th className="r">Your result</th><th className="r">The other side</th><th /></tr></thead>
       <tbody>{set.rounds.map((x) => {
-        const p = other.get(x.n), s = passed.get(x.n);
+        const p = other.get(x.n), s = passed.get(x.n), rest = x.unknown.filter((side) => side !== x.choice);
         return (
           <tr key={x.n} onClick={() => nav(`/practice/${set.id}/${x.n}`)} data-testid="review-day" data-round={x.n}>
             <td><Link to={`/practice/${set.id}/${x.n}`} onClick={(e) => e.stopPropagation()}>{longDate(x.date)}</Link>{x.repeat && <small>seen before</small>}</td>
             <td>{x.choice ? CHOICE[x.choice] : "–"}</td>
-            <td className="r" data-tone={x.choice === "skip" ? undefined : tone(x.net)}>{x.status === "no_result" ? "no result" : x.choice === "skip" ? "$0" : moneySigned(x.net)}{x.status === "order_unknown" && <small>stop and target in one bar</small>}</td>
-            <td className="r">{p ? moneySigned(p.other) : s ? <>long {moneySigned(s.long)}, short {moneySigned(s.short)}</> : "–"}</td>
+            <td className="r" data-tone={x.choice === "skip" ? undefined : tone(x.net)}>{x.status === "no_result" ? "no result" : x.choice === "skip" ? "$0" : moneySigned(x.net)}{x.unknown.includes(x.choice as "long") && <small>{IN_ONE_BAR}</small>}</td>
+            <td className="r">{p ? moneySigned(p.other) : s ? <>long {moneySigned(s.long)}, short {moneySigned(s.short)}</> : "–"}
+              {rest.length > 0 && <small>{x.choice === "skip" ? `${rest.length === 2 ? "both" : rest[0]}: ` : ""}{IN_ONE_BAR}</small>}</td>
             <td className="r"><small>{flag(x)}</small></td>
           </tr>
         );
@@ -125,9 +134,9 @@ function Drawn({ set }: { set: PracticeSet }) {
   const d = set.drawn!, out: { date: string; words?: string; reason?: string }[] = Array.isArray(d.left_out) ? d.left_out : [];
   return (
     <Fold q="How the days were drawn" plain testid="review-drawn">
-      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` With the seed ${d.seed} the same days come out again.`}</p>
+      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` The seed was ${d.seed}. The same days come out of it again only while the same days can be used as then; days you have seen are left out unless you allow them.`}</p>
       {out.length > 0 && <p className="note">Left out: {out.map((x) => `${longDate(x.date)} (${(x.words ?? x.reason ?? "").replace(/\.$/, "").toLowerCase()})`).join("; ")}.</p>}
-      {set.state === "stopped" && <p className="note">The days you did not decide stay hidden and can come again.</p>}
+      {set.state === "stopped" && <p className="note">The days you did not decide stay hidden. Those you had not looked at yet can come again.</p>}
     </Fold>
   );
 }
@@ -171,7 +180,7 @@ function Answer({ a, old }: { a: AccountAnswer; old: boolean }) {
         <table className="prac-days">
           <thead><tr><th>Day</th><th className="r">Result</th><th className="r">Worst moment</th><th>Your limits, that day alone</th></tr></thead>
           <tbody>{a.days.map((x) => <tr key={x.n}><td>{longDate(x.date)}</td><td className="r" data-tone={tone(x.net)}>{moneySigned(x.net)}</td><td className="r">{moneySigned(x.worst_open)}</td>
-            <td>{x.would_use_up_drawdown ? "Drawdown used up" : x.would_break_daily_limit ? "Daily loss limit reached" : x.would_break_daily_limit === null && x.would_use_up_drawdown === null ? "No such limit" : "Kept"}</td></tr>)}</tbody>
+            <td>{limitsOf(x)}</td></tr>)}</tbody>
         </table>
       )}
       {a.limits && <p className="note">{a.limits}</p>}

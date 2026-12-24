@@ -84,6 +84,45 @@ test("a changed field marks the answer as the one before, and the drawdown kind 
   await expect(page.getByTestId("account-whatif-answer")).toHaveCount(0);
 });
 
+// what was worked out below an answer belongs to its strategy, its rules and its size: once stood 14.7% there under rules that give 11.6%
+test("nothing worked out for the settings before stays under the new ones, not even while they are being worked out", async ({ page, request }) => {
+  const id = await aBacktest(request);
+  await page.goto(link(id, RULES));
+  await expect(page.getByTestId("open-start")).toBeVisible();
+  const work = async () => {
+    await page.getByTestId("account-whatif-size").fill("2");
+    await page.getByTestId("account-whatif-run").click();
+    await expect(page.getByTestId("account-whatif-answer")).toBeVisible();
+    if (!(await page.getByTestId("account-mc-run").isVisible())) await page.getByTestId("account-mc").locator("summary").first().click();
+    await page.getByTestId("account-mc-run").click();
+    await expect(page.getByTestId("account-mc-result")).toBeVisible();
+  };
+  await work();
+  await box(page, "profit_target").fill("6000");
+  await page.getByTestId("account-run").click();
+  await expect(page.getByTestId("account-changed")).toHaveCount(0);
+  await expect(page.getByTestId("account-whatif-answer")).toHaveCount(0);
+  await expect(page.getByTestId("account-mc-result")).toHaveCount(0);
+  await work();
+  // another size, answered slowly: until it is there, all that is shown is of the size before, the opened account too
+  const asked: number[] = [];
+  let answer = () => {};
+  const held = new Promise<void>((go) => { answer = go; });
+  page.on("request", (r) => { if (r.url().endsWith("/api/account/one")) asked.push(r.postDataJSON().size); });
+  await page.route("**/api/account/pass-rate", async (route) => { await held; await route.continue(); });
+  await page.getByTestId("account-size").fill("3");
+  await page.getByTestId("account-run").click();
+  await expect(page.getByTestId("account-changed")).toContainText("still those of the settings before");
+  await page.waitForTimeout(600);
+  expect(asked).toEqual([]);
+  answer();
+  await expect(page.getByTestId("account-changed")).toHaveCount(0);
+  await expect(page.getByTestId("account-whatif-answer")).toHaveCount(0);
+  await expect(page.getByTestId("account-mc-result")).toHaveCount(0);
+  await expect(page.getByTestId("open-start")).toBeVisible();
+  expect(new Set(asked)).toEqual(new Set([3]));
+});
+
 test("rules that cannot be read are refused in words", async ({ page, request }) => {
   const id = await aBacktest(request);
   await page.goto(link(id, RULES));

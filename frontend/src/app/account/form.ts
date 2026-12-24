@@ -36,9 +36,10 @@ export const EMPTY: Form = {
   payout_split: "", payout_threshold: "", payout_between: "", payout_buffer: "", source: "", checked_on: "",
 };
 
-// a number as typed; anything that is not a number is sent as typed so the rules module refuses it in its own words
+// A number as typed, with or without its dollar sign and with its thousands set apart (50,000) or not. Anything else is sent as typed, so that the
+// server refuses it in its own words: a comma in any other place is no part of a number here ("0,70" once became $70 a contract).
 const n = (s: string): number | string => {
-  const t = s.replace(/[$,\s]/g, "");
+  const t = s.trim().replace(/^([+-]?)\$\s*|\s*\$$/g, "$1").replace(/^[+-]?[1-9]\d{0,2}(?:[,\s]\d{3})+(?=\.\d*$|$)/, (whole) => whole.replace(/[,\s]/g, ""));
   return t !== "" && Number.isFinite(Number(t)) ? Number(t) : s.trim();
 };
 const has = (s: string) => s.trim() !== "";
@@ -59,8 +60,9 @@ export function toRules(f: Form): Rules {
   if (has(f.reset)) fees.reset = n(f.reset);
   if (has(f.activation)) fees.activation = n(f.activation);
   if (Object.keys(fees).length) r.fees = fees;
-  if (has(f.payout_split)) {
-    r.payout = { profit_split_percent: n(f.payout_split), ...(has(f.payout_threshold) ? { threshold: n(f.payout_threshold) } : {}),
+  // any of its boxes makes a payout rule: without the share the server says that it is needed, and nothing is left out without a word
+  if ([f.payout_split, f.payout_threshold, f.payout_between, f.payout_buffer].some(has)) {
+    r.payout = { ...(has(f.payout_split) ? { profit_split_percent: n(f.payout_split) } : {}), ...(has(f.payout_threshold) ? { threshold: n(f.payout_threshold) } : {}),
                  ...(has(f.payout_between) ? { min_trading_days_between: n(f.payout_between) } : {}), ...(has(f.payout_buffer) ? { buffer: n(f.payout_buffer) } : {}) };
   }
   if (has(f.source)) r.source = f.source.trim();

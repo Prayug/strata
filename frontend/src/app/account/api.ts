@@ -55,6 +55,8 @@ export interface PassRate {
   calendar_days_to_pass?: CalendarDays;
   calendar_days_to_fail?: CalendarDays;
   failed_by_rule: Record<string, number>;
+  /** how many of the failures by the drawdown limit no loss caused, but the account's own payout; absent when none */
+  ended_by_their_own_payout?: number;
   // the trading result of the day each failed attempt ended (the drawdown or the daily loss limit), in dollars (users r1 #12)
   // users r2 A6: `words` lists the values with their starts (each start is its own account) and says when every failure fell on one day
   failing_day_result?: { median: number; p25: number; p75: number; worst: number; best: number; failures: number; is: string; words?: string;
@@ -125,19 +127,26 @@ export function useDeleteRuleSet() {
   });
 }
 
+/** An answer beside the question it answers: what is worked out further below it is asked with these rules and this size, not with those of the address,
+    which are ahead of it while a new question is being answered. */
+export interface Answered { d: PassRate; rules: Rules; size: number }
 /** The answer to the question an address names. The figures before stay on screen, dimmed, until the new ones are there. */
 export function usePassRate(id: string, rules: Rules | null, size: number | null) {
   return useQuery({
-    queryKey: ["account", "pass-rate", id, rules, size], queryFn: () => api.post<PassRate>("/api/account/pass-rate", { result_id: id, rules, size }),
+    queryKey: ["account", "pass-rate", id, rules, size],
+    queryFn: async (): Promise<Answered> => ({ d: await api.post<PassRate>("/api/account/pass-rate", { result_id: id, rules, size }), rules: rules!, size: size! }),
     enabled: !!id && !!rules && size !== null, retry: false, staleTime: 300_000, placeholderData: (before) => before,
   });
 }
+/** Which question an answer belongs to. What was worked out below it is drawn anew when this changes, so that nothing of the question before stays. */
+export const questionKey = (a: Answered): string => JSON.stringify([a.d.backtest?.result_id, a.rules, a.size]);
 
 /** One account followed day by day from one start; `trades` are the backtest's own numbers of the day's trades. */
 export interface OneAccount {
   status: "passed" | "failed" | "unresolved" | "not_decided"; start_day: string; decided: boolean; why_not_decided: string[] | null;
-  ended: { status: string; rule: string | null; day: string | null; trading_days: number; calendar_days: number; trades_taken: number; balance: number; threshold: number | null; closest_to_threshold: number | null; daily_limit_stops: number; trades_over_position_limit: number; target_reached_but_not_counted: number };
-  starting_balance: number; target_balance: number | null; daily: (DailyRow & { trades: number[] })[]; daily_is_of: string;
+  ended: { status: string; rule: string | null; day: string | null; trading_days: number; calendar_days: number; trades_taken: number; balance: number; threshold: number | null; closest_to_threshold: number | null; ended_by_its_own_payout?: boolean | null; daily_limit_stops: number; trades_over_position_limit: number; target_reached_but_not_counted: number };
+  starting_balance: number; target_balance: number | null; /** `trades`: the backtest's trades this account took that day; `not_taken`: how many of that day it did not */
+  daily: (DailyRow & { trades: number[]; not_taken: number })[]; daily_is_of: string;
 }
 export function useOneAccount(id: string, rules: Rules, size: number, start: string | null) {
   return useQuery({
@@ -149,7 +158,7 @@ export function useOneAccount(id: string, rules: Rules, size: number, start: str
 /** What one start came to. With no profit target it failed or survived to the end of the data. */
 export interface StartResult { result: "passed" | "failed" | "survived" | "still_running"; rule: string | null; day: string | null }
 /** The first thing a rule did to only one of the two accounts; `in`: before or after the change. */
-export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target"; day: string; in: "before" | "after" }
+export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target" | "took_money_out" | "was_reached" | "was_reached_but_did_not_count"; day: string; in: "before" | "after" }
 export interface Switched { start: string; before: StartResult; after: StartResult; first_rule: FirstRule; certain: boolean }
 export interface Comparison {
   with: { size: number; reading: string }; reading: "conservative" | "optimistic"; starts: number; compared: number; left_out: number;

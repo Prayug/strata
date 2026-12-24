@@ -83,8 +83,9 @@ export default function AccountPage() {
   // an answer is never left on screen as if it answered the fields as they are now
   const outdated = !!run.data && !!form && (askedOf(toRules(form)) !== askedText || readSize(size) !== asked.size);
   const more = asked.rules && dropped(asked.rules, toRules(fromRules(asked.rules))) ? fieldWords(droppedNames(asked.rules, toRules(fromRules(asked.rules)))) || "a field inside the rules" : null;
-  const held = run.data?.path?.contracts_per_trade_before_size;
-  const answered = backtests.find((e) => idOf(e) === run.data?.backtest?.result_id);
+  const got = run.data;
+  const held = run.isPlaceholderData ? undefined : got?.d.path?.contracts_per_trade_before_size;
+  const answered = backtests.find((e) => idOf(e) === got?.d.backtest?.result_id);
 
   return (
     <div className="pg acc" data-testid="account-page">
@@ -124,11 +125,11 @@ export default function AccountPage() {
       </form>
 
       {run.error ? <Problem error={run.error} testid="account-error" what={run.error instanceof ApiError && run.error.status === 422 ? "Correct the fields named here and run it again." : run.error instanceof ApiError && run.error.status === 404 ? "Choose another backtest." : "Try again in a moment."} />
-        : run.data && usable ? (
+        : got && usable ? (
           <div className="acc-answer" aria-busy={run.isPlaceholderData || undefined} data-old={outdated || undefined}>
             {run.isPlaceholderData ? <p className="note warn" role="status" data-testid="account-changed">Following every start with the new settings. The figures below are still those of the settings before.</p>
               : outdated && <p className="note warn" role="status" data-testid="account-changed">These figures are for the settings before your change. <button className="lnk" onClick={go} data-testid="account-rerun">Work it out again</button></p>}
-            {run.data.status === "no_trades" ? <p className="find-none">{run.data.note}</p> : <Answer d={run.data} name={answered && nameOf(answered)} rules={asked.rules!} size={asked.size!} />}
+            {got.d.status === "no_trades" ? <p className="find-none">{got.d.note}</p> : <Answer of={got} name={answered && nameOf(answered)} />}
           </div>
         ) : run.isFetching ? <p className="find-none" role="status">Following an account from every start…</p> : null}
     </div>

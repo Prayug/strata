@@ -52,8 +52,8 @@ export function Changes({ d, rules, size }: { d: PassRate; rules: Rules; size: n
                 { key: "first_rule", label: "First rule to make a difference", render: (r) => firstRuleWords(r.first_rule) },
                 ...(c.not_certain ? [{ key: "certain", label: "Settled", render: (r: Switched) => (r.certain ? "Yes" : "No") }] : []),
               ]} />
-              <p className="note">Both ways are {c.reading === "conservative" ? "the stricter" : "the kinder"} reading. The first rule to make a difference is the first thing a rule did to only one of the two accounts;
-                that account may have ended later, by another rule.{c.not_certain ? ` ${plural(c.not_certain, "change")} ${c.not_certain === 1 ? "is" : "are"} not settled: what happened inside a trade decides ${c.not_certain === 1 ? "it" : "them"}, and that is only partly known.` : ""}</p>
+              <p className="note">Both ways are {c.reading === "conservative" ? "the stricter" : "the kinder"} reading. The first rule to make a difference is the first thing a rule did to only one of the two accounts, reaching the profit
+                target included; that account may have ended later, by another rule.{c.not_certain ? ` ${plural(c.not_certain, "change")} ${c.not_certain === 1 ? "is" : "are"} not settled: what happened inside a trade decides ${c.not_certain === 1 ? "it" : "them"}, and that is only partly known.` : ""}</p>
             </>
           )}
         </div>

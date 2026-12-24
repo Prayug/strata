@@ -21,7 +21,7 @@ export const limit = (x: number): string => (x > 0 && x < 0.05 ? "under 0.1%" : 
 const RULE_WORD: Record<string, string> = {
   drawdown: "the drawdown limit", no_money: "running out of money", daily_loss_limit: "the daily loss limit", position_limit: "the position limit",
   max_trading_days: "the maximum trading days", max_calendar_days: "the maximum calendar days", min_trading_days: "the minimum trading days",
-  consistency: "the consistency rule", profit_target: "the profit target",
+  consistency: "the consistency rule", profit_target: "the profit target", payout: "a payout",
 };
 export const ruleWord = (k: string | null | undefined): string => (k ? RULE_WORD[k] ?? k.replace(/_/g, " ") : "");
 export const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -49,8 +49,9 @@ export const resultWords = (r: StartResult): string =>
   (r.result === "survived" ? "Survived to the end of the data" : `${cap(r.result.replace("_", " "))}${r.day ? ` on ${date(r.day)}` : ""}${r.rule ? ` by ${ruleWord(r.rule)}` : ""}`);
 /** The first thing a rule did to only one of two accounts: "The daily loss limit stopped trading on 2 Jan 2023, with the change". */
 export function firstRuleWords(f: FirstRule): string {
-  const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target" }[f.did];
-  return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}`;
+  const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target",
+    took_money_out: "took money out", was_reached: "was reached", was_reached_but_did_not_count: "was reached" }[f.did];
+  return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}${f.did === "was_reached_but_did_not_count" ? ", but did not count yet" : ""}`;
 }
 
 /** What the figures are about, beside them: how many trades, from when to when, and at what size. */
@@ -75,7 +76,8 @@ export function often(k: number, n: number): string {
   return k * b === a * n ? words : `about ${words}`;
 }
 
-/** The answer in one short sentence. */
+/** The answer in one short sentence. It is said of all accounts only when it would read the same whatever becomes of those still open; else of those that
+    finished, with the number still open in the same breath ("passed every time" once stood over 29 passed and 171 still open). */
 export function lead(d: PassRate): string {
   const survival = survivalOf(d);
   if (survival) {
@@ -84,8 +86,15 @@ export function lead(d: PassRate): string {
   }
   const main = d.conservative ?? d.optimistic, two = twoRates(d);
   if (!finished(main)) return "No account finished: every one was still open when the data ended.";
+  const k = main.passed, n = finished(main), open = main.unresolved_censored;
+  if (two ? open > 0 : often(k, n + open) !== often(k, n) || often(k + open, n + open) !== often(k, n)) {
+    const more = `${int(open)} more ${open === 1 ? "was" : "were"} still open when the data ended`;
+    if (two) return `Between ${two[0]} and ${two[1]} of the accounts that finished passed; ${more}.`;
+    if (n === 1) return `The one account that finished ${k ? "passed" : "failed"}; ${more}.`;
+    return `${k === n ? `All ${int(n)}` : k === 0 ? `None of the ${int(n)}` : `${int(k)} of the ${int(n)}`} accounts that finished passed${k > 0 && k < n ? `, ${often(k, n)}` : ""}; ${more}.`;
+  }
   if (two) return `This account passed between ${two[0]} and ${two[1]} of the time.`;
-  return `This account ${main.passed === 0 ? "never passed" : `passed ${often(main.passed, finished(main))}`}.`;
+  return `This account ${k === 0 ? "never passed" : `passed ${often(k, n)}`}.`;
 }
 
 /** k of n in percent with two decimals, beside the counts it is made of. */
@@ -122,6 +131,10 @@ export function intervalText(d: PassRate): string {
   // every finished start ended the same way: the server gives a one-sided bound instead (review L1)
   return iv.resamples !== 0 ? said : `${said} Every start that finished ${main.passed ? "passed" : "failed"}: a true rate as ${main.passed ? `low as ${limit(iv.low_percent)}` : `high as ${limit(iv.high_percent)}`} would still give that 1 time in 20.`;
 }
+
+/** Accounts that no loss ended: the money of their own payout did. They are counted under the drawdown limit. */
+export const payoutWords = (n: number): string => `${n === 1 ? "This account was ended by its own payout" : `${int(n)} of these accounts were ended by their own payout`}: `
+  + "the money taken out left the balance at or below the drawdown limit, which a payout does not lower. More money kept above the start keeps it away from the limit.";
 
 /** Trading days, as the rules count them: days on which the account took a trade. */
 export const tradeDays = (n: number): string => `${plural(n, "day")} with a trade`;

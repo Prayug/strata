@@ -6,9 +6,11 @@ none: it is left out, and counted. Without a target it survived to the end of th
 same way: under the stricter reading when both have one on every start, else under the kinder.
 
 THE FIRST RULE. The rules act on an account while it is followed: the daily loss limit stops a day, the position limit refuses a trade, the minimum
-days or the consistency rule hold back the profit target, and one of them ends the account. The first rule to make a difference is the first of
-these acts that only one of the two accounts had. It can come before the rule that ended the account: a drawdown may be reached only because the
-daily limit had closed a trade that recovered. It is what the record shows came first, not a proof that the result would have been the same without it.
+days or the consistency rule hold back the profit target, a payout takes money out, the profit target is reached (also when it does not count yet), and
+one of them ends the account.
+The first rule to make a difference is the first of these acts that only one of the two accounts had, by day and then by its moment in the day. It can
+come before the rule that ended the account: a drawdown may be reached only because the daily limit had closed a trade that recovered, and an account
+may have passed long before the other one failed. It is what the record shows came first, not a proof that the result would have been the same without it.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from strata.account.simulate import Path, _R, _run, compile_path
 
 RULE = {"drawdown": "the drawdown limit", "no_money": "the money running out", "daily_loss_limit": "the daily loss limit", "position_limit": "the position limit",
         "max_trading_days": "the maximum trading days", "max_calendar_days": "the maximum calendar days", "min_trading_days": "the minimum trading days",
-        "consistency": "the consistency rule", "profit_target": "the profit target"}
+        "consistency": "the consistency rule", "profit_target": "the profit target", "payout": "a payout"}
 
 
 def _second(rules: Rules, size: float, other: Any) -> tuple[Rules, float]:
@@ -50,23 +52,27 @@ def _ends(o: dict) -> tuple:
     return o["status"], o["rule"], o["day"]
 
 
-def _acts(path: Path, n: int, R: _R, worst: bool, end: tuple) -> list[tuple]:
-    """Everything the rules did to the account opened on start `n`, in order, as (day, rule, what it did)."""
+def _acts(path: Path, n: int, R: _R, worst: bool, end: tuple) -> dict[tuple, tuple]:
+    """Everything the rules did to the account opened on start `n`: (day, rule, what it did), and when in that day it did so first."""
     acts: list = []
     if _ends(_run(path, n, R, worst=worst, acts=acts)) != end:  # trades with no record of their ups and downs: `judge` gives one run as both readings
         acts = []
         _run(path, n, R, worst=not worst, acts=acts)
-    return sorted(dict.fromkeys(acts), key=lambda a: a[0])
+    first: dict = {}
+    for day, when, rule, did in acts:
+        first[(day, rule, did)] = min(when, first.get((day, rule, did), when))
+    return first
 
 
-def _first_rule(was: dict, now: dict, acts: list[tuple], acts2: list[tuple]) -> dict:
-    """The first act that only one of the two accounts had. On one day, what happened to the account that failed is named first."""
-    if "failed" not in (was["result"], now["result"]):  # passed against survived: only one of the two rule sets has a target to stop at
-        return {"rule": "profit_target", "did": "ended_the_account", "day": was["day"] or now["day"], "in": "before" if was["day"] else "after"}
+def _first_rule(now: dict, acts: dict[tuple, tuple], acts2: dict[tuple, tuple]) -> dict:
+    """The first act that only one of the two accounts had. Of two at the same moment, what happened to the account that failed is named."""
     sides = [("after", acts2, acts), ("before", acts, acts2)]
     if now["result"] != "failed":
         sides.reverse()
-    day, _, side, rule, did = min(((a[0], n, side, a[1], a[2]) for n, (side, own, others) in enumerate(sides) for a in own if a not in others), key=lambda x: x[:2])
+    day, when, _, side, rule, did = min((a[0], when, n, side, a[1], a[2]) for n, (side, own, others) in enumerate(sides) for a, when in own.items() if a not in others)
+    own = acts if side == "before" else acts2
+    if did == "was_reached" and any(own.get((day, x, "held_back_the_target"), ())[:2] == when for x in ("min_trading_days", "consistency")):
+        did = "was_reached_but_did_not_count"
     return {"rule": rule, "did": did, "day": day.isoformat(), "in": side}
 
 
@@ -91,7 +97,7 @@ def compare(rules: Rules, trades: Any, size: float, path: Path, rows: list[dict]
             continue
         acts = _acts(path, n, R, strict and R.path_rules, rows[n][key][:3])
         acts2 = _acts(path2, n, R2, strict and R2.path_rules, rows2[n][key][:3])
-        switched.append({"start": rows[n]["start"], "before": was, "after": now, "first_rule": _first_rule(was, now, acts, acts2),
+        switched.append({"start": rows[n]["start"], "before": was, "after": now, "first_rule": _first_rule(now, acts, acts2),
                          "certain": rows[n]["decided"] and rows2[n]["decided"]})
     kinds = Counter((was["result"], now["result"]) for was, now in pairs)
     left = sum(n for kind, n in kinds.items() if "still_running" in kind)
@@ -99,7 +105,7 @@ def compare(rules: Rules, trades: Any, size: float, path: Path, rows: list[dict]
            "counts": {f"{a}_to_{b}": n for (a, b), n in kinds.items()}, "first_rules": dict(Counter(x["first_rule"]["rule"] for x in switched).most_common()),
            "not_certain": sum(not x["certain"] for x in switched)}
     out["answer"] = " ".join([_both_ways([b["result"] for _, b in pairs], [a["result"] for a, _ in pairs], survival2, survival), *_changes(out, kinds)])
-    out["first_rule_is"] = ("`first_rule` is the first thing a rule did to only one of the two accounts (`in`: before or after the change), on the way or at the end; the rule that ended an "
+    out["first_rule_is"] = ("`first_rule` is the first thing a rule did to only one of the two accounts (`in`: before or after the change), on the way or at the end, a payout and reaching the profit target included; the rule that ended an "
                             "account is in `before` and `after`. It is what came first, not a proof that the result would have been the same without it.")
     out["switched"] = switched
     return out

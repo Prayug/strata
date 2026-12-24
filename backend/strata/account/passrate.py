@@ -9,7 +9,7 @@ always given, its start days are named, and the rate if every one of them had fa
 THE DENOMINATOR, defined once (`pass_rate`): every start of the path, less only the starts still running when the data ended,
 which are named and counted. No other start is ever left out. The headline is the stricter (conservative) reading's rate and
 its bounds are the two readings' rates, so it lies inside its own bounds by construction. (Bounds of the two readings, not always of the
-truth: `not_decided_by` counts the starts that can have ended worse than both.) A rate over the "decided" starts
+truth: `not_decided_by` counts the starts that can have ended outside both.) A rate over the "decided" starts
 alone (both readings agreeing, and nothing unrecorded that could change it) is NOT given: the starts where the readings differ in anything (the day of the failure, a
 daily-limit stop) are mostly failures under both, and leaving them out once put that rate above both readings (users r1,
 21.62% against 20.28% to 20.42%). `decided` carries counts only.
@@ -25,7 +25,8 @@ odds, ln(p / (1 - p)), so it never reaches a rate that the counted starts rule o
 at 0 and 100, once printed 0.0% to 44.9% for a history in which 130 starts had passed (V14 A8).
 Measured on synthetic dependent histories with a known truth, at rates of 18%, 32% and 49% and 250 to 1,500 starts: it covered
 the truth 87% to 95% of the time for a nominal 95%, and the interval cut at 0 and 100 77% to 92%, less often in every one of those
-settings. With few blocks it can still be too narrow: `effective_blocks` says how many there were.
+settings. With few blocks it can still be too narrow: `effective_blocks` says how many the starts that finished make up (a start still
+running when the data ended tells nothing about the rate, so it is no part of that number).
 """
 from __future__ import annotations
 
@@ -46,6 +47,10 @@ INDEPENDENCE_NOTE = ("Starts on neighbouring days share most of their trades, so
                      "starts with a known answer it held the true rate 87% to 95% of the time, against the 95% it claims).")
 
 
+def _row(o: dict) -> tuple:
+    return (o["status"], o["rule"], o["day"], o["trading_days"], o["daily_limit_stops"], o["failing_day_result"], o["calendar_days"], o.get("ended_by_its_own_payout", False))
+
+
 def _starts(path: Path, R: _R) -> list[dict]:
     """One row per start day: whether it is settled, why not (codes of simulate.WHY), whether the two readings end it differently, and
     each reading's own outcome."""
@@ -53,8 +58,7 @@ def _starts(path: Path, R: _R) -> list[dict]:
     for n, (opened, _, _) in enumerate(path.starts):
         con, opt, why = judge(path, n, R)
         rows.append({"start": opened.isoformat(), "decided": not why, "why": [c for c, _ in why], "differs": con is not None and ending(con) != ending(opt),
-                     "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"], con["calendar_days"]),
-                     "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"], opt["calendar_days"])})
+                     "con": None if con is None else _row(con), "opt": _row(opt)})
     return rows
 
 
@@ -89,9 +93,10 @@ def _decided_counts(rows: list[dict]) -> dict:
                    "starts that end the same way under both readings and can put such a rate outside the two readings' rates. The rate is `pass_rate`'s.")}
 
 
-def undecided_words(by: dict[str, int], what: str = "start") -> str:
+def undecided_words(by: dict[str, int], what: str = "start", payout: bool = False) -> str:
     """Why accounts are not settled, one sentence per reason, from the counts of each reason. Only the order of a trade's extremes and the price of
-    a forced close leave the truth between the two readings; trades open together or held past a day can end worse than both."""
+    a forced close leave the truth between the two readings; trades open together or held past a day can end worse than both, or better. With `payout`
+    rules the price of a forced close does not bound it either: a slightly better one can set off a payout that later ends the account."""
     def some(code: str) -> str:
         return f"{by[code]} {what}{'' if by[code] == 1 else 's'}"
     said = []
@@ -100,13 +105,14 @@ def undecided_words(by: dict[str, int], what: str = "start") -> str:
         if by.get(code):
             said.append(f"{some(code)} {'ends' if by[code] == 1 else 'end'} differently depending on {on}.")
     if said and not by.get("together") and not by.get("held"):
-        said.append("The truth lies between the stricter and the kinder reading.")
+        said.append("The truth usually lies between the stricter and the kinder reading; with payouts it can lie outside both." if payout and by.get("forced_close") else
+                    "The truth lies between the stricter and the kinder reading.")
     if by.get("together"):
-        said.append(f"{some('together')} had trades open at the same time. Their open losses were never added together, so neither reading tests their combined loss: "
-                    "the true result can be worse than both.")
+        said.append(f"{some('together')} had trades open at the same time. Their open results were never added together, so neither reading tests them combined: "
+                    "the true result can lie outside both, worse or better.")
     if by.get("held"):
-        said.append(f"{some('held')} held a trade past the end of a day. How far it was down at that moment is not recorded, so neither reading tests it fully: "
-                    "the true result can be worse than both.")
+        said.append(f"{some('held')} held a trade past the end of a day. Where it stood at that moment is not recorded, so neither reading tests it fully: "
+                    "the true result can lie outside both, worse or better.")
     if by.get("no_path"):
         said.append(f"{some('no_path')} took a trade with no record of its ups and downs while it was open. Only the kinder reading can be given: it counts such a "
                     "trade as if it never went beyond its own result.")
@@ -176,14 +182,14 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
     rates = rates[~np.isnan(rates)]
     from scipy.stats import t as student
     est = 100.0 * passed.sum() / resolved.sum()
+    pieces = max(1.0, float(resolved.sum()) / block)
     if passed.sum() == 0 or passed.sum() == resolved.sum():
         # every resolved start ended the same way: every resample does too, so the bootstrap spread is 0 and says nothing. The
         # history holds only about resolved / block independent pieces; if the true rate were p, all of them would pass with
         # probability p^pieces, so the one-sided 95% bound is the p at which that is 0.05 (for 6 pieces 0.05^(1/6) = 60.7%)
-        pieces = max(1.0, float(resolved.sum()) / block)
         bound = 100.0 * 0.05 ** (1.0 / pieces)
         low, high = (bound, 100.0) if passed.sum() else (0.0, 100.0 - bound)
-        return {"low_percent": round(low, 2), "high_percent": round(high, 2), "block_days": block, "effective_blocks": round(n / block, 1),
+        return {"low_percent": round(low, 2), "high_percent": round(high, 2), "block_days": block, "effective_blocks": round(pieces, 1),
                 "resamples": 0, "seed": seed,
                 "method": (f"every resolved start {'passed' if passed.sum() else 'failed'}, so the bootstrap has no spread: a one-sided 95% bound from the "
                            f"{round(pieces, 1):g} independent blocks of resolved starts (the rate at which all of them would end this way with probability 0.05)")}
@@ -191,7 +197,7 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
     low, high = _limits(float(est), float(student.ppf(0.975, blocks - 1)) * float(rates.std()) * math.sqrt(blocks / (blocks - 1)))
     # rounded, but never onto the 0 or the 100 that the counted starts rule out
     return {"low_percent": max(0.01, round(low, 2)), "high_percent": min(99.99, round(high, 2)), "block_days": block,
-            "effective_blocks": round(n / block, 1), "resamples": int(n_boot), "seed": seed,
+            "effective_blocks": round(pieces, 1), "resamples": int(n_boot), "seed": seed,
             "method": "estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error, on the scale of the odds"}
 
 
@@ -279,7 +285,7 @@ def _failing_day_words(fday_by_start: list[tuple[str, str, float]]) -> dict:
         words = (lead + ": " + said if lead else said[0].upper() + said[1:]) + "."
     else:
         xs = sorted(v for _s, _d, v in fday_by_start)
-        words = (lead + ". " if lead else "") + (f"That day's trading came to {_money(xs[len(xs) // 2])} in the middle case, from {_money(xs[0])} at the worst to {_money(xs[-1])} at the best.")
+        words = (lead + ". " if lead else "") + (f"That day's trading came to {_money(float(np.median(xs)))} in the middle case, from {_money(xs[0])} at the worst to {_money(xs[-1])} at the best.")
     if len(values) > 1:
         words += (" Each start is a different account: it reaches its own highest equity, so its drawdown threshold, and the distance left to it "
                   "on the failing day, differ from start to start. A single start followed day by day, as in the assistant's answer about one account, gives "
@@ -330,6 +336,8 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
         if o[0] == "failed":
             fails[o[1]] = fails.get(o[1], 0) + 1
     out["failed_by_rule"] = fails
+    if own := sum(o[7] for o in main):  # counted above as ended by the drawdown limit, which alone does not say that no loss did it
+        out["ended_by_their_own_payout"] = own
     out["failures"] = [{"start": r["start"], "rule": o[1], "day": o[2]} for r, o in zip(rows, main) if o[0] == "failed"][:400]
     out["starts_where_daily_limit_stopped_trading"] = sum(o[4] > 0 for o in main)
     out["daily_limit_stops_total"] = int(sum(o[4] for o in main))
@@ -418,10 +426,10 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     else:
         _pass_rate_words(out, h)
     if out["not_decided_by"]:
-        out["not_decided"] = undecided_words(out["not_decided_by"])
-        worse = {c: n for c, n in out["not_decided_by"].items() if c in ("together", "held")}  # the truth can be worse than both readings: said with the figures
-        if worse:
-            out["answer"] += " " + undecided_words(worse)
+        out["not_decided"] = undecided_words(out["not_decided_by"], payout=r.payout is not None)
+        outside = {c: n for c, n in out["not_decided_by"].items() if c in ("together", "held")}  # the truth can lie outside both readings: said with the figures
+        if outside:
+            out["answer"] += " " + undecided_words(outside)
     sens = {}
     if commissions:
         rows_c = []

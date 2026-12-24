@@ -17,7 +17,9 @@ days; one still running then is censored (counted apart, never as a pass or a fa
 With `max_calendar_days` in the rules the simulated days must keep calendar time, so the resampling methods draw from every
 session of the history, the ones without trades included (weekdays from the first day of the history to the last stand for
 the sessions, a holiday being a weekday without trades; when the path has trades on weekend dates, every calendar day), and
-the simulated calendar is consecutive weekdays (or calendar days); `horizon_days` then counts those days, traded or not.
+the simulated calendar is consecutive weekdays (or calendar days); `horizon_days` then counts those days, traded or not. A simulated
+account is opened on a day with a trade, as in the history, and every simulated weekday is taken from the same weekday of the history:
+a strategy that trades on Fridays trades on every simulated Friday, not twice in one week and never in the next.
 Without that rule the days without trades are left out, which changes nothing the other rules look at. The parametric method,
 and `trades_per_day`, assume trades on every simulated day: under a calendar limit that assumption is stated with the figures.
 
@@ -26,7 +28,7 @@ All are seeded: the same arguments give the same figures.
 from __future__ import annotations
 
 import math
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -36,6 +38,7 @@ from strata.account.rules import parse_rules, reading
 from strata.account.simulate import WHY, Path, Trade, _R, compile_path, ending, judge, weekdays
 
 METHODS = ("block_days", "iid_trades", "parametric")
+OPENED = "each simulated account is opened, as in the history, on a day with a trade, and each simulated weekday is drawn from the same weekday of the history"
 MAX_ACCOUNTS = 20000
 MAX_ACCOUNT_DAYS = 5_000_000
 
@@ -183,7 +186,33 @@ class _Days:
         return self.made[i]
 
 
-def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, fee: float) -> list[Trade]:
+class _Week:
+    """Which session of the history each simulated day is, when the rules hold a calendar limit. The history's sessions follow each other without a
+    gap, so places a whole week apart are the same weekday."""
+
+    def __init__(self, rng, traded: list[bool], week: int, block: int):
+        self.rng, self.n, self.block = rng, len(traded), block
+        self.week = week if len(traded) >= week else 1  # a history shorter than a week has no other day of the same weekday: any day is drawn
+        self.with_trades = [i for i, t in enumerate(traded) if t]
+        self.at = self.left = 0
+
+    def open(self) -> int:
+        """The session an account is opened on: one with a trade, and the first of its block."""
+        self.at, self.left = self.with_trades[int(self.rng.integers(0, len(self.with_trades)))], self.block
+        return self.at
+
+    def next(self) -> int:
+        if not self.left:
+            same = range(self.at % self.week, self.n, self.week)
+            self.at, self.left = same[int(self.rng.integers(0, len(same)))], self.block
+        here, self.left = self.at, self.left - 1
+        self.at += 1
+        if self.at == self.n:  # past the last session: whole weeks back, to the same weekday near the first
+            self.at -= self.week * (self.n // self.week)
+        return here
+
+
+def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, fee: float, contracts: float) -> list[Trade]:
     day = []
     for j in range(k):
         w = rng.random() < p
@@ -191,7 +220,7 @@ def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, f
         x = (max(x, 0.0) if w else min(x, 0.0)) - fee
         # straight to its result: the path is known (a loss falls to x, a win never dips below 0 and is realised at the exit), so it is
         # given as one bar whose high, 0, cannot raise a threshold; as mae/mfe the conservative reading would let a win come back to 0
-        day.append(Trade(None, float(j), j + 0.5, x, 1.0, min(0.0, x), max(0.0, x), ((min(x, 0.0), 0.0, min(x, 0.0)),), "marks"))
+        day.append(Trade(None, float(j), j + 0.5, x, contracts, min(0.0, x), max(0.0, x), ((min(x, 0.0), 0.0, min(x, 0.0)),), "marks"))
     return day
 
 
@@ -226,6 +255,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
     overlap = False  # whether a simulated day can hold trades that were open at the same time
     calendar_rule = r.max_calendar_days is not None
     every_day = False  # the simulated calendar: consecutive weekdays, or every calendar day when the history trades on weekend dates
+    week: _Week | None = None  # set when the sessions of the history are drawn by their weekday
     if method == "parametric":
         if win_rate is None or avg_win is None or avg_loss is None:
             raise ValueError("the parametric method needs `win_rate`, `avg_win` and `avg_loss`")
@@ -235,9 +265,9 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         out["assumptions"] = [f"each trade wins {avg_win * size:g} with probability {win_rate:g} or loses {avg_loss * size:g}" + (f", spread by a normal of sd {payoff_sd * size:g} that never changes the sign" if payoff_sd else ""),
                               "trades are independent and identically distributed", f"{k} trade(s) every trading day",
                               "a trade goes straight to its result: it is never worse than its loss or better than its win while open",
-                              "the rules' commission per contract is taken off every trade (1 contract each)"]
+                              f"the rules' commission per contract is taken off every trade ({size:g} contract{'' if size == 1 else 's'} each)"]
         def draw():
-            return _parametric_day(rng, k, win_rate, avg_win * size, avg_loss * size, payoff_sd * size, r.fees.commission_per_contract)
+            return _parametric_day(rng, k, win_rate, avg_win * size, avg_loss * size, payoff_sd * size, r.fees.commission_per_contract * size, size)
     else:
         if trades is None:
             raise ValueError(f"the {method} method resamples a trade path: give `trades`")
@@ -260,8 +290,10 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
             every_day = any(d.weekday() >= 5 for d, _, _ in path.days)
             by_day = {d: list(ts) for d, _, ts in path.days}
             first, last = path.days[0][0], path.days[-1][0]
-            hist_days = [by_day.get(first + timedelta(days=i), []) for i in range((last - first).days + 1)
-                         if every_day or (first + timedelta(days=i)).weekday() < 5]
+            sessions = [d for i in range((last - first).days + 1) if (d := first + timedelta(days=i)).weekday() < 5 or every_day]
+            hist_days = [by_day.get(d, []) for d in sessions]
+            if not trades_per_day or method == "block_days":
+                week = _Week(rng, [bool(ts) for ts in hist_days], 7 if every_day else 5, max(1, min(block_days, len(hist_days))) if method == "block_days" else 1)
             out["history"]["sessions_drawn_from"] = len(hist_days)
             out["history"]["sessions_without_trades"] = len(hist_days) - len(path.days)
         if method == "block_days":
@@ -271,7 +303,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
                                   "dependence inside a day and between days less than a block apart is kept; dependence longer than a block is not",
                                   (f"max_calendar_days is in the rules, so every {'calendar day' if every_day else 'weekday'} from the first day of the history to the last "
                                    f"is drawn, the {len(hist_days) - len(path.days)} without trades included: the simulated calendar keeps calendar time"
-                                   + ("" if every_day else " (a holiday inside the history is a weekday without trades)")) if calendar_rule else
+                                   + ("" if every_day else " (a holiday inside the history is a weekday without trades)") + f"; {OPENED}") if calendar_rule else
                                   "the days without trades in the history are left out: the simulated calendar is the sequence of trading days (no rule here counts calendar days)",
                                   "the trades keep their own recorded ups and downs while open (bar by bar where a trade carries its bars, otherwise only its largest unrealised "
                                   "gain and loss) and their order inside the day"]
@@ -280,6 +312,8 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
             queue: list = []
 
             def draw():
+                if week:
+                    return hist_days[week.next()]
                 if not queue:
                     s = int(rng.integers(0, n))
                     queue.extend(hist_days[(s + j) % n] for j in range(b)[::-1])
@@ -298,12 +332,12 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
             counts = np.array([len(d) for d in hist_days])
             out["assumptions"] = ["single historical trades are drawn independently with replacement (IID)",
                                   f"{trades_per_day} trade(s) every trading day" if trades_per_day else
-                                  ("the number of trades each day is drawn from the historical counts of every session, the days without trades (0) included"
+                                  (f"the number of trades each day is drawn from the historical counts of every session, the days without trades (0) included; {OPENED}"
                                    if calendar_rule else "the number of trades each day is drawn from the historical counts"),
                                   "the trades keep their own recorded unrealised paths; no two are open together"]
 
             def draw():
-                k = trades_per_day or int(counts[rng.integers(0, len(counts))])
+                k = trades_per_day or int(counts[week.next() if week else rng.integers(0, len(counts))])
                 return [flat[int(i)] for i in rng.integers(0, len(flat), size=k)]
     if calendar_rule and (method == "parametric" or trades_per_day):
         out["assumptions"].append(f"max_calendar_days is simulated on the assumption above that there are trades on every weekday; a strategy that trades "
@@ -313,11 +347,16 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
                               + ("; one still running then is reported as still open (counted apart, never as a pass or a failure)" if r.profit_target is not None else
                                  "; one still running then has survived"))
     cons, opts, differ, why_not = [], [], 0, dict.fromkeys(WHY, 0)
-    calendar = weekdays(horizon_days)
+    monday = date(2001, 1, 1)
     if every_day:  # the history trades on weekend dates: simulated days are consecutive calendar days
-        calendar = [calendar[0] + timedelta(days=i) for i in range(horizon_days)]
+        calendars = [[monday + timedelta(days=w + i) for i in range(horizon_days)] for w in range(7)]
+    else:
+        calendars = [weekdays(horizon_days, monday + timedelta(days=w)) for w in range(5 if week else 1)]
+    calendar = calendars[0]
     for _ in range(n_sims):
-        if method == "block_days":
+        if week:  # its first day is the weekday of the session it is opened on
+            calendar = calendars[sessions[week.open()].weekday()]
+        elif method == "block_days":
             queue.clear()  # a block is never carried from one account to the next
         days = _Days(draw, horizon_days, calendar)
         con, opt, why = judge(days, 0, R, overlap=overlap)
@@ -335,7 +374,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
     out["accounts_where_the_two_readings_differ"] = differ
     out["accounts_not_decided_by"] = {c: k for c, k in why_not.items() if k}
     if out["accounts_not_decided_by"]:
-        out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account")
+        out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account", r.payout is not None)
     out["status"] = "ok"
     out["standard_errors"] = ("pass_se, fail_se and pass_se_of_resolved are the Monte Carlo standard errors of those shares in percent points (from the number of simulated "
                               "accounts only; they do not cover the uncertainty of the history itself).")

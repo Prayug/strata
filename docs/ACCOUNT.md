@@ -56,7 +56,8 @@ One validated JSON object; unknown fields are refused. Only `starting_balance` i
   off the balance.
 - `payout` (accounts without a target): `profit_split_percent`, `threshold`, `min_trading_days_between`, `buffer`. A
   withdrawal does not lower a trailing threshold, so a payout that leaves the balance at or under the threshold ends the
-  account that day (rule `drawdown`, with the cause in the events); a `buffer` of at least the drawdown distance avoids it.
+  account that day; a `buffer` of at least the drawdown distance avoids it. Its rule is `drawdown`; the account says
+  `ended_by_its_own_payout`, the pass rate counts them (`ended_by_their_own_payout`), and the page says it under the count.
 
 Whatever the rules say, an account at or under $0 has no money left to trade with: it ends there, by the rule `no_money`, unless a
 drawdown threshold at or above $0 was reached first (V14 A5: with no drawdown rule, or one larger than the balance, a $5,000
@@ -70,7 +71,10 @@ Every number in the rules must be an ordinary finite number: infinity and NaN ar
 Dollar amounts are at most $1,000,000,000 and day counts at most 100,000; amounts that must be positive (the starting balance,
 the profit target, a drawdown or daily loss amount) are refused at 0 or below. The page's size multiplier is more than 0 and at
 most 1,000, and the Monte Carlo view takes 100 to 20,000 simulated accounts, 1 to 2,520 trading days and blocks of 1 to 250
-days. The page's routes (`/api/account/...`) check all of this first and name every problem at once, in one sentence, each by
+days. On the page a comma or a space is read only between groups of three digits (`1,500`, `25,000.50`); decimals are written with a
+point, and anything else (`0,70`, `1,5`) is refused beside its field, never run as another number (V14: `0,70` was run as 70). A
+payout rule is sent when any of its boxes is filled, so a missing share is asked for and the rule never dropped in silence. The
+page's routes (`/api/account/...`) check all of this first and name every problem at once, in one sentence, each by
 the field the page shows; nothing is run when any is wrong. A saved rule set that was started from one of the examples is
 labelled as the user's own rule set ("started from a Strata example"), not as the example.
 
@@ -103,7 +107,8 @@ Example B is A with `"drawdown": {"kind": "trailing_intraday", "amount": 2000, "
    closes; inside a trade, its marks in time order, then its exit.
 3. Which trades are taken is decided in the order they were **entered**, over all days: none on a day the daily limit stopped;
    the position limit rejects a trade that would put more contracts on, beside those open at that moment, than it allows (or
-   fails the account at that entry).
+   fails the account at that entry). Of two trades entered in the same minute the one closed first is taken first. Which came
+   first is not recorded, and the answer does not say so; it matters only when the limit has room for just one of them.
 4. At every mark: equity = closed balance + unrealised. An intraday trailing threshold follows the highest equity
    including unrealised profit. The drawdown and the daily loss limit are checked on that equity. A breach ends the
    account (or stops the day) at that moment, whatever the trade did afterwards. Equity at or under $0 ends it too.
@@ -119,16 +124,25 @@ Inside one bar (or, with mae/mfe only, inside one trade) the order of the low an
 followed twice: **conservative** (favourable extreme first, which raises an intraday trailing threshold, then the adverse
 one) and **optimistic** (adverse first). An outcome is `decided` only when both end the same way on the same day and nothing
 that could change it is unrecorded. With exit-only trades and a rule that looks inside trades, only a failure on the closed
-balance is certain (and not even that when a daily limit stops the day); everything else is `not_decided`. Each reason has a
-code (`simulate.WHY`), and one start can have several:
+balance is certain, and only when no daily limit stops the day, no trade was open beside another and none counts on another day
+than it was entered on (another trade's open profit can have held the account up); everything else is `not_decided`. Each reason
+has a code (`simulate.WHY`), and one start can have several:
 
 | code | what is not recorded | the truth |
 |---|---|---|
 | `order` | which came first inside a trade or a bar, its best or its worst moment | lies between the two readings |
-| `forced_close` | the price at which the daily limit closed a trade | lies between the two readings |
-| `together` | how far trades that were open at the same time were down together: their unrealised results are never added | can be worse than both |
-| `held` | where a trade stood when a day, or the account, ended while it was open | can be worse than both |
+| `forced_close` | the price at which the daily limit closed a trade | lies between the two readings; with payouts it can lie outside both, since a better fill can set off a payout |
+| `together` | how far trades that were open at the same time were up or down together: their unrealised results are never added | can lie outside both, worse or better |
+| `held` | where a trade stood when a day, or the account, ended while it was open | can lie outside both, worse or better |
 | `no_path` | the ups and downs of a trade while it was open | only the kinder reading can be given |
+
+An account still open when the data end has lived until then: its `calendar_days`, and the monthly fees counted from them, run to
+`data_end` when that is known, not to its last trade. `balance_if_forced_closes_filled_at_the_limit` is given only when the daily
+limit closed a trade.
+
+`POST /api/account/one` opens one start for the page. Each day lists the backtest's trades the account took (`trades`) and says how
+many of that day it did not (`not_taken`): entered before it was opened, after the daily limit had stopped the day, over the
+position limit, or after the account had ended.
 
 ## Historical pass rate (`account/passrate.py`)
 
@@ -143,7 +157,8 @@ left out. The rate given first is the stricter (conservative) reading's; `bounds
 the two readings' rates, each over the starts that finished under that reading, so the headline is one of its own bounds.
 `not_decided_by` counts the starts that are not decided by reason and `ends_differently` those the two readings end
 differently; `not_decided` says it in one sentence per reason, and only for `order` and `forced_close` that the truth lies
-between the readings (V14 A1: starts that held a trade overnight were said to "end differently", when none did). `decided` carries
+between the readings (V14 A1: starts that held a trade overnight were said to "end differently", when none did); with payouts
+that is said of `order` alone. `decided` carries
 counts only (the starts with nothing in doubt, and how many of the others still have the same ending
 under both): a rate over the decided starts alone is not given, because the starts left out of it (readings that differ
 only in the day of the failure or in a daily-limit stop) are mostly failures under both readings. Until V13 fix5 that rate
@@ -151,6 +166,11 @@ was in the output and was quoted to a user first: 21.62% (144 passed / 522 faile
 20.28% (145 / 570, 2 still running) and 20.42%. The page and the assistant's tool now lead with 20.3%, between 20.3%
 and 20.4%; a stored answer that quoted the decided rate keeps its text, and the same question asked again gives the
 stricter reading's rate.
+
+**The first sentence of the page** speaks of all accounts ("This account passed about 1 time in 5.") only when it would read the same
+whatever became of those still open. Otherwise it speaks of the accounts that finished and gives the number still open in the
+same breath: "All 29 accounts that finished passed; 171 more were still open when the data ended." (V14: that one read "This
+account passed every time.")
 
 Every share in a sentence is calculated once, from its counts, to one decimal with halves up (`share`, written once for the
 server in `passrate.py` and once for the page in `words.ts`): 6 of 13 is 46.2% in both, where the page used to round 46.15% to
@@ -193,7 +213,8 @@ size (1), and the address written after a run carries the number that was run, n
 Starts on neighbouring days share trades, so they are not independent: the 95% interval comes from a **moving-block
 bootstrap over start days**, not a binomial interval. The block is the longer of the 90th percentile of the days a start
 took to resolve and twice the lag at which the pass/fail series of the starts stops being autocorrelated (at least 5); a
-history then holds few blocks (`effective_blocks`, printed as a number in `interval_is`), so the error is Student's t on
+history then holds few blocks (`effective_blocks`, printed as a number in `interval_is`: the starts that finished, over the length of
+a block, for a start still open tells nothing about the rate), so the error is Student's t on
 (blocks - 1) degrees of freedom times the bootstrap standard error. It is put on the scale of the odds: with a rate p and an
 error e, both as fractions, h = e / (p (1 - p)), and the limits are the rates whose ln(p / (1 - p)) is h below and h above the
 estimate's. They come near 0% and 100% and never reach a rate that the counted starts rule out. Until V14 the error was
@@ -212,7 +233,9 @@ when a second trade path is given.
 
 **What an answer is about, and whether it still holds.** Beside its answer the page names the backtest, its trades, their dates
 and the size. When the rules, the size or the backtest on the form are changed afterwards, the answer is marked "These figures are
-for the settings before your change", with a button to work it out again. The answer about a stored backtest also carries that
+for the settings before your change", with a button to work it out again. While the new answer is worked out the old one stays,
+marked, together with the rules and the size it belongs to, and so does the opened account. "What changes if…" and the simulation
+below it belong to one question: they start empty for another strategy, rule set or size. The answer about a stored backtest also carries that
 backtest's `stale` (`input.stale`, worked out when it is asked for: plan/affected.py); when a correction applies to the backtest
 or days were added to its data, the sentence about the figures says so, on the page and in the tools. A withheld backtest is
 called withheld, never deleted, and is not followed.
@@ -227,9 +250,14 @@ often each rule was the first to make a difference, and `answer` the same in wor
 no result to compare: it is left out and counted (`left_out`). Without one it survived, which is its result.
 
 The first rule is the first thing a rule did to only one of the two accounts (`did`: stopped a day, refused a trade, held back
-the target, ended the account; `in`: before or after the change). It can come before the rule that ended the account: a drawdown may
-be reached only because the daily limit had closed a trade that recovered. It is what came first, not a proof that the
-result would have been the same without it. `certain` is false when either account is not decided. The page shows the
+the target, took money out as a payout, ended the account, or the target was reached, also when it did not count yet; `in`: before or
+after the change). Inside a day the moment decides: a trade is refused before it runs, a limit is met at a bar of it, a target at its
+exit, the rule that holds it back after that, a payout and the limits that count days at the end of the day; of two at the same moment the failed account's is named. It can come before the rule that ended
+the account: a drawdown may be reached only because the daily limit had closed a trade that recovered, and the other account may
+have passed long before (V14: reaching the target was not counted, and in 195 of 724 changed starts of four stored backtests the
+rule named acted after the other account had passed. A reviewer's own comparison of 2,100 random pairs of settings, 3,605 changed
+starts, names the same rule every time, and when one rule was changed it is that one). It is what came first, not a proof that the result would have been the same
+without it. `certain` is false when either account is not decided. The page shows the
 comparison under "What changes if…", with a second size and a second kind of drawdown; the assistant's tool lists at most 100
 of the changed starts and counts them all.
 
@@ -243,7 +271,9 @@ results, since independent signs with large results in spells are not independen
 measure is beyond its 95% band (or when the history has fewer than 20 trading days and the dependence cannot be measured), unless `allow_iid_with_dependence` is set, in which case the output still says it is not
 appropriate. Several tests at 5% each will sometimes flag independent data; the refusal errs on the side of not using IID.
 `parametric`: win rate, win and loss sizes (optionally spread), trades per day; a trade is assumed to go straight to its
-result, so its path is known and the two readings agree. `answer` leads with the share of the simulated accounts that finished,
+result, so its path is known and the two readings agree. `size` multiplies its result, its contracts and its commission, as it does for the
+other methods. Days are drawn by chance with replacement: some come more than once and some not at all, so the simulation is not
+the same days in another order, and the page does not call it that. `answer` leads with the share of the simulated accounts that finished,
 the basis of the historical rate, and says how many were still open (V14 A18: 95.3% of all of them stood beside a history of
 100.0% of the finished starts, when the comparable figure was 99.9%). Outputs: pass / fail / censored shares of all accounts and
 the pass share of those that finished, with Monte Carlo standard errors, risk of ruin (share ended by the
@@ -253,7 +283,10 @@ carries `few_trades`, a sentence the page shows above the figures: every simulat
 
 With `max_calendar_days` in the rules the resampling methods keep calendar time: they draw from every weekday between the
 first and last day of the history (every calendar day when the path has trades on weekend dates), the ones without trades
-included, and `horizon_days` counts those days traded or not. Without the calendar rule the days without trades are left
+included, and `horizon_days` counts those days traded or not. An account is opened, as in the history, on a day with a trade, and
+every simulated weekday is drawn from the same weekday of the history: a block begins on the weekday that follows the one before
+it. (V14: accounts were opened on any weekday and days were mixed whatever their weekday, so a strategy that trades on Fridays
+passed in 20% to 30% of the simulated accounts under a limit of 15 to 30 days in which the history passes every time.) Without the calendar rule the days without trades are left
 out (no other rule counts calendar days). `parametric` and a fixed `trades_per_day` trade every simulated weekday; under a
 calendar limit that assumption is stated with the figures.
 
@@ -296,8 +329,14 @@ begin at 18:00 New York the evening before). The end of the backtest's tested pe
   followed step by step with everything open added up, and compared with the two readings made from what a backtest keeps
   (4,800 accounts in the test, 28,800 in a longer run of it). In that run each of the 14,809 decided ones had ended that way, by
   that rule; the truth lay between the two readings for all 1,051 that were not decided by `order` or `forced_close` alone; and it
-  was worse than both for 2% to 7% of the others, as the page warns. The same file holds the defects of V14, each against a figure
+  was worse than both for 2% to 7% of the others (and better than both for some, which the page says since the second round of V14). The same file holds the defects of V14, each against a figure
   worked out by hand.
+- A third simulator, written by a reviewer from this document alone and run minute by minute on prices that are all known: in the
+  second round of V14 it followed 81,990 accounts on random histories (all rules, trades held overnight and open together). Every
+  decided account ended that way, on that day and by that rule (a limit reached inside a trade held overnight is dated on the day
+  that trade was closed), except two in which two trades were entered in the same minute and the position limit had room for one.
+  On the way it found one account that was called decided although a trade open at its end
+  could have reached the daily limit of the day before; that is corrected (`test_v14_round2_account_practice.py`).
 
 ## Worked example (real output)
 

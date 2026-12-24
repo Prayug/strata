@@ -1,5 +1,7 @@
 /* Blind Replay's requests (backend/strata/api/practice_api.py). A round that is not decided yet is answered without its date and without
    anything that came after its moment; nothing here may ask for more, and nothing of a round is kept once its page is left. */
+import { useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -29,7 +31,8 @@ export interface Check {
   dates: { stored: number; eligible: number; unseen: number; partly_seen: number; seen: number; waiting?: number; left_out: { reason: string; words: string; count: number }[]; runs: number | null } | null;
   money: Money | null; longest_warmup: number | null; series_words?: string;
 }
-export interface RoundFact { n: number; choice: Choice | null; date: string; net: number | null; exit_reason: string | null; repeat: boolean; status: Status }
+/** `status`: of the owner's own result. `unknown`: every side, taken or not, whose stop is counted although nobody knows whether the target came first. */
+export interface RoundFact { n: number; choice: Choice | null; date: string; net: number | null; exit_reason: string | null; repeat: boolean; status: Status; unknown: ("long" | "short")[] }
 export type Status = "settled" | "order_unknown" | "no_result";
 export interface PracticeSet {
   id: string; created: string; title: string; symbol: string; name: string; session: SessionId; session_name: string; zone_name: string; settings: Settings; count: number; order: Order;
@@ -47,7 +50,7 @@ interface RoundBase {
 export interface Deciding extends RoundBase { state: "deciding"; price: number }
 export interface Decided extends RoundBase {
   state: "decided"; decision: { choice: Choice | null; thesis: string | null; confidence: number | null; at: string; price: number | null }; date: string; weekday: string; contract: string | null;
-  repeat: boolean; repeat_words: string | null; status: Status; words: string | null; prices_changed: string | null; trade: Side | null; long: Side | null; short: Side | null; note: { note: string; at: string } | null; already?: boolean;
+  repeat: boolean; repeat_words: string | null; status: Status; unknown: ("long" | "short")[]; words: string | null; prices_changed: string | null; trade: Side | null; long: Side | null; short: Side | null; note: { note: string; at: string } | null; already?: boolean;
 }
 export type Round = Deciding | Decided;
 
@@ -69,7 +72,7 @@ export interface Review {
 export interface AccountAnswer {
   continuous: boolean; complete: boolean; lead: string; second: string | null; limits: string | null; starting_balance: number; size: number;
   outcome?: "passed" | "failed" | "unresolved" | "not_decided"; rule?: string | null; day?: string | null; balance?: number | null; path?: { date: string; balance: number; threshold: number | null; traded: boolean }[];
-  days?: { n: number; date: string; net: number; worst_open: number; would_break_daily_limit: boolean | null; would_use_up_drawdown: boolean | null }[];
+  days?: { n: number; date: string; net: number; worst_open: number; would_break_daily_limit: boolean | null; would_use_up_drawdown: boolean | null; drawdown_cannot_be_told: boolean }[];
 }
 
 const B = "/api/practice";
@@ -103,9 +106,21 @@ export function usePracticeActions(id: string) {
   const stop = useMutation({ mutationFn: () => api.post(`${B}/sets/${encodeURIComponent(id)}/stop`), onSuccess: told });
   return { decide, note, stop };
 }
+/** Draws the days of a new set and opens it: one press, one set. The button reads as off only once the page has drawn itself again, so the second press of a quick
+    double click is caught here, and it stays off until this page is gone. */
 export function useStart() {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: (ask: Ask) => api.post<PracticeSet>(`${B}/sets`, ask), onSuccess: () => { for (const k of ["sets", "options"]) void qc.invalidateQueries({ queryKey: [...K, k] }); } });
+  const qc = useQueryClient(), nav = useNavigate(), busy = useRef(false);
+  const m = useMutation({ mutationFn: (ask: Ask) => api.post<PracticeSet>(`${B}/sets`, ask), onSuccess: () => { for (const k of ["sets", "options"]) void qc.invalidateQueries({ queryKey: [...K, k] }); } });
+  return {
+    begin: (ask: Ask) => {
+      if (busy.current) return;
+      busy.current = true;
+      m.mutate(ask, { onSuccess: (s) => nav(`/practice/${s.id}`), onError: () => { busy.current = false; } });
+    },
+    drawing: m.isPending || m.isSuccess,
+    refused: m.isError ? (m.error as Error).message : null,
+    forget: () => { if (!busy.current) m.reset(); },
+  };
 }
 export const useAccountAnswer = (id: string, body: { rules: Record<string, any>; size: number } | null) =>
   useQuery({ queryKey: [...K, "account", id, JSON.stringify(body)], queryFn: () => api.post<AccountAnswer>(`${B}/sets/${encodeURIComponent(id)}/account`, body), enabled: !!body, staleTime: Infinity, placeholderData: (was) => was, retry: false });

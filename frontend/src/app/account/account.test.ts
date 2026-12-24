@@ -4,7 +4,7 @@ import { runs } from "./Answer";
 import { askedOf, differsFrom, dropped, droppedNames, EMPTY, fromRules, questionOf, readSize, toRules } from "./form";
 import { moreWords } from "./RulesForm";
 import { chooseStarts } from "./Starts";
-import { counts, exact, lead, limit, often, share, twoRates } from "./words";
+import { counts, exact, firstRuleWords, lead, limit, often, overlapText, payoutWords, share, twoRates } from "./words";
 import { sortFrom } from "../result/desk";
 
 const FULL = {
@@ -28,11 +28,22 @@ test("rules, the form and back: nothing is lost, and an empty box is no rule", (
 
 test("what cannot be read is sent as it was typed, or not run at all", () => {
   assert.equal(toRules({ ...EMPTY, starting_balance: "fifty" }).starting_balance, "fifty");
+  // a comma is taken away only between thousands: 0,70 is not 70, 33,3 is not 333 and 2.000,50 is not 2.0005
+  const sent = (typed: string) => toRules({ ...EMPTY, starting_balance: typed }).starting_balance;
+  for (const [typed, number] of [["50,000", 50000], ["$50,000", 50000], ["$ 1,250,000.50", 1250000.5], ["50 000", 50000], ["500 $", 500], ["-2,500", -2500], ["-$250", -250], ["0.70", 0.7], [" 70 ", 70], [".5", 0.5]] as const) assert.equal(sent(typed), number, typed);
+  for (const typed of ["0,70", "33,3", "2.000,50", "1,50,000", "0,700", "1,5000", "1 5", "50,000,0", "1e400"]) assert.equal(sent(typed), typed);
+  assert.deepEqual(toRules({ ...EMPTY, commission: "0,70", consistency: "33,3" }), { starting_balance: null, consistency: { max_day_percent: "33,3" }, fees: { commission_per_contract: "0,70" } });
   for (const bad of ["1,5", "", "0", "-1", "x"]) assert.equal(readSize(bad), null, bad);
   assert.equal(readSize(" 1.5 "), 1.5);
   assert.equal(questionOf("{", "1").rules, null);
   assert.match(questionOf(JSON.stringify(FULL), "1,5").problem!, /size/i);
   assert.equal(questionOf(JSON.stringify(FULL), null).size, 1);
+});
+
+test("a payout rule is sent when any of its boxes is filled, so that the share that is missing is asked for", () => {
+  assert.deepEqual(toRules({ ...EMPTY, payout_threshold: "500", payout_between: "8", payout_buffer: "100" }).payout, { threshold: 500, min_trading_days_between: 8, buffer: 100 });
+  assert.equal(toRules(EMPTY).payout, undefined);
+  assert.equal(moreWords({ ...EMPTY, payout_buffer: "100" }), "payouts");
 });
 
 test("145 of the 715 that finished passed: 20.28%, with two still open", () => {
@@ -60,6 +71,22 @@ test("two readings of what happened inside the trades give two rates, and one wh
   assert.equal(lead(said(rate(10, 90), rate(25, 75))), "This account passed between 10.0% and 25.0% of the time.");
   assert.equal(twoRates(said(rate(10, 90))), null);
   assert.equal(lead(said(rate(0, 0, 4))), "No account finished: every one was still open when the data ended.");
+  assert.equal(lead(said(rate(145, 570, 2), rate(147, 568, 2))), "Between 20.3% and 20.6% of the accounts that finished passed; 2 more were still open when the data ended.");
+});
+
+test("how often is said of the accounts that finished when those still open could change it", () => {
+  assert.equal(lead(said(rate(57, 0))), "This account passed every time.");
+  assert.equal(lead(said(rate(1, 0, 204))), "The one account that finished passed; 204 more were still open when the data ended.");
+  assert.equal(lead(said(rate(29, 0, 171))), "All 29 accounts that finished passed; 171 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 12, 67))), "None of the 12 accounts that finished passed; 67 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 1, 1))), "The one account that finished failed; 1 more was still open when the data ended.");
+  assert.equal(lead(said(rate(9, 51, 140))), "9 of the 60 accounts that finished passed, about 1 time in 7; 140 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 40))), "This account never passed.");
+});
+
+test("overlapping starts tell as much as those that finished do", () => {
+  const d = { ...said(rate(1, 0, 204)), interval_95: { effective_blocks: 1 } };
+  assert.match(overlapText(d), /these 205 starts are not 205 separate tries: they tell about as much as 1 would\.$/);
 });
 
 test("without a target nobody passes: it survives or it does not", () => {
@@ -83,4 +110,13 @@ test("the list of starts, and neighbouring ones drawn as one bar", () => {
 test("the closed part of the rules names what is set in it", () => {
   assert.equal(moreWords(EMPTY), "");
   assert.equal(moreWords(fromRules(FULL)), "the drawdown level stops rising $100 above the start, at least 5 trading days, at most 30 trading days, at most 60 calendar days, at most 5 contracts open, no day over 50% of the profit, $0.5 more commission a contract, fees, payouts");
+});
+
+test("what a rule did first is said of the rule, a target reached and a payout too", () => {
+  const f = { rule: "profit_target", did: "was_reached", day: "2025-05-29", in: "after" } as const;
+  assert.equal(firstRuleWords(f), "The profit target was reached on 29 May 2025, with the change");
+  assert.equal(firstRuleWords({ ...f, did: "was_reached_but_did_not_count" }), "The profit target was reached on 29 May 2025, with the change, but did not count yet");
+  assert.equal(firstRuleWords({ ...f, rule: "payout", did: "took_money_out", in: "before" }), "A payout took money out on 29 May 2025, without the change");
+  assert.match(payoutWords(1), /^This account was ended by its own payout: the money taken out left the balance at or below the drawdown limit, which a payout does not lower\./);
+  assert.match(payoutWords(12), /^12 of these accounts were ended by their own payout: /);
 });

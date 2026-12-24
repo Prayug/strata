@@ -8,6 +8,7 @@ import { Failed } from "@/components/common";
 import { ApiError } from "@/lib/api";
 import { date as longDate, money, moneySigned } from "@/pages/v12/format";
 import { useRound, usePracticeActions, useSet, type Choice, type Decided, type Deciding, type PracticeSet, type Side } from "./api";
+import { EndSet } from "./EndSet";
 import { after, clockAt, endOf, keyOf, openWorth, outcomeAt, plannedLines, SPEEDS, upTo, type Key } from "./play";
 import { ReviewPage } from "./Review";
 import { SessionChart, type Line, type Mark } from "./SessionChart";
@@ -23,12 +24,13 @@ export default function PracticeSetPage() {
   const which = n ? Number(n) : set.data?.current ?? null;
   if (set.isError) return <div className="pg"><Failed what="This practice set could not be opened." error={set.error} again={() => set.refetch()} /><p><Link to="/practice">All practice sets</Link></p></div>;
   if (!set.data) return <div className="pg"><p className="find-none" role="status">Opening the set…</p></div>;
-  if (which === null) return <ReviewPage set={set.data} />;
+  if (which === null) return <ReviewPage key={id} set={set.data} />;
   return <RoundView key={`${id}-${which}`} set={set.data} n={which} />;
 }
 
 function RoundView({ set, n }: { set: PracticeSet; n: number }) {
-  const q = useRound(set.id, n);
+  const q = useRound(set.id, n), nav = useNavigate();
+  const refused = q.error instanceof ApiError && q.error.status === 409, kind = refused ? ((q.error as ApiError).detail as { kind?: string } | undefined)?.kind : undefined;
   const here = useRef(false);     // decided on this very page: its day starts at the first bar, whatever the address says at that instant
   const r = q.data;
   return (
@@ -37,7 +39,14 @@ function RoundView({ set, n }: { set: PracticeSet; n: number }) {
         <p><Link to="/practice">Practice</Link> <b>{set.symbol}, {set.session_name} {set.settings.at}</b></p>
         <Steps set={set} n={n} />
       </header>
-      {q.isError ? <div className="prac-fail"><Failed what={(q.error as ApiError).status === 409 ? "This round is not open yet." : "This round could not be read."} error={q.error} again={() => q.refetch()} /></div>
+      {q.isError ? (
+        <div className="prac-fail">
+          {/* a refusal says itself what is the matter: not reached yet, ended early, or its prices are gone */}
+          <Failed what={refused ? "" : "This round could not be read."} error={q.error} again={() => q.refetch()} />
+          {kind === "no_data" && <p><EndSet id={set.id} decided={set.rounds.length} count={set.count} onEnd={() => nav(`/practice/${set.id}`)} /></p>}
+          {(kind === "stopped" || kind === "not_yet") && <p><Link to={`/practice/${set.id}`}>{kind === "stopped" ? "See how the set went" : "Go to the day that waits for you"}</Link></p>}
+        </div>
+      )
         : !r ? <p className="find-none" role="status">Reading the session…</p>
         : r.state === "deciding" ? <Decide set={set} r={r} onSend={() => { here.current = true; }} /> : <Watch set={set} r={r} fresh={here.current} />}
     </div>
@@ -193,7 +202,7 @@ function Outcome({ set, r }: { set: PracticeSet; r: Decided }) {
           {t && other && <>{other.side === "long" ? "Long" : "Short"} would have {did(other.net)}. </>}
           {mean !== null && <>A coin flip averages {moneySigned(mean)} on this day.</>}
         </p>
-        {r.words && <p className="warn">{r.words}{t?.other_order ? ` In the other order: ${moneySigned(t.other_order.net)}.` : ""}</p>}
+        {r.words && <p className="warn">{r.words}</p>}
         {r.prices_changed && <p className="warn">{r.prices_changed}</p>}
         <p className="note"><b data-testid="practice-date">{r.weekday}, {longDate(r.date)}</b>{r.contract ? `, ${r.contract}` : ""}. {r.repeat_words}{t ? ` ${points(t.entry.price)} to ${points(t.exit.price)}: ${moneySigned(t.gross)} before costs, $${t.commission.toFixed(2)} commission, $${t.slippage.toFixed(2)} slippage.` : ""}</p>
         {r.decision.thesis && <p className="note">You wrote: “{r.decision.thesis}”{r.decision.confidence ? ` Sure: ${r.decision.confidence} of 5.` : ""}</p>}

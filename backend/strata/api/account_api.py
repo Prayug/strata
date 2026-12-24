@@ -15,6 +15,7 @@ import os
 import re
 import tempfile
 import threading
+from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
@@ -386,26 +387,27 @@ class OneBody(BaseModel):
 @router.post("/one")
 def one_account(body: OneBody) -> dict:
     """One account opened on one start day and followed day by day: its closing balances, the level it may not fall to, the day and the rule that ended it,
-    and the backtest's own trades of each day. The same simulation the pass rate counts, so a start's ending here is its ending in the list."""
+    and the trades of the backtest it took on each day, with how many it did not take. The same simulation the pass rate counts, so a start's ending here is
+    its ending in the list."""
     from strata.account import tools as AT
     from strata.account.rules import parse_rules
     from strata.account.simulate import simulate
     _check_inputs(body.rules, [(f"size {SIZE_RULE}", body.size, _size_ok)])
     trades, src = _call(AT._path_of, _toolkit(), None, body.result_id)
-    sim = _call(AT._guard, simulate, body.rules, trades, start_day=body.start_day, size=float(body.size), data_end=src.get("data_end"))
+    which: list[list[int]] = []
+    sim = _call(AT._guard, simulate, body.rules, trades, start_day=body.start_day, size=float(body.size), data_end=src.get("data_end"), which=which)
     if sim.get("status") == "no_trades":
         return sim
-    of_day: dict[str, list] = {}
-    for t in trades:
-        of_day.setdefault(str(t["trade_date"])[:10], []).append(t.get("source_trade"))
+    of_day = Counter(str(t["trade_date"])[:10] for t in trades)
     # an account that is not settled ends differently under its two readings: the day-by-day record is the stricter one's when there is one
     end = sim if sim["decided"] else sim.get("conservative") or sim.get("optimistic") or {}
     r = parse_rules(body.rules)
     return {"start_day": sim["start_day"], "status": sim["status"], "decided": sim["decided"], "why_not_decided": sim.get("why_not_decided"),
             "ended": {k: end.get(k) for k in ("status", "rule", "day", "trading_days", "calendar_days", "trades_taken", "balance", "threshold", "closest_to_threshold",
-                                              "daily_limit_stops", "trades_over_position_limit", "target_reached_but_not_counted")},
+                                              "daily_limit_stops", "trades_over_position_limit", "target_reached_but_not_counted", "ended_by_its_own_payout")},
             "starting_balance": r.starting_balance, "target_balance": None if r.profit_target is None else r.starting_balance + r.profit_target,
-            "daily": [{**d, "trades": [n for n in of_day.get(d["day"], []) if n is not None]} for d in sim.get("daily") or []],
+            "daily": [{**d, "trades": [n for n in (trades[k].get("source_trade") for k in took) if n is not None], "not_taken": of_day[d["day"]] - len(took)}
+                      for d, took in zip(sim.get("daily") or [], which)],
             "daily_is_of": sim.get("daily_is_of"), "events": sim.get("events") or []}
 
 

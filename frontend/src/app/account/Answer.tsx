@@ -1,17 +1,17 @@
 /* The answer to "would this strategy have survived these rules?": one sentence, the counts behind it, when each start ended and
    what ended it, what another setting would change, and every start beside its own account. Every number is the server's. */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { Problem, Table } from "@/pages/v12/ui";
 import { date, int, plural } from "@/pages/v12/format";
 import { Fold } from "../Fold";
 import { Tally, type Count } from "../Tally";
 import { useChoice } from "../choice";
-import type { PassRate, Rules, StartRow } from "./api";
+import { questionKey, type Answered, type StartRow } from "./api";
 import { Changes } from "./Changes";
 import { MonteCarlo } from "./MonteCarlo";
 import { Starts } from "./Starts";
-import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, ruleWord, share, shortHistory, staleText, survivalOf, tradeDays, rateHead } from "./words";
+import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, payoutWords, ruleWord, share, shortHistory, staleText, survivalOf, tradeDays, rateHead } from "./words";
 
 type Lane = { key: string; label: string; tone?: "up" | "down" | "quiet"; has: (r: StartRow) => boolean };
 
@@ -47,7 +47,8 @@ function Lanes({ rows, lanes, survival, onStart }: { rows: StartRow[]; lanes: La
   );
 }
 
-export function Answer({ d, name, rules, size }: { d: PassRate; name?: string; rules: Rules; size: number }) {
+export function Answer({ of, name }: { of: Answered; name?: string }) {
+  const { d, rules, size } = of, question = questionKey(of);
   const { params, set } = useChoice();
   const survival = !!survivalOf(d), rows = d.starts_by_day;
   const fails = Object.entries(d.failed_by_rule).sort((a, b) => b[1] - a[1]);
@@ -91,12 +92,15 @@ export function Answer({ d, name, rules, size }: { d: PassRate; name?: string; r
           <figcaption className="cap">What ended it</figcaption>
           <Tally rows={endings} on={on} onPick={pick} testid="account-endings" rowTestid="account-ending" label="What ended the accounts" />
           {maxDays && <p className="note" data-testid="account-max-days">{maxDays}</p>}
+          {!!d.ended_by_their_own_payout && <p className="note" data-testid="account-own-payout">{payoutWords(d.ended_by_their_own_payout)}</p>}
           {unsettled > 0 && <p className="note">{plural(unsettled, "start")} {unsettled === 1 ? "is" : "are"} counted here by {d.conservative ? "the stricter" : "the kinder"} reading and not settled.</p>}
         </figure>
       </div>
 
-      <Changes d={d} rules={rules} size={size} />
-      <Starts d={d} rules={rules} size={size} />
+      <Fragment key={question}>
+        <Changes d={d} rules={rules} size={size} />
+        <Starts d={d} rules={rules} size={size} />
+      </Fragment>
 
       <div className="folds">
         <Fold q={survival ? "How long the accounts that failed lasted" : "How long it took"} plain testid="account-time">
@@ -115,7 +119,7 @@ export function Answer({ d, name, rules, size }: { d: PassRate; name?: string; r
             ...(unsettled ? [{ key: "undecided", label: "Of these not settled", right: true, render: (r: Year) => int(r.undecided) }] : []),
           ]} />
         </Fold>
-        <Fold q="The same days in another order" plain testid="account-mc"><MonteCarlo d={d} rules={rules} size={size} survival={survival} /></Fold>
+        <Fold q="Days drawn by chance from the same backtest" plain testid="account-mc"><MonteCarlo key={question} d={d} rules={rules} size={size} survival={survival} /></Fold>
         <Fold q="What this rests on, and what limits it" plain testid="account-limits">
           <div className="exact">
             <p>How Strata read the rules, to check against your account’s terms: {d.reading}</p>

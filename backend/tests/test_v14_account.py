@@ -261,7 +261,7 @@ def test_trades_held_overnight_are_not_said_to_end_differently_or_to_be_bounded(
     assert r["not_decided_by"] == {"held": 200}
     said = r["not_decided"]
     assert "differently" not in said and "bound" not in said and "between" not in said
-    assert "200 starts" in said and "held" in said and "worse than" in said
+    assert "200 starts" in said and "held" in said and "can lie outside both, worse or better" in said  # it can be better too (second round, account_practice 9)
 
 
 def test_two_trades_open_together_are_said_to_be_untested_for_their_combined_loss():
@@ -272,7 +272,7 @@ def test_two_trades_open_together_are_said_to_be_untested_for_their_combined_los
     assert (r["conservative"]["passed"], r["optimistic"]["passed"], r["ends_differently"]) == (1, 1, 0)
     assert r["not_decided_by"] == {"together": 1}
     said = r["not_decided"]
-    assert "neither reading tests their combined loss" in said and "worse than" in said
+    assert "neither reading tests them combined" in said and "can lie outside both, worse or better" in said
     assert "differently" not in said and "bound" not in said
     assert "together" in simulate(rules, path)["why_codes"]
 
@@ -322,14 +322,14 @@ def test_the_high_of_a_trade_still_open_can_have_raised_an_intraday_threshold_ov
     assert simulate(rules, path)["decided"] is True
 
 
-def test_the_warning_that_the_truth_can_be_worse_travels_with_the_answer():
+def test_the_warning_that_the_truth_can_lie_outside_both_readings_travels_with_the_answer():
     target = {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000}}
     for rules in (target, {k: v for k, v in target.items() if k != "profit_target"}):
-        assert pass_rate(rules, overnight(60))["answer"].endswith("60 starts held a trade past the end of a day. How far it was down at that moment is not recorded, "
-                                                                  "so neither reading tests it fully: the true result can be worse than both.")
+        assert pass_rate(rules, overnight(60))["answer"].endswith("60 starts held a trade past the end of a day. Where it stood at that moment is not recorded, "
+                                                                  "so neither reading tests it fully: the true result can lie outside both, worse or better.")
     # nothing of the kind when only the order inside a trade is open: there the truth lies between the two readings, which the answer already gives
     path = [day_trade("2024-01-01", 0, worst=-900, best=600), day_trade("2024-01-02", 100, worst=0, best=100)]
-    assert "worse than both" not in pass_rate({"starting_balance": S, "profit_target": 100, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, path)["answer"]
+    assert "outside both" not in pass_rate({"starting_balance": S, "profit_target": 100, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, path)["answer"]
 
 
 def test_simulated_accounts_are_said_to_differ_only_when_they_end_differently():
@@ -856,7 +856,7 @@ def test_with_no_target_accounts_fail_or_survive_and_a_refused_trade_is_named():
     # against a rule set with a target, an account that passed and one that went on to the end of the data differ by the target itself
     path = [day_trade(d, 500) for d in weekdays_from("2024-01-01", 2)]
     c = compared({"starting_balance": S, "profit_target": 1000}, path, {"rules": {"starting_balance": S}})
-    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-02"), ("survived", None, None), ("profit_target", "ended_the_account", "2024-01-02", "before"))]
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-02"), ("survived", None, None), ("profit_target", "was_reached", "2024-01-02", "before"))]
 
 
 def sized(trades: list[dict], k: float) -> list[dict]:
@@ -903,7 +903,7 @@ def test_a_comparison_gives_what_each_setting_gives_when_it_is_followed_alone():
 
 
 def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, list]:
-    """One account by hand, on one trade a day whose worst moment is its own result: how it ended, and everything a rule did to it on the way."""
+    """One account by hand, on one trade a day whose worst moment is its own result: how it ended, and everything a rule did to it on the way, reaching the target included."""
     balance = top = best = 0.0
     traded, acts, dd, target = 0, [], rules["drawdown"], rules.get("profit_target")
     for day, x, contracts in ((d, x * k, c * k) for d, x, c in days[i:]):
@@ -916,6 +916,7 @@ def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, lis
         if before - balance >= rules.get("daily_loss_limit", {}).get("amount", 1e9):
             acts.append((day, "daily_loss_limit", "stopped_the_day"))
         if target and balance >= target:
+            acts.append((day, "profit_target", "was_reached"))
             if traded < rules.get("min_trading_days", 0):
                 acts.append((day, "min_trading_days", "held_back_the_target"))
             elif "consistency" in rules and max(best, x) > rules["consistency"]["max_day_percent"] / 100 * balance:
@@ -950,17 +951,17 @@ def test_the_first_rule_is_the_first_thing_a_rule_did_to_only_one_of_the_two_acc
             i = [d for d, _, _ in days].index(row["start"])
             (was, acts), (now, acts2) = by_diary(a, days, i, 1), by_diary(b, days, i, k)
             assert (row["before"]["result"], row["after"]["result"]) == (was, now)
-            if "failed" not in (was, now):
-                assert row["first_rule"]["rule"] == "profit_target"
-                continue
             mine, other = (("after", acts2), ("before", acts)) if now == "failed" else (("before", acts), ("after", acts2))
             only = [(day, name, rule, did) for name, own, others in ((*mine, other[1]), (*other, mine[1])) for day, rule, did in own if (day, rule, did) not in others]
-            first = next(x for x in only if x[0] == min(y[0] for y in only))
-            assert in_words(row)[3] == (first[2], first[3], first[0], first[1])
-            seen.add((first[2], first[3]))
+            # in a day: a trade is refused before it runs, a limit is met while it runs, a target when it is closed, what holds it back after that, and the days run out with the day
+            step = lambda x: (x[0], 0 if x[3] == "refused_a_trade" else 4 if x[2] == "max_trading_days" else 3 if x[3] == "held_back_the_target" else 2 if x[3] == "was_reached" else 1)
+            first = next(x for x in only if step(x) == min(map(step, only)))
+            did = "was_reached_but_did_not_count" if first[3] == "was_reached" and any(x[0] == first[0] and x[2] == "held_back_the_target" for x in dict((mine, other))[first[1]]) else first[3]
+            assert in_words(row)[3] == (first[2], did, first[0], first[1])
+            seen.add((first[2], did))
             checked += 1
     assert checked > 700 and seen == {("drawdown", "ended_the_account"), ("daily_loss_limit", "stopped_the_day"), ("position_limit", "refused_a_trade"), ("consistency", "held_back_the_target"),
-                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account")}
+                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account"), ("profit_target", "was_reached"), ("profit_target", "was_reached_but_did_not_count")}
 
 
 def test_a_change_that_the_record_cannot_settle_is_said_not_to_be_certain():

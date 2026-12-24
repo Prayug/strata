@@ -34,7 +34,7 @@ from strata.futures import plan as FP
 from strata.futures import sessions
 from strata.practice import bars, draw, keep, outcome, settings
 from strata.practice.settings import SESSIONS, moments
-from strata.practice.words import WEEKDAYS, capital, few, many, month
+from strata.practice.words import WEEKDAYS, capital, few, many, month, would
 
 log = logging.getLogger("strata.practice")
 ID, FILE = re.compile(r"p[0-9a-f]{12}"), re.compile(r"(shown|decision|outcome|note)-(\d{1,2})\.json")
@@ -385,7 +385,9 @@ def full_outcome(k: Kept, n: int) -> dict:
 
 
 def facts(k: Kept) -> list[dict]:
-    """One line for every decided round: what the review, the journal and the list of rounds are made of. A skipped day is $0; a day without a result has no figure."""
+    """One line for every decided round: what the review, the journal and the list of rounds are made of. A skipped day is $0; a day without a result has no figure.
+    `status` is about the owner's own result; `unknown` names the sides whose result rests on the stop being counted, whichever was taken, and `long_other` and
+    `short_other` are what they make in the other order (as counted where that is known)."""
     out = []
     for n in sorted(k.decisions):
         rec, o = k.decisions[n], _outcome(k, n)
@@ -393,7 +395,9 @@ def facts(k: Kept) -> list[dict]:
         sides = [o[choice]] if ok and choice != "skip" else [o["long"], o["short"]] if ok else []
         out.append({"n": n, "date": str(k.dates[n - 1]), "choice": choice, "status": "no_result" if not ok else "order_unknown" if any(x["ambiguous"] for x in sides) else "settled",
                     "net": None if not ok else 0.0 if choice == "skip" else o[choice]["net"], "exit_reason": o[choice]["exit"]["reason"] if ok and choice != "skip" else None,
-                    "repeat": rec.get("repeat") is not None, "long": o["long"]["net"] if ok else None, "short": o["short"]["net"] if ok else None})
+                    "repeat": rec.get("repeat") is not None, "long": o["long"]["net"] if ok else None, "short": o["short"]["net"] if ok else None,
+                    "unknown": [x for x in ("long", "short") if ok and o[x]["other_order"]],
+                    **{f"{x}_other": (o[x]["other_order"] or o[x])["net"] if ok else None for x in ("long", "short")}})
     return out
 
 
@@ -422,7 +426,7 @@ def view(k: Kept) -> dict:
     m = k.meta
     out = {"id": k.id, "created": m["created"], "title": m["title"], **_header(k), "settings": m["settings"], "count": m["count"], "order": m["order"], "allow_repeats": m["allow_repeats"],
            "state": k.state, "current": k.current, "money": m["money"], "series_words": m["prices"]["words"],
-           "rounds": [{"n": r["n"], "state": "decided", **{f: r[f] for f in ("choice", "date", "net", "exit_reason", "repeat", "status")}} for r in facts(k)]}
+           "rounds": [{"n": r["n"], "state": "decided", **{f: r[f] for f in ("choice", "date", "net", "exit_reason", "repeat", "status", "unknown")}} for r in facts(k)]}
     if k.state != "in_progress":
         out["drawn"] = _drawn(k)
     return out
@@ -500,6 +504,18 @@ def _told(rec: dict) -> dict:
     return {f: rec.get(f) for f in ("choice", "thesis", "confidence", "at", "price")}
 
 
+def _stop_counted(choice: str, unknown: list[str], o: dict) -> str:
+    """That stop and target lie inside one bar, for which side, and what the other order would have made. It is said for the side not taken as well: the coin flip and
+    what skipping did are made of both."""
+    said, taken = "stop and target lie inside one bar", choice != "skip"
+    if taken and unknown == [choice]:
+        first, then = capital(said), f"you would have {would(o[choice]['other_order']['net'])}"
+    else:
+        first = f"{capital(said)} for long and for short" if len(unknown) == 2 else f"For {unknown[0]}{', the side you did not take' if taken else ''}, {said}"
+        then = ", or ".join(f"{x} would have {would(o[x]['other_order']['net'])}" for x in unknown)
+    return f"{first}, and no finer prices say which came first. The stop is counted here. With the target first {then}."
+
+
 def _decided(k: Kept, n: int, already: bool | None = None) -> dict:
     s, d, rec, o = k.meta["settings"], k.dates[n - 1], k.decisions[n], _outcome(k, n)
     at, flat = moments(s, d)
@@ -516,13 +532,13 @@ def _decided(k: Kept, n: int, already: bool | None = None) -> dict:
         changed = "The stored prices of this day have changed since its result was calculated. The result stays as it was; the chart shows what is stored now."
     if fact["status"] == "no_result":
         words = UNREADABLE if rec["choice"] is None else {**outcome.NO_RESULT, "fault": FAULT}[o["why"]]
-    elif fact["status"] == "order_unknown":
-        words = "Stop and target lie inside one bar, and no finer prices say which came first. The stop is counted here; the other order is shown beside it."
+    elif fact["unknown"]:
+        words = _stop_counted(rec["choice"], fact["unknown"], o)
     note = (k.notes.get(n) or {}).get("notes") or [None]
     return {**_common(k, n), "state": "decided", "decision": _told(rec), "date": str(d), "weekday": WEEKDAYS[d.weekday()], "contract": o.get("contract"), "zone": place.zone,
             "repeat": fact["repeat"], "repeat_words": before.get(rec.get("repeat")), "price": rec.get("price"), "moment": at.astimezone(ZoneInfo(place.zone)).isoformat(),
             "bars": day.rows(at, at - timedelta(minutes=s["warmup_minutes"]), flat + AFTER) if day else [],
-            "status": fact["status"], "words": words, "prices_changed": changed, "trade": o[rec["choice"]] if fact["status"] != "no_result" and rec["choice"] != "skip" else None,
+            "status": fact["status"], "unknown": fact["unknown"], "words": words, "prices_changed": changed, "trade": o[rec["choice"]] if fact["status"] != "no_result" and rec["choice"] != "skip" else None,
             "long": o.get("long"), "short": o.get("short"), "note": note[-1], **({} if already is None else {"already": already})}
 
 

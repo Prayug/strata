@@ -3,7 +3,8 @@
 .prac-go { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 22px 0 0; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); max-width: 760px; }
 .prac-go p { margin: 0; } .prac-go b { font-weight: 500; color: var(--paper); } .prac-go span { display: block; font-size: 13px; color: var(--mute); }
 .prac-go .prac-go-do { display: flex; align-items: center; gap: 14px; flex: none; max-width: 62%; font-size: 14px; }
-.prac-end { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } .prac-end > span { flex: 1 1 200px; text-align: right; }
+.prac-go + .prac-go { margin-top: 0; border-top: 0; }
+.prac-stop { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } .prac-stop > span { flex: 1 1 200px; text-align: right; }
 .prac-new { max-width: 860px; }
 .prac-new > .flds { align-items: flex-end; }
 .prac-new > .flds > .btn2 { height: 32px; min-width: 104px; }
@@ -38,7 +39,7 @@
 .prac-steps li > * { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 4px; color: var(--faint); }
 .prac-steps li > a { color: var(--paper-2); } .prac-steps li > a:hover { background: var(--ink-2); }
 .prac-steps li[aria-current] > * { background: var(--ink-3); color: var(--paper); }
-.prac-fail { padding: 0 24px; }
+.prac-fail { padding: 0 24px; } .prac-fail > p { margin: 14px 0 0; text-align: center; font-size: 14px; } .prac-fail .prac-stop { justify-content: center; } .prac-fail .prac-stop > span { flex: 0 1 auto; }
 .pr-chart { display: flex; flex: 1; flex-direction: column; min-height: 220px; margin: 0; }
 .pr-chart figcaption { min-height: 20px; padding: 0 24px 2px; font-size: 12.5px; color: var(--paper-2); font-variant-numeric: tabular-nums; }
 .pr-chart figcaption b { margin-right: 8px; font-weight: 500; color: var(--paper); } .pr-chart figcaption span { margin-left: 8px; color: var(--mute); }
