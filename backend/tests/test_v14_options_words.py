@@ -231,3 +231,73 @@ def test_an_expiration_stored_with_one_side_only_says_which_side_is_missing(tmp_
     r = asked(tmp_path, [(d, m, k, other, e, px) for d, m, k, _r, e, px in AROUND], [{**call(strike), "right": right}])
     assert [s["reason"] for s in r["entries"]["skipped"]] == [f"no {right}s with that expiration are stored for this session (never downloaded)"]
     assert r["coverage"]["entries_strike_not_stored"] == 1
+
+
+# ============================================================================ A11: dividends that are not stored are not known
+def covered_call(store) -> dict:
+    """100 shares and a sold call, from Monday 25 March 2024 at 10:00 to its end on Tuesday, and again from Wednesday to Thursday the 28th."""
+    sold = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 1}}
+    return B.run(T.plan([sold], shares=100, entry={"at": ["10:00"], "max_open": 1}, exits={"hold_to_expiration": True}, period={"start": "2024-03-25", "end": "2024-03-28"}),
+                 store, auditor=T.stub_audit)
+
+
+def paid(*days: str) -> pl.DataFrame:
+    return pl.DataFrame({"ex_date": [date.fromisoformat(d) for d in days], "action": ["dividend"] * len(days), "ratio": [None] * len(days), "amount": [1.5] * len(days)})
+
+
+QUARTERS = ("2022-12-16", "2023-03-17", "2023-06-16", "2023-09-15", "2023-12-15")
+MONTHS = ("2023-10-02", "2023-11-01", "2023-12-01", "2023-12-18", "2024-02-01")
+STORED = {  # what the store holds, and what the result may say of the dividends missed while the shares were held
+    "nothing": (None, "holds no dividends of SPY"),
+    "splits only": (pl.DataFrame({"ex_date": [date(2020, 8, 31)], "action": ["split"], "ratio": [4.0], "amount": [None]}), "holds no dividends of SPY"),
+    "quarters, the last in December": (paid(*QUARTERS), "end on 15 Dec 2023"),
+    "months, the last in February": (paid(*MONTHS), "end on 1 Feb 2024"),
+    "the first one two years later": (paid("2026-02-20", "2026-05-20"), "begin on 20 Feb 2026"),
+}
+
+
+@pytest.mark.parametrize("name", STORED)
+def test_dividends_the_store_does_not_hold_are_not_known_and_not_none(tmp_path, name):
+    st = T.make_store(tmp_path / "m")
+    actions, why = STORED[name]
+    if actions is not None:
+        st.write_corporate_actions("SPY", actions)
+    r = covered_call(st)
+    d = r["dividends_left_out"]
+    assert len(r["_trades"]) == 2 == d["trades_with_shares"] and why in d["unknown"] and d["counted_in_figures"] is False
+    assert d["trades"] is None and d["ex_dates"] is None and d["dollars"] is None
+    (note,) = [n for n in r["notes"] if "ividend" in n]
+    assert why in note and "not known" in note and "2 trades held shares" in note
+
+
+@pytest.mark.parametrize("actions", [paid(*QUARTERS, "2024-03-15"), paid(*QUARTERS, "2024-06-21"), paid(*MONTHS, "2024-03-01")], ids=["ten days before", "goes on after", "a month before"])
+def test_dividends_stored_up_to_the_days_held_say_that_there_was_none(tmp_path, actions):
+    st = T.make_store(tmp_path / "m")
+    st.write_corporate_actions("SPY", actions)
+    r = covered_call(st)
+    d = r["dividends_left_out"]
+    assert (d["trades"], d["ex_dates"], d["dollars"]) == (0, 0, 0.0) and "unknown" not in d and not any("ividend" in n for n in r["notes"])
+
+
+def test_a_dividend_that_is_stored_is_counted_and_the_unknown_rest_is_said(tmp_path):
+    """Monthly dividends stored until Tuesday the 26th, over which the first trade held 100 shares at $1.50. The next session held is within a month."""
+    st = T.make_store(tmp_path / "m")
+    st.write_corporate_actions("SPY", paid(*MONTHS, "2024-03-26"))
+    d = covered_call(st)["dividends_left_out"]
+    assert (d["trades"], d["dollars"]) == (1, 150.0) and "unknown" not in d
+    st.write_corporate_actions("SPY", paid("2024-03-24", "2024-03-25", "2024-03-26"))  # one a day, by its own rhythm the next was due on the 27th
+    r = covered_call(st)
+    d = r["dividends_left_out"]
+    assert (d["trades"], d["dollars"]) == (1, 150.0) and "end on 26 Mar 2024" in d["unknown"]
+    (note,) = [n for n in r["notes"] if "ividend" in n]
+    assert "$150.00" in note and "may be more" in note
+
+
+def test_shares_that_were_never_held_overnight_have_no_dividend_to_miss(tmp_path):
+    st = T.make_store(tmp_path / "m")
+    sold = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 1}}
+    r = B.run(T.plan([sold], shares=100, entry={"at": ["10:00"]}, exits={"time": "15:00"}, period={"start": "2024-03-25", "end": "2024-03-28"}), st, auditor=T.stub_audit)
+    assert r["_trades"] and any(l["kind"] == "stock" for t in r["_trades"] for l in t["legs"])
+    assert r["dividends_left_out"]["trades"] == 0 and "unknown" not in r["dividends_left_out"] and not any("ividend" in n for n in r["notes"])
+    r = risen(tmp_path / "b", {"type": "contracts", "value": 1})  # nor has a position without shares
+    assert r["dividends_left_out"]["trades"] == 0 and "unknown" not in r["dividends_left_out"]

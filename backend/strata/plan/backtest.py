@@ -1455,20 +1455,38 @@ def early_closes(plan: S.Backtest, cov: dict, pre: list[tuple[dict, str]], absen
     return {"policy": early_policy(plan), "sessions_in_period": len(days), "entries_not_taken": not_taken, "exits_moved_to_close": moved}
 
 
+def _dividends_not_known(symbol: str, days: list[date], first: date, last: date) -> str | None:
+    """Why the ex-dividend dates stored (`days`, sorted) cannot tell whether one fell between `first` and `last`: there are none, or they stop
+    (or begin) further from those days than one dividend usually is from the next. None when they can."""
+    from strata.plan.insight import day_words
+    if not days:
+        return f"the store holds no dividends of {symbol}"
+    apart = [(b - a).days for a, b in zip(days, days[1:])]
+    due = timedelta(days=int(0.9 * (statistics.median(apart) if apart else 91)))  # a quarter when a single one is stored; they come a few days early at times
+    if last > days[-1] + due:
+        return f"the dividends stored for {symbol} end on {day_words(days[-1].isoformat())}"
+    if first < days[0] - due:
+        return f"the dividends stored for {symbol} begin on {day_words(days[0].isoformat())}"
+    return None
+
+
 def dividends_left_out(plan: S.Backtest, trades: list[dict], store) -> dict:
     """The record's "dividends_left_out" block (V13, section 8). The engine pays no dividend on shares held in a position, so a
     trade's profit leaves out what the holder of its shares received (long) or owed (short) on every ex-dividend date it held them
     over: shares held at the close of the session before the ex-date, as a holder of record. Worked out here from the store's
-    corporate actions so that the record says how much is missing; no figure includes it."""
+    corporate actions so that the record says how much is missing; no figure includes it. Where the store does not hold the dividends of
+    the days the shares were held, `unknown` says why, and what is not known is None and never 0 (V14, defect A11)."""
     out = {"counted_in_figures": False, "trades": 0, "ex_dates": 0, "dollars": 0.0, "examples": []}
     stock = [(t, l) for t in trades for l in (t.get("legs") or []) if l.get("kind") == "stock" and l.get("contracts")]
     if not stock or store is None:
         return out
     try:
         ca = store.read_corporate_actions(plan.symbol)
-    except Exception:  # noqa: BLE001 - no corporate actions stored: nothing can be said, and nothing is invented
-        return {**out, "unknown": "the store holds no corporate actions for this symbol"}
-    divs = sorted((r["ex_date"], float(r["amount"])) for r in ca.iter_rows(named=True) if r.get("action") == "dividend" and r.get("amount"))
+        divs = sorted((r["ex_date"], float(r["amount"])) for r in ca.iter_rows(named=True) if r.get("action") == "dividend" and r.get("amount"))
+    except Exception:  # noqa: BLE001 - a file that cannot be read holds no dividend that could be named
+        divs = []
+    nights = [(t, a, b) for t, l in stock for a, b in [(_session_of(t.get("entry_ts")), _session_of(l.get("exit_ts") or t.get("exit_ts")))] if a and b and a < b]
+    why = _dividends_not_known(plan.symbol, [d for d, _ in divs], min(a for _, a, _ in nights), max(b for *_, b in nights)) if nights else None
     hit: set = set()
     for t, l in stock:
         t0, t1 = int(t.get("entry_ts") or 0), int(l.get("exit_ts") or t.get("exit_ts") or 0)
@@ -1488,6 +1506,8 @@ def dividends_left_out(plan: S.Backtest, trades: list[dict], store) -> dict:
     out["trades"] = len({k[0] for k in hit})
     out["ex_dates"] = len({k[1] for k in hit})
     out["dollars"] = round(out["dollars"], 2)
+    if why:
+        out |= {"unknown": why, "trades_with_shares": len({t.get("id") for t, *_ in nights})} | ({} if hit else {"trades": None, "ex_dates": None, "dollars": None})
     return out
 
 
@@ -1936,7 +1956,12 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     if dv.get("trades"):
         notes.append(f"Dividends are not counted: {dv['trades']} trade{'s' if dv['trades'] != 1 else ''} held shares over an ex-dividend date "
                      f"({dv['ex_dates']} ex-date{'s' if dv['ex_dates'] != 1 else ''}), and the dividends left out of the profit come to "
-                     f"{money(dv['dollars'])} (received on shares held long, owed on shares held short). Every figure is without them.")
+                     f"{money(dv['dollars'])} (received on shares held long, owed on shares held short). Every figure is without them."
+                     + (f" There may be more: {dv['unknown']}." if dv.get("unknown") else ""))
+    elif dv.get("unknown"):
+        n = dv["trades_with_shares"]
+        notes.append(f"Dividends are not counted, and whether any was missed is not known: {dv['unknown']}. {n} trade{'s' if n != 1 else ''} held shares overnight; "
+                     f"if {plan.symbol} paid a dividend in that time, the profit is without it (received on shares held long, owed on shares held short).")
     if cov.get("note"):
         notes = [cov["note"]] + notes
     if status == "withheld":
