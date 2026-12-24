@@ -678,12 +678,21 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
     return None if unsure else False
 
 
-def _futures_change_by_size(rec: dict) -> bool | None:
-    """A joined history whose changes of contract were found by the size of a gap: what its plan holds, or measures, over a night can differ."""
+def _futures_change_by_size(rec: dict, store=None) -> bool | None:
+    """A joined history whose changes of contract were found by the size of a gap: what its plan holds, or measures, over a night can differ. One
+    that came with a table of them can have been joined from two files, of which the second table replaced the first: when the store finds a
+    change in its period now that no table names, or cannot be asked."""
     s, p = rec.get("series") or {}, _plan(rec)
-    if s.get("kind") != "provider_continuous" or s.get("rolls") != "detected":
+    if s.get("kind") != "provider_continuous" or s.get("rolls") not in ("detected", "declared") or not ((p.get("exits") or {}).get("overnight") or '"atr"' in json.dumps(p)):
         return False
-    return None if (p.get("exits") or {}).get("overnight") or '"atr"' in json.dumps(p) else False
+    if s["rolls"] == "detected" or store is None:
+        return None
+    from strata.futures.store import FuturesStore
+    from strata.futures.types import SeriesRef
+    fs, first, last = FuturesStore(store), str(rec["period"]["first"]), str(rec["period"]["last"])
+    held = [k for k in fs.keys() if (k.provider, k.symbol) == (s.get("provider"), s.get("id"))]
+    looked_for = any(r["how"] != "declared" and first <= str(r["trade_date"]) <= last for k in held for r in fs.rolls(SeriesRef(k.provider, k.symbol), k.res).iter_rows(named=True))
+    return None if looked_for or not held else False
 
 
 def _futures_range(rec: dict) -> bool:
@@ -1222,8 +1231,9 @@ FIXES: tuple[Fix, ...] = (
         "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
         "changes by that."),
     Fix("v14-futures-change-by-size", "7.3.0", ("future",), _futures_change_by_size,
-        "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, and the real one was then paid as a night's "
-        "profit or loss. Now nothing is held over a night on which the change cannot be told from another gap, so its trades and figures can differ."),
+        "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, one in days without bars was not noticed, "
+        "and the table of changes of a second file replaced that of the first. The change was then paid as a night's profit or loss. Now nothing is held over a night on which it "
+        "cannot be told from another gap, so its trades and figures can differ.", uses_store=True),
     Fix("v14-futures-few-trades", "7.3.0", ("future",), _futures_few_trades,
         "Its trades came on fewer than ten trading days, and a likely range from so few was far too narrow; it is no longer given. No other figure changes by that.", changes="report"),
     # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md)

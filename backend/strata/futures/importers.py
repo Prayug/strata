@@ -260,7 +260,9 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         if tcol is None:
             raise ValueError("the roll file needs a ts or trade_date column")
         rr = rr.with_columns(table.times(rr.select(pl.col(tcol).alias("ts")), tz).ts)
-        store.write_rolls(key, rr)
+        own = df["date"] if res == "1d" else df.select(sessions.trade_date_expr("ts").alias("d"))["d"] if stamp == "start" else \
+            df.select((pl.col("ts") - pl.duration(seconds=T.BAR_SIZES[res])).alias("ts")).select(sessions.trade_date_expr("ts").alias("d"))["d"]
+        store.write_rolls(key, rr, own.min(), own.max())
     frame, info = store.load(T.SeriesRef("import", sid), res)
     rolls = store.rolls(T.SeriesRef("import", sid), res) if info.kind == "provider_continuous" else None
     rep = quality.report(frame, info, sp, duplicates_dropped=dups, rolls=rolls, first=found, about=about)

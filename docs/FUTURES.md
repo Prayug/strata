@@ -45,7 +45,9 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   names double times, minutes missing inside the sessions and bars in the daily halt, and says in one sentence what would be stored.
 - A joined history that comes without a table of its contract changes (`NQ.c.import`) holds jumps that are no move of the price. Around each
   expiration the one gap that stands alone among gaps of its kind is taken for the change; where none does, nothing is held over a night of
-  that window. The result says how many changes were found that way, and a trade closed there reads "Possible contract change".
+  that window, and nothing over days without bars that hold it (V14). The result says how many changes were found that way, and a trade closed
+  there reads "Possible contract change". A table of the changes (`--rolls` on the command line) speaks for the dates of the file it came with:
+  a second file keeps its own beside it, and one without a table is looked at as above (V14; before, the last table ruled every file).
 - Which bars a plan reads is decided once, the same way for the check and for the run. Two or more dated contracts of ONE source that
   follow each other are joined at the roll (`NQ.b`); contracts of two sources are never joined; else the series with the most trade
   dates in the period is read. A contract that is missing ends the joined series there. What else is stored for the dates asked, and

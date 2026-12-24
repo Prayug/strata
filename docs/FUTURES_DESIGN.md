@@ -264,7 +264,13 @@ contracts. `continuous.locate_rolls` looks, for every quarterly expiration in th
   largest gap of the window was taken, so an ordinary weekend could pass for the roll and the true one was paid as a night's profit.)
 - otherwise (no gap or more than one stands out, or the bars are daily, where a roll gap cannot be told from a day's move): `how` unlocated, and
   `segment` increases at EVERY trade date of the window, so nothing in that window is carried from one day to the next.
-- a roll table that came with the file (`data/rolls.parquet`) replaces all of this: `how` declared.
+- a window without any bar, and with bars on both sides of it: a new segment after it, `how` unlocated (V14; before, the difference between
+  the two contracts was paid to a trade held across it).
+- a roll table that came with a file (`data/rolls.parquet`, `T.DECLARED_SCHEMA`) speaks for the trade dates of that file and of its own rows
+  (`covers_from`, `covers_to`): its rolls are `how` declared, and no other is looked for between two of those dates or around an expiration it
+  names a roll for. Outside them everything above holds. A later table takes the place of an earlier one on its own dates only
+  (`store.write_rolls`; V14; before, it replaced it, and one table ruled the bars of every later file). The series is `declared` when a table
+  names every roll there is, else `detected`.
 What follows from rule 1 without further code: a roll-day jump is never a move, a break of a level, an overnight gain or a gap
 signal. Results on such a series carry the notes: the contract is not known; how many changes were found only by the size of a price
 jump and around how many expirations none stood out (`continuous.how_found`, also a caution at the top of the result); back-

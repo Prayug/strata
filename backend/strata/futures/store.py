@@ -142,9 +142,18 @@ class FuturesStore:
             pass
         return key
 
-    def write_rolls(self, key: DatasetKey, rolls: pl.DataFrame) -> None:
-        r = MarketStore._conform(rolls, T.ROLL_SCHEMA, ["ts"]).with_columns(pl.lit("declared").alias("how")).sort("ts")
-        f = self.m.dataset_dir(key) / "data" / "rolls.parquet"
+    def write_rolls(self, key: DatasetKey, rolls: pl.DataFrame, first: date | None = None, last: date | None = None) -> None:
+        """Store the table of changes of contract that came with a file of the trade dates `first` to `last`. It speaks for those dates and for the
+        dates of its own changes; the changes that a table stored earlier names outside them stay."""
+        r = MarketStore._conform(rolls, T.ROLL_SCHEMA, ["ts"]).with_columns(pl.lit("declared").alias("how"))
+        f, day = self.m.dataset_dir(key) / "data" / "rolls.parquet", sessions.trade_date_expr("ts")
+        its = [d for d in (first, last, *r.select(day.alias("d"))["d"]) if d is not None]
+        a, z = min(its, default=None), max(its, default=None)
+        r = r.with_columns(pl.lit(a, pl.Date).alias("covers_from"), pl.lit(z, pl.Date).alias("covers_to"))
+        if f.exists() and its:
+            old = MarketStore._conform(pl.read_parquet(f), T.DECLARED_SCHEMA, ["ts"])
+            r = pl.concat([old.filter(~day.is_between(a, z)), r.select(old.columns)])
+        r = r.sort("ts")
         f.parent.mkdir(parents=True, exist_ok=True)
         with self.m._lock:
             _atomic_parquet(r, f, compression="zstd")
@@ -260,29 +269,41 @@ class FuturesStore:
         ff = ft = None
         if kind == "contract" and spec.expiration != "none":
             ff, ft = specs.front_span(spec, key.symbol)
-        rolls = d.get("rolls") or ("none" if kind in ("contract", "spot") else "detected")
+        rolls = "none" if kind in ("contract", "spot") else d.get("rolls") or "detected"
         lim = list(d.get("limitations") or [])
         if kind == "provider_continuous":
             lim.append("a continuous series as its provider rolled it: the contract of each bar is not known")
         if d.get("synthetic"):
             lim.append("synthetic data, not market prices")
-        return T.SeriesInfo(provider=key.provider, series_id=key.symbol, root=p["root"], kind=kind, res=key.res, bar_seconds=T.BAR_SIZES[key.res],
+        info = T.SeriesInfo(provider=key.provider, series_id=key.symbol, root=p["root"], kind=kind, res=key.res, bar_seconds=T.BAR_SIZES[key.res],
                             contract=key.symbol if kind == "contract" else None, expiration=exp, front_from=ff, front_to=ft,
                             adjustment=d.get("adjustment") or "unknown", rolls=rolls, daily_basis=d.get("daily_basis") if key.res == "1d" else None,
                             fingerprint=self.fingerprint([key], spec), synthetic=bool(d.get("synthetic")), limitations=tuple(lim))
+        if kind == "provider_continuous" and (self.m.dataset_dir(key) / "data" / "rolls.parquet").exists():
+            # a table is stored: "declared" when it speaks of every change there is; one that had to be looked for by size makes the series "detected"
+            info = T.SeriesInfo(**{**asdict(info), "rolls": "declared" if (self._changes(key, info)["how"] == "declared").all() else "detected"})
+        return info
+
+    def _placed(self, key: DatasetKey, info: T.SeriesInfo) -> pl.DataFrame:
+        """All bars of a stored joined series with its changes of contract placed; the table of them is kept for `rolls`."""
+        state, rf = self._state(key), self.m.dataset_dir(key) / "data" / "rolls.parquet"
+        frame, table = continuous.locate_rolls(to_frame(self._read_stored(key), info), info, specs.get(info.root, self.m), pl.read_parquet(rf) if rf.exists() else None)
+        _ROLLS[str(self.m.dataset_dir(key))] = (state, table)
+        return frame
+
+    def _changes(self, key: DatasetKey, info: T.SeriesInfo) -> pl.DataFrame:
+        hit = _ROLLS.get(str(self.m.dataset_dir(key)))
+        if hit is None or hit[0] != self._state(key):
+            self._placed(key, info)
+            hit = _ROLLS[str(self.m.dataset_dir(key))]
+        return hit[1]
 
     def load(self, ref: T.SeriesRef, res: str, start: date | None = None, end: date | None = None) -> tuple[pl.DataFrame, T.SeriesInfo]:
         """One stored series at one bar size; start/end are TRADE dates, both included. A provider-rolled series comes back with its
         rolls located (or declared) and `segment` set, over its whole history before the period is cut."""
         key = self._key(ref, res)
         info, version = self.info_of(key), self.m.head(key).get("version", "")  # the version before the bars are read: a write meanwhile is seen
-        state = self._state(key)
-        frame = to_frame(self._read_stored(key), info)
-        if info.kind == "provider_continuous":
-            rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
-            declared = pl.read_parquet(rf) if rf.exists() else None
-            frame, table = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
-            _ROLLS[str(self.m.dataset_dir(key))] = (state, table)
+        frame = self._placed(key, info) if info.kind == "provider_continuous" else to_frame(self._read_stored(key), info)
         if start is not None:
             frame = frame.filter(pl.col("trade_date") >= start)
         if end is not None:
@@ -292,13 +313,8 @@ class FuturesStore:
     def rolls(self, ref: T.SeriesRef, res: str) -> pl.DataFrame:
         """The roll table of one stored joined series (T.ROLL_SCHEMA), of all its dates."""
         key = self._key(ref, res)
-        hit = _ROLLS.get(str(self.m.dataset_dir(key)))
-        if hit is None or hit[0] != self._state(key):
-            if self.info_of(key).kind != "provider_continuous":
-                return pl.DataFrame(schema=T.ROLL_SCHEMA)
-            self.load(ref, res)
-            hit = _ROLLS[str(self.m.dataset_dir(key))]
-        return hit[1]
+        info = self.info_of(key)
+        return self._changes(key, info) if info.kind == "provider_continuous" else pl.DataFrame(schema=T.ROLL_SCHEMA)
 
     def state(self, key: DatasetKey) -> list[list]:
         """The names, times and sizes of the files of a stored dataset: equal states, equal bars. Lists, so that it can be kept as JSON."""

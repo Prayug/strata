@@ -265,3 +265,97 @@ def test_a_stored_result_that_entered_late_on_such_bars_is_marked(tmp_path):
     assert not told(ran({**AT("10:00"), "exits": {"flat_at": "15:00"}}, on), "v14-futures-off-clock", on)
     s = ran(study({"type": "sessions", "windows": [{"start": "10:30", "end": "15:30"}]}, bar_minutes=60), m)
     assert [x[:16] for x in told(s, "v14-futures-off-clock", m)] == ["May be affected:"]
+
+
+# ----------------------------------------------------------------------------- a joined history: the days on which it changes to the next contract
+def joined(*parts) -> pl.DataFrame:
+    """A joined history: quiet 30-minute bars, each part (first, last, price) at its own price, as one contract month trades above the last."""
+    return pl.concat([drawn(days(a, z), minutes=30, price=p) for a, z, p in parts])
+
+
+def into(tmp_path, df, changes=None) -> FuturesStore:
+    """Store a file of joined months; `changes`, [(trade date, from, to)], is the table that came with it."""
+    from strata.futures import importers
+    fs, n = FuturesStore(MarketStore(tmp_path / "m")), len(list(tmp_path.glob("*.csv")))
+    df.write_csv(tmp_path / f"{n}.csv", datetime_format="%Y-%m-%dT%H:%M:%SZ")
+    if changes is not None:
+        first = {d: t for t, d in ((t, (t.astimezone(NY) + timedelta(hours=6)).date()) for t in reversed(df["ts"].to_list()))}
+        (tmp_path / f"{n}-changes.csv").write_text("\n".join(["ts,from_contract,to_contract"] + [f"{first.get(d, datetime.combine(d, time(4), UTC)):%Y-%m-%dT%H:%M:%SZ},{a},{b}" for d, a, b in changes]))
+    importers.import_file(fs, str(tmp_path / f"{n}.csv"), "NQ", "provider_continuous", label="import", rolls_path=str(tmp_path / f"{n}-changes.csv") if changes is not None else None)
+    return fs
+
+
+def changes_in(fs) -> list[tuple[str, str]]:
+    return [(str(r["trade_date"]), r["how"]) for r in fs.rolls(T.SeriesRef("import", "NQ.c.import"), "30m").iter_rows(named=True)]
+
+
+HELD = backtest(bar_minutes=30, series={"id": "NQ.c.import"}, entry={"type": "at_time", "at": "10:00"}, account={"max_open_trades": 40},
+                exits={"overnight": True, "max_minutes": 43200}, **FREE)  # in every day at 10:00, held for 30 days: 0 points in a quiet market, 250 when it is paid the next contract's price
+MARCH, JUNE, SEPTEMBER = (date(2026, 3, 16), "NQH2026", "NQM2026"), (date(2026, 6, 15), "NQM2026", "NQU2026"), (date(2026, 9, 14), "NQU2026", "NQZ2026")
+SPRING = joined(("2026-01-05", "2026-03-13", 21000.0), ("2026-03-16", "2026-05-29", 21250.0))
+AUTUMN = joined(("2026-06-01", "2026-06-12", 21250.0), ("2026-06-15", "2026-09-11", 21500.0), ("2026-09-14", "2026-10-30", 21750.0))
+
+
+def test_a_change_of_contract_in_days_without_bars_is_never_paid_as_profit(tmp_path):
+    # nothing is stored from 6 to 22 March; the contract that expired on the 20th was 250 points below the next one
+    fs = into(tmp_path, joined(("2026-01-05", "2026-03-05", 21000.0), ("2026-03-23", "2026-04-30", 21250.0)))
+    r = ran(HELD, fs.m)
+    assert r["status"] == "confirmed" and {t["pnl"] for t in r["_trades"]} == {0.0}
+    assert changes_in(fs) == [("2026-03-23", "unlocated")] and "Around 1 expiration " in " ".join(r["cautions"])
+    # two expirations in one hole are two changes; the bars after it are one new piece
+    (tmp_path / "two").mkdir()
+    fs = into(tmp_path / "two", joined(("2026-01-05", "2026-02-27", 21000.0), ("2026-06-22", "2026-07-31", 21500.0)))
+    r = ran(HELD, fs.m)
+    assert {t["pnl"] for t in r["_trades"]} == {0.0} and changes_in(fs) == [("2026-06-22", "unlocated")] * 2 and "Around 2 expirations " in " ".join(r["cautions"])
+    assert fs.load(T.SeriesRef("import", "NQ.c.import"), "30m")[0]["segment"].n_unique() == 2
+    # a hole on days on which no contract expires changes nothing
+    (tmp_path / "none").mkdir()
+    fs = into(tmp_path / "none", joined(("2026-04-01", "2026-04-10", 21000.0), ("2026-04-27", "2026-05-15", 21000.0)))
+    assert changes_in(fs) == []
+
+
+def test_two_files_each_with_its_table_of_changes_keep_both(tmp_path):
+    into(tmp_path, SPRING, [MARCH])
+    fs = into(tmp_path, AUTUMN, [JUNE, SEPTEMBER])
+    assert changes_in(fs) == [("2026-03-16", "declared"), ("2026-06-15", "declared"), ("2026-09-14", "declared")]
+    r = ran(HELD, fs.m)
+    assert {t["pnl"] for t in r["_trades"]} == {0.0} and r["series"]["rolls"] == "declared" and not any("joins contract months" in x for x in r["cautions"])
+    # each change closes the trades of the twenty weekdays before it: 30 days on, an older one was due by the Friday
+    assert sum(t["exit_reason"] == "roll" for t in r["_trades"]) == 3 * 20
+
+
+def test_a_file_without_a_table_after_one_with_a_table_is_looked_at_by_size(tmp_path):
+    into(tmp_path, SPRING, [MARCH])
+    fs = into(tmp_path, AUTUMN)
+    assert changes_in(fs) == [("2026-03-16", "declared"), ("2026-06-15", "detected"), ("2026-09-14", "detected")]
+    r = ran(HELD, fs.m)
+    assert {t["pnl"] for t in r["_trades"]} == {0.0} and r["series"]["rolls"] == "detected"
+    assert "for a part of it no table says when it changes from one to the next. 2 changes were found only by the size of a price jump." in " ".join(r["cautions"])
+    from strata.futures import quality
+    said = {x["kind"]: x["words"] for x in quality.report_dataset(fs, fs.keys("NQ")[0])["findings"]}["rolls"]
+    assert "3 roll windows" in said and "1 given by a table that came with a file, 2 located by the size of the price jump, 0 not located" in said
+    # a stored result whose series came with a table: marked when its period holds a change that no table names
+    old = lambda a, z: told({**r, "period": {"first": a, "last": z}, "series": {**r["series"], "rolls": "declared"}}, "v14-futures-change-by-size", fs.m)  # noqa: E731
+    assert [x[:16] for x in old("2026-01-05", "2026-10-30")] == ["May be affected:"] and old("2026-01-05", "2026-05-29") == []
+    # the other way round: the table of the later file does not speak for the earlier one
+    (tmp_path / "b").mkdir()
+    into(tmp_path / "b", SPRING)
+    fs = into(tmp_path / "b", AUTUMN, [JUNE, SEPTEMBER])
+    assert changes_in(fs) == [("2026-03-16", "detected"), ("2026-06-15", "declared"), ("2026-09-14", "declared")] and {t["pnl"] for t in ran(HELD, fs.m)["_trades"]} == {0.0}
+
+
+def test_a_table_speaks_for_the_days_of_its_own_file_only(tmp_path):
+    # the change falls between the last bar of one file and the first of the next: neither table can hold it
+    spring, autumn = pl.concat([SPRING, joined(("2026-06-01", "2026-06-12", 21250.0))]), joined(("2026-06-15", "2026-09-11", 21500.0), ("2026-09-14", "2026-10-30", 21750.0))
+    into(tmp_path, spring, [MARCH])
+    fs = into(tmp_path, autumn, [SEPTEMBER])
+    assert changes_in(fs) == [("2026-03-16", "declared"), ("2026-06-15", "detected"), ("2026-09-14", "declared")] and {t["pnl"] for t in ran(HELD, fs.m)["_trades"]} == {0.0}
+    # a table for a file stored before takes the place of the first one on that file's days
+    into(tmp_path, spring, [(date(2026, 3, 13), "NQH2026", "NQM2026")])
+    assert [x for x in changes_in(fs) if x[1] == "declared"] == [("2026-03-13", "declared"), ("2026-09-14", "declared")]
+    # a table as Strata 13 stored it does not say for which days it speaks: an expiration it has no change for is looked at by size
+    (tmp_path / "old").mkdir()
+    fs = into(tmp_path / "old", pl.concat([SPRING, AUTUMN]), [MARCH])
+    f = next((tmp_path / "old").glob("m/**/rolls.parquet"))
+    pl.read_parquet(f).select(list(T.ROLL_SCHEMA)).write_parquet(f)
+    assert changes_in(FuturesStore(MarketStore(tmp_path / "old" / "m"))) == [("2026-03-16", "declared"), ("2026-06-15", "detected"), ("2026-09-14", "detected")]

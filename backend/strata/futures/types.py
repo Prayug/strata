@@ -68,6 +68,7 @@ ROLL_SCHEMA: dict[str, Any] = {
     "how": pl.String,                # ROLL_HOW
     "confidence": pl.Float64,        # detected and unlocated: how many times the usual gap of its kind the furthest one of the window is
 }
+DECLARED_SCHEMA = {**ROLL_SCHEMA, "covers_from": pl.Date, "covers_to": pl.Date}  # a stored table: the trade dates of the file it came with (null in one of Strata 13)
 
 ASSET_CLASSES = ("etf", "equity", "index", "volatility_index", "future", "crypto")  # the first four are SymbolMeta.kind of the option side
 SERIES_KINDS = ("contract", "provider_continuous", "built_continuous", "spot")

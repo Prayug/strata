@@ -217,12 +217,12 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
                 "the front contract: thin back-month trading, not front-month history")
     if rolls is not None and rolls.height:
         out["rolls"] = [{k: (str(v) if isinstance(v, date) else v) for k, v in r.items()} for r in rolls.iter_rows(named=True)]
-        un = rolls.filter(pl.col("how") == "unlocated").height
+        un, given = (rolls.filter(pl.col("how") == how).height for how in ("unlocated", "declared"))
         n_w = rolls.height
-        say("rolls", n_w, f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
-            f"{n_w - un} located by the size of the price jump, {un} not located (each day of "
-            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)"
-            + ("" if (rolls["how"] == "declared").all() else ". A switch on another date or at another hour is not noticed"))
+        say("rolls", n_w, f"{n_w} {'change' if n_w == 1 else 'changes'} of contract, given by the table that came with the file" if given == n_w else
+            f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
+            + (f"{given} given by a table that came with a file, " if given else "") + f"{n_w - un - given} located by the size of the price jump, {un} not located (each day of "
+            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it). A switch on another date or at another hour is not noticed")
     if out["negative_volume"]:
         say("negative_volume", out["negative_volume"], f"{out['negative_volume']} {_bars(out['negative_volume'])} with a negative volume")
     if out["off_tick"]["count"]:
