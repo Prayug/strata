@@ -67,7 +67,7 @@ function Grid({ v, strats, x, y, choose }: { v: SideBySide; strats: Strat[]; x: 
           </tr>
         ))}
       </tbody>
-      {v.pairs.some((p) => chanceOf(p.every).clear) && <tfoot><tr><td colSpan={strats.length + 1}>Bright: more than chance alone often gives.</td></tr></tfoot>}
+      {v.pairs.some((p) => chanceOf(p.every).clear) && <tfoot><tr><td colSpan={strats.length + 1}>Bright: more than chance alone usually gives.</td></tr></tfoot>}
     </table>
   );
 }

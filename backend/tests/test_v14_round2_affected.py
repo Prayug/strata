@@ -243,3 +243,27 @@ def test_the_new_futures_notices_reach_the_page(key, after_a_split):  # noqa: F8
     [got] = said(rec, after_a_split, words)
     assert got[0] == level, got
     assert ("May be affected: " in got[1]) == key.endswith("size")
+
+
+HALF_DAY = "trade 9: opened on 2024-11-29 at 13:00, at or after that session's close (13:00): the moment does not exist that day"
+
+
+@pytest.mark.parametrize("failed, level, told", [
+    ({"entries": HALF_DAY}, "recheck", "the last minute of a day that closes at 13:00"),
+    ({"each trade was a credit or a debit": "20: debit"}, "recheck", "The calculation and its check have both been corrected in places since, so a new run may confirm it."),
+    ({"coverage": "2024-12-17 SPY241217P00515000"}, "older", None),                       # only prices that were never downloaded: a new run finds the same
+    ({"entries": HALF_DAY, "coverage": "2024-12-17 SPY241217P00515000"}, "older", None),  # and beside another cause they are still missing
+])
+def test_a_withheld_result_says_that_a_new_run_may_confirm_it(after_a_split, failed, level, told):  # noqa: F811
+    """A result withheld by an earlier version was only called old, and "Check the numbers" passed it over (V14)."""
+    checks = [{"name": k, "ok": False, "failed": 1, "detail": "", "examples": [v]} for k, v in failed.items()] + [{"name": "cash", "ok": True}]
+    got = AF.corrections(of_13(R2.ask_modeled(after_a_split), status="withheld", check={"checks": checks}), after_a_split)
+    assert [x for x, _ in got] == (["older", "recheck"] if level == "recheck" else ["older"])
+    assert told is None or told in got[1][1]
+
+
+def test_of_a_withheld_result_nothing_is_said_to_stand(monkeypatch):
+    """It shows no figure: a correction that changes only what is said beside the figures is not told of it."""
+    monkeypatch.setattr(AF, "FIXES", [AF.Fix("x", "7.3.0", ("backtest",), lambda rec: True, "It says more now.", changes="report")])
+    levels = lambda status: [x for x, _ in AF.corrections({"kind": "backtest", "status": status, "engine_version": "7.2.4", "check": {"checks": [{"name": "coverage", "ok": False}]}})]  # noqa: E731
+    assert levels("confirmed") == ["older", "report"] and levels("withheld") == ["older"]

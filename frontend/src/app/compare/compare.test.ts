@@ -64,8 +64,8 @@ test("the days on which two questions part", () => {
 
 test("a gap says something about chance only where the server says it can be told", () => {
   const e = (more: object) => ({ days: 60, mean_difference: 4, p_value: null, interval_95: null, ...more }) as any;
-  assert.deepEqual(chanceOf(e({ p_adjusted: 0.01 })), { clear: true, words: "more than chance alone often gives" });
-  assert.deepEqual(chanceOf(e({ p_adjusted: 0.4 })), { clear: false, words: "chance alone often gives a gap this size" });
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.01 })), { clear: true, words: "more than chance alone usually gives" });
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.4 })), { clear: false, words: "not enough to rule out chance" });
   assert.deepEqual(chanceOf(e({ luck: "That is too few days to tell the gap from luck." })), { clear: false, words: "that is too few days to tell the gap from luck" });
   assert.deepEqual(chanceOf(e({ same_trades: true })), { clear: false, words: "the same trades at different costs: the gap is certain" });
   assert.equal(chanceOf(e({ lag: 3 })).words, "how often chance alone gives this gap cannot be said");

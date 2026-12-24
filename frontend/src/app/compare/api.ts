@@ -150,7 +150,7 @@ export function chanceOf(e: Every | null, limit = 0.05): { clear: boolean; words
   if (e.luck) return { clear: false, words: e.luck.charAt(0).toLowerCase() + e.luck.slice(1).replace(/\.$/, "") };
   if (typeof e.p_adjusted !== "number") return { clear: false, words: "how often chance alone gives this gap cannot be said" };
   const clear = e.p_adjusted < limit;
-  return { clear, words: clear ? "more than chance alone often gives" : "chance alone often gives a gap this size" };
+  return { clear, words: clear ? "more than chance alone usually gives" : "not enough to rule out chance" };
 }
 
 /** Money made or lost so far on each day of the list, carried over days without a trade: a line that is flat while a rule waits. */

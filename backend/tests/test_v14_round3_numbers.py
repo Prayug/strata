@@ -136,11 +136,35 @@ def test_a_gap_over_a_few_days_is_not_set_against_chance():
     e = p["every"]
     assert e["interval_95"] is None and e["p_value"] is None and "p_adjusted" not in e
     assert e["words"].endswith("a day ahead of B on average. That is too few days to tell the gap from luck.") and "likely range" not in e["words"]
-    assert p["second"] == e["words"] and "chance" not in p["verdict"].lower().replace("no range or chance figure", "")
+    assert p["second"] == e["words"] and p["verdict"] is None      # both traded on all eight: the days both traded are these days
     p = two(noise(29, 90), noise(29, 0, 5))
     assert p["every"]["interval_95"] is not None and p["every"]["p_value"] is None and "Chance alone" not in p["every"]["words"]
     p = two(noise(60, 90), noise(60, 0, 5))
     assert p["every"]["p_value"] is not None and p["every"]["words"].endswith("Chance alone rarely gives a gap this size.")
+
+
+def test_a_gap_is_judged_once_where_both_traded_on_every_day():
+    """Two ways of working it out called one gap "unlikely to be chance alone, about 3 times in 100" and one that "chance alone often gives", on one page (V14)."""
+    days, apart = weekdays(60), 0
+    for seed in range(40):
+        rng, a, week = random.Random(seed), [], 0.0
+        for k in range(60):                                         # the days of one week move together
+            week = rng.gauss(12, 40) if k % 5 == 0 else week
+            a.append(week + rng.gauss(0, 30))
+        b = noise(60, 0, seed + 100)
+        e, old = two(a, b), CP.paired(dict(zip(days, a)), dict(zip(days, b)))
+        assert e["verdict"] is None and old["p_value"] == pytest.approx(e["every"]["p_value"]) and old["interval_95"] == pytest.approx(e["every"]["interval_95"])
+        assert ("That is unlikely to be chance alone" in old["verdict"]) == ("rarely" in e["every"]["words"]), seed
+        apart += (stats.mean_interval([x - y for x, y in zip(a, b)])["p_value"] < 0.05) != (old["p_value"] < 0.05)
+    assert apart                                                    # the plain test alone would have judged some of them otherwise
+    away = two(a, b[:59])
+    assert away["verdict"].startswith("Over the 59 sessions both traded")   # one sat out a day: these are other days
+
+
+@pytest.mark.parametrize("p, said", [(0.012, "Chance alone rarely gives a gap this size"), (0.0504, "Chance alone gives a gap this size about 5 times in 100, so it could be chance"),
+                                     (0.5, "Chance alone often gives a gap this size"), (0.9, "Chance alone often gives a gap this size")])
+def test_often_is_said_only_of_what_comes_up_every_second_time(p, said):
+    assert W.gap_by_chance(p, "a gap this size") == said
 
 
 def test_a_gap_that_rests_on_losses_that_have_not_come_is_not_set_against_chance():
@@ -164,16 +188,16 @@ def test_a_chance_sentence_on_several_names_its_pairs_and_leaves_out_what_is_onl
                 t["commissions"] = fee
         return S.page(list(recs), calendar=lambda _s: days)["conclusion"]["second"]
     one, dear = at("a", b, 0.0), at("b", b, 1.0)                                # the same trades, a dollar dearer
-    assert second(one, dear, at("c", noise(60, 0, 9), 0.0, exits={"time": {"clock": "15:00"}})) == "Day by day, the gaps between A and C and between B and C are no larger than chance alone often gives."
-    assert second(one, dear, at("c", a, 0.0, exits={"time": {"clock": "15:00"}})) == "Day by day, C is ahead of every other by more than chance alone often gives."
+    assert second(one, dear, at("c", noise(60, 0, 9), 0.0, exits={"time": {"clock": "15:00"}})) == "Day by day, the gaps between A and C and between B and C are not large enough to rule out chance."
+    assert second(one, dear, at("c", a, 0.0, exits={"time": {"clock": "15:00"}})) == "Day by day, C is ahead of every other by more than chance alone usually gives."
     assert second(one, dear) == "A and B make the same trades at different costs. B pays $1.00 a day more for them, so the gap is certain: it is cost, not luck."
     three = [ran(x, noise(60, m, s), days=days, exits={"time": {"clock": c}}) for x, m, s, c in (("a", 0, 5, "15:00"), ("b", 0, 9, "15:10"), ("c", 0, 12, "15:20"))]
-    assert second(*three) == "Day by day, none is ahead of another by more than chance alone often gives."
+    assert second(*three) == "Day by day, none is far enough ahead of another to rule out chance."
     few = [ran(x, noise(8, m, s), days=days[:8], exits={"time": {"clock": c}}) for x, m, s, c in (("a", 0, 5, "15:00"), ("b", 0, 9, "15:10"), ("c", 90, 12, "15:20"))]
     assert second(*few) == "Day by day, 8 days are too few to tell any of the gaps from luck."
     mixed = [ran("a", [20.0 + k % 3 for k in range(60)], limit=900.0, days=days), *three[:2]]
     mixed[1]["result_id"], mixed[2]["result_id"] = "x", "y"
-    assert second(*mixed) == "Day by day, the gap between B and C is no larger than chance alone often gives. There is too little to tell the gaps between A and B and between A and C from luck."
+    assert second(*mixed) == "Day by day, the gap between B and C is not large enough to rule out chance. There is too little to tell the gaps between A and B and between A and C from luck."
 
 
 # ----------------------------------------------------------------------------- 3: prices nobody traded at
@@ -338,7 +362,7 @@ def test_the_comparison_says_first_that_the_sizes_differ_and_gives_no_chance_on_
     assert c["second"].endswith(" a day ahead of B on average. The two trade different sizes, so that does not say which rule is better.")
     assert [i["name"].endswith(w) for i, w in zip(v["items"], ("(1 contract)", "(10 contracts)"))] == [True, True]
     old = v["pairs"][0]
-    assert old["p_value"] is None and old["interval_95"] is None and "chance" not in old["verdict"]
+    assert old["p_value"] is None and old["interval_95"] is None and old["verdict"] is None
     alike = S.page([one, ran("b", noise(40, -20, 2), 500.0, days)], calendar=lambda _: days)
     assert "like for like" not in alike["conclusion"]["lead"] and alike["pairs"][0]["every"]["p_value"] is not None and "contract" not in alike["items"][0]["name"]
 

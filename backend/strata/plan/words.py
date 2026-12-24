@@ -1134,6 +1134,15 @@ def split_by_chance(p: float) -> str:
     return f" Chance alone splits them at least that unevenly {times_in_100(p)}, so neither is shown to be better."
 
 
+def gap_by_chance(p: float, gap: str) -> str:
+    """The same of a gap between two averages or shares, without its full stop: "often" is said only of what comes up at least every second time."""
+    if p < 0.05:
+        return f"Chance alone rarely gives {gap}"
+    if p >= 0.5:
+        return f"Chance alone often gives {gap}"
+    return f"Chance alone gives {gap} {times_in_100(p)}, so it could be chance"
+
+
 def _study_conclusion(record: dict) -> dict | None:
     study = record.get("study") if isinstance(record.get("study"), dict) else record
     ms = study.get("measures") or []

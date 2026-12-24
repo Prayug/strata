@@ -82,7 +82,7 @@ def test_a_question_beside_itself_with_a_condition_added_is_told_by_the_days_the
         "lead": "\u201cFollow the opening candle\u201d was right on 6 of the 8 days B counted (75.0%) and on 12 of the 24 A counted (50.0%).",
         "second": "\u201cAlways guess up\u201d was right on 6 of the 8 days B counted (75.0%) and on 14 of the 24 A counted (58.3%).",
         "why": "B counted only some of A's days, and both came out the same on them. On the 16 days it left out, the rule was right on 6 (37.5%). "
-               "Chance alone often gives a gap like that, so it is not shown to matter which days are left out."}
+               "Chance alone gives a gap like that about 19 times in 100, so it is not shown to matter which days are left out."}
     assert TG.view([some, every])["pair"]["left_out"]["kept_by"] == 0                            # whichever comes first
     bare = TG.view([rec("c" * 12, D[0:1], D[12:24]), rec("d" * 12, D[0:12], D[12:24])])["conclusion"]
     assert bare["lead"] == "It happened on 1 of the 13 days A counted (7.7%) and on 12 of the 24 B counted (50.0%)."

@@ -157,6 +157,6 @@ def _filtered(items: list[dict], left: dict) -> dict:
     why = (f"{kept['who']} counted only some of {every['who']}'s days, and both came out the same on them. On the {W._n(left['days'], 'day')} it left out, "
            f"{'the rule was right' if named else 'it happened'} on {rest['k']:,} ({W.percent(rest['percent'])}).")
     if left["p_value"] is not None:
-        why += (" Chance alone often gives a gap like that, so it is not shown to matter which days are left out." if left["p_value"] > 0.05 else
+        why += (f" {W.gap_by_chance(left['p_value'], 'a gap like that').removesuffix(', so it could be chance')}, so it is not shown to matter which days are left out." if left["p_value"] > 0.05 else
                 " Chance alone would rarely give a gap that wide. It is still one past period.")
     return {"lead": line(0), "second": line(1), "why": why}

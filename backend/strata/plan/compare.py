@@ -441,6 +441,29 @@ def pair_lag(trades_a: list[dict], trades_b: list[dict]) -> int:
     return int(stats.overlap([t for t in list(trades_a) + list(trades_b) if stats._day(t.get("entry_date")) in common])["lag"])
 
 
+def day_by_day(diffs: list[float], dates: list[str] | None, lag: int = 0) -> dict | None:
+    """The mean of day by day differences with the wider of two ranges, and the chance figure that goes with it: days as independent draws, and
+    weeks (or longer, when positions stay open for `lag` days) as the independent draws, so that neighbouring days that move together are not counted
+    as news twice. Every place that judges a gap between two strategies reads it here: two ways of working it out called one gap both "unlikely to be
+    chance" and one that "chance alone often gives" on one page (V14). None when there is nothing to judge."""
+    n = len(diffs)
+    if n < 2:
+        return None
+    found, mean = [], sum(diffs) / n
+    m = stats.mean_interval(diffs) if not lag else None
+    if m and m["low"] is not None:
+        found.append({"mean": m["mean"], "low": m["low"], "high": m["high"], "t": m["t"], "p_value": m["p_value"], "method": "t"})
+    if dates and len({round(x, 2) for x in diffs}) > 1:
+        from scipy import stats as _st
+        b = stats.block_mean_interval(diffs, dates, lag + 1)
+        if b["low"] is not None:
+            half, df = (b["high"] - b["low"]) / 2, b["blocks"] - 1
+            se = half / float(_st.t.ppf(0.975, df))
+            if se > 0:
+                found.append({"mean": mean, "low": b["low"], "high": b["high"], "t": mean / se, "p_value": float(2 * _st.t.sf(abs(mean) / se, df)), "method": "weeks"})
+    return max(found, key=lambda x: x["high"] - x["low"]) if found else None
+
+
 def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None,
            lag: int = 0, first: tuple | None = None, second: tuple | None = None, apart: str = "") -> dict:
     """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used. `first`, `second`: (what each
@@ -464,7 +487,7 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
         mi = None if len(diffs) < 2 else {"mean": s["mean"], "low": s["low"], "high": s["high"], "t": s["t"], "p_value": s["p_value"],
                                           "standard_error": s["standard_error"]}
     else:
-        mi = stats.mean_interval(diffs)
+        mi = day_by_day(diffs, common) or stats.mean_interval(diffs)
     na, nb = a_label or a_id, b_label or b_id
     n = len(common)
     fixed = n > 1 and len(set(rounded)) == 1 and rounded[0] != 0  # the same amount on every session: a cost, not chance
@@ -476,7 +499,7 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
     out = {"a": a_id, "b": b_id, "n": n, "mean_difference": mi["mean"] if mi else (diffs[0] if n == 1 else None),
            "interval_95": iv, "t": mi["t"] if mi else None, "p_value": mi["p_value"] if mi else None,
            "a_better": a_better, "b_better": b_better, "ties": ties, "sign_p_value": None if fixed or lag else sign_test(a_better, b_better),
-           "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else "t",
+           "same_every_session": fixed, "lag": lag, "method": "hansen_hodrick" if lag else (mi or {}).get("method", "t"),
            "top_sessions": [{"date": d, "a": a[d], "b": b[d], "difference": a[d] - b[d]} for d in top],
            # the sessions only one of the two traded, which the paired test leaves out (users r2 A5: the one session that made the
            # difference between two totals was hidden behind "made exactly the same on every one")

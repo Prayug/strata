@@ -396,27 +396,10 @@ def _lag(a: list[dict], b: list[dict]) -> int:
 
 
 def _interval(diffs: list[float], dates: list[str] | None, lag: int) -> dict:
-    """The mean of day by day differences with the wider of two ranges: days as independent draws, and weeks (or longer, when
-    positions stay open) as the independent draws, so that neighbouring days that move together are not counted as news twice."""
-    n = len(diffs)
-    mean = sum(diffs) / n if n else None
-    out = {"mean_difference": mean, "interval_95": None, "p_value": None}
-    if n < 2 or len({round(x, 2) for x in diffs}) == 1:
-        return out
-    from scipy import stats as _st
-    found = []
-    m = stats.mean_interval(diffs) if not lag else None
-    if m and m["low"] is not None:
-        found.append((m["high"] - m["low"], [m["low"], m["high"]], m["p_value"]))
-    if dates:
-        b = stats.block_mean_interval(diffs, dates, lag + 1)
-        if b["low"] is not None:
-            half, df = (b["high"] - b["low"]) / 2, b["blocks"] - 1
-            se = half / float(_st.t.ppf(0.975, df))
-            if se > 0:
-                found.append((2 * half, [b["low"], b["high"]], float(2 * _st.t.sf(abs(mean) / se, df))))
-    if found:
-        _, out["interval_95"], out["p_value"] = max(found, key=lambda x: x[0])
+    """The mean of day by day differences with its likely range (compare.day_by_day); neither range nor chance where all are the same."""
+    out = {"mean_difference": sum(diffs) / len(diffs) if diffs else None, "interval_95": None, "p_value": None}
+    if len({round(x, 2) for x in diffs}) > 1 and (m := CP.day_by_day(diffs, dates, lag)):
+        out.update(interval_95=[m["low"], m["high"]], p_value=m["p_value"])
     return out
 
 
@@ -509,7 +492,7 @@ def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
     if e.get("luck"):
         return f"{s}. {e['luck']}"
     if p is not None:
-        s += ". Chance alone often gives a gap this size" if p >= ENOUGH else ". Chance alone rarely gives a gap this size"
+        s += f". {W.gap_by_chance(p, 'a gap this size')}"
     elif e["lag"]:
         s += f". Trades stay open for up to {e['lag']:,} more day{'' if e['lag'] == 1 else 's'} here, which leaves too few separate stretches to say how often chance alone gives this"
     return s + "."
@@ -628,20 +611,20 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
     rest = f" There is too little to tell {between(thin) if len(thin) <= 3 else f'the other {len(thin)} gaps'} from luck." if thin else ""
     if not clear:
         if len(told) == len(pairs):
-            return "Day by day, none is ahead of another by more than chance alone often gives."
-        return f"Day by day, {between(close) if len(close) <= 3 else f'the {len(close)} gaps that can be judged'} {'is' if len(close) == 1 else 'are'} no larger than chance alone often gives." + rest
+            return "Day by day, none is far enough ahead of another to rule out chance."
+        return f"Day by day, {between(close) if len(close) <= 3 else f'the {len(close)} gaps that can be judged'} {'is' if len(close) == 1 else 'are'} not large enough to rule out chance." + rest
     over = [(p["a"], p["b"]) if p["every"]["mean_difference"] >= 0 else (p["b"], p["a"]) for p in clear]
     over.sort(key=lambda x: (x[1] != best, x[0] != best))   # who is ahead of the one that made most comes first
     beaten, others = [name[b] for a, b in over if a == best and over[0][1] != best], [i for i in name if i != best and any(best in (p["a"], p["b"]) and i in (p["a"], p["b"]) for p in pairs)]
     if beaten and len(beaten) == len(others):
-        return f"Day by day, {name[best]} is ahead of every other by more than chance alone often gives."
+        return f"Day by day, {name[best]} is ahead of every other by more than chance alone usually gives."
     if beaten:
         level = [name[p["b"] if p["a"] == best else p["a"]] for p in close if best in (p["a"], p["b"])]
         thin = [p for p in thin if best in (p["a"], p["b"])]
-        return (f"Day by day, {name[best]} is ahead of {_list(beaten)} by more than chance alone often gives" + (f", and not clearly ahead of {_list(level)}." if level else ".")
+        return (f"Day by day, {name[best]} is ahead of {_list(beaten)} by more than chance alone usually gives" + (f", and not clearly ahead of {_list(level)}." if level else ".")
                 + (f" There is too little to tell {between(thin)} from luck." if thin else ""))
     who = _list([f"{name[a]} is ahead of {name[b]}" for a, b in over[:3]])
-    return (f"Day by day, {who} by more than chance alone often gives" + (f", and so {'is one more gap' if len(over) == 4 else f'are {len(over) - 3} more gaps'}" if len(over) > 3 else "")
+    return (f"Day by day, {who} by more than chance alone usually gives" + (f", and so {'is one more gap' if len(over) == 4 else f'are {len(over) - 3} more gaps'}" if len(over) > 3 else "")
             + (f"; {between(close) if len(close) <= 3 else f'the {len(close)} other gaps that can be judged'} {'is' if len(close) == 1 else 'are'} not that large." if close else ".") + rest)
 
 
@@ -773,6 +756,8 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
         if p["every"]:
             p["every"]["words"] = _pair_words(p["every"], called[p["a"]], called[p["b"]])
             p["every"]["day_words"] = _day_words(p["every"], called[p["a"]], called[p["b"]])
+            if p["n"] == p["every"]["days"] == p["every"]["both"]:   # both traded on every one of these days: the days both traded are the same days, judged above
+                p["verdict"] = None
     shared = set.intersection(*(set(pnl[i]) for i in act)) if len(act) > 1 else set()
     for it in v["items"]:
         r, i = by[it["id"]], it["id"]

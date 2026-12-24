@@ -13,6 +13,7 @@ that only one of the two records holds is no difference, except a range that is 
 """
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from collections.abc import Iterator
@@ -243,10 +244,38 @@ def _range_words(rec: dict, name: str, r: tuple[float, float]) -> str:
     return (f"{r[0]:,.3f} to {r[1]:,.3f}" if "correlation" in last else f"{r[0]:,.1f} to {r[1]:,.1f}" + (" points" if rec.get("asset_class") == "future" else "")).replace("-", "\u2212")
 
 
-def _range_of(name: str) -> str:
-    last = name.rsplit(".", 1)[-1]
-    return "the total" if "net_pnl" in last else "the average trade" if "pnl" in last or "trade" in last else "the correlation" if "correlation" in last \
+# what a futures result's ranges are of; ":asia" or ":20" behind the name says of which session or how many points
+RANGES = {"broken_percent": "the share of days it broke", "continuation_percent": "the share that went on", "reversal_percent": "the share that turned back", "both_percent": "the share with both sides broken",
+          "target_first_percent": "the share with the target first", "reached_percent": "the share that moved", "then_up_percent": "the share that rose afterwards", "then_mean_change": "the average change afterwards",
+          "mean_range_points": "the average range", "mean_up_points": "the average rise", "mean_change_points": "the average change", "up_mean": "the average move up", "down_mean": "the average move down"}
+
+
+def _range_of(rec: dict, name: str) -> str:
+    """What a likely range is the range of. A result can hold a dozen, and one said without its name was taken for that of the figure the page opens with (V14)."""
+    last, _, of = name.rsplit(".", 1)[-1].partition(":")
+    if last in RANGES:
+        from strata.futures.words import SESSION
+        return RANGES[last] + (f" by {of} points" if last == "reached_percent" and of else f" of {SESSION.get(of, of.replace('_', ' '))}" if of else "")
+    what = "the total" if "net_pnl" in last else "the average trade" if "pnl" in last or "trade" in last else "the correlation" if "correlation" in last \
         else "the share" if "percent" in last or last == "interval_95" else "the average"
+    if (g := re.search(r"groups\[(\d+)\]", name)) and (label := _label(rec, name, int(g[1]))):
+        return f"{what} of \u201c{label}\u201d"
+    return f"{what} on the other days" if "baseline" in name or "other" in name else what
+
+
+def _label(rec: dict, name: str, i: int) -> str | None:
+    m = re.match(r"more\[(\d+)\]", name)
+    figures = (((rec.get("more") or [])[int(m[1])] if m else rec).get("figures") or {}).get("groups") or []
+    return figures[i].get("label") if i < len(figures) and isinstance(figures[i], dict) else None
+
+
+def _lead_first(names: list[str], ranges: dict, lead: str | None) -> list[str]:
+    """The range of the figure the page opens with before the others: of those that hold it, the one it lies nearest the middle of."""
+    m = re.search(r"([\d,]+(?:\.\d+)?)%", lead or "") or re.search(r"([\d,]+(?:\.\d+)?) points", lead or "")
+    if not m:
+        return names
+    x = float(m[1].replace(",", ""))
+    return sorted(names, key=lambda k: abs(sum(ranges[k]) / 2 - x) if ranges[k][0] <= x <= ranges[k][1] else math.inf)
 
 
 def _concluded(rec: dict) -> dict:
@@ -280,8 +309,8 @@ def _turned(then: dict, now: dict, a: tuple, b: tuple, ca: dict, cb: dict) -> st
         was, is_ = (1 if r[0] > 0 else -1 if r[1] < 0 else 0 for r in (ra[name], rb[name]))
         if was != is_:
             both = f"({_range_words(now, name, rb[name])}; before {_range_words(then, name, ra[name])})"
-            return f"The likely range of {_range_of(name)} takes in zero now {both}: it is no longer more than luck can give." if is_ == 0 else \
-                f"The likely range of {_range_of(name)} leaves out zero now {both}: luck alone would rarely give it." if was == 0 else f"The likely range of {_range_of(name)} is on the other side of zero now {both}."
+            return f"The likely range of {_range_of(now, name)} takes in zero now {both}: it is no longer more than luck can give." if is_ == 0 else \
+                f"The likely range of {_range_of(now, name)} leaves out zero now {both}: luck alone would rarely give it." if was == 0 else f"The likely range of {_range_of(now, name)} is on the other side of zero now {both}."
     chances = [("figures.measure.against_other_sessions.p_value", "The gap to the other days"), ("figures.difference.p_value", "The difference between the groups")]
     found = [(fa[k], fb[k], who) for k, who in chances if k in fa and k in fb]
     if (ca.get("paired") or {}).get("p_value") is not None and (cb.get("paired") or {}).get("p_value") is not None:
@@ -292,7 +321,7 @@ def _turned(then: dict, now: dict, a: tuple, b: tuple, ca: dict, cb: dict) -> st
     return None
 
 
-def _others(then: dict, now: dict, a: tuple, b: tuple) -> tuple[str | None, str | None]:
+def _others(then: dict, now: dict, a: tuple, b: tuple, lead: str | None = None) -> tuple[str | None, str | None]:
     """(what of the figures, what of the ranges is not the same), each in a sentence."""
     (fa, ra), (fb, rb) = a, b
     moved = [k for k in fa if k in fb and not _alike(fa[k], fb[k]) and "p_value" not in k and not k.endswith(("t_against_zero", "t_statistic"))]
@@ -306,8 +335,8 @@ def _others(then: dict, now: dict, a: tuple, b: tuple) -> tuple[str | None, str 
         return said, "Its likely range is no longer given."
     if not apart:
         return said, None
-    k, more = apart[0], len(apart) > 1
-    return said, f"Its likely range{'s are' if more else ' is'} worked out otherwise now: {_range_of(k) + ' ' if more else ''}{_range_words(now, k, rb[k])}, before {_range_words(then, k, ra[k])}."
+    k, more = _lead_first(apart, rb, lead)[0], len(apart) > 1
+    return said, f"Its likely range{'s are' if more else ' is'} worked out otherwise now: {_range_of(now, k) + ' ' if len(rb) > 1 else ''}{_range_words(now, k, rb[k])}, before {_range_words(then, k, ra[k])}."
 
 
 def between(then: dict, now: dict) -> dict | None:
@@ -348,7 +377,7 @@ def between(then: dict, now: dict) -> dict | None:
     out = {"unit": unit, "then": len(a), "now": len(b), "same": len(a) - len(gone) - len(changed) - len(moved), "gone": len(gone), "new": len(new), "changed": len(changed),
            "moved": len(moved), "rows": rows[:MOST], "money": money}
     fa, fb, ca, cb = _figures(then), _figures(now), _concluded(then), _concluded(now)
-    turned, (figures, ranges) = _turned(then, now, fa, fb, ca, cb), _others(then, now, fa, fb)
+    turned, (figures, ranges) = _turned(then, now, fa, fb, ca, cb), _others(then, now, fa, fb, cb.get("lead"))
     if not turned and not rows and not figures and not ranges:  # nothing stored says why, so the two sentences are shown
         k = next((k for k in ("lead", "second", "why") if ca.get(k) != cb.get(k)), None) if ca and cb else None
         turned = None if not k else f"It now says as well: \u201c{cb[k]}\u201d" if not ca.get(k) else f"It no longer says: \u201c{ca[k]}\u201d" if not cb.get(k) else \

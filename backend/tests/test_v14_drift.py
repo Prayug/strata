@@ -193,3 +193,15 @@ def test_a_day_with_several_rows_says_which_one_it_was():
     a = [_row("2026-10-01", "target"), _row("2026-10-01", "stop", side="short"), _row("2026-10-02", "stop")]
     b = [a[0], {**a[1], "outcome": "target"}, {**a[2], "outcome": "both"}]
     assert [r["what"] for r in D.between(_futures(a), _futures(b))["rows"]] == ["short", None], "the only one of its day needs no name"
+
+
+def test_a_likely_range_that_was_worked_out_otherwise_says_what_it_is_of():
+    """A session study opened with New York's 376 points and quoted Asia's range beside it, unnamed (V14): the one the page opens with comes first, and each has its name."""
+    was, is_ = {"intervals.mean_range_points:asia": (102.3, 124.6), "intervals.mean_range_points:ny_morning": (343.4, 403.3)}, {"intervals.mean_range_points:asia": (102.4, 131.0), "intervals.mean_range_points:ny_morning": (338.7, 411.6)}
+    rec = {"kind": "study", "asset_class": "future"}
+    lead = "NQ moves most in the New York morning: 376 points from high to low on an average day, against 116 in Asia."
+    assert D._others(rec, rec, ({}, was), ({}, is_), lead)[1] == ("Its likely ranges are worked out otherwise now: the average range of the New York morning 338.7 to 411.6 points, before 343.4 to 403.3 points.")
+    # the figure the page opens with had no range before: another one is named, so nobody takes it for that of the 78.9%
+    was, is_ = {"intervals.broken_percent": (59.2, 72.3)}, {"intervals.broken_percent": (58.0, 75.0), "intervals.continuation_percent": (68.1, 87.5)}
+    assert D._others(rec, rec, ({}, was), ({}, is_), "After a break it went 5 points further before it turned back 60 times in 76 (78.9%).")[1] == \
+        "Its likely range is worked out otherwise now: the share of days it broke 58.0% to 75.0%, before 59.2% to 72.3%."

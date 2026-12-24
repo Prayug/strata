@@ -118,6 +118,17 @@ def _failures(rec: dict) -> str:
     return " | ".join(str(x) for c in failed for x in [c.get("detail") or "", *(c.get("examples") or [])])
 
 
+def _failed(rec: dict) -> set[str]:
+    """The names of the checks a withheld record failed."""
+    chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
+    return {str(c.get("name")) for c in chk.get("checks") or [] if isinstance(c, dict) and not c.get("ok")}
+
+
+def _in_the_closing_minute(rec: dict) -> bool:
+    """Withheld for an entry in the last minute of a session that closes early, which the check alone called no minute of it, and for nothing else."""
+    return rec.get("status") == "withheld" and _failed(rec) == {"entries"} and re.search(r"opened on \S+ at (\d\d:\d\d), at or after that session's close \(\1\)", _failures(rec)) is not None
+
+
 def _several_positions(rec: dict) -> bool | None:
     """Only a moment skipped because a position was already open can change: none skipped, not affected."""
     if len([x for x in _plan(rec).get("positions") or [] if x]) < 2:
@@ -1499,6 +1510,9 @@ FIXES: tuple[Fix, ...] = (
         "open, can change by the cents between the two.", uses_store=True),
     Fix("options-shares-end-with-options", "7.3.0", ("backtest",), _ended_with_its_options,
         "A position whose options are settled at a close ends with them, and is called held to expiration. No figure changes.", uses_store=True, changes="report"),
+    Fix("options-half-day-close", "7.3.0", ("backtest",), _in_the_closing_minute,
+        "It was withheld because the check held the last minute of a day that closes at 13:00 for a time that does not exist. It is that day's close, as 16:00 is of the others, so "
+        "running it again can confirm it.", changes="recheck"),
     Fix("options-crossed-quote", "7.3.0", ("backtest",), _crossed_quote,
         "It was withheld because the strike nearest the price or delta asked for was passed over. Where that strike's bid stood above its ask, which is no price, such an entry is now skipped, "
         "and a new run can be confirmed.", changes="recheck"),
@@ -1530,8 +1544,9 @@ def corrections(rec: dict, store=None) -> list[tuple[str, str]]:
     kind = "study" if rec.get("kind") in ("study", "futures_study") else "backtest"
     if rec.get("asset_class") == "future":
         kind = "future"  # the futures engine is new in V13: only its own corrections apply to it, none of the option and study ones
+    withheld = rec.get("status") == "withheld"
     for fix in FIXES:
-        if kind not in fix.kinds or not _applies(fix, engine, now):
+        if kind not in fix.kinds or not _applies(fix, engine, now) or withheld and fix.changes == "report":  # it shows no figure that could stand
             continue
         try:
             got = fix.test(rec, store) if fix.uses_store else fix.test(rec)
@@ -1541,7 +1556,12 @@ def corrections(rec: dict, store=None) -> list[tuple[str, str]]:
             continue
         sentence = got if isinstance(got, str) else fix.sentence if got is True else "May be affected: " + fix.sentence[0].lower() + fix.sentence[1:]
         out.append((LEVEL_OF[fix.changes], sentence))
+    if withheld and strongest([level for level, _ in out]) == "older" and "coverage" not in _failed(rec):  # prices that were never downloaded are missing in a new run too
+        out.append(("recheck", CHECK_CORRECTED))
     return out
+
+
+CHECK_CORRECTED = "It was withheld. The calculation and its check have both been corrected in places since, so a new run may confirm it."
 
 
 def engine_reasons(rec: dict, store=None) -> list[str]:
