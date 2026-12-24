@@ -62,15 +62,15 @@ _NOT_RISEN = "".join(rf"(?<!{verb} )" for verb in ("gave", "give", "gives", "giv
                                                      "showed", "shows", "blew", "turned", "backed", "made", "make", "makes", "set", "add", "adds", "follow", "gap", "gaps", "gapped"))  # "gave up", "used up", "a gap up"
 _ENDED = r"(?:end(?:ed|s)?|clos(?:ed|es?)|finish(?:ed|es)?|(?:was|were|is|are))\s+(?:in the\s+)?"
 _SIDE = re.compile("|".join(f"(?P<{side}>{words})" for side, words in {
-    "won": r"\b(?:won|wins?|winning|winners?|profitable|made money|(?:made|with) an? (?:\w+ )?(?:profit|gain|win)|(?:end(?:ed|s)?|clos(?:ed|es?)|finish(?:ed|es)?) in profit|pa(?:id|ys?) off|(?-i:W))\b",
+    "won": r"\b(?:won|wins?|winning|winners?|profitable|made money|(?:made|with) an? (?:\w+ )?(?:profit|gain|win)|(?:end(?:ed|s)?|clos(?:ed|es?)|finish(?:ed|es)?) in profit|pa(?:id|ys?) off|c[ao]mes? out ahead|(?-i:W))\b",
     "right": r"\b(?:was|were|is|are|been)\s+right\b",
-    "lost": r"\b(?:lost|loses?|losing|losers?|unprofitable|(?<!stop )(?<!stop-)loss(?:es)?|(?-i:L))\b",
-    "up": r"\b(?:higher|bounced?|bounces|rose|rises?|rising|above|gained|climbed|rall(?:y|ied)|advanced|recover(?:ed|s)?|jumped|surged|stronger|strengthened|" + _NOT_RISEN + r"(?<!gap-)up(?! to\b| until\b| of\b)|" + _ENDED + r"green)\b" + _THAN_USUAL,
-    "down": r"\b(?:lower|fell|falls?|fallen|falling|below|dropped|drops?|declined|declines?|slipped|slips|slid|sank|sagged|slumped|eased|tumbled|plunged|retreated|weaker|weakened|gave up|s(?:old|ells?) off|(?<!broken )(?<!break )(?<!breaks )(?<!written )(?<!wrote )(?<!narrowed )(?<!slowed )(?<!gap )(?<!gap-)(?<!gaps )(?<!gapped )down(?! by\b| to\b)|" + _ENDED + r"red)\b" + _THAN_USUAL,
-    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carr(?:ied|y|ies) on|follow(?:ed|s)? through|ke(?:eps?|pt) (?:going|running)|r[au]ns? on|extend(?:s|ed)?)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|(?:snap(?:ped|s)?|pull(?:ed|s)?|fell) back|fail(?:s|ed|ing)?|fade[sd]?|fizzle[sd]?|traps?)\b",
+    "lost": r"\b(?:lost|loses?|losing|losers?|unprofitable|(?<!stop )(?<!stop-)loss(?:es)?|c[ao]mes? out behind|(?-i:L))\b",
+    "up": r"\b(?:higher|bounced?|bounces|rose|rises?|rising|above|gained|climbed|rall(?:y|ied)|advanced|recover(?:ed|s)?|jumped|surged|over(?=\s+(?:the|its)\s+(?:open|close|range|high|start|previous|prior|opening)\b)|stronger|strengthened|" + _NOT_RISEN + r"(?<!gap-)up(?! to\b| until\b| of\b)|" + _ENDED + r"green)\b" + _THAN_USUAL,
+    "down": r"\b(?:under(?=\s+(?:the|its)\s+(?:open|close|range|low|start|previous|prior|opening)\b)|beneath|lower|fell|falls?|fallen|falling|below|dropped|drops?|declined|declines?|slipped|slips|slid|sank|sagged|slumped|eased|tumbled|plunged|retreated|weaker|weakened|gave up|s(?:old|ells?) off|(?<!broken )(?<!break )(?<!breaks )(?<!written )(?<!wrote )(?<!narrowed )(?<!slowed )(?<!gap )(?<!gap-)(?<!gaps )(?<!gapped )down(?! by\b| to\b)|" + _ENDED + r"red)\b" + _THAN_USUAL,
+    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carr(?:ied|y|ies) on|follow(?:ed|s)? through|ke(?:eps?|pt) (?:going|running|moving)|r[au]ns? on|r[au]ns?(?=\s*(?:$|of the time|first|further))|extend(?:s|ed)?)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|(?:snap(?:ped|s)?|pull(?:ed|s)?|fell) back|fail(?:s|ed|ing)?|fade[sd]?|fizzle[sd]?|traps?)\b",
     "call": r"\bcalls?\b", "put": r"\bputs?\b",
     "long": r"\b(?:longs|long (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?) long)\b", "short": r"\b(?:shorts|short (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?|sold) short)\b",
-    "target": r"\btargets?\b", "stop": r"\bstops?\b|\bstopped out\b",
+    "target": r"\btargets?\b", "stop": r"\bstops?\b|\bstopped\b",
     **{x: rf"\b(?:the|its|this|that|each|every|range|session|day's|opening|overnight|morning)\s+{x}s?\b(?!\s+(?:share|rate|number|percentage|level|win|figure|proportion|cost)|-)|\b{x}s?\s+(?:first|breaks?|went|broke|came)\b|\b{x}[- ]vol\w*" for x in ("high", "low")},
     "broke": r"\b(?:broke|broken|breached|taken out)\b(?!\s+even)", "held": r"\b(?:stay(?:ed|s)?|remain(?:ed|s)?|kept|held)\s+(?:\w+\s+)?(?:inside|within)\b|\b(?:ranges?|levels?|highs?|lows?)\s+(?:held|stood)\b|\bunbroken\b|\bintact\b"}.items()), re.I)
 # "Long, the target came first on 30.0%": what a sentence begins with is said of all that follows
@@ -364,7 +364,7 @@ _BOUND = re.compile(
     r"|\b(?:less|fewer|lower|smaller|worse) than|\bunder|\bbelow|\bbeneath|\bshy of|\bshort of|<=?|≤)"
     r"|(?P<more>" + _NOT + r"(?:less|fewer|lower|smaller|worse)\s+than|" + _NOT + r"(?:under|below)|\bat (?:the )?(?:very )?least|\b(?:a )?minimum of|\b(?:more|greater|higher|bigger|larger|better) than|\bover|\babove|\bbeyond|\bpast|\bupwards? of"
     r"|\bnorth of|\bin excess of|\bexceed(?:s|ed|ing)?|\bsurpass(?:es|ed|ing)?|\btopped|\btops|>=?|≥)"
-    r"|(?P<almost>\bnearly|\balmost|\bvirtually|\bpractically|\bapproaching)|(?P<about>\babout|\baround|\broughly|\bapproximately|\bsome|\bclose to|\bcirca|\bin the region of|~|≈)))\s*(?:(?:a|an|about|some)\s+)?$", re.I)
+    r"|(?P<almost>\bnearly|\balmost|\bvirtually|\bpractically|\bapproaching)|(?P<about>\babout|\baround|\broughly|\bapproximately|\bsome|\bclose to|\bcirca|\bin the region of|~|≈)))\s*(?:(?:a|an|about|some|the)\s+)?$", re.I)
 # the words of a sentence that speaks of all that was tested, and names no year, no group and no condition
 _PLAIN = re.compile(r"(?i:\b(?:it|its|the|an?|of|on|in|at|to|by|that|this|these|was|were|is|are|be|has|had|have|all|there|trades?|days?|sessions?|times?|cases?|breaks?|entries|positions?|strategy|rule|idea|setup|market|index|price|money|made|wins?|won|winning|rate|lost"
                     r"|loses?|losing|closed?|closes|higher|lower|up|down|rose|fell|continu\w+|revers\w+|came|comes|went|goes|back|first|only|just|so|overall|total|shares?|profitable|happened|right|ended|buying|edge|and|or|but|also|range|net|loss|profit|result|account|altogether|in total)\b)|\b[A-Z]{2,5}\b|[^A-Za-z]")
@@ -391,11 +391,11 @@ _LOST = re.compile(r"(?:\b(?:lost|lose|loses|losing|down|fell|falls|dropped|decl
                    r"|(?<!stop )(?<!stop-)\bloss(?:es)?\b(?:" + _LINK + r"|\s+))" + _HEDGE + "$", re.I)
 _MADE = re.compile(r"(?:\b(?:made|make|makes|making|gained|gains|earned|earns|won|returned|returns|netted|yielded|banked|pocket(?:s|ed)?|rak(?:es|ed) in|scrap(?:es|ed) together|ahead|" + _NOT_RISEN + r"up|rose|grew|grows|added|adds|brought in|brings in|delivered|delivers|produced|generated|plus|positive|(?:was|is|been) worth)(?:\s+by)?\s+"
                    r"|\b(?:profit|gain)s?\b(?:" + _LINK + r"|\s+))" + _HEDGE + "$", re.I)
-_A_LOSS = re.compile(r"\s*(?:of|in)\s+(?:\w+\s+)?losses\b|\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:loss(?:es)?\b|losers?\b|in the red\b|under\s?water\b|poorer\b|worse off\b|down\b(?!\s+(?:to|from|by)\b)|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?lost\b)", re.I)
-_A_GAIN = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:profits?\b|gains?\b|winners?\b|in the (?:green|black)\b|in profit\b|ahead\b|richer\b|better off\b|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?(?:made|gained|earned|won)\b)", re.I)
+_A_LOSS = re.compile(r"\s*(?:of|in)\s+(?:\w+\s+)?losses\b|\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:loss(?:es)?\b|losers?\b|in the red\b|under\s?water\b|poorer\b|worse off\b|behind\b|short\b(?!\s+(?:side|trades?|entries|positions?|calls?|puts?|of)\b)|down\b(?!\s+(?:to|from|by)\b)|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?lost\b)", re.I)
+_A_GAIN = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:profits?\b|gains?\b|winners?\b|in the (?:green|black)\b|in profit\b|ahead\b|richer\b|better off\b|in front\b|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?(?:made|gained|earned|won)\b)", re.I)
 # a percentage is signed by a word of change only: "lost 36% of its trades" says how many, not how far
-_FELL = re.compile(r"(?:\b(?:fell|falls?|fallen|falling|dropped|drops?|declined|declines?|slid|sank|slipped|sagged|slumped|eased|tumbled|plunged|retreated|s(?:old|ells?) off|shrank|lost|loses|down|minus|negative|loss of|g[ai]ve[sn]? (?:up|back))(?:\s+(?:by|of))?\s+|\b(?:falls?|drops?|declines?|loss|slide|sell-?off|drawdown)\b" + _LINK + ")" + _HEDGE + "$", re.I)
-_ROSE = re.compile(r"(?:\b(?:rose|rises?|risen|rising|gained|gains?|climbed|climbs?|jumped|advanced|" + _NOT_RISEN + r"up|grew|grows|grown|made|makes?|earned|earns|added|adds|delivered|delivers|returned|returns|plus|profit of)(?:\s+(?:by|of))?\s+|\b(?:rises?|gains?|rally|increase|profit)\b" + _LINK + ")" + _HEDGE + "$", re.I)
+_FELL = re.compile(r"(?:\b(?:fell|falls?|fallen|falling|dropped|drops?|declined|declines?|slid|sank|slipped|sagged|slumped|eased|tumbled|plunged|retreated|s(?:old|ells?) off|shrank|lost|loses|down|minus|negative|loss of|bad for|g[ai]ve[sn]? (?:up|back))(?:\s+(?:by|of))?\s+|\b(?:falls?|drops?|declines?|loss|slide|sell-?off|drawdown)\b" + _LINK + ")" + _HEDGE + "$", re.I)
+_ROSE = re.compile(r"(?:\b(?:rose|rises?|risen|rising|gained|gains?|climbed|climbs?|jumped|advanced|" + _NOT_RISEN + r"up|grew|grows|grown|made|makes?|earned|earns|added|adds|delivered|delivers|returned|returns|plus|profit of|good for)(?:\s+(?:by|of))?\s+|\b(?:rises?|gains?|rally|increase|profit)\b" + _LINK + ")" + _HEDGE + "$", re.I)
 _A_FALL = re.compile(r"\s*(?:-|\s)?(?:drops?|declines?|falls?|loss|sell-?off|slide|down|in the red|under\s?water)\b", re.I)
 _A_RISE = re.compile(r"\s*(?:-|\s)?(?:rises?|gains?|rally|advance|jump|increase|profit|up)\b", re.I)
 _FEWER = re.compile(r"\s+(?:less|fewer|lower|below|worse|under|short of|behind)\b", re.I)  # "5.2 percentage points less often"
@@ -409,7 +409,7 @@ _ON_AVERAGE = re.compile(r"\b(?:average|typical\w*|mean|median|per|each|every)\b
 _SAID_OF = re.compile(r"(?:\b(?:was|were|is|are|of|came to|comes to)|[:=|])\s+" + _HEDGE + "$", re.I)
 _MONEY_OUT = re.compile(r"\b(?:loss|losses|lost|loses?|losing|losers?|negative|minus|below|red|down|cost|costs|costing|fell|falls?|fallen|falling|drop\w*|declin\w+|slid|sank|drawdowns?|worse|worst|lowest|deepest|stop|risk\w*|fees?|commissions?|slippage|paid|pays?|premium|debit"
                         r"|spent|smaller|less|lower|shrank|reduc\w+|cut|cuts|short of|gave back|gives? back|took|takes?|taken|ate|eaten|eats?|charg\w+|(?:g[ai]ve[sn]?|burn\w*|used?) up|gone|wip(?:ed|es?)|behind|damag\w+|hurts?|in the hole|vanish\w+|evaporat\w+|disappear\w+|eras\w+|bled|bleeds?)\b", re.I)
-_A_FELL = re.compile(r"\b(?:loss|losses|lost|loses?|losing|losers?|negative|minus|down|fell|falls?|drawdown|in the red)\b", re.I)
+_A_FELL = re.compile(r"\b(?:cost (?:you|it|me|the account)|loss|losses|lost|loses?|losing|losers?|negative|minus|down|fell|falls?|drawdown|in the red)\b", re.I)
 _MONEY_IN = re.compile(r"\b(?:made|makes?|making|gain\w*|earn\w*|won|wins?|winners?|winning|profit\w*|returned|netted|yield\w*|banked|rose|rises?|rising|rise|grew|grown|grows?|growth|added|adds?|brought in|brings in|delivered|climb\w*|jump\w*|advanc\w*|rall\w+)\b", re.I)
 # a quantity that is a gain when nothing says otherwise: "the return was 14%"
 _SIGNED = re.compile(r"\breturns?\b|\bresults?\b|\bnet\b|\bP\s?(?:&|and)\s?L\b|\bpnl\b|\brange\b|\binterval\b|\bCI\b|\bbetween\b|\bexpectancy\b|\bt(?:-?\s?(?:stat\w*|value|score))?\s*(?:=|:|\bis\b|\bwas\b|\bof\b)|\bt-stat\w*", re.I)
@@ -1061,10 +1061,13 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
             here_said = {m.lastgroup for m in _SIDE.finditer(sentence)}
             opened = s.before if text[f.at[0]] in "([" else _CUT.split(s.earlier.rstrip(" ([*_"))[-1] if re.search(r"[(\[]\s*$", s.earlier) else ""
             close_by = {m.lastgroup for m in _SIDE.finditer(opened)}  # "calls lost $4,409.59 (32.6% winners)": the figure in the bracket is of what stands before it
-            for a_side, b_side in (pair for pair in _GROUPS if here_said.issuperset(pair) and not sides & set(pair)):
-                if len(own_side := close_by & {a_side, b_side}) == 1 and any(h.is_for(next(iter(own_side)), look) for h in places if h.rid in fit):
+            for pair in (pair for pair in _GROUPS if here_said & set(pair) and not sides & set(pair)):
+                if len(own_side := close_by & set(pair)) == 1 and any(h.is_for(next(iter(own_side)), look) for h in places if h.rid in fit):
                     continue
-                fit = {h.rid: "open" if fit[h.rid] == "yes" and h.is_for(a_side, look) != h.is_for(b_side, look) else fit[h.rid] for h in places if h.rid in fit}
+                told = here_said & set(pair)  # when the sentence names one of the two only, what is held for the other one alone is not of it, unless it is what that one is compared with
+                if len(told) == 1 and re.search(r"\b(?:against|versus|vs\.?|compared (?:with|to)|than)\s+(?:(?:the|only|just|about)\s+)*$", text[a:f.at[0]], re.I):
+                    continue
+                fit = {h.rid: "open" if fit[h.rid] == "yes" and len(of := {x for x in pair if h.is_for(x, look)}) == 1 and (len(told) == 2 or not of & told) else fit[h.rid] for h in places if h.rid in fit}
         if happened and f.whole and (ways := sides & {"target", "stop"}):  # "the target was hit first on 17 days", when the results hold other counts for it
             fit = {h.rid: "open" if fit[h.rid] == "yes" and any(h.marks(x, "") for x in ways) and not any(h.is_for(x, look) for x in ways) else fit[h.rid] for h in places if h.rid in fit}
         if f.unit == "pct" and not limit and sides & _OUTCOME and not (f.span[1] > f.at[1] or f.span[0] < f.at[0] and not f.bound) and _of_all(s) and not re.search(r"\bon all\b", sentence, re.I):  # "it won 60% of the time": of all trades 55.7%, only of one year's 59.6%
@@ -1106,7 +1109,7 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
     for f, s, sides, both, phrase in limits:
         g = _beside(text, f, exact) if f.unit == "pct" else None
         if g:  # it stands beside the figure it is a limit of
-            lo, hi = _window(f) if f.bound in ("almost", "past") else (f.value - _exact(f), float("inf")) if f.bound == "more" else (0.0, f.value + _exact(f))
+            lo, hi = _window(f) if f.spoken and f.bound in ("almost", "past") else (f.value - _exact(f), float("inf")) if f.bound in ("more", "past", "most") else (0.0, f.value + _exact(f))
             phrase = f.raw if phrase == "most" else phrase
             checked += 1
             if lo <= g.value <= hi:

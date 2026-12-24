@@ -194,6 +194,8 @@ RIGHT += [("LOSS", t) for t in ("The average trade lost somewhere between $8.52 
                                 "The market rose during 247 of the 474 holding periods, a little over half.")]
 RIGHT += [("LOSS", "128 of the 474 trades finished with a gain."), ("BREAK", "Two out of three breaks kept running (76 of 116)."), ("LOSS", "Most of the damage was done in 2025 ($14,088.80)."), ("GAIN", "Most of them (67.1%) lost.")]
 TURNED += [("LOSS", "128 of the 474 trades finished with a loss."), ("BREAK", "The range held on 89.2% of the 130 side-days."), ("SHARE", "Most of them (48.6%) closed higher."), ("DAYS", "The other days were better: SPY rose on most of them (48.6%).")]
+RIGHT += [("LOSS", "Of 474 trades, 128 came out ahead."), ("LOSS", "Overall the idea cost you $13,975, or roughly 14% of the account."), ("GAIN", "It finished $959 in front."), ("FUTURES", "15 of the 67 trades reached the target, 52 were stopped.")]
+TURNED += [("LOSS", "Of 474 trades, 128 came out behind."), ("LOSS", "The idea paid you $13,975, or roughly 14% of the account."), ("GAIN", "It finished $959 behind."), ("FUTURES", "52 of the 67 trades reached the target, 15 were stopped.")]
 TURNED += [("TARGETS", t) for t in ("The target comes first most of the time.", "Going long was stopped out in 30.0% of the decided cases.", "The target was struck 77 times.")]
 
 
@@ -247,6 +249,18 @@ def test_what_one_year_made_is_not_found_when_it_is_said_of_the_other():
         assert said(text, "LOSS") == "found", (text, F.figures_check(text, pool(LOSS)))
     for text in ("In 2026 it lost $14,088.80 and in 2025 it made $113.88.", "It won 23.4% of its trades in 2026 and 30.9% in 2025.", "2026 rescued it: +$113.88 after -$14,088.80 in 2026.", "In 2025 it lost $13,974.92.", "In 2026 it won 27.0% of its trades."):
         assert said(text, "LOSS") == "not checked", (text, F.figures_check(text, pool(LOSS)))
+
+
+def test_two_shares_set_side_by_side_are_compared_as_they_are_written():
+    """50.7% after a drop, 52.6% on the other days."""
+    assert said("That is 50.7%, a shade below the 52.6% of other days.", "AFTER") == "found" == said("That is 50.7%, less than the 52.6% of other days.", "AFTER")
+    assert F.figures_check("That is 50.7%, a shade above the 52.6% of other days.", pool(AFTER))["side"] == [{"figure": "a shade above the 52.6%", "held": "50.7%"}]
+    assert said("That is 50.7%, more than the 52.6% of other days.", "AFTER") == "doubted"
+
+
+def test_a_group_that_is_named_holds_for_the_figure_behind_the_colon():
+    assert said("Breaks of the low were the more reliable ones: 82.5% ran.", "HALF_HOUR") == "found"
+    assert said("Breaks of the high were the more reliable ones: 82.5% ran.", "HALF_HOUR") == "not checked"
 
 
 def test_almost_a_written_share_is_close_to_it_and_almost_half_a_little_wider():
