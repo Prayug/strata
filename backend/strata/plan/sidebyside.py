@@ -615,6 +615,8 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     each strategy without its best trades and at other slippage, and the conclusion. `without`: days left out of everything;
     `off`: results that keep their letter and name in the list and are left out of every figure. A strategy without a trade on the days that are
     looked at stays in the table with the reason, and is in no pair and no ranking."""
+    if len({CP._is_future(r) for r in records}) > 1:  # compare.view says the same, and is only given those that traded
+        raise ValueError("A futures backtest and an options or shares backtest cannot be set side by side: compare futures backtests with futures backtests.")
     drop, away = {str(d) for d in without or []}, set(off or [])
     named, called = names(records), letters([r["result_id"] for r in records])
     whole = {r["result_id"]: r for r in records if r["result_id"] not in away}

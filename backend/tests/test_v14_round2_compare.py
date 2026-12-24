@@ -299,6 +299,11 @@ def test_a_strategy_without_a_trade_is_named_and_never_ranked():
     assert four["lead"].startswith("All three that traded lost money. D") and four["why"].startswith("A made no trade")
 
 
+def test_futures_and_options_are_not_set_side_by_side_whether_they_traded_or_not():
+    with pytest.raises(ValueError, match="cannot be set side by side"):
+        S.page([run_("a", DAILY), run_("b", WEEKLY), future("c", [], DAYS)], calendar=CALENDAR)
+
+
 def test_a_run_in_which_nothing_qualified_is_compared_and_says_why():
     none, skipped = empty("a"), empty("c", [why(NO_PRICE, DAYS[:3])], DAYS[:3])
     v = S.page([none, run_("b", {DAYS[0]: 5.0}), skipped, run_("d", {DAYS[1]: 7.0})], calendar=CALENDAR)
