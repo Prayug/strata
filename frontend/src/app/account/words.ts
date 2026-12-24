@@ -21,7 +21,7 @@ export const limit = (x: number): string => (x > 0 && x < 0.05 ? "under 0.1%" : 
 const RULE_WORD: Record<string, string> = {
   drawdown: "the drawdown limit", no_money: "running out of money", daily_loss_limit: "the daily loss limit", position_limit: "the position limit",
   max_trading_days: "the maximum trading days", max_calendar_days: "the maximum calendar days", min_trading_days: "the minimum trading days",
-  consistency: "the consistency rule", profit_target: "the profit target",
+  consistency: "the consistency rule", profit_target: "the profit target", payout: "a payout",
 };
 export const ruleWord = (k: string | null | undefined): string => (k ? RULE_WORD[k] ?? k.replace(/_/g, " ") : "");
 export const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -49,7 +49,8 @@ export const resultWords = (r: StartResult): string =>
   (r.result === "survived" ? "Survived to the end of the data" : `${cap(r.result.replace("_", " "))}${r.day ? ` on ${date(r.day)}` : ""}${r.rule ? ` by ${ruleWord(r.rule)}` : ""}`);
 /** The first thing a rule did to only one of two accounts: "The daily loss limit stopped trading on 2 Jan 2023, with the change". */
 export function firstRuleWords(f: FirstRule): string {
-  const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target" }[f.did];
+  const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target",
+    took_money_out: "took money out", was_reached: "was reached" }[f.did];
   return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}`;
 }
 

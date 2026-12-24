@@ -856,7 +856,7 @@ def test_with_no_target_accounts_fail_or_survive_and_a_refused_trade_is_named():
     # against a rule set with a target, an account that passed and one that went on to the end of the data differ by the target itself
     path = [day_trade(d, 500) for d in weekdays_from("2024-01-01", 2)]
     c = compared({"starting_balance": S, "profit_target": 1000}, path, {"rules": {"starting_balance": S}})
-    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-02"), ("survived", None, None), ("profit_target", "ended_the_account", "2024-01-02", "before"))]
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-02"), ("survived", None, None), ("profit_target", "was_reached", "2024-01-02", "before"))]
 
 
 def sized(trades: list[dict], k: float) -> list[dict]:
@@ -903,7 +903,7 @@ def test_a_comparison_gives_what_each_setting_gives_when_it_is_followed_alone():
 
 
 def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, list]:
-    """One account by hand, on one trade a day whose worst moment is its own result: how it ended, and everything a rule did to it on the way."""
+    """One account by hand, on one trade a day whose worst moment is its own result: how it ended, and everything a rule did to it on the way, reaching the target included."""
     balance = top = best = 0.0
     traded, acts, dd, target = 0, [], rules["drawdown"], rules.get("profit_target")
     for day, x, contracts in ((d, x * k, c * k) for d, x, c in days[i:]):
@@ -921,7 +921,7 @@ def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, lis
             elif "consistency" in rules and max(best, x) > rules["consistency"]["max_day_percent"] / 100 * balance:
                 acts.append((day, "consistency", "held_back_the_target"))
             else:
-                return "passed", acts
+                return "passed", acts + [(day, "profit_target", "was_reached")]
         best, top = max(best, x), max(top, balance)
         if traded == rules.get("max_trading_days"):
             return "failed", acts + [(day, "max_trading_days", "ended_the_account")]
@@ -950,17 +950,16 @@ def test_the_first_rule_is_the_first_thing_a_rule_did_to_only_one_of_the_two_acc
             i = [d for d, _, _ in days].index(row["start"])
             (was, acts), (now, acts2) = by_diary(a, days, i, 1), by_diary(b, days, i, k)
             assert (row["before"]["result"], row["after"]["result"]) == (was, now)
-            if "failed" not in (was, now):
-                assert row["first_rule"]["rule"] == "profit_target"
-                continue
             mine, other = (("after", acts2), ("before", acts)) if now == "failed" else (("before", acts), ("after", acts2))
             only = [(day, name, rule, did) for name, own, others in ((*mine, other[1]), (*other, mine[1])) for day, rule, did in own if (day, rule, did) not in others]
-            first = next(x for x in only if x[0] == min(y[0] for y in only))
+            # in a day: a trade is refused before it runs, a limit is met while it runs, a target when it is closed, and the days run out with the day
+            step = lambda x: (x[0], 0 if x[3] == "refused_a_trade" else 3 if x[2] == "max_trading_days" else 2 if x[3] in ("held_back_the_target", "was_reached") else 1)
+            first = next(x for x in only if step(x) == min(map(step, only)))
             assert in_words(row)[3] == (first[2], first[3], first[0], first[1])
             seen.add((first[2], first[3]))
             checked += 1
     assert checked > 700 and seen == {("drawdown", "ended_the_account"), ("daily_loss_limit", "stopped_the_day"), ("position_limit", "refused_a_trade"), ("consistency", "held_back_the_target"),
-                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account")}
+                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account"), ("profit_target", "was_reached")}
 
 
 def test_a_change_that_the_record_cannot_settle_is_said_not_to_be_certain():

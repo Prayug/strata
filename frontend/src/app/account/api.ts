@@ -155,7 +155,7 @@ export function useOneAccount(id: string, rules: Rules, size: number, start: str
 /** What one start came to. With no profit target it failed or survived to the end of the data. */
 export interface StartResult { result: "passed" | "failed" | "survived" | "still_running"; rule: string | null; day: string | null }
 /** The first thing a rule did to only one of the two accounts; `in`: before or after the change. */
-export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target"; day: string; in: "before" | "after" }
+export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target" | "took_money_out" | "was_reached"; day: string; in: "before" | "after" }
 export interface Switched { start: string; before: StartResult; after: StartResult; first_rule: FirstRule; certain: boolean }
 export interface Comparison {
   with: { size: number; reading: string }; reading: "conservative" | "optimistic"; starts: number; compared: number; left_out: number;

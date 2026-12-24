@@ -299,3 +299,43 @@ def test_a_drawdown_that_cannot_be_told_is_said_apart_from_one_that_was_used_up(
     r = c.post(f"{API}/sets/{sid}/account", json={"rules": {"starting_balance": S, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, "size": 1}).json()
     assert r["continuous"] is False and r["second"] == words
     assert [(x["date"], x["would_use_up_drawdown"], x["drawdown_cannot_be_told"]) for x in r["days"]] == [(str(d), *y) for d, y in zip(dates, table)]
+
+
+# ----------------------------------------------------------------------------- account_practice 8: the first rule to make a difference is what came first
+def first_rules(rules: dict, trades: list[dict], other: dict) -> list[tuple]:
+    c = pass_rate(rules, trades, n_boot=20, compare_with=other)["comparison"]
+    return [(x["before"]["result"], x["after"]["result"], *(x["first_rule"][f] for f in ("rule", "did", "day", "in"))) for x in c["switched"]]
+
+
+def test_an_account_that_had_already_passed_is_what_made_the_difference_and_not_the_later_failure_of_the_other():
+    """+1,000 and then -2,500 under a drawdown of 1,400. A target of 1,000 passes on the first day, one of 3,000 fails on the second; so does twice the size against one."""
+    base, days = {"starting_balance": S, "drawdown": static(1400)}, [one("2024-01-02", 1000), one("2024-01-03", -2500)]
+    assert first_rules({**base, "profit_target": 3000}, days, {"rules": {**base, "profit_target": 1000}}) == [("failed", "passed", "profit_target", "was_reached", "2024-01-02", "after")]
+    assert first_rules({**base, "profit_target": 1000}, days, {"rules": {**base, "profit_target": 3000}}) == [("passed", "failed", "profit_target", "was_reached", "2024-01-02", "before")]
+    assert first_rules({**base, "profit_target": 2000}, days, {"size": 2}) == [("failed", "passed", "profit_target", "was_reached", "2024-01-02", "after")]
+
+
+def test_what_came_first_on_one_day_is_named():
+    limits = {"starting_balance": S, "profit_target": 500, "daily_loss_limit": {"amount": 1000, "on_breach": "fail"}}
+    # the first trade, of three contracts, breaks the daily limit; with a limit of two contracts it is refused before that, and the second trade passes
+    day = [one("2024-01-02", -1200, contracts=3), one("2024-01-02", 600, "17:00", "18:00")]
+    assert first_rules(limits, day, {"rules": {**limits, "position_limit": {"contracts": 2, "over_limit": "reject_trade"}}}) == [
+        ("failed", "passed", "position_limit", "refused_a_trade", "2024-01-02", "after")]
+    # one trade, two bars: down 700 and then down 1,100. A daily limit of 600 closes it at -700 in the first bar, before a drawdown of 1,000 is reached in the second; +1,200 follows
+    marks = [{"time": f"2024-01-02T15:0{k}:00+00:00", "low": lo, "high": 0, "close": lo} for k, lo in ((1, -700), (2, -1100))]
+    day = [one("2024-01-02", -1100, marks=marks), one("2024-01-03", 1200)]
+    rules = {"starting_balance": S, "profit_target": 500, "drawdown": static(1000)}
+    stop = {"rules": {**rules, "daily_loss_limit": {"amount": 600, "on_breach": "stop_for_day"}}}
+    assert first_rules(rules, day, stop) == [("failed", "passed", "daily_loss_limit", "stopped_the_day", "2024-01-02", "after")]
+    # both limits are met in the one and only bar: what ended an account is named
+    day[0] = one("2024-01-02", -900, marks=[{**marks[0], "low": -1000, "close": -900}])
+    kinder = {"rules": {"starting_balance": S, "profit_target": 200, "daily_loss_limit": {"amount": 600, "on_breach": "stop_for_day"}}}
+    assert first_rules(rules, day, kinder) == [("failed", "passed", "drawdown", "ended_the_account", "2024-01-02", "before")]
+
+
+def test_a_payout_that_only_one_account_had_is_what_made_the_difference():
+    """+900 and then -200 under a drawdown of 1,000 from the highest close, so the level stands at 49,900: 50,700 is above it, the 49,800 left after a payout of 900 is not."""
+    rules = {"starting_balance": S, "drawdown": {"kind": "trailing_end_of_day", "amount": 1000}}
+    days = [one("2024-01-02", 900), one("2024-01-03", -200)]
+    assert first_rules(rules, days, {"rules": {**rules, "payout": {"profit_split_percent": 80, "threshold": 500}}}) == [
+        ("survived", "failed", "payout", "took_money_out", "2024-01-02", "after")]
