@@ -187,8 +187,8 @@ class Ctx:
         self.data, self.spec, self.plan = data, spec, plan
         self.clock = Clock()
         self.bar = timedelta(seconds=data.bar_seconds)
-        self.fine = {f["ts"]: f for f in finer.iter_rows(named=True)} if finer is not None else {}  # the finer bars by the moment each begins
-        self.fine_bar = timedelta(seconds=int(finer["bar_seconds"][0])) if self.fine else self.bar
+        self.fine = finer
+        self.fine_bar = timedelta(seconds=int(finer["bar_seconds"][0])) if finer is not None else self.bar
         self.edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), self.bar)
         self.grace = max(timedelta(minutes=T.ENTRY_GRACE_MINUTES), self.bar)
         self.left: dict[str, int] = {}
@@ -368,13 +368,13 @@ def _race(path, up_level, down_level, up_name, down_name):
 
 def _inside(c: Ctx, bar: dict):
     """The finer bars of one bar of the plan in order, up to the first that is missing, and whether none is."""
-    out, t = [], bar["ts"]
-    while t < bar["ts"] + c.bar:
-        if t not in c.fine:
-            return out, False
-        out.append(c.fine[t])
+    out, t, end = [], bar["ts"], bar["ts"] + c.bar
+    for f in c.fine.filter((c.fine["ts"] >= t) & (c.fine["ts"] < end)).iter_rows(named=True):
+        if f["ts"] != t:
+            break
+        out.append(f)
         t += c.fine_bar
-    return out, True
+    return out, t == end
 
 
 def _after_the_break(c: Ctx, bar: dict, side: str, level: float, cont: float, rev: float):
@@ -690,7 +690,7 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                 elif opened_past:
                     rest = wbars[brk:]
                 elif reached_rev:
-                    told = _after_the_break(c, bb, side, level, cont, rev) if c.fine else None
+                    told = _after_the_break(c, bb, side, level, cont, rev) if c.fine is not None else None
                     if told is None or (told == "neither" and reached_cont):  # a bar that went as far as cont, and finer bars that never did
                         out = "undecided_in_break_bar"
                     else:
@@ -703,7 +703,7 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                     levels = (cont, rev, "continuation", "reversal") if side == "high" else (rev, cont, "reversal", "continuation")
                     out, hit = _race(rest, *levels)
                     if out == "both_in_one_bar":
-                        closer, _f = _race(_inside(c, hit)[0], *levels) if c.fine else (out, None)
+                        closer, _f = _race(_inside(c, hit)[0], *levels) if c.fine is not None else (out, None)
                         by_finer = closer in ("continuation", "reversal")
                         if by_finer:
                             out = closer

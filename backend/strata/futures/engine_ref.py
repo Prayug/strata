@@ -211,11 +211,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     weekdays = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4}
     want_days = {weekdays[w] for w in plan.weekdays}
 
-    fine_at: dict[datetime, dict] = {}  # the finer bars by the moment each begins
-    fine_step = bar
-    if finer is not None and plan.finer_bars:
-        fine_at = {fr["ts"]: fr for fr in finer[0].iter_rows(named=True)}
-        fine_step = timedelta(seconds=finer[1].bar_seconds)
+    has_fine = finer is not None and plan.finer_bars and finer[0].height > 0
+    fine_step = timedelta(seconds=finer[1].bar_seconds) if has_fine else bar
+    fine_of: dict[date, dict[datetime, dict]] = {}  # the finer bars of a trade date by the moment each begins, read once a bar of it needs them
 
     # Where each trade date's bars are, and which bar ends a trade date / a segment.
     first_of: dict[date, int] = {}
@@ -594,9 +592,11 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 amb_bars += 1
                 # rule 7: the finer bars are read in order until one is missing or cannot say itself; the order is known when they close the
                 # whole trade before that happens
-                known = bool(fine_at)
+                known = has_fine
+                if known and d not in fine_of:
+                    fine_of[d] = {fr["ts"]: fr for fr in finer[0].filter(finer[0]["trade_date"] == d).iter_rows(named=True)}
                 for k in range(int(bar / fine_step)) if known else ():
-                    fr = fine_at.get(ts + k * fine_step)
+                    fr = fine_of[d].get(ts + k * fine_step)
                     if fr is None:
                         known = False
                         break
