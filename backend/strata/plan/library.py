@@ -2043,9 +2043,7 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
     if any(r.get("kind") != "backtest" for r in recs):
         raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
     try:
-        # each is named by its label in the batch it was run in, else by its plan (compare.view reads the name from `question`): what
-        # somebody typed can be about the plan it was changed from
-        out = CP.view([{**r, "question": W.title(r.get("plan"))} for r in recs], costs)
+        out = CP.view(recs, costs)
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
     subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)
