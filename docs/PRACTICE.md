@@ -20,7 +20,7 @@ error, count, id, header, log line, file name or Library entry. How that is kept
 - Two unfinished sets never hold the same date, whatever their symbols. The end of a round in one would tell the future of the other.
 - That a day was already seen, or that its stored prices have changed since the draw, is told with the day, not before.
 - An unexpected error answers with a fixed sentence. The log gets the kind of the error and its place in the code, not its text.
-- A set that is over shows how it was drawn, with the seed. If it was ended early, or passed over dates that still wait elsewhere, the seed is kept back until those dates have been decided.
+- A set that is over shows how it was drawn, with the seed. The same days come out of that seed again only while the same days can be used; days already seen are left out unless they are allowed. If the set was ended early, or passed over dates that still wait elsewhere, the seed is kept back until those dates have been decided.
 
 ## Which days can be practised
 
@@ -53,13 +53,16 @@ not break a run (it is shown at the end); a day already seen, or a weekday that 
 ## How the three answers are calculated
 
 Both sides of a day come from the futures engine (`strata.futures.engine`, which calculates every trade twice and gives no result when the two differ). Everything is after costs. When a stop and a target
-lie inside one bar and no finer bar settles it, the stop is counted, the round says so, and the other order is shown beside it. A day without a result is in none of the answers.
+lie inside one bar and no finer bar settles it, the stop is counted. The round says so for either side, the one not taken and a skipped day included, with what that side would have made with the target
+first; the coin and what skipping did are made of both sides, so the review counts those days and says how far the target first would move them. (Of a target at least as far away as the stop, only one side
+can have reached its own first.) A day without a result is in none of the answers.
 
 - **Direction.** A coin makes (long + short) / 2 on a day, so its average over the traded days is exact. It is also drawn 10,000 times, and for up to 16 trades every possible set is counted; if these
   disagree by more than drawing can explain, a fault is shown and no figure. The range beside the difference holds at least 95 of 100 coin-flip sets.
 - **Skipping.** A skipped day makes $0. Told without the directions in it: what a coin would have made on the days passed on. Direction plus skipping is exactly your result minus a coin on every day.
 - **Account.** Days in a row are one account (`strata.account.simulate`, with the worst and best of every bar), opened on the first day offered; a skipped or left-out day is a day of its life without a trade.
-  Days in random order are not an account: each is only held against the limits that look at one day.
+  Days in random order are not an account: each is only held against the limits that look at one day. Whether an intraday trailing drawdown was used up can depend on which came first inside a bar, the best
+  or the worst price; where it does, the day is counted as one that cannot be told, not as used up.
 
 ## What it cannot do
 
