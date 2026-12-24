@@ -1,7 +1,7 @@
 /* Two to twelve backtests side by side (/compare?ids=a,b,c). The conclusion first; then one table, the money lines beside what
    other costs would have left; then any two of them day by day, with both trades of the open day on one chart. What is switched
    off, left out, compared or open lives in the address, so a link, a reload and Back show the same page. */
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import type { ResultView } from "@/pages/v12/api";
@@ -13,6 +13,7 @@ import { seriesColor } from "@/pages/v12/theme";
 import { Fold } from "../Fold";
 import { patch } from "../choice";
 import { typedQuestion } from "../plan/edit";
+import type { WhatIfView } from "../result/WhatIf";
 import { useRun } from "../run";
 import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
@@ -47,6 +48,10 @@ export default function ComparePage() {
   const q = useSideBySide(ids, { off, without, slippage });
   const choosing = params.get("do") === "choose" || ids.length < 2 || ids.length > 12;
   const v = q.data;
+  // while other settings are being worked out, the figures on the page are still those of the settings before, and are described by them
+  const last = useRef(slippage), waiting = q.isPlaceholderData;
+  if (!waiting) last.current = slippage;
+  const at = last.current;
   const strats = useMemo<Strat[]>(() => {
     const slots = colourOf(ids, off);
     return (v?.all ?? []).map((s) => ({ ...s, on: !off.includes(s.id), colour: seriesColor(slots.get(s.id) ?? -1) }));
@@ -64,10 +69,10 @@ export default function ComparePage() {
   }
   if (!v) return <div className="pg res" data-testid="compare"><p className="note" aria-busy>Setting the backtests side by side…</p></div>;
   const toggle = (id: string) => { const next = off.includes(id) ? off.filter((i) => i !== id) : [...off, id]; set({ off: next.join(",") }); };
-  const enough = v.items.length >= 2;
+  const enough = v.items.length >= 2, traded = v.items.filter((i) => i.trades > 0), own = traded.filter((i) => !i.recosted), dollars = traded.filter((i) => i.recosted).flatMap(perShare);
   return (
     <div className="pg res" data-testid="compare" aria-busy={q.isFetching || undefined}>
-      <Head v={v} strats={strats} slippage={slippage} />
+      <Head v={v} strats={strats} slippage={at} />
       <OutOfDate v={v} />
       <div className="acts">
         <div className="acts-row">
@@ -83,11 +88,16 @@ export default function ComparePage() {
       {without.length > 0 && (
         <p className="chosen" data-testid="without">Left out of everything here: {without.map((d, i) => <span key={d}>{i > 0 && ", "}<b>{fmtDate(d)}</b> <button className="lnk" onClick={() => set({ without: without.filter((x) => x !== d).join(",") })} aria-label={`Put ${fmtDate(d)} back`}>put it back</button></span>)}</p>
       )}
-      {slippage !== null && enough && <p className="chosen" data-testid="recosted">The same trades worked out again on paper at {slippage}% slippage, each with its own commission. {v.items.some((i) => !i.recosted) ? `Not possible for ${v.items.filter((i) => !i.recosted).map((i) => i.letter).join(", ")}: shown at its own costs.` : ""} Not a new test.</p>}
-      {!enough ? <><Strategies v={v} strats={strats} scope="full" toggle={toggle} /><p className="note">Switch on at least two to compare them.</p></> : <Body v={v} strats={strats} toggle={toggle} scope={params.get("days") === "same" ? "common" : "full"} slippage={slippage} />}
+      {waiting ? <p className="chosen" role="status" data-testid="working">Working it out for what you chose. Until then the figures here are those of the choice before.</p>
+        : at !== null && enough && <p className="chosen" data-testid="recosted">{[`The same trades worked out again on paper at ${at}% slippage, each with its own commission${dollars.length ? `; ${listed(dollars)}` : ""}.`,
+          own.length ? `Not possible for ${listed(own.map((i) => i.letter))}: shown at ${own.length > 1 ? "their" : "its"} own costs.` : "", "Not a new test."].filter(Boolean).join(" ")}</p>}
+      {!enough ? <><Strategies v={v} strats={strats} scope="full" toggle={toggle} /><p className="note">Switch on at least two to compare them.</p></> : <Body v={v} strats={strats} toggle={toggle} scope={params.get("days") === "same" ? "common" : "full"} slippage={at} />}
     </div>
   );
 }
+
+/** Slippage in dollars a share stays on top of every percentage: ["A pays its $0.05 a share on top"]. */
+const perShare = (i: Item) => (i.what_if?.asked.slippage_dollars ? [`${i.letter} pays its $${i.what_if.asked.slippage_dollars.toFixed(2)} a share on top`] : []);
 
 function Choice({ label, options, value, onPick, testid, disabled }: { label: string; options: [string, string][]; value: string; onPick: (k: string) => void; testid: string; disabled?: boolean }) {
   return <div className="opts" role="group" aria-label={label}>{options.map(([k, words]) => <button key={k} aria-pressed={value === k} disabled={disabled} onClick={() => onPick(k)} data-testid={`${testid}-${k}`}>{words}</button>)}</div>;
@@ -130,8 +140,11 @@ function OutOfDate({ v }: { v: SideBySide }) {
 }
 
 function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: Strat[]; toggle: (id: string) => void; scope: "full" | "common"; slippage: number | null }) {
-  const on = strats.filter((s) => s.on && v.items.some((i) => i.id === s.id)), drawn = on.filter((s) => s.colour);
-  const same = useMemo(() => (scope === "common" ? new Set(v.items.length ? v.days.dates.filter((_, k) => v.items.every((i) => v.days.state[i.id][k] === "t")) : []) : null), [v, scope]);
+  const on = strats.filter((s) => s.on && v.items.some((i) => i.id === s.id && i.trades > 0)), drawn = on.filter((s) => s.colour);   // one without a trade has only its line in the table
+  const same = useMemo(() => {
+    const traded = v.items.filter((i) => i.trades > 0);
+    return scope === "common" ? new Set(traded.length ? v.days.dates.filter((_, k) => traded.every((i) => v.days.state[i.id][k] === "t")) : []) : null;
+  }, [v, scope]);
   const lines = useMemo(() => drawn.map((s) => ({ id: s.id, name: s.letter, color: s.colour!, points: running(v.days, s.id, same) })), [v, same, drawn.map((s) => s.id + s.colour).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const alike = (v.same_on_common ?? []).filter((x) => scope === "common" && x.ids.every((i) => drawn.some((d) => d.id === i)));
   return (
@@ -143,9 +156,9 @@ function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: S
           {drawn.length > 0 && <div className="v12"><TimeSeries kind="money" zeroLine includeZero toScale height={286} testid="equity-chart" series={lines} /></div>}
           <p className="cap">After costs{scope === "common" ? `, on the ${plural(v.scopes.common.sessions, "day")} all of them traded` : ", flat while a strategy waits"}.{on.length > drawn.length ? ` Eight lines can be told apart: ${on.filter((s) => !s.colour).map((s) => s.letter).join(", ")} are only in the tables. Switch some off to draw them.` : ""}{alike.map((x) => ` ${x.text}`).join("")}</p>
         </div>
-        <Costs v={v} strats={on} slippage={slippage} />
+        <Costs v={v} strats={on} scope={scope} slippage={slippage} />
       </div>
-      <PairDesk v={v} strats={on} />
+      {on.length >= 2 && <PairDesk v={v} strats={on} />}
       <div className="folds">
         <Fold q="Month by month" testid="cmp-months"><Months v={v} strats={on} scope={scope} /></Fold>
         <Fold q="How much single trades made or lost" testid="cmp-hist"><Spread v={v} strats={drawn} scope={scope} /></Fold>
@@ -168,7 +181,7 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
   const at = (s: Strat, k: Key): number | null => {
     const it = items.get(s.id), f = v.scopes?.[scope]?.items[s.id] as any;
     if (!it || !f) return null;
-    if (k === "best1" || k === "best3") return scope === "full" ? it.what_if?.trades.find((t) => t.id === k)?.net ?? null : null;
+    if (k === "best1" || k === "best3") return (f.what_if as WhatIfView | null)?.trades.find((t) => t.id === k)?.net ?? null;   // of these days, at these costs
     return f.trades ? f[k] ?? null : k === "trades" ? 0 : null;
   };
   const rows = [...strats].sort((a, b) => {
@@ -176,7 +189,6 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
     const x = at(a, sort.key), y = at(b, sort.key);
     return x === null || y === null ? (x === null ? 1 : 0) - (y === null ? 1 : 0) : sort.down ? y - x : x - y;
   });
-  const cols = scope === "full" ? COLS : COLS.filter((c) => !c.key.startsWith("best"));
   const show = (s: Strat, k: Key): ReactNode => {
     const x = at(s, k);
     if (x === null) return <span className="q">—</span>;
@@ -189,7 +201,7 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
   return (
     <div className="cmp-box" data-testid="side-by-side">
       <table className="cmp-tab">
-        <thead><tr><th scope="col" className="who">Strategy</th>{cols.map((c) => (
+        <thead><tr><th scope="col" className="who">Strategy</th>{COLS.map((c) => (
           <th scope="col" key={c.key} title={c.hint} aria-sort={sort.key === c.key ? (sort.down ? "descending" : "ascending") : undefined}>
             <button onClick={() => setSort((s) => (s.key !== c.key ? { key: c.key, down: true } : s.down ? { key: c.key, down: false } : { key: "place", down: false }))}>{c.label}<i aria-hidden>{sort.key === c.key ? (sort.down ? "↓" : "↑") : ""}</i></button>
           </th>))}</tr></thead>
@@ -200,7 +212,7 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
                 <label><input type="checkbox" checked={s.on} onChange={() => toggle(s.id)} aria-label={`${s.letter}, ${s.name}`} data-testid="strategy-toggle" /><Tag s={s} /></label>
                 <div><Link to={`/r/${s.id}`} title={s.title}>{s.name}</Link><Could it={items.get(s.id)} same={v.tested?.same !== false} /></div>
               </div></th>
-              {cols.map((c) => <td key={c.key} className={c.key === "net" ? "main" : undefined}>{show(s, c.key)}</td>)}
+              {COLS.map((c) => <td key={c.key} className={c.key === "net" ? "main" : undefined}>{show(s, c.key)}</td>)}
             </tr>
           ))}
         </tbody>
@@ -209,20 +221,29 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
   );
 }
 
-/** What each one was tested on, when it differs, and the days it wanted to trade and could not. */
+const times = (n: number) => (n === 1 ? "once" : `${int(n)} times`);
+
+/** What each one was tested on, when it differs, why it made no trade, and the times it could not trade or its own limits kept it out. */
 function Could({ it, same }: { it?: Item; same: boolean }) {
   if (!it) return null;
-  const t = it.tested, c = it.could_not;
-  const out = [!same && t.start && t.end ? `${dateRange(t.start, t.end)}, ${plural(t.sessions ?? 0, "day")}` : "", c.count ? `could not trade ${plural(c.count, "time")}` : ""].filter(Boolean);
-  return out.length ? <small title={c.reasons.map((r) => `${r.words}: ${r.count}`).join("\n") || undefined}>{out.join("; ")}</small> : null;
+  const t = it.tested, c = it.could_not, h = it.held;
+  const out = [!same && t.start && t.end ? `${dateRange(t.start, t.end)}, ${plural(t.sessions ?? 0, "day")}` : "",
+    ...(it.none ? [`no trade: ${it.none}`] : [c.count ? `could not trade ${times(c.count)}` : "", h.count ? `its own limits kept it out ${times(h.count)}` : ""])].filter(Boolean);
+  return out.length ? <small title={[...c.reasons, ...h.reasons].map((r) => `${r.words}: ${int(r.count)}`).join("\n") || undefined}>{out.join("; ")}</small> : null;
 }
 
 /* ------------------------------------------------------------------------------------------------ other costs */
-function Costs({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippage: number | null }) {
-  const items = new Map(v.items.map((i) => [i.id, i]));
-  const why = v.items.filter((i) => !i.what_if?.costs.length);
-  if (v.items.length > 0 && why.length === v.items.length) return <Paid v={v} strats={strats} why={why[0].what_if?.why_not ?? why[0].recost.why} />;
-  const run = new Set(v.items.map((i) => i.costs_setting.slippage_percent));
+/** Said below the lower tables when only some days are looked at, so that they are not read as the whole run. */
+const onThese = (v: SideBySide, scope: "full" | "common") => (scope === "common" ? `On the ${plural(v.scopes.common.sessions, "day")} all of them traded. ` : "");
+
+function Costs({ v, strats, scope, slippage }: { v: SideBySide; strats: Strat[]; scope: "full" | "common"; slippage: number | null }) {
+  const items = new Map(v.items.map((i) => [i.id, i])), of = (id: string) => v.scopes[scope].items[id];
+  const traded = strats.flatMap((s) => items.get(s.id) ?? []), none = traded.filter((i) => !of(i.id)?.what_if?.costs.length);
+  const because = (i: Item) => of(i.id)?.what_if?.why_not ?? i.what_if?.why_not ?? "";
+  if (!traded.length) return null;
+  if (none.length === traded.length) return <Paid v={v} strats={strats} scope={scope} why={because(none[0]) || none[0].recost.why} />;
+  const run = new Set(traded.map((i) => i.costs_setting.slippage_percent)), dollars = traded.flatMap(perShare);
+  const missing = [...new Set(traded.map(because).filter(Boolean))].map((w) => `${listed(traded.filter((i) => because(i) === w).map((i) => i.letter))}: ${w}`);
   return (
     <div data-testid="cmp-costs">
       <div className="pane-h"><h2>What other costs would have left</h2></div>
@@ -230,24 +251,24 @@ function Costs({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippa
         <thead><tr><th scope="col" className="who" /><th scope="col" title="No commission and no slippage">No costs</th>{SLIP.map((s) => <th scope="col" key={s} data-run={(slippage ?? (run.size === 1 ? [...run][0] : null)) === s || undefined}>{s}%</th>)}</tr></thead>
         <tbody>
           {strats.map((s) => {
-            const it = items.get(s.id), f = v.scopes.full.items[s.id];
+            const it = items.get(s.id), f = of(s.id);
             return (
               <tr key={s.id}>
                 <th scope="row" className="who"><Tag s={s} /></th>
                 <td><span className={tone(f?.before_costs)}>{signed(f?.before_costs)}</span></td>
-                {SLIP.map((k) => { const x = it?.what_if?.costs.find((c) => c.slippage_percent === k)?.net; return <td key={k} data-run={(slippage ?? it?.costs_setting.slippage_percent) === k || undefined}><span className={tone(x)}>{signed(x)}</span></td>; })}
+                {SLIP.map((k) => { const x = f?.what_if?.costs.find((c) => c.slippage_percent === k)?.net; return <td key={k} data-run={(slippage ?? it?.costs_setting.slippage_percent) === k || undefined}><span className={tone(x)}>{signed(x)}</span></td>; })}
               </tr>
             );
           })}
         </tbody>
       </table></div>
-      <p className="cap">Slippage is how much worse than the recorded price each fill is taken to be. Commissions stay as run; “No costs” leaves both out. The same trades worked out again on paper, not new tests.{why.length ? ` Not possible for ${why.map((i) => i.letter).join(", ")}: ${why[0].what_if?.why_not ?? why[0].recost.why}` : ""}</p>
+      <p className="cap" data-testid="costs-note">{onThese(v, scope)}Slippage is how much worse than the recorded price each fill is taken to be. Commissions stay as run{dollars.length ? `, and ${listed(dollars)}` : ""}; “No costs” leaves all of it out. The same trades worked out again on paper, not new tests.{missing.length ? ` Where a figure is missing: ${missing.join(" ")}` : ""}</p>
     </div>
   );
 }
 
 /** Where no trade can be worked out again on paper: what each one paid, and why other costs need a new run. */
-function Paid({ v, strats, why }: { v: SideBySide; strats: Strat[]; why: string }) {
+function Paid({ v, strats, scope, why }: { v: SideBySide; strats: Strat[]; scope: "full" | "common"; why: string }) {
   return (
     <div data-testid="cmp-paid">
       <div className="pane-h"><h2>What costs took</h2></div>
@@ -255,7 +276,7 @@ function Paid({ v, strats, why }: { v: SideBySide; strats: Strat[]; why: string 
         <thead><tr><th scope="col" className="who" /><th scope="col">Before costs</th><th scope="col" title="Commissions and slippage">Costs</th><th scope="col">After costs</th></tr></thead>
         <tbody>
           {strats.map((s) => {
-            const f = v.scopes.full.items[s.id];
+            const f = v.scopes[scope].items[s.id];
             return (
               <tr key={s.id}><th scope="row" className="who"><Tag s={s} /></th>
                 <td><span className={tone(f?.before_costs)}>{signed(f?.before_costs)}</span></td><td>{signed(typeof f?.costs === "number" ? -f.costs : null)}</td>
@@ -264,7 +285,7 @@ function Paid({ v, strats, why }: { v: SideBySide; strats: Strat[]; why: string 
           })}
         </tbody>
       </table></div>
-      <p className="cap">{why}</p>
+      <p className="cap" data-testid="costs-note">{onThese(v, scope)}{why}</p>
     </div>
   );
 }

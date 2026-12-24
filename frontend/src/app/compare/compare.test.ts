@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { opened } from "../run";
 import { colourOf, every, pairDays, running, sameMoment, type Days } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
@@ -8,6 +9,12 @@ test("a day a rule sat out counts as $0, a day it could not trade has no differe
   assert.deepEqual(pairDays(D, "a", "e"), [
     { date: "2025-04-07", x: 100.1, y: 40, sx: "t", sy: "t", gap: 60.1 }, { date: "2025-04-09", x: -50, y: null, sx: "t", sy: "n", gap: -50 }, { date: "2025-04-10", x: null, y: null, sx: "x", sy: "n", gap: null }]);
   assert.deepEqual(pairDays(D, "e", "a").map((r) => r.gap), [-60.1, 50, null]);     // seen from the other side
+});
+
+test("a day a strategy's own limits kept it out counts as $0, a day left out for both has no difference", () => {
+  const held: Days = { dates: D.dates, pnl: { a: [10, null, null, null], e: [null, 5, 7, null] }, state: { a: "tlln", e: "ltxl" } };
+  assert.deepEqual(pairDays(held, "a", "e").map((r) => [r.date, r.sx, r.sy, r.gap]), [["2025-04-07", "t", "l", 10], ["2025-04-08", "l", "t", -5], ["2025-04-09", "l", "x", null]]);   // on the fourth neither had anything open to compare
+  assert.deepEqual(pairDays(held, "a", "e", ["2025-04-08"]).map((r) => r.gap), [10, null, null]);
 });
 
 test("a day whose state was not stored is not taken for a day without a trade", () => assert.equal(pairDays({ ...D, state: { a: "tntx" } }, "a", "e")[0].gap, null));
@@ -38,4 +45,15 @@ test("two trades at one minute share a line that says what each did", () => {
   const act = (who: string, what: string, t = 1, clock = "09:30") => ({ t, who, what, clock });
   assert.deepEqual(sameMoment([act("A", "long"), act("A", "stop", 2, "09:31"), act("B", "short"), act("B", "stop", 2, "09:31")]), [{ t: 1, label: "A long, B short 09:30" }, { t: 2, label: "Both stop 09:31" }]);
   assert.deepEqual(sameMoment([act("", "long"), act("", "target", 3, "09:40")]), [{ t: 1, label: "Long 09:30" }, { t: 3, label: "Target 09:40" }]);
+});
+
+test("several runs open their comparison without the one whose check failed; one without a trade is compared", () => {
+  const row = (label: string, result_id: string | null, status: string | null, more = {}) => ({ label, result_id, status, headline: "", error: null, ...more });
+  const five = [row("Follow", "a", "confirmed"), row("Calls", "b", "confirmed"), row("Big", "c", "empty"), row("Puts", "d", "withheld"), row("Broken", null, null, { error: { message: "no such symbol" } })];
+  const all = opened(five);
+  assert.equal(all.href, "/compare?ids=a,b,c");
+  assert.deepEqual(all.problems, ["Broken: no such symbol", "Puts has no figures: a check of its result failed. The others are compared without it."]);
+  assert.equal(opened([five[0], five[3]]).href, "/r/a");
+  assert.equal(opened([five[3], { ...five[3], result_id: "e", headline: "Withheld: recorded prices its trades were held through were never downloaded, so it has no figure." }]).href, "/r/d");
+  assert.throws(() => opened([five[4]]), /no such symbol/);
 });

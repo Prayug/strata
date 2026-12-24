@@ -9,20 +9,27 @@ export interface Everyone { id: string; letter: string; name: string; title: str
 export interface Tested { start: string | null; end: string | null; sessions: number | null }
 export interface Item extends Omit<Everyone, "on"> {
   net: number | null; trades: number; sessions: number; subtitle?: string; recosted: boolean; recost: { ok: boolean; why: string };
-  could_not: { count: number; reasons: { words: string; count: number }[] };
+  /** Why it made no trade at all. */
+  none: string | null;
+  /** The times there was no price or no market for a trade it wanted, and the times its own limits (a position still open, an empty account) kept it out. */
+  could_not: Reasons; held: Reasons;
   what_if: WhatIfView | null;
   stale?: { level?: string } | null;
 }
+export interface Reasons { count: number; reasons: { words: string; count: number }[] }
 export interface Every {
   days: number; total_difference: number; mean_difference: number | null; interval_95: [number, number] | null; p_value: number | null; p_adjusted?: number;
-  left_out: number; a_only: number; b_only: number; both: number; neither: number; same_trades?: boolean;
+  /** Days on which one of the two could not trade, and the ones a trade opened on such a day ended on. `lag`: for how many days a trade can stay open. */
+  left_out: number; left_out_dates?: string[]; lag?: number; a_only: number; b_only: number; both: number; neither: number; same_trades?: boolean;
   largest: { date: string; difference: number; without: number } | null; words: string | null; day_words: string | null;
 }
 export interface Days { dates: string[]; pnl: Record<string, (number | null)[]>; state: Record<string, string> }
+/** The figures of one choice of days; `what_if` is its other costs and its total without the best trades, on the same days and at the same costs. */
+export type SideScope = Omit<Scope, "items"> & { items: Record<string, Scope["items"][string] & { what_if?: WhatIfView | null }> };
 export interface SideBySide {
   all: Everyone[]; items: Item[]; without: string[];
-  scopes: { full: Scope; common: Scope };
-  pairs: (Pair & { every: Every | null })[];
+  scopes: { full: SideScope; common: SideScope };
+  pairs: (Pair & { every: Every | null; no_every?: string | null })[];
   days: Days;
   tested: Tested & { same: boolean };
   conclusion: { lead: string; second: string | null; why: string | null };
@@ -49,24 +56,24 @@ export function colourOf(ids: string[], off: string[], most = 8): Map<string, nu
 }
 
 /* ------------------------------------------------------------------------------------------------ one pair, day by day */
-/** t traded, n its rule did not ask for a trade, x it asked and could not be traded, u not known which of the two. */
-export type State = "t" | "n" | "x" | "u";
+/** t traded, n its rule did not ask for a trade, l its own limits kept it out, x it asked and there was no price or no market, u not known which. */
+export type State = "t" | "n" | "l" | "x" | "u";
 export interface PairDay { date: string; x: number | null; y: number | null; sx: State; sy: State; gap: number | null }
 export type PairShow = "all" | "both" | "x" | "y";
 
-/** Every day either of the two traded or wanted to. The gap counts $0 for a day a rule chose not to trade, and is not given for
-    a day one of them wanted to trade and could not. */
-export function pairDays(d: Days, x: string, y: string): PairDay[] {
+/** Every day either of the two traded or could not. The gap counts $0 for a day a rule sat out or its own limits kept it out, and is not
+    given for a day one of them could not trade or one that is left out with it (`out`). */
+export function pairDays(d: Days, x: string, y: string, out: string[] = []): PairDay[] {
   const px = d.pnl[x] ?? [], py = d.pnl[y] ?? [], sx = d.state[x] ?? "", sy = d.state[y] ?? "";
-  const out: PairDay[] = [];
+  const days: PairDay[] = [], idle = (s: State) => s === "n" || s === "l", gone = new Set(out);
   d.dates.forEach((date, i) => {
     const a = (sx[i] ?? "u") as State, b = (sy[i] ?? "u") as State;
-    if (a === "n" && b === "n") return;
+    if (idle(a) && idle(b)) return;
     const vx = px[i] ?? null, vy = py[i] ?? null;
-    const known = (s: State) => s === "t" || s === "n";
-    out.push({ date, x: vx, y: vy, sx: a, sy: b, gap: known(a) && known(b) ? Math.round(((vx ?? 0) - (vy ?? 0)) * 100) / 100 : null });
+    const known = (s: State) => s === "t" || idle(s);
+    days.push({ date, x: vx, y: vy, sx: a, sy: b, gap: known(a) && known(b) && !gone.has(date) ? Math.round(((vx ?? 0) - (vy ?? 0)) * 100) / 100 : null });
   });
-  return out;
+  return days;
 }
 
 /** What happened at one moment shares one line on the chart: "Both long 09:30", or "A long, B short 09:30" where they differ. */
