@@ -38,6 +38,7 @@ type Exit = TradeView["exit"] & { sessions_late?: number | null; rule?: string |
 // says "on time" for it, whatever label the record carries.
 export const EXIT_WORDS: Record<string, string> = {
   on_time: "on time",
+  reach_not_recorded: "by a target or stop (minute reached not recorded)",
   older_trade: "from an earlier trade",
   delayed: "later than planned",
   settlement: "settled at expiration",
@@ -46,6 +47,7 @@ export const EXIT_WORDS: Record<string, string> = {
 /** The words of the exit filter's buttons. */
 export const EXIT_FILTER_WORDS: Record<string, string> = {
   on_time: "On time",
+  reach_not_recorded: "Target or stop, minute reached not recorded",
   older_trade: "From an earlier trade",
   delayed: "Later than planned",
   settlement: "Settled at expiration",
@@ -56,7 +58,8 @@ export const EXIT_FILTER_WORDS: Record<string, string> = {
 export const REASON_WORDS: Record<string, string> = {
   profit_target: "profit target", stop_loss: "stop", trailing_stop: "trailing stop", time_exit: "planned exit time", dte_exit: "days-to-expiration exit",
   max_hold: "longest hold reached", underlying_stop: "underlying's stop", underlying_target: "underlying's target", strike_breach: "strike breached",
-  greek_stop: "greek stop", custom_exit: "custom exit rule", roll: "rolled", expiration: "held to expiration", assigned: "assigned",
+  underlying_up: "exit on a rise of the underlying", underlying_down: "exit on a fall of the underlying",
+  greek_stop: "greek stop", custom_exit: "the plan's own exit rule", roll: "rolled", expiration: "held to expiration", assigned: "assigned",
   exercised: "exercised", margin_call: "margin call", end_of_backtest: "end of the test period", leg_stop: "one leg's stop", leg_target: "one leg's target",
 };
 
