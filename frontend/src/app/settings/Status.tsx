@@ -111,7 +111,7 @@ function ClaudeCode({ offline }: { offline: boolean }) {
   const choose = useChooseClaudeCode();
   const st = status.data;
   const cc = st?.claude_code;
-  const resting = offline && !!cc?.found && !st?.chosen;      // nothing is wrong with it: it is neither chosen nor started
+  const resting = offline && !!cc?.found && !cc.ready && !st?.chosen;      // nothing is wrong with it: it is neither chosen nor started
   return (
     <Topic title="Claude Code" testid="status-claude-code">
       {status.isLoading && <Quiet>Looking for Claude Code on this computer…</Quiet>}
