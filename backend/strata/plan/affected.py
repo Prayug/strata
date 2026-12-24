@@ -1847,7 +1847,10 @@ def data_reasons(store, f: dict) -> list[str]:
         except Exception:  # noqa: BLE001  (a contract nothing is set for any more)
             pass
     if f.get("instrument") and store is not None:
-        out += _instrument_otherwise(store, str(f["symbol"]), f["instrument"])
+        try:
+            out += _instrument_otherwise(store, str(f["symbol"]), f["instrument"])
+        except (OSError, ValueError):  # a description that cannot be read stops no list: nothing is said of it
+            pass
     if f.get("bars") and f.get("futures") and store is not None:
         try:
             out += _other_bars(store, f)

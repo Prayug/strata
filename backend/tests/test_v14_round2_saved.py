@@ -362,6 +362,14 @@ def test_a_new_dataset_beside_the_old_ones_is_not_said_to_be_an_instrument_set_o
     assert stale_now(tk, first)["reasons"] == ["SPY is set otherwise now than when this was calculated: its stored prices are described otherwise."]
 
 
+def test_a_damaged_description_of_a_dataset_stops_no_result_from_being_shown(tmp_path):
+    tk, store, first, _ = _backtest_kit(tmp_path)
+    daily = next(k for k in store.datasets("SPY", "underlying") if k.res == "1d")
+    (store.dataset_dir(daily) / "dataset.json").write_text('{"id": ')
+    AF.clear()
+    assert stale_now(tk, first) is None and first in json.dumps(tk.call("list_research", {}))
+
+
 def test_data_stored_while_a_result_is_marked_is_not_said_to_be_what_it_read(kit, monkeypatch):
     """The marks are made after the calculation: prices stored at that moment were not read by it, so it is calculated once more."""
     made, period_data = [], AF.period_data
