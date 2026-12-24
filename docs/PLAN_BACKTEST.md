@@ -187,7 +187,7 @@ each reason with its count and up to five example dates, and a check fails when 
 | the strike the plan asks for falls in a gap of the strikes stored for this session (no stored strike within half their usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken rather than a different contract | intraday trades: the strike lies INSIDE the band of stored strikes, in a hole of the ladder (section 5, strikes). Whether a nearer strike exists is not known from the store: it may never have been downloaded, or it may not exist on a ladder that mixes spacings, so the words say "may". Counted with the row above in `coverage.entries_strike_not_stored`, and said apart from it in the coverage check, a note and the headline (V13, fix 4) |
 | no strike near enough | a dollar offset to a strike that is not listed (section 5) |
 | no recorded price within five minutes | a leg had no usable price at the moment. A strike beyond the stored strikes is never counted here: it is "lies outside the strikes stored" even when, at the last minute of the order, no stored contract had a recent price (V13, fix 6) |
-| no usable recorded price for the contract (no bid, or a crossed quote) | |
+| no usable recorded price for the contract (no bid, or a crossed quote) | end-of-day quotes: the strike the plan asks for, also one chosen by price or delta, has a quote that is no price; its neighbour is not taken in its place (V14) |
 | the session has no option data | |
 | a position was already open (the plan allows N at a time) | `max_open` reached |
 | the daily loss limit was reached | section 9 |

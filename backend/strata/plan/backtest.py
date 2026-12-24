@@ -777,7 +777,7 @@ def raw_across_a_split(plan: S.Backtest, store, first: date, last: date) -> tupl
             off = abs(math.log(before / after) - math.log(ratio))
             if off < (0.15 if said_adjusted else abs(math.log(ratio)) / 2):
                 r = Fraction(ratio).limit_denominator(50)
-                return (f"the {r.numerator}-for-{r.denominator} split of {day_words(ex.isoformat())}", f"a {'fall' if ratio > 1 else 'rise'} of {abs(1 - 1 / ratio) * 100:.0f}%")
+                return (f"the {r.numerator}-for-{r.denominator} split of {day_words(ex.isoformat())}", f"a {'fall' if ratio > 1 else 'rise'} of {abs(1 - 1 / ratio) * 100:,.0f}%")
     return None
 
 
