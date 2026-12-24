@@ -910,10 +910,16 @@ def _trades(record: dict) -> list[dict]:
     return [t for t in record.get("_trades") or [] if isinstance(t, dict)]
 
 
+def closed_on(t: dict) -> str:
+    """The day a trade was closed (a future's trade date): its money was made or lost by then, and the account has it from then on."""
+    return str(t.get("trade_date") or t.get("exit_time") or t.get("exit_date") or t.get("entry_date") or "")[:10]
+
+
 def by_month(trades: list[dict]) -> list[dict]:
+    """The trades of each month they were closed in."""
     m: dict = {}
     for t in trades:
-        k = str(t.get("entry_date") or "")[:7]
+        k = closed_on(t)[:7]
         r = m.setdefault(k, {"month": k, "pnl": 0.0, "trades": 0, "wins": 0})
         r["pnl"] += float(t.get("pnl") or 0)
         r["trades"] += 1
@@ -922,9 +928,10 @@ def by_month(trades: list[dict]) -> list[dict]:
 
 
 def by_year(trades: list[dict]) -> list[dict]:
+    """The trades of each year they were closed in."""
     y: dict = {}
     for t in trades:
-        k = int(str(t.get("entry_date") or "0")[:4] or 0)
+        k = int(closed_on(t)[:4] or 0)
         r = y.setdefault(k, {"year": k, "pnl": 0.0, "trades": 0, "wins": 0})
         r["pnl"] += float(t.get("pnl") or 0)
         r["trades"] += 1
@@ -1308,6 +1315,8 @@ def backtest(record: dict) -> dict:
         odd = [str(y["year"]) for y in years if _sign(y["pnl"]) != s]
         tail = (" Every year went the same way as the whole." if same else
                 f" Not every year went the same way as the whole: {', '.join(odd)} went the other way.")
+        if any(closed_on(t)[:4] != str(t.get("entry_date") or "")[:4] for t in trades):
+            tail += " A trade counts in the year it was closed."
         out.append(_finding("years", "plain" if same else "caution", "Year by year", bits + "." + tail,
                             {"years": years, "every_year_same_sign": same}))
 

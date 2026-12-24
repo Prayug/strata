@@ -17,16 +17,18 @@ file. Every figure comes from the records' own trades.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
 import statistics
 from bisect import bisect_right
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import combinations
+from zoneinfo import ZoneInfo
 
 from strata.plan import stats
-from strata.plan.insight import RANGE_FROM, SETTLED, confirmed, day_words, drawdown_dollars, gap_luck, histogram, money, only_bought, pct, times_in_100, trade_slippage
+from strata.plan.insight import RANGE_FROM, SETTLED, confirmed, closed_on, day_words, drawdown_dollars, gap_luck, histogram, money, only_bought, pct, times_in_100, trade_slippage
 
 GRID_SLIPPAGE = [0, 1, 2, 3, 5]
 GRID_COMMISSION = [0, 0.35, 0.7, 1.0]
@@ -303,7 +305,7 @@ def fill(price: float, side: int, slippage_percent: float, slippage_dollars: flo
 def trade_row(t: dict) -> dict:
     """A stored trade in the shape `recost` returns."""
     pnl, comm, slip = float(t.get("pnl") or 0), float(t.get("commissions") or 0), trade_slippage(t)  # as the record's figures count it
-    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
+    return {"n": t.get("id"), "date": t.get("entry_date"), "closed": closed_on(t), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
             "commissions": comm, "slippage": slip}
 
 
@@ -337,7 +339,7 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
         exit_cash += sign * q * mult * f_out
         before += sign * q * mult * (p_out - p_in)
     pnl = entry_cash + exit_cash - comm
-    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": 0.0 if abs(pnl) < 1e-9 else pnl,  # cash that comes out even is no gain
+    return {"n": t.get("id"), "date": t.get("entry_date"), "closed": closed_on(t), "position": t.get("strategy"), "pnl": 0.0 if abs(pnl) < 1e-9 else pnl,  # cash that comes out even is no gain
             "before_costs": before, "commissions": comm, "slippage": slip}
 
 
@@ -560,9 +562,10 @@ def scope_figures(rows: list[dict]) -> dict:
         run += v
         eq.append([d, run])
     dd = drawdown_dollars(eq)
-    months: dict = {}
-    for d, v in sess.items():
-        months[d[:7]] = months.get(d[:7], 0.0) + v
+    months: dict = {}   # by the day a trade was closed, as on the page of the result
+    for r in rows:
+        k = str(r.get("closed") or r.get("date") or r.get("entry_date"))[:7]
+        months[k] = months.get(k, 0.0) + float(r["pnl"] or 0)
     return {"trades": len(rows), "net": net, "before_costs": before, "costs": before - net,
             "win_rate_percent": 100 * sum(1 for p in pnl if p > 0) / len(pnl) if pnl else None,
             "average": net / len(pnl) if pnl else None, "median": statistics.median(pnl) if pnl else None,
@@ -719,9 +722,36 @@ def same_on(ps: dict[str, dict[str, float]], dates: list[str], names: dict[str, 
 
 
 # ----------------------------------------------------------------------------- the comparison
+@functools.lru_cache(maxsize=64)
+def _behind_new_york(zone: str) -> int | None:
+    """How many minutes a clock stands behind New York's all year; None where it is not the same all year, or no such clock is known."""
+    try:
+        there, ny = ZoneInfo(zone), ZoneInfo("America/New_York")
+        off = {(at.replace(tzinfo=ny).utcoffset() - at.replace(tzinfo=there).utcoffset()).total_seconds() // 60
+               for at in (datetime(2024, 1, 1, 12) + timedelta(days=k) for k in range(366))}
+    except (KeyError, OSError, ValueError, TypeError):
+        return None
+    return int(off.pop()) if len(off) == 1 else None
+
+
+def _one_clock(x):
+    """A plan with every time of day said in New York time where that is one time all year: 07:00 in Los Angeles is 10:00, one rule and not two."""
+    if isinstance(x, list):
+        return [_one_clock(y) for y in x]
+    if not isinstance(x, dict):
+        return x
+    at, zone = re.fullmatch(r"(\d\d?):(\d\d)", str(x.get("clock"))), x.get("zone")
+    off = _behind_new_york(str(zone)) if at and zone else None
+    if off:
+        m = int(at[1]) * 60 + int(at[2]) + off
+        if 0 <= m < 1440:
+            x = {**x, "clock": f"{m // 60:02d}:{m % 60:02d}", "zone": "America/New_York"}
+    return {k: _one_clock(v) for k, v in x.items()}
+
+
 def _strategy_key(record: dict) -> str:
     plan = {k: v for k, v in (record.get("plan") or {}).items() if k not in ("costs", "assumptions")}
-    return json.dumps(plan, sort_keys=True)
+    return json.dumps(_one_clock(plan), sort_keys=True)
 
 
 def _cost_words(c: dict) -> str:
@@ -837,7 +867,7 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
                                 + (f", from {day_words(common[0])} to {day_words(common[-1])}." if common else ".")))
     # The full scope's largest fall is the result's own (from its account, day by day), when the trades are its own: a running
     # total of profit by ENTRY date moves a position held past its entry session to that day and gave another number under
-    # the same name. The shared-sessions scope and figures at recalculated costs can only be by entry date, and say so.
+    # the same name. The shared-sessions scope, figures at recalculated costs and a result without some of its trades can only be by entry date, and say so.
     held = False
     for r, it in zip(recs, items):
         own = _num((r.get("figures") or {}).get("max_drawdown_dollars"))
@@ -849,9 +879,9 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
             f["drawdown_basis"] = "entry_date"
         com["items"][it["id"]]["drawdown_basis"] = "entry_date"
     if held:
-        notes.append("Some positions were held past the session they were entered on. Over the shared sessions (and at recalculated costs) "
-                     "each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, not of the "
-                     "account day by day.")
+        notes.append("Some positions were held past the session they were entered on. Over the shared sessions, at recalculated costs and with "
+                     "trades left out, each trade's whole profit is booked on its entry date, so the largest fall there is of that running total, "
+                     "not of the account day by day.")
     ps = {i: per_session(rs) for i, rs in rows.items()}
     trades = {r["result_id"]: _trades(r) for r in recs}  # recalculated costs keep the same trades, so the same overlap
     limits = {r["result_id"]: _num((r.get("figures") or {}).get("largest_max_loss")) for r in recs}

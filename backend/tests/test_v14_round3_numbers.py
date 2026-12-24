@@ -7,18 +7,23 @@ from __future__ import annotations
 import random
 from datetime import date, timedelta
 
+import polars as pl
 import pytest
 
 from strata.account import tools as AT
+from strata.core import calendar as cal
 from strata.engine import margin as M
 from strata.plan import affected as A
+from strata.plan import backtest as B
 from strata.plan import compare as CP
 from strata.plan import insight as I
 from strata.plan import schema as Sch
 from strata.plan import sidebyside as S
 from strata.plan import stats
 from strata.plan import words as W
+from strata.plan.validate import PlanError
 from tests import fix_a_fixture as fx
+from tests import test_v14_round2_options as R2
 from tests.test_v12_compare import _leg, _record, _trade
 
 
@@ -423,3 +428,85 @@ def test_a_stored_result_that_sold_the_shares_apart_is_marked(tmp_path):
     same = covered(tmp_path / "same", 100.50, 0.95)
     assert A._shares_beside_a_settlement(old("profit_target", 100.50), same) is False
     assert A._ended_with_its_options(old("profit_target", 100.50), same).startswith("1 of its trades is said to have been closed by a rule")
+
+
+# ----------------------------------------------------------------------------- 8: the comparison's sentences
+def test_ties_are_said_as_ties():
+    days = weekdays(4)
+    same = lambda *made: S.page([ran("abc"[k], list(m), 500.0, days) for k, m in enumerate(made)], calendar=lambda _: days)  # noqa: E731
+    v = same([100, -50, 10, 0.5], [20, 20, 20, 0.5], [-5, -5, -5, -5])
+    assert "A and B made most: $60.50 each." in v["conclusion"]["lead"]
+    assert v["pairs"][0]["every"]["day_words"].endswith("in favour of A. Without it B would be ahead, by $80.00 in all.")
+    none = same([10, -10, 0, 0], [-5, -5, 0, 0], [-1, -1, 0, 0])["conclusion"]["lead"]
+    assert none.startswith("None of the three made money. A, ") and none.endswith("came out at exactly nothing.")
+    three = same([1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1])["conclusion"]
+    assert three["lead"] == "All three made the same: $4.00 each." and three["second"] == "They make the same trades at the same costs."
+    assert same([1, -1, 0, 0], [2, -2, 0, 0], [3, -3, 0, 0])["conclusion"]["lead"] == "All three came out at exactly nothing."
+    lost = same([-10, -10, 0, 0], [-5, -15, 0, 0], [-50, -1, 0, 0])["conclusion"]["lead"]
+    assert "lost money" in lost and "A and B lost least: $20.00 each." in lost
+    assert same([5, -5, 0, 0], [1, -1, 0, 0])["conclusion"]["lead"].startswith("Both came out at exactly nothing")
+
+
+def test_after_costs_is_said_only_when_all_of_them_paid_costs():
+    days = weekdays(4)
+    paid = {"costs": {"commission_per_contract": 0.7, "slippage_percent": 3.0, "slippage_dollars": 0.0}}
+    recs = [ran("a", [5, 5, 5, 5], 500.0, days), ran("b", [4, 4, 4, 4], 500.0, days, **paid)]
+    for t in recs[1]["_trades"]:
+        t["commissions"], t["slippage"] = 1.4, 3.0
+    c = S.page(recs, calendar=lambda _: days)["conclusion"]
+    assert "after costs" not in c["lead"] and "counted for A, so its total looks better beside the others than it is." in c["why"]
+
+
+def test_one_clock_in_two_zones_is_one_rule():
+    at = lambda clock, zone: {"plan": {"entry": {"at": [{"clock": clock, "zone": zone, "minutes": 0}]}, "exits": {"time": {"clock": "15:30", "zone": "America/New_York", "minutes": 0}}}}  # noqa: E731
+    ny = CP._strategy_key(at("10:00", "America/New_York"))
+    assert CP._strategy_key(at("07:00", "America/Los_Angeles")) == ny and CP._strategy_key(at("9:00", "America/Chicago")) == ny
+    assert CP._strategy_key(at("08:00", "America/Los_Angeles")) != ny
+    # London and Phoenix change their clocks on other days or never, so 15:00 there is not one time in New York all year
+    assert CP._strategy_key(at("15:00", "Europe/London")) != ny and CP._strategy_key(at("08:00", "America/Phoenix")) != ny
+
+
+def test_the_reason_of_a_day_without_a_trade():
+    assert S._reason("the chosen contract had not traded in the five minutes before the entry") == "no trade of the option in the five minutes before"
+    assert S._reason("the option with the expiration the plan asks for had not traded by the entry time, so no entry is taken") == "the option had not traded yet"
+    assert S._reason("the option trade history of this session is stored only in part, so no entry is taken on it") == "that day's option prices are stored only in part"
+    # one nobody has put in a few words keeps its first clause whole
+    odd = "not taken by the engine: the exchange had halted trading in this particular option for the rest of the morning session (rule 6.32)"
+    assert S._reason(odd) == "the exchange had halted trading in this particular option for the rest of the morning session"
+
+
+def test_a_day_that_is_left_out_takes_its_refused_entries_along():
+    days = weekdays(6)
+    r = ran("a", [1.0, 2.0, 3.0], 500.0, days[:3])
+    why = "the chosen contract had not traded in the five minutes before the entry"
+    r["entries"] = {"skipped": [{"reason": why, "count": 3, "examples": days[3:6]}]}
+    r["_raw"] = {**r["_raw"], "moments": [{"date": d, "minute": 600} for d in days]}
+    b = ran("b", [1.0] * 6, 500.0, days)
+    count = lambda *out: next(i for i in S.page([r, b], without=list(out), calendar=lambda _: days)["items"] if i["id"] == "a")["could_not"]["count"]  # noqa: E731
+    assert (count(), count(days[3]), count(days[3], days[4]), count(days[0])) == (3, 2, 1, 3)
+
+
+# ----------------------------------------------------------------------------- 9: the account's fall, and money by month
+def test_the_largest_fall_stays_the_accounts_when_no_trade_is_left_out():
+    days = weekdays(8)
+    r, b = ran("a", [100.0, -300.0, 50.0, 20.0], 500.0, days[:4]), ran("b", [10.0, -20.0, 30.0, 5.0], 500.0, days[:4])
+    for x in (r, b):   # held past the day they were opened on, so the account went another way than a running total by the day of opening
+        for t in x["_trades"]:
+            t["exit_time"] = days[days.index(t["entry_date"]) + 2] + "T15:30:00-05:00"
+    r["figures"] = {**r["figures"], "max_drawdown_dollars": 444.0}
+    fall = lambda *out: S.page([r, b], without=list(out), calendar=lambda _: days)["scopes"]["full"]  # noqa: E731
+    assert fall()["items"]["a"]["max_drawdown_dollars"] == 444.0 == fall(days[6])["items"]["a"]["max_drawdown_dollars"]
+    assert "fall" not in fall() or fall()["items"]["b"]["drawdown_basis"] == "entry_date"
+    gone = fall(days[0])   # a trade is left out: the account's own fall is not known any more, and the table says what stands there
+    assert gone["items"]["a"]["max_drawdown_dollars"] != 444.0 and "on the day it was opened" in gone["fall"]
+
+
+def test_money_by_month_and_year_is_counted_when_the_trade_was_closed():
+    ts = [{"entry_date": "2024-12-30", "exit_time": "2025-01-03T16:00:00-05:00", "pnl": 100.0}, {"entry_date": "2024-12-02", "exit_time": "2024-12-02T15:30:00-05:00", "pnl": -40.0}]
+    assert [(m["month"], m["pnl"]) for m in I.by_month(ts)] == [("2024-12", -40.0), ("2025-01", 100.0)]
+    assert [(y["year"], y["pnl"]) for y in I.by_year(ts)] == [(2024, -40.0), (2025, 100.0)]
+    rows = [CP.trade_row({**t, "id": k}) for k, t in enumerate(ts)]
+    assert CP.scope_figures(rows)["monthly"] == [{"month": "2024-12", "pnl": -40.0}, {"month": "2025-01", "pnl": 100.0}]
+    # a future's trade has its trade date: an evening session belongs to the next day
+    assert I.closed_on({"entry_date": "2026-10-30", "exit_date": "2026-11-02", "exit_time": None}) == "2026-11-02"
+    assert I.closed_on({"trade_date": "2026-11-02", "exit_time": "2026-11-01T23:20:00Z"}) == "2026-11-02"

@@ -250,7 +250,7 @@ export function CalendarSection({ bt }: { bt: BV }) {
   const traded = months.filter((m) => m.trades > 0);
   const up = traded.filter((m) => m.pnl > 0).length;
   const lede = traded.length
-    ? "Each square is one month: green made money, red lost it, and the stronger the shade the larger the amount. " +
+    ? "Each square is one month: green made money, red lost it, and the stronger the shade the larger the amount. A trade counts in the month it was closed. " +
       `${up} of ${plural(traded.length, "month")} with trades made money.`
     : undefined;
   return (

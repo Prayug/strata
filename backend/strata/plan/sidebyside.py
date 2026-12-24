@@ -206,6 +206,18 @@ FUTURES_OWN = {"daily_loss_limit": "its daily loss limit was reached", "max_trad
 NO_MOMENT = "the entry time does not exist"  # an early close: no moment of that day is kept
 
 
+# why an entry could not be made, in a few words (docs/PLAN_BACKTEST.md, section 4); the first that fits
+REASONS = ((NO_MOMENT, "early close, no such entry time"), ('"skip_day"', "early close, which the plan leaves out"), ("closes early", "early close, no such exit time"), ("outside the strikes stored", "strike not in your data"),
+           ("gap of the strikes stored", "strike may be missing from your data"), ("had not traded in the five minutes", "no trade of the option in the five minutes before"),
+           ("had not traded by the entry", "the option had not traded yet"), ("no usable recorded price", "no usable quote"), ("no recorded price", "no recorded trade near the time"),
+           ("still be open when the stored", "your data ends before it could close"), ("further out than any strike", "no strike that far out was quoted"),
+           ("no strike near enough", "no strike near enough"), ("no contract with that expiration", "no option expires on that day"), ("expiration's weekday had already passed", "that week's expiration had passed"),
+           ("expiration date had already passed", "its expiration date had passed"), ("no option trades are stored for an expiration", "that expiration is not in your data"),
+           ("stored only in part", "that day's option prices are stored only in part"), ("no option data", "no option prices stored for that day"), ("after the session's close", "its exit would come after the close"),
+           ("outside the regular session", "its exit time is outside trading hours"), ("not after the entry time", "its exit time is not after its entry"),
+           ("a price no order could have had", "the last trades added up to an impossible price"), ("never reached this moment", "no share price at that minute"))
+
+
 def own_limit(reason: Any) -> str | None:
     """The plan's own limit in a few words, when that is what an entry was refused for."""
     return next((words for part, words in OWN if part in str(reason)), None)
@@ -304,12 +316,10 @@ def _reason(text: str) -> str:
     t = str(text)
     if words := own_limit(t):
         return words
-    for part, words in ((NO_MOMENT, "early close, no such entry time"), ("closes early", "early close, no such exit time"), ("outside the strikes stored", "strike not in your data"),
-                        ("gap of the strikes stored", "strike may be missing from your data"), ("had not traded", "the option had not traded yet"), ("no recorded", "no recorded trade near the time"),
-                        ("still be open when the stored", "your data ends before it could close"), ("further out than any strike", "no strike that far out was quoted")):
+    for part, words in REASONS:
         if part in t:
             return words
-    return t if len(t) <= 60 else t[:59].rsplit(" ", 1)[0] + "\u2026"
+    return re.split(r"[:;(]| \(", t.removeprefix("not taken by the engine: "))[0].strip()   # one nobody has put in a few words yet: its first clause, whole
 
 
 def _reasons(rec: dict, own: bool) -> dict:
@@ -478,8 +488,10 @@ def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
         return None
     mean, iv, p = e["mean_difference"], e["interval_95"], e.get("p_adjusted", e["p_value"])
     over = f"Over the {_days(e['days'])} on which both could trade" if e["left_out"] else f"Over all {_days(e['days'])} both were tested on"  # some days are left out: these are not all of them
-    if abs(mean) < 0.005 and not iv:
-        return f"{over.replace('Over all', 'Over the')}, {na} and {nb} made the same."
+    if abs(mean) < 0.005:
+        if not iv:
+            return f"{over.replace('Over all', 'Over the')}, {na} and {nb} made the same."
+        return f"{over}, {na} and {nb} made the same on average (likely range of the gap {_money(min(iv), True)} to {_money(max(iv), True)} a day)."
     up, down = (na, nb) if mean >= 0 else (nb, na)
     if e.get("same_trades"):
         return f"{na} and {nb} make the same trades at different costs. {down} pays {_money(abs(mean), True)} a day more for them, so the gap is certain: it is cost, not luck."
@@ -504,6 +516,8 @@ def _day_words(e: dict | None, na: str, nb: str) -> str | None:
     if not top or abs(top["difference"]) < 0.005 or e.get("same_trades"):
         return None
     day, ahead, total, rest = day_words(top["date"]), na if top["difference"] > 0 else nb, e["total_difference"], top["without"]
+    if abs(total) < 0.005 <= abs(rest):
+        return f"The largest single day was {day}, {_money(abs(top['difference']))} in favour of {ahead}. Without it {na if rest > 0 else nb} would be ahead, by {_money(abs(rest))} in all."
     if total * rest < 0 and abs(rest) >= 0.005:
         return f"One day decides it: without {day}, {na if rest > 0 else nb} would be ahead instead, by {_money(abs(rest))} in all."
     return f"The largest single day was {day}, {_money(abs(top['difference']))} in favour of {ahead}. Without it {na if rest > 0 else nb} is still ahead, by {_money(abs(rest))} in all." if abs(rest) >= 0.005 else f"All of it comes from one day, {day}."
@@ -523,7 +537,11 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
         return {"lead": "None of these made a trade.", "second": None, "why": none or None}
     n, acting = len(ranked), [i for i in items if i["net"] is not None]
     best, trades = ranked[0], lambda i: f"{i['trades']:,} trade{'' if i['trades'] == 1 else 's'}"  # noqa: E731
-    after = " after costs" if any(W.after_costs(i.get("costs")) for i in ranked) else ""
+    free = [i for i in ranked if not W.after_costs(i.get("costs"))]   # "after costs" is said when it is true of all of them
+    after = "" if free else " after costs"
+    level = [i for i in ranked if abs(i["net"] - best["net"]) < 0.005]
+    top = lambda did: (f"{full(best)} {did}: {_money(abs(best['net']))} on {trades(best)}." if len(level) == 1  # noqa: E731
+                       else f"{_list([i['letter'] for i in level])} {did}: {_money(abs(best['net']))} each.")
     won = [i for i in ranked if i["net"] > 0]
     of = f"{_count(n)} that traded" if len(items) > n else _count(n)
     if n == 1:
@@ -533,19 +551,24 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
         a, b = ranked[0], ranked[-1]
         usd = lambda i: W.alike(a["net"], b["net"])(abs(i["net"]))  # noqa: E731
         if abs(a["net"] - b["net"]) < 0.005:
-            lead = f"{'Both' if len(items) == 2 else _list([i['letter'] for i in acting])} {'made' if a['net'] >= 0 else 'lost'} the same: {usd(a)}{after}."
+            who = "Both" if len(items) == 2 else _list([i["letter"] for i in acting])
+            lead = f"{who} {'made' if a['net'] >= 0 else 'lost'} the same: {usd(a)}{after}." if round(a["net"], 2) else f"{who} came out at exactly nothing{after}."
         elif len(won) == 1:
             lead = f"{full(a)} made {usd(a)}{after}; {full(b)} " + (f"lost {usd(b)}." if round(b["net"], 2) else "came out at exactly nothing.")
         elif not won and not round(a["net"], 2):
             lead = f"{full(a)} came out at exactly nothing{after}; {full(b)} lost {usd(b)}."
         else:
             lead = f"{full(a)} {'made more' if won else 'lost less'}: {usd(a)}{after}, against {usd(b)}."
+    elif len(level) == n:
+        lead = f"All {of} " + (f"{'made' if best['net'] > 0 else 'lost'} the same{after}: {_money(abs(best['net']))} each." if round(best["net"], 2) else f"came out at exactly nothing{after}.")
+    elif not won and not round(best["net"], 2):
+        lead = f"None of the {of} made money{after}. {full(best) if len(level) == 1 else _list([i['letter'] for i in level])} came out at exactly nothing."
     elif not won:
-        lead = f"All {of} lost money{after}. {full(best)} lost least: {_money(abs(best['net']))} on {trades(best)}."
+        lead = f"All {of} lost money{after}. {top('lost least')}"
     elif len(won) == 1:
         lead = f"Only one of the {of} made money{after}. {full(best)} made {_money(best['net'])} on {trades(best)}."
     else:
-        lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {of} made money{after}. {full(best)} made most: {_money(best['net'])} on {trades(best)}."
+        lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {of} made money{after}. {top('made most')}"
 
     guess = [i for i in ranked if i.get("modeled")]
     if len(guess) == n:
@@ -568,8 +591,11 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
                    + (f"; {'its total counts' if len(gone) == 1 else 'their totals count'} {W._n(late, 'later trade')} that could not have been placed." if late else "."))
     if n > 1:
         why += _totals(acting, ranked, name, common, days, same, len(items) > n)
-    if not after:
+    if len(free) == n:
         why.append(f"No commission and no slippage were counted for {'any of them' if n > 1 else 'it'}, so real accounts would have done worse.")
+    elif free:
+        why.append(f"No commission and no slippage were counted for {_list(sorted(i['letter'] for i in free))}, so {'its total looks' if len(free) == 1 else 'their totals look'} better beside the others than "
+                   f"{'it is' if len(free) == 1 else 'they are'}.")
     return {"lead": lead, "second": second, "why": " ".join(why) or None}
 
 
@@ -583,6 +609,8 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
     close, thin = [p for p in told if p not in clear], [p for p in draws if p not in told]
     between = lambda ps: ("the gap " if len(ps) == 1 else "the gaps ") + _list(["between " + name[p["a"]] + " and " + name[p["b"]] for p in ps])  # noqa: E731
     if every and all(p["every"].get("same_trades") for p in every):
+        if all(abs(p["every"]["mean_difference"]) < 0.005 for p in every):
+            return "They make the same trades at the same costs."
         return "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
     if not draws:
         return None
@@ -654,13 +682,24 @@ def _list(xs: list[str]) -> str:
 
 # ----------------------------------------------------------------------------- the page
 def _without(rec: dict, drop: set[str]) -> dict:
-    """The record without the trades opened on these days (and without its own totals, which counted them)."""
+    """The record without the trades opened on these days (and without its own totals, when they counted one of them)."""
     if not drop:
         return rec
     raw = rec.get("_raw") or {}
+    asked, made = [str(m.get("date")) for m in raw.get("moments") or [] if isinstance(m, dict)], [str(t.get("entry_date")) for t in CP._trades(rec)]
+    skipped = [dict(s) for s in _skipped(rec)]
+    named = _named(skipped)
+    for d in drop:   # the entries of that day that became no trade are no longer counted, each under its own reason where the record names the day
+        n = asked.count(d) - made.count(d)
+        s = named.get(d) or max((s for s in skipped if int(s["count"]) > len(s.get("examples") or [])), key=lambda s: int(s["count"]), default=None) if n > 0 or d in named else None
+        if s:
+            s["count"] = max(int(s["count"]) - max(n, 1), 0)
+    dated = {k: [x for x in v if str(x) not in drop] if isinstance(v, list) else v for k, v in (rec.get("skipped_dates") or {}).items()}
     if isinstance(raw.get("moments"), list):
         raw = {**raw, "moments": [m for m in raw["moments"] if not (isinstance(m, dict) and str(m.get("date")) in drop)]}
-    return {**rec, "figures": {}, "_raw": raw, "_trades": [t for t in CP._trades(rec) if str(t.get("entry_date")) not in drop]}
+    more = {**({"entries": {**rec["entries"], "skipped": skipped}} if skipped else {}), **({"skipped_dates": dated} if dated else {})}
+    left = [t for t in CP._trades(rec) if str(t.get("entry_date")) not in drop]
+    return {**rec, **more, "figures": {} if len(left) < len(CP._trades(rec)) else rec.get("figures") or {}, "_raw": raw, "_trades": left}
 
 
 def _none(rec: dict) -> str:
@@ -755,8 +794,16 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     v["conclusion"] = conclusion([{**it, "sessions": len(pnl[it["id"]]), "inside": counted(pnl[it["id"]]), "tested_on": _span([by[it["id"]]], calendar, drop)[1],
                                    "kept_out": {"days": counted(set(kept[it["id"]]["own"]) - drop), "words": [r["words"] for r in it["held"]["reasons"]]}} for it in v["items"]],
                                  v["pairs"], v["scopes"]["common"], count, v["tested"]["same"], bool(drop), CP.sizes_apart([by[i] for i in act], called))
+    if held := next((n for n in v["notes"] if FALL.search(n)), None):   # said below the table instead, when its figures are such ones
+        v["notes"].remove(held)
+        for s in v["scopes"].values():
+            if any(f["trades"] and f.get("drawdown_basis") == "entry_date" for f in s["items"].values()):
+                s["fall"] = "Some positions were held overnight. Each trade counts here on the day it was opened, so the largest fall is not the one the account went through day by day."
     v["notes"] = _notes(v, len(told))
     return v
+
+
+FALL = re.compile("held past the session they were entered on")
 
 
 def _notes(v: dict, told: int) -> list[str]:

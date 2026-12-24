@@ -206,6 +206,7 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
     if (k === "average") return <span className={tone(x)}>{moneySigned(x, true)}</span>;
     return <span className={tone(x)}>{signed(x)}</span>;
   };
+  const fall = v.scopes?.[scope]?.fall;
   return (
     <div className="cmp-box" data-testid="side-by-side">
       <table className="cmp-tab">
@@ -225,6 +226,7 @@ function Strategies({ v, strats, scope, toggle }: { v: SideBySide; strats: Strat
           ))}
         </tbody>
       </table>
+      {fall ? <p className="cap" data-testid="fall-note">{fall}</p> : null}
     </div>
   );
 }
@@ -307,7 +309,12 @@ function Paid({ v, strats, scope, why }: { v: SideBySide; strats: Strat[]; scope
 /* ------------------------------------------------------------------------------------------------ further down */
 function Months({ v, strats, scope }: { v: SideBySide; strats: Strat[]; scope: "full" | "common" }) {
   const of = (id: string) => v.scopes[scope].items[id]?.monthly ?? [];
-  return <div className="cmp-many wide">{strats.map((s) => <div key={s.id}><Tag s={s} name /><MonthGrid months={of(s.id)} table={false} /></div>)}</div>;
+  return (
+    <>
+      <div className="cmp-many wide">{strats.map((s) => <div key={s.id}><Tag s={s} name /><MonthGrid months={of(s.id)} table={false} /></div>)}</div>
+      <p className="cap">{onThese(v, scope)}Profit after costs of the trades closed in each month. Green made money, red lost it.</p>
+    </>
+  );
 }
 
 function Spread({ v, strats, scope }: { v: SideBySide; strats: Strat[]; scope: "full" | "common" }) {

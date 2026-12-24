@@ -150,10 +150,12 @@ def test_a_name_says_what_is_different_and_a_label_that_says_nothing_is_not_used
     ([-10.0, -20.0, -30.0], "All three lost money"), ([10.0, -20.0, -30.0], "Only one of the three made money"),
     ([10.0, 20.0, -30.0], "Two of the three made money"), ([10.0, 20.0, 30.0], "All three made money"),
 ])
-def test_the_lead_counts_who_made_money_and_says_after_costs_only_when_there_were_any(nets, said):
+def test_the_lead_counts_who_made_money_and_says_after_costs_only_when_all_had_any(nets, said):
     none = "No commission and no slippage were counted for any of them, so real accounts would have done worse."
-    paid = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5 if k else 0.0) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
+    paid = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
     assert paid["lead"].startswith(said + " after costs.") and none not in (paid["why"] or "")
+    one = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5 if k else 0.0) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]  # A paid none: not "after costs"
+    assert one["lead"].startswith(said + ".") and "were counted for A, so its total looks better beside the others than it is." in one["why"]
     free = S.page([_run(f"r{k}", {DAYS[0]: x}) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
     assert free["lead"].startswith(said + ".") and free["why"].endswith(none)
 

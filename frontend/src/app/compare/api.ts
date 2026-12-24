@@ -28,7 +28,7 @@ export interface Every {
 }
 export interface Days { dates: string[]; pnl: Record<string, (number | null)[]>; state: Record<string, string> }
 /** The figures of one choice of days; `what_if` is its other costs and its total without the best trades, on the same days and at the same costs. */
-export type SideScope = Omit<Scope, "items"> & { items: Record<string, Scope["items"][string] & { what_if?: WhatIfView | null }> };
+export type SideScope = Omit<Scope, "items"> & { items: Record<string, Scope["items"][string] & { what_if?: WhatIfView | null }>; fall?: string | null };
 export interface SideBySide {
   all: Everyone[]; items: Item[]; without: string[];
   scopes: { full: SideScope; common: SideScope };
