@@ -2,8 +2,8 @@
 
 /api/lib lists futures results with the rest of the library; these routes give what a futures page needs beyond that: the
 instruments, sessions and stored series in words, loading the collected sample (only on an explicit confirmation), importing a
-file (a preview with its quality report first, then a commit), one futures result laid out for its page, and the bars of one
-trade date around a trade or a row. Everything is built by strata.futures.web.
+file (a preview with its quality report first, then a commit), one futures result laid out for its page, the bars of one trade
+date around a trade or a row, and a backtest's own entries held on both sides. Everything is built by strata.futures.web.
 """
 from __future__ import annotations
 
@@ -64,6 +64,11 @@ def futures_import_commit(body: Commit):
 @router.get("/results/{rid}")
 def futures_result(rid: str):
     return _answer(lambda: W.result_page(rid))
+
+
+@router.get("/results/{rid}/same-entries")
+def futures_same_entries(rid: str):
+    return _answer(lambda: W.same_entries(rid))
 
 
 @router.get("/results/{rid}/bars")

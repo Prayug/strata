@@ -342,7 +342,8 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
             "max_q": max_q, "entry_price": sum(f["price"] * f["contracts"] for f in ins) / sum(f["contracts"] for f in ins), "amb_bars": amb, "resolved": resolved, "ambiguous": trade_amb, "late_adds": late_adds, "close_series": [m["close"] for m in marks]}
 
 
-def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None) -> T.EngineResult:
+def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None, only: set[str] | None = None) -> T.EngineResult:
+    """The plan's trades. `only`: just the entries on the bars that begin at these times (as `entry_time` gives them), the others passed over."""
     if convention not in ("conservative", "optimistic"):
         raise ValueError("convention is conservative or optimistic")
     probs = refusals(plan, info, spec)
@@ -501,6 +502,8 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 used.add(j)
                 due_by_day.setdefault(di, []).append((j, m, 0))
 
+    if only is not None:
+        due_by_day = {di: [x for x in dues if _iso_us(b.ts[x[0]]) in only] for di, dues in due_by_day.items()}
     if ex.flat_at is not None and not ex.overnight:  # a trade that could only be closed after its flat time is not opened
         for di, dues in due_by_day.items():
             fm = _resolve(ex.flat_at.clock, ex.flat_at.zone, b.days[di])

@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from strata.data.store import DatasetKey
-from strata.futures import changed, specs
+from strata.futures import changed, sides, specs
 from strata.futures import types as T
 from strata.futures.run import SHORT_HISTORY_DATES
 
@@ -577,6 +577,9 @@ def result_page(rid: str) -> dict:
         # nothing qualified and every check passed: a confirmed "none", not a withheld result (users r1 #211, #212). The page leads
         # with `empty_lead` when `empty` is set; `status` stays the record's own
         head["empty"], head["empty_lead"] = True, tools.empty_lead(rec)
+    if rec.get("kind") == "backtest":
+        why = sides.cannot(rec)
+        head["same_entries"] = {"can": why is None, "why": why}
     if rec.get("status") == "withheld":
         head["unconfirmed_note"] = "its two calculations did not agree, so it has no figures."
         head["notes"] = [n for n in head.get("notes") or [] if not any(c.isdigit() for c in n) or n.startswith("Data:")]
@@ -627,6 +630,23 @@ def result_page(rid: str) -> dict:
                      "rows_total": len(rec.get("_rows") or []), "rows": (rec.get("_rows") or [])[:5000], "study_notes": rec.get("study_notes"),
                      "measure": ((rec.get("plan") or {}).get("measure") or {}).get("type")})
     return head
+
+
+_compared: dict[str, tuple] = {}  # result id -> (the state of its file, the store's mark, the comparison): some seconds of work for a long one
+
+
+def same_entries(rid: str) -> dict:
+    """The result's own entries held always long, always short, by their average and by seeded coin flips; or why that cannot be given. Asked for
+    apart from the page, because every trade is made again."""
+    from strata.futures.tools import mark
+    rec, st, fs = _record(rid), _file(rid).stat(), _fs()
+    now = (str(_file(rid)), st.st_size, st.st_mtime_ns, mark(fs))
+    hit = _compared.get(rid)
+    if hit is None or hit[0] != now:
+        if len(_compared) > 32:
+            _compared.clear()
+        hit = _compared[rid] = (now, sides.of(rec, fs))
+    return hit[1]
 
 
 def bars(rid: str, date: str, minutes: int | None = None) -> dict:

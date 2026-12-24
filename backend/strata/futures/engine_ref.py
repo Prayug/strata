@@ -192,7 +192,8 @@ class _Pos:
     pass
 
 
-def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None) -> T.EngineResult:
+def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None, only: set[str] | None = None) -> T.EngineResult:
+    """`only`: the times of the bars at which an entry may be made; an entry due at another bar is as if it had not been due."""
     if convention not in ("conservative", "optimistic"):
         raise ValueError("convention is conservative or optimistic")
     probs = refusals(plan, info, spec)
@@ -511,7 +512,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 if t["id"] == old.id and t["linked_to"] is None:
                     t["linked_to"] = next_id - 1
         # ---- entries at this bar's open
-        for m, hint in due.get(i, []):
+        for m, hint in due.get(i, []) if only is None or _iso(ts) in only else []:
             def skip(reason: str, detail: str = "") -> None:
                 skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": reason, "detail": detail})
             if ex.flat_at is not None and not ex.overnight and _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) < ts + bar:

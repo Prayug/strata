@@ -4,6 +4,7 @@ entries taken long, short and by a coin; what a stored result says when its bars
 never a market price. A figure is compared with a value worked out by hand or by separate code in the test."""
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -15,7 +16,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from strata.data.store import MarketStore
-from strata.futures import changed, importers, quality, studies, tools
+from strata.futures import changed, importers, quality, sides, studies, tools
 from strata.futures import run as R
 from strata.futures import types as T
 from strata.futures.store import FuturesStore
@@ -1051,3 +1052,116 @@ def test_the_page_of_a_result_says_whether_the_bars_it_read_are_the_ones_stored(
     put(FuturesStore(m), "import", "NQZ2026", DAYS[:1], price=20000.0)
     got = web.result_page(rid)["bars_since"]
     assert got["same"] is False and got["dates"] == ["2026-11-02"] and "on 1 of its 10 trade dates (2026-11-02)" in got["words"][0]
+
+
+# ----------------------------------------------------------------------------- the same entries, both sides
+def four_dates() -> pl.DataFrame:
+    """Quiet at 21000 until 09:40 New York; from there up 45 points, down 50, nothing, and up 30, on four dates."""
+    f = flat_bars(DAYS[:4])
+    end = dict(zip(DAYS, (45.0, -50.0, 0.0, 30.0)))
+    rows = []
+    for b in f.to_dicts():
+        local = b["ts"].astimezone(NY)
+        go = end[local.date()] if local.date() in end and time(9, 40) <= local.time() < time(17) else None
+        if go and local.time() == time(9, 40):  # the bar in which it happens
+            b.update(close=21000 + go, high=21000 + max(go, 0), low=21000 + min(go, 0))
+        elif go:
+            b.update(open=21000 + go, close=21000 + go, high=21001 + go, low=20999 + go)
+        rows.append(b)
+    return pl.DataFrame(rows, schema=f.schema)
+
+
+def test_the_same_entries_on_both_sides_are_the_ones_worked_out_by_hand(kept_results):
+    """Two contracts at 20 dollars a point, a stop of 20 points, a target of 40, one tick (0.25) of slippage except at the target, 2 dollars a side.
+    A long is bought at 21000.25: +40 at its target makes 1600 - 8 = 1592; stopped at 20980.25 and filled a tick lower it loses 20.25 points, -810 - 8 = -818;
+    a quiet date costs two ticks, -20 - 8 = -28; up 30 it is sold at 21029.75, +29.5 points, 1180 - 8 = 1172. A short is the mirror image, and up 30 stops it."""
+    from strata.futures import web
+    m, _, save = kept_results
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", four_dates(), series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(direction="alternate", size={"contracts": 2}, costs={"commission_per_side": 2.0, "slippage_ticks": 1})
+    rec = save(plan)
+    long, short = [1592, -818, -28, 1172], [-818, 1592, -28, -818]
+    assert [t["pnl"] for t in rec["_trades"]] == [long[0], short[1], long[2], short[3]]  # long, short, long, short
+    got = web.same_entries(rec["result_id"])
+    rows = {r["key"]: r for r in got["rows"]}
+    assert got["given"] and got["entries"] == 4 and got["trade_dates"] == 4
+    assert {k: r["net_pnl"] for k, r in rows.items()} == {"plan": 2338, "long": 1918, "short": -72, "average": 923}
+    assert {k: r["win_rate_percent"] for k, r in rows.items()} == {"plan": 50, "long": 50, "short": 25, "average": 37.5}
+    assert {k: r["total_costs"] for k, r in rows.items()} == {"plan": 18 + 18 + 28 + 28, "long": 18 + 28 + 28 + 28, "short": 28 + 18 + 28 + 28, "average": 102}
+    # a flip is long where the first byte of the hash of its seed and the entry's time is even
+    times = [f"2026-11-0{d}T14:30:00Z" for d in (2, 3, 4, 5)]
+    flips = [sum(a if hashlib.sha256(f"{seed}|{t}".encode()).digest()[0] % 2 == 0 else b for t, a, b in zip(times, long, short)) for seed in range(1, 201)]
+    assert got["flips"]["net_pnl"] == flips and got["flips"]["as_good_or_better"] == sum(x >= 2338 for x in flips) > 0
+    assert abs(sum(flips) / 200 - 923) < 3 * np.std(flips) / 200 ** 0.5
+    for seed in (1, 2, 3):  # and it is what the same backtest makes with a random side and that seed
+        assert save({**plan, "direction": "random", "seed": seed})["figures"]["net_pnl"] == flips[seed - 1]
+    assert got["lead"] == "On the same 4 entries, your plan made $2,338, always long $1,918, always short -$72, and a coin flip makes $923 on average."
+    assert web.result_page(rec["result_id"])["same_entries"] == {"can": True, "why": None}
+
+
+def test_with_one_trade_at_a_time_both_sides_still_take_the_plans_own_entries(kept_results):
+    m, _, save = kept_results
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", walk(DAYS, minutes=5, seed=8, step=30), series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(entry={"type": "every", "minutes": 30, "window": "rth"}, exits={"stop": 20, "targets": [{"distance": 40}], "flat_at": "15:00"})
+    long, short = save(plan), save({**plan, "direction": "short"})
+    assert long["entries"]["skipped"]["after_flat"] == 2 * len(DAYS)  # those due at 15:00 and 15:30 are nobody's entries
+    mine, other = ({t["entry_time"] for t in r["_trades"]} for r in (long, short))
+    assert mine != other and len(mine) != len(other)  # two runs of the rule trade at other moments
+    for rec, own in ((long, "long"), (short, "short")):
+        got = sides.of(rec, FuturesStore(m))
+        rows = {r["key"]: r for r in got["rows"]}
+        assert got["entries"] == {r["trades"] for r in got["rows"]}.pop() == len(rec["_trades"])
+        assert rows[own]["net_pnl"] == rows["plan"]["net_pnl"] == round(rec["figures"]["net_pnl"], 2)
+        assert got["words"][0] == f"Your plan is always {own}, so it has the same figures as that row."
+    # an entry both runs took has one result on each side, whichever plan it is asked for
+    both = {t["entry_time"]: t["pnl"] for t in short["_trades"] if t["entry_time"] in mine}
+    node = T.FuturesBacktest.model_validate(long["plan"])
+    frame, si, spec = FuturesStore(m).load_plan("NQ", node.series, 5, node.period)
+    held = dict(zip([t["entry_time"] for t in long["_trades"]], sides._sides(node, sides._entries(long["_trades"]), frame, si, spec, None)[1]))
+    assert len(both) > 20 and all(abs(held[t]["pnl"] - p) < 1e-9 for t, p in both.items())
+
+
+def test_the_same_entries_carry_their_sizes_parts_and_reopened_positions(kept_results):
+    """Contracts sized by risk, a target for part of them, and positions carried over a roll: the plan's own trades are found again to the cent."""
+    m, _, save = kept_results
+    fs = FuturesStore(m)
+    for c, dates, seed in (("NQU2026", days("2026-08-24", "2026-09-18"), 4), ("NQZ2026", days("2026-08-24", "2026-09-30"), 5)):
+        fs.write_bars("import", c, "5m", walk(dates, minutes=5, seed=seed, step=24), series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(entry={"type": "at_time", "at": "11:00"}, direction="alternate", roll="reopen", account={"equity": 3_000_000},
+                    exits={"stop": {"atr": 20, "atr_bars": 20}, "targets": [{"distance": 90, "fraction": 0.5}], "overnight": True, "max_minutes": 4000}, size={"risk_percent": 1.0})
+    rec = save(plan)
+    assert any(t["entry_reason"] == "roll_reopen" for t in rec["_trades"]) and len({t["contracts"] for t in rec["_trades"]}) > 2
+    got = sides.of(rec, fs)
+    rows = {r["key"]: r for r in got["rows"]}
+    assert rows["plan"]["net_pnl"] == round(sum(t["pnl"] for t in rec["_trades"]), 2)
+    assert got["entries"] == sum(t["entry_reason"] != "roll_reopen" for t in rec["_trades"]) < len(rec["_trades"])
+    assert abs(rows["average"]["net_pnl"] - (rows["long"]["net_pnl"] + rows["short"]["net_pnl"]) / 2) < 0.011
+
+
+def test_why_the_same_entries_cannot_be_compared_is_said_in_words(kept_results):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from strata.api.futures_api import router
+    app = FastAPI()
+    app.include_router(router)
+    ask = TestClient(app)
+    m, _, save = kept_results
+    fs = FuturesStore(m)
+    fs.write_bars("import", "NQZ2026", "5m", walk(DAYS, minutes=5, seed=8, step=30), series_kind="contract", adjustment="none", source_stamp="start")
+
+    def why(rec: dict) -> str:
+        got = ask.get(f"/api/futures/results/{rec['result_id']}/same-entries")
+        assert got.status_code == 200 and got.json()["given"] is False and set(got.json()) == {"given", "why"}
+        return got.json()["why"]
+    good = save(backtest())
+    assert ask.get(f"/api/futures/results/{good['result_id']}/same-entries").json()["given"] is True
+    limit = save(backtest(account={"daily_loss_limit": 500}))
+    assert "daily loss limit" in why(limit) and ask.get(f"/api/futures/results/{limit['result_id']}").json()["same_entries"] == {"can": False, "why": why(limit)}
+    assert why(save(study({"type": "sessions", "windows": ["rth"]}))) == "This is a study: it has no trades, so there is no side to compare."
+    assert why(save(backtest(entry={"type": "on_move", "move": 5000, "within_minutes": 15, "window": "rth"}))) == "This backtest made no trade, so there are no entries to compare."
+    # dates stored later do not matter; other bars on its own dates do
+    put(fs, "import", "NQZ2026", days("2026-11-16", "2026-11-18"))
+    assert ask.get(f"/api/futures/results/{good['result_id']}/same-entries").json()["given"] is True
+    put(fs, "import", "NQZ2026", DAYS[2:4])
+    assert "Run it again" in why(good)
+    assert ask.get("/api/futures/results/000000000000/same-entries").status_code == 404
