@@ -1,22 +1,26 @@
 # V14 status (checkpoint, kept short)
 
 **Window:** ends Thursday 2026-12-24 13:00 Pacific. Final checks start 12:00, done by 12:40. Check the clock first.
+**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 00:25.
 
-**Where:** branch `v14` in `~/Coding/strata`, based on V13 `bd0d948` (app 13.0, engine 7.2.4). Local commits only: no push, no PR.
+**This is not the Mac V13 ran on** (that was an Apple M5; this is an M1, 8 GB). There is no `data/`, no installed Strata.app, no lab record and no
+futures sample here, so nothing can be checked against the owner's records. All checks use an invented market made by a script.
 
-**This is not the Mac V13 ran on.** V13 lived on an Apple M5; this is an M1 with 8 GB. Here there was only a fresh clone: no `data/`,
-no installed Strata.app, no database, no conversations, no lab record, no futures sample. Nothing here can touch the owner's records,
-and nothing here can be checked against them. Any newer unpushed work on the other Mac is not in this branch.
+**Rules in force:** no data providers, no paid calls, no keychain, no push; holdouts untouched. Never edit `backend/strata/lab/`.
 
-**Rules in force:** no data providers, no paid calls, no keychain, no push; holdouts untouched. Claude only through the app's own route, and only
-if the plan covers it.
-
-**How to work:** Python `backend/.venv` (made here), frontend `corepack pnpm`. A synthetic market for tests is made by a script
-(985 SPY/QQQ sessions, 483 sessions of option trades, 67 NQ/ES trade dates). It is invented data, never market history.
-
-| what | state |
+| Part | State |
 |---|---|
-| V13 baseline on this Mac | running |
-| investigation of the owner's listed defects | running (eight read-only helpers) |
+| New frame, Ask, Library, results, trades, comparison, Futures, Account rules, Lab, Settings; one look for the older tools | done, in `v14` |
+| Practice (hidden sessions) | pages and first half of the server in `v14`; review and account answer on branch `v14-practice`, to be merged |
+| Saved results: identity, staleness, CSV, engine 7.3.0 | branch `worktree-agent-a53a5da9eff2ec163`, to be merged first |
+| Options, futures, offline + Mac app, assistant + conversation page | branches `v14-options`, `v14-futures`, `v14-offline`, `v14-assistant`, to be reviewed and merged in this order |
+| Speed | patches ready (`v14_speed_*.patch`, measured 2.5 to 7 times faster, 38 plan shapes identical); apply after `v14-options` |
+| Unit tests of the pages (76), tests of words, moves, what-if (44) | done |
+| README owner guide, developer map, link test | done; `docs/V14_REPORT.md` still to be written |
 
-**Next:** read the findings, rank by harm, fix wrong-answer defects first.
+**Last full suites:** V13 untouched: backend 4,926 passed, 1 failed (a date-dependent test), browser 164 passed. V14: only the parts touched, not yet the whole.
+
+**Next:** merge the branches with their tests; apply the speed patches; clean unused code and switch on `noUnusedLocals`; walk journeys A to H; full suites
+on one revision from noon; build and test the candidate app; report.
+
+**To resume:** `git log --oneline -20`, `git worktree list`, then the table above. Work left behind by helpers is only on their branches.
