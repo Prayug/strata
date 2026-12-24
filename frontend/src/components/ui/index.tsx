@@ -9,6 +9,7 @@ import * as TooltipP from "@radix-ui/react-tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
 import { noNumber, typedNumber } from "@/lib/typed";
 import { cn } from "@/lib/format";
 
@@ -37,17 +38,20 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   <input ref={ref} className={cn("field", sz === "sm" && "field-sm", p.type === "number" && "num", className)} {...p} />
 ));
 
-/** Number input that tolerates empty / partial edits and commits numbers (or null). */
+/** Number input that tolerates empty / partial edits and commits numbers (or null). A text that is no number changes nothing, not even by the part of it
+    that was one ("1" on the way to "1,5"): it is said when the box is left, and the box shows the value in force again. */
 export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix, "aria-label": name }: {
   value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowNull?: boolean;
   className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string; "aria-label"?: string;
 }) {
   const [text, setText] = React.useState(value === null || value === undefined ? "" : String(value));
   const [typing, setTyping] = React.useState(false), off = typing && text !== "" && text !== "-" && typedNumber(text) === null;
+  const start = React.useRef(value ?? null);      // what was in force before the box was touched
   React.useEffect(() => {
+    if (typing) return;
     const cur = text === "" ? null : typedNumber(text);
     if (cur !== value) setText(value === null || value === undefined ? "" : String(value));
-  }, [value]); // eslint-disable-line
+  }, [value, typing]); // eslint-disable-line
   return (
     <div className={cn("relative", className)}>
       <input
@@ -58,19 +62,20 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         inputMode="decimal"
         onChange={(e) => {
           const t = e.target.value;
+          if (!typing) start.current = value ?? null;
           setText(t); setTyping(true);
-          if (t === "" || t === "-") {
-            if (allowNull && t === "") onChange(null);
-            return;
-          }
-          const n = typedNumber(t);
-          if (n !== null) onChange(n);
+          const n = t === "" && allowNull ? null : typedNumber(t) ?? start.current;
+          if (n !== null || allowNull) onChange(n);
         }}
         aria-invalid={off || undefined}
         onBlur={() => {
           setTyping(false);
           let n = text === "" ? null : typedNumber(text);
-          if (text !== "" && n === null) { setText(value === null || value === undefined ? "" : String(value)); return; }  // what is seen is what is used
+          if (text !== "" && n === null) {      // what is seen is what is used
+            setText(value === null || value === undefined ? "" : String(value));
+            if (typing) toast.error(`${name ? `${name}: ` : ""}${noNumber(text)}${start.current === null ? "" : ` It is still ${start.current.toLocaleString("en-US", { maximumFractionDigits: 6 })}.`}`);
+            return;
+          }
           if (n !== null) {
             if (min !== undefined) n = Math.max(min, n);
             if (max !== undefined) n = Math.min(max, n);
