@@ -23,6 +23,7 @@ import ast
 import inspect
 import json
 import math
+import re
 import statistics
 import time
 from collections import defaultdict
@@ -1143,7 +1144,11 @@ STRIKE_NOT_STORED = ("the strike the plan asks for lies outside the strikes stor
 STRIKE_IN_GAP = ("the strike the plan asks for falls in a gap of the strikes stored for this session (no stored strike within half their "
                  "usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken "
                  "rather than a different contract")
-STRIKE_SKIPS = (STRIKE_NOT_STORED, STRIKE_IN_GAP)  # both are counted as entries whose strike is not stored (coverage, headline, notes)
+# the expiration is stored, but with its puts only, or its calls only (V14)
+SIDE_NOT_STORED = {"c": "no calls with that expiration are stored for this session (never downloaded)",
+                   "p": "no puts with that expiration are stored for this session (never downloaded)"}
+NEVER_DOWNLOADED = (STRIKE_NOT_STORED, *SIDE_NOT_STORED.values())
+STRIKE_SKIPS = (*NEVER_DOWNLOADED, STRIKE_IN_GAP)  # all are counted as entries whose strike is not stored (coverage, headline, notes)
 NO_SUCH_PRICE = ("the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, "
                  "or could not earn back what it costs")
 NOTHING_AT_RISK = "one unit had almost nothing at risk at the entry's prices, so no number of units follows from the plan's budget"
@@ -1175,13 +1180,16 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return (f"the recorded prices at that moment gave no {side} (the plan's target or stop is a multiple of the {side}, so the position is only opened for one)")
     if kind in ("no_recent_trade", "no_price", "no_quote") or "no usable recent price" in w:
         return "no recorded price within five minutes"
+    if side := re.search(r"\bno ([cp]) contracts for \d", w):
+        return SIDE_NOT_STORED[side[1]]
     if "expiration" in w:
         return "no contract with that expiration"
     if "lies in a gap of the stored strike range" in w or "stored strike range has a gap" in w:
         return STRIKE_IN_GAP
     if "stored strike range" in w:
         # the strike asked for lies beyond the strikes downloaded for that session: a gap in the store, not a fact of the market
-        # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix.
+        # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix. What is left below is an
+        # exact distance at which no strike is listed ($2.50 from the money among whole dollars)
         return STRIKE_NOT_STORED
     if kind == "contract_not_stored" or "strike" in w or "out of the money" in w:
         return "no strike near enough"
@@ -1391,7 +1399,7 @@ def _underlying_change(store, sym: str, start: date, end: date) -> dict | None:
 def _strike_skip_words(skipped: list[dict], verb: str) -> str:
     """The moments skipped for a strike that is not stored, in words: beyond the strikes downloaded (never downloaded, a fact of the
     store) apart from a gap inside them (a nearer strike MAY exist that is not stored: the median-spacing rule cannot tell). '' if none."""
-    out_n = sum(s["count"] for s in skipped if s["reason"] == STRIKE_NOT_STORED)
+    out_n = sum(s["count"] for s in skipped if s["reason"] in NEVER_DOWNLOADED)
     gap_n = sum(s["count"] for s in skipped if s["reason"] == STRIKE_IN_GAP)
     parts = []
     if out_n:
@@ -1769,7 +1777,7 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
             continue
         accounted.add(k)
         why = plain_reason(s.get("kind", ""), s.get("reason", ""), _max_open(plan))
-        if why == "no contract with that expiration":  # said with what the store's index holds (V12 convention, section 7)
+        if why == "no contract with that expiration" or why in SIDE_NOT_STORED.values():  # said with what the store's index holds (V12 convention, section 7)
             why = index_reason(plan, cov.get("stored"), k[0], date.fromisoformat(k[1]), k[2]) or why
         reasons[why].append(k[1])
     lost = int(diag.get("signals_not_kept") or 0)
@@ -1908,7 +1916,7 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         notes.append(f"On {unstored} of the {len(mlist)} entry moments the store holds no option trades of the expiration the plan asks for, so "
                      f"{'they give' if unstored != 1 else 'it gives'} no trade: the result covers only the sessions on which it does, and which "
                      "sessions those are was decided by what was downloaded, not by the plan.")
-    unstrike = sum(x["count"] for x in skipped if x["reason"] == STRIKE_NOT_STORED)
+    unstrike = sum(x["count"] for x in skipped if x["reason"] in NEVER_DOWNLOADED)
     if unstrike:  # the same convention for a strike that lies outside the band of strikes downloaded for that session
         notes.append(f"On {unstrike} of the {len(mlist)} entry moments the strike the plan asks for lies outside the strikes stored for that session "
                      "(never downloaded), so no trade was taken: those sessions are left out because of what was downloaded, not because of the "

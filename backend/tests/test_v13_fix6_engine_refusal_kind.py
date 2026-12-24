@@ -33,7 +33,12 @@ REFUSALS: list[tuple[str, bool]] = [
      "half the usual spacing (1) away: a nearer strike may exist that is not stored, so no other contract is taken in its place", NOT_STORED),
     ("leg ls: reference leg lc unresolved", NO_RECENT),
     ("leg ls: the strike at exactly lc +5 dollars (510) is not in the stored chain; nothing else is taken", NOT_STORED),
-    ("leg ls: the strike of leg lc (503) is not in the stored chain of this expiration", NOT_STORED),
+    ("leg ls: the strike of leg lc (503) is not in the stored chain; nothing else is taken", NOT_STORED),
+    # V14 (_absent): an exact strike beyond the stored ones, or in a hole of them, is told apart from one that is not listed there
+    ("leg ls: the strike at exactly lc +5 dollars (510) lies beyond the stored strike range 495-505 for this session", NOT_STORED),
+    ("leg ls: the strike of leg lc (503) lies in a gap of the stored strike range, between the stored strikes 501 and 505, each more than half the "
+     "usual spacing (1) away: it may exist and not be stored, so no other contract is taken in its place", NOT_STORED),
+    ("leg lc: the strike at exactly ATM +5 dollars (505) lies beyond the stored strike range 495-504 for this session", NOT_STORED),
     ("leg lc: the strike +8 strikes from the money lies beyond the stored strike range 495-505 for this session", NOT_STORED),
     ("leg lc: between the money (500) and the strike +3 strikes from it the stored strike range has a gap, 501 to 510, wider than the "
      "usual spacing (1): strikes may exist in it that are not stored, so the count cannot be made and no other contract is taken in its "

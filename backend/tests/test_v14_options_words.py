@@ -179,3 +179,55 @@ def test_the_rule_that_closed_a_trade_is_read_from_the_condition_that_was_met():
     assert I.exit_rule(t(f"{up}; {clock}")) == "underlying_up"  # both in one minute: the price rule is named, as for a stop at the closing minute
     assert I.exit_rule(t(clock, reason="stop_loss")) == "stop_loss"  # another rule closed it
     assert I.exit_rule(t()) == I.exit_rule(t("something else")) == "custom_exit" and I.exit_rule({}) == ""
+
+
+# ============================================================================ A6: a contract that is not stored is counted as not stored
+AROUND = [p for k in range(495, 505) for p in ((D, "10:00", float(k), "C", D, max(500.2 - k, 0) + 1.0), (D, "15:00", float(k), "C", D, .5))]
+
+
+def asked(root, prints: list[tuple], legs: list[dict], listed: list[tuple] = ()) -> dict:
+    st = fx.build(root, [D], lambda d, i: 500.2, prints, listed)
+    return fx.run(st, fx.plan(period=one_day(), legs=legs, entry={"at": ["10:00"]}, exits={"time": "15:00"}), real_audit=True)
+
+
+def wing(points: float) -> list[dict]:
+    return [call({"type": "atm"}, side="sell"), {**call({"type": "from_leg", "leg": "c", "points": points}), "id": "w"}]
+
+
+@pytest.mark.parametrize("legs", [[call({"type": "atm", "points": 5})], [call({"type": "atm", "strikes": 5})], wing(5)], ids=["$5 above the money", "5 strikes above the money", "a wing $5 away"])
+def test_a_strike_beyond_the_stored_ones_is_never_downloaded_however_the_plan_asks_for_it(tmp_path, legs):
+    """495 to 504 are stored and SPY is at 500.20: the 505 call was never downloaded."""
+    r = asked(tmp_path, AROUND, legs)
+    assert [(s["reason"], s["count"]) for s in r["entries"]["skipped"]] == [(B.STRIKE_NOT_STORED, 1)]
+    assert r["coverage"]["entries_strike_not_stored"] == 1 and "never downloaded" in r["headline"]
+
+
+@pytest.mark.parametrize("legs", [[call({"type": "atm", "points": 2})], wing(2)], ids=["$2 above the money", "a wing $2 away"])
+def test_a_dollar_offset_into_a_hole_of_the_stored_strikes_says_so(tmp_path, legs):
+    """The 502 call is missing between 501 and 503. SPY lists every dollar there, so it exists and is not stored."""
+    r = asked(tmp_path, [p for p in AROUND if p[2] != 502.0], legs)
+    assert [(s["reason"], s["count"]) for s in r["entries"]["skipped"]] == [(B.STRIKE_IN_GAP, 1)] and r["coverage"]["entries_strike_not_stored"] == 1
+
+
+def test_a_dollar_offset_to_a_strike_the_exchange_does_not_list_is_no_gap_of_the_store(tmp_path):
+    r = asked(tmp_path, AROUND, [call({"type": "atm", "points": 2.5})])  # 502.50, among whole dollars
+    assert [s["reason"] for s in r["entries"]["skipped"]] == ["no strike near enough"] and not r["coverage"].get("entries_strike_not_stored")
+
+
+@pytest.mark.parametrize("missing,reason", [((500.0,), B.STRIKE_IN_GAP), (range(499, 505), B.STRIKE_NOT_STORED)], ids=["a hole", "beyond the last"])
+def test_a_strike_counted_from_a_leg_of_another_expiration_is_looked_for_there(tmp_path, missing, reason):
+    """Sold today at the money (500), bought one strike higher for tomorrow, where the 500 is not stored: the count has nothing to start from. This
+    read "no contract with that expiration", with that expiration stored."""
+    later = [(d, m, k, r, NEXT, px + 1) for d, m, k, r, _e, px in AROUND if k not in missing]
+    legs = [call({"type": "atm"}, side="sell"), {**call({"type": "from_leg", "leg": "c", "strikes": 1}, days=1), "id": "w"}]
+    r = asked(tmp_path, AROUND + later, legs)
+    assert [(s["reason"], s["count"]) for s in r["entries"]["skipped"]] == [(reason, 1)] and r["coverage"]["entries_strike_not_stored"] == 1
+
+
+@pytest.mark.parametrize("right,other", [("call", "P"), ("put", "C")])
+@pytest.mark.parametrize("strike", [{"type": "atm"}, {"type": "fixed", "strike": 500}, {"type": "delta", "delta": 0.5}], ids=lambda s: s["type"])
+def test_an_expiration_stored_with_one_side_only_says_which_side_is_missing(tmp_path, right, other, strike):
+    """The puts of that day are stored and its calls are not, or the reverse: the expiration is there, the side the plan trades is not."""
+    r = asked(tmp_path, [(d, m, k, other, e, px) for d, m, k, _r, e, px in AROUND], [{**call(strike), "right": right}])
+    assert [s["reason"] for s in r["entries"]["skipped"]] == [f"no {right}s with that expiration are stored for this session (never downloaded)"]
+    assert r["coverage"]["entries_strike_not_stored"] == 1

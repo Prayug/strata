@@ -237,6 +237,20 @@ def _ladder(listed: dict, e: int, is_call: bool, spot: float, today_n: int, grid
     return Ladder(lk, spot, step, listed.get((int(e), not is_call)), lambda ks: bool(named) and not named.isdisjoint(contract_key(e, is_call, ks).tolist()))
 
 
+def _absent(ladder: Ladder, want: float) -> str:
+    """Why an exact strike is not in the ladder: beyond its ends or in a hole of it, where it may exist without being stored (V14, defect A6:
+    these were not told apart from the next), or beside a stored strike as near as the usual spacing, and then none is listed there."""
+    lk, step = ladder.lk, ladder.around(want)
+    a, b = float(lk[0]), float(lk[-1])
+    if want < a - step / 2 - 1e-9 or want > b + step / 2 + 1e-9:
+        return f"lies beyond the stored strike range {a:g}-{b:g} for this session"
+    hole = _in_hole(lk, want, step)
+    if hole is not None:
+        return (f"lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and {hole[1]:g}, each more than half the usual "
+                f"spacing ({step:g}) away: it may exist and not be stored, so no other contract is taken in its place")
+    return "is not in the stored chain; nothing else is taken"
+
+
 def _listed_choice(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot: float, chosen: dict) -> tuple[float | None, str]:
     """Engine 7.1.0, the listed-strike rule: the strike an "at the money" or offset leg asks for, counted over `lk`, the strikes
     LISTED in the store's index for the session, this expiration and right (whatever their status). (strike, "") or (None, why).
@@ -271,11 +285,11 @@ def _listed_choice(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot:
             want = ref.strike + sm.value
             hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
             if not hit.size:
-                return None, f"leg {leg.id}: the strike at exactly {sm.ref_leg} {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+                return None, f"leg {leg.id}: the strike at exactly {sm.ref_leg} {sm.value:+g} dollars ({want:g}) {_absent(ladder, want)}"
             return float(lk[hit[0]]), ""
         at = np.flatnonzero(np.abs(lk - ref.strike) <= 1e-6)
         if not at.size:
-            return None, f"leg {leg.id}: the strike of leg {sm.ref_leg} ({ref.strike:g}) is not in the stored chain of this expiration"
+            return None, f"leg {leg.id}: the strike of leg {sm.ref_leg} ({ref.strike:g}) {_absent(ladder, ref.strike)}"
         base_i = int(at[0])
     if sm.unit == "strikes":
         ti = base_i + int(round(sm.value))
@@ -291,7 +305,7 @@ def _listed_choice(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot:
     want = float(lk[base_i]) + sm.value
     hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
     if not hit.size:
-        return None, f"leg {leg.id}: the strike at exactly ATM {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+        return None, f"leg {leg.id}: the strike at exactly ATM {sm.value:+g} dollars ({want:g}) {_absent(ladder, want)}"
     return float(lk[hit[0]]), ""
 
 
