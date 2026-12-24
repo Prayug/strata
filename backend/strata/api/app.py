@@ -76,6 +76,8 @@ async def lifespan(app: FastAPI):
         n = db.mark_interrupted()
         jobs = JobManager(max_concurrent=int(os.environ.get("STRATA_MAX_JOBS", "2")))
         jobs.loop = loop
+        from strata.api.tasks import data_folder_back
+        instance.opened(get_settings().data_dir, back=lambda: data_folder_back(jobs))  # V14: while it is away nothing is made in its place
         if n:
             print(f"[strata] marked {n} interrupted runs as error")
         if os.environ.get("STRATA_COLLECTOR", "1") != "0":
@@ -136,6 +138,7 @@ async def lifespan(app: FastAPI):
     close_toolkit()  # V11: the research toolkit's worker processes
     instance.release()
     single.release()
+    instance.closed()
 
 
 async def _offline_gate(request: Request) -> None:
