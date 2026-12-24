@@ -354,6 +354,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     tv = tick * mult
     comm = costs.commission_per_side if costs.commission_per_side is not None else spec.commission_per_side
     slip = costs.slippage_ticks
+    grace = max(T.ENTRY_GRACE_MINUTES * 60, info.bar_seconds) * 1_000_000  # what may pass without a trade before bars count as missing
     fb = _Bars(finer[0], finer[1].bar_seconds) if (finer is not None and plan.finer_bars and finer[0].height) else None
     flat_by_day = {}
     if ex.flat_at is not None:
@@ -386,24 +387,23 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         cands.append((b.n - 1, "end_of_data"))
         j = min(x[0] for x in cands)
         why = next(r for r in _TIME_EXITS if (j, r) in cands)
-        # Design rule 9: a time exit whose moment is more than one bar after the bar it falls on did not happen as planned: the bars stop
-        # there. At the data's last bar the trade is cut by the end of the data; before it, by a trade date whose bars end early (an early
-        # close) or by bars that are missing, and it is named so. The end of the session is where the bars end, whenever that is.
+        # Design rule 9: a time exit whose moment lies well after the bar it falls on did not happen as planned: the bars stop there. At the
+        # data's last bar the trade is cut by the end of the data; before it, by a trade date whose bars end early (an early close) or by
+        # bars that are missing, and it is named so. The end of the session is where the bars end, whenever that is.
         if j == b.n - 1 and why in due and due[why] - b.end[j] > b.bar:
             why = "end_of_data"
-        elif why in ("max_minutes", "flat_at") and _last_open(due[why]) - b.end[j] > b.bar:
+        elif why in ("max_minutes", "flat_at") and _last_open(due[why]) - b.end[j] > grace:
             why = "data_end_early"
         return j, why
 
     ctx = {"tick": tick, "mult": mult, "comm": comm, "slip": slip, "slip_t": costs.slippage_ticks_target, "conv": convention,
            "entry_type": plan.entry.type, "time_exit": time_exit, "adds": plan.adds, "trail": ex.trail, "be": ex.break_even, "finer": fb,
-           "grace": max(T.ENTRY_GRACE_MINUTES * 60, info.bar_seconds) * 1_000_000}
+           "grace": grace}
     daily = _daily_atr_factory(b) if any(d is not None and d.atr is not None and d.atr_of == "day" for d in
                                          [ex.stop, ex.trail.distance if ex.trail else None, ex.trail.after if ex.trail else None,
                                           ex.break_even.after if ex.break_even else None] + [tg.distance for tg in ex.targets] + [x.after for x in plan.adds]) else None
 
     # entries due, by trade date
-    grace = ctx["grace"]
     wd = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4}
     want = {wd[x] for x in plan.weekdays}
     due_by_day: dict[int, list[tuple[int, int, int]]] = {}  # (fill bar, the moment it was due, the side of the move or break)

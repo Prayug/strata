@@ -174,7 +174,8 @@ def _measure(m, node, spec) -> str:
     if t == "level_break":
         lv = {"high": "high", "low": "low", "either": "high or low"}[m.side]
         rev = {"opposite_extreme": "the window's opposite extreme", "midpoint": "the window's midpoint", "distance": f"{distance(m.reversal, tick)} back through the level"}[m.reversal_to]
-        return (f"whether the {lv} of {_window(m.of)} is traded beyond during {_window(m.watch)}, and from that bar which comes first: "
+        frm = "from the bar after that one" if m.start == "after_break_bar" else "from that bar"
+        return (f"whether the {lv} of {_window(m.of)} is traded beyond during {_window(m.watch)}, and {frm} which comes first: "
                 f"{distance(m.continuation, tick)} further beyond it, or {rev}")
     if t == "opening_range":
         return f"the range of the {m.minutes} minutes from {sessions.moment_text(m.start)}: whether its high, its low, both or neither are passed before {sessions.moment_text(m.until)}, and which first"
@@ -218,7 +219,7 @@ def conventions(node, info: T.SeriesInfo | None, spec) -> list[str]:
                 "Stops fill at the stop (or the bar's open when it opens beyond), with slippage; a moved stop acts from the next bar.",
                 "Every trade is calculated twice (an engine and a plain-loop reference) under both conventions; figures only when they agree."]
     else:
-        out.append("Both calculations (numpy and a plain-loop reference with its own clock arithmetic) must agree row for row; intervals: " + T.INTERVAL + ".")
+        out.append("Both calculations (numpy and a plain-loop reference with its own clock arithmetic) must agree row for row. 95% intervals: " + T.INTERVAL + ".")
     out.append("Nothing is priced, measured or carried across a roll: a path, window or trade that reaches a contract segment's end is left out and counted.")
     if info is not None and info.priced_from:
         out.append(f"{node.symbol}, priced from {info.priced_from} bars: the micro's own prices and liquidity are not stored.")

@@ -185,13 +185,22 @@ LEFT_OUT_WORDS = {"no_bars": "no bars are stored for it", "window_missing": "a w
                   "windows_overlap": "the condition's window and the window measured overlap, so the second does not come after the first",
                   "holiday": "it is a holiday or short session", "spans_roll": "it spans a contract roll", "not_enough_history": "there is not enough history before it",
                   "not_aligned": "the bars do not line up with the clock times asked", "no_bar": "there is no bar at the moment asked",
-                  "distance_unavailable": "the distance could not be worked out", "path_incomplete": "the stored bars do not finish the path"}
+                  "market_closed": "the market is closed at the moment asked (17:00 to 18:00 New York time)",
+                  "distance_unavailable": "the distance could not be worked out", "path_incomplete": "the stored bars stop before the end of the time measured",
+                  "path_too_short": "the time measured ends before its first bar does"}
+# why an entry of a backtest was not made, one phrase each: "N entries were not made because ..."
+SKIP_WORDS = {"no_bar": "no bar starts within five minutes of them", "market_closed": "the market is closed at that time (17:00 to 18:00 New York time)",
+              "after_flat": "they come at or after the flat time", "incomplete_window": "the window has too few bars on those dates",
+              "max_open_trades": "as many trades as the plan allows were open", "max_contracts": "the size is over the plan's limit of contracts",
+              "max_trades_per_day": "the plan's number of trades a day was reached", "daily_loss_limit": "the daily loss limit was reached",
+              "risk_too_small": "one contract risks more than the plan allows", "distance_unavailable": "the distance of a stop or target could not be worked out yet",
+              "segment_end": "the contract's bars end there, at a roll", "end_of_data": "the stored bars end there"}
 
 
 def cut_by_data_end(rec: dict) -> set:
     """Ids of the trades a stored backtest names flat_at / max_minutes that the end of the stored data closed (records made before
     engine rule 9). The record is never rewritten: views name them end_of_data and carry END_OF_DATA_NOTICE (round r1, w6)."""
-    if rec.get("kind") != "backtest":
+    if rec.get("kind") != "backtest" or "cautions" in rec:  # a record that carries its cautions (V14) names every exit as it was
         return set()
     from strata.futures.web import _cut_by_data_end
     try:
@@ -211,7 +220,7 @@ def empty_lead(rec: dict) -> str:
         ent = rec.get("entries") or {}
         sk = sorted(((k, int(v)) for k, v in (ent.get("skipped") or {}).items() if isinstance(v, (int, float)) and v) if isinstance(ent.get("skipped"), dict)
                     else (), key=lambda x: -x[1])
-        why = "; ".join(f"{n} because of {k.replace('_', ' ')}" for k, n in sk[:3])
+        why = "; ".join(f"{n} because {SKIP_WORDS.get(k, k.replace('_', ' '))}" for k, n in sk[:3])
         return "No trade was made" + (f": every entry was skipped ({why})." if why else ".")
     td = rec.get("trade_dates") or {}
     n = td.get("in_period") if isinstance(td, dict) else None
@@ -279,6 +288,7 @@ def brief(rec: dict) -> dict:
 EXIT_WORDS = {"stop": "the stop", "target": "a target", "trail": "the trailing stop", "break_even": "the stop moved to break-even",
               "max_minutes": "the time limit (max_minutes)", "flat_at": "the planned flat time", "session_end": "the end of the trade date's session",
               "roll": "the roll to the next contract", "end_of_data": "the end of the stored data (not a rule of the plan)",
+              "data_end_early": "the last bar before the planned time, where that date's bars stop (an early close, or bars that are missing)",
               "daily_loss_limit": "the daily loss limit"}
 
 

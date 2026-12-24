@@ -20,7 +20,8 @@ TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_An
 runs 18:00 New York the evening before to 17:00. Windows: "asia" (09:00-15:00 Tokyo, the evening before), "london" (08:00-13:00
 London), "ny_morning" (09:30-12:00), "ny_afternoon" (12:00-16:00), "rth" (09:30-16:00), "eth" (18:00-17:00), or
 {"session":"london","end":"09:30"} or {"start":{...},"end":{...}}. Daylight saving is handled per zone. A window is used only on
-dates it is complete; others are counted in `left_out`.
+dates it is complete; others are counted in `left_out`. Nothing trades from 17:00 to 18:00 New York: a plan whose times fall there, or
+whose entries come at or after its flat time, is refused with what to write instead; `cautions` name what is only true on some dates.
 DISTANCES: a number is points; or {"ticks":n}, {"percent":x}, {"atr":k,"atr_bars":14}.
 
 BACKTEST FIELDS: "entry": {"type":"at_time","at":M} | {"type":"every","minutes":60,"window":W} |
@@ -34,7 +35,7 @@ needs a stop). "account": {"equity","daily_loss_limit","max_open_trades","max_co
 STUDY MEASURES ("measure"): first_passage {entries, target, stop, side: long|short|both|random, horizon}; excursion {entries,
 horizon}; time_to_move {entries, moves:[...], direction: either|up|down, horizon}; sessions {windows:[...]}; session_conditional
 {given, move:{"op":">=","points"|"percent"|"sigma":x}, then}; level_break {of, side, watch, continuation:D,
-reversal_to: opposite_extreme|midpoint|distance, reversal:D}; opening_range {start, minutes, until}; time_profile {bucket_minutes,
+reversal_to: opposite_extreme|midpoint|distance, reversal:D, start: break_bar (default)|after_break_bar}; opening_range {start, minutes, until}; time_profile {bucket_minutes,
 window}; relationship {other, window, lags, rolling_dates}. "entries" is an at_time or every entry. "horizon": {"minutes":n} or
 {"until":M}; neither: the trade date's last bar. Studies include no costs. side "both" gives each side its own figure and interval
 (intervals "target_first_percent:long" and ":short"): report each side first. sessions ranks windows by their range
@@ -79,7 +80,8 @@ READING THE RESULT: `reading` is what was calculated (series, provider, bar size
 data period and that it is short when a note says so. A both-in-one-bar case is counted apart with bounds. `withheld` means the two
 calculations disagreed: no figure may be reported. A backtest's headline is conservative (stop first when a bar holds both), with
 the optimistic figure beside it when any bar was ambiguous. `exits` counts how the trades were closed; a trade in
-`closed_by_end_of_data` was cut off by the end of the stored bars, not closed by the plan: say so. These are simulations on recorded
+`closed_by_end_of_data` was cut off by the end of the stored bars, not closed by the plan: say so. A 95% interval needs 15 trade dates;
+below that none is given, so do not call a side better. These are simulations on recorded
 bars, not evidence of an edge.
 NOT AVAILABLE: indicators (VWAP, moving averages, RSI), combined conditions, order books, margin, options on futures, years of
 intraday history beyond what describe_data lists. Say so and stop rather than running something close. Say a refusal in plain

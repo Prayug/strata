@@ -619,7 +619,7 @@ def result_page(rid: str) -> dict:
     if rec.get("kind") == "backtest":
         ex = ZoneInfo(ex_name)
         trades = [_trade_row(t, spec, ex) for t in rec.get("_trades") or []]
-        cut = _cut_by_data_end(rec.get("_trades") or [], rec.get("plan") or {})
+        cut = tools.cut_by_data_end(rec)
         for t in trades:
             if t["id"] in cut:
                 t["exit_reason_stored"], t["exit_reason"] = t["exit_reason"], "end_of_data"

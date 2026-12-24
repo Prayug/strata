@@ -8,17 +8,19 @@ import json
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import polars as pl
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from strata.data.store import MarketStore
-from strata.futures import engine, tools
+from strata.futures import run as R
+from strata.futures import studies, tools
 from strata.futures import types as T
 from strata.futures.store import FuturesStore
 from tests.test_v13_futures_engine_agree import case, check
-from tests.test_v13_futures_engine_cases import bars, confirmed, info, only_trade, plan
+from tests.test_v13_futures_engine_cases import NQ, bars, confirmed, info, only_trade, plan
 
 NY = ZoneInfo("America/New_York")
 
@@ -374,6 +376,10 @@ def test_a_flat_or_holding_time_the_days_bars_do_not_reach_is_named_so():
     assert said(short) == [("session_end", "14:50"), ("end_of_data", "14:50")]     # nothing was planned but the last bar, and it is that
     hole = pl.concat([bars([(100, 101, 99, 100)] * 4), bars([(100, 101, 99, 100)] * 4, start="12:30")])
     assert said(hole, flat_at="12:00") == [("data_end_early", "14:50")]            # closed at 09:50, over two hours before noon
+    # minutes without a trade are ordinary in a quiet market: 1-minute bars that stop four minutes before noon end the trade as planned, six do not
+    for last, why in (("11:55", "flat_at"), ("11:53", "data_end_early")):
+        quiet = pl.concat([bars([(100, 101, 99, 100)] * 2, minutes=1), bars([(100, 101, 99, 100)], start=last, minutes=1), bars([(100, 101, 99, 100)], start="12:30", minutes=1)])
+        assert [t["exit_reason"] for t in confirmed(quiet, plan(bar_minutes=1, exits={"flat_at": "12:00"}), minutes=1)["conservative"]["trades"]] == [why]
     # held over a weekend: two hours from Friday 16:55 run out while the market is closed, which is no early end
     week = pl.concat([bars([(100, 101, 99, 100)], d=date(2026, 3, 6), start="16:55"), bars([(100, 101, 99, 100)] * 3, d=date(2026, 3, 9))])
     p = plan(entry={"type": "at_time", "at": "16:55"}, exits={"max_minutes": 120, "overnight": True}, weekdays=["fri"])
@@ -407,3 +413,351 @@ def holed(draw):
 @given(holed())
 def test_the_engine_and_its_reference_agree_where_bars_are_missing(c):
     check(*c)
+
+
+# ----------------------------------------------------------------------------- studies: dates that end early, moments nothing trades
+QUIET = (100, 101, 99, 100)
+
+
+def measured(f, m, minutes=5, finer=None, **kw) -> dict:
+    """A study of hand-made bars, given only when both calculations agree row for row."""
+    p = T.FuturesStudy.model_validate({"symbol": "NQ", "bar_minutes": minutes, "measure": m, **kw})
+    out = studies.run(f, info(minutes), NQ, p, finer=(finer, info(1)) if finer is not None else None)
+    assert out["check"]["agree"], out["check"]["differences"]
+    return out["result"]
+
+
+def test_a_trade_date_whose_bars_end_early_is_left_out_by_name():
+    # Tuesday 3 and Wednesday 4 March run to 17:00; on Thursday 5 March the bars stop at 13:00; Friday runs to 17:00 again
+    f = pl.concat([bars([QUIET] * n, d=date(2026, 3, k)) for k, n in ((3, 90), (4, 90), (5, 42), (6, 90))])
+    fp = {"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "target": 10, "stop": 5}
+    for horizon in ({"until": "16:00"}, {"minutes": 300}, {}):  # and to the end of the session, which on that date came four hours before the usual
+        r = measured(f, {**fp, "horizon": horizon})
+        assert (r["figures"]["all"]["entries"], r["figures"]["all"]["neither"]) == (3, 3)
+        assert r["left_out"] == {"path_incomplete": 1} and r["left_out_examples"] == {"path_incomplete": ["2026-03-05"]}
+    assert measured(f, {**fp, "horizon": {"until": "13:00"}})["left_out"] == {}  # the bars of the short date last until then
+    # a path that had reached its target at once is left out too: keeping only the quick ones of such dates would tilt the share
+    g = pl.concat([f.filter(pl.col("trade_date") != date(2026, 3, 5)), bars([(100, 111, 99, 110)] + [(110, 111, 109, 110)] * 41, d=date(2026, 3, 5))])
+    r = measured(g, {**fp, "horizon": {"until": "16:00"}})
+    assert r["left_out"] == {"path_incomplete": 1} and r["figures"]["all"]["target_first"] == 0
+    for m in ({"type": "excursion"}, {"type": "time_to_move", "moves": [20]}):
+        r = measured(f, {**m, "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"until": "16:00"}})
+        assert r["left_out"] == {"path_incomplete": 1} and r["trade_dates"] == {"in_period": 4, "used": 3}
+
+
+def test_a_file_of_regular_hours_only_is_not_taken_for_early_closes():
+    # every date runs 09:30 to 16:00, so 16:00 is where its sessions end; only the last date, where the data stops, stays open to doubt (as in V13)
+    f = pl.concat([bars([QUIET] * 78, d=date(2026, 3, k)) for k in (3, 4, 5, 6)])
+    r = measured(f, {"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "target": 10, "stop": 5})
+    assert r["figures"]["all"]["entries"] == 3 and r["left_out_examples"] == {"path_incomplete": ["2026-03-06"]}
+
+
+def test_minutes_without_a_trade_do_not_end_a_path_early_but_a_fifth_of_it_does():
+    # 1-minute bars; the path runs an hour from 09:30 and the last bar before 10:30 ends four, or seven, minutes before it
+    for last, left in ((56, {}), (53, {"path_incomplete": 1})):
+        f = pl.concat([bars([QUIET] * last, minutes=1), bars([QUIET] * 5, start="10:35", minutes=1)])
+        assert measured(f, {"type": "excursion", "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"minutes": 60}}, minutes=1)["left_out"] == left
+    # of a path of ten minutes, four are too many
+    f = pl.concat([bars([QUIET] * 6, minutes=1), bars([QUIET] * 5, start="10:35", minutes=1)])
+    assert measured(f, {"type": "excursion", "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"minutes": 10}}, minutes=1)["left_out"] == {"path_incomplete": 1}
+
+
+def test_a_moment_in_the_halt_and_a_path_with_no_room_are_named_so_in_a_study():
+    f = bars([QUIET] * 90)
+    r = measured(f, {"type": "excursion", "entries": {"type": "every", "minutes": 30, "window": {"start": "16:00", "end": "17:55"}}, "horizon": {"until": "17:00"}})
+    assert (len(r["rows"]), r["left_out"]) == (2, {"market_closed": 2})  # 16:00 and 16:30 trade, 17:00 and 17:30 are in the halt
+    r = measured(f, {"type": "excursion", "entries": {"type": "at_time", "at": "16:30"}, "horizon": {"until": "16:00"}})
+    assert r["left_out"] == {"path_too_short": 1}
+
+
+# ----------------------------------------------------------------------------- level breaks: the bar that breaks the level
+# The range from 09:30 to 09:45 has its high at 100 and its low at 90; it goes on at 105 or turns back at 95. The bar from 09:45 opens at 96, breaks
+# 100 and also touches 95 (its low is 94): alone it cannot say whether that came after the break.
+LEVEL = {"type": "level_break", "of": {"start": "09:30", "end": "09:45"}, "side": "high", "watch": {"start": "09:45", "end": "10:15"}, "continuation": 5,
+         "reversal_to": "distance", "reversal": 5}
+RANGE = [(96, 100, 90, 96)] * 3
+
+
+def broken(*after, minutes: list | None = None, **kw) -> dict:
+    """The one row of that study: the bars from 09:45 (a bar shorter than that stays at its close) and the minutes stored from 09:45."""
+    seq = [*RANGE, *after, *[(after[-1][3],) * 4] * (6 - len(after))]
+    fine = pl.concat([bars([(96, 100, 90, 96)] * 15, minutes=1), bars(minutes, start="09:45", minutes=1)]) if minutes else None
+    r = measured(bars(seq), {**LEVEL, **kw}, finer=fine)
+    assert len(r["rows"]) == 1
+    return {**r["rows"][0], "figures": r["figures"]["all"], "baseline": r["baseline"]}
+
+
+def test_the_bar_that_breaks_a_level_is_ordered_by_its_minutes_when_none_is_missing():
+    both = (96, 101, 94, 100)
+    touch, rise, brk = (96, 97, 94, 96), (96, 99, 96, 99), (99, 101, 98, 101)
+    still = (100, 100.5, 99, 100)
+    alone = broken(both, (100, 106, 99, 105))
+    assert (alone["outcome"], alone["minutes"], alone["ordered_with_finer_bars"]) == ("undecided_in_break_bar", None, False)
+    # touched first, then broken, and nothing after it: the next bar decides, ten minutes after 09:45
+    x = broken(both, (100, 106, 99, 105), minutes=[touch, rise, brk, still, still])
+    assert (x["outcome"], x["minutes"], x["ordered_with_finer_bars"]) == ("continuation", 10.0, True)
+    assert (x["figures"]["ordered_with_finer_bars"], x["figures"]["undecided_in_break_bar"], x["figures"]["continuation_percent"]) == (1, 0, 100.0)
+    # broken first, then the fall to 94: turned back inside the bar
+    x = broken(both, (100, 106, 99, 105), minutes=[(96, 99, 96, 99), brk, (101, 101, 94, 95), (95, 100, 95, 100), still])
+    assert (x["outcome"], x["minutes"], x["ordered_with_finer_bars"]) == ("reversal", 5.0, True)
+    # the minutes do not say it when the breaking one itself touched 95, when one before the answer is missing, or when they never show what the bar did
+    for minutes in ([rise, (99, 101, 94, 100), still, still, still], [rise, brk, still, still], [rise, (99, 99, 98, 98), still, still, still], [(96, 99, 96, 99), brk, still, still, still]):
+        assert broken(both, (100, 106, 99, 105), minutes=minutes)["outcome"] == "undecided_in_break_bar"
+    # a bar after the break that reaches 105 and 95: the first minute that reaches one of them decides
+    calm, wide = (99, 101, 98, 101), (101, 106, 94, 100)
+    assert broken(calm, wide)["outcome"] == "both_in_one_bar"
+    x = broken(calm, wide, minutes=[calm, *[(101, 101, 101, 101)] * 4, (101, 103, 97, 97), (97, 97, 94, 95), (95, 106, 95, 105), still, still])
+    assert (x["outcome"], x["minutes"], x["ordered_with_finer_bars"]) == ("reversal", 10.0, True)
+
+
+def test_a_level_break_can_start_after_the_break_bar_and_an_old_plan_keeps_its_id():
+    both, up = (96, 101, 94, 100), (102, 106, 99, 105)
+    x = broken(both, up, start="after_break_bar")
+    # the path starts at the next bar's open, 102: without drift it goes on 7 times in 10, (102 - 95) / (105 - 95)
+    assert (x["outcome"], x["minutes"], x["baseline"]["driftless_continuation_percent"]) == ("continuation", 10.0, pytest.approx(70.0))
+    # a break bar that itself went on to 105 counts at once by default, and not at all from the next bar on
+    ran_on, back = (99, 106, 98, 104), (104, 104, 94, 95)
+    assert (broken(ran_on, back)["outcome"], broken(ran_on, back, start="break_bar")["outcome"], broken(ran_on, back, start="after_break_bar")["outcome"]) == (
+        "continuation", "continuation", "reversal")
+    assert broken(ran_on, back)["baseline"]["driftless_continuation_percent"] == pytest.approx(50.0)  # from the level: 5 back, 5 on
+    p = lambda **kw: T.FuturesStudy.model_validate(study({**LEVEL, **kw})).model_dump_json(exclude_none=True)  # noqa: E731
+    assert "start" not in json.loads(p())["measure"] and json.loads(p(start="after_break_bar"))["measure"]["start"] == "after_break_bar"
+
+
+def told_by_minutes(minutes: list[dict], side: str, on: float, back: float) -> dict[str, str]:
+    """The same question asked of 1-minute bars one after another, written here apart from both calculations: per date, what came after the
+    high (low) of 09:30 to 10:00 was broken between 10:00 and 14:00."""
+    sign, out = (1 if side == "high" else -1), {}
+    for d in sorted({m["d"] for m in minutes}):
+        day = [m for m in minutes if m["d"] == d]
+        first = [m for m in day if "09:30" <= m["at"] < "10:00"]
+        level = max(m["high"] for m in first) if side == "high" else min(m["low"] for m in first)
+        far, near = level + sign * on, level - sign * back
+        answer, broke = None, False
+        for m in day:
+            if not "10:00" <= m["at"] < "14:00":
+                continue
+            top, low, o = (m["high"], m["low"], m["open"]) if side == "high" else (-m["low"], -m["high"], -m["open"])  # turned over for a low
+            lv, up, dn = sign * level, sign * far, sign * near
+            inside = False
+            if not broke:
+                if top <= lv:
+                    continue
+                broke, inside = True, o <= lv
+            if not inside and o >= up or not inside and o <= dn:
+                answer = "continuation" if o >= up else "reversal"
+            elif inside and low <= dn:
+                answer = "undecided_in_break_bar"
+            elif top >= up and low <= dn:
+                answer = "both_in_one_bar"
+            elif top >= up or low <= dn:
+                answer = "continuation" if top >= up else "reversal"
+            if answer:
+                break
+        out[d] = answer or ("neither" if broke else "")
+    return out
+
+
+def test_thirty_minute_bars_with_their_minutes_give_the_answer_of_the_minutes():
+    # a random walk of 40 trade dates, 09:30 to 14:00, a step of one to eight ticks between a minute's prices
+    r, minutes, price = np.random.default_rng(5), [], 21000.0
+    for d in days("2026-03-02", "2026-04-24"):
+        for k in range(270):
+            path = price + 0.25 * np.cumsum(r.integers(-8, 9, 4))
+            at = datetime.combine(d, time(9, 30), NY).astimezone(timezone.utc) + timedelta(minutes=k)
+            minutes.append({"d": str(d), "at": at.astimezone(NY).strftime("%H:%M"), "ts": at, "open": price, "high": max(price, *path), "low": min(price, *path), "close": float(path[-1])})
+            price = float(path[-1])
+
+    def frame(size: int) -> pl.DataFrame:
+        rows = []
+        for i in range(0, len(minutes), size):
+            g = minutes[i:i + size]
+            rows.append({"ts": g[0]["ts"], "open": g[0]["open"], "high": max(m["high"] for m in g), "low": min(m["low"] for m in g), "close": g[-1]["close"], "volume": None,
+                         "open_interest": None, "trade_date": date.fromisoformat(g[0]["d"]), "series": "NQ.b", "contract": "NQZ2026", "segment": 0, "adj": 0.0, "bar_seconds": size * 60})
+        return pl.DataFrame(rows, schema=T.FRAME_SCHEMA)
+
+    m = {"type": "level_break", "of": {"start": "09:30", "end": "10:00"}, "side": "either", "watch": {"start": "10:00", "end": "14:00"}, "continuation": 12, "reversal_to": "distance", "reversal": 12}
+    truth = {(d, side): a for side in ("high", "low") for d, a in told_by_minutes(minutes, side, 12, 12).items()}
+    by = lambda res: {(x["trade_date"], x["side"]): x["outcome"] or "" for x in res["rows"]}  # noqa: E731
+    alone, fine = measured(frame(30), m, minutes=30), measured(frame(30), m, minutes=30, finer=frame(1))
+    assert by(measured(frame(1), m, minutes=1)) == truth and by(fine) == truth and by(alone) != truth
+    a, b = alone["figures"]["all"], fine["figures"]["all"]
+    # alone, 30-minute bars leave many breaks open and those they decide lean towards going on; the bounds hold the answer of the minutes
+    assert a["undecided_in_break_bar"] + a["both_in_one_bar"] >= 20 > b["undecided_in_break_bar"] + b["both_in_one_bar"] and a["continuation_percent"] > b["continuation_percent"] + 5
+    assert a["continuation_percent_low"] <= b["continuation_percent"] <= a["continuation_percent_high"] and b["ordered_with_finer_bars"] >= 20
+
+
+def test_the_level_break_headline_bounds_both_shares_and_gives_both_intervals():
+    f = {"dates": 64, "broken": 41, "broken_percent": 100 * 41 / 64, "continuation_first": 11, "reversal_first": 5, "both_in_one_bar": 0, "undecided_in_break_bar": 25, "neither": 0,
+         "continuation_percent": 68.75, "reversal_percent": 31.25, "continuation_percent_low": 100 * 11 / 41, "continuation_percent_high": 100 * 36 / 41,
+         "reversal_percent_low": 100 * 5 / 41, "reversal_percent_high": 100 * 30 / 41}
+    rec = {"kind": "study", "plan": {"measure": {"type": "level_break"}}, "trade_dates": {"used": 64}, "figures": {"all": f},
+           "intervals": {"continuation_percent": [40.0, 90.0], "reversal_percent": [10.0, 60.0]}}
+    h = R.headline(rec)
+    assert "continuation first 68.8% (95% interval 40.0 to 90.0) and reversal first 31.2% (95% interval 10.0 to 60.0) of the 16 decided" in h
+    assert "continuation first is between 26.8% and 87.8%, and reversal first is between 12.2% and 73.2%" in h and "leans towards continuation" in h
+
+
+# ----------------------------------------------------------------------------- both studies agree where bars are missing
+@st.composite
+def studied(draw):
+    """1-minute walks of a few dates, cut short or with holes, read at 5 or 15 minutes; the minutes given as finer bars, some of them missing."""
+    size, step = draw(st.sampled_from([1, 5, 15])), draw(st.sampled_from([2, 6]))
+    r, rows, price = np.random.default_rng(draw(st.integers(0, 10_000))), [], 21000.0
+    for d in days("2026-03-05", "2026-03-11")[:draw(st.integers(2, 5))]:  # across the night New York changes its clocks and London does not
+        n = draw(st.sampled_from([120, 390, 450]))
+        hole = draw(st.sampled_from([(0, 0), (60, 90), (100, 104), (380, 450)]))
+        for k in range(n):
+            path = price + 0.25 * np.cumsum(r.integers(-step, step + 1, 3))
+            if not hole[0] <= k < hole[1]:
+                rows.append((d, k, price, max(price, *path), min(price, *path), float(path[-1])))
+            price = float(path[-1])
+    out: dict = {}
+    for d, k, o, h, l, c in rows:
+        g = out.setdefault((d, k // size), [o, h, l, c])
+        out[(d, k // size)] = [g[0], max(g[1], h), min(g[2], l), c]
+
+    def frame(items, s):
+        recs = [{"ts": datetime.combine(d, time(9, 30), NY).astimezone(timezone.utc) + timedelta(minutes=k * s), "open": o, "high": h, "low": l, "close": c, "volume": 1.0, "open_interest": None,
+                 "trade_date": d, "series": "NQ.b", "contract": "NQZ2026", "segment": 0, "adj": 0.0, "bar_seconds": 60 * s} for d, k, o, h, l, c in items]
+        return pl.DataFrame(recs, schema=T.FRAME_SCHEMA).sort("ts")
+    gone = set(draw(st.lists(st.integers(0, len(rows) - 1), max_size=30)))
+    finer = frame([x for i, x in enumerate(rows) if i not in gone], 1) if size > 1 and draw(st.booleans()) else None
+    ent = draw(st.sampled_from([{"type": "at_time", "at": "10:00"}, {"type": "every", "minutes": 15, "window": {"start": "09:30", "end": "17:45"}}]))
+    hor = draw(st.sampled_from([{}, {"until": "12:00"}, {"until": "16:00"}, {"minutes": 15}, {"minutes": 60}, {"until": {"clock": "16:00", "zone": "Europe/London"}}]))
+    dist = st.sampled_from([1, 5, 15, {"ticks": 9}, {"atr": 1.0, "atr_bars": 3}])
+    m = draw(st.sampled_from([{"type": "first_passage", "entries": ent, "horizon": hor, "target": draw(dist), "stop": draw(dist), "side": draw(st.sampled_from(["long", "short", "both", "random"]))},
+                              {"type": "excursion", "entries": ent, "horizon": hor}, {"type": "time_to_move", "entries": ent, "horizon": hor, "moves": [1, 10]},
+                              *[{"type": "level_break", "of": {"start": "09:30", "end": "10:00"}, "watch": {"start": "10:00", "end": e}, "side": draw(st.sampled_from(["high", "low", "either"])),
+                                 "continuation": draw(dist), "reversal_to": to, "reversal": draw(dist), "start": draw(st.sampled_from([None, "break_bar", "after_break_bar"]))}
+                                for e, to in (("11:15", "distance"), ("15:30", "midpoint"), ("16:00", "opposite_extreme"))]]))
+    return frame([(d, k, *v) for (d, k), v in out.items()], size), m, size, finer
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(studied())
+def test_both_studies_agree_where_bars_are_missing_and_with_finer_bars(c):
+    f, m, size, finer = c
+    measured(f, m, minutes=size, finer=finer)
+
+
+# ----------------------------------------------------------------------------- the 95% interval of a short sample
+def equity(values, trades: int = 1) -> list[dict]:
+    return [{"trade_date": f"date {k:04d}", "realised": float(v), "trades": trades} for k, v in enumerate(values)]
+
+
+def test_the_interval_of_a_short_sample_is_wide_enough():
+    # 150 made-up samples of 15 independent dates whose true average is 0: a 95% interval should hold it about 142 times (V13: about 115)
+    held = 0
+    for seed in range(150):
+        lo, hi = R.backtest_intervals(equity(np.random.default_rng(seed).normal(0, 100, 15)))["net_pnl"]
+        held += lo <= 0 <= hi
+    assert held >= 140
+    assert R.backtest_intervals(equity(np.random.default_rng(1).normal(0, 100, 14))) == {}
+
+
+def test_the_interval_does_not_end_at_the_result_because_the_best_date_came_last():
+    # 66 dates that lose 100 and a last one that makes 5,000: net -1,600. Blocks that never wrap round hardly ever drew the last date, and the interval
+    # ended at the result itself (-6,700 to -1,600), as if a better sample could not come
+    lo, hi = R.backtest_intervals(equity([-100] * 66 + [5000]))["net_pnl"]
+    assert lo < -1600 - 1000 and hi > -1600 + 1000
+
+
+def test_a_share_of_nothing_or_all_gets_the_exact_bound_and_equal_dates_get_none():
+    # both sides of the opening range passed on 20 of 20 dates: the smallest share that gives 20 of 20 at least 2.5% of the time is 0.025 ** (1 / 20) = 83.2%
+    p = T.FuturesStudy.model_validate(study({"type": "opening_range"}))
+    rows = lambda n, both: [{"trade_date": f"date {k:02d}", "up_break_time": "x", "down_break_time": "x" if k < both else None} for k in range(n)]  # noqa: E731
+    assert studies.interval(rows(20, 20), "both_percent", p) == [pytest.approx(83.16, abs=0.01), 100.0]
+    assert studies.interval(rows(20, 0), "both_percent", p) == [0.0, pytest.approx(16.84, abs=0.01)]
+    lo, hi = studies.interval(rows(20, 18), "both_percent", p)
+    assert 0 <= lo < 90 < hi <= 100  # held inside what a share can be
+    assert R.backtest_intervals(equity([-100] * 40)) == {}  # forty equal losses say nothing about how much a date can vary
+
+
+def test_a_result_says_why_it_carries_no_interval(store):
+    r = ran(backtest(), store)  # ten trade dates
+    assert r["intervals"] == {} and "No 95% interval is given: 10 trade dates are too few to tell how much the figures can vary (it takes 15)." in r["notes"]
+    r = ran(study({"type": "sessions", "windows": ["rth"]}), store)
+    assert not any(r["intervals"].values()) and any(n.startswith("No 95% interval is given: 10 trade dates are too few") for n in r["notes"])
+
+
+# ----------------------------------------------------------------------------- what a result says about its bars
+def walk(dates, minutes=1, seed=0, step=6, start=21000.0, stop_at=None) -> pl.DataFrame:
+    """A made-up price: each bar four random steps of up to `step` ticks from the last."""
+    f, r, price = flat_bars(dates, minutes, stop_at=stop_at), np.random.default_rng(seed), start
+    moves = 0.25 * np.cumsum(r.integers(-step, step + 1, (f.height, 4)).ravel()).reshape(-1, 4) + price
+    opens = np.r_[price, moves[:-1, -1]]
+    return f.with_columns(open=pl.Series(opens), high=pl.Series(np.maximum(opens, moves.max(1))), low=pl.Series(np.minimum(opens, moves.min(1))), close=pl.Series(moves[:, -1]))
+
+
+def test_a_joined_series_settles_its_bars_with_each_contracts_own_minutes(tmp_path):
+    sep, dec = days("2026-09-01", "2026-09-18"), days("2026-09-01", "2026-09-30")
+    a, b = walk(sep, seed=1, step=16), walk(dec, seed=2, step=16, start=21300.0)
+
+    def filled(name, *with_minutes):
+        fs = FuturesStore(MarketStore(tmp_path / name))
+        for sid, f in (("NQU2026", a), ("NQZ2026", b)):
+            five = f.group_by_dynamic("ts", every="5m").agg(pl.col("open").first(), pl.col("high").max(), pl.col("low").min(), pl.col("close").last(), pl.col("volume").sum())
+            for res, g in (("5m", five), *([("1m", f)] if sid in with_minutes else [])):
+                fs.write_bars("import", sid, res, g, series_kind="contract", adjustment="none", source_stamp="start")
+        return fs.m
+    p = backtest(entry={"type": "every", "minutes": 30, "window": "rth"}, exits={"stop": 5, "targets": [{"distance": 5}]}, account={"max_open_trades": 20})
+    whole, none, part = (ran(p, filled(n, *c)) for n, c in (("whole", ("NQU2026", "NQZ2026")), ("none", ()), ("part", ("NQU2026",))))
+    assert {r["series"]["id"] for r in (whole, none, part)} == {"NQ.b"} and whole["finer"]["used"] and not none["finer"]["used"]
+    # with their minutes stored the bars that reached both levels are put in order, as they are for one contract alone
+    left = lambda r: r["ambiguous"]["bars"] - r["ambiguous"]["resolved_with_finer_bars"]  # noqa: E731
+    assert none["ambiguous"]["bars"] >= 20 and none["ambiguous"]["resolved_with_finer_bars"] == 0
+    assert whole["ambiguous"]["resolved_with_finer_bars"] >= 20 and left(whole) <= 0.1 * left(none)
+    one = ran({**p, "series": {"id": "NQZ2026"}, "period": {"start": "2026-09-14"}}, MarketStore(tmp_path / "whole"))
+    exits = lambda r, of: [(t["entry_time"], t["exit_reason"], t["pnl"], t["ambiguous"]) for t in r["_trades"] if t["contract"] == of and t["entry_trade_date"] >= "2026-09-14"]  # noqa: E731
+    assert exits(whole, "NQZ2026") == exits(one, "NQZ2026") and len(exits(one, "NQZ2026")) > 100
+    # and the result says when they are not: for both contracts, or for the one that has none
+    said = lambda r: [n for n in r["notes"] if "put in order" in n]  # noqa: E731
+    assert said(none) == [f"{none['ambiguous']['bars']} bars that reached two levels could not be put in order, so both orders are given: no finer bars were used: nothing finer "
+                          "than 5-minute bars is stored for NQU2026 and NQZ2026."]
+    assert part["finer"]["without"] == ["NQZ2026"] and any("except for NQZ2026, which has none" in n for n in said(part))
+    assert left(whole) < left(part) < left(none)
+
+
+def test_a_level_break_study_reads_the_stored_minutes_and_says_so(tmp_path):
+    m, f = MarketStore(tmp_path / "m"), walk(days("2026-10-05", "2026-10-30"), seed=3)
+    FuturesStore(m).write_bars("import", "NQZ2026", "1m", f, series_kind="contract", adjustment="none", source_stamp="start")
+    p = lambda size: study({"type": "level_break", "of": {"start": "09:30", "end": "10:00"}, "watch": {"start": "10:00", "end": "16:00"}, "continuation": 12, "reversal_to": "distance",  # noqa: E731
+                            "reversal": 12}, bar_minutes=size)
+    coarse, fine = ran(p(30), m), ran(p(1), m)
+    keys = ("broken", "continuation_first", "reversal_first", "continuation_percent", "reversal_percent")
+    assert {k: coarse["figures"]["all"][k] for k in keys} == {k: fine["figures"]["all"][k] for k in keys} and coarse["finer"] == {
+        "used": True, "res": "1m", "without": [], "words": "the stored 1-minute bars were read for this"}
+    n = coarse["figures"]["all"]["ordered_with_finer_bars"]
+    assert n >= 10 and f"{n} bars that reached two levels were put in order: the stored 1-minute bars were read for this." in coarse["notes"]
+    assert set(coarse["intervals"]) == {"broken_percent", "continuation_percent", "reversal_percent"}
+
+
+def test_a_result_names_the_trade_dates_whose_bars_stop_early(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-16", "2026-12-04"), stop_at={date(2026, 11, 26): time(13), date(2026, 11, 27): time(13, 15)})
+    r = ran(backtest(), m)  # flat at 16:00; nothing else is ever reached in this quiet market
+    by = {t["trade_date"]: (t["exit_reason"], t["exit_time"][11:16]) for t in r["_trades"]}
+    assert by["2026-11-25"] == ("flat_at", "21:00") and by["2026-11-26"] == ("data_end_early", "18:00") and by["2026-11-27"] == ("data_end_early", "18:15")
+    assert any(n.startswith("2 trades were closed before the planned time") and n.endswith("2026-11-26, 2026-11-27.") for n in r["notes"])
+    assert tools.brief(r)["exits"]["data_end_early"]["trades"] == 2 and "early close" in tools.brief(r)["exits"]["data_end_early"]["closed_by"]
+    r = ran(backtest(exits={"stop": 20}), m)  # held to the end of the session, whenever that is: a rule kept, on two dates that end early
+    assert {t["exit_reason"] for t in r["_trades"]} == {"session_end"}
+    assert any("2 trades held to the end of the session ended before the usual 17:00 New York time" in n and "2026-11-26 at 13:00, 2026-11-27 at 13:15" in n for n in r["notes"])
+
+
+def test_a_partial_target_that_took_the_whole_trade_is_said(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    FuturesStore(m).write_bars("import", "NQZ2026", "1m", walk(days("2026-10-05", "2026-10-30"), seed=3), series_kind="contract", adjustment="none", source_stamp="start")
+    # $1,000 at a stop of 45 points ($909.50 a contract with a tick of slippage and two commissions) buys one contract: half of it cannot be closed
+    r = ran(backtest(exits={"stop": 45, "targets": [{"distance": 10, "fraction": 0.5}], "flat_at": "16:00"}, size={"risk_dollars": 1000}, bar_minutes=1), m)
+    by = [t["exit_reason"] for t in r["_trades"]]
+    assert {t["contracts"] for t in r["_trades"]} == {1} and len(by) == 20 > by.count("target") > 10
+    assert any(n.startswith(f"On {by.count('target')} trades the target closed the whole position, not 50% of it") for n in r["notes"])
+
+
+def test_why_no_trade_was_made_is_said_in_words(store):
+    lead = tools.empty_lead({"kind": "backtest", "entries": {"skipped": {"after_flat": 80, "no_bar": 3, "market_closed": 1}}})
+    assert lead == ("No trade was made: every entry was skipped (80 because they come at or after the flat time; 3 because no bar starts within five minutes of them; "
+                    "1 because the market is closed at that time (17:00 to 18:00 New York time)).")
+    assert set(tools.SKIP_WORDS) == set(T.SKIP_REASONS) and set(tools.EXIT_WORDS) == set(T.EXIT_REASONS) and set(tools.LEFT_OUT_WORDS) == set(T.LEFT_OUT)

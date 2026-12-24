@@ -252,14 +252,27 @@ class FuturesStore:
         frame = to_frame(self._read_stored(key), info)
         return continuous.locate_rolls(frame, info, specs.get(info.root, self.m), pl.read_parquet(rf) if rf.exists() else None)[1]
 
-    def finer(self, info: T.SeriesInfo, start: date, end: date) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
-        """The finest stored bars of the same series (same provider) below info.bar_seconds that divide it."""
-        cands = [k for k in self.keys() if k.symbol == info.series_id and k.provider == info.provider
-                 and T.BAR_SIZES[k.res] < info.bar_seconds and info.bar_seconds % T.BAR_SIZES[k.res] == 0]
-        if not cands:
+    def finer(self, info: T.SeriesInfo, start: date, end: date, frame: pl.DataFrame | None = None) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
+        """The finest stored bars below info.bar_seconds that divide it, of the same series and source. For a series joined from contracts
+        (`frame`: the bars read) those of each contract on the trade dates it is read for, at the one size most of them are stored at;
+        `contracts` of the info given back names the contracts that have them. Stored sizes only: made from finer ones, a bar hides a hole."""
+        def held(sid: str) -> dict[int, DatasetKey]:
+            return {T.BAR_SIZES[k.res]: k for k in self.keys() if k.symbol == sid and k.provider == info.provider
+                    and T.BAR_SIZES[k.res] < info.bar_seconds and info.bar_seconds % T.BAR_SIZES[k.res] == 0}
+        if info.kind != "built_continuous":
+            got = held(info.series_id)
+            return self.load(T.SeriesRef(info.provider, info.series_id), got[min(got)].res, start, end) if got else None
+        spans = {r["contract"]: (r["lo"], r["hi"]) for r in frame.group_by("contract").agg(pl.col("trade_date").min().alias("lo"), pl.col("trade_date").max().alias("hi"))
+                 .sort("lo").iter_rows(named=True)} if frame is not None else {}
+        have = {c: held(c) for c in spans}
+        sizes = [x for h in have.values() for x in h]
+        if not sizes:
             return None
-        k = min(cands, key=lambda k: T.BAR_SIZES[k.res])
-        return self.load(T.SeriesRef(k.provider, k.symbol), k.res, start, end)
+        size = min(set(sizes), key=lambda x: (-sizes.count(x), x))
+        names = [c for c in spans if size in have[c]]
+        parts = [self.load(T.SeriesRef(info.provider, c), have[c][size].res, *spans[c]) for c in names]
+        return (pl.concat([f for f, _ in parts]).sort("ts"),
+                T.SeriesInfo(**{**asdict(parts[0][1]), "series_id": info.series_id, "kind": info.kind, "contract": None, "contracts": tuple(names)}))
 
     def fingerprint(self, keys: list[DatasetKey], spec, series: T.Series | None = None) -> str:
         parts = sorted(f"{k.id}:{self.m.head(k).get('version', '')}" for k in keys)

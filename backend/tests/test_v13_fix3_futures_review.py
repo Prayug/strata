@@ -277,11 +277,15 @@ def test_backtest_headline_names_commission_and_slippage_and_short_history_note_
 
 
 def test_backtest_interval_is_a_moving_block_bootstrap_over_trade_dates():
-    """SYNTHETIC equity rows: 12 dates alternately +100 and -100, one trade each. Every draw sums 12 dates; the interval straddles zero."""
-    eq = [{"trade_date": f"2026-01-{k + 1:02d}", "realised": 100.0 if k % 2 == 0 else -100.0, "trades": 1} for k in range(12)]
+    """SYNTHETIC equity rows: 20 dates alternately +100 and -100, one trade each. V14 (FU11): the runs of five wrap round and the ends are
+    widened by Student's t, from 15 dates on (this test had 12, and none was given only under 10: at that size the old interval held the truth
+    about 6 times in 10). By hand: a run of five neighbours sums to +100 or -100, a draw is four runs, so the draws are -400, -200, 0, 200, 400
+    with chances 1, 4, 6, 4, 1 in 16 and the 2.5% points are -400 and 400. Widened by t(0.975, 3) / 1.96 x sqrt(4 / 3) = 1.6237 x 1.1547 = 1.8749."""
+    eq = [{"trade_date": f"2026-01-{k + 1:02d}", "realised": 100.0 if k % 2 == 0 else -100.0, "trades": 1} for k in range(20)]
     iv = R.backtest_intervals(eq)
-    assert iv["net_pnl"][0] < 0 < iv["net_pnl"][1] and -100 <= iv["average_trade"][0] < 0 < iv["average_trade"][1] <= 100
-    assert R.backtest_intervals(eq[:9]) == {}  # under 10 trade dates no interval
+    assert iv["net_pnl"] == [pytest.approx(-749.97, abs=0.01), pytest.approx(749.97, abs=0.01)]
+    assert iv["average_trade"] == [pytest.approx(-37.50, abs=0.01), pytest.approx(37.50, abs=0.01)]
+    assert R.backtest_intervals(eq[:14]) == {}  # under 15 trade dates no interval
 
 
 def test_one_contract_with_two_half_targets_is_noted():

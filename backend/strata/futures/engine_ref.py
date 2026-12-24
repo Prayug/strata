@@ -628,13 +628,14 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                     reasons.append("end_of_data")
                 if reasons:
                     why = next(x for x in TIME_EXIT_ORDER if x in reasons)
-                    # rule 9: if the time this exit was for is still more than a bar away, the bars simply stop: for good at the data's last
-                    # bar, for this trade date (an early close) or for a while (missing bars) at any other
+                    # rule 9: if the time this exit was for is still ahead, the bars simply stop: for good at the data's last bar (more than a bar
+                    # ahead), for this trade date (an early close) or for a while (missing bars) at any other, where a few minutes without a
+                    # trade are ordinary
                     meant = {"max_minutes": p.max_end, "session_end": _moment_on("17:00", "America/New_York", d),
                              "flat_at": _moment_on(ex.flat_at.clock, ex.flat_at.zone, d) if ex.flat_at is not None else None}.get(why)
                     if i == n - 1 and meant is not None and meant - end > bar:
                         why = "end_of_data"
-                    elif why in ("max_minutes", "flat_at") and _closing_before(meant) - end > bar:
+                    elif why in ("max_minutes", "flat_at") and _closing_before(meant) - end > grace:
                         why = "data_end_early"
                     exit_fill(p, i, c - p.side * slip * tick, p.qty, why, slip)
             p.stand = (stand_stop, stand_tmin)
