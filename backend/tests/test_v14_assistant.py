@@ -209,7 +209,8 @@ def asked(monkeypatch):
 
 @pytest.fixture
 def older(tmp_settings, monkeypatch, asked):  # noqa: F811
-    """The older notebook's own routes, with a key and a spending limit from before Claude Code was chosen, and no market data."""
+    """The older notebook's own routes, with a key and a spending limit from before Claude Code was chosen, and no market data.
+    It is online, so the owner's own Claude Code program is put out of reach: the settings name one that is not there."""
     from fastapi.testclient import TestClient
 
     from strata.api import settings as S
@@ -217,6 +218,9 @@ def older(tmp_settings, monkeypatch, asked):  # noqa: F811
     from strata.core import offline
     for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(k, raising=False)
+    S.set_setting("claude_code.path", str(tmp_settings / "no-such-program"))
+    CC.forget_status()
+    assert CC.find_program() is None, "the status asks a program that is found for its version and its sign-in"
     monkeypatch.setattr(offline, "stand_ins", False)  # the real rule: offline is offline, also in a test
     monkeypatch.delenv("STRATA_OFFLINE")
     S.set_secret("ANTHROPIC_API_KEY", "not-a-real-key-0000")
