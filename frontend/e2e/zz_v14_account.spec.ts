@@ -2,24 +2,13 @@
    XYZ, hand-written prices), so no figure here is a market result: the tests read the server's own answer and check that the page says the
    same, opens any start, keeps its place in the address, and never shows an answer as if it belonged to other settings. */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { seeded } from "./seeded";
 
-const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../backend");
-const venv = path.join(backend, ".venv/bin/python");
-const python = process.env.STRATA_PYTHON || (fs.existsSync(venv) ? venv : "python");
 const RULES = { starting_balance: 50000, profit_target: 3000, drawdown: { kind: "trailing_end_of_day", amount: 2000 } };
 
-// the stored backtests are the ones e2e_seed --v12 writes; they are written here when this file runs on its own
-test.beforeAll(async ({ request }) => {
-  test.setTimeout(300_000);
-  const r = await request.get("/api/lib/entries?kind=backtest&limit=50");
-  if (!((await r.json()).entries as { ref: string }[]).some((e) => e.ref.startsWith("result:"))) {
-    execFileSync(python, ["-m", "tests.e2e_seed", "--v12", process.env.E2E_DATA_DIR!], { cwd: backend, stdio: "pipe", timeout: 280_000 });
-  }
-});
+test.beforeAll(async ({ request }) => { test.setTimeout(300_000); await seeded(request); });
 
 async function aBacktest(request: APIRequestContext): Promise<string> {
   const r = await request.get("/api/lib/entries?kind=backtest&limit=50");

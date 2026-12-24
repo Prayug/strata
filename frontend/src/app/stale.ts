@@ -31,7 +31,7 @@ export function undecided(stale: unknown): boolean {
 /** One line beside a result in a list. */
 const LINE: Record<Level, string> = {
   affected: "May change: a correction made since applies to it",
-  data: "May change: its stored prices are not what they were",
+  data: "May change: the stored prices have grown or changed since",
   recheck: "Withheld when it was made; run again it may be confirmed",
   report: "Its figures stand; run again it says more about its trades",
   older: "Made with an earlier version; no known mistake applies",
@@ -42,7 +42,7 @@ export const staleLine = (stale: unknown): string => (undecided(stale) ? "May ch
 /** The first sentence on the result itself. */
 const NOTICE: Record<Level, string> = {
   affected: "A mistake that has been corrected since applies to it.",
-  data: "The stored prices it was calculated from are not what they were.",
+  data: "The stored prices have grown or changed since it was calculated.",
   recheck: "It was withheld. A correction made since may let it be confirmed.",
   report: "Its figures stand. A new run says more about some of its trades.",
   older: "It was made with an earlier version of the calculation. No known mistake applies to it.",
@@ -53,7 +53,7 @@ export const staleNotice = (stale: unknown): string => (undecided(stale) ? "A co
 /** The end of a sentence that names the result: "The backtest behind these figures ...". */
 const BECAUSE: Record<Level, string> = {
   affected: "may change: a correction made since applies to it",
-  data: "may change: its stored prices are not what they were",
+  data: "may change: the stored prices have grown or changed since",
   recheck: "was withheld, and may be confirmed when it is run again",
   report: "still stands; run again it says more about its trades",
   older: "was made with an earlier version; no known mistake applies to it",
@@ -62,11 +62,11 @@ const BECAUSE: Record<Level, string> = {
 /** `many`: the sentence names several results. */
 export function staleBecause(stale: unknown, many = false): string {
   const said = undecided(stale) ? "may change: a correction made since may apply to it" : BECAUSE[levelOf(stale) ?? "unknown"];
-  return many ? said.replace(/ to it$/, " to them").replace(": its ", ": their ") : said;
+  return many ? said.replace(/ to it$/, " to them") : said;
 }
 
 /** The choices of a filter. */
 export const AGE: Record<Level | "current", string> = {
-  current: "up to date", affected: "may change: a correction applies", data: "may change: other prices are stored", recheck: "withheld, may be confirmed now",
+  current: "up to date", affected: "may change: a correction applies", data: "may change: stored prices grew or changed", recheck: "withheld, may be confirmed now",
   report: "stands; a new run says more", older: "made by an earlier version", unknown: "may be out of date",
 };

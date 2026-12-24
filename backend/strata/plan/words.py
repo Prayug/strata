@@ -18,6 +18,8 @@ import re
 from functools import lru_cache
 from typing import Any, Callable
 
+from strata.plan.insight import times_in_100
+
 STALE_IN_LABEL = re.compile(r"\d|%|\$|commission|slippage|\bcosts?\b|\bfees?\b|\bfree\b", re.I)
 ALWAYS = re.compile(r"\balways\b|\bevery (day|session|time)\b|\bbaseline\b|\bbenchmark\b|\bcoin ?flip\b", re.I)
 DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday"}
@@ -27,10 +29,19 @@ MAX = 118
 
 # ----------------------------------------------------------------------------- numbers
 def money(x: float, cents: bool | None = None) -> str:
-    """Whole dollars from $1,000 up, cents below, a real minus sign."""
+    """Whole dollars from $1,000 up, cents below, a real minus sign. An amount is first taken to the cent it is: a sum of prices comes out as
+    48.50000000001 as easily as 48.5, and one page must not call it $49 in one place and $48 in the next (moneyWhole of the pages does the same)."""
+    x = round(x, 2)
     cents = abs(x) < 1000 if cents is None else cents
     text = f"{abs(x):,.2f}" if cents else f"{abs(x):,.0f}"
     return ("\u2212" if x < 0 and text.strip("0.,") else "") + "$" + text
+
+
+def alike(*amounts: float | None):
+    """One way of writing the amounts of a sentence, so that they can be added up as they are read: with cents when all of them are below $1,000,
+    in whole dollars when any is above."""
+    small = all(abs(x) < 1000 for x in amounts if x is not None)
+    return lambda x: money(x, small)
 
 
 def plain(x: float) -> str:
@@ -865,6 +876,21 @@ def _half(p: float) -> str:
     return f"{percent(p)} of the time"
 
 
+def _often(f: dict, plain_words: str = "") -> str:
+    """How often: "about half the time: 497 of 978 days (50.8%)"; where no such words fit, the count and the share alone."""
+    words, count = _half(f["percent"]), f"{f['k']:,} of {f['n']:,} days ({percent(f['percent'])})"
+    return f"on {count}" if words.endswith("% of the time") else f"{words}: {count}"
+
+
+def after_costs(costs: float | None) -> str:
+    """" after costs", or nothing where none were counted: a profit without costs is not one after them."""
+    return "" if costs is not None and abs(costs) < 0.005 else " after costs"
+
+
+def none_counted(net: float) -> str:
+    return f"No commission and no slippage were counted, so a real account would have {'kept less' if net >= 0 else 'lost more'}."
+
+
 def _paired(raw: Any, a: str, b: str) -> dict | None:
     """The days two rules disagreed about, from the stored lists of days each was right on. Two rules judged on the same days
     are not two samples: only the days on which one was right and the other wrong say anything about which is better, and if
@@ -906,7 +932,7 @@ def _study_conclusion(record: dict) -> dict | None:
         name, other = str(pair[0]["label"]), str(pair[1]["label"])
         gap = a["percent"] - b["percent"]
         days = a["k"] - b["k"]
-        lead = f"\u201c{_cap(name)}\u201d was right {_half(a['percent'])}: {a['k']:,} of {a['n']:,} days ({percent(a['percent'])})."
+        lead = f"\u201c{_cap(name)}\u201d was right {_often(a)}."
         if not days:
             second = f"\u201c{_cap(other)}\u201d was right exactly as often."
         else:
@@ -921,18 +947,36 @@ def _study_conclusion(record: dict) -> dict | None:
         return {"lead": lead, "second": second, "why": why, "asked": name, "benchmark": other, "gap_points": round(gap, 2), "paired": two}
     f = m.get("figure") or {}
     if f.get("type") == "frequency" and f.get("n") and not m.get("groups"):
-        lead = f"It happened {_half(f['percent'])}: {f['k']:,} of {f['n']:,} days ({percent(f['percent'])})."
+        lead = f"It happened {_often(f)}."
         b, second, why = f.get("against_other_sessions") or {}, None, None
         if b.get("other_n") and b.get("other_percent") is not None and b["other_n"] >= 20:
             gap = f["percent"] - b["other_percent"]
             second = (f"On all the other days it happened {percent(b['other_percent'])} of the time ({b['other_k']:,} of {b['other_n']:,}), "
                       f"a difference of {abs(gap):.1f} percentage points.")
             if isinstance(b.get("p_value"), (int, float)):
-                why = ("A gap this size is what chance alone would often give, so the condition is not shown to matter." if b["p_value"] > 0.05 else
-                       "Chance alone would rarely give a gap this size. It is still one test of one past period.")
+                # the chance itself, not only "often" or "rarely": it is what the sentence can be challenged with
+                why = f"If the condition made no difference, a gap this large would still turn up {times_in_100(b['p_value'])}" + (
+                    ", so it is not shown to matter." if b["p_value"] > 0.05 else ". It is still one test of one past period.")
         return {"lead": lead, "second": second, "why": why, "asked": None, "benchmark": "the other days" if second else None,
                 "gap_points": None}
     return None
+
+
+def unpaid(entries: Any) -> int:
+    """How many entries the plan asked for that the account could not pay for."""
+    skipped = entries.get("skipped") if isinstance(entries, dict) else None
+    return sum(int(s.get("count") or 0) for s in skipped or [] if isinstance(s, dict) and "buying power" in str(s.get("reason")))
+
+
+def ran_short(entries: Any, account: Any) -> str | None:
+    """Said beside a total that stops short: it is that of the trades the account could still pay for, not of the rule."""
+    n = unpaid(entries)
+    if not n:
+        return None
+    start, end = (account.get(k) for k in ("start", "end")) if isinstance(account, dict) else (None, None)
+    if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end < start / 10:
+        return f"That used up the account: {money(end)} of {money(start)} was left, and {_n(n, 'entry', 'entries')} could not be paid for."
+    return f"{_n(n, 'entry', 'entries')} {'was' if n == 1 else 'were'} skipped because the account could not pay for {'it' if n == 1 else 'them'}."
 
 
 def _backtest_conclusion(record: dict) -> dict | None:
@@ -943,16 +987,18 @@ def _backtest_conclusion(record: dict) -> dict | None:
         return None
     costs = f.get("total_costs")
     gross = net + costs if costs is not None else None
-    did = "broke even" if abs(net) < 0.005 else f"{'made' if net > 0 else 'lost'} {money(abs(net))}"
-    lead = f"It {did} after costs on {_n(int(n), 'trade')}."
-    second = None
+    say = alike(net, gross, costs)
+    did = "broke even" if abs(net) < 0.005 else f"{'made' if net > 0 else 'lost'} {say(abs(net))}"
+    lead = f"It {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
+    second = None if after_costs(costs) else none_counted(net)
     if gross is not None and costs:
         if net < 0 <= gross:
-            second = f"Before costs it was ahead by {money(gross)}: {money(costs)} of commissions and slippage took more than all of it."
+            second = f"Before costs it was ahead by {say(gross)}: {say(costs)} of commissions and slippage took more than all of it."
         elif net < 0:
-            second = f"It was already losing {money(abs(gross))} before any cost; costs added {money(costs)}."
+            second = f"It was already losing {say(abs(gross))} before any cost; costs added {say(costs)}."
         else:
-            second = f"Before costs it made {money(gross)}; costs took {money(costs)}."
+            second = f"Before costs it made {say(gross)}; costs took {say(costs)}."
+    second = " ".join(x for x in (ran_short(bt.get("entries"), bt.get("account")), second) if x) or None
     iv = f.get("average_pnl_interval_95") or []
     why = None
     if len(iv) == 2 and None not in iv:

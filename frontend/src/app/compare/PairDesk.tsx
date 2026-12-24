@@ -4,7 +4,7 @@ import { useMemo, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTrade, useTrades, type TradeView } from "@/pages/v12/api";
 import { date as fmtDate, int, moneySigned } from "@/pages/v12/format";
-import { closedSentence, tradedWords, tradeSentence, type Row } from "@/pages/v12/TradeSheet";
+import { closedSentence, tradedWords, tradeSentence, type Row } from "../result/trade";
 import { DayChart, type DayMark, type DayPane } from "../charts/DayChart";
 import { useChoice, useRested, type Change } from "../choice";
 import { dateMatches, sortFrom, sortTo } from "../result/desk";

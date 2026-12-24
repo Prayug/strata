@@ -3,7 +3,7 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { BacktestView as BV, ResultView } from "@/pages/v12/api";
-import { CalendarSection, CarefulSection, drawdownBasis, ExitsSection, MoneySection, SkippedSection } from "@/pages/v12/BacktestView";
+import { CalendarSection, carefulOf, CarefulSection, drawdownBasis, ExitsSection, MoneySection, moneyShown, SkippedSection } from "@/pages/v12/BacktestView";
 import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { Account } from "./Account";
 import { Fold } from "../Fold";
@@ -31,7 +31,7 @@ export function BacktestBody({ v }: { v: ResultView }) {
     );
   }
   const what = (bt as BV & { what_if?: WhatIfView | null }).what_if ?? null;
-  const cautions = (bt.insight?.findings ?? []).filter((f) => f.tone === "caution").length;
+  const careful = carefulOf(bt), cautions = careful.list.filter((f) => f.tone === "caution").length;
   return (
     <div className="res-body" data-testid="backtest-view">
       <div className={what ? "two" : undefined}>
@@ -42,9 +42,9 @@ export function BacktestBody({ v }: { v: ResultView }) {
       <Skipped bt={bt} />
       <TradeDesk v={v} bt={bt} />
       <div className="folds">
-        <Fold q={`What to be careful about${cautions ? ` (${cautions})` : ""}`} testid="bt-findings-fold"><CarefulSection bt={bt} /></Fold>
-        <Fold q="Where the money went, and how targets and stops were checked" testid="bt-costs-fold"><MoneySection bt={bt} /></Fold>
-        <Fold q="Months and years" testid="bt-calendar-fold"><CalendarSection bt={bt} /></Fold>
+        {(careful.list.length > 0 || careful.last) && <Fold q={`What to be careful about${cautions ? ` (${cautions})` : ""}`} testid="bt-findings-fold"><CarefulSection bt={bt} /></Fold>}
+        {bt.costs && moneyShown(bt) && <Fold q="Where the money went, and how targets and stops were checked" testid="bt-costs-fold"><MoneySection bt={bt} /></Fold>}
+        {((bt.monthly?.length ?? 0) > 0 || (bt.yearly?.length ?? 0) > 0) && <Fold q="Months and years" testid="bt-calendar-fold"><CalendarSection bt={bt} /></Fold>}
         <Fold q="How the trades were closed" testid="bt-exits-fold"><ExitsSection view={v} bt={bt} onShow={(k) => show({ exit: k })} onShowReason={(r) => show({ rule: r })} /></Fold>
         <Fold q="What was skipped, and why" testid="bt-skipped-fold"><SkippedSection bt={bt} /></Fold>
       </div>
@@ -69,7 +69,7 @@ function Facts({ v, bt }: { v: ResultView; bt: BV }) {
       {c && [c.before_costs, c.slippage, c.commissions, c.net].every(ok) && (
         <p className="sum" data-testid="money-line">
           <span>Before costs <b className={tone(c.before_costs)}>{moneySigned(c.before_costs, true)}</b></span> <span>slippage <b>{moneySigned(-c.slippage, true)}</b></span> <span>commissions <b>{moneySigned(-c.commissions, true)}</b></span>{" "}
-          <span>after costs <b className={tone(c.net)}>{moneySigned(c.net, true)}</b></span>{ok(start) && ok(end) && <span className="q">The account went from {moneyTrade(start)} to {moneyTrade(end)}.</span>}
+          <span>after costs <b className={tone(c.net)}>{moneySigned(c.net, true)}</b></span>{" "}{ok(start) && ok(end) && <span className="q">The account went from {moneyTrade(start)} to {moneyTrade(end)}.</span>}
         </p>
       )}
     </>

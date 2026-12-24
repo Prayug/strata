@@ -137,7 +137,7 @@ function OpenDay({ v, m, day, moving, row, columns, groups, words, at, of, go, n
   const d = (b as (BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null }) | null)?.day;
   const pane: DayPane = { id: "u", name: symbol, bars: bars as DayPane["bars"], height: 300, lines: typeof prev === "number" ? [{ price: prev, label: "previous close" }] : [],
     empty: d ? `No one-minute prices are stored for this day. Its daily record: open ${price(d.open)}, high ${price(d.high)}, low ${price(d.low)}, close ${price(d.close)}.` : "No one-minute prices are stored for this day." };
-  const said = groups.map((g) => ({ label: g.label, on: g.values ? (day in g.values ? valueIn(m.value_kind, g.values[day]) : null) : g.hit?.includes(day) ? "right" : g.miss?.includes(day) ? "wrong" : g.unknown?.includes(day) ? "not known" : null })).filter((x) => x.on !== null);
+  const said = groups.map((g) => ({ label: g.label, on: g.values ? (day in g.values ? valueIn(m.value_kind, g.values[day]) : null) : g.hit?.includes(day) ? words.hit.toLowerCase() : g.miss?.includes(day) ? words.miss.toLowerCase() : g.unknown?.includes(day) ? "not known" : null })).filter((x) => x.on !== null);
   return (
     <article className="open" data-testid="open-day" data-day={day} aria-busy={!q.data || moving || undefined}>
       <header>

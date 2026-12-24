@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clock, date, dateRange, duration, fixedLikeServer, int, measureValue, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, num, pct, pctSigned, plural, points, price, timeNY, when, whenShort } from "./format";
+import { clock, date, dateRange, duration, fixedLikeServer, int, measureValue, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, moneyWhole, num, pct, pctSigned, plural, points, price, timeNY, when, whenShort, moneyEach } from "./format";
 
 test("money: the sign before the dollar, two decimals below 10,000, none above, never a negative zero", () => {
   assert.equal(money(-2351.9), "-$2,351.90");
   assert.equal(money(12480.4), "$12,480");
   assert.equal(money(-0.004), "$0.00");
+  // 48.5 added up from its trades: one page once called the same loss $49 and $48
+  assert.equal(moneyWhole(-48.50000000000001), "-$48");
+  assert.equal(moneyWhole(-48.49999999999999), "-$48");
+  assert.equal(moneyWhole(-48.51), "-$49");
   assert.equal(moneyTrade(-13974.925), "-$13,974.92");     // a tie goes to the even digit, as the server writes it
   assert.equal(moneySigned(310), "+$310.00");
   assert.equal(moneySigned(-42.5), "-$42.50");
   assert.equal(moneySigned(0), "$0.00");
   assert.equal(price(0.005), "$0.005");
+});
+
+test("what a point is worth keeps its cents only when there are any: MYM is $0.50 a point, never $1", () => {
+  assert.deepEqual([20, 0.5, 1.25, 1000].map(moneyEach), ["$20", "$0.50", "$1.25", "$1,000"]);
 });
 
 test("what is not known is a dash and never 0", () => {

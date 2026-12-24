@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PLANS = JSON.parse(fs.readFileSync(path.resolve(here, "../../backend/tests/plan_changes.json"), "utf8"));
 const SID = "e2e14c0ffee0";
-const A = "a1".repeat(6), B = "b2".repeat(6), C = "c3".repeat(6);
+const A = "a1".repeat(6), B = "b2".repeat(6);
 const READY = { engine: "claude_code", chosen: true, claude_code: { found: true, version: "2.1.339 (Claude Code)", signed_in: true, ready: true, problem: null, what_to_do: null } };
 const SIGNED_OUT = { engine: "claude_code", chosen: true, sign_in_here: true, claude_code: { found: true, version: "2.1.339 (Claude Code)", signed_in: false, ready: false,
   problem: "Claude Code is not signed in on this computer.", what_to_do: "Press Sign in to Claude: Claude Code's own sign-in opens in a Terminal window." } };

@@ -273,21 +273,22 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     if not ranked:
         return {"lead": "None of these made a trade.", "second": None, "why": None}
     best, trades = ranked[0], lambda i: f"{i['trades']:,} trade{'' if i['trades'] == 1 else 's'}"  # noqa: E731
+    after = " after costs" if any(W.after_costs(i.get("costs")) for i in ranked) else ""
     won = [i for i in ranked if i["net"] > 0]
     if n == 2:
         a, b = ranked[0], ranked[-1]
         if abs(a["net"] - b["net"]) < 0.005:
-            lead = f"Both made the same: {_money(a['net'])} after costs."
+            lead = f"Both made the same: {_money(a['net'])}{after}."
         elif len(won) == 1:
-            lead = f"{full(a)} made {_money(a['net'])} after costs; {full(b)} lost {_money(abs(b['net']))}."
+            lead = f"{full(a)} made {_money(a['net'])}{after}; {full(b)} lost {_money(abs(b['net']))}."
         else:
-            lead = f"{full(a)} {'made more' if won else 'lost less'}: {_money(a['net'])} after costs, against {_money(b['net'])}."
+            lead = f"{full(a)} {'made more' if won else 'lost less'}: {_money(a['net'])}{after}, against {_money(b['net'])}."
     elif not won:
-        lead = f"All {_count(n)} lost money after costs. {full(best)} lost least: {_money(abs(best['net']))} on {trades(best)}."
+        lead = f"All {_count(n)} lost money{after}. {full(best)} lost least: {_money(abs(best['net']))} on {trades(best)}."
     elif len(won) == 1:
-        lead = f"Only one of the {_count(n)} made money after costs. {full(best)} made {_money(best['net'])} on {trades(best)}."
+        lead = f"Only one of the {_count(n)} made money{after}. {full(best)} made {_money(best['net'])} on {trades(best)}."
     else:
-        lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {_count(n)} made money after costs. {full(best)} made most: {_money(best['net'])} on {trades(best)}."
+        lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {_count(n)} made money{after}. {full(best)} made most: {_money(best['net'])} on {trades(best)}."
 
     told = [p for p in pairs if (p.get("every") or {}).get("p_adjusted") is not None]
     clear = [p for p in told if p["every"]["p_adjusted"] < ENOUGH]
@@ -325,6 +326,12 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
         why = f"{lead_days}. On the {same} {'both' if n == 2 else 'all of them'} traded, {tail}" + ("" if n == 2 or first == best["id"] or len(up) not in (0, n) else f", and {name[first]} did best") + "."
     elif not common["sessions"]:
         why = "There is no day on which all of them traded, so their totals come from different days."
+    if not after:
+        why = " ".join(x for x in (why, "No commission and no slippage were counted for any of them, so real accounts would have done worse.") if x)
+    short = [i for i in items if i.get("unpaid")]
+    if short:   # a total that stops where the money did is no measure of the rule
+        why = " ".join(x for x in (f"{_list([i['letter'] for i in short])} could not pay for every entry ({_list([format(i['unpaid'], ',') for i in short])} left out), so "
+                                   f"{'its total stops' if len(short) == 1 else 'their totals stop'} short.", why) if x)
     return {"lead": lead, "second": second, "why": why}
 
 
@@ -382,7 +389,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
         r = by[it["id"]]
         skipped = [s for s in (r.get("entries") or {}).get("skipped") or [] if isinstance(s, dict)]
         f = v["scopes"]["full"]["items"][it["id"]]
-        it.update({"letter": called[it["id"]], "name": named[it["id"]], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None,
+        it.update({"unpaid": W.unpaid(r.get("entries")), "letter": called[it["id"]], "name": named[it["id"]], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
                    "trades": f["trades"], "could_not": {"count": sum(int(s.get("count") or 0) for s in skipped), "reasons": [{"words": _reason(s.get("reason") or ""), "count": s.get("count")} for s in skipped[:4]]},
                    "what_if": whatif.rows(r)})
     union = sorted(set().union(*[set(pnl[i]) | could_not[i][0] for i in ids]))

@@ -1,7 +1,7 @@
 /* What is drawn of one trade: the price of what it was about, each option's own trades, and when it was opened and closed. */
 import type { TradeView } from "@/pages/v12/api";
 import { nyUnix } from "@/pages/v12/StudyView";
-import { optPrice } from "@/pages/v12/TradeSheet";
+import { optPrice } from "./trade";
 import type { DayMark, DayPane } from "../charts/DayChart";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);

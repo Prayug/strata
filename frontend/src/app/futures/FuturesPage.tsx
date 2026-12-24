@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { ago } from "@/lib/format";
 import { askClaudeCode, useEntries } from "@/pages/v12/api";
-import { date, dateRange, int, moneySigned, moneyTrade, plural } from "@/pages/v12/format";
+import { date, dateRange, int, moneySigned, plural, moneyEach } from "@/pages/v12/format";
 import { AskBox, type AskBoxHandle } from "../AskBox";
 import { useChoice, useRested } from "../choice";
 import { FieldBox } from "../Fields";
@@ -21,7 +21,6 @@ import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const dollars = (x: number) => moneyTrade(x).replace(/\.00$/, "");
 
 export default function FuturesPage() {
   const q = useOverview(), o = q.data;
@@ -53,7 +52,7 @@ function Page({ o }: { o: Overview }) {
         {o.series.length > 0 && <Fold plain q={`What is stored (${plural(o.series.length, "series", "series")}), and what was found in it`} testid="futures-stored"><Stored o={o} /></Fold>}
         <Fold plain q="What these bars can answer, and what they cannot" testid="futures-limits"><Limits o={o} /></Fold>
         <Fold plain q="What a point is worth on each contract" testid="futures-instruments"><Contracts o={o} /></Fold>
-        <Fold q="Add bars of your own" testid="futures-import-section"><Import o={o} /></Fold>
+        <Fold q="Add bars of your own" testid="futures-import-section" id="import" open={!roots.length && !o.sample.present}><Import o={o} /></Fold>
       </div>
     </>
   );
@@ -92,7 +91,7 @@ function NothingStored({ o, load }: { o: Overview; load: ReturnType<typeof useLo
           <button className="btn2 main" onClick={() => load.mutate()} disabled={load.isPending} data-testid="futures-sample-load">{load.isPending ? "Loading…" : "Load the sample"}</button>
           {load.isError && <p className="fld-problem" role="alert">{(load.error as Error).message} Nothing was changed.</p>}
         </>
-      ) : <p>There is no sample in {s.folder} either. Bars you have bought or exported can be added below, under “Add bars of your own”.</p>}
+      ) : <p title={`A sample would be looked for in ${s.folder}`}>Strata does not fetch futures prices by itself. Bars by the minute that you have bought, or exported from your trading program, can be added below: any table with a time, open, high, low and close.</p>}
     </section>
   );
 }
@@ -147,12 +146,12 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
       </div>
     );
   };
-  const contract = choice("symbol", "Contract", (off ? [{ root: v.symbol, from: null }] : symbolsOf(o)).map((s) => [s.root, s.from ? `${s.root} (${s.from}’s prices)` : s.root]), i ? `${dollars(i.point_value)} a point` : null);
+  const contract = choice("symbol", "Contract", (off ? [{ root: v.symbol, from: null }] : symbolsOf(o)).map((s) => [s.root, s.from ? `${s.root} (${s.from}’s prices)` : s.root]), i ? `${moneyEach(i.point_value)} a point` : null);
   const entry = <span className="fut-at" key="at">{field("at", "Enter at", "time", { note: span && otherClock(v.at, v.clock, v.from || span.first, v.to || span.last) })}{choice("clock", "Clock", CLOCKS)}</span>;
   const side = [choice("side", "Side", form === "first" ? [...SIDES.slice(0, 2), ["both", "Each by itself"], SIDES[2]] : SIDES), v.side === "random" && field("seed", "Seed", "int", { note: "the same seed, the same coin" })];
   const levels = [
-    field("target", "Target", "number", { after: "points", placeholder: "none", note: d?.target != null ? `${dollars(d.target)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
-    field("stop", "Stop", "number", { after: "points", placeholder: "none", note: d?.stop != null ? `${dollars(d.stop)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
+    field("target", "Target", "number", { after: "points", placeholder: "none", note: d?.target != null ? `${moneyEach(d.target)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
+    field("stop", "Stop", "number", { after: "points", placeholder: "none", note: d?.stop != null ? `${moneyEach(d.stop)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
   ];
   const until = (label: string) => field("until", label, "time", { note: span && otherClock(v.until, NY, span.last, span.last) });
 
@@ -172,7 +171,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
           {choice("range", "The range of", RANGES)}
           {v.range === "ny" && field("mins", "Minutes from 09:30", "int")}
           {choice("breaks", "Broken at", [["either", "Either end"], ["high", "Its high"], ["low", "Its low"]])}
-          {field("go", "Goes on by", "number", { after: "points", note: i && Number(v.go) > 0 ? `${dollars(Number(v.go) * i.point_value)} a contract` : null })}
+          {field("go", "Goes on by", "number", { after: "points", note: i && Number(v.go) > 0 ? `${moneyEach(Number(v.go) * i.point_value)} a contract` : null })}
           {choice("back", "Before it is back at", BACK)}
           {v.back === "distance" && field("backby", "Back by", "number", { after: "points" })}
           {choice("begin", "Counting from", [["break_bar", "The bar that breaks it"], ["after_break_bar", "The bar after it"]], v.begin === "break_bar" ? null : "what the breaking bar itself did is not looked at")}
@@ -182,7 +181,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
       <div className="flds fut-more">
         {form === "test" && <>
           {field("fee", "Commission a side", "dollars", { placeholder: i ? i.commission_assumed_per_side.toFixed(2) : "", note: v.fee.trim() === "" ? "assumed, not a broker’s quote" : null })}
-          {field("slip", "Slippage", "int", { after: "ticks", note: i ? `${dollars(i.tick_value)} a tick, on the entry and on a stop` : null })}
+          {field("slip", "Slippage", "int", { after: "ticks", note: i ? `${moneyEach(i.tick_value)} a tick, on the entry and on a stop` : null })}
         </>}
         {day("from", "From")}
         {day("to", "To")}

@@ -14,9 +14,14 @@ const sep = (x: number, d: number) => {
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? `.${part}` : "");
 };
 
+/** An amount taken to the cent it is, before it is written in whole dollars: a sum of prices comes out as 48.50000000001 as easily as
+    48.5, and the page would call it $49 in one place and $48 in the next (strata/plan/words.py money does the same). */
+const cents = (x: number) => Number(fixedLikeServer(x, 2));
+
 /** Money as a total: two decimals below $10,000, none above. -$2,351.90, $12,480. */
 export function money(x: number | null | undefined): string {
   if (!ok(x)) return DASH;
+  x = cents(x);
   const d = Math.abs(x) >= 10_000 ? 0 : 2;
   const s = sep(Math.abs(x), d);
   return `${x < 0 && s !== sep(0, d) ? "-" : ""}$${s}`;
@@ -26,7 +31,7 @@ export function money(x: number | null | undefined): string {
     sign too. Rounded by the server's rule, so that $906.50 of costs is $906 in a sentence of the server and in a table of a page. */
 export function moneyWhole(x: number | null | undefined, signed = false): string {
   if (!ok(x)) return DASH;
-  const s = sep(Math.abs(x), 0), mark = s === "0" ? "" : x < 0 ? "-" : signed ? "+" : "";
+  const s = sep(Math.abs(cents(x)), 0), mark = s === "0" ? "" : x < 0 ? "-" : signed ? "+" : "";
   return mark + "$" + s;
 }
 
@@ -36,6 +41,9 @@ export function moneyTrade(x: number | null | undefined): string {
   const s = sep(Math.abs(x), 2);
   return `${x < 0 && s !== "0.00" ? "-" : ""}$${s}`;
 }
+
+/** What one point, one contract or one step is worth: $20, $0.50 (cents only when there are any). */
+export const moneyEach = (x: number | null | undefined): string => moneyTrade(x).replace(/\.00$/, "");
 
 /** Money with a sign either way, for a gain or a loss shown next to its colour: +$1,200.00, -$350.00. */
 export function moneySigned(x: number | null | undefined, trade = false): string {

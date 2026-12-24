@@ -18,8 +18,8 @@ ASKED_B = [*B, "2024-01-08"]                                                    
 CALENDAR = lambda _symbol: ["2023-12-29", *DAYS, "2024-01-17"]  # noqa: E731
 
 
-def _run(rid: str, made: dict[str, float], asked: list[str] | None = None, days: list[str] = DAYS, **plan) -> dict:
-    r = _record(rid, [_trade(k + 1, d, x) for k, (d, x) in enumerate(made.items())], **plan)
+def _run(rid: str, made: dict[str, float], asked: list[str] | None = None, days: list[str] = DAYS, fee: float = 0.0, **plan) -> dict:
+    r = _record(rid, [_trade(k + 1, d, x, commissions=fee) for k, (d, x) in enumerate(made.items())], **plan)
     r["period"] = {"tested": {"start": days[0], "end": days[-1], "sessions": len(days)}}
     r["entries"] = {"skipped": [{"reason": "no recorded trade near the entry", "count": len(asked or made) - len(made), "examples": []}] if len(asked or made) > len(made) else []}
     r["_raw"]["moments"] = [{"position": "only", "date": d, "minute": 575} for d in asked or made]
@@ -86,7 +86,7 @@ def test_leaving_a_day_out_changes_the_whole_page():
     assert "2024-01-11" not in v["days"]["dates"]
     e = v["pairs"][0]["every"]
     assert e["days"] == 8 and e["total_difference"] == pytest.approx(9.0) and e["neither"] == 0
-    assert v["conclusion"]["lead"].endswith("made more: $30.00 after costs, against $16.00.")
+    assert v["conclusion"]["lead"].endswith("made more: $30.00, against $16.00.")
 
 
 def test_a_day_nobody_traded_can_be_left_out_too():
@@ -145,12 +145,24 @@ def test_a_name_says_what_is_different_and_a_label_that_says_nothing_is_not_used
 
 
 @pytest.mark.parametrize("nets, said", [
-    ([-10.0, -20.0, -30.0], "All three lost money after costs."), ([10.0, -20.0, -30.0], "Only one of the three made money after costs."),
-    ([10.0, 20.0, -30.0], "Two of the three made money after costs."), ([10.0, 20.0, 30.0], "All three made money after costs."),
+    ([-10.0, -20.0, -30.0], "All three lost money"), ([10.0, -20.0, -30.0], "Only one of the three made money"),
+    ([10.0, 20.0, -30.0], "Two of the three made money"), ([10.0, 20.0, 30.0], "All three made money"),
 ])
-def test_the_lead_counts_who_made_money(nets, said):
-    v = S.page([_run(f"r{k}", {DAYS[0]: x}) for k, x in enumerate(nets)], calendar=CALENDAR)
-    assert v["conclusion"]["lead"].startswith(said)
+def test_the_lead_counts_who_made_money_and_says_after_costs_only_when_there_were_any(nets, said):
+    none = "No commission and no slippage were counted for any of them, so real accounts would have done worse."
+    paid = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5 if k else 0.0) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
+    assert paid["lead"].startswith(said + " after costs.") and none not in (paid["why"] or "")
+    free = S.page([_run(f"r{k}", {DAYS[0]: x}) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
+    assert free["lead"].startswith(said + ".") and free["why"].endswith(none)
+
+
+def test_a_strategy_whose_account_ran_out_is_named_beside_the_totals():
+    broke, fine = _run("a", A), _run("b", B)
+    broke["entries"] = {"skipped": [{"reason": "the account did not have the buying power for it", "count": 1250, "examples": []}]}
+    assert S.page([broke, fine], calendar=CALENDAR)["conclusion"]["why"].startswith("A could not pay for every entry (1,250 left out), so its total stops short.")
+    fine["entries"] = {"skipped": [{"reason": "the account did not have the buying power for it", "count": 2, "examples": []}]}
+    assert "A and B could not pay for every entry (1,250 and 2 left out), so their totals stop short." in S.page([broke, fine], calendar=CALENDAR)["conclusion"]["why"]
+    assert "pay for" not in (S.page([_run("a", A), _run("b", B)], calendar=CALENDAR)["conclusion"]["why"] or "")
 
 
 def test_the_notes_speak_of_this_page_and_not_of_the_older_test():

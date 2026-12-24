@@ -72,7 +72,7 @@ function Lineage({ v }: { v: ResultView }) {
   if (!from && !later.length && !reused) return null;
   return (
     <div className="lin" data-testid="result-lineage">
-      {reused && <p data-testid="result-reused">Nothing had changed since {when(v.created)}, so this is that saved result, opened again.</p>}
+      {reused && <p data-testid="result-reused">This exact question was calculated on {when(v.created)}, and nothing it rests on has changed since. This is that saved result.</p>}
       {from && isResult(from) && <ChangedFrom v={v} from={from} />}
       {later.length > 0 && <Later v={v} later={later} />}
     </div>

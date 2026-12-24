@@ -1,27 +1,16 @@
-/* The body of a backtest's page under its answer (route /r/:id, kind "backtest"). Props are fixed: {view}.
-   Sections, each a heading written as the question it answers (DESIGN.md):
-     figures row        profit after costs, share of trades that made money, largest fall from a peak (a figure that the
-                        answer sentence above already gives is left out)
-     where the money went   before costs, minus slippage, minus commissions, equals after costs (a small waterfall)
-     the account over time  account value with the starting value as a faint line, the fall from the peak under it
-                            (both share one time range; hovering a date shows that day's trade)
-     what a single trade made, months and years, what to be careful about (the stored findings), how trades were closed
-     (only when some were not closed at the planned time, with a link that filters the table to them), what was skipped,
-     and every trade (a virtual table with a column for how each trade was closed, quiet when at the planned time; a
-     filter by kind of exit; a click opens the trade in TradeSheet). Times are New York time, said once above the table.
-   Every figure comes from the server's ResultView / TradeRow; nothing here calculates a result, only sums the trades of one
-   day for the hover note and filters and sorts the rows. */
+/* Parts of an options backtest that are opened in place on its page (src/app/result/BacktestBody.tsx): where the money went, months and years,
+   what to be careful about (the stored findings), how the trades were closed, what was skipped; and the curve of an account. Every figure comes
+   from the server; nothing here calculates a result. */
 import { BaselineSeries, createChart, LineStyle, type IChartApi, type ISeriesApi, type MouseEventParams, type Time } from "lightweight-charts";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWidth } from "@/pages/v8/chartkit";
-import { useTrades, type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
+import { type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
 import { MonthGrid } from "./charts/MonthGrid";
 import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
 import { date as fmtDate, int, listed, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
-import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
-import { Empty, Loading, Problem, Prose, Section, staleOf, Table } from "./ui";
+import { REASON_WORDS, exitKindWords, type Row } from "@/app/result/trade";
+import { Prose, Section, staleOf, Table } from "./ui";
 import "./backtest.css";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -37,19 +26,8 @@ export function exitDay(r: TradeRow): string {
   const m = /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})/.exec(r.exit_time ?? "");
   return m && MON[m[2]] ? `${m[3]}-${MON[m[2]]}-${m[1].padStart(2, "0")}` : r.date.slice(0, 10);
 }
-/** The exit time short enough for its column: "10:00" on the entry session, "+1d 10:00" one calendar day later. */
-function exitShort(r: TradeRow): string {
-  const d = exitDay(r), e = r.date.slice(0, 10);
-  if (d === e) return r.exit_time;
-  const days = Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 86_400_000);
-  const hm = /(\d{2}:\d{2})$/.exec(r.exit_time ?? "")?.[1] ?? "";
-  return Number.isFinite(days) ? `+${days}d ${hm}`.trim() : r.exit_time;
-}
 
 // what the record's row price is (library trade_row: one unit of the whole position, per share, after slippage, signed)
-const PRICE_TITLE = "Per share, for one unit of the whole position, after slippage. With several legs it is their net, written as the " +
-  "credit received or the debit paid, not their sum: opening a sold spread is a credit and buying it back a debit. Each leg's own price " +
-  "is on the trade's page. With one leg it is that option's price.";
 
 /** True when the record says how old each exit price was (engine 7.1.0 or later records the age of every leg's price). */
 export function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
@@ -73,7 +51,7 @@ export function drawdownBasis(dd: BV["drawdown_dates"]): string {
 }
 
 /* ------------------------------------------------------------------------------------------------ 2. where the money went */
-const moneyShown = (bt: BV) => !!bt.costs && [bt.costs.before_costs, bt.costs.slippage, bt.costs.commissions, bt.costs.net].every(ok);
+export const moneyShown = (bt: BV) => !!bt.costs && [bt.costs.before_costs, bt.costs.slippage, bt.costs.commissions, bt.costs.net].every(ok);
 
 export function MoneySection({ bt }: { bt: BV }) {
   const c = bt.costs;
@@ -286,15 +264,21 @@ export const exitReasons = (bt: BV): ExitReasonCount[] =>
 /** A rule's words: the server's label, else the page's words for the engine's reason. */
 export const reasonWords = (r: ExitReasonCount) => r.label || REASON_WORDS[r.reason] || r.reason.replace(/_/g, " ");
 
-export function CarefulSection({ bt }: { bt: BV }) {
+/** The findings that part shows, and the sentence it closes with. */
+export function carefulOf(bt: BV) {
   const all = bt.insight?.findings ?? [];
-  if (!all.length) return null;
   // the costs finding says what "Where did the money go?" already says, and the exits finding what "How were the trades
   // closed?" says when that section is shown: a figure is not repeated on one page
   const last = all[all.length - 1]?.id === "not_an_edge" ? all[all.length - 1] : null;
   // the trigger-basis finding is the same sentence the costs section prints from `trigger_basis_words`: said once
   const list = all.filter((f) => f !== last && f.id !== "costs" && !(f.id === "break_even" && moneyShown(bt))
     && !(f.id === "exits" && showsExits(bt)) && !(f.id === "trigger_basis" && moneyShown(bt) && !!bt.trigger_basis_words?.trim()));
+  return { list, last };
+}
+
+export function CarefulSection({ bt }: { bt: BV }) {
+  const { list, last } = carefulOf(bt);
+  if (!list.length && !last) return null;
   return (
     <Section q="What to be careful about" testid="bt-findings">
       <Prose>
@@ -354,8 +338,7 @@ export function ExitsSection({ view, bt, onShow, onShowReason }: {
   const unresolved = unresolvedCount(bt);
   const reasons = exitReasons(bt);
   // one rule for every trade says nothing a reader needs here; two or more (373 by the target, 314 by the stop) do
-  const byRule = reasons.length > 1;
-  if (!showsExits(bt) && !unresolved && !byRule) return null;
+  const byRule = reasons.length > 1, everyOnTime = !showsExits(bt) && !unresolved;
   const kinds = (bt.exit_kinds ?? []).filter((k) => k.count > 0);
   const total = kinds.reduce((a, k) => a + k.count, 0);
   const onTime = kinds.find((k) => k.kind === "on_time");
@@ -392,7 +375,7 @@ export function ExitsSection({ view, bt, onShow, onShowReason }: {
             ))}
           </p>
         )}
-        {onTime && <p className="v12-empty" data-testid="exits-on-time">{exitsRecorded(view, undefined) ? onTimeWords(agesRecorded(view, undefined)) : EXIT_NOT_RECORDED_NOTE}</p>}
+        {onTime && <p className="v12-empty" data-testid="exits-on-time">{exitsRecorded(view, undefined) ? onTimeWords(agesRecorded(view, undefined), everyOnTime) : EXIT_NOT_RECORDED_NOTE}</p>}
         {unresolved > 0 && (
           <p className="v12-empty" data-testid="exits-unresolved">
             {unresolved === 1 ? "One more trade" : `${int(unresolved)} more trades`} had no exit price at all;{" "}
@@ -473,262 +456,6 @@ export function SkippedSection({ bt }: { bt: BV }) {
           </ul>
         )}
       </Prose>
-    </Section>
-  );
-}
-
-/* ------------------------------------------------------------------------------------------------ 9. every trade */
-type Outcome = "all" | "win" | "loss";
-type SortKey = "date" | "pnl";
-const ROW_H = 38;
-// a price column holds the longest net a record writes, "credit $12.3456" (four decimals when stored so): at 76px every
-// condor's price read "credit $0...." (round r2 A13); the cell also carries the whole text as its title
-const PRICE_W = "118px";
-const COLS = `100px minmax(96px, 1.2fr) 50px 50px ${PRICE_W} ${PRICE_W} 96px minmax(170px, 1.5fr)`;
-// when any trade is closed on a later session the Out column says so ("+1d 10:00") and needs the room for it
-const COLS_HELD = `100px minmax(96px, 1.2fr) 50px 76px ${PRICE_W} ${PRICE_W} 96px minmax(170px, 1.5fr)`;
-// the narrowest the wide layout fits in: its fixed columns, the two minimums and seven 14px gaps (HELD: 100+96+50+76+118+118+96
-// +170 + 98 = 922)
-const WIDE_MIN = 922;
-// below this width the two price columns are left out (the inspector gives both prices) so that how each trade was
-// closed stays in view without scrolling sideways
-const NARROW = WIDE_MIN + 8;
-/** The width of a box, read at once when it mounts and then on every resize (0 until it is known). */
-function useBoxWidth(): [RefObject<HTMLDivElement | null>, number] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setW(el.clientWidth);
-    const ro = new ResizeObserver((e) => setW(Math.floor(e[0].contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w];
-}
-const COLS_NARROW = "96px minmax(84px, 1fr) 46px 46px 92px minmax(170px, 1.6fr)";
-const COLS_NARROW_HELD = "96px minmax(84px, 1fr) 46px 72px 92px minmax(150px, 1.6fr)";
-
-/** The total row under the trade list (round r2 B3): the server's totals, never a sum made here. With no choice made it is the
-    result's own count and net after costs; with one position chosen, that position's line of the view (bt.positions). Any
-    other choice (an outcome, an exit kind, a rule, a date) has no total from the server, so the row keeps every trade's
-    total and says that it is not the total of the rows shown. */
-function TradeTotal({ bt, cols, narrow, position, filtered }: {
-  bt: BV; cols: string; narrow: boolean; position: string | null; filtered: boolean;
-}) {
-  const f = bt.figures ?? {};
-  const all = { trades: f.trades, net: ok(bt.costs?.net) ? bt.costs.net : f.net_pnl };
-  const pos = position ? (bt.positions ?? []).find((p) => p.label === position) : undefined;
-  const own = pos && !filtered ? { trades: pos.trades, net: pos.net_pnl } : null;
-  const t = own ?? all;
-  if (!ok(t.trades) || !ok(t.net)) return null;
-  const words = own ? `${plural(t.trades, "trade")} of ${position}` : `All ${plural(t.trades, "trade")}`;
-  const note = !own && (filtered || position) ? "every trade of the result, not only the rows shown" : "the result's own total";
-  return (
-    <div className="v12-trade-total" role="table" aria-label="Total of the trades" data-testid="trades-total">
-      <div role="row" style={{ display: "grid", gridTemplateColumns: cols, columnGap: 14, minWidth: narrow ? 0 : WIDE_MIN }}>
-        <span role="rowheader">Total</span>
-        <span role="cell" className="mute" title={note} style={{ gridColumn: narrow ? "2 / 5" : "2 / 7" }}>{words}, {note}</span>
-        <span role="cell" className={`r ${tone(t.net) ?? ""}`} data-testid="trades-total-net">{moneySigned(t.net, true)}</span>
-        <span role="cell" />
-      </div>
-    </div>
-  );
-}
-
-export function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilter, setReasonFilter, onOpen }: {
-  view: ResultView; bt: BV; query: ReturnType<typeof useTrades>; exitFilter: string | null; setExitFilter: (k: string | null) => void;
-  reasonFilter: string | null; setReasonFilter: (r: string | null) => void;
-  /** where a clicked trade is shown; left out: in the sheet at the side */
-  onOpen?: (n: number) => void;
-}) {
-  const reasons = exitReasons(bt);
-  const all = (query.data?.rows ?? []) as Row[];
-  const [outcome, setOutcome] = useState<Outcome>("all");
-  const [position, setPosition] = useState<string | null>(null);
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "date", desc: false });
-  const [open, setSheet] = useState<number | null>(null);
-  const setOpen = (n: number | null) => (n !== null && onOpen ? onOpen(n) : setSheet(n));
-
-  const positions = useMemo(() => {
-    const fromView = (bt.positions ?? []).map((p) => p.label).filter(Boolean);
-    return fromView.length ? fromView : [...new Set(all.map((r) => r.position))];
-  }, [bt.positions, all]);
-  // the kinds of exit that occur, in the order of the view's own count (on time first)
-  const kinds = useMemo(() => {
-    const seen = new Set(all.map((r) => String(r.exit_kind)));
-    const order = (bt.exit_kinds ?? []).map((k) => String(k.kind)).filter((k) => seen.has(k));
-    return [...order, ...[...seen].filter((k) => !order.includes(k))];
-  }, [all, bt.exit_kinds]);
-  const recordedAges = agesRecorded(view, all);
-  const recordedExits = exitsRecorded(view, all);
-  const allOnTime = all.length > 0 && kinds.length === 1 && kinds[0] === "on_time";
-
-  const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    let out = all.filter((r) =>
-      (outcome === "all" || (outcome === "win" ? r.pnl > 0 : r.pnl < 0)) &&
-      (!position || r.position === position) &&
-      (!exitFilter || r.exit_kind === exitFilter) &&
-      (!reasonFilter || r.exit_reason === reasonFilter) &&
-      (!needle || r.date.includes(needle) || fmtDate(r.date).toLowerCase().includes(needle)));
-    const dir = sort.desc ? -1 : 1;
-    out = [...out].sort((a, b) => {
-      if (sort.key === "pnl") return dir * ((a.pnl ?? 0) - (b.pnl ?? 0)) || a.n - b.n;
-      return dir * (a.date < b.date ? -1 : a.date > b.date ? 1 : a.n - b.n);
-    });
-    return out;
-  }, [all, outcome, position, exitFilter, reasonFilter, q, sort]);
-
-  const scroller = useRef<HTMLDivElement>(null);
-  const [boxRef, boxWidth] = useBoxWidth();
-  const narrow = boxWidth > 0 && boxWidth < NARROW;
-  const held = useMemo(() => all.some((r) => exitDay(r) !== r.date.slice(0, 10)), [all]);
-  const cols = narrow ? (held ? COLS_NARROW_HELD : COLS_NARROW) : held ? COLS_HELD : COLS;
-  const virt = useVirtualizer({ count: shown.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_H, overscan: 14 });
-
-  const idx = open === null ? -1 : shown.findIndex((r) => r.n === open);
-  const go = useCallback((i: number) => {
-    const r = shown[i];
-    if (!r) return;
-    setOpen(r.n);
-    virt.scrollToIndex(i, { align: "auto" });
-  }, [shown, virt]);
-
-  // the first click on "After costs" puts the largest amounts first: the best trades, or, while only the trades that lost money
-  // are shown, the worst losses (round r1: sorting the losers put the smallest loss first and read as "sorting did nothing")
-  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === "pnl" && outcome !== "loss" }));
-  const arrow = (key: SortKey) => (sort.key === key ? (sort.desc ? " ↓" : " ↑") : "");
-  type Aria = "descending" | "ascending" | "none";
-  const ariaSort = (key: SortKey): Aria => (sort.key === key ? (sort.desc ? "descending" : "ascending") : "none");
-  const total = query.data?.total ?? all.length;
-  // said once here when "How were the trades closed?" is not on the page (every trade closed at the planned time)
-  const exitNote = !recordedExits ? ` ${EXIT_NOT_RECORDED_NOTE}`
-    : allOnTime && !showsExits(bt) ? ` ${onTimeWords(recordedAges, true)}`
-    : "";
-
-  return (
-    <Section q="Every trade" testid="bt-trades"
-      lede={`Times are New York time${held ? "; an exit written “+1d 10:00” was at 10:00 one calendar day after the entry" : ""}.${exitNote} Click a trade to see why it was opened, the prices around it and how it was closed; ` +
-        "click Date or After costs to sort."}>
-      <div ref={boxRef}>
-      {query.isError && <Problem error={query.error} what="Open the result again to retry." />}
-      <Loading loading={query.isLoading || query.isFetching} text="Loading the trades…">
-        {query.data && (
-          <>
-            <div className="v12-trade-filters">
-              <div className="v12-toggles" role="group" aria-label="Which trades">
-                {([["all", "All"], ["win", "Made money"], ["loss", "Lost money"]] as [Outcome, string][]).map(([k, label]) => (
-                  <button key={k} aria-pressed={outcome === k} onClick={() => setOutcome(k)} data-testid={`trades-${k}`}>{label}</button>
-                ))}
-              </div>
-              {positions.length > 1 && (
-                <div className="v12-toggles" role="group" aria-label="Which position">
-                  <button aria-pressed={position === null} onClick={() => setPosition(null)}>Every position</button>
-                  {positions.map((p) => <button key={p} aria-pressed={position === p} onClick={() => setPosition(p)}>{p}</button>)}
-                </div>
-              )}
-              {kinds.length > 1 && (
-                <div className="v12-toggles" role="group" aria-label="How the trade was closed" data-testid="trades-exit-filter">
-                  <button aria-pressed={exitFilter === null} onClick={() => setExitFilter(null)} data-testid="trades-exit-all">
-                    Every exit
-                  </button>
-                  {kinds.map((k) => (
-                    <button key={k} aria-pressed={exitFilter === k} onClick={() => setExitFilter(k)} data-testid={`trades-exit-${k}`}>
-                      {k === "on_time" && !recordedExits ? "At the planned time" : EXIT_FILTER_WORDS[k] ?? cap(EXIT_WORDS[k] ?? k)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {reasons.length > 1 && (
-                <div className="v12-toggles" role="group" aria-label="Which rule closed the trade" data-testid="trades-reason-filter">
-                  <button aria-pressed={reasonFilter === null} onClick={() => setReasonFilter(null)} data-testid="trades-reason-all">
-                    Every rule
-                  </button>
-                  {/* the count beside each rule is the server's, over every trade of the result */}
-                  {reasons.map((r) => (
-                    <button key={r.reason} aria-pressed={reasonFilter === r.reason} onClick={() => setReasonFilter(r.reason)}
-                      data-testid={`trades-reason-${r.reason}`}>
-                      {cap(reasonWords(r))} <span className="mute">{int(r.count)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="v12-trade-search">
-                <input className="v12-search" type="search" value={q} onChange={(e) => setQ(e.target.value)}
-                  placeholder="Find a date, e.g. 2024-02 or 19 Jan" aria-label="Find a date" data-testid="trades-search" />
-                <span className="count tab" data-testid="trades-count">
-                  {shown.length === total ? `${plural(total, "trade")}` : `${int(shown.length)} of ${plural(total, "trade")}`}
-                </span>
-              </div>
-            </div>
-            {shown.length === 0 ? (
-              <Empty>No trade matches these choices. Choose All, Every exit{reasons.length > 1 ? ", Every rule" : ""}, or clear the date.</Empty>
-            ) : (
-              <div className="v12-vtable" ref={scroller} role="table" aria-label="Every trade" aria-rowcount={shown.length + 1}
-                data-testid="trades-table">
-                <div className="in" style={{ minWidth: narrow ? 0 : WIDE_MIN }}>
-                  <div className="head" role="row" style={{ gridTemplateColumns: cols }}>
-                    {/* a header that sorts is a column header holding a button, so that it is found and announced as a button */}
-                    <span role="columnheader" aria-sort={ariaSort("date")}>
-                      <button onClick={() => sortBy("date")} data-testid="trades-sort-date">Date{arrow("date")}</button>
-                    </span>
-                    <span role="columnheader">Traded</span>
-                    <span role="columnheader" className="r">In</span>
-                    <span role="columnheader" className="r">Out</span>
-                    {!narrow && <span role="columnheader" className="r" title={PRICE_TITLE}>Price in</span>}
-                    {!narrow && <span role="columnheader" className="r" title={PRICE_TITLE}>Price out</span>}
-                    <span role="columnheader" aria-sort={ariaSort("pnl")} className="r">
-                      <button onClick={() => sortBy("pnl")} data-testid="trades-sort-pnl">After costs{arrow("pnl")}</button>
-                    </span>
-                    <span role="columnheader">How it was closed</span>
-                  </div>
-                  <div className="body" style={{ height: virt.getTotalSize() }}>
-                    {virt.getVirtualItems().map((it) => {
-                      const r = shown[it.index];
-                      const traded = tradedWords(r);
-                      // an older record's "on time" is only what was left when nothing else was recorded (final walk, stored D)
-                      const exit = !recordedExits && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r);
-                      const onTime = r.exit_kind === "on_time";
-                      const priceIn = netPrice(r.entry_price, r.legs?.length ?? 1, "entry");
-                      const priceOut = netPrice(r.exit_price, r.legs?.length ?? 1, "exit");
-                      return (
-                        <div key={r.n} role="row" tabIndex={0} aria-rowindex={it.index + 2} className={`vrow${r.n === open ? " on" : ""}`}
-                          style={{ gridTemplateColumns: cols, height: ROW_H, transform: `translateY(${it.start}px)` }}
-                          onClick={() => setOpen(r.n)}
-                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(r.n); } }}
-                          data-testid="trade-row" data-exit={r.exit_kind}>
-                          <span role="cell">{fmtDate(r.date)}</span>
-                          <span role="cell" className="w" title={positions.length > 1 ? `${traded} (${r.position})` : traded}>
-                            {traded}
-                          </span>
-                          <span role="cell" className="r">{r.entry_time}</span>
-                          <span role="cell" className="r" title={r.exit_time}>{exitShort(r)}</span>
-                          {!narrow && <span role="cell" className="r" title={priceIn}>{priceIn}</span>}
-                          {!narrow && <span role="cell" className="r" title={priceOut}>{priceOut}</span>}
-                          <span role="cell" className={`r ${tone(r.pnl) ?? ""}`}>{moneySigned(r.pnl, true)}</span>
-                          <span role="cell" className={onTime ? "k" : "k late"} title={exit}
-                            style={onTime ? { color: "var(--mute)" } : { color: "var(--paper)", fontWeight: 500 }}>{exit}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-            <TradeTotal bt={bt} cols={cols} narrow={narrow} position={position}
-              filtered={outcome !== "all" || !!exitFilter || !!reasonFilter || !!q.trim()} />
-          </>
-        )}
-      </Loading>
-      </div>
-      {open !== null && (
-        <TradeSheet resultId={view.id} n={open} onClose={() => setOpen(null)}
-          onPrev={idx > 0 ? () => go(idx - 1) : undefined}
-          onNext={idx >= 0 && idx < shown.length - 1 ? () => go(idx + 1) : undefined} />
-      )}
     </Section>
   );
 }

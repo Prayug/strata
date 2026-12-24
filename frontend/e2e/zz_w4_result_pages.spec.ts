@@ -6,14 +6,7 @@
      links the raw record instead of React Router's developer error page.
    Both use stand-in routes (page.route) with SYNTHETIC records shaped like the stored ones; nothing here is real data. */
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../backend");
-const venv = path.join(backend, ".venv/bin/python");
-const python = process.env.STRATA_PYTHON || (fs.existsSync(venv) ? venv : "python");
+import { seeded } from "./seeded";
 
 const STOPPED = {
   id: "e2ew4nodec01", kind: "backtest", status: "done", name: "synthetic put spread that stopped to ask", strategy_id: null,
@@ -70,12 +63,7 @@ test.describe("trade list words", () => {
   let backtest = "";
   test.beforeAll(async ({ request }) => {
     test.setTimeout(300_000);
-    execFileSync(python, ["-m", "tests.e2e_seed", "--v12", process.env.E2E_DATA_DIR!], { cwd: backend, stdio: "pipe", timeout: 280_000 });
-    const r = await request.get("/api/lib/entries?q=XYZ&limit=50");
-    const entries: any[] = (await r.json()).entries.filter((e: any) => e.ref.startsWith("result:"));
-    const heads = await Promise.all(entries.map(async (e) => (await request.get(`/api/lib/results/${e.ref.slice(7)}`)).json()));
-    backtest = heads.find((h) => h.kind === "backtest" && h.status === "confirmed")?.id ?? "";
-    expect(backtest, "the seed holds a confirmed backtest").toBeTruthy();
+    backtest = (await seeded(request)).call;
   });
 
   test("an on-time stop is called on time and named as the stop; the price columns explain their sign", async ({ page }) => {
@@ -93,8 +81,8 @@ test.describe("trade list words", () => {
         legs: [{ side: "sell", contracts: 1, strike: 484, right: "P", kind: "option" }, { side: "buy", contracts: 1, strike: 479, right: "P", kind: "option" }] };
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto(`/r/${backtest}`);
-    const table = page.getByTestId("trades-table");
+    await page.goto(`/r/${backtest}?view=table`);
+    const table = page.getByTestId("trades-list");
     await expect(table).toBeVisible();
     await expect(table.getByTestId("trade-row").first()).toContainText("Stop, on time");
     await expect(table).not.toContainText("at the planned time");

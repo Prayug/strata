@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ResultView } from "@/pages/v12/api";
 import { EquityChart } from "@/pages/v12/BacktestView";
 import { useTimeLink } from "@/pages/v12/charts/TimeSeries";
-import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole, pct, plural } from "@/pages/v12/format";
+import { date as fmtDate, int, moneyEach, moneySigned, moneyTrade, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { SESSION_WORD, unix, WEEKDAY_WORD, type FGroup, type FResult, type FTrade } from "../api";
 import { useMyZone, zoneClock, zoneWord } from "../zones";
 import { useChoice, useRested, type Change } from "../../choice";
@@ -110,11 +110,17 @@ function Facts({ r }: { r: FResult }) {
       </dl>
       <p className="sum" data-testid="futures-money">
         <span>Before costs <b className={tone(f.before_costs)}>{moneySigned(f.before_costs, true)}</b></span> <span>slippage <b>{moneySigned(-(f.slippage ?? 0), true)}</b></span> <span>commissions <b>{moneySigned(-(f.commission ?? 0), true)}</b></span>{" "}
-        <span>after costs <b className={tone(f.net_pnl)}>{moneySigned(f.net_pnl, true)}</b></span>
-        <span className="q">{r.sizing ? `${r.sizing.contracts_min === r.sizing.contracts_max ? plural(r.sizing.contracts_min, "contract") : `${r.sizing.contracts_min} to ${r.sizing.contracts_max} contracts`} a trade, ${moneyTrade(r.sizing.multiplier).replace(".00", "")} a point.` : ""}</span>
+        <span>after costs <b className={tone(f.net_pnl)}>{moneySigned(f.net_pnl, true)}</b></span>{" "}
+        <span className="q">{r.sizing ? `${r.sizing.contracts_min === r.sizing.contracts_max ? plural(r.sizing.contracts_min, "contract") : `${r.sizing.contracts_min} to ${r.sizing.contracts_max} contracts`} a trade, ${moneyEach(r.sizing.multiplier)} a point.` : ""}</span>
       </p>
     </>
   );
+}
+
+/** What slippage did to the entry price, as the plan charged it. */
+function stepsIn(r: FResult): string {
+  const k = (r.plan as { costs?: { slippage_ticks?: number } } | undefined)?.costs?.slippage_ticks;
+  return k === 0 ? "with no slippage added" : ok(k) ? `${k === 1 ? "one step" : `${k} steps`} of slippage included` : "slippage included";
 }
 
 function Open({ r, t, moving, step }: { r: FResult; t: FTrade; moving: boolean; step: ReactNode }) {
@@ -137,7 +143,7 @@ function Open({ r, t, moving, step }: { r: FResult; t: FTrade; moving: boolean; 
         <div className="open-why">
           <h4>What happened</h4>
           <p data-testid="open-why">
-            {t.side === "long" ? "Bought" : "Sold short"} {plural(t.contracts, "contract")} at {level(t.entry_price)}, the start of the {hm(t.entry_ny)} bar{mine !== NY ? ` (${zoneClock(t.entry_time, mine)} ${zoneWord(mine)})` : ""}, one step of slippage included.{" "}
+            {t.side === "long" ? "Bought" : "Sold short"} {plural(t.contracts, "contract")} at {level(t.entry_price)}, the start of the {hm(t.entry_ny)} bar{mine !== NY ? ` (${zoneClock(t.entry_time, mine)} ${zoneWord(mine)})` : ""}, {stepsIn(r)}.{" "}
             {t.exit_reason === "stop" || t.exit_reason === "target" ? `The ${t.exit_reason} was reached` : `${how}`} {n > 0 ? `${plural(n, "day")} later, ` : ""}{t.exit_reason === "stop" || t.exit_reason === "target" ? "in the bar that ended at" : "at"} {hm(t.exit_ny)}.
           </p>
           {t.ambiguous && <p data-testid="open-unclear">That bar held both the stop and the target, and nothing stored says which came first. It is counted as the stop{twin ? <>; as the target it would have been <span className={tone(twin.pnl)}>{moneySigned(twin.pnl, true)}</span></> : ""}.</p>}
@@ -149,7 +155,7 @@ function Open({ r, t, moving, step }: { r: FResult; t: FTrade; moving: boolean; 
             <tbody>
               <tr><th scope="row">In at</th><td>{level(t.entry_price)}</td></tr>
               <tr><th scope="row">Out at</th><td>{level(t.exit_price)}</td></tr>
-              <tr><th scope="row">{ok(t.points) ? `${t.points > 0 ? "+" : ""}${level(t.points)} points${per ? ` at $${int(per)}` : ""}${t.contracts > 1 ? `, ${t.contracts} contracts` : ""}` : "Points"}</th><td>{moneySigned(t.gross, true)}</td></tr>
+              <tr><th scope="row">{ok(t.points) ? `${t.points > 0 ? "+" : ""}${level(t.points)} points${per ? ` at ${moneyEach(per)}` : ""}${t.contracts > 1 ? `, ${t.contracts} contracts` : ""}` : "Points"}</th><td>{moneySigned(t.gross, true)}</td></tr>
             </tbody>
             <tbody className="sum">
               <tr><th scope="row">Slippage, already in the prices above</th><td>{moneySigned(-(t.slippage ?? 0), true)}</td></tr>

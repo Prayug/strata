@@ -14,7 +14,8 @@ export function patch(params: URLSearchParams, change: Change): URLSearchParams 
   return next;
 }
 
-/** `params`: the choices as they are now. `set`: change some, written at once. `later`: change some during a burst.
+/** `params`: the choices as they are now. `set`: change some, written at once; `step`, when the page then shows something else in their
+    place (a table instead of a chart), makes it a step that Back undoes. `later`: change some during a burst.
     `resting`: false while a burst is going on; what is costly to show waits for it (useRested). */
 export function useChoice() {
   const [address, setAddress] = useSearchParams();
@@ -23,16 +24,16 @@ export function useChoice() {
   const pending = useRef<Change>({});        // written, and not in the address yet: a second write goes on from it
   const latest = useRef({ address, setAddress });
   latest.current = { address, setAddress };
-  const write = useCallback(() => {
+  const write = useCallback((step = false) => {
     clearTimeout(timer.current);
     const c = { ...pending.current, ...held.current };
     held.current = {};
     pending.current = c;
     wrote.current = Date.now();
     setSoon({ change: c, resting: true });   // drawn until the address itself has it: the router moves a moment later
-    latest.current.setAddress(patch(latest.current.address, c), { replace: true, state: history.state?.usr });
+    latest.current.setAddress(patch(latest.current.address, c), { replace: !step, state: history.state?.usr });
   }, []);
-  const set = useCallback((c: Change) => { held.current = { ...held.current, ...c }; write(); }, [write]);
+  const set = useCallback((c: Change, step = false) => { held.current = { ...held.current, ...c }; write(step); }, [write]);
   const later = useCallback((c: Change) => {
     const quiet = Date.now() - wrote.current > REST && !Object.keys(held.current).length;
     held.current = { ...held.current, ...c };

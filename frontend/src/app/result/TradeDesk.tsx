@@ -3,9 +3,9 @@
    the list is filtered live in the address. */
 import { useMemo, useRef } from "react";
 import { useTrade, useTrades, type BacktestView as BV, type ResultView, type TradeView } from "@/pages/v12/api";
-import { EXIT_NOT_RECORDED_NOTE, exitDay, exitReasons, exitsRecorded, reasonWords, rowExitNotRecorded, TradesSection } from "@/pages/v12/BacktestView";
-import { date as fmtDate, int, moneySigned, moneyTrade } from "@/pages/v12/format";
-import { closedSentence, countOf, EXIT_FILTER_WORDS, optPrice, rowExitWords, ruleSentence, settledLeg, tradedWords, tradeSentence, type Row } from "@/pages/v12/TradeSheet";
+import { EXIT_NOT_RECORDED_NOTE, exitDay, exitReasons, exitsRecorded, reasonWords, rowExitNotRecorded } from "@/pages/v12/BacktestView";
+import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole } from "@/pages/v12/format";
+import { closedSentence, countOf, EXIT_FILTER_WORDS, netPrice, optPrice, PRICE_TITLE, rowExitWords, ruleSentence, settledLeg, tradedWords, tradeSentence, type Row } from "./trade";
 import { DayChart } from "../charts/DayChart";
 import { useChoice, useRested, type Change } from "../choice";
 import { chooseTrades, sortFrom, sortTo, type TradeShow } from "./desk";
@@ -44,12 +44,25 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
   const positions = (bt.positions ?? []).map((p) => p.label).filter(Boolean);
   const won = all.filter((r) => r.pnl > 0).length, lost = all.filter((r) => r.pnl < 0).length;
 
+  const how = (r: Row) => (!recorded && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r));
+  const quiet = (r: Row) => (r.exit_kind === "on_time" || r.exit_kind === "reach_not_recorded" ? "quiet" : "late");
   const cols: Col<Row>[] = [
     { key: "date", label: "Date", width: "118px", sort: { key: "date", first: "down" }, cell: (r) => <>{weekday(r.date)} {fmtDate(r.date)}</> },
     { key: "what", label: "Traded", width: "minmax(0, 1fr)", cell: (r) => tradedWords(r), title: (r) => `${tradedWords(r)}${positions.length > 1 ? ` (${r.position})` : ""}` },
-    { key: "out", label: "Closed", width: "62px", cell: (r) => <span className={r.exit_kind === "on_time" || r.exit_kind === "reach_not_recorded" ? "quiet" : "late"}>{closedAt(r)}</span>,
-      title: (r) => (!recorded && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r)), hint: "New York time. White: not closed at its planned minute; point at it to see why." },
+    { key: "out", label: "Closed", width: "62px", cell: (r) => <span className={quiet(r)}>{closedAt(r)}</span>,
+      title: how, hint: "New York time. White: not closed at its planned minute; point at it to see why." },
     { key: "pnl", label: "After costs", width: "80px", right: true, sort: { key: "pnl", first: show === "lost" ? "up" : "down" }, cell: (r) => <span className={tone(r.pnl)}>{moneySigned(r.pnl, true)}</span> },
+  ];
+  // the whole table: the same rows, order and filters, with the prices and how each was closed in place of the chart
+  const price = (key: string, label: string, x: (r: Row) => number | null | undefined, at: "entry" | "exit"): Col<Row> =>
+    ({ key, label, width: all.some((r) => (r.legs?.length ?? 1) > 1) ? "112px" : "70px", right: true, hint: PRICE_TITLE, cell: (r) => netPrice(x(r), r.legs?.length ?? 1, at), title: (r) => netPrice(x(r), r.legs?.length ?? 1, at) });
+  const wide: Col<Row>[] = [
+    cols[0], cols[1],
+    { key: "in", label: "Opened", width: "56px", right: true, hint: "New York time", cell: (r) => <span className="quiet">{r.entry_time}</span> },
+    { ...cols[2], width: all.some((r) => exitDay(r) !== r.date.slice(0, 10)) ? "78px" : "56px", right: true },
+    price("price-in", "Price in", (r) => r.entry_price, "entry"), price("price-out", "Price out", (r) => r.exit_price, "exit"),
+    { ...cols[3], width: "96px" },
+    { key: "how", label: "How it was closed", width: "minmax(0, 1.6fr)", cell: (r) => <span className={quiet(r)}>{how(r)}</span>, title: how },
   ];
   const go = (i: number) => rows[i] && later({ trade: String(rows[i].n) });
   const shown = useRested(open, resting);   // the prices of a trade are read when the list comes to rest on it
@@ -82,24 +95,23 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
           </select>
         )}
         <input type="search" value={find} onChange={(e) => later({ trade: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="trades-search" />
-        <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
-        <button className="lnk quiet" onClick={() => set({ view: full ? null : "table" })} aria-pressed={full} data-testid="trades-full">{full ? "Back to the chart" : "Full table"}</button>
+        <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown${rows.length ? `, together ${moneyWhole(rows.reduce((a, r) => a + (r.pnl ?? 0), 0), true)}` : ""}`}</span>
+        <button className="lnk quiet" onClick={() => set({ view: full ? null : "table" }, true)} aria-pressed={full} data-testid="trades-full">{full ? "Back to the chart" : "Full table"}</button>
       </div>
       {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>
         : !q.data ? <p className="note" aria-busy>Reading the trades…</p>
-        : full ? (
-          <div className="v12 desk-full">
-            <TradesSection view={v} bt={bt} query={q} exitFilter={exit} setExitFilter={(k) => set({ exit: k })} reasonFilter={rule} setReasonFilter={(r) => set({ rule: r })}
-              onOpen={(n) => set({ trade: String(n), view: null })} />
-          </div>
-        ) : (
-          <div className="desk-two">
-            <List rows={rows} cols={cols} id={(r) => String(r.n)} open={open === null ? null : String(open)} onOpen={(r) => later({ trade: String(r.n) })}
-              sort={sort} onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })} label="Trades. Up and down open the next one." testid="trades-list" rowTestid="trade-row" height={560}
+        : (
+          <div className={full ? "desk-full" : "desk-two"}>
+            <List rows={rows} cols={full ? wide : cols} id={(r) => String(r.n)} open={open === null ? null : String(open)} onOpen={(r) => later({ trade: String(r.n) })}
+              onEnter={full ? (r) => set({ trade: String(r.n), view: null }, true) : undefined}
+              sort={sort} onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })} label={full ? "Trades. Up and down move, Enter opens the trade with its chart." : "Trades. Up and down open the next one."}
+              testid="trades-list" rowTestid="trade-row" height={560}
               empty={<>No trade matches. <button className="lnk" onClick={() => set({ show: null, exit: null, rule: null, position: null, find: null })}>Show every trade</button></>} />
-            <div className="desk-open">
-              {shown !== null && <OpenTrade id={v.id} n={shown} moving={shown !== open} at={at} of={rows.length} go={go} recorded={recorded} />}
-            </div>
+            {full ? <p className="note">Times are New York time. Enter, or a double click, opens a trade with its chart.</p> : (
+              <div className="desk-open">
+                {shown !== null && <OpenTrade id={v.id} n={shown} moving={shown !== open} at={at} of={rows.length} go={go} recorded={recorded} />}
+              </div>
+            )}
           </div>
         )}
     </section>
@@ -196,6 +208,7 @@ function Money({ v }: { v: TradeView }) {
           {row("After costs", v.costs?.net, "total")}
         </tbody>
       </table>
+      {v.legs.some(settledLeg) && <p className="note" data-testid="trade-settle-note">At expiration an option is worth what the official closing price makes it. That price can differ by a few cents from the last minute of the chart.</p>}
       {v.legs.length > 0 && v.legs[0].multiplier !== 1 && <p className="note">An option price is for one share; a contract is 100, so {optPrice(1)} is {moneyTrade(100)}.</p>}
     </div>
   );

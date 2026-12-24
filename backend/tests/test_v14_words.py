@@ -64,10 +64,20 @@ def study(follow: str, up: str) -> dict:
 def test_a_study_says_its_count_its_comparison_and_whether_chance_would_do_it():
     #   20 days: following is right on 9, always up on 12; they disagree on 9 days, 3 for the first and 6 for the second
     c = W.conclusion(study("hhhhhh" + "hhh" + "mmmmmm" + "mmmmm", "hhhhhh" + "mmm" + "hhhhhh" + "mmmmm"))
-    assert c["lead"] == "“Follow the opening candle” was right 45.0% of the time: 9 of 20 days (45.0%)."
+    assert c["lead"] == "“Follow the opening candle” was right on 9 of 20 days (45.0%)."
     assert c["second"] == "“Always guess up” did better: 12 days (60.0%), a difference of 3 days or 15.0 percentage points."
     assert c["paired"] == {"only_first": 3, "only_second": 6, "p_value": pytest.approx(2 * sum(comb(9, i) for i in range(4)) / 2 ** 9)}   # 0.508
     assert c["why"].startswith("They disagreed on 9 days: the first was right on 3, the second on 6.") and "neither is shown to be better" in c["why"]
+
+
+@pytest.mark.parametrize("p, end", [
+    (0.6699, "about 67 times in 100, so it is not shown to matter."), (0.051, "about 5 times in 100, so it is not shown to matter."),
+    (0.049, "about 5 times in 100. It is still one test of one past period."), (0.0004, "fewer than 1 time in 100. It is still one test of one past period."),
+])
+def test_the_chance_of_a_gap_is_given_as_a_number(p, end):
+    f = {"type": "frequency", "k": 75, "n": 148, "percent": 50.68, "against_other_sessions": {"other_k": 439, "other_n": 835, "other_percent": 52.57, "p_value": p}}
+    c = W.conclusion({"kind": "study", "status": "confirmed", "measures": [{"figure": f}]})
+    assert c["why"] == "If the condition made no difference, a gap this large would still turn up " + end
 
 
 def test_a_split_that_chance_rarely_gives_is_said_to_be_one():
@@ -96,13 +106,22 @@ def bt(net: float, costs: float | None, iv=None, n: int = 10) -> dict:
 @pytest.mark.parametrize("net, costs, lead, second", [
     (-13974.92, 3000.0, "It lost $13,975 after costs on 10 trades.", "It was already losing $10,975 before any cost; costs added $3,000."),
     (-50.0, 80.0, "It lost $50.00 after costs on 10 trades.", "Before costs it was ahead by $30.00: $80.00 of commissions and slippage took more than all of it."),
-    (959.24, 40.76, "It made $959.24 after costs on 10 trades.", "Before costs it made $1,000; costs took $40.76."),
-    (0.001, 0.0, "It broke even after costs on 10 trades.", None),
+    (959.24, 40.76, "It made $959 after costs on 10 trades.", "Before costs it made $1,000; costs took $41."),   # written alike: 1,000 - 41 = 959
+    (-48.500000000000014, 10.5, "It lost $48.50 after costs on 10 trades.", "It was already losing $38.00 before any cost; costs added $10.50."),
+    (0.001, 2.0, "It broke even after costs on 10 trades.", "Before costs it made $2.00; costs took $2.00."),
+    (195.0, 0.0, "It made $195.00 on 10 trades.", "No commission and no slippage were counted, so a real account would have kept less."),
+    (-90.0, 0.0, "It lost $90.00 on 10 trades.", "No commission and no slippage were counted, so a real account would have lost more."),
     (5.0, None, "It made $5.00 after costs on 10 trades.", None),
 ])
 def test_a_backtest_says_what_was_kept_and_what_costs_took(net, costs, lead, second):
     c = W.conclusion(bt(net, costs))
     assert (c["lead"], c["second"]) == (lead, second)
+
+
+@pytest.mark.parametrize("k, n, lead", [(4, 10, "It happened on 4 of 10 days (40.0%)."), (497, 978, "It happened about half the time: 497 of 978 days (50.8%)."), (0, 7, "It happened on 0 of 7 days (0.0%).")])
+def test_a_share_is_said_once(k, n, lead):
+    record = {"status": "confirmed", "kind": "study", "measures": [{"figure": {"type": "frequency", "k": k, "n": n, "percent": 100 * k / n}}]}
+    assert W.conclusion(record)["lead"] == lead
 
 
 def test_luck_is_named_when_the_range_holds_zero():
@@ -177,9 +196,63 @@ def test_a_futures_backtest_says_what_the_bars_cannot():
     c = FW.conclusion(fut(-7747.0))                                       # the owner's own: $297 of commissions and $580 of slippage
     assert c["lead"] == "It lost $7,747 after costs on 66 trades." and c["second"] == "It was already losing $6,870 before any cost; costs added $877."
     flips = FW.conclusion(fut(-500.0, both=2, other=700.0))["why"]
-    assert flips == "In 2 trades one bar held both the stop and the target. They count here as stops; the other way round the result is $700, so these bars cannot say whether it makes or loses money."
-    assert FW.conclusion(fut(-500.0, both=1, other=-100.0))["why"] == "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is −$100."
-    assert FW.conclusion(fut(10.0, direction="random"))["lead"].startswith("A coin flip made $10")
+    assert flips == "In 2 trades one bar held both the stop and the target. They count here as stops; the other way round the result is $700.00, so these bars cannot say whether it makes or loses money."
+    assert FW.conclusion(fut(-500.0, both=1, other=-100.0))["why"] == "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is −$100.00."
+    assert FW.conclusion(fut(10.0, direction="random"))["lead"] == "A coin flip made $10.00 after costs on 66 trades."
+    free = FW.conclusion(fut(-500.0, costs=0.0))
+    assert free["lead"] == "It lost $500.00 on 66 trades." and free["second"] == "No commission and no slippage were counted, so a real account would have lost more."
+
+
+def test_an_account_that_ran_out_is_said_beside_the_total_it_cut_short():
+    """The engine of options stops buying when the money is gone; the futures one goes on counting. Neither total is that of the rule."""
+    why = "the account did not have the buying power for it"
+    r = bt(-99828.10, 19038.10); r["entries"] = {"skipped": [{"reason": why, "count": 250}, {"reason": "another", "count": 4}]}; r["account"] = {"start": 100000.0, "end": 171.90}
+    assert W.conclusion(r)["second"] == ("That used up the account: $171.90 of $100,000 was left, and 250 entries could not be paid for. "
+                                         "It was already losing $80,790 before any cost; costs added $19,038.")
+    r["account"], r["entries"]["skipped"][0]["count"] = {"start": 100000.0, "end": 61000.0}, 1
+    assert W.conclusion(r)["second"].startswith("1 entry was skipped because the account could not pay for it. It was already")
+    r["entries"]["skipped"].pop(0)
+    assert W.conclusion(r)["second"].startswith("It was already losing") and W.unpaid({"skipped": "damaged"}) == W.unpaid(None) == 0
+
+
+def test_a_futures_account_that_was_wiped_out_leads_with_that():
+    trade = lambda i, d, pnl: {"id": i, "trade_date": d, "pnl": pnl, "entry_time": f"{d}T14:30:00Z", "exit_time": f"{d}T15:30:00Z"}  # noqa: E731
+    r = fut(-51147.0); r["figures"]["trades"] = 3; r["plan"]["account"] = {"equity": 50000}; r["account_start_given"] = True
+    r["_trades"] = [trade(1, "2026-12-02", -20000.0), trade(2, "2026-12-03", -21000.0), trade(3, "2026-12-04", -10147.0)]
+    c = FW.conclusion(r)
+    assert c["lead"] == "The $50,000 account was wiped out on 4 Dec 2026." and c["second"].endswith("on 3 trades, more than the account held.") and "It lost $51,147 after costs" in c["second"]
+    r["_trades"] += [trade(4, "2026-12-07", 40000.0), trade(5, "2026-12-08", 35000.0)]                   # it would have come back, had there been an account
+    r["figures"].update({"net_pnl": 23853.0, "trades": 5}); r["account_start_given"] = False
+    c = FW.conclusion(r)
+    assert c["lead"] == "The account, $50,000 by assumption, was wiped out on 4 Dec 2026."
+    assert c["second"] == "Counted as if it could have gone on, it made $23,853 after costs on 5 trades; the 2 placed after that could not have been."
+
+
+def test_an_amount_is_the_same_to_the_dollar_however_it_was_added_up():
+    assert W.money(48.50000000000001, False) == W.money(48.49999999999999, False) == W.money(48.5, False) == "$48"
+    assert W.money(-0.001) == "$0.00" and W.money(999.999) == "$1,000"
+
+
+def test_a_break_study_counts_days_for_each_end_and_never_two_ends_as_days():
+    end = lambda n, broken, go: {"dates": n, "broken": broken, "broken_percent": 100 * broken / n, "continuation_first": go, "reversal_first": broken - go, "continuation_percent": 100 * go / broken if broken else None}  # noqa: E731
+    r = {"status": "confirmed", "kind": "study", "symbol": "NQ", "plan": {"measure": {"type": "level_break", "of": {"session": "asia"}, "continuation": {"points": 50}}}, "baseline": {"driftless_continuation_percent": 66.7},
+         "figures": {"high": end(65, 57, 39), "low": end(65, 59, 37), "all": end(130, 116, 76)}}
+    c = FW.conclusion(r)
+    assert c["second"] == "The high of Asia was broken on 57 of 65 days (87.7%) and its low on 59 of 65 (90.8%). Without drift it would go on 66.7% of the time."
+    assert "76 times in 116" in c["lead"] and "89.2%" not in " ".join(x for x in (c["lead"], c["second"], c["why"]) if x)      # 116 of 130 is a share of chances, not of days
+    one = FW.conclusion({**r, "figures": {"low": end(5, 1, 1), "all": end(5, 1, 1)}})
+    assert one["lead"].endswith("before it turned back once in 1 (100.0%).") and one["second"].startswith("The low of Asia was broken on 1 of 5 days (20.0%). ")
+
+
+def test_a_session_without_any_bars_is_named_beside_the_answer():
+    has = lambda pts: {"dates": 5, "mean_range_points": pts, "up_days_percent": 20.0}  # noqa: E731
+    r = {"status": "confirmed", "kind": "study", "symbol": "NQ", "plan": {"measure": {"type": "sessions"}},
+         "figures": {"asia": {"dates": 0, "mean_range_points": None, "up_days_percent": None}, "london": {"dates": 0, "mean_range_points": None, "up_days_percent": None}, "ny_morning": has(51.0), "ny_afternoon": has(2.0)}}
+    assert FW.conclusion(r)["second"].startswith("Asia and London could not be compared: no complete session of them is stored. It ended higher")
+    r["figures"]["london"] = has(30.0)
+    assert FW.conclusion(r)["second"].startswith("Asia could not be compared: no complete session of it is stored. ")
+    r["figures"]["asia"] = has(20.0)
+    assert "could not be compared" not in FW.conclusion(r)["second"]
 
 
 def test_sessions_are_ranked_and_a_lean_that_is_chance_is_called_chance():

@@ -9,34 +9,16 @@
    - results-shell D10: "Where did the money go?" gives the server's figures to the cent.
    Every changed field is SYNTHETIC, served with page.route over the seeded XYZ results (tests.e2e_seed --v12): these test what the
    page does with what the server sends, not the server's arithmetic. */
-import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const DIR = process.env.E2E_DATA_DIR!;
-const backend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../backend");
-const venv = path.join(backend, ".venv/bin/python");
-const python = process.env.STRATA_PYTHON || (fs.existsSync(venv) ? venv : "python");
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { open } from "./open";
+import { seeded } from "./seeded";
 
 let study = "";
 let backtest = "";
 
-async function findSaved(request: APIRequestContext) {
-  const r = await request.get("/api/lib/entries?q=XYZ&limit=50");
-  expect(r.ok()).toBeTruthy();
-  const entries: any[] = (await r.json()).entries.filter((e: any) => e.ref.startsWith("result:"));
-  const heads = await Promise.all(entries.map(async (e) => (await request.get(`/api/lib/results/${e.ref.slice(7)}`)).json()));
-  study = heads.find((h) => h.kind === "study" && h.status === "confirmed")?.id ?? "";
-  backtest = heads.find((h) => h.kind === "backtest" && h.status === "confirmed")?.id ?? "";
-  expect(study && backtest, "the seed holds a confirmed study and a confirmed backtest").toBeTruthy();
-}
-
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000);
-  execFileSync(python, ["-m", "tests.e2e_seed", "--v12", DIR], { cwd: backend, stdio: "pipe", timeout: 280_000 });
-  await findSaved(request);
+  ({ study, call: backtest } = await seeded(request));
 });
 
 /** The result view of `id` as the server sends it, changed by `edit` (SYNTHETIC fields). */
@@ -49,12 +31,12 @@ async function editView(page: Page, id: string, edit: (v: any) => any) {
 
 test("a result whose only reason is sessions stored after it says so, not that a correction applies (C-C)", async ({ page }) => {
   await editView(page, backtest, (v) => ({ ...v, stale: { engine: v.engine_version, current: v.engine_version, level: "data", can_rerun: true,
-    reasons: ["(synthetic) Its period has no end date, and 4 sessions were stored after its last one."] } }));
+    reasons: ["4 sessions were stored after its last one."] } }));   // SYNTHETIC
   await page.goto(`/r/${backtest}`);
   const note = page.getByTestId("stale-note");
-  await expect(note).toContainText("This result may change: sessions were stored after it was made.");
-  await expect(note).not.toContainText("a correction made since applies");
-  await expect(note).not.toContainText("earlier engine");
+  await expect(note).toContainText("The stored prices have grown or changed since it was calculated.");
+  await expect(note).toContainText("4 sessions were stored after its last one.");
+  await expect(note).not.toContainText(/correction|mistake|earlier version/);
 });
 
 test("the Library says 'may change (new data)' and its 'not out of date' filter lists no entry that carries stale (C-C, C-D)", async ({ page }) => {
@@ -74,13 +56,13 @@ test("the Library says 'may change (new data)' and its 'not out of date' filter 
     await route.fulfill({ response: res, json: body });
   });
   await page.goto("/library");
-  await expect(page.getByText(/^W9DATA /)).toBeVisible();
-  const row = page.getByTestId("entry").filter({ hasText: "W9DATA" });
+  const row = page.getByTestId("library").getByTestId("entry").filter({ hasText: "W9DATA" });
+  await expect(row).toBeVisible();
   await expect(row.getByTestId("entry-stale")).toHaveAttribute("data-level", "data");
-  await expect(row.getByTestId("entry-stale")).toContainText("May change: sessions were stored after it was made");
+  await expect(row.getByTestId("entry-stale")).toContainText("May change: the stored prices have grown or changed since");
   const filter = page.getByTestId("filter-stale");
-  await expect(filter.locator("option", { hasText: "may change (new data)" })).toHaveCount(1);
-  await filter.selectOption({ label: "no" });
+  await expect(filter.locator("option", { hasText: "may change: stored prices grew or changed" })).toHaveCount(1);
+  await filter.selectOption({ label: "Up to date" });
   await expect(page.getByTestId("entry").first()).toBeVisible();
   await expect(page.getByTestId("entry").filter({ hasText: "W9DATA" })).toHaveCount(0);
   await expect(page.getByTestId("entry").filter({ hasText: "W9AFFECTED" })).toHaveCount(0);
@@ -93,19 +75,18 @@ test("a run answered by an identical stored record opens it and says the questio
   // SYNTHETIC: the engine's answer that an identical current record (the seeded study) is stored
   await page.route("**/api/plan/run", (route) => { runs++; return route.fulfill({ json: { result_id: study, status: "confirmed", headline: "stand-in", reused: true } }); });
   await page.goto(`/r/${backtest}`);
-  await page.getByTestId("run-again-open").getByRole("button", { name: "Change and run again" }).click();
-  await page.getByTestId("run-again-body").getByTestId("run-again-from").fill("2024-01-01");
-  await page.getByTestId("run-again-check").click();
+  await page.getByTestId("do-change").click();
+  await page.getByTestId("run-again-from").fill("2024-01-03");
   await expect(page.getByTestId("run-again-run")).toBeEnabled();
   await page.getByTestId("run-again-run").click();
   await page.waitForURL((u) => u.pathname.endsWith(`/r/${study}`));
-  await expect(page.getByTestId("result-reused")).toContainText("This exact question was already answered on");
+  await expect(page.getByTestId("result-reused")).toHaveText(/^This exact question was calculated on .+, and nothing it rests on has changed since\. This is that saved result\.$/);
   expect(runs).toBe(1);
   // opened by its address (no run behind it), the same page says nothing of the kind (a reload of the same history entry keeps
   // its state, and the line, which is still true then; a new visit has none)
   await page.goto("/library");
   await page.goto(`/r/${study}`);
-  await expect(page.getByTestId("result-question")).toBeVisible();
+  await expect(page.getByTestId("result-lead")).toBeVisible();
   await expect(page.getByTestId("result-reused")).toHaveCount(0);
 });
 
@@ -121,9 +102,9 @@ test("a result run again shows its main figures beside the earlier record's, fro
     backtest: { ...real.backtest, figures: { ...real.backtest.figures, trades: 706 }, costs: { ...real.backtest.costs, net: 5988 } } } }));
   await page.goto(`/r/${backtest}`);
   const line = page.getByTestId("lineage-figures");
-  await expect(line).toContainText("The earlier result: 706 trades, +$5,988.00 after costs.");
-  await expect(line).toContainText(`This one: ${real.backtest.figures.trades} trades`);
-  await expect(line.getByRole("link", { name: "the earlier result" })).toHaveAttribute("href", `/r/${EARLIER}`);
+  await expect(line).toContainText("Before: +$5,988.00 on 706 trades.");
+  await expect(line).toContainText(new RegExp(`Now: \\S+ on ${real.backtest.figures.trades} trades\\.`));
+  await expect(page.getByTestId("lineage-source").getByRole("link").first()).toHaveAttribute("href", `/r/${EARLIER}`);
 });
 
 test("an older backtest that did not record how its trades were closed does not call them on time (stored D)", async ({ page }) => {
@@ -137,8 +118,9 @@ test("an older backtest that did not record how its trades were closed does not 
       exit_reason: "time_exit", exit_words: "planned closing time, on time" }));
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto(`/r/${backtest}`);
-  const table = page.getByTestId("trades-table");
+  await page.goto(`/r/${backtest}?view=table`);
+  await open(page, "bt-exits-fold");
+  const table = page.getByTestId("trades-list");
   await expect(table.getByTestId("trade-row").first()).toContainText("Planned closing time; how it was carried out was not recorded");
   await expect(table).not.toContainText("Planned closing time, on time");
   await expect(page.getByTestId("result")).not.toContainText("Every trade was closed on time");
@@ -150,6 +132,7 @@ test("Where did the money go? gives the server's figures to the cent (results-sh
   await editView(page, backtest, (v) => ({ ...v, backtest: { ...v.backtest, costs: { before_costs: -2908, slippage: 7117.32, commissions: 988.4,
     net: -11013.72, profitable_before_costs: false, profitable_after_costs: false } } }));
   await page.goto(`/r/${backtest}`);
+  await open(page, "bt-costs-fold");
   const costs = page.getByTestId("bt-costs");
   await expect(costs).toContainText("made the loss $11,013.72");
   await expect(costs).toContainText("-$11,013.72");
@@ -168,10 +151,9 @@ test("a result run again from an identical plan says that nothing was changed, w
   await page.route(new RegExp(`/api/lib/results/${EARLIER}(\\?.*)?$`), (route) => route.fulfill({ json: { ...real, id: EARLIER, plan: earlierPlan } }));
   await page.goto(`/r/${backtest}`);
   const line = page.getByTestId("lineage-source");
-  await expect(line).toContainText("Nothing was changed: the plan is the same as that result's, and it was calculated again.");
+  await expect(line).toContainText("The same plan as an earlier result, calculated again.");
   // a plan that differs is not called the same
   earlierPlan = { ...real.plan, synthetic_difference: 1 };
   await page.reload();
-  await expect(line).toContainText("Run again from SYNTHETIC earlier");
-  await expect(page.getByTestId("lineage-same-plan")).toHaveCount(0);
+  await expect(line).not.toContainText("The same plan as an earlier result");
 });

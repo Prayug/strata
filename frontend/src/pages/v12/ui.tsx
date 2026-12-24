@@ -3,17 +3,13 @@
    Section     a heading written as the question it answers, one sentence, then the content (64px apart)
    Hero        the one big figure of a page
    Figures     a row of at most three plain figures (more are dropped, with a console warning)
-   Sheet       the side sheet (.v8-sheet / .v8-scrim); closes on Escape and on the scrim; full width below 760px
    TableToggle a chart with its table twin and the quiet "Show as table" switch
    Table       a plain table (tabular figures, scrolls sideways and down inside its own box)
    Empty, Problem, Loading (keeps what it wraps on screen at 60% opacity while new data loads)
    EntryRow    one line of research (home page and library); an out-of-date record says so quietly (`stale`)
    StaleNote   on a result page: one sentence saying the record is out of date, why, and how to calculate it again */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { X } from "lucide-react";
-import { trapTab } from "@/lib/focus";
 import type { Entry, Stale } from "./api";
 import { levelOf, staleLine } from "@/app/stale";
 import { isSimulatedSymbol, KIND_WORD, when } from "./format";
@@ -40,48 +36,6 @@ export function Section({ q, lede, children, id, testid, ruled }: { q: ReactNode
       {lede && <p className="v12-lede">{lede}</p>}
       {children !== undefined && children !== null && <div className="v12-body">{children}</div>}
     </section>
-  );
-}
-
-/** The side sheet. Rendered into document.body; Escape or a click on the scrim calls onClose. */
-export function Sheet({ title, onClose, children, testid, aside }: { title: ReactNode; onClose: () => void; children: ReactNode; testid?: string; aside?: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    // the body is what scrolls: focused, PageDown, Space and the arrow keys scroll the sheet (round r1 #333)
-    (body.current ?? ref.current)?.focus();
-    const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        close.current();
-      }
-      // Tab stays inside the sheet while it is open (users r2 B4: it went on to the hidden page behind it)
-      trapTab(ref.current, e);
-    };
-    window.addEventListener("keydown", h);
-    return () => {
-      window.removeEventListener("keydown", h);
-      // back to what opened the sheet, if it is still on the page (a row of a list that re-rendered may have gone)
-      if (before && before.isConnected) before.focus?.();
-    };
-  }, []);
-  return createPortal(
-    <>
-      <div className="v8-scrim" onClick={() => close.current()} />
-      <div ref={ref} className="v8-sheet v8 v12 v12-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid={testid} style={{ outline: "none" }}>
-        <header>
-          <h2 id={titleId}>{title}</h2>
-          {aside}
-          <button className="v12-quiet" onClick={() => close.current()} aria-label="Close"><X size={17} /></button>
-        </header>
-        <div ref={body} className="v12-sheet-body" tabIndex={-1} style={{ outline: "none" }}>{children}</div>
-      </div>
-    </>,
-    document.body,
   );
 }
 

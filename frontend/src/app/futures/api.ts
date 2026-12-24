@@ -1,7 +1,6 @@
 /* What the server says about futures (strata/api/futures_api.py). Results are immutable: a re-run gets a new id. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { CandleBar } from "@/pages/v12/charts/Candles";
 
 export interface Instrument {
   root: string; name: string; exchange: string; exchange_zone: string; index: string; point_value: number; tick_size: number; tick_value: number;
@@ -93,6 +92,8 @@ export interface FResult {
   left_out?: Record<string, number>; left_out_examples?: Record<string, string[]>; difference?: Record<string, any> | null;
   rows_total?: number; rows?: Record<string, any>[]; study_notes?: string[] | null; measure?: string;
 }
+/** Unix seconds, open, high, low, close, volume. */
+export type CandleBar = [number, number, number, number, number, number];
 export interface DayBars { symbol: string; series: string; provider: string; trade_date: string; bar_minutes: number; bars: CandleBar[] }
 
 export const useOverview = (enabled = true) => useQuery({ queryKey: ["futures", "overview"], queryFn: () => api.get<Overview>("/api/futures/overview"), retry: false, staleTime: 30_000, enabled });

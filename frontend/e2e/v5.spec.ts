@@ -32,7 +32,7 @@ test("the notebook says what it is, what is stored and which questions that answ
   await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await expect(page.getByTestId("onboarding")).toHaveCount(0); // it is shown only while no history is stored
   const ready = page.getByTestId("suggestions").getByRole("button");
-  expect(await ready.count()).toBeGreaterThan(1);
+  await expect(ready.nth(1)).toBeVisible();
   await page.getByTestId("nav-tools").click();
   await expect(page).toHaveURL(/\/tools$/);
   for (const name of ["Strategy code", "Forward tests", "Machine learning", "Optimisation"]) await expect(page.getByRole("main")).toContainText(name);

@@ -1,16 +1,24 @@
-/* The account over the test: its value, how far it stood under its best day, or month by month, one at a time on the same
-   place. A click on a day opens the trade closed on it. */
+/* The account over the test: its value, how far it stood under its best day, month by month, or how its trades spread, one at a
+   time on the same place. A click on a day opens the trade closed on it. */
 import { useMemo, useState } from "react";
 import { useTrades, type BacktestView as BV, type TradeRow } from "@/pages/v12/api";
 import { dayNote, drawdownBasis, EquityChart, exitDay } from "@/pages/v12/BacktestView";
 import { Drawdown } from "@/pages/v12/charts/Drawdown";
+import { Histogram } from "@/pages/v12/charts/Histogram";
 import { MonthGrid } from "@/pages/v12/charts/MonthGrid";
 import { useTimeLink } from "@/pages/v12/charts/TimeSeries";
-import { date as fmtDate, moneyTrade, pct } from "@/pages/v12/format";
+import { date as fmtDate, moneySigned, moneyTrade, moneyWhole, pct } from "@/pages/v12/format";
 import { Table } from "@/pages/v12/ui";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-type Look = "value" | "fall" | "months" | "table";
+type Look = "value" | "fall" | "months" | "spread" | "table";
+
+/** The middle trade beside the best and the worst: whether a few trades made the result shows in how far apart they are. */
+function spreadWords(bt: BV): string {
+  const { median_pnl: mid, best_pnl: best, worst_pnl: worst } = bt.figures ?? {};
+  const ends = ok(best) && ok(worst) ? ` The best made ${moneyWhole(best, true)}, the worst ${moneyWhole(worst, true)}.` : "";
+  return `How many trades ended in each range, after costs.${ok(mid) ? ` Half made more than ${moneySigned(mid, true)}, half less.` : ""}${ends}`;
+}
 
 export function Account({ id, bt, onTrade }: { id: string; bt: BV; onTrade: (n: number) => void }) {
   const [look, setLook] = useState<Look>("value");
@@ -30,9 +38,9 @@ export function Account({ id, bt, onTrade }: { id: string; bt: BV; onTrade: (n: 
   return (
     <div data-testid="bt-account">
       <div className="pane-h">
-        <h2>{look === "months" ? "Month by month" : look === "fall" ? "How far under its best day" : "The account"}</h2>
+        <h2>{look === "months" ? "Month by month" : look === "fall" ? "How far under its best day" : look === "spread" ? "What a single trade made" : "The account"}</h2>
         <div className="opts" role="group" aria-label="What to draw">
-          {([["value", "Value"], ["fall", "Fall from the peak"], ["months", "Months"], ["table", "Table"]] as [Look, string][]).map(([k, label]) => (
+          {([["value", "Value"], ["fall", "Fall from the peak"], ["months", "Months"], ["spread", "Spread"], ["table", "Table"]] as [Look, string][]).map(([k, label]) => (
             <button key={k} aria-pressed={look === k} onClick={() => setLook(k)} data-testid={`account-${k}`}>{label}</button>
           ))}
         </div>
@@ -40,6 +48,7 @@ export function Account({ id, bt, onTrade }: { id: string; bt: BV; onTrade: (n: 
       {look === "value" && <EquityChart points={eq} start={start} link={link} note={(d) => dayNote(byDay.get(d))} height={250} onPick={pick} />}
       {look === "fall" && <Drawdown points={bt.drawdown ?? []} table={false} height={250} testid="bt-drawdown" />}
       {look === "months" && <MonthGrid months={bt.monthly ?? []} table={false} testid="bt-months" />}
+      {look === "spread" && <Histogram edges={bt.histogram?.edges ?? []} counts={bt.histogram?.counts ?? []} table={false} height={250} />}
       {look === "table" && (
         <Table maxHeight={250} label="The account day by day" rows={eq.map(([d, x]) => ({ d: d.slice(0, 10), x }))} rowKey={(r) => r.d} columns={[
           { key: "d", label: "Date", render: (r) => fmtDate(r.d) },
@@ -51,7 +60,8 @@ export function Account({ id, bt, onTrade }: { id: string; bt: BV; onTrade: (n: 
       <p className="cap">
         {look === "value" ? <>Started at {moneyTrade(start)}, ended at {moneyTrade(end)}. Click a day to open its trade.</>
           : look === "fall" ? drawdownBasis(bt.drawdown_dates)
-          : look === "months" ? "Profit after costs in each month. Green made money, red lost it." : "The account at each day's close."}
+          : look === "months" ? "Profit after costs in each month. Green made money, red lost it."
+          : look === "spread" ? spreadWords(bt) : "The account at each day's close."}
       </p>
     </div>
   );

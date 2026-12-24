@@ -7,11 +7,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from strata.plan.insight import day_words
+from strata.plan.words import after_costs, alike, money, none_counted
+
 SESSION = {"asia": "Asia", "london": "London", "ny_morning": "the New York morning", "ny_afternoon": "the New York afternoon", "rth": "regular hours", "eth": "the full trading day"}
-
-
-def _money(x: float) -> str:
-    return ("\u2212" if x < 0 else "") + f"${abs(x):,.0f}"
 
 
 def _pct(x: float) -> str:
@@ -49,6 +48,10 @@ def _distance(d: Any) -> str:
     return ""
 
 
+def _times(k: int) -> str:
+    return "once" if k == 1 else f"{k:,} times"
+
+
 def _session(w: Any) -> str:
     w = w if isinstance(w, dict) else {"session": w}
     if w.get("session"):
@@ -75,7 +78,7 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     base = (r.get("baseline") or {}).get("break_even_percent")
     iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
     n = k + (stopped or 0)
-    lead = f"The target came first {k:,} times in {n:,} ({_pct(p)})"
+    lead = f"The target came first {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
     second = (f"Without drift it would be {_pct(base)}. " if base is not None else "") + (f"The 95% range of what was measured is {_pct(iv[0])} to {_pct(iv[1])}." if iv else "")
     neither = g.get("neither") or 0
@@ -109,6 +112,11 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     second = None
     if ups:
         second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days in {SESSION.get(k, k)}" for k, p, _ in ups) + "."
+    # a session asked for that has no bars at all is said beside the figures: a list of two would pass for the answer about four
+    gone = [SESSION.get(k, k) for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]
+    if gone:
+        second = " ".join(x for x in (f"{' and '.join(gone) if len(gone) < 3 else ', '.join(gone[:-1]) + ' and ' + gone[-1]} could not be compared: no complete session of {'it is' if len(gone) == 1 else 'them is'} stored.", second) if x)
+        second = second[0].upper() + second[1:]
     iv = r.get("intervals") or {}
     flat = [k for k, _, _ in ups if (p := _pair(iv.get(f"mean_change_points:{k}"))) and p[0] <= 0 <= p[1]]
     why = None
@@ -128,9 +136,12 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     if not iv and (rv := _pair((r.get("intervals") or {}).get("reversal_percent"))):
         iv = (100 - rv[1], 100 - rv[0])
     ran = _distance(m.get("continuation"))
-    lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {k:,} times in {n:,} ({_pct(p)})"
+    lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
-    second = f"The range of {_session(m.get('of'))} was broken on {_pct(g['broken_percent'])} of the days it could be." if g.get("broken_percent") is not None and m.get("of") else None
+    # each end by itself: with both watched a day counts twice in "all", and "89% of 130" is no share of days
+    ends = [(k, f[k]) for k in ("high", "low") if isinstance(f.get(k), dict) and f[k].get("dates")]
+    second = (f"The {ends[0][0]} of {_session(m['of'])} was broken on " + " and its low on ".join(f"{e['broken']:,} of {_n(e['dates'], 'day') if i == 0 else format(e['dates'], ',')} ({_pct(e['broken_percent'])})"
+              for i, (_, e) in enumerate(ends)) + ".") if ends and m.get("of") else None
     if base is not None:
         second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
     lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
@@ -246,36 +257,55 @@ def _said(lead: str, second: str | None, why: str | None, asked: float | None, b
 
 
 # ----------------------------------------------------------------------------- a backtest
+def _wiped_out(r: dict, n: int, net: float, did: str, costs: Any) -> tuple[str, str] | None:
+    """The two sentences of a test whose account closed trades took to zero: that comes before any total, because trades after it are in the total
+    and could not have been placed (strata.futures.run.account_state, which the page's own note is made of)."""
+    from strata.futures.run import account_state
+    acct = account_state(r) or {}
+    gone = acct.get("wiped_out")
+    if not gone:
+        return None
+    start, later = money(acct["start"]).removesuffix(".00"), acct["later_trades"]
+    who = f"The account, {start} by assumption," if acct.get("start_is_default") else f"The {start} account"
+    lead = f"{who} was wiped out on {day_words(gone['date'])}."
+    if later:
+        return lead, f"Counted as if it could have gone on, it {did}{after_costs(costs)} on {_n(n, 'trade')}; {'the one' if later == 1 else f'the {later:,}'} placed after that could not have been."
+    return lead, f"It {did}{after_costs(costs)} on {_n(n, 'trade')}{', more than the account held' if -net > acct['start'] else ''}."
+
+
 def _backtest(r: dict, f: dict) -> dict | None:
     n, net = f.get("trades"), f.get("net_pnl")
     if not n or net is None:
         return None
-    did = "broke even" if abs(net) < 0.5 else f"{'made' if net > 0 else 'lost'} {_money(abs(net))}"
-    lead = f"It {did} after costs on {_n(int(n), 'trade')}."
-    if (r.get("plan") or {}).get("direction") == "random":
-        lead = f"A coin flip {did} after costs on {_n(int(n), 'trade')}."
     before, costs = f.get("before_costs", f.get("gross_pnl_before_slippage")), f.get("total_costs")
-    second = None
-    if before is not None and costs:
+    say = alike(net, before, costs)
+    did = "broke even" if abs(net) < 0.005 else f"{'made' if net > 0 else 'lost'} {say(abs(net))}"
+    who = "A coin flip" if (r.get("plan") or {}).get("direction") == "random" else "It"
+    lead = f"{who} {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
+    empty = _wiped_out(r, int(n), net, did, costs)
+    second = None if after_costs(costs) else none_counted(net)
+    if empty:
+        lead, second = empty
+    elif before is not None and costs:
         if net < 0 <= before:
-            second = f"Before costs it was ahead by {_money(before)}: {_money(costs)} of commissions and slippage took more than all of it."
+            second = f"Before costs it was ahead by {say(before)}: {say(costs)} of commissions and slippage took more than all of it."
         elif net < 0:
-            second = f"It was already losing {_money(abs(before))} before any cost; costs added {_money(costs)}."
+            second = f"It was already losing {say(abs(before))} before any cost; costs added {say(costs)}."
         else:
-            second = f"Before costs it made {_money(before)}; costs took {_money(costs)}."
+            second = f"Before costs it made {say(before)}; costs took {say(costs)}."
     other, both = f.get("net_pnl_optimistic"), f.get("ambiguous_trades") or 0
     why = None
     if both and other is not None and abs(other - net) >= 0.5:
         flips = (other > 0) != (net > 0)
         why = (f"In {_n(both, 'trade')} one bar held both the stop and the target. {'It counts' if both == 1 else 'They count'} here as "
-               f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {_money(other)}"
+               f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {say(other)}"
                + (", so these bars cannot say whether it makes or loses money." if flips else "."))
     else:
         iv = _pair((r.get("intervals") or {}).get("average_trade"))
         if iv:
             why = ("The average trade is too close to zero, for how much the trades vary, to tell this from luck." if iv[0] <= 0 <= iv[1]
                    else "The average trade is above zero by more than chance usually gives, in one short stretch of one market." if net > 0
-                   else f"The average trade lost {_money(abs(net) / n)}, further below zero than chance usually gives.")
+                   else f"The average trade lost {money(abs(net) / n, True)}, further below zero than chance usually gives.")
         else:
             why = "It covers too few days to tell this from luck."
     return _said(lead, second, why, None, None)

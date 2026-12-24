@@ -17,9 +17,6 @@ export function endOf(bars: Bar[], trade: Side | null): number | null {
 export function outcomeAt(r: Decided): number {
   return endOf(r.bars, r.trade) ?? r.bars.reduce((n, b) => n + (b[0] >= 0 && b[0] < r.minutes_to_flat ? 1 : 0), 0);
 }
-export type Stage = "watching" | "over" | "past";
-/** Whether the trade still runs at this step, has just been decided, or lies behind. */
-export const stageOf = (r: Decided, step: number): Stage => { const end = outcomeAt(r); return step < end ? "watching" : step === end ? "over" : "past"; };
 
 /** What the open trade is worth at a close, before costs. */
 export function openWorth(side: Side, close: number, pointValue: number, contracts: number): { points: number; dollars: number } {

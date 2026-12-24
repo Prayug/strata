@@ -51,6 +51,7 @@ export function basis(v: ResultView): string[] {
 /** The figures two results are told apart by: the money and the number of trades, or the share. */
 export function mainFigure(v: ResultView): string | null {
   if (v.status !== "confirmed") return null;
+  if (!v.backtest && !v.study) return v.conclusion?.lead ? `“${v.conclusion.lead.replace(/\.$/, "")}”` : null;   // a futures result: its figures are on its own page
   if (v.kind === "backtest") {
     const f = v.backtest?.figures ?? {}, net = v.backtest?.costs?.net ?? f.net_pnl;
     return ok(net) && ok(f.trades) ? `${moneySigned(net)} on ${plural(f.trades, "trade")}` : null;

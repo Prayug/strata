@@ -79,7 +79,7 @@ def _data_end(rec: dict) -> dict:
 
 
 OUT_OF_DATE = {"affected": "These figures may change: a correction made since applies to the backtest they are made from. Running it again and asking on the new result settles it.",
-               "data": "The backtest these figures are made from may change: its stored prices are not what they were when it was made."}
+               "data": "The backtest these figures are made from may change: the stored prices have grown or changed since it was made."}
 
 
 def _stale(tk, rec: dict) -> dict:
