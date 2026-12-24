@@ -42,7 +42,7 @@ import polars as pl
 
 from strata.config import get_settings
 from strata.core import calendar as cal
-from strata.data.store import INTRADAY_RES, KNOWN_SPECS, TRADE_SCHEMA, MarketStore, SymbolMeta, first_asked
+from strata.data.store import INTRADAY_RES, KNOWN_SPECS, TRADE_SCHEMA, MarketStore, SymbolMeta
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; strata-research/3.0)"}
 YAHOO_ALIAS = {"VIX": "^VIX", "SPX": "^GSPC", "NDX": "^NDX", "RUT": "^RUT", "VXN": "^VXN", "RVX": "^RVX", "DJI": "^DJI", "VIX9D": "^VIX9D", "VVIX": "^VVIX"}
@@ -186,6 +186,7 @@ def contract_from_occ(sym: str, source: str = "constructed", **kw) -> Contract:
 
 def moments_of(wanted: dict[date, list[Contract]]) -> dict[tuple[date, str], int | None]:
     """{(session, contract): the first moment a request asked for it} (store.INDEX_SCHEMA `asked_ts`)."""
+    from strata.data.store import first_asked
     out: dict[tuple[date, str], int | None] = {}
     for d, cs in wanted.items():
         for c in cs:
