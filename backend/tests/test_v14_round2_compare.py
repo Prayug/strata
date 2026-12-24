@@ -574,6 +574,12 @@ def test_a_label_that_says_something_else_or_something_nobody_checked_is_not(pla
     assert called((plan, label), other) == called((plan, None), other), "the plan's own words instead"
 
 
+def test_one_label_on_two_rules_tells_neither_apart():
+    later = bt(C, entry={"at": ["11:00"]})
+    assert called((bt(C), "Always calls"), (later, "Always calls")) == ["10:00 to 15:30", "11:00 to 15:30"]
+    assert called((bt(C), "Always calls"), (bt(P), "Always puts")) == ["Always calls", "Always puts"]
+
+
 def test_the_words_a_comparison_leaves_out_never_turn_a_trade_into_another():
     assert called((bt(C), None), (bt(P), None)) == ["Call", "Put"]                                # what both share says nothing here
     assert called((bt(SC), None), (bt(SP), None)) == ["Sold call", "Sold put"]

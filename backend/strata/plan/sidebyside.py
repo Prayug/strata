@@ -89,7 +89,6 @@ def _bears_out(label: str, plan: dict) -> bool:
         return False
     positions = [x for x in plan.get("positions") or [] if isinstance(x, dict)] or [plan]
     entry = plan.get("entry") or {}
-    whens = [W._where((x.get("when") or []) + (entry.get("where") or [])) for x in positions]
     conds = [(x.get("when") or []) + (entry.get("where") or []) for x in positions]
     legs = [l for x in positions for l in x.get("legs") or []]
     one = legs[0] if len(legs) == 1 and not any(x.get("shares") for x in positions) else {}  # of several options, a word does not tell which it means
@@ -101,7 +100,7 @@ def _bears_out(label: str, plan: dict) -> bool:
             return 0
         return (1 if (own[0].get("side") == "buy") == (own[0].get("right") == "call") else -1) * (1 if _UP.search(when) else -1)
     future = str(plan.get("kind")).startswith("futures")
-    ways = {{"follow": 1, "fade": -1}.get(str(plan.get("direction")), 0)} if future else {way(x, w[0]) for x, w in zip(positions, whens)}
+    ways = {{"follow": 1, "fade": -1}.get(str(plan.get("direction")), 0)} if future else {way(x, W._where(c)[0]) for x, c in zip(positions, conds)}
     text = json.dumps(conds)
     true = {"": True, "call": one.get("right") == "call", "put": one.get("right") == "put", "buy": one.get("side") == "buy" or future and plan.get("direction") == "long",
             "sell": one.get("side") == "sell" or future and plan.get("direction") == "short", "always": not any(conds) and not plan.get("weekdays") and entry.get("type") not in ("on_move", "on_break"),
@@ -126,6 +125,8 @@ def names(recs: list[dict]) -> dict[str, str]:
         label = str((((r.get("origin") or {}).get("batch") or {}).get("label")) or "").strip()
         given[r["result_id"]] = "" if not label or len(label) > 60 or GENERIC.fullmatch(label) or not _bears_out(label, r.get("plan") or {}) else label
         titles[r["result_id"]] = W.title({**r["plan"], "costs": None}) if (r.get("plan") or {}).get("legs") or (r.get("plan") or {}).get("positions") or r.get("asset_class") == "future" else ""
+    twice = {i for i in ids if given[i] and any(given[j] == given[i] and titles[j] != titles[i] for j in ids)}  # one label on two rules tells neither apart
+    given = {i: "" if i in twice else x for i, x in given.items()}
     one_symbol = len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) == 1
     own = [i for i in ids if not given[i]]
     base = dict(given)

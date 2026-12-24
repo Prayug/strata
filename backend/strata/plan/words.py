@@ -358,15 +358,6 @@ def _many(legs: list[dict]) -> tuple[str, str, str]:
     return "Sold" if sold == len(legs) else "", name, f", {len(legs) - sold} bought and {sold} sold" if 0 < sold < len(legs) else ""
 
 
-def structure(legs: list[dict], shares: int = 0) -> str:
-    """What a position is called without its side and its expiry: "ATM call", "20-delta put spread $5 wide", "iron condor"."""
-    legs = [l for l in legs or [] if isinstance(l, dict)]
-    if not legs:
-        return f"{abs(shares):,} shares" if shares else "nothing"
-    _, name, _ = _with_shares(legs, shares) or _parts(legs) or _many(legs)
-    return name
-
-
 def _with_shares(legs: list[dict], shares: int) -> tuple[str, str, str] | None:
     """The three positions of shares and options that have a name of their own: the options cover the shares one to one."""
     if shares <= 0 or any(100 * _count_of(l) != shares for l in legs) or not _expiry(legs):
