@@ -208,7 +208,7 @@ the same of its end (whatever the bar size; before V14 within one bar), and it h
 all: `window_missing`; the bars span two segments: `spans_roll`; a bar lies across its start or end (hourly bars from 09:30, a window
 from 10:00): `window_between_bars` (V14). A time at which no bar can start or end is refused when the plan is checked: the clock
 decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`). So is a window
-longer than the stored day, whose first or last bar is missing on most dates and not on one (`feasible.beyond_bars`).
+longer than the stored day, whose first or last bar is missing on most dates (`feasible.beyond_bars`); on fewer, those dates are left out.
 
 F1 `sessions.py` (write this file FIRST; F2 and F3 import it):
 ```python
