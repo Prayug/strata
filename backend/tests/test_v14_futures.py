@@ -1445,6 +1445,16 @@ def test_a_result_whose_bars_were_replaced_says_so_in_the_library_and_to_the_ass
     assert told() == (None, None, None)
 
 
+def test_without_a_likely_range_nothing_is_said_to_happen_more_often_than_chance():
+    from strata.futures import words
+    levels = {"type": "level_break", "of": "asia", "side": "high", "watch": {"start": "03:00", "end": "16:00"}, "continuation": {"points": 50.0}, "reversal_to": "opposite_extreme"}
+    group = {"continuation_first": 6, "reversal_first": 2, "broken": 8, "broken_percent": 80.0, "continuation_percent": 75.0, "both_in_one_bar": 0, "undecided_in_break_bar": 0}
+    rec = {"kind": "study", "status": "confirmed", "symbol": "NQ", "plan": study(levels), "figures": {"all": group}, "baseline": {"driftless_continuation_percent": 65.5}}
+    few, enough = words.conclusion({**rec, "intervals": {"continuation_percent": None}}), words.conclusion({**rec, "intervals": {"continuation_percent": [66.0, 84.0]}})
+    assert few["lead"].endswith("6 times in 8 (75.0%).") and few["why"] == words.NOT_SAID and "65.5%" in few["second"]
+    assert enough["lead"].endswith("6 times in 8 (75.0%), more often than a price without any drift would do it.") and enough["why"] is None
+
+
 # ----------------------------------------------------------------------------- what a result stored before V14 is told
 LEVELS = {"type": "level_break", "of": "asia", "side": "high", "watch": {"start": "03:00", "end": "16:00"}, "continuation": {"points": 50.0}, "reversal_to": "opposite_extreme"}
 PATHS = {"type": "first_passage", "entries": {"type": "every", "minutes": 30, "window": "rth"}, "target": {"points": 50.0}, "stop": {"points": 25.0}, "side": "long"}

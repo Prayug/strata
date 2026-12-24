@@ -30,6 +30,9 @@ def _pair(iv: Any) -> tuple[float, float] | None:
     return (float(iv[0]), float(iv[1])) if isinstance(iv, (list, tuple)) and len(iv) == 2 and None not in iv else None
 
 
+NOT_SAID = "These days are too few to say whether the difference is more than chance."  # no 95% range is given (strata.futures.intervals)
+
+
 def _against(value: float, iv: tuple[float, float] | None, base: float) -> str:
     """"more often than", "less often than" or "about as often as": what the 95% range allows to be said."""
     if iv and iv[0] <= base <= iv[1]:
@@ -73,12 +76,14 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
     n = k + (stopped or 0)
     lead = f"The target came first {k:,} times in {n:,} ({_pct(p)})"
-    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None else "."
+    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
     second = (f"Without drift it would be {_pct(base)}. " if base is not None else "") + (f"The 95% range of what was measured is {_pct(iv[0])} to {_pct(iv[1])}." if iv else "")
     neither = g.get("neither") or 0
     why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, g.get("target_first_percent_low"), g.get("target_first_percent_high"))
     if neither:
         why = " ".join(x for x in (why, f"{_n(neither, 'entry', 'entries')} reached neither level in time.") if x)
+    if base is not None and not iv:
+        why = " ".join(x for x in (NOT_SAID, why) if x)
     return _said(lead, second.strip() or None, why, p, base)
 
 
@@ -124,12 +129,14 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
         iv = (100 - rv[1], 100 - rv[0])
     ran = _distance(m.get("continuation"))
     lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {k:,} times in {n:,} ({_pct(p)})"
-    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None else "."
+    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
     second = f"The range of {_session(m.get('of'))} was broken on {_pct(g['broken_percent'])} of the days it could be." if g.get("broken_percent") is not None and m.get("of") else None
     if base is not None:
         second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
     lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
     why = f"{_n(lost, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
+    if base is not None and not iv:
+        why = " ".join(x for x in (NOT_SAID, why) if x)
     return _said(lead, second, why, p, base)
 
 
@@ -269,6 +276,8 @@ def _backtest(r: dict, f: dict) -> dict | None:
             why = ("The average trade is too close to zero, for how much the trades vary, to tell this from luck." if iv[0] <= 0 <= iv[1]
                    else "The average trade is above zero by more than chance usually gives, in one short stretch of one market." if net > 0
                    else f"The average trade lost {_money(abs(net) / n)}, further below zero than chance usually gives.")
+        else:
+            why = "It covers too few days to tell this from luck."
     return _said(lead, second, why, None, None)
 
 
