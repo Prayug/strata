@@ -26,7 +26,9 @@ import math
 import statistics
 import time
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 from strata.core import calendar as cal
 from strata.plan import agree, prices as P, render, schema as S, stats, validate as V
@@ -123,7 +125,7 @@ def _coverage(plan: S.Backtest, store) -> dict:
     out["provider"] = ds.provider if ds is not None else None
     out["what"] = what
     if mode == "intraday" and ds is not None:
-        out["stored"] = P.stored(store, sym, ds)
+        out["stored"] = stored_expirations(store, sym, ds)
     if not days:
         # Never send the plan's writer to the other kind of price as if it were a remedy: it prices a different trade (end-of-day
         # quotes need entries and exits at the close; the intraday trades hold the expirations the store's index lists), and
@@ -164,6 +166,51 @@ def _coverage(plan: S.Backtest, store) -> dict:
     # the engine runs past the last entry session so that a position opened near the end still reaches its own exit
     out["engine_end"] = last
     return out
+
+
+@dataclass
+class Stored(P.Stored):
+    """strata.plan.prices.Stored, and, for the expirations of a session of which every stored contract was first asked for during it
+    (store.INDEX_SCHEMA `asked_ts`), the first second one was. An entry before that second is not offered them (V14, defect E3)."""
+    later: dict = field(default_factory=dict)  # date -> {days to expiration: second}
+
+    def at(self, d: date, minute: int) -> P.Stored:
+        """What the index held on session `d` for an entry at New York minute `minute`."""
+        late = self.later.get(d)
+        if not late:
+            return self
+        t = int(cal.session_bounds(d)[0].timestamp()) + (int(minute) - 570) * 60
+        return P.Stored(self.symbol, self.dataset, {d: frozenset(n for n in self.by_session.get(d) or () if late.get(n, 0) <= t)})
+
+
+_STORED: dict = {}
+
+
+def stored_expirations(store, symbol: str, dataset=None) -> Stored:
+    """What the index holds (strata.plan.prices.stored, kept while the index file is unchanged), with the moments of `Stored.later`."""
+    import polars as pl
+    st = P.stored(store, symbol, dataset)
+    key = (str(store.root), st.dataset)
+    hit = _STORED.get(key)
+    if hit is not None and hit[0] is st:
+        return hit[1]
+    later: dict = {}
+    if st.by_session:
+        idx = store.option_bar_index(symbol, dataset=dataset if dataset is not None else store.option_dataset(symbol, "trade", res="1m"))
+        if (idx["asked_ts"] > 0).any():
+            first = idx.group_by("date", "expiration").agg(pl.col("asked_ts").fill_null(0).min()).filter(pl.col("asked_ts") > 0)
+            for d, e, t in first.iter_rows():
+                n = (P._effective(e) - d).days
+                later.setdefault(d, {})[n] = min(int(t), later.get(d, {}).get(n, int(t)))
+    out = Stored(st.symbol, st.dataset, st.by_session, st.traded, later)
+    if len(_STORED) > 16:
+        _STORED.clear()
+    _STORED[key] = (st, out)
+    return out
+
+
+def _stored_at(st, d: date, minute: int | None):
+    return st.at(d, minute) if minute is not None and isinstance(st, Stored) else st
 
 
 def _unserved(plan: S.Backtest, st, start: date, end: date) -> list[tuple[str, S.Leg]]:
@@ -457,7 +504,7 @@ def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | No
         if late > data_last:
             return f"the position would still be open when the stored option prices end ({data_last})", legs
     if stored is not None and any(p != "exact" for _, p in legs):
-        i = P.missing_leg(stored, d, legs, only_inexact=True)
+        i = P.missing_leg(_stored_at(stored, d, minute), d, legs, only_inexact=True)
         if i is not None:
             return _not_stored(legs[i][0]), legs
     return None, legs
@@ -474,9 +521,10 @@ def inexact(plan: S.Backtest) -> bool:
     return any(l.expiration.picked() != "exact" for p in plan.alternatives() for l in p.legs)
 
 
-def index_reason(plan: S.Backtest, stored, label: str, d: date) -> str | None:
+def index_reason(plan: S.Backtest, stored, label: str, d: date, minute: int | None = None) -> str | None:
     """The skipped reason of a moment on a session whose option-bar index holds no contract of the expiration a leg asks for
     (V12 convention, section 7), or None when it holds every leg's (or has no row at all: "the session has no option data").
+    With the moment's `minute`, a contract that was only asked for later in the session is not one it held.
     None too when a leg asks for an expiration exactly so many days away and that day is not a trading day (a weekend, a
     holiday): no contract can end on it, so the calendar decided, not what was downloaded, and the engine's own words stand
     ("no contract with that expiration")."""
@@ -492,7 +540,7 @@ def index_reason(plan: S.Backtest, stored, label: str, d: date) -> str | None:
         if pick == "exact" and not cal.is_trading_day(d + timedelta(days=n)):
             return None
         legs.append((n, pick))
-    i = P.missing_leg(stored, d, legs)
+    i = P.missing_leg(_stored_at(stored, d, minute), d, legs)
     if i is None:
         return None
     return _not_stored(legs[i][0])
@@ -1071,7 +1119,7 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None,
         expected = set()
         # the store's index is read only for a plan with a leg that asks for something other than an exact expiration: the
         # moments at which such a leg would not get its expiration are not in the configuration (`skip_reason`)
-        held = P.stored(_store(store), plan.symbol) if mode == "intraday" and inexact(plan) else None
+        held = stored_expirations(_store(store), plan.symbol) if mode == "intraday" and inexact(plan) else None
         for m in moments:
             pos = next(p for p in alts if p.label == m["position"])
             why, _ = skip_reason(plan, pos, m, cfg.end, held)
@@ -1482,6 +1530,57 @@ def contract_days(plan: S.Backtest, trades: list[dict], unresolved: list[dict], 
             "missing": listed, "truncated": len(pairs) > MISSING_LISTED}
 
 
+USUAL_BAND_PCT, USUAL_BAND_DAYS = 2.0, 7  # the band of strikes and the expirations a download of whole sessions asks for (OptionBarSource.bulk_contracts)
+
+
+def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
+    """How many of these positions were entered on an option the store holds without saying when it was asked for, where a download
+    of whole sessions would not have asked for it: a strike outside the band around the previous close and the open, or an expiration
+    more than a week out. Only a question asked at some moment of the day explains such a row, and that moment may lie after the entry
+    (V14, defect E3; rows written since then hold it: store.INDEX_SCHEMA `asked_ts`). A wider archive explains its own strikes: a strike
+    is not doubted when that expiration's stored strikes reach as far from the previous close on the other side too."""
+    import polars as pl
+    from strata.data.providers.sources import STRIKE_STEP, SourceError, session_strikes
+    rows = [(k, date.fromisoformat(str(t["entry_date"])[:10]), date.fromisoformat(str(l["expiration"])[:10]), str(l.get("right") or "")[:1].upper(), round(float(l["strike"]), 3))
+            for k, t in enumerate(opened) for l in t.get("legs") or [] if l.get("kind", "option") == "option" and l.get("expiration")]
+    ds = store.option_dataset(plan.symbol, "trade", res="1m")
+    if not rows or ds is None or store.descriptor(ds).get("complete_chain"):
+        return 0
+    need = pl.DataFrame(rows, schema={"k": pl.Int64, "date": pl.Date, "expiration": pl.Date, "right": pl.String, "strike": pl.Float64}, orient="row")
+    idx = store.option_bar_index(plan.symbol, dataset=ds).with_columns(pl.col("strike").round(3))
+    doubt = need.join(idx.filter(pl.col("asked_ts").is_null()).select("date", "expiration", "right", "strike"), on=["date", "expiration", "right", "strike"], how="semi")
+    if doubt.is_empty():
+        return 0
+    ends = {(d, e): (a, b) for d, e, a, b in idx.join(doubt.select("date", "expiration").unique(), on=["date", "expiration"], how="semi")
+            .filter(pl.col("asked_ts").fill_null(0) == 0).group_by("date", "expiration").agg(pl.col("strike").min().alias("a"), pl.col("strike").max().alias("b")).iter_rows()}
+    daily, step, bands = store.read_daily(plan.symbol), STRIKE_STEP.get(plan.symbol, 1.0), {}
+    once = SimpleNamespace(read_daily=lambda _sym: daily, split_factor=store.split_factor)  # the daily history is read once for all the sessions
+    found = set()
+    for k, d, e, _r, strike in doubt.iter_rows():
+        if d not in bands:
+            try:
+                lo, hi, info = session_strikes(once, plan.symbol, d, USUAL_BAND_PCT, step)
+                bands[d] = lo, hi, info["previous_close"]
+            except SourceError:
+                bands[d] = None  # no daily history before the session: the band cannot be worked out, so nothing is said
+        if bands[d] is None:
+            continue
+        lo, hi, ref = bands[d]
+        a, b = ends[(d, e)]
+        reach = min(ref - a, b - ref)  # how far this expiration's strikes go on both sides
+        usual = (e - d).days <= USUAL_BAND_DAYS and lo <= strike <= hi
+        if not usual and not (reach >= ref * 0.01 and abs(strike - ref) <= reach + step):
+            found.add(k)
+    return len(found)
+
+
+def _not_recorded_note(n: int, of: int) -> str:
+    who = f"{n} of the {of:,} entries use" if of > 1 and n > 1 else f"1 of the {of:,} entries uses" if of > 1 else "The one entry uses"
+    return (f"{who} an option outside what is usually downloaded for a session (strikes near the previous close and the open, expirations up to a week out), and the "
+            "store does not say when that option was asked for. It may be stored only because the price went there later in the day, which nobody "
+            "could have known at the entry. Options downloaded from now on are stored with that moment.")
+
+
 def other_expirations(plan: S.Backtest, trades: list[dict], stored) -> tuple[int, list[str]]:
     """(legs looked at, the ones filled with another expiration) over the legs that do not ask for an exact expiration: the
     engine takes the nearest stored expiration that has traded by the entry time, and the plan's rule (strata.plan.prices.taken)
@@ -1500,7 +1599,7 @@ def _other_expirations(plan: S.Backtest, trades: list[dict], stored) -> tuple[in
         if pos is None:
             continue
         d = date.fromisoformat(str(t["entry_date"])[:10])
-        have = stored.by_session.get(d) or frozenset()
+        have = _stored_at(stored, d, _moment_of(plan, t)[2]).by_session.get(d) or frozenset()
         got = {str(l.get("id")): l for l in t.get("legs") or [] if l.get("kind", "option") == "option" and l.get("expiration")}
         for leg in pos.legs:
             days, _ = leg_days(leg.expiration, d)
@@ -1655,7 +1754,7 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         accounted.add(k)
         why = plain_reason(s.get("kind", ""), s.get("reason", ""), _max_open(plan))
         if why == "no contract with that expiration":  # said with what the store's index holds (V12 convention, section 7)
-            why = index_reason(plan, cov.get("stored"), k[0], date.fromisoformat(k[1])) or why
+            why = index_reason(plan, cov.get("stored"), k[0], date.fromisoformat(k[1]), k[2]) or why
         reasons[why].append(k[1])
     lost = int(diag.get("signals_not_kept") or 0)
     for k in by_moment:
@@ -1715,6 +1814,8 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         # the moments that gave no trade because their strike was never downloaded are a gap of the store too: counted here, so that the
         # statement about the trades' contract-days is not read as "the store held everything the plan needed"
         c["entries_strike_not_stored"] = n_unstrike = sum(x["count"] for x in skipped if x["reason"] in STRIKE_SKIPS)
+        if n_unsaid := entries_not_recorded(plan, trades + unresolved, store):
+            c["entries_moment_not_recorded"] = n_unsaid
         unstrike_words = _strike_skip_words(skipped, "gave no trade")
         unstrike_words = f"; {unstrike_words} (see the skipped entries)" if unstrike_words else ""
         checks.append(_check("coverage", m == 0, c["pairs_needed"], m,
@@ -1804,6 +1905,9 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                      "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
                      "than a different contract. On a ladder that mixes spacings (for example $0.50 and $1 strikes) this rule can also refuse a "
                      "strike that is in fact the listed one; those moments are left out, never traded at another strike.")
+    unsaid = (rec.get("coverage") or {}).get("entries_moment_not_recorded")
+    if unsaid:
+        notes.append(_not_recorded_note(unsaid, len(trades) + len(unresolved)))
     dv = rec.get("dividends_left_out") or {}
     if dv.get("trades"):
         notes.append(f"Dividends are not counted: {dv['trades']} trade{'s' if dv['trades'] != 1 else ''} held shares over an ex-dividend date "

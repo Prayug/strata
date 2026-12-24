@@ -159,11 +159,12 @@ class _Data:
         self._bars: dict[date, dict[int, tuple]] = {}
         self._loaded: tuple[date, date] | None = None
         self._daily: dict[date, float] | None = None
-        self._index: dict[date, list[date]] | None = None
+        self._index: dict[date, dict[date, int]] | None = None
         self._opt: dict[date, Any] = {}
         self._series: dict[tuple, dict[int, float]] = {}
         self._ix: Any = False            # the whole option-bar index (False: not read yet; None: none stored)
         self._ix_day: dict[date, dict[tuple, str]] = {}
+        self._ix_asked: dict[date, dict[tuple, int]] = {}
         self._ix_parts: dict[date, Any] | None = None
         self._partial: set[date] | None = None
         self.coverage: dict | None = None  # the coverage check's own count, for the summary
@@ -212,11 +213,23 @@ class _Data:
             return "unknown"
         return self._index_day(d).get((exp, round(float(strike), 3), right))
 
-    def listed(self, d: date, exp: date, right: str) -> list[float] | None:
-        """The strikes LISTED in the index for (session, expiration, right), whatever their status (None: not readable)."""
+    def asked_later(self, d: date) -> dict[tuple, int]:
+        """{(expiration, strike, right): the second of session d at which the contract was first asked for}, for the contracts that a
+        moment of that session asked for. A contract known by the open, or stored without its moment (before V14), is not in it."""
+        if d not in self._ix_asked:
+            self._index_day(d)  # the day's rows of the index, split once
+            part = (self._ix_parts or {}).get(d)
+            self._ix_asked[d] = {} if part is None or "asked_ts" not in part.columns else {
+                (e, round(float(k), 3), r): int(a) for e, k, r, a in part.select("expiration", "strike", "right", "asked_ts").iter_rows() if a}
+        return self._ix_asked[d]
+
+    def listed(self, d: date, exp: date, right: str, at: int) -> list[float] | None:
+        """The strikes LISTED in the index for (session, expiration, right), whatever their status, that had been asked for by the
+        second `at` (None: not readable, or none)."""
         if not self.index_full():
             return None
-        ks = sorted(k for (e, k, r) in self._index_day(d) if e == exp and r == right)
+        later = self.asked_later(d)
+        ks = sorted(k for (e, k, r) in self._index_day(d) if e == exp and r == right and later.get((e, k, r), 0) <= at)
         return ks or None
 
     def partial_sessions(self) -> set[date]:
@@ -282,21 +295,23 @@ class _Data:
         return self._daily.get(d)
 
     # options ----------------------------------------------------------------
-    def expirations(self, d: date) -> list[date] | None:
-        """The expirations stored for a session (from the trade-bar index, or the day's quotes)."""
+    def expirations(self, d: date, at: int) -> list[date] | None:
+        """The expirations stored for a session (from the trade-bar index, or the day's quotes): of the trade-bar index, those with a
+        contract that had been asked for by the second `at`."""
         if self.prices == "intraday":
             if self._index is None:
                 self._index = {}
                 if self.store is not None:
                     ix = self.index_frame()  # read once, shared with the coverage and the listed strikes
                     if ix is not None and not ix.is_empty():
+                        import polars as pl
                         if "status" in ix.columns:
                             ix = ix.filter(ix["status"] == "ok")
-                        for dd, e in ix.select("date", "expiration").unique().iter_rows():
-                            self._index.setdefault(dd, []).append(e)
-                        for v in self._index.values():
-                            v.sort()
-            return self._index.get(d)
+                        since = pl.col("asked_ts").fill_null(0).min() if "asked_ts" in ix.columns else pl.lit(0, dtype=pl.Int64)
+                        for dd, e, a in ix.group_by("date", "expiration").agg(since.alias("a")).sort("date", "expiration").iter_rows():
+                            self._index.setdefault(dd, {})[e] = int(a)
+            known = [e for e, a in self._index.get(d, {}).items() if a <= at]
+            return known or None
         f = self.frame(d)
         return None if f is None else sorted(set(f["expiration"].to_list()))
 
@@ -921,7 +936,7 @@ def _expirations(trades, per, info, data: _Data, sampled) -> dict:
                 if (got != target) if pl_.expiration.date is not None else (ends != target):
                     probs.append(f"leg {pl_.id} expires {got}{moved}, the plan says exactly {target}")
                 continue
-            exps = data.expirations(d) if (data.prices == "intraday" or _tid(t) in sampled) else None
+            exps = data.expirations(d, int(t.get("entry_ts") or t["signal_ts"])) if (data.prices == "intraday" or _tid(t) in sampled) else None
             if not exps:
                 unchecked = True
                 continue
@@ -971,6 +986,11 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             sk = pl_.strike
             right = "C" if pl_.right == "call" else "P"
             exp = _d(l["expiration"])
+            asked = data.asked_later(d).get((exp, round(k, 3), right), 0) if data.prices == "intraday" and data.index_full() else 0
+            if asked > fill:  # on every trade: where the price went later in the day must not offer an earlier entry a contract
+                probs.append(f"leg {pl_.id}: the {k:g} {pl_.right} was first asked for at {_hhmm(_minute(asked))} of that session, after the entry at {_hhmm(m)}: "
+                             "an earlier entry could not have known it")
+                continue
             if isinstance(sk, S.LegStrike) and sk.points is not None:
                 ref = float(legs[[x.id for x in i["position"].legs if x.id.lower() == sk.leg.lower()][0]]["strike"])
                 if abs(k - (ref + sk.points)) > EPS:
@@ -981,7 +1001,7 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                 continue
             if _is_new(t) and data.prices == "intraday" and data.index_full():
                 # review E1, on EVERY trade (it needs the index and the underlying only): no strike taken across a hole of the ladder
-                hole = _ladder_hole(sk, k, spot, data.listed(d, exp, right) or [], legs, i["position"], pl_.right)
+                hole = _ladder_hole(sk, k, spot, data.listed(d, exp, right, fill) or [], legs, i["position"], pl_.right)
                 if hole:
                     probs.append(f"leg {pl_.id}: {hole}")
                     continue
@@ -991,7 +1011,7 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             if _is_new(t) and data.prices == "intraday" and data.index_full():
                 # engine 7.1.0: the strikes LISTED in the index for that session, expiration and right, whatever their status. A
                 # contract chosen among them that had not traded gives no trade; a neighbour that had is never taken instead
-                listed = data.listed(d, exp, right)
+                listed = data.listed(d, exp, right, fill)
                 if not listed:
                     probs.append(f"leg {pl_.id}: no strike of {exp} {right} is listed in the index for {d}")
                     continue
