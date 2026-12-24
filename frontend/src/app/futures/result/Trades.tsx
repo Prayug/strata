@@ -205,7 +205,7 @@ export function Sample({ r }: { r: FResult }) {
       <p>{int(r.sample.in_period)} trading days{r.sample.used !== r.sample.in_period && r.sample.used !== null ? `, ${int(r.sample.used)} of them used` : ""}, from {String(s.id ?? r.symbol)}{s.provider ? ` (${s.provider === "import" ? "your file" : s.provider === "cnbc" ? "the CNBC sample" : s.provider})` : ""}.
         {r.sample.short_history ? ` A year is about ${int(r.sample.short_history_dates ?? 250)}, so this shows how the rule behaved in these weeks, not that it works.` : ""}</p>
       {s.priced_from && <p>Priced from {s.priced_from}’s bars at {r.symbol}’s own point value: the micro contract’s bars are not stored.</p>}
-      {r.finer?.used && <p>Where one bar held both the stop and a target, the {r.finer.res} bars settled which came first{r.finer.without?.length ? `, except in ${r.finer.without.join(" and ")}, which has none stored` : ""}.</p>}
+      {r.finer?.used && <p>Where one bar held both the stop and a target, the {r.finer.res} bars settled which came first{r.finer.without?.length ? `, except in ${r.finer.without.join(" and ")}, which has none stored` : ""}{(r.ambiguous?.finer_differ ?? 0) > 0 ? `. Not on ${int(r.ambiguous!.finer_differ)} of ${plural(r.ambiguous!.bars, "such bar")}: there they show another high or low than the bar itself, because a minute is missing or that file holds other prices` : ""}.</p>}
       {(r.quality?.short_sessions ?? 0) > 0 && <p>{plural(r.quality!.short_sessions, "day")} ended before 17:00 New York in the bars: an early close, a halt, or bars the file does not hold.</p>}
       {(r.quality?.warnings ?? []).map((w) => <p key={w}>{w}</p>)}
       {(s.limitations as string[] | undefined)?.map((w) => <p key={w} className="q">{w}</p>)}

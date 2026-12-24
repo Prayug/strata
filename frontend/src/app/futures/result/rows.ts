@@ -106,6 +106,9 @@ export function outcomeOf(measure: string | undefined, r: Raw): string | null {
   return measure === "sessions" ? r.window ?? null : null;
 }
 
+/** Which end of a first-minutes range was passed first. Both in one bar is an answer of its own: the bars do not say which came first. */
+export const passedFirst = (r: Raw): string => (r.first === "high" ? "the high" : r.first === "low" ? "the low" : r.first === "same_bar" ? "not known, both in one bar" : "neither");
+
 /** The number a study's row is ordered by and shows last: what the measure is about. */
 export const VALUE: Record<string, { key: string; label: string }> = {
   first_passage: { key: "minutes", label: "After" }, level_break: { key: "minutes", label: "After" }, opening_range: { key: "range_points", label: "Range" }, sessions: { key: "range_points", label: "Range" },
@@ -130,8 +133,10 @@ export function chooseRows(rows: StudyRow[], c: { show: string; side: string | n
 /** Why a trading day was not used, in words that follow its count. */
 export const LEFT_OUT_WORD: Record<string, string> = {
   no_bars: "no bars on that day", window_missing: "the window had no bars", window_incomplete: "the window was cut short (an early close or a gap)",
+  window_between_bars: "the window begins or ends inside a stored bar",
   windows_overlap: "the two windows overlap", holiday: "an exchange holiday", spans_roll: "it runs across a change of contract", not_enough_history: "not enough earlier bars",
   not_aligned: "the two series had no bars at the same times", no_bar: "no bar near the moment asked", market_closed: "the market is closed at that moment",
   distance_unavailable: "the distance could not be worked out yet", path_incomplete: "the stored bars stop before the end of the time measured",
   path_too_short: "the time measured ends before its first bar does",
+  already_beyond_high: "the price was already beyond the high when the watch began, which is no break", already_beyond_low: "the price was already beyond the low when the watch began, which is no break",
 };

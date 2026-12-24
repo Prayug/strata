@@ -8,6 +8,7 @@ to write instead; what fails on a few is allowed and said (`cautions`). No bar i
 from __future__ import annotations
 
 import math
+from collections import Counter
 from datetime import date
 from functools import lru_cache
 from itertools import permutations
@@ -223,6 +224,73 @@ def _late_ones(first: int, end: int, step: int, last: int, path: str, why: str, 
     late = first + ((last - first) // step + 1) * step
     if late < end:
         yield path, "some late", False, f"Entries from {_ny(late)} New York time on are not {done}: {why}."
+
+
+def between_bars(mo: T.Moment, bar: int, begins: dict[int, int] | None, dates: list[date]) -> str | None:
+    """Why no bar of `bar` minutes can begin or end at this time; None when one can. `begins`: when the stored bars do (store.begins): some files of hourly
+    bars start at 09:30, 10:30 …, and then those are the times there are. Where no bar is stored around that time of day, or the bars are made here, the
+    clock decides: a whole number of bars after the hour."""
+    if begins and bar > T.ENTRY_GRACE_MINUTES and dates:
+        at = Counter((_minute(mo.clock, mo.zone, d) + 18 * 60) % 1440 for d in dates).most_common(1)[0][0]
+        inside = max(range(1, bar), key=lambda k: begins.get((at - k) % 1440, 0))
+        most = begins.get((at - inside) % 1440, 0)
+        if begins.get(at, 0) > most or begins.get((at - bar) % 1440, 0) >= max(most, 1):
+            return None  # a bar begins then, or ends then
+        if most and (at - inside) % bar:
+            a, z = (f"{m % 1440 // 60:02d}:{m % 60:02d}" for m in (at - inside, at - inside + bar))
+            smaller = [s for s in (30, 15, 10, 5) if s < bar and at % s == 0]
+            return (f"{sessions.moment_text(mo)} falls inside one of the stored {bar}-minute bars: they start at {sessions.hours_of(begins)} New York time. "
+                    f"Write {a} or {z}{'' if mo.zone == T.NY else ' New York time'}, or use bars of {smaller[0] if smaller else 1} minutes or less")
+    if sessions.on_grid(mo, bar * 60):
+        return None
+    return f"{mo.clock} {mo.zone} is not on the {bar}-minute bar grid: write a time that is a whole number of bars after the hour, or a smaller `bar_minutes`"
+
+
+def measured(node) -> list[tuple[str, T.Window]]:
+    """The windows that count only when whole: not one in which entries (a backtest's break too) are looked for one by one, each at its own bar."""
+    return [(path, w) for path, w in windows(node) if path not in ("entry.window", "entry.watch", "measure.entries.window")]
+
+
+def spans(node) -> list[tuple[T.Moment, T.Moment]]:
+    """The two moments of everything `measured`, and of the first minutes' range and what follows it."""
+    out, m = [sessions.window_moments(w) for _, w in measured(node)], getattr(node, "measure", None)
+    if m is not None and m.type == "opening_range":
+        at = int(m.start.clock[:2]) * 60 + int(m.start.clock[3:5]) + m.minutes
+        mid = T.Moment(clock=f"{at % 1440 // 60:02d}:{at % 60:02d}", zone=m.start.zone)
+        out += [(m.start, mid), (mid, m.until)]
+    return out
+
+
+def beyond_bars(node, stored: list[tuple[int, dict[int, int]]], dates: list[date]) -> list[Problem]:
+    """Windows that are longer than the stored day. A day whose bars do not reach both ends of a window is left out by name; where that is so on most days and
+    a bar begins (ends) within the next bar, the plan is refused with the time there is, not answered from the few days left. `stored`: for each stored
+    dataset read, the minutes of its bars and how many of them begin at each minute of the New York day."""
+    out, bar = [], node.bar_minutes
+    if bar <= T.ENTRY_GRACE_MINUTES or not dates:
+        return out
+    usual = lambda mo: Counter(_minute(mo.clock, mo.zone, d) for d in dates).most_common(1)[0][0]  # noqa: E731  (minutes after 18:00)
+    for path, w in measured(node):
+        start, stop = sessions.window_moments(w)
+        long = usual(stop) - usual(start)
+        for end, mo in ((False, start), (True, stop)):
+            at, away = usual(mo) + 18 * 60, Counter()  # how many bars begin so many minutes after the start (end so many before the end), inside the window
+            for size, begins in stored:
+                for k in range(min(bar + 1 if size == bar else 2 * bar, long - size + 1)):
+                    away[k] += begins.get((at - size - k if end else at + k) % 1440, 0)
+            here = max((n for k, n in away.items() if k <= T.WINDOW_EDGE_MINUTES), default=0)
+            most = max((n for k, n in away.items() if k > T.WINDOW_EDGE_MINUTES), default=0)
+            if 2 * here >= most:
+                continue
+            k = min(k for k, n in away.items() if k > T.WINDOW_EDGE_MINUTES and 2 * n > most)
+            real, city = at - k if end else at + k, "" if mo.zone == T.NY else " New York time"
+            clock = lambda m: f"{m % 1440 // 60:02d}:{m % 60:02d}"  # noqa: E731
+            write = f"{clock(real)}{city}"
+            if real % bar and all(size != bar for size, _ in stored):  # bars made here begin on the clock
+                write = f"{clock((real if end else real + bar - 1) // bar * bar)}{city}, use bars of {next((x for x in (30, 15, 10, 5) if x < bar and real % x == 0), 1)} minutes or less"
+            out.append(Problem(f"{path}.{'end' if end else 'start'}", f"{'On most days no' if here else 'No'} stored bar {'ends' if end else 'begins'} at {sessions.moment_text(mo)}"
+                               f"{f' ({clock(at)} in New York)' if city else ''}: the {'last one before it ends' if end else 'first one after it begins'} at {clock(real)}{city}, "
+                               f"so {'mostly' if here else 'only'} a shorter window could be measured. Write {write}, or import bars that {'go on longer' if end else 'begin earlier'}"))
+    return out
 
 
 def _by_clock(node, dates: list[date]) -> list[tuple[dict[str, tuple[T.Moment, int]], list[date]]]:

@@ -162,6 +162,8 @@ class Data:
                 ts = ts.replace(tzinfo=UTC)
             b = {"i": i, "ts": ts, "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"], "volume": r["volume"],
                  "segment": r["segment"], "td": _trade_date(ts), "sec": int(r["bar_seconds"])}
+            traded = r.get("opens") or ts  # a bar made here from smaller ones: when the first of them starts
+            b["late"] = traded - ts >= timedelta(minutes=T.ENTRY_GRACE_MINUTES)
             self.bars.append(b)
         self.bar_seconds = self.bars[0]["sec"] if self.bars else 0
         self.days: dict[date, Day] = {}
@@ -189,8 +191,8 @@ class Ctx:
         self.bar = timedelta(seconds=data.bar_seconds)
         self.fine = finer
         self.fine_bar = timedelta(seconds=int(finer["bar_seconds"][0])) if finer is not None else self.bar
-        self.edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), self.bar)
-        self.grace = max(timedelta(minutes=T.ENTRY_GRACE_MINUTES), self.bar)
+        self.edge = timedelta(minutes=T.WINDOW_EDGE_MINUTES)
+        self.five = timedelta(minutes=T.ENTRY_GRACE_MINUTES)
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}
         self.used: set = set()
@@ -224,6 +226,15 @@ class Ctx:
             return "window_missing"
         if len({b["segment"] for b in bars}) > 1:
             return "spans_roll"
+        # step through the clock from the window's start by whole bars: its first bar must begin on one of those steps (within five minutes), and in the
+        # same way its end must be a whole number of bars after the last one began. Otherwise a stored bar lies across the start or the end
+        step, last = s, bars[-1]["ts"]
+        while step + self.bar <= bars[0]["ts"]:
+            step += self.bar
+        while last + self.bar <= e:
+            last += self.bar
+        if bars[0]["ts"] - step >= self.five or e - last >= self.five:
+            return "window_between_bars"
         expected = (e - s) / self.bar
         if bars[0]["ts"] - s > self.edge or e - (bars[-1]["ts"] + self.bar) > self.edge or len(bars) < T.WINDOW_MIN_COVERAGE * expected:
             return "window_incomplete"
@@ -279,8 +290,8 @@ class Ctx:
     def entry_bar(self, t, wend, d):
         day = self.data.days.get(d)
         for b in (day.bars if day else []):
-            if t <= b["ts"] < t + self.grace and (wend is None or b["ts"] + self.bar <= wend):
-                return b
+            if t <= b["ts"] < t + self.five and (wend is None or b["ts"] + self.bar <= wend):
+                return None if b["late"] else b  # its first price is not one of the moment asked
         return None
 
     def horizon_end(self, horizon: T.Horizon, entry: dict, d: date):
@@ -336,7 +347,7 @@ class Ctx:
                 if p[-1]["ts"] != self.data.last_ts:  # inside the data a few minutes without a trade are ordinary, up to a fifth of the path
                     if horizon.until is None and horizon.minutes is None:
                         should_end = self.clock.find(self.data.usual_end, "America/New_York", d) or should_end
-                    let_by = max(let_by, min(self.grace, (should_end - b["ts"]) / 5))
+                    let_by = max(let_by, min(self.five, (should_end - b["ts"]) / 5))
                 if should_end - (p[-1]["ts"] + self.bar) > let_by:
                     if also_cut_short and p[-1]["ts"] != self.data.last_ts:
                         items.append((d, b, p, None))
@@ -370,22 +381,41 @@ def _race(path, up_level, down_level, up_name, down_name):
     return "neither", None
 
 
+def _stored_inside(c: Ctx, bar: dict) -> list[dict]:
+    """Every finer bar that begins inside one bar of the plan, in order; none when no finer bars were given."""
+    if c.fine is None:
+        return []
+    return list(c.fine.filter((c.fine["ts"] >= bar["ts"]) & (c.fine["ts"] < bar["ts"] + c.bar)).iter_rows(named=True))
+
+
+def _another_bar(c: Ctx, bar: dict) -> bool:
+    """Finer bars are stored inside this bar and are not it: the highest or the lowest price among them is another one, by half a tick or more."""
+    parts = _stored_inside(c, bar)
+    if not parts:
+        return False
+    top, bottom = parts[0]["high"], parts[0]["low"]
+    for f in parts[1:]:
+        top, bottom = max(top, f["high"]), min(bottom, f["low"])
+    half = c.spec.tick_size / 2
+    return not (-half < top - bar["high"] < half and -half < bottom - bar["low"] < half)
+
+
 def _inside(c: Ctx, bar: dict):
-    """The finer bars of one bar of the plan in order, up to the first that is missing, and whether none is."""
-    out, t, end = [], bar["ts"], bar["ts"] + c.bar
-    for f in c.fine.filter((c.fine["ts"] >= t) & (c.fine["ts"] < end)).iter_rows(named=True):
+    """The finer bars of one bar of the plan in order, up to the first that is missing, and whether none is. Nothing when together they are not this bar."""
+    out, t = [], bar["ts"]
+    for f in [] if _another_bar(c, bar) else _stored_inside(c, bar):
         if f["ts"] != t:
             break
         out.append(f)
         t += c.fine_bar
-    return out, t == end
+    return out, t == bar["ts"] + c.bar
 
 
 def _after_the_break(c: Ctx, bar: dict, side: str, level: float, cont: float, rev: float):
     """A bar that broke the level after its open and touched the reversal level too, told again by its finer bars: which came first after the
     break ("continuation", "reversal"), "neither" when the touch came before the break and nothing after it in this bar, None when unknown."""
     parts, whole = _inside(c, bar)
-    broken = touched_before = False
+    broken = False
     for f in parts:
         if side == "high":
             breaks, opens_past = f["high"] > level, f["open"] > level
@@ -394,7 +424,6 @@ def _after_the_break(c: Ctx, bar: dict, side: str, level: float, cont: float, re
             breaks, opens_past = f["low"] < level, f["open"] < level
             opens_far, opens_back, goes_far, comes_back = f["open"] <= cont, f["open"] >= rev, f["low"] <= cont, f["high"] >= rev
         if not broken and not breaks:
-            touched_before = touched_before or comes_back
             continue
         if not broken and not opens_past:  # the break is somewhere inside this finer bar
             broken = True
@@ -410,7 +439,7 @@ def _after_the_break(c: Ctx, bar: dict, side: str, level: float, cont: float, re
             return None
         if goes_far or comes_back:
             return "continuation" if goes_far else "reversal"
-    return "neither" if broken and whole and touched_before else None
+    return "neither" if broken and whole else None  # nothing after the break, and every finer bar is there: the touch was before it
 
 
 def _minutes(a: datetime, b: datetime) -> float:
@@ -651,7 +680,13 @@ def _level_break(c: Ctx, m: T.LevelBreak):
             continue
         H = max(b["high"] for b in obars)
         L = min(b["low"] for b in obars)
+        # Watched from later than the range's end, an end that the price stands on or past at the first bar of the watch was not broken in the watch:
+        # the date says nothing about that end, neither yes nor no.
+        gone_by = {"high": wbars[0]["open"] >= H, "low": wbars[0]["open"] <= L} if ob[1] < wb[0] else {}
         for side in sides:
+            if gone_by.get(side):
+                c.leave("already_beyond_high" if side == "high" else "already_beyond_low", d)
+                continue
             level = H if side == "high" else L
             brk = None
             for k, b in enumerate(wbars):
@@ -660,7 +695,7 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                     break
             row = {"trade_date": str(d), "side": side, "level": level, "other_level": None, "continuation_level": None, "broken": brk is not None,
                    "break_time": None, "outcome": None, "minutes": None, "closed_back_inside": None, "driftless_continuation_percent": None,
-                   "ordered_with_finer_bars": False}
+                   "ordered_with_finer_bars": False, "finer_bars_differ": False}
             if brk is not None:
                 bb = wbars[brk]
                 dc = c.points(m.continuation, level, bb)
@@ -697,8 +732,8 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                 elif opened_past:
                     rest = wbars[brk:]
                 elif reached_rev:
-                    told = _after_the_break(c, bb, side, level, cont, rev) if c.fine is not None else None
-                    if told is None or (told == "neither" and reached_cont):  # a bar that went as far as cont, and finer bars that never did
+                    told = _after_the_break(c, bb, side, level, cont, rev)
+                    if told is None:
                         out = "undecided_in_break_bar"
                     else:
                         by_finer = True
@@ -710,7 +745,7 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                     levels = (cont, rev, "continuation", "reversal") if side == "high" else (rev, cont, "reversal", "continuation")
                     out, hit = _race(rest, *levels)
                     if out == "both_in_one_bar":
-                        closer, _f = _race(_inside(c, hit)[0], *levels) if c.fine is not None else (out, None)
+                        closer, _f = _race(_inside(c, hit)[0], *levels)
                         by_finer = closer in ("continuation", "reversal")
                         if by_finer:
                             out = closer
@@ -718,7 +753,8 @@ def _level_break(c: Ctx, m: T.LevelBreak):
                 row.update({"other_level": rev, "continuation_level": cont, "break_time": _iso(bb["ts"]), "outcome": out,
                             "minutes": _minutes(bb["ts"], hit["ts"] + c.bar) if hit is not None else None,
                             "closed_back_inside": (last < level) if side == "high" else (last > level),
-                            "driftless_continuation_percent": driftless, "ordered_with_finer_bars": by_finer})
+                            "driftless_continuation_percent": driftless, "ordered_with_finer_bars": by_finer,
+                            "finer_bars_differ": (out == "both_in_one_bar" and _another_bar(c, hit)) or (out == "undecided_in_break_bar" and _another_bar(c, bb))})
             rows.append(row)
             c.used.add(d)
     figures = {}
@@ -734,6 +770,7 @@ def _level_break(c: Ctx, m: T.LevelBreak):
         figures[g] = {"dates": len(rs), "broken": len(br), "broken_percent": _pct(len(br), len(rs)),
                       "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "undecided_in_break_bar": un, "neither": ne,
                       "ordered_with_finer_bars": sum(1 for r in br if r["ordered_with_finer_bars"]),
+                      "finer_bars_differ": sum(1 for r in br if r["finer_bars_differ"]),
                       "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo + un, dec),
                       "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo + un, dec),
                       "closed_back_inside_percent": _pct(sum(1 for r in br if r["closed_back_inside"]), len(br)),
@@ -956,6 +993,77 @@ MEASURES = {"first_passage": _first_passage, "excursion": _excursion, "time_to_m
             "session_conditional": _session_conditional, "level_break": _level_break, "opening_range": _opening_range, "time_profile": _time_profile}
 
 
+# ============================================================================ the exact range of a share
+def _at_least(k: int, n: int, p: float) -> float:
+    """The chance of k or more hits in n tries of chance p, for k at or above the likeliest number: the terms fall from k on and are added one by one."""
+    term = math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p) + (n - k) * math.log1p(-p))
+    total = 0.0
+    while term > 1e-18 and k <= n:
+        total += term
+        term *= (n - k) / (k + 1) * p / (1.0 - p)
+        k += 1
+    return total
+
+
+def _smallest(k: int, n: int) -> float:
+    """The smallest chance of a hit that gives k or more of them in n tries at least 25 times in 1,000, found by halving. It lies below k / n."""
+    if k <= 0:
+        return 0.0
+    lo, hi = 0.0, k / n if k < n else 1.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        if mid <= 0.0 or (mid < 1.0 and _at_least(k, n, mid) < 0.025):
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def _exact(cases: list[tuple[str, bool]]) -> list[float] | None:
+    """The exact 95% range, in percent, of the share of hits among `cases` of (trade date, hit). The cases of one day are not independent: they
+    count for as many independent ones as would make the days differ as much as they do (no more than there are, and one a day where all came out
+    alike). Broken numbers of cases and hits are rounded so that the range gets wider."""
+    if not cases:
+        return None
+    days: dict[str, list[int]] = {}
+    for d, hit in cases:
+        t = days.setdefault(d, [0, 0])
+        t[0] += 1 if hit else 0
+        t[1] += 1
+    n = len(cases)
+    k = sum(t[0] for t in days.values())
+    if k == 0 or k == n:
+        worth = len(days)
+    else:
+        between = sum((n * t[0] - k * t[1]) ** 2 for t in days.values())  # n squared times the squares of what each day has over its part
+        worth = n if between * n <= k * (n - k) * n * n else int(k * (n - k) * n * n / between + 1e-6)
+        worth = max(1, worth)
+    few, many = math.floor(k * worth / n + 1e-6), math.ceil(k * worth / n - 1e-6)
+    return [100.0 * _smallest(few, worth), 100.0 * (1.0 - _smallest(worth - many, worth))]
+
+
+def exact_ranges(rows: list[dict], plan) -> dict[str, list[float] | None]:
+    """The exact range of each share that the page gives a range for. Which rows decide a share, and which of them are hits, is written out here again."""
+    m = plan.measure
+    of: dict[str, list[tuple[str, bool]]] = {}
+    if m.type == "first_passage":
+        for name, sides in [("target_first_percent", ("long", "short"))] + ([("target_first_percent:long", ("long",)), ("target_first_percent:short", ("short",))] if m.side == "both" else []):
+            of[name] = [(r["trade_date"], r["outcome"] == "target") for r in rows if r["side"] in sides and r["outcome"] not in ("neither", "both_in_one_bar")]
+    elif m.type == "time_to_move":
+        for x in m.moves:
+            of[f"reached_percent:{float(x):g}"] = [(r["trade_date"], bool(r["reached"])) for r in rows if r["move"] == float(x)]
+    elif m.type == "session_conditional":
+        of["then_up_percent"] = [(r["trade_date"], bool(r["then_up"])) for r in rows if r["qualifies"]]
+    elif m.type == "level_break":
+        of["broken_percent"] = [(r["trade_date"], bool(r["broken"])) for r in rows]
+        decided = [r for r in rows if r["outcome"] == "continuation" or r["outcome"] == "reversal"]
+        of["continuation_percent"] = [(r["trade_date"], r["outcome"] == "continuation") for r in decided]
+        of["reversal_percent"] = [(r["trade_date"], r["outcome"] == "reversal") for r in decided]
+    elif m.type == "opening_range":
+        of["both_percent"] = [(r["trade_date"], r["up_break_time"] is not None and r["down_break_time"] is not None) for r in rows]
+    return {name: _exact(cases) for name, cases in of.items()}
+
+
 def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
     data = Data(frame, plan.period, plan.weekdays)
     if data.bar_seconds >= 86400:
@@ -968,4 +1076,4 @@ def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
         rows, figures, baseline = MEASURES[m.type](c, m)
     return {"type": m.type, "trade_dates": {"in_period": len(data.in_period), "used": len(c.used)},
             "left_out": dict(sorted(c.left.items())), "left_out_examples": {k: c.examples[k] for k in sorted(c.examples)},
-            "rows": rows, "figures": figures, "baseline": baseline, "notes": []}
+            "rows": rows, "figures": figures, "baseline": baseline, "exact_ranges": exact_ranges(rows, plan), "notes": []}

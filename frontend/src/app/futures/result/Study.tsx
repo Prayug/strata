@@ -15,7 +15,7 @@ import { Odds, type Odd } from "../../result/Odds";
 import { ShownCsv } from "../../result/ShownCsv";
 import { instant, NY, windowOf } from "../forms";
 import { level, Prices } from "./Prices";
-import { chooseRows, enteredOn, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
+import { chooseRows, enteredOn, LEFT_OUT_WORD, OUTCOMES, passedFirst, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
 import { Sample } from "./Trades";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -226,7 +226,7 @@ export function lookOf(m: string, x: Raw, when: [number, number] | null = null):
     lines.push({ price: x.high, label: "Range high" }, { price: x.low, label: "Range low" });
     if (x.up_break_time) marks.push({ t: unix(x.up_break_time), label: `High passed ${hm(x.up_break_time)}` });
     if (x.down_break_time) marks.push({ t: unix(x.down_break_time), label: `Low passed ${hm(x.down_break_time)}` });
-    facts.push(["Range", `${exact(x.range_points)} points`], ["Passed first", x.first === "high" ? "the high" : x.first === "low" ? "the low" : "neither"], ["Closed", String(x.close_vs_range ?? "—")]);
+    facts.push(["Range", `${exact(x.range_points)} points`], ["Passed first", passedFirst(x)], ["Closed", String(x.close_vs_range ?? "—")]);
   } else if (m === "sessions") {
     if (when) marks.push({ t: when[0], label: `${NAME[x.window] ?? "From"} ${hmOf(when[0])}` }, { t: when[1], label: `Ends ${hmOf(when[1])}` });
     lines.push({ price: x.high, label: "High" }, { price: x.low, label: "Low" });

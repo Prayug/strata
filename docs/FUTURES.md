@@ -30,14 +30,18 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   12 or 24 hours, years of two digits, dates day first. A time that carries its own clock (Unix time, `Z`, an offset such as `-05:00`) keeps
   it, whatever clock is chosen, and the preview says so. Where a date could be read both ways, the preview says which way was taken. A file
   whose first line does not name its columns is refused with the line to write. The preview's first findings are the ones that matter
-  most: bars that belong to another instrument, a clock that is read hours early or late (told from where the bars stop at 17:00 and
-  begin again at 18:00 New York time), prices far from those of a series stored for the same instrument.
+  most: bars that belong to another instrument, to another contract month than the one chosen, or to a history joined from months when one
+  month was chosen (told from the names in the rows, such as `NQH27` or `NQ1!`, or else from the file's own name; V14), a clock that is read
+  hours early or late (told from where the bars stop at 17:00 and begin again at 18:00 New York time), prices far from those of a series
+  stored for the same instrument. Bars of two sizes in one file, such as one minute by day and five minutes by night, are stored as the
+  smaller size, and that is said (V14).
 - A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
   replace, how many of those have other prices (with examples), and how many it would add, and the page stores it only after you
-  tick that those bars may be replaced (the server refuses the commit otherwise). It counts again when you store: if more bars would be
-  replaced than the preview said, because the series changed meanwhile, nothing is stored and the file is read again.
+  tick that those bars may be replaced (the server refuses the commit otherwise). It looks again when you store: if more bars would be
+  replaced than the preview said, or bars would get other prices than it said, because the series changed meanwhile, nothing is stored
+  and the file is read again.
   `strata futures import` on the command line stores a file that only adds bars; one that would change a stored bar is refused with
   the same counts until you add `--replace`.
 - A row that is no bar is refused, by reason, before anything is compared or replaced: a time that cannot be read, that the clocks
@@ -47,7 +51,9 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   names double times, minutes missing inside the sessions and bars in the daily halt, and says in one sentence what would be stored.
 - A joined history that comes without a table of its contract changes (`NQ.c.import`) holds jumps that are no move of the price. Around each
   expiration the one gap that stands alone among gaps of its kind is taken for the change; where none does, nothing is held over a night of
-  that window. The result says how many changes were found that way, and a trade closed there reads "Possible contract change".
+  that window, and nothing over days without bars that hold it (V14). The result says how many changes were found that way, and a trade closed
+  there reads "Possible contract change". A table of the changes (`--rolls` on the command line) speaks for the dates of the file it came with:
+  a second file keeps its own beside it, and one without a table is looked at as above (V14; before, the last table ruled every file).
 - Which bars a plan reads is decided once, the same way for the check and for the run. Two or more dated contracts of ONE source that
   follow each other are joined at the roll (`NQ.b`); contracts of two sources are never joined; else the series with the most trade
   dates in the period is read. A contract that is missing ends the joined series there. What else is stored for the dates asked, and
@@ -64,12 +70,17 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   how few runs there are; none is given under 15 trade dates or when fewer than 10 of them hold a trade, and the notes and the page say which), and the notes say when that interval includes
   zero and when the sides were drawn at random. A run whose direction (or side) is a
   seeded draw starts its headline "Random direction (seed N), a baseline, not a rule:" (also on the page of an older record).
+- The 95% interval of a share is never narrower than the exact one for its number of cases. Redrawing dates is too sure near 0 or 100%:
+  39 of 40 gave 91.1% to 100%, and it is 86.8% to 100% now. Cases of one day that move together count for fewer.
 - A share is held against chance only when that is safe: where one bar held both levels too often, the page says how many it could not
   tell apart, gives the share with all of them counted the one way and the other, and names finer bars when they are stored.
 - A `first_passage` study of `side: "both"` gives each side its own headline figure and 95% interval
   (`target_first_percent:long`, `target_first_percent:short`), then the pooled figure; a long and a short are two questions.
 - A `sessions` study leads with each window's range (high minus low) and its interval (`mean_range_points:<window>`), and ranks
   the windows by it (`ranked_by_mean_range_points`; `ranked_by_mean_up_points` is kept). The high above the open is an excursion.
+  One window is said to move most only when it beat every other one by more than chance, held against each other day by day. Otherwise
+  the sizes are given and it is said that this is not certain. The same holds for the hours of a `time_profile`.
+- Under 15 trade dates no interval can be given. The first sentence of a study then says how few they are ("On these 13 days NQ moved ...").
 - Times on the pages name their zone (the exchange's, New York's). "Your clock" on the Futures page and on a result adds one more
   zone beside them (Pacific by default on a west-coast Mac; kept in the browser). It changes how a moment is written, never a
   window, an entry time or a figure: those are calculated in the zone the plan names. Pacific is 3 hours behind New York all year
@@ -153,7 +164,8 @@ Every one of them is a simulation on recorded 5-minute (or 1-minute) bars of NQZ
    1% of BTC). 69 BTC bars without an NQ bar were left out, never filled; lags of 1 to 3 bars show correlations near 0.
 
 Refusals the tools gave, in words: a daily plan ("daily bars cannot place a moment, a window or a stop inside a trade date"),
-09:30 on 60-minute bars ("not on the 60-minute bar grid"), a bar size not stored (it lists what is stored), a relationship whose
+09:30 on 60-minute bars that start on the hour ("not on the 60-minute bar grid"), a time inside a stored bar (hourly bars from 09:30
+and "at 10:00": it lists when the stored bars start), a bar size not stored (it lists what is stored), a relationship whose
 other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from NQ bars".
 
 ## Conventions corrected after the review (2026-12-11)
@@ -171,7 +183,10 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - `mfe` counts only prices known to come while the trade was open; `mfe_upper` also counts the exit bar's best price.
 - `level_break`: the break bar cannot decide a reversal with an extreme that may have come before the break (`undecided_in_break_bar`,
   carried in the bounds of both shares), unless finer bars are stored for all of it: they then say what came first
-  (`ordered_with_finer_bars`). `start: after_break_bar` counts only from the bar after the break. `time_profile` groups a window's
+  (`ordered_with_finer_bars`). `start: after_break_bar` counts only from the bar after the break. Watched from later than the range's
+  end (the Asia range from 09:30), a level the price is already at or beyond when the watch begins is no break: that date is left out for
+  that end, out of "broken on N of M days" too, and its count stands beside the figure. A backtest that enters `on_break` is an order and
+  is still filled there; its sentence says so. `time_profile` groups a window's
   stretches by their place in the window, named on the window's own clock.
 - `first_passage`: the percent is of the entries decided by one level first, and the driftless baseline is given only when at most 2%
   of the entries reached neither level. A path of `first_passage`, `excursion` or `time_to_move` whose horizon the stored bars do not
@@ -179,8 +194,18 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
   missing bars: told from the bars, no calendar is assumed). Inside the data an entry of `first_passage` that had reached a level
   before the bars stopped is known and counts; only one still undecided is left out (V14; before, it was counted as `neither`, which
   does not enter the percent). A backtest closes a trade there as `data_end_early` and names the dates.
-- Finer bars settle which of two levels came first only when none of them is missing up to that moment; a joined series uses each
-  contract's own. A signal is filled at the next bar only when that begins within five minutes (or one bar); later it is skipped.
+- Finer bars settle which of two levels came first only when none of them is missing up to that moment and together they show the bar's
+  own high and low, to the tick. Bars of other prices (another contract month, or adjusted ones) or without the minute that made one of
+  the two settle nothing: the answer says on how many bars, and both orders are given. A joined series uses each
+  contract's own. An entry at a time waits five minutes for its bar, whatever the bar size, and a signal as long for the next one;
+  later it is skipped (V14; before, one whole bar, so "at 10:00" on hourly bars from 09:30 was entered at 10:30). The same holds for
+  bars Strata makes from smaller ones: an hour whose first price comes at 09:30 is no bar of 09:00 for an entry.
+- Bars that do not start on the clock (hourly bars of the day session: 09:30, 10:30 …; V14). The import says so and what it means. A
+  time is taken when a stored bar starts or ends then, so 09:30 is and 10:00 is not. On a date whose bars lie across a window's start
+  or end, the window is left out by name (`window_between_bars`; a backtest: `incomplete_window`), never measured shorter.
+- A window that lacks its first or last bar on a date (bars from 09:30 and a window from 09:00) is left out on that date by name,
+  whatever the bar size; where most dates lack it, the plan is refused with the time there is (V14; before, on bars of 10 minutes or
+  more, half an hour less was measured and called the window asked).
 - The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
   (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the
   starting balance and whether it was Strata's default of $50,000 (`start_is_default`; `start_known` is false on a record stored

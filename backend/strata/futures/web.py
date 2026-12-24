@@ -341,7 +341,7 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a}))
     from strata.futures import importers
     try:
-        got, incoming = importers.tried(str(path), **a)
+        got, incoming = importers.tried(str(path), **a, name=filename)
     except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
         path.unlink(missing_ok=True)
         (path.parent / f"{token}.json").unlink(missing_ok=True)
@@ -353,9 +353,10 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
         got["quality"]["findings"].insert(0, {"kind": kind, "count": n, "words": words})
         got["quality"]["warnings"].insert(0, words)
     # S2-3: what this preview says storing would do goes with the token, with the state of the stored bars it was said of, so that the commit never
-    # replaces more than was said
+    # replaces more than was said, nor other prices than was said
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a, "dataset": got["dataset"], "file_bars": incoming.height,
-                                                           "replaced_bars": existing["replaced_bars"] if existing else 0, "state": state}))
+                                                           "replaced_bars": existing["replaced_bars"] if existing else 0, "state": state,
+                                                           **{k: existing[k] if existing else None for k in ("other_prices", "other_prices_id")}}))
     return {"token": token, "filename": filename, "args": a, "bars": got["bars"], "first": got["first"], "last": got["last"], "clock": got["clock"],
             "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "will_store": importers.merge_words(existing, key.symbol, key.res, got["bars"]),
             "committed": False}
@@ -367,7 +368,7 @@ _storing = threading.Lock()  # two files stored at the same moment are stored on
 def commit_import(token: str, replace: bool = False) -> dict:
     """Store a previewed file. Where a series of that name is stored the import merges into it, and the file's bars take the place of the stored ones
     at the same times. That cannot be undone, so it needs `replace` (the page asks in words first) and is refused with 409 otherwise; and it is
-    refused with 409 whatever `replace` says when it would now replace more bars than the preview said (S2-3)."""
+    refused with 409 whatever `replace` says when it would now replace more bars than the preview said, or other prices than it said (S2-3)."""
     if not isinstance(token, str) or not TOKEN.match(token):
         raise WebError(422, "That is not a preview token: preview the file first.")
     pend = _pending()
@@ -389,6 +390,11 @@ def commit_import(token: str, replace: bool = False) -> dict:
         if ex is not None and n > said:
             raise WebError(409, f"Nothing was stored. {ex['series_id']} ({ex['res']}) is already stored, and it changed after this file was read: storing the file would now replace {n:,} "
                                 f"of its bars, and you were told of {said or 'none'}. Read the file again to see what it would replace.")
+        others, told = (ex or {}).get("other_prices") or 0, meta.get("other_prices") or 0
+        if others and ex["other_prices_id"] != meta.get("other_prices_id"):
+            which = f"they are not the {told:,} you were told of" if told == others else f"you were told of {told or 'none'}"
+            raise WebError(409, f"Nothing was stored. {ex['series_id']} ({ex['res']}) is already stored, and it changed after this file was read: storing the file would now replace "
+                                f"{others:,} of its bars with others at other prices, and {which}. Read the file again to see what it would replace.")
         if ex is not None and n and not replace:
             raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0) + " Confirm that the stored bars may be replaced.")
         try:

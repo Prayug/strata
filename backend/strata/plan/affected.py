@@ -36,7 +36,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -504,6 +504,46 @@ def _futures_after_flat(rec: dict) -> bool:
     return any(datetime.fromisoformat(t["entry_time"].replace("Z", "+00:00")) + bar > sessions.resolve(flat, date.fromisoformat(t["trade_date"])) for t in _trades(rec))
 
 
+def _futures_off_clock(rec: dict, store=None) -> bool | None:
+    """Bars of 10 minutes or more that do not begin on the clock (hourly from 09:30): told from the times the result itself names, which are starts of
+    its bars, else from the bars stored now under the name it read. Bars made from smaller ones do begin on the clock, but an entry can have been made
+    in one whose first price came five minutes into it or later: told from the smaller bars stored now."""
+    from strata.futures import types as T
+    p, s = _plan(rec), rec.get("series") or {}
+    bar = p.get("bar_minutes") or 0
+    if bar <= T.ENTRY_GRACE_MINUTES or (p.get("measure") or {}).get("type") == "relationship":  # two instruments bar by bar: no time of day is asked
+        return False
+    from strata.futures import feasible
+    from strata.futures.store import FuturesStore
+    node = (T.FuturesStudy if p.get("measure") else T.FuturesBacktest).model_validate(p)
+    spans = feasible.spans(node)
+    if spans:  # a window longer than the stored day, or a day without its first or last bar
+        if store is None:
+            return None
+        fs = FuturesStore(store)
+        ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
+        if feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]) or fs.lacks_an_end(ch, spans, bar):
+            return None
+    names, made = s.get("contracts") or [s.get("id")], [m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))]
+    if made:
+        asks = "entries" in (p.get("measure") or {})
+        due = [x["time"] for x in rec.get("_rows") or [] if asks and x.get("time")] + [t for x in _trades(rec) for t in (x.get("entry_time"), *(f.get("time") for f in x.get("fills") or [] if f.get("reason") == "add")) if t]
+        if not due or store is None:
+            return None if due else False
+        fs = FuturesStore(store)
+        held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res in made]
+        late = set().union(*(fs.late(k, bar) for k in held))
+        return None if not held or any(datetime.fromisoformat(t) in late for t in due) else False
+    named = [t for x in (_trades(rec) or rec.get("_rows") or []) for t in (x.get("entry_time"), x.get("time"), x.get("break_time"), x.get("up_break_time"), x.get("down_break_time")) if t]
+    if named:
+        return None if any((int(t[11:13]) * 60 + int(t[14:16])) % bar for t in named) else False
+    if store is None:
+        return None
+    fs = FuturesStore(store)
+    held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == s.get("res")]
+    return None if not held or any(m % bar for k in held for m in fs.facts(k)["begins"]) else False
+
+
 def _futures_signal(rec: dict) -> bool | None:
     p = _plan(rec)
     return None if _trades(rec) and ((p.get("entry") or {}).get("type") in ("on_move", "on_break") or p.get("adds")) else False
@@ -512,6 +552,21 @@ def _futures_signal(rec: dict) -> bool | None:
 def _futures_undecided_break(rec: dict) -> bool | None:
     p, f = _plan(rec), (rec.get("figures") or {}).get("all") or {}
     return None if (p.get("measure") or {}).get("type") == "level_break" and (p.get("bar_minutes") or 0) > 1 and (f.get("undecided_in_break_bar") or f.get("both_in_one_bar")) else False
+
+
+def _futures_late_watch(rec: dict) -> bool | None:
+    """A study of breaks whose watch began later than its range ended on a date of its period: whether the price had passed the level by then is not stored."""
+    from datetime import timedelta
+
+    from strata.futures import sessions
+    from strata.futures import types as T
+    m, held = _plan(rec).get("measure") or {}, rec.get("period") or {}
+    if m.get("type") != "level_break" or not ((rec.get("figures") or {}).get("all") or {}).get("dates"):
+        return False
+    m = T.LevelBreak.model_validate(m)
+    end, start = sessions.window_moments(m.of)[1], sessions.window_moments(m.watch)[0]
+    first, last = date.fromisoformat(held["first"]), date.fromisoformat(held["last"])
+    return None if any(sessions.resolve(start, d) > sessions.resolve(end, d) for d in (first + timedelta(days=k) for k in range((last - first).days + 1)) if d.weekday() < 5) else False
 
 
 def _futures_cut_paths(rec: dict) -> bool | None:
@@ -641,12 +696,21 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
     return None if unsure else False
 
 
-def _futures_change_by_size(rec: dict) -> bool | None:
-    """A joined history whose changes of contract were found by the size of a gap: what its plan holds, or measures, over a night can differ."""
+def _futures_change_by_size(rec: dict, store=None) -> bool | None:
+    """A joined history whose changes of contract were found by the size of a gap: what its plan holds, or measures, over a night can differ. One
+    that came with a table of them can have been joined from two files, of which the second table replaced the first: when the store finds a
+    change in its period now that no table names, or cannot be asked."""
     s, p = rec.get("series") or {}, _plan(rec)
-    if s.get("kind") != "provider_continuous" or s.get("rolls") != "detected":
+    if s.get("kind") != "provider_continuous" or s.get("rolls") not in ("detected", "declared") or not ((p.get("exits") or {}).get("overnight") or '"atr"' in json.dumps(p)):
         return False
-    return None if (p.get("exits") or {}).get("overnight") or '"atr"' in json.dumps(p) else False
+    if s["rolls"] == "detected" or store is None:
+        return None
+    from strata.futures.store import FuturesStore
+    from strata.futures.types import SeriesRef
+    fs, first, last = FuturesStore(store), str(rec["period"]["first"]), str(rec["period"]["last"])
+    held = [k for k in fs.keys() if (k.provider, k.symbol) == (s.get("provider"), s.get("id"))]
+    looked_for = any(r["how"] != "declared" and first <= str(r["trade_date"]) <= last for k in held for r in fs.rolls(SeriesRef(k.provider, k.symbol), k.res).iter_rows(named=True))
+    return None if looked_for or not held else False
 
 
 def _futures_range(rec: dict) -> bool:
@@ -1328,27 +1392,34 @@ FIXES: tuple[Fix, ...] = (
     Fix("v14-futures-after-flat", "7.3.0", ("future",), _futures_after_flat,
         "Some of its trades were entered at or after its own flat time and could run to 17:00 New York time; such entries are left out now, so its trades and figures differ."),
     Fix("v14-futures-finer-holes", "7.3.0", ("future",), lambda rec: None if (rec.get("ambiguous") or {}).get("resolved_with_finer_bars") else False,
-        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment; before, a hole in them could name the wrong one, so a trade "
-        "can have ended the other way."),
+        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment and together they show the bar's own high and low; before, a hole in "
+        "them, or a file of other prices, could name the wrong one or a price that was never there, so a trade can have ended the other way or for another amount."),
     Fix("v14-futures-joined-finer", "7.3.0", ("future",),
         lambda rec: None if (rec.get("series") or {}).get("kind") == "built_continuous" and (rec.get("ambiguous") or {}).get("bars") else False,
         "Bars of a series joined from contracts that reached both levels are now settled with the finer bars stored for each contract; before, they were left undecided."),
     Fix("v14-futures-late-signal", "7.3.0", ("future",), _futures_signal,
-        "A signal is now filled only when the next bar begins within five minutes (or one bar) of it; before, a gap in the stored bars could put the fill hours later at another price."),
+        "A signal is now filled only when the next bar begins within five minutes of it; before, a gap in the stored bars could put the fill hours later at another price."),
+    Fix("v14-futures-off-clock", "7.3.0", ("future",), _futures_off_clock,
+        "Where no bar began at the time asked (hourly bars from 09:30, 10:30 …, or an hour whose own smaller bars begin later), an entry was made up to a bar late, and a window from or "
+        "to a time inside a bar, or without its first or last bar, was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),
+    Fix("v14-futures-late-watch", "7.3.0", ("future",), _futures_late_watch,
+        "The watch began later than its range had ended, and a level the price had already passed by then was counted as broken there. Such a day is no break now, nor a chance of "
+        "one: how often the level was broken, and how often it then went on, can change."),
     Fix("v14-futures-cut-paths", "7.3.0", ("future",), _futures_cut_paths,
         "A path on a trade date whose bars end before the path does is now left out by name; before, only those of the last date were, so its shares and averages can differ."),
     Fix("v14-futures-cut-undecided", "7.3.0", ("future",), _futures_cut_undecided,
         "An entry that had reached neither level when its trade date's bars ended early is now left out by name; before, it was counted as neither. The share that reached the "
         "target first is of the decided entries only and stays the same."),
     Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: _futures_range(rec) and not _futures_few_trades(rec),
-        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
-        "changes by that."),
+        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates, and for a share near 0 or 100%; it is wider now, and is not given under 15 "
+        "trade dates. No other figure changes by that."),
     Fix("v14-futures-change-by-size", "7.3.0", ("future",), _futures_change_by_size,
-        "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, and the real one was then paid as a night's "
-        "profit or loss. Now nothing is held over a night on which the change cannot be told from another gap, so its trades and figures can differ."),
+        "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, one in days without bars was not noticed, "
+        "and the table of changes of a second file replaced that of the first. The change was then paid as a night's profit or loss. Now nothing is held over a night on which it "
+        "cannot be told from another gap, so its trades and figures can differ.", uses_store=True),
     Fix("v14-futures-few-trades", "7.3.0", ("future",), _futures_few_trades,
         "Its trades came on fewer than ten trading days, and a likely range from so few was far too narrow; it is no longer given. No other figure changes by that.", changes="report"),
     # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md)

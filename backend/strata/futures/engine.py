@@ -70,6 +70,8 @@ class _Bars:
         self.ts = frame["ts"].dt.epoch("us").to_numpy().astype(np.int64)
         self.bar = bar_seconds * 1_000_000
         self.end = self.ts + self.bar
+        # when each bar's open was a price: its start, but the start of the first smaller bar in a bar made here from smaller ones that begin late
+        self.first = frame["opens"].dt.epoch("us").to_numpy().astype(np.int64) if "opens" in frame.columns else self.ts
         self.o, self.h, self.l, self.c = (frame[k].to_numpy().astype(np.float64) for k in ("open", "high", "low", "close"))
         self.seg = frame["segment"].to_numpy()
         td = frame["trade_date"].to_numpy()
@@ -159,7 +161,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
     avg, entered, max_q = t.avg, t.q, t.q
     fills = [{"time": _iso_us(b.ts[i0]), "price": avg, "contracts": t.q, "reason": t.reason, "slippage": slip * tv * t.q, "commission": comm * t.q}]
     marks: list[dict] = []
-    amb = resolved = late_adds = 0
+    amb = resolved = differ = late_adds = 0
     trade_amb = False
     # the bar at whose close a time exit falls, and its reason
     te, why = ctx["time_exit"](i0)
@@ -252,7 +254,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
                     marks.append({"time": _iso_us(b.end[i + j]), "low": float(lo_v[j]), "high": float(hi_v[j]), "close": float(cl_v[j])})
                 i += k
         for sig, q_add in pending:  # adds seen at the last close, filled at this open when still the same trade date and contract, and in time
-            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.ts[i] >= b.end[sig] + ctx["grace"]:
+            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.first[i] >= b.end[sig] + ctx["wait"]:
                 late_adds += 1
             elif b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i]:
                 price = round_to_tick(b.o[i] + s * slip * tick, tick)
@@ -271,10 +273,15 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
         if res == "ambiguous":
             amb += 1
             settled = False
-            if finer is not None:
+            j, z = (int(x) for x in np.searchsorted(finer.ts, [b.ts[i], b.end[i]], side="left")) if finer is not None else (0, 0)
+            if j < z and not (abs(finer.h[j:z].max() - b.h[i]) < tick / 2 and abs(finer.l[j:z].min() - b.l[i]) < tick / 2):
+                # together they are another bar: a minute that made its high or its low is missing, or the file is of another price (another contract
+                # month, adjusted prices), where the stop and the target of this trade mean nothing
+                differ += 1
+            elif j < z:
                 # finer bars say what came first only while none is missing: from this bar's start on each must follow the one before it, and
                 # together they must close the trade, as the bar itself says one of its two levels did
-                j, due_ts, whole = int(np.searchsorted(finer.ts, b.ts[i], side="left")), b.ts[i], True
+                due_ts, whole = b.ts[i], True
                 while whole and qty > 0 and due_ts < b.end[i]:
                     if j >= finer.n or finer.ts[j] != due_ts:
                         whole = False
@@ -339,7 +346,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
     xq = sum(f["contracts"] for f in exits)
     return {"exit_i": i, "fills": fills, "marks": marks, "gross": gross, "pnl": pnl, "commission": comm_paid, "slippage": slip_paid,
             "exit_reason": exits[-1]["reason"], "exit_price": sum(f["price"] * f["contracts"] for f in exits) / xq,
-            "max_q": max_q, "entry_price": sum(f["price"] * f["contracts"] for f in ins) / sum(f["contracts"] for f in ins), "amb_bars": amb, "resolved": resolved, "ambiguous": trade_amb, "late_adds": late_adds, "close_series": [m["close"] for m in marks]}
+            "max_q": max_q, "entry_price": sum(f["price"] * f["contracts"] for f in ins) / sum(f["contracts"] for f in ins), "amb_bars": amb, "resolved": resolved, "differ": differ, "ambiguous": trade_amb, "late_adds": late_adds, "close_series": [m["close"] for m in marks]}
 
 
 def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None, only: set[str] | None = None) -> T.EngineResult:
@@ -356,6 +363,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     comm = costs.commission_per_side if costs.commission_per_side is not None else spec.commission_per_side
     slip = costs.slippage_ticks
     grace = max(T.ENTRY_GRACE_MINUTES * 60, info.bar_seconds) * 1_000_000  # what may pass without a trade before bars count as missing
+    wait = T.ENTRY_GRACE_MINUTES * 60_000_000  # how long an entry waits for its bar: with bars from 09:30, "at 10:00" is not half an hour later
     fb = _Bars(finer[0], finer[1].bar_seconds) if (finer is not None and plan.finer_bars and finer[0].height) else None
     flat_by_day = {}
     if ex.flat_at is not None:
@@ -399,7 +407,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
 
     ctx = {"tick": tick, "mult": mult, "comm": comm, "slip": slip, "slip_t": costs.slippage_ticks_target, "conv": convention,
            "entry_type": plan.entry.type, "time_exit": time_exit, "adds": plan.adds, "trail": ex.trail, "be": ex.break_even, "finer": fb,
-           "grace": grace}
+           "wait": wait}
     daily = _daily_atr_factory(b) if any(d is not None and d.atr is not None and d.atr_of == "day" for d in
                                          [ex.stop, ex.trail.distance if ex.trail else None, ex.trail.after if ex.trail else None,
                                           ex.break_even.after if ex.break_even else None] + [tg.distance for tg in ex.targets] + [x.after for x in plan.adds]) else None
@@ -409,7 +417,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     want = {wd[x] for x in plan.weekdays}
     due_by_day: dict[int, list[tuple[int, int, int]]] = {}  # (fill bar, the moment it was due, the side of the move or break)
     skipped: list[dict] = []
-    edge = max(T.WINDOW_EDGE_MINUTES * 60, info.bar_seconds) * 1_000_000
+    edge = T.WINDOW_EDGE_MINUTES * 60 * 1_000_000
 
     def skip_due(us: int, d: date, reason: str, detail: str) -> None:
         skipped.append({"time": _iso_us(us), "trade_date": d.isoformat(), "reason": reason, "detail": detail})
@@ -417,7 +425,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     def next_bar(di: int, d: date, k: int, hint: int) -> None:
         if k + 1 > b.day_end[di] or b.seg[k + 1] != b.seg[k]:
             skip_due(b.end[k], d, "segment_end", "no next bar on the same trade date and contract")
-        elif b.ts[k + 1] >= b.end[k] + grace:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
+        elif b.first[k + 1] >= b.end[k] + wait:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
             skip_due(b.end[k], d, "no_bar", "no bar follows the signal within five minutes")
         else:
             due_by_day.setdefault(di, []).append((k + 1, int(b.end[k]), hint))
@@ -442,6 +450,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             ts, en = b.ts[a:z + 1], b.end[a:z + 1]
             ins = np.flatnonzero((ts >= wo[0]) & (en <= wo[1]))
             ok = (ins.size > 0 and ts[ins[0]] - wo[0] <= edge and wo[1] - en[ins[-1]] <= edge
+                  and max((ts[ins[0]] - wo[0]) % b.bar, (wo[1] - en[ins[-1]]) % b.bar) < wait  # its bars begin and end where it does, or a whole one is missing
                   and ins.size >= T.WINDOW_MIN_COVERAGE * (wo[1] - wo[0]) / b.bar and np.all(b.seg[a + ins] == b.seg[a + ins[0]]))
             if not ok:
                 skipped.append({"time": _iso_us(wo[1]), "trade_date": d.isoformat(), "reason": "incomplete_window",
@@ -493,7 +502,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         used: set[int] = set()
         for m, p in zip(ms, pos):
             j = a + int(p)
-            ok = p < day_ts.size and b.ts[j] < m + grace and (wend is None or b.ts[j] < wend)
+            ok = p < day_ts.size and b.first[j] < m + wait and (wend is None or b.ts[j] < wend)
             if not ok and m >= _resolve(T.BREAK_NY[0], T.NY, d):
                 skip_due(m, d, "market_closed", "the daily halt: nothing trades from 17:00 to 18:00 New York time")
             elif not ok or j in used:
@@ -638,11 +647,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         carried = [(t, r) for (t, r) in carried + new if r["exit_i"] > z]
 
     out_trades = []
-    amb_bars = resolved = 0
+    amb_bars = resolved = differ = 0
     successor = {t.link: t.id for t, _ in trades if t.link is not None}
     for t, r in sorted(trades, key=lambda x: x[0].id):
         amb_bars += r["amb_bars"]
         resolved += r["resolved"]
+        differ += r["differ"]
         e = r["exit_i"]
         marks = r["marks"]
         out_trades.append({
@@ -683,7 +693,8 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         notes.append(f"contracts were not added {late_adds} time{'s' if late_adds != 1 else ''}, because no bar followed the move within five minutes")
     return {"convention": convention, "trades": out_trades, "skipped": skipped, "skipped_counts": counts,
             "entries_due": len(out_trades) + len(skipped),
-            "ambiguous": {"bars": amb_bars, "trades": sum(1 for x in out_trades if x["ambiguous"]), "resolved_with_finer_bars": resolved},
+            "ambiguous": {"bars": amb_bars, "trades": sum(1 for x in out_trades if x["ambiguous"]), "resolved_with_finer_bars": resolved,
+                          "finer_differ": differ},  # left open because the finer bars stored there are together another bar
             "equity": equity, "notes": notes}
 
 

@@ -420,7 +420,8 @@ def _headline(rec: dict) -> str:
                 s += ". The share of the decided ones leans towards continuation: a break bar that also touched the reversal level is what cannot be ordered"
         if (rec["plan"]["measure"] or {}).get("start") == "after_break_bar":
             s += " (counted from the bar after the break)"
-        return s + "."
+        from strata.futures.words import already_beyond
+        return " ".join(x for x in (s + ".", already_beyond(rec)) if x)
     if m == "opening_range":
         return f"Both sides of the opening range were passed on {_pct(f.get('both_percent'))} of {f.get('dates')} trade dates{ivs('both_percent')}."
     if m == "relationship":
@@ -444,6 +445,8 @@ def _headline(rec: dict) -> str:
                             f"below; mean change {_num(v.get('mean_change_points'))} points ({v.get('dates')} dates)")
         rk = f.get("ranked_by_mean_range_points")
         lead = f"Largest mean range first: {', '.join(_WINDOW_WORD.get(x, x) for x in rk)}. " if isinstance(rk, list) and len(rk) > 1 else ""
+        from strata.futures.words import not_told_apart
+        lead += f"{x} " if lead and (x := not_told_apart(rec)) else ""
         return lead + "; ".join(bits) + "." if bits else f"Sessions over {used} trade dates: see figures."
     if m == "session_conditional":
         return (f"On {f.get('dates')} qualifying dates the later window rose on {_pct(f.get('then_up_percent'))}, mean change {_num(f.get('then_mean_change'))} points.")
@@ -522,7 +525,10 @@ def _order_notes(rec: dict) -> list[str]:
     if settled:
         out.append(f"{settled} {'bars that reached two levels were' if settled != 1 else 'bar that reached two levels was'} put in order: {fin['words']}.")
     if left:
+        from strata.futures.words import not_these_bars
         why = f"some of {'its' if left == 1 else 'their'} finer bars are missing, or one of them reached both levels itself" if fin.get("used") and not fin.get("without") else fin["words"]
+        if other := not_these_bars(rec):
+            why = other if left == (amb.get("finer_differ") if rec.get("kind") == "backtest" else f.get("finer_bars_differ")) else f"{other}; for the others, {why}"
         out.append(f"{left} {'bars that reached two levels' if left != 1 else 'bar that reached two levels'} could not be put in order, so both orders are given: {why}.")
     return out
 

@@ -1,10 +1,11 @@
 """What a futures result says, in the sentences a trader would use: the count and what it is out of, what it is compared with, and
-how far the bars can be trusted to know. Read from the stored record; nothing is calculated again here.
+how far the bars can be trusted to know. Read from the stored record and its days; no price is read and no figure calculated again here.
 
 `conclusion(record)` has the shape of strata.plan.words.conclusion: {"lead", "second", "why", "asked", "benchmark", "gap_points"},
 or None for a record without confirmed figures and for a study whose own headline says it as well as a sentence could."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from strata.futures import types as T
@@ -41,20 +42,41 @@ NOT_SAID = "These days are too few to say whether the difference is more than ch
 def _against(value: float, iv: tuple[float, float], base: float, low: float | None = None, high: float | None = None) -> str | None:
     """"more often than", "less often than" or "about as often as": what the 95% range allows to be said of a share. `low` and `high` are the share with
     what the bars leave open counted one way and the other. A bar that also touched the level behind is left open, one that touched only the level ahead
-    is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round."""
+    is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round, "about" into "more" or "less" too.
+    The answer has to be the same for the range as measured and for the range either count would have: it moves with the share, more cases make it
+    narrower, and a share nearer to 50% makes it wider."""
     low, high = min(value, value if low is None else low), max(value, value if high is None else high)
-    settled = low == high  # nothing is open: the range alone decides
-    if iv[0] <= base <= iv[1]:
-        return "about as often as" if settled or not low <= base <= high or (iv[0] <= low and high <= iv[1]) else None
-    if value > base:
-        return "more often than" if settled or iv[0] - (value - low) > base else None
-    return "less often than" if settled or iv[1] + (high - value) < base else None
+    told = low / value if value else (100.0 - high) / (100.0 - value)  # the part of all cases that the bars could tell
+
+    def ends(share: float) -> tuple[float, float]:
+        k = (told * share * (100.0 - share) / (value * (100.0 - value))) ** .5 if 0.0 < value < 100.0 else 1.0
+        return share - (value - iv[0]) * k, share + (iv[1] - value) * k
+    ranges = [iv, ends(low), ends(high)]
+    if all(a > base for a, _ in ranges):
+        return "more often than"
+    if all(z < base for _, z in ranges):
+        return "less often than"
+    return "about as often as" if all(a <= base <= z for a, z in ranges) else None
 
 
 def _too_open(n: int, minutes: Any, finer: str | None = None) -> str:
     """Why a share is not compared with chance while `n` cases are open, and what would settle them; finer bars that are stored are named by the sentence after it."""
     return f"{'It' if n == 1 else 'They'} could turn the answer round, so the share cannot be compared with chance" + (
         "." if finer else ": distances wider than a one-minute bar would leave fewer open." if minutes == 1 else f": finer bars would settle {'it' if n == 1 else 'more of them'}.")
+
+
+def not_these_bars(r: dict) -> str | None:
+    """Why stored finer bars left bars open that reached two levels: together they are other bars than those, so nothing was read from them."""
+    n, open_ = (r.get("ambiguous") or {}).get("finer_differ"), (r.get("ambiguous") or {}).get("bars", 0) - (r.get("ambiguous") or {}).get("resolved_with_finer_bars", 0)
+    if r.get("kind") == "study":
+        g = (r.get("figures") or {}).get("all") or {}
+        n, open_ = g.get("finer_bars_differ"), (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
+    if not n:
+        return None
+    size = T.BAR_SIZES[r["finer"]["res"]] // 60
+    which = ("this bar" if n == 1 else "these bars") if n >= open_ else f"{n:,} of these bars"
+    return (f"the stored {size}-minute bars show another high or low than {which}, so they were not used "
+            "(a minute is missing there, or that file holds other prices: another contract month, or adjusted ones)")
 
 
 def _distance(d: Any) -> str:
@@ -166,32 +188,104 @@ def _turn_words(t: dict) -> str:
             + (f", {than} a coin would." if than else "."))
 
 
+def _few_days(r: dict, unsure: bool = False) -> str:
+    """"On these 13 days ", for a first sentence that names no number of days: where they are too few for a range, or too few of them have both of what
+    is compared (`unsure`), it says what was, on how few days, and not what the price does."""
+    from strata.futures.intervals import LEAST_DATES
+    n = (r.get("trade_dates") or {}).get("used")
+    return "" if not isinstance(n, int) or n <= 0 or (n >= LEAST_DATES and not unsure) else "On this one day " if n == 1 else f"On these {n:,} days "
+
+
+def _ahead(r: dict, part: str, size: str, top: Any) -> dict[Any, bool | None]:
+    """Whether the part of the day that moved furthest on average moved further than each other one by more than chance, held against each other day by
+    day (strata.futures.intervals.ahead). None: too few days with both. Empty: there is no other, or the record carries no days."""
+    import numpy as np
+
+    from strata.futures import intervals
+    by: dict[Any, dict[str, float]] = {}
+    for x in r.get("_rows") or []:
+        if x.get(size) is not None:
+            by.setdefault(x.get(part), {})[x["trade_date"]] = x[size]
+    others = [k for k in by if k != top]
+    if top not in by or not others:
+        return {}
+    days = sorted(by[top])
+    found = intervals.ahead(np.array([by[top][d] for d in days], float), np.array([[by[k].get(d, np.nan) for k in others] for d in days], float))
+    return {k: None if x is None else x[0] > 0 for k, x in zip(others, found)}
+
+
+def during(window: str) -> str:
+    """A part of the day as it stands in a sentence: "in Asia", "from 10:00 to 11:00 New York time" (a window of one's own is kept as its two clocks)."""
+    own = None if window in SESSION else re.fullmatch(r"(\d\d:\d\d) (\S+) to (\d\d:\d\d) (\S+)", window)
+    if not own:
+        return f"in {SESSION.get(window, window)}"
+    a, from_, b, to = own.groups()
+    clock = lambda zone: f" {zone.rsplit('/', 1)[-1].replace('_', ' ')} time"  # noqa: E731
+    return f"from {a}{'' if from_ == to else clock(from_)} to {b}{clock(to)}"
+
+
+def _by_range(f: dict) -> list[tuple[str, dict]]:
+    return sorted(((k, v) for k, v in f.items() if isinstance(v, dict) and v.get("mean_range_points") is not None), key=lambda kv: -kv[1]["mean_range_points"])
+
+
+def not_told_apart(r: dict) -> str | None:
+    """Of a study of sessions: that its days do not settle which of them moves most, or that they are too few to say."""
+    rows = _by_range(r.get("figures") or {})
+    ahead = _ahead(r, "window", "range_points", rows[0][0]) if len(rows) > 1 else {}
+    close = sum(x is False for x in ahead.values())
+    if close:
+        return f"Which of {'the two moves more' if close == 1 else 'these moves most'} is not certain from these {rows[0][1]['dates']:,} days."
+    return NOT_SAID if None in ahead.values() else None
+
+
 def _sessions(r: dict, f: dict, m: dict) -> dict | None:
-    rows = sorted(((k, v) for k, v in f.items() if isinstance(v, dict) and v.get("mean_range_points") is not None), key=lambda kv: -kv[1]["mean_range_points"])
+    rows = _by_range(f)
     if not rows:
         return None
     sym = r.get("symbol") or "It"
-    top, v = rows[0]
-    lead = f"{sym} moves most in {SESSION.get(top, top)}: {v['mean_range_points']:,.0f} points from high to low on an average day"
-    low = rows[-1]
-    lead += f", against {low[1]['mean_range_points']:,.0f} in {SESSION.get(low[0], low[0])}." if len(rows) > 1 else "."
+    top, low = rows[0][0], rows[-1]
+    of = lambda kv: f"{kv[1]['mean_range_points']:,.0f}"  # noqa: E731
+    where = lambda kv: during(kv[0])  # noqa: E731
+    ahead = _ahead(r, "window", "range_points", top)
+    close = [kv for kv in rows[1:] if ahead.get(kv[0]) is False]
+    few = _few_days(r, not close and None in ahead.values())
+    if close or len(rows) == 1:  # how far each one moved is what was measured; that one of them moves most is not said
+        lead = f"{few or 'On an average day '}{sym} moved {of(rows[0])} points from high to low{' on average' if few else ''} {where(rows[0])}"
+        lead += "".join(f"{' and' if i == len(close) - 1 else ','} {of(kv)} {where(kv)}" for i, kv in enumerate(close))
+        lead += f", against {of(low)} {where(low)}." if ahead.get(low[0]) else "."
+    else:
+        lead = (f"{few}{sym} {'moved' if few else 'moves'} most {where(rows[0])}: {of(rows[0])} points from high to low on {'average' if few else 'an average day'}, "
+                f"against {of(low)} {where(low)}.")
     ups = [(k, x["up_days_percent"], x.get("dates") or 0) for k, x in rows if x.get("up_days_percent") is not None]
     second, turned = None, turns(r)
     if len(turned) == 1 and len(rows) == 2:  # two sessions held against each other: whether the later one turns round; how often each ended higher is in the chart
         second = _turn_words(turned[0])
     elif ups:
-        second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days in {SESSION.get(k, k)}" for k, p, _ in ups) + "."
+        second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days {during(k)}" for k, p, _ in ups) + "."
     # a session asked for that has no bars at all is said beside the figures: a list of two would pass for the answer about four
-    gone = [SESSION.get(k, k) for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]
+    gone = [("the time " if during(k).startswith("from ") else "") + during(k).removeprefix("in ") for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]
     if gone:
         second = " ".join(x for x in (f"{' and '.join(gone) if len(gone) < 3 else ', '.join(gone[:-1]) + ' and ' + gone[-1]} could not be compared: no complete session of {'it is' if len(gone) == 1 else 'them is'} stored.", second) if x)
         second = second[0].upper() + second[1:]
     iv = r.get("intervals") or {}
     flat = [k for k, _, _ in ups if (p := _pair(iv.get(f"mean_change_points:{k}"))) and p[0] <= 0 <= p[1]]
-    why = None
+    why = [not_told_apart(r)]
     if ups and len(flat) == len(ups):
-        why = "None of these sessions leans up or down by more than chance: the size of the move differs, not its direction." if len(ups) > 1 else "It leans neither up nor down by more than chance."
-    return _said(lead, second, why, None, None)
+        differ = len(ahead) == len(rows) - 1 and all(ahead.values())
+        why.append("It leans neither up nor down by more than chance." if len(ups) == 1 else
+                   "None of these sessions leans up or down by more than chance" + (": the size of the move differs, not its direction." if differ else "."))
+    return _said(lead, second, " ".join(x for x in why if x) or None, None, None)
+
+
+def already_beyond(r: dict) -> str | None:
+    """The days a level was already passed when the watch began, which is no break of it: "On 2 more days the price was already beyond the high …"."""
+    left = r.get("left_out") or {}
+    n = [(end, left[f"already_beyond_{end}"]) for end in ("high", "low") if left.get(f"already_beyond_{end}")]
+    if not n:
+        return None
+    one = sum(k for _, k in n) == 1
+    return (f"On {_n(n[0][1], 'more day')} the price was already beyond the {n[0][0]} when the watch began" + (f" and on {n[1][1]:,} beyond the {n[1][0]}" if len(n) > 1 else "")
+            + (": not a break, so not counted." if one else ": not breaks, so not counted."))
 
 
 def _level_break(r: dict, f: dict, m: dict) -> dict | None:
@@ -208,14 +302,18 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
     why = f"{lost:,} of {_n(broken, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
     than = _against(p, iv, base, g.get("continuation_percent_low"), g.get("continuation_percent_high")) if base is not None and iv else None
+    other = not_these_bars(r)
     if base is not None and iv and than is None:
-        base, why = None, f"{why} {_too_open(lost, minutes)}"
+        base, why = None, f"{why} {_too_open(lost, minutes, other)}"
+    if other:
+        why = f"{why} {_cap(other)}."
     lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {than} a price without any drift would do it." if than else "."
     # each end by itself: with both watched a day counts twice in "all", and "89% of 130" is no share of days
     ends = [(k, f[k]) for k in ("high", "low") if isinstance(f.get(k), dict) and f[k].get("dates")]
     second = (f"The {ends[0][0]} of {_session(m['of'])} was broken on " + " and its low on ".join(f"{e['broken']:,} of {_n(e['dates'], 'day') if i == 0 else format(e['dates'], ',')} ({_pct(e['broken_percent'])})"
               for i, (_, e) in enumerate(ends)) + ".") if ends and m.get("of") else None
+    second = " ".join(x for x in (second, already_beyond(r)) if x) or None
     if base is not None:
         second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
     if base is not None and not iv:
@@ -238,7 +336,7 @@ def _excursion(r: dict, f: dict, m: dict) -> dict | None:
     g = f.get("all") or {}
     if g.get("up_mean") is None or g.get("down_mean") is None:
         return None
-    lead = f"{r.get('symbol') or 'It'} went {g['up_mean']:,.0f} points above the entry and {g['down_mean']:,.0f} below it before the end, on average."
+    lead = f"{_few_days(r)}{r.get('symbol') or 'It'} went {g['up_mean']:,.0f} points above the entry and {g['down_mean']:,.0f} below it before the end, on average."
     second = None
     if g.get("up_median") is not None and g.get("ending_above_percent") is not None:
         second = f"In the middle case {g['up_median']:,.0f} above and {g['down_median']:,.0f} below. It ended higher on {_pct(g['ending_above_percent'])} of {_n(int(g['entries']), 'entry', 'entries')}."
@@ -250,7 +348,7 @@ def _time_to_move(r: dict, f: dict, m: dict) -> dict | None:
     if not rows:
         return None
     ways = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
-    lead = f"{r.get('symbol') or 'It'} moved {_num(rows[0][0])} points{ways} within {_minutes(rows[0][1]['median_minutes'])} in the middle case"
+    lead = f"{_few_days(r)}{r.get('symbol') or 'It'} moved {_num(rows[0][0])} points{ways} within {_minutes(rows[0][1]['median_minutes'])} in the middle case"
     lead += "".join(f"{' and' if i == len(rows) - 2 else ','} {_num(x)} within {_minutes(v['median_minutes'])}" for i, (x, v) in enumerate(rows[1:])) + "."
     n = rows[0][1].get("entries") or 0
     if all(v.get("reached") == v.get("entries") for _, v in rows):
@@ -271,9 +369,24 @@ def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
     top, low = max(rows, key=lambda b: b["mean_range"]), min(rows, key=lambda b: b["mean_range"])
     size = m.get("bucket_minutes") or 60
     part = "hour" if size == 60 else f"{size} minutes"
-    lead = f"{r.get('symbol') or 'It'} moves most in the {part} from {top['start_new_york']} New York: {top['mean_range']:,.0f} points from high to low on an average day."
-    second = f"The quietest {'is' if size == 60 else 'are'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top else None
-    return _said(lead, second, None, None, None)
+    begins, ahead = {b["bucket"]: b["start_new_york"] for b in rows}, _ahead(r, "bucket", "range", top["bucket"])
+    close, sym = [k for k in sorted(begins) if ahead.get(k) is False], r.get("symbol") or "It"
+    few = _few_days(r, not close and None in ahead.values())
+    points, the = f"{top['mean_range']:,.0f} points from high to low", f"the {part} from {top['start_new_york']} New York"
+    far = f"{points} on {'average' if few else 'an average day'}"
+    if close:
+        n = len(close)
+        others = f"{'one' if n == 1 else n} other {part if size == 60 else 'stretch'}{'' if n == 1 else 's' if size == 60 else 'es'}"
+        lead = f"{few}{sym} moved furthest in {the}, {far}, but {others} may move as far."
+        named = " and ".join(x for x in (", ".join(begins[k] for k in close[:-1]), begins[close[-1]]) if x)
+        named = f"{'That is the hour' if n == 1 else 'Those are the hours'} from {named}: w" if size == 60 and n <= 4 else "W"
+        why = f"{named}hich of {'the two moves more' if n == 1 else 'them moves most'} is not certain from these {top['dates']:,} days."
+    else:
+        lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {the}: {far}." if low is not top else
+                f"{few or 'On an average day '}{sym} moved {points}{' on average' if few else ''} in {the}.")
+        why = NOT_SAID if None in ahead.values() else None
+    second = f"The quietest {'was' if size == 60 else 'were'} the one{'' if size == 60 else 's'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top and low["bucket"] not in close else None
+    return _said(lead, second, why, None, None)
 
 
 def _relationship(r: dict, f: dict, m: dict) -> dict | None:
@@ -282,7 +395,8 @@ def _relationship(r: dict, f: dict, m: dict) -> dict | None:
         return None
     a, b = r.get("symbol") or "It", (m.get("other") or {}).get("symbol") if isinstance(m.get("other"), dict) else m.get("other") or "the other"
     how = "almost exactly" if abs(c) >= 0.98 else "closely" if abs(c) >= 0.8 else "to some degree" if abs(c) >= 0.4 else "only loosely"
-    lead = f"{a} and {b} move {'together' if c >= 0 else 'against each other'} {how}: a correlation of {c:.2f}, where {'1 is exactly together' if c >= 0 else '−1 is exactly opposite'} and 0 is not at all."
+    few = _few_days(r)
+    lead = f"{few}{a} and {b} {'moved' if few else 'move'} {'together' if c >= 0 else 'against each other'} {how}: a correlation of {c:.2f}, where {'1 is exactly together' if c >= 0 else '−1 is exactly opposite'} and 0 is not at all."
     second = f"For each 1% {b} moved, {a} moved {f['beta']:.2f}%." if f.get("beta") is not None else None
     lags = {k: v.get("correlation") for k, v in (f.get("lags") or {}).items() if isinstance(v, dict) and v.get("correlation") is not None}
     why = None
@@ -366,27 +480,31 @@ def _backtest(r: dict, f: dict) -> dict | None:
         else:
             second = f"Before costs it made {say(before)}; costs took {say(costs)}."
     other, both = f.get("net_pnl_optimistic"), f.get("ambiguous_trades") or 0
-    why = None
+    open_bars, turned = "", 0.0  # what the bars leave open, and by how much a trade it could lift the average
     if both and other is not None and abs(other - net) >= 0.5:
-        flips = (other > 0) != (net > 0)
-        why = (f"In {_n(both, 'trade')} one bar held both the stop and the target. {'It counts' if both == 1 else 'They count'} here as "
-               f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {say(other)}"
-               + (", so these bars cannot say whether it makes or loses money." if flips else "."))
+        flips, turned = (other > 0) != (net > 0), (other - net) / n
+        open_bars = (f"In {_n(both, 'trade')} one bar held both the stop and the target. {'It counts' if both == 1 else 'They count'} here as "
+                     f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {say(other)}"
+                     + (", so these bars cannot say whether it makes or loses money." if flips else ".")
+                     + (f" {_cap(x)}." if (x := not_these_bars(r)) else ""))
+    from strata.futures.run import no_range, trade_days
+    iv, none = _pair((r.get("intervals") or {}).get("average_trade")), no_range(r)
+    if none == "trades":
+        k = trade_days(r)
+        luck = f"{_n(k, 'day')} with a trade {'is' if k == 1 else 'are'} too few to tell this from luck."
+    elif none == "alike":
+        luck = "Its trades came out alike, so they do not show how much such a result can vary."
+    elif not iv:
+        luck = "It covers too few days to tell this from luck."
+    elif iv[0] <= 0 <= iv[1]:
+        luck = "The average trade is too close to zero, for how much the trades vary, to tell this from luck."
     else:
-        from strata.futures.run import no_range, trade_days
-        iv, none = _pair((r.get("intervals") or {}).get("average_trade")), no_range(r)
-        if none == "trades":
-            k = trade_days(r)
-            why = f"{_n(k, 'day')} with a trade {'is' if k == 1 else 'are'} too few to tell this from luck."
-        elif none == "alike":
-            why = "Its trades came out alike, so they do not show how much such a result can vary."
-        elif iv:
-            why = ("The average trade is too close to zero, for how much the trades vary, to tell this from luck." if iv[0] <= 0 <= iv[1]
-                   else "The average trade is above zero by more than chance usually gives, in one short stretch of one market." if net > 0
-                   else f"The average trade lost {money(abs(net) / n, True)}, further below zero than chance usually gives.")
+        far = "above zero by more than chance usually gives" if net > 0 else f"lost {money(abs(net) / n, True)}, further below zero than chance usually gives"
+        if (iv[0] + turned if net > 0 else -iv[1] - turned) > 0:
+            luck = f"The average trade {'is ' if net > 0 else ''}{far}{', in one short stretch of one market' if net > 0 else ''}."
         else:
-            why = "It covers too few days to tell this from luck."
-    return _said(lead, second, why, None, None)
+            luck = f"As counted here the average trade {'is ' if net > 0 else ''}{far}; the other way round it {'is' if net > 0 else 'did'} not."
+    return _said(lead, second, " ".join(x for x in (open_bars, luck) if x), None, None)
 
 
 def conclusion(record: Any) -> dict | None:

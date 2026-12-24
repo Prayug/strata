@@ -1,6 +1,7 @@
 """Reading a user's CSV or Parquet file of futures bars into the store (design section 2.2)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import tempfile
@@ -90,23 +91,49 @@ def _bars_only(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: bool
     return df.unique("ts", keep="last", maintain_order=True).sort("ts").drop("_row", "_why", "_given"), found, counts
 
 
-def _whose(who: pl.Series | None, ts: pl.Series, root: str, kind: str) -> list[tuple[str, int, str]]:
-    """What a column that names each row's instrument says against the choice made: refused when two of them trade at the same times, because one series
-    can hold only one of them; said when the name is another instrument's, or when there are several one after the other."""
-    if who is None:
-        return []
-    names = who.drop_nulls().unique().sort().to_list()
-    listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    if len(names) > 1:
-        at = pl.DataFrame({"ts": ts, "who": who}).drop_nulls().group_by("ts").agg(pl.col("who").n_unique())
-        if (at["who"] > 1).any():
-            raise ValueError(f"it holds {len(names)} instruments at the same times ({listed}), and Strata stores one at a time. Keep the rows of one of them, or make a file of each")
-    other = sorted({r for n in names if (r := table.root_of(n)) and r != root})
-    if other:
-        return [("other_name", len(names), f"the file names its rows {listed}, and you chose {root}: storing it here would mix the prices of {' and '.join(other)} into {root}")]
-    if len(names) > 1 and kind == "contract":
-        return [("several_names", len(names), f"the file holds {len(names)} contracts one after the other ({listed}), and you chose one contract month: their prices would be stored as one contract's")]
-    return []
+def _whose(columns: list[pl.Series], ts: pl.Series, root: str, kind: str, sid: str, file: str) -> list[tuple[str, int, str]]:
+    """What the columns that name each row's instrument say against the choices made: refused when two of them trade at the same times, because one
+    series can hold only one of them; said when the name is another instrument's or another contract month's, when it is that of a history joined
+    from months and one month was chosen, or when there are several one after the other. Where no row says a month, the file's own name can."""
+    out: dict[str, tuple[str, int, str]] = {}
+    month = False  # a row says which contract month it is, or that it is of a joined history
+    for who in columns:
+        names = who.drop_nulls().unique().sort().to_list()
+        listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        month = month or any(table.month_of(n, root) for n in names)
+        if len(names) > 1:
+            at = pl.DataFrame({"ts": ts, "who": who}).drop_nulls().group_by("ts").agg(pl.col("who").n_unique())
+            if (at["who"] > 1).any():
+                raise ValueError(f"it holds {len(names)} instruments at the same times ({listed}), and Strata stores one at a time. Keep the rows of one of them, or make a file of each")
+        other = sorted({r for n in names if (r := table.root_of(n)) and r != root})
+        if other:
+            out.setdefault("other_name", ("other_name", len(names), f"the file names its rows {listed}, and you chose {root}: storing it here would mix the prices of {' and '.join(other)} into {root}"))
+        elif len(names) > 1 and kind == "contract":
+            out.setdefault("several_names", ("several_names", len(names), f"the file holds {len(names)} contracts one after the other ({listed}), and you chose one contract month: their prices would be stored as one contract's"))
+        elif names and kind == "contract" and (said := _other_month(names[0], root, sid)):
+            out.setdefault(said[0], (said[0], 1, f"the file names its rows {names[0]}, {said[1]}"))
+    if kind == "contract" and not month and (name := table.month_in_name(file, root)) and (said := _other_month(name, root, sid)):
+        out.setdefault(said[0], (said[0], 1, f"the file's name says {name}, {said[1]}"))
+    return list(out.values())
+
+
+def _other_month(name: str, root: str, sid: str) -> tuple[str, str] | None:
+    """(kind of finding, words) when a name is not that of the contract month chosen."""
+    said, chosen = table.month_of(name, root), specs.parse_series(sid)
+    if said == "joined":
+        return "joined_name", ("a name for contract months joined into one history, and you chose one contract month: where it goes from one month to the next, the difference between the "
+                               "two would count as a move of the price")
+    if said is None:
+        return None
+    month, year = said[0], int(said[1])
+    if len(said[1]) < 4:  # one or two digits: the year nearest to the one chosen that ends in them
+        step = 10 ** len(said[1])
+        year = min((y for y in range(chosen["year"] - step, chosen["year"] + step + 1) if y % step == year), key=lambda y: abs(y - chosen["year"]))
+    if (month, year) == (chosen["month"], chosen["year"]):
+        return None
+    words = lambda m, y: f"{date(2000, m, 1):%B} {y}"  # noqa: E731
+    return "other_month", (f"which is {words(month, year)}, and you chose {sid}, {words(chosen['month'], chosen['year'])}: storing them there would put the prices of one contract month among "
+                           "those of another, and the difference between the two would count as a move of the price")
 
 
 def other_prices(store, dataset: str, incoming: pl.DataFrame) -> list[tuple[str, int, str]]:
@@ -160,7 +187,9 @@ def merge(store, dataset: str, incoming: pl.DataFrame | None = None) -> dict | N
     other = lambda cols: pl.any_horizontal([~pl.col(c).eq_missing(pl.col(f"{c}_new")) for c in cols if f"{c}_new" in both.columns])  # noqa: E731
     prices = both.filter(other(T.PRICE_COLUMNS))
     n = both.height
-    out.update(replaced_bars=n, added_bars=incoming.height - n, kept_bars=old.height - n, other_prices=prices.height, same_prices=n - prices.height,
+    # which bars get which other prices, in one short word: a storing that comes later tells by it whether they are still the same ones
+    which = hashlib.sha256(prices.select(col, *(x for c in T.PRICE_COLUMNS for x in (c, f"{c}_new"))).write_csv().encode()).hexdigest()[:16] if prices.height else None
+    out.update(replaced_bars=n, added_bars=incoming.height - n, kept_bars=old.height - n, other_prices=prices.height, same_prices=n - prices.height, other_prices_id=which,
                changed_bars=both.filter(other([c for c in old.columns if c != col])).height,
                overlap_first=both[col].min().isoformat() if n else None, overlap_last=both[col].max().isoformat() if n else None,
                other_prices_examples=[{"time": r[col].isoformat(), "stored": [r[c] for c in T.PRICE_COLUMNS], "file": [r[f"{c}_new"] for c in T.PRICE_COLUMNS]}
@@ -232,7 +261,7 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         raise ValueError(f"the file has no {', '.join(missing)} column. Its first line names {', '.join(file.columns[:12])}; columns are recognised by name: "
                          "Date, Time, Timestamp, Open, High, Low, Close or Last, Volume or Vol, OpenInterest")
     when = table.times(raw, tz)
-    about = [*_whose(table.names_in(file), when.ts, root, kind), *when.found]
+    about = [*_whose(table.names_in(file), when.ts, root, kind, sid, Path(name or path).name), *when.found]
     df = raw.with_columns(when.ts, when.given.alias("_given"), when.day.alias("_day")).drop([c for c in ("date", "time") if c in raw.columns])
     df = table.numbers(df, list(T.PRICE_COLUMNS), [c for c in ("volume", "open_interest", "settle") if c in df.columns])
     most = df["close"].fill_nan(None).median()
@@ -260,7 +289,9 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         if tcol is None:
             raise ValueError("the roll file needs a ts or trade_date column")
         rr = rr.with_columns(table.times(rr.select(pl.col(tcol).alias("ts")), tz).ts)
-        store.write_rolls(key, rr)
+        own = df["date"] if res == "1d" else df.select(sessions.trade_date_expr("ts").alias("d"))["d"] if stamp == "start" else \
+            df.select((pl.col("ts") - pl.duration(seconds=T.BAR_SIZES[res])).alias("ts")).select(sessions.trade_date_expr("ts").alias("d"))["d"]
+        store.write_rolls(key, rr, own.min(), own.max())
     frame, info = store.load(T.SeriesRef("import", sid), res)
     rolls = store.rolls(T.SeriesRef("import", sid), res) if info.kind == "provider_continuous" else None
     rep = quality.report(frame, info, sp, duplicates_dropped=dups, rolls=rolls, first=found, about=about)

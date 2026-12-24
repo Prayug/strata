@@ -212,7 +212,8 @@ def told_of_futures(rec: dict, about: str) -> list[tuple[str, str]]:
     ({"kind": "provider_continuous", "rolls": "detected"}, {"overnight": True}, True),
     ({"kind": "provider_continuous", "rolls": "detected"}, {"flat_at": {"clock": "16:00"}}, False),        # nothing is held over a night
     ({"kind": "provider_continuous", "rolls": "detected"}, {"flat_at": {"clock": "16:00"}, "stop": {"unit": "atr", "value": 2}}, True),  # its distance is measured over nights
-    ({"kind": "provider_continuous", "rolls": "declared"}, {"overnight": True}, False),                     # the file said when it changes
+    ({"kind": "provider_continuous", "rolls": "declared"}, {"overnight": True}, True),                      # a second file's table replaced the first's: the store decides
+    ({"kind": "provider_continuous", "rolls": "declared"}, {"flat_at": {"clock": "16:00"}}, False),
     ({"kind": "contract", "rolls": "none"}, {"overnight": True}, False), ({"kind": "built_continuous", "rolls": "known"}, {"overnight": True}, False)])
 def test_a_joined_history_whose_changes_were_found_by_size(series, exits, told):
     rec = futures_13(series=series)

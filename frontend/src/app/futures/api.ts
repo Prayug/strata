@@ -89,7 +89,7 @@ export interface FResult {
   empty?: boolean; empty_lead?: string | null; engine_version?: string | null;
   // backtest
   figures?: Record<string, any>; bounds?: { net_pnl_optimistic?: number; win_rate_percent_optimistic?: number } | null;
-  ambiguous?: { bars: number; trades: number; resolved_with_finer_bars: number } | null; entries?: { due: number; traded: number; skipped: Record<string, number> } | null;
+  ambiguous?: { bars: number; trades: number; resolved_with_finer_bars: number; finer_differ?: number } | null; entries?: { due: number; traded: number; skipped: Record<string, number> } | null;
   equity?: { trade_date: string; equity: number; realised: number; trades: number }[]; trades?: FTrade[]; optimistic_trades?: FTrade[];
   by_session?: FGroup[]; by_weekday?: FGroup[]; rolls?: FTrade[]; engine_notes?: string[] | null;
   account?: FAccount | null;

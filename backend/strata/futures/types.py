@@ -31,14 +31,14 @@ ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"   # every time in a result: UTC, whole seconds
 SOURCE_NAMES = {"import": "your import", "cnbc": "CNBC"}  # how a sentence names where stored bars came from
 TRADE_DATE_ROLLOVER = "18:00"       # New York time: a bar that starts at or after it belongs to the next calendar day's trade date
 BREAK_NY = ("17:00", "18:00")       # the daily maintenance break, New York time: no bar starts inside it
-ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + max(this, one bar)); else no_bar
-WINDOW_EDGE_MINUTES = 5             # a window is complete when its first bar starts and its last bar ends within max(this, one bar) of its ends ...
+ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + this); else no_bar
+WINDOW_EDGE_MINUTES = 5             # a window is complete when its first bar starts and its last bar ends within this of its ends, whatever the bar size ...
 WINDOW_MIN_COVERAGE = 0.8           # ... and it holds at least this share of the bars its length allows
 ROLL_WINDOW_DAYS = 12               # a provider-rolled series is searched for its roll in the trade dates this many calendar days before each expiration
 ROLL_CONFIDENCE = 5.0               # a gap stands out when it is at least this many times the usual one of its kind before the window (a night, or a weekend or holiday)
 ROLL_ALONE = 3.0                    # it is a located roll only when it is the one gap of its window that stands out, this many times as far as the next
-INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; none is given under 15 "
-            "trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
+INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; that of a share is never "
+            "narrower than the exact one for its number of cases; none is given under 15 trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
 
 # What is stored (one file a UTC year for intraday bars; daily.parquet for daily bars).
 STORED_SCHEMA: dict[str, Any] = {"ts": pl.Datetime("us", "UTC"), "open": pl.Float64, "high": pl.Float64, "low": pl.Float64, "close": pl.Float64,
@@ -57,7 +57,7 @@ FRAME_SCHEMA: dict[str, Any] = {
     "segment": pl.Int32,          # prices are comparable only inside one segment: it changes at every roll, known, declared or detected
     "adj": pl.Float64,            # back-adjustment for research signals only: 0.0 (difference) or 1.0 (ratio) when there is none
     "bar_seconds": pl.Int32,      # the bar size (the same in every row); 86400 for a daily bar
-}
+}  # and, only in bars made here from smaller ones of which the first comes five minutes late or more (store.resample): "opens", when each bar's first price came
 PRICE_COLUMNS = ("open", "high", "low", "close")
 ROLL_SCHEMA: dict[str, Any] = {
     "ts": pl.Datetime("us", "UTC"),  # the START of the first bar on the new contract
@@ -68,6 +68,7 @@ ROLL_SCHEMA: dict[str, Any] = {
     "how": pl.String,                # ROLL_HOW
     "confidence": pl.Float64,        # detected and unlocated: how many times the usual gap of its kind the furthest one of the window is
 }
+DECLARED_SCHEMA = {**ROLL_SCHEMA, "covers_from": pl.Date, "covers_to": pl.Date}  # a stored table: the trade dates of the file it came with (null in one of Strata 13)
 
 ASSET_CLASSES = ("etf", "equity", "index", "volatility_index", "future", "crypto")  # the first four are SymbolMeta.kind of the option side
 SERIES_KINDS = ("contract", "provider_continuous", "built_continuous", "spot")
@@ -455,7 +456,8 @@ class LevelBreak(Node):
     """The high (or low) of the finished window `of` is first traded beyond inside `watch`: how often, and from the break on which
     comes first: `continuation` further beyond the level, or the reversal (back to the window's other extreme, to its
     midpoint, or `reversal` back through the level). `start`: count from the break itself, inside the bar that makes it (break_bar, as
-    when it is not given), or only from the bar after that one (after_break_bar)."""
+    when it is not given), or only from the bar after that one (after_break_bar). When `watch` starts later than `of` ends, a level the
+    price is at or beyond at that moment is no break of that date: it is left out and counted."""
     type: Literal["level_break"] = "level_break"
     of: Window
     side: Literal["high", "low", "either"] = "either"
@@ -518,7 +520,9 @@ ENTRY_REASONS = ("at_time", "every", "on_move", "on_break", "roll_reopen", "add"
 SKIP_REASONS = ("no_bar", "market_closed", "after_flat", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
                 "distance_unavailable", "segment_end", "end_of_data")
 LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar", "market_closed",
-            "distance_unavailable", "path_incomplete", "path_too_short")  # path_incomplete: the stored bars do not finish the path (review F4)
+            "distance_unavailable", "path_incomplete", "path_too_short",  # path_incomplete: the stored bars do not finish the path (review F4)
+            "window_between_bars",  # the window begins or ends inside a stored bar (hourly bars from 09:30 and a window from 10:00): never measured shorter (V14)
+            "already_beyond_high", "already_beyond_low")  # watched from later than the range's end, and the price was at or beyond that level then (V14)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",
             "max_contracts", "max_open_trades", "max_trades_per_day", "on_move", "on_break", "roll_flat", "roll_reopen", "adds", "finer_bars")

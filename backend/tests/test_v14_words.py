@@ -192,12 +192,15 @@ def fut(net: float, costs: float = 877.0, both: int = 0, other: float | None = N
             "figures": {"trades": 66, "net_pnl": net, "before_costs": net + costs, "total_costs": costs, "ambiguous_trades": both, "net_pnl_optimistic": other}}
 
 
+FEW = "It covers too few days to tell this from luck."   # said of a record without its days
+
+
 def test_a_futures_backtest_says_what_the_bars_cannot():
     c = FW.conclusion(fut(-7747.0))                                       # the owner's own: $297 of commissions and $580 of slippage
     assert c["lead"] == "It lost $7,747 after costs on 66 trades." and c["second"] == "It was already losing $6,870 before any cost; costs added $877."
     flips = FW.conclusion(fut(-500.0, both=2, other=700.0))["why"]
-    assert flips == "In 2 trades one bar held both the stop and the target. They count here as stops; the other way round the result is $700.00, so these bars cannot say whether it makes or loses money."
-    assert FW.conclusion(fut(-500.0, both=1, other=-100.0))["why"] == "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is −$100.00."
+    assert flips == "In 2 trades one bar held both the stop and the target. They count here as stops; the other way round the result is $700.00, so these bars cannot say whether it makes or loses money. " + FEW
+    assert FW.conclusion(fut(-500.0, both=1, other=-100.0))["why"] == "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is −$100.00. " + FEW
     assert FW.conclusion(fut(10.0, direction="random"))["lead"] == "A coin flip made $10.00 after costs on 66 trades."
     free = FW.conclusion(fut(-500.0, costs=0.0))
     assert free["lead"] == "It lost $500.00 on 66 trades." and free["second"] == "No commission and no slippage were counted, so a real account would have lost more."

@@ -107,6 +107,20 @@ def _clock(f: pl.DataFrame, bs: int, known: bool) -> tuple[bool | None, str]:
     return None, ""
 
 
+def _wider(frame: pl.DataFrame, bs: int) -> tuple[int, int, datetime] | None:
+    """Bars of a larger size among those of the file's own: through a whole hour they start every 5, 10 or 15 minutes and at no other minute, which bars
+    left out for want of a trade do not. (minutes, how many, the first hour); None under one bar in a hundred."""
+    best = None
+    for m in (5, 10, 15):
+        if m * 60 > bs and m * 60 % bs == 0:
+            hours = frame.group_by(pl.col("ts").dt.truncate("1h").alias("hour")).agg(pl.len().alias("n"), (pl.col("ts").dt.minute() % m == 0).all().alias("on"))
+            hours = hours.filter(pl.col("on") & (pl.col("n") == 60 // m))
+            k = int(hours["n"].sum() or 0)
+            if k >= max(20, frame.height / 100) and (best is None or k > best[1]):
+                best = m, k, hours["hour"].min()
+    return best
+
+
 def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, duplicates_dropped: int | None = None,
            rolls: pl.DataFrame | None = None, first: list[tuple[str, int, str]] = (), about: list[tuple[str, int, str]] = ()) -> dict:
     """`findings`: what was found, each with its kind, count and words, the ones that can make a figure wrong before the others; `warnings` are
@@ -176,6 +190,18 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         if spec.calendar != "always" and outside == 0 and n >= TZ_CHECK_MIN_BARS:
             say("regular_hours_only", n, "no bars outside 09:30-16:00 New York: the file holds regular hours only, no overnight session, so every trade "
                 "date's bars stop at 16:00 (read as short sessions, not early closes) and the Asia and London sessions have no bars")
+        off = frame.filter((pl.col("ts").dt.epoch("s") % bs).is_between(T.ENTRY_GRACE_MINUTES * 60, bs - 1)) if spec.calendar != "always" else frame.clear()
+        if off.height:
+            b = bs // 60
+            some = f"the {b}-minute bars" if off.height == n else f"{off.height:,} of the {n:,} {b}-minute bars"
+            say("off_clock", off.height, f"{some} start at {sessions.hours_of(sessions.begins(off['ts']))} New York time and not on "
+                f"{'the hour' if b == 60 else 'a whole number of bars after the hour'}: a question can only name times at which one of them starts or ends"
+                + (", and 10:00 or 16:00 falls inside a bar. Import bars of 30 minutes or less to ask about those" if b == 60 else ""))
+    wider = None if daily else _wider(frame, bs)
+    if wider:
+        m, k, at = wider[0], wider[1], wider[2].astimezone(sessions.NYZ)
+        say("two_sizes", k, f"{k:,} of the {n:,} bars start only every {m} minutes, such as those from {at:%H:%M} New York time on {at:%Y-%m-%d}: they look like {m}-minute bars among "
+            f"{bs // 60}-minute ones, and are read as {bs // 60}-minute bars. Export the file in one bar size to be sure")
     st = sessions.session_table(frame)
     closed = st.filter(pl.col("status") == "closed")
     out["weekdays_without_bars"] = [{"date": str(d), "label": "nyse_holiday" if h else "unexplained"}
@@ -210,12 +236,12 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
                 "the front contract: thin back-month trading, not front-month history")
     if rolls is not None and rolls.height:
         out["rolls"] = [{k: (str(v) if isinstance(v, date) else v) for k, v in r.items()} for r in rolls.iter_rows(named=True)]
-        un = rolls.filter(pl.col("how") == "unlocated").height
+        un, given = (rolls.filter(pl.col("how") == how).height for how in ("unlocated", "declared"))
         n_w = rolls.height
-        say("rolls", n_w, f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
-            f"{n_w - un} located by the size of the price jump, {un} not located (each day of "
-            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)"
-            + ("" if (rolls["how"] == "declared").all() else ". A switch on another date or at another hour is not noticed"))
+        say("rolls", n_w, f"{n_w} {'change' if n_w == 1 else 'changes'} of contract, given by the table that came with the file" if given == n_w else
+            f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
+            + (f"{given} given by a table that came with a file, " if given else "") + f"{n_w - un - given} located by the size of the price jump, {un} not located (each day of "
+            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it). A switch on another date or at another hour is not noticed")
     if out["negative_volume"]:
         say("negative_volume", out["negative_volume"], f"{out['negative_volume']} {_bars(out['negative_volume'])} with a negative volume")
     if out["off_tick"]["count"]:
@@ -230,7 +256,7 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         k, g = out["missing_bars_inside_sessions"], out["gaps_inside_sessions"]
         say("missing_bars", k, f"{k} {_bars(k)} missing inside trade dates"
             + (f", in {g['count']} {'gap' if g['count'] == 1 else 'gaps'} of more than five bars and shorter ones; the longest, {g['largest_bars']} bars, begins after "
-               f"{g['largest_at'][:16].replace('T', ' ')} UTC" if g["count"] else ", never more than five in a row: minutes without a trade have no bar"))
+               f"{g['largest_at'][:16].replace('T', ' ')} UTC" if g["count"] else ", never more than five in a row" + ("" if wider else ": minutes without a trade have no bar")))
     unexplained = sum(1 for w in out["weekdays_without_bars"] if w["label"] == "unexplained")
     if unexplained:
         say("weekdays_without_bars", unexplained, f"{unexplained} {'weekday' if unexplained == 1 else 'weekdays'} without bars that {'is not an NYSE holiday' if unexplained == 1 else 'are not NYSE holidays'}")

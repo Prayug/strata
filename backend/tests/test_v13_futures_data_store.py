@@ -117,9 +117,10 @@ def test_resample_never_crosses_a_trade_date_or_a_segment(fs):
     cut = S.day_span(date(2026, 10, 6))[0] + timedelta(minutes=10)  # a SYNTHETIC segment change inside the first hour of the 6th
     frame = frame.with_columns(pl.when(pl.col("ts") >= cut).then(1).otherwise(0).cast(pl.Int32).alias("segment"))
     out, oi = resample(frame, info, 3600)
-    assert oi.res == "60m" and dict(out.schema) == T.FRAME_SCHEMA
+    assert oi.res == "60m" and dict(out.drop("opens").schema) == T.FRAME_SCHEMA
     first_hour = out.filter(pl.col("trade_date") == date(2026, 10, 6)).head(2)
     assert first_hour["ts"].to_list() == [S.day_span(date(2026, 10, 6))[0]] * 2 and first_hour["segment"].to_list() == [0, 1]
+    assert first_hour["opens"].to_list() == [S.day_span(date(2026, 10, 6))[0], cut]  # V14: the part after the change has its first price ten minutes into the hour
     assert out.group_by(["trade_date", "segment", "ts"]).len()["len"].max() == 1
     with pytest.raises(ValueError):
         resample(frame, info, 420)

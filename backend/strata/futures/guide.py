@@ -17,7 +17,7 @@ refused; the examples use 5 for brevity: when the user names no size and the sto
 size and say so in "assumptions", since coarse bars leave more bars that reach both), "period" {"start","end"} (trade dates, optional), "weekdays" ["mon",...] (of the TRADE DATE,
 which begins at 18:00 New York the evening before: a trade at 18:30 on Monday evenings is "tue", and "mon" is entered on Sunday evenings), "series" (leave out: the tools choose and the
 reading says which), "seed", "assumptions".
-TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_Angeles"}; it must sit on the bar grid. A trade date
+TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_Angeles"}; a bar must start or end then. A trade date
 runs 18:00 New York the evening before to 17:00. Windows: "asia" (09:00-15:00 Tokyo, the evening before), "london" (08:00-13:00
 London), "ny_morning" (09:30-12:00), "ny_afternoon" (12:00-16:00), "rth" (09:30-16:00), "eth" (18:00-17:00), or
 {"session":"london","end":"09:30"} or {"start":{...},"end":{...}}. Daylight saving is handled per zone. A window is used only on
@@ -40,7 +40,8 @@ reversal_to: opposite_extreme|midpoint|distance, reversal:D, start: break_bar (d
 window}; relationship {other, window, lags, rolling_dates}. "entries" is an at_time or every entry. "horizon": {"minutes":n} or
 {"until":M}; neither: the trade date's last bar. Studies include no costs. side "both" gives each side its own figure and interval
 (intervals "target_first_percent:long" and ":short"): report each side first. sessions ranks windows by their range
-("ranked_by_mean_range_points", intervals "mean_range_points:<window>"): a question about which session moves most is the range.
+("ranked_by_mean_range_points", intervals "mean_range_points:<window>"): a question about which session moves most is the range. When
+the headline says which moves more is not certain, do not say that one moves most.
 
 WORKED EXAMPLES (one per kind of question)
 1 Random NQ entries at 06:30 Pacific, 20-point stop, 40-point target:

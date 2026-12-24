@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { casesOf, chooseRows, chooseTrades, ended, enteredOn, onDay, outcomeOf, studyRows, wayOut } from "./rows";
+import { casesOf, chooseRows, chooseTrades, ended, enteredOn, onDay, outcomeOf, passedFirst, studyRows, wayOut } from "./rows";
 import { sortFrom } from "../../result/desk";
 
 const trade = (id: number, pnl: number, more = {}) => ({ id, pnl, trade_date: `2026-10-${String(id).padStart(2, "0")}`, entry_time: `2026-10-${String(id).padStart(2, "0")}T13:30:00Z`, exit_reason: pnl > 0 ? "target" : "stop", session: "ny_morning", ambiguous: false, ...more }) as any;
@@ -27,6 +27,11 @@ test("a day's outcome in the words of its measure", () => {
   assert.equal(outcomeOf("opening_range", { up_break_time: "10:01", down_break_time: null }), "high");
   const rows = studyRows("first_passage", [{ trade_date: "2026-10-01", outcome: "target", minutes: 5 }, { trade_date: "2026-10-02", outcome: "neither", minutes: null }, { trade_date: "2026-10-05", outcome: "stop", minutes: 2 }]);
   assert.deepEqual(chooseRows(rows, { show: "all", side: null, find: "", sort: sortFrom("value", "date") }).map((r) => r.date.slice(-2)), ["05", "01", "02"]);   // not known comes last
+});
+
+test("which end of a first-minutes range was passed first: both in one bar is not neither", () => {
+  assert.deepEqual([{ first: "high" }, { first: "low" }, { first: null }, {}].map(passedFirst), ["the high", "the low", "neither", "neither"]);
+  assert.equal(passedFirst({ first: "same_bar", up_break_time: "2026-10-26T14:00:00Z", down_break_time: "2026-10-26T14:00:00Z" }), "not known, both in one bar");
 });
 
 test("a trade's times name their own date where that is not the heading's", () => {
