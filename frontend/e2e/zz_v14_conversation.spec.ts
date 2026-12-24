@@ -346,6 +346,29 @@ test("an older notebook keeps what was typed until it was taken, sends its first
   expect(sent.length).toBe(before);
 });
 
+test("on the first page: what is typed while a ready question is calculated is there afterwards, and the one that was sent is gone", async ({ page }) => {
+  await assistant(page, [], { ...READY, engine: "auto", chosen: false, otherwise: { kind: "built_in", name: "Strata's own reader", paid: false } });
+  await results(page, CALLS);
+  let finish = () => {};
+  const read: string[] = [];
+  await page.route("**/api/plan/read", (r) => { read.push(r.request().postDataJSON().question); return r.fulfill({ json: { id: "x", plans: [{ kind: "study" }], labels: null } }); });
+  await page.route("**/api/plan/run", async (r) => { await new Promise<void>((done) => { finish = done; }); await r.fulfill({ json: { result_id: A, status: "confirmed", headline: null } }); });
+  const home = page.getByTestId("home-ask"), Q = "How often does SPY close above its open?", NEXT = "And how large are the days on which it falls?";
+  for (const next of [NEXT, null]) {
+    await page.goto("/");
+    await home.fill(Q);
+    await home.press("Enter");
+    await expect.poll(() => read.length).toBe(next ? 1 : 2);
+    if (next) await home.fill(next);
+    await page.waitForTimeout(500);
+    finish();
+    await expect(page).toHaveURL(new RegExp(`/r/${A}`));
+    await page.goto("/");
+    await expect(home).toHaveValue(next ?? "");
+  }
+  expect(read).toEqual([Q, Q]);
+});
+
 /* ------------------------------------------------------------------------------------------------ while it is written, and when it goes wrong */
 test("an answer that is being written can be stopped; stopped and failed ones say why, and can be asked again without touching the next question", async ({ page }) => {
   await results(page, CALLS);
