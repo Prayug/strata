@@ -3,11 +3,15 @@
 First part: a typed question is read as one of the ready questions only when it says exactly what that question asks."""
 from __future__ import annotations
 
+import importlib.util
 import random
+import sqlite3
 
 import pytest
 
+from strata.ai import claude_code as CC
 from strata.plan import starters as ST
+from tests.test_v2_research import tmp_settings  # noqa: F401  (fixture)
 
 # ------------------------------------------------------------------------------------------------ typed ready questions (A10)
 _ROW = {"daily": ["2020-01-02", "2026-12-04", 1740], "minutes": ["2023-01-03", "2026-12-04", 980], "options": ["2025-01-02", "2026-12-04", 480]}
@@ -174,3 +178,143 @@ def test_a_small_word_that_is_also_an_instrument_does_not_hide_the_one_that_was_
     have = {"symbols": {"SPY": _ROW, "ON": _ROW, "IT": _ROW}, "futures": False}
     assert ST.read("how often does spy close above its open on a gap up of .3 percent", have)["values"]["percent"] == 0.3
     assert ST.read("How often does ON close above its open after a gap down of 0.5% or more?", have)["values"]["symbol"] == "ON"
+
+
+# ------------------------------------------------------------------------------------------------ who answers (A4, A5, A6)
+WORDS = "Would SPY have been a good hold for someone who hates losses, all in all?"  # nothing the built-in readers can place: a model is asked if one may be
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """The other computers a request would have gone to, by name. Nothing is sent: this is under the HTTP libraries' own senders."""
+    hosts: list[str] = []
+
+    def recorder(real, wrong):
+        def send(self, request, **k):
+            if request.url.host in ("127.0.0.1", "localhost", "testserver"):
+                return real(self, request, **k)
+            hosts.append(request.url.host)
+            raise wrong("recorded, not sent", request=request)
+        return send
+    for name in ("httpx", "httpx2"):
+        if importlib.util.find_spec(name):
+            m = importlib.import_module(name)
+            monkeypatch.setattr(m.Client, "send", recorder(m.Client.send, m.ConnectError))
+    return hosts
+
+
+@pytest.fixture
+def older(tmp_settings, monkeypatch, asked):  # noqa: F811
+    """The older notebook's own routes, with a key and a spending limit from before Claude Code was chosen, and no market data."""
+    from fastapi.testclient import TestClient
+
+    from strata.api import settings as S
+    from strata.api.app import app
+    from strata.core import offline
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(offline, "stand_ins", False)  # the real rule: offline is offline, also in a test
+    monkeypatch.delenv("STRATA_OFFLINE")
+    S.set_secret("ANTHROPIC_API_KEY", "not-a-real-key-0000")
+    S.set_setting("llm.spend_limit_usd", 5)
+    S.set_setting("llm.max_retries", 0)
+    c = TestClient(app)
+
+    def ask(text: str = WORDS, **body) -> dict:
+        asked.clear()
+        sid = c.post("/api/ai/sessions", json={"title": "t"}).json()["id"]
+        r = c.post(f"/api/ai/sessions/{sid}/messages", json={"text": text, **body})
+        assert r.status_code == 200, r.text
+        return next(m["content"] for m in r.json()["messages"] if m["role"] == "assistant")
+    ask.client = c
+    return ask
+
+
+def test_with_claude_code_chosen_no_other_provider_is_asked_from_an_older_notebook(older, asked):
+    from strata.api.settings import set_setting
+    set_setting("ai.engine", "auto")
+    older()
+    assert asked, "the key and the limit do lead to the provider when the owner lets Strata choose: the recorder works"
+    set_setting("ai.engine", "claude_code")
+    said = older()
+    assert asked == [] and "unavailable" not in str(said), "nobody else is asked, and that is not told as a fault"
+    for more in ({"llm.mode": "model_first"}, {"llm.proposer": "focused"}, {"llm.provider": "anthropic"}):  # settings of the older reader do not bring it back
+        for k, v in more.items():
+            set_setting(k, v)
+        older()
+        assert asked == [], more
+
+
+def test_with_claude_code_chosen_a_rewritten_part_of_an_older_plan_goes_to_nobody_and_the_page_says_so(older, asked):
+    from strata.ai import toolagent as TA
+    from strata.api import db
+    from strata.api.settings import set_setting
+    set_setting("ai.engine", "claude_code")
+    sid = db.create_session("t")["id"]
+    plan = {"kind": "study", "symbol": "SPY", "measure": {"type": "frequency", "outcome": {"type": "compare", "left": "close", "op": ">", "right": "open"}}}
+    card = db.add_message(sid, "assistant", "result", {"engine": "tools", "text": "", "plan": {"json": plan, "parts": [{"path": "symbol", "text": "SPY"}]}})
+    out = TA.ToolAgent(None, kit=object()).post(sid, "QQQ", plan_edit={"path": "symbol", "old_text": "SPY", "message_id": card["id"]})
+    assert asked == [] and out[-1]["kind"] == "error"
+    assert "Claude Code is chosen" in out[-1]["content"]["text"] and "Nothing was sent" in out[-1]["content"]["text"]
+
+
+@pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("settings", [{"ai.engine": "auto"}, {"ai.engine": "tools"}, {"ai.engine": "rules"}, {"ai.engine": "rules", "llm.mode": "model_first"},
+                                      {"ai.engine": "rules", "llm.mode": "rules"}, {"ai.engine": "auto", "llm.provider": "offline"}])
+def test_the_answerer_the_page_names_is_the_one_that_is_asked(older, asked, monkeypatch, settings, offline):
+    from strata.api.settings import set_setting
+    for k, v in settings.items():
+        set_setting(k, v)
+    if offline:
+        monkeypatch.setenv("STRATA_OFFLINE", "1")
+    named = CC.status()["otherwise"]
+    older()
+    assert set(asked) == ({"api.anthropic.com"} if named["paid"] else set()), named
+    assert named["kind"] == ("provider" if named["paid"] else "built_in")
+    if offline:
+        assert not named["paid"], "offline, nobody outside is asked"
+    elif settings in ({"ai.engine": "auto"}, {"ai.engine": "tools"}, {"ai.engine": "rules", "llm.mode": "model_first"}):
+        assert named["paid"] and "claude" in named["name"], "the owner's own key and settings name this provider"
+
+
+def test_a_model_on_this_computer_may_be_asked_offline_and_is_named(tmp_settings, monkeypatch):  # noqa: F811
+    from strata.ai import toolchat as TC
+    from strata.api.settings import set_setting
+    from strata.core import offline
+    monkeypatch.setattr(offline, "stand_ins", False)
+    monkeypatch.setitem(TC._TOOL_CAPABLE, ("http://127.0.0.1:11434", "qwen3:8b"), True)
+    set_setting("llm.provider", "ollama")
+    set_setting("llm.model.ollama", "qwen3:8b")
+    assert CC.otherwise() == {"kind": "local", "name": "ollama:qwen3:8b", "paid": False}
+
+
+def test_a_setting_that_cannot_be_read_is_not_taken_for_not_chosen(tmp_settings, monkeypatch):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from strata.api import settings as S
+    from strata.api.app import app
+    S.set_setting("ai.engine", "claude_code")
+    c = TestClient(app)
+    assert c.get("/api/ask/status").json()["chosen"] is True
+    real = S._row
+
+    def unreadable(key):
+        if key == "ai.engine":
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(key)
+    monkeypatch.setattr(S, "_row", unreadable)
+    r = c.get("/api/ask/status")
+    assert r.status_code == 503, "the page then says that it is not known who answers, and sends nothing"
+    assert r.json()["detail"] == "Strata could not read its own settings just now, so it is not known who answers questions."
+    sid = c.post("/api/ai/sessions", json={"title": "t"}).json()["id"]
+    r = c.post(f"/api/ai/sessions/{sid}/messages", json={"text": "How often does SPY close above its open?"})
+    assert r.status_code == 422 and "not known who answers" in r.json()["detail"], "the older notebook does not fall back to a model either"
+    monkeypatch.setattr(S, "_row", real)
+    assert c.get("/api/ask/status").json()["chosen"] is True
+
+
+def test_before_there_is_a_database_the_usual_settings_hold(tmp_settings, tmp_path):  # noqa: F811
+    from strata.config import override_settings
+    override_settings(data_dir=tmp_path / "nothing-here-yet")
+    s = CC.status()
+    assert s["engine"] == "auto" and s["chosen"] is False

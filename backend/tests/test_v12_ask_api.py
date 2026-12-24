@@ -44,10 +44,11 @@ def _events(client, sid: str) -> list[dict]:
 
 def test_status_says_what_is_found_and_whether_it_is_chosen(client, cc):  # noqa: F811
     s = client.get("/api/ask/status").json()
-    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here"} and s["chosen"] is False
+    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here", "otherwise"} and s["chosen"] is False
+    assert s["otherwise"] == {"kind": "built_in", "name": "Strata's own reader", "paid": False}  # V14: who answers when it is not Claude Code
     assert s["claude_code"]["found"] and s["claude_code"]["ready"] and s["claude_code"]["version"] == "9.9.9 (Stand-in)"
     client.put("/api/settings", json={"settings": {"ai.engine": "claude_code"}})
-    assert client.get("/api/ask/status").json()["chosen"] is True
+    assert client.get("/api/ask/status").json()["chosen"] is True and client.get("/api/ask/status").json()["otherwise"] is None
     settings = client.get("/api/settings").json()["settings"]
     assert settings["claude_code.model"] == "opus" and settings["claude_code.effort"] == "" and settings["claude_code.max_minutes"] == 30
     assert "example.com" not in client.get("/api/ask/status").text

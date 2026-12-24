@@ -106,7 +106,8 @@ def _setting(key: str, default: Any = None) -> Any:
 
 
 def _offline() -> bool:
-    return os.environ.get("STRATA_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    from strata.core.offline import offline
+    return offline()
 
 
 def _max_seconds() -> float:
@@ -248,8 +249,10 @@ def forget_status() -> None:
 
 
 def status() -> dict:
-    """GET /api/ask/status."""
-    eng = str(_setting("ai.engine", "auto") or "auto").strip().lower()
+    """GET /api/ask/status. Raises toolagent.SettingsUnread when it cannot be known who is chosen: the page then says so and
+    sends nothing (V14)."""
+    from strata.ai.toolagent import chosen
+    eng = chosen()
     cc: dict = {"found": False, "version": None, "signed_in": None, "ready": False, "problem": None, "what_to_do": None}
     configured = str(_setting("claude_code.path", "") or "").strip()
     program = find_program()
@@ -288,20 +291,14 @@ def status() -> dict:
 
 def otherwise() -> dict:
     """Who reads a typed question when Claude Code is not the chosen assistant (V14: the page says it before anything is
-    sent): Strata's own reader, a model on this computer, or a provider that bills the owner's key."""
-    built_in = {"kind": "built_in", "name": "Strata's own reader", "paid": False}
-    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules" or _offline():
-        return built_in
-    from strata.ai import llm
-    try:
-        m = llm.active()
-    except llm.LLMError as e:
-        return {**built_in, "problem": str(e)}
+    sent): Strata's own reader, a model on this computer, or a provider that bills the owner's key. The older notebook asks
+    the same function who may read (toolagent.who_reads), so the one named here is the one asked there."""
+    from strata.ai import llm, toolagent
+    _, m, problem = toolagent.who_reads(lambda: toolagent.asked_of(llm.active))
     if m is None:
-        return built_in
-    provider = str(getattr(m, "name", "") or "a language model")
-    local = isinstance(m, llm.Ollama)
-    return {"kind": "local" if local else "provider", "name": provider, "paid": not local}
+        return {"kind": "built_in", "name": "Strata's own reader", "paid": False, **({"problem": problem} if problem else {})}
+    paid = getattr(m, "provider", "") in llm.HOSTED
+    return {"kind": "provider" if paid else "local", "name": str(getattr(m, "name", "") or "a language model"), "paid": paid}
 
 
 # ----------------------------------------------------------------------------- signing in again (V12.1)

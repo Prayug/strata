@@ -46,10 +46,14 @@ def _hook() -> None:
 async def ask_status(fresh: bool = False) -> JSONResponse:
     """`fresh=1` forgets the remembered sign-in answer (and version) first, for a page that was told to sign in and has."""
     from strata.ai import claude_code as CC
+    from strata.ai.toolagent import SettingsUnread
     _hook()
     if fresh:
         CC.forget_status()
-    return J(await asyncio.to_thread(CC.status))
+    try:
+        return J(await asyncio.to_thread(CC.status))
+    except SettingsUnread as e:
+        raise HTTPException(503, str(e))  # not known is not "not chosen": the page sends nothing
 
 
 @router.post("/api/ask/sign-in")

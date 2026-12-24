@@ -317,12 +317,14 @@ def test_status_when_the_program_is_missing_or_strata_is_offline(cc, monkeypatch
     assert s["found"] is True and s["ready"] is False and "offline" in s["problem"]
 
 
-def test_the_older_question_routes_treat_claude_code_as_auto(tmp_settings):  # noqa: F811
+def test_with_claude_code_chosen_the_older_question_routes_ask_no_other_model(tmp_settings):  # noqa: F811
+    """V14, changed on purpose: until then claude_code was read as "auto" here, so a stored key let a provider answer that the
+    owner had not chosen."""
     from strata.ai import llm as L
     from strata.ai import toolagent as TA
     from strata.api.settings import set_setting
     set_setting("ai.engine", "claude_code")
-    assert TA.engine(lambda: (None, None)) == "rules" and TA.engine(lambda: (L.Scripted("x"), None)) == "tools"
+    assert TA.engine(lambda: (None, None)) == "rules" and TA.who_reads(lambda: (L.Scripted("x"), None)) == ("rules", None, None)
 
 
 # ----------------------------------------------------------------------------- one turn

@@ -250,10 +250,10 @@ def test_status_does_not_offer_the_sign_in_for_a_program_that_is_not_claude_code
     assert s["claude_code"]["found"] is True and s["claude_code"]["version"] == "9.9.9 (Stand-in)" and s["sign_in_here"] is False
 
 
-def test_status_has_four_keys_and_offers_the_sign_in_for_claude_code_on_a_mac(signin):
+def test_status_has_five_keys_and_offers_the_sign_in_for_claude_code_on_a_mac(signin):
     set_signed_in(signin.standin, True)
     s = CC.status()
-    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here"}
+    assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here", "otherwise"}  # V14 added the last one
     assert s["sign_in_here"] is True and s["claude_code"]["version"] == "9.9.9 (Claude Code)" and s["claude_code"]["ready"] is True
 
 
