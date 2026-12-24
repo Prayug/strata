@@ -60,7 +60,7 @@ def test_prices_of_another_period_cannot_answer_a_known_question():
     have = lambda first, last: {"symbols": {"SPY": {"daily": [first, last, 1]}}}  # noqa: E731
     assert C._lacks(up, have("2016-01-04", "2026-12-10"), list) is None
     assert C._lacks(up, have("1993-01-29", "2027-03-01"), list) is None, "more than is needed is no hindrance: the question names its days"
-    assert C._lacks(up, have("2016-01-08", "2026-12-10"), list) is None, "a history that starts within a week of the period starts with it"
+    assert C._lacks(up, have("2016-01-08", "2026-12-10"), list), "four sessions of the period are not stored"
     assert "3 Jan 2023 to 4 Dec 2026 are stored" in C._lacks(up, have("2023-01-03", "2026-12-04"), list)
     assert C._lacks(up, have("2016-01-04", "2026-12-09"), list), "one day short is short"
     nq = C.known_answers()["answers"][14]

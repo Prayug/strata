@@ -674,3 +674,39 @@ def test_a_source_run_again_with_the_same_days_no_longer_marks_what_was_built_on
     else:
         assert stale()["level"] == "data" and stale()["reasons"] == [f"Its days come from result {source}, which has other days since it was calculated again (result {again}). "
                                                                      "Ask this question on the days of that one: this one, run again, would keep the old days."]
+
+
+# ------------------------------------------------------------------------------------------------ 13, 16: the page speaks to its reader; a period is covered or not
+@pytest.mark.parametrize("written,read", [
+    ("QQQ is not stored. The stored instruments are SPY. A question about another instrument cannot be answered here: tell the user.",
+     "QQQ is not stored. The stored instruments are SPY. A question about another instrument cannot be answered here."),
+    ("No prices reach that far. What is stored: up to 45 days. Tell the user; a nearer expiration is a different trade, to be tested only if the user asks for it.",
+     "No prices reach that far. What is stored: up to 45 days."),
+    ("The exit is at another moment every day. Either tell the user it cannot be tested as asked, or test each stretch.", "The exit is at another moment every day."),
+    ("Monthly expirations are no weekly ones (where there are none, this cannot be tested as asked: tell the user).",
+     "Monthly expirations are no weekly ones (where there are none, this cannot be tested as asked)."),
+    ("The stored SPY history ends on 2026-12-04; this period starts after it.", "The stored SPY history ends on 2026-12-04; this period starts after it."),
+    ('Do not guess: ask the user which zone they meant and write it as {"clock": "09:00", "zone": "<that zone>"}.', C.OTHERWISE),
+    ("use a moment at or before the entry (`entry` is the moment of entry itself)", C.OTHERWISE), ("", C.OTHERWISE)])
+def test_what_the_toolkit_tells_the_assistant_is_not_shown_to_the_owner(written, read):
+    assert C.owners(written) == read
+    assert C._why({"message": "The plan cannot be calculated as written.", "problems": [{"path": "symbol", "message": written}]}) == (read if written else "The plan cannot be calculated as written.")
+
+
+def test_a_look_that_cannot_be_calculated_says_why_to_the_owner(world, monkeypatch):  # noqa: F811
+    from strata.api import plan_api
+    f = F.start(world.ask(FOLLOW), "x")["id"]
+    world.later(AFTER[2])
+    says = "QQQ is not stored. A question about another instrument cannot be answered here: tell the user."
+    monkeypatch.setattr(plan_api, "_run_from", lambda *a, **kw: {"error": {"message": "The plan cannot be calculated as written.", "problems": [{"message": says}]}})
+    failed = F.look(f, world.store)["failed"]
+    assert failed == "QQQ is not stored. A question about another instrument cannot be answered here."
+
+
+def test_a_history_that_begins_after_the_first_session_of_a_period_does_not_hold_it():
+    [up] = [a for a in C.known_answers()["answers"] if a["id"] == "spy-up-days"]     # from Monday 4 Jan 2016
+    have = lambda first: {"symbols": {"SPY": {"daily": [first, "2026-12-10", 1]}}}  # noqa: E731
+    assert C._lacks(up, have("2016-01-04"), list) is None
+    assert "5 Jan 2016 to 10 Dec 2026 are stored" in C._lacks(up, have("2016-01-05"), list), "507 of 977 is no wrong calculation of 509 of 981"
+    new_year = {**up, "plan": {**up["plan"], "period": {"start": "2016-01-01", "end": "2026-12-10"}}}
+    assert C._lacks(new_year, have("2016-01-04"), list) is None, "a holiday and a weekend hold no session"

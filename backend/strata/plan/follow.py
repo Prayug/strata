@@ -17,7 +17,7 @@ import sys
 from datetime import date
 from typing import Any
 
-from strata.plan import insight as I, library as L
+from strata.plan import checkup, insight as I, library as L
 from strata.plan import words as W
 
 KIND = "plan"
@@ -505,7 +505,7 @@ def evaluate(ex: dict, rep: dict, days: list[date], store) -> dict:
     except _Refused as e:
         rep["failed"] = str(e)
     except ToolError as e:
-        rep["failed"] = next((str(x["message"]) for x in e.problems if isinstance(x, dict) and x.get("message")), str(e))
+        rep["failed"] = checkup._why({"message": str(e), "problems": e.problems})
     if not _sealed(ex["id"]) and not rep["failed"]:
         rep["status"] = "awaiting_data"
     return FW._store(ex["id"], {**rep, **stands(ex)})
@@ -538,8 +538,7 @@ def _write(ex: dict, rep: dict, days: list[date], store) -> None:
             out = plan_api._run_from(kit, span(a, b), ex["name"], cfg["source"], [f"the days since {I.day_words(ex['first_session'])}, followed forward"], who="follow") or {}
             error = out.get("error") if isinstance(out.get("error"), dict) else None
             if error or not out.get("result_id"):
-                first = next((str(x.get("message") or "") for x in (error or {}).get("problems") or [] if isinstance(x, dict)), "")
-                raise _Refused(first or str((error or {}).get("message") or "These days could not be calculated."))
+                raise _Refused(checkup._why(error or {"message": "These days could not be calculated."}))
             made[a, b] = L.record(out["result_id"])
         return made[a, b]
 

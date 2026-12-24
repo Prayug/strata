@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from strata.core import calendar as cal
 from strata.plan import drift, insight as I, library as L, work
 from strata.plan import words as W
 
@@ -31,7 +33,7 @@ CAN_CHANGE = ("affected", "data", "recheck")   # the levels of strata.plan.affec
 LEVELS = (*CAN_CHANGE, "report", "older", "unknown")
 KIND = "check"
 LOOK_SECONDS = 1.5   # what laying records side by side may take in one request; the page asks again for the rest
-SOON = 7             # days: a stored history that begins this soon after a period does begins with it (a holiday, a weekend)
+OTHERWISE = "This version of the calculation does not accept it the way it was written down."
 
 _said: dict[tuple[str, str], dict] = {}   # (earlier id, later id) -> what differs; records never change
 _failed: dict[str, str] = {}              # result id, or known id -> why it could not be calculated again
@@ -218,9 +220,11 @@ def _lacks(a: dict, have: dict, futures: Callable[[], list[dict]]) -> str | None
 
 
 def _covers(a: str, b: str, first: str, last: str) -> bool:
-    from datetime import date
-    d = lambda x: date.fromisoformat(str(x)[:10])  # noqa: E731
-    return (d(a) - d(first)).days <= SOON and (d(last) - d(b)).days <= 0
+    """Whether what is stored from `a` to `b` holds every session of a period: a holiday or a weekend at its ends holds none."""
+    from datetime import date, timedelta
+    a, b, first, last = (date.fromisoformat(str(x)[:10]) for x in (a, b, first, last))
+    week = timedelta(days=9)  # no market was closed for longer
+    return a <= next(iter(cal.trading_days(first, first + week)), first) and b >= next(iter(cal.trading_days(last - week, last)[::-1]), last)
 
 
 def known(have: dict, futures: Callable[[], list[dict]]) -> dict:
@@ -277,10 +281,24 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
     return {"started": len(jobs), "work": w.id}
 
 
+def owners(text: str) -> str:
+    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan: what it tells the assistant to do is left
+    out, what stands in the way stays."""
+    kept = []
+    for said in re.split(r"(?<=[.!?])\s+", text.strip()):
+        to_assistant = re.search(r"\b(?:tell|ask) the user\b", said, re.I)
+        if to_assistant:
+            head, colon, _ = said[:to_assistant.start()].rpartition(":")
+            said = f"{head}{')' * (head.count('(') - head.count(')'))}." if colon and not re.match(r"do not\b", head.strip(), re.I) else ""
+        kept.append(said)
+    out = " ".join(x for x in kept if x)
+    return OTHERWISE if not out or re.search(r'`|\{"|\bthe user\b', out) else out
+
+
 def _why(error: dict) -> str:
-    """What stands in the way, in the toolkit's own words: its sentence, and the first thing wrong with the plan when it names one."""
+    """What stands in the way: the first thing wrong with the plan when the toolkit names one, or its sentence."""
     first = next((str(p.get("message") or "") for p in error.get("problems") or [] if isinstance(p, dict)), "")
-    return first or str(error.get("message") or "It could not be calculated.")
+    return owners(first or str(error.get("message") or "It could not be calculated."))
 
 
 def _go(w: work.Work, what: str, jobs: list[tuple[str, str]], kit: Callable[[], Any], again: Callable[..., dict | None]) -> None:
