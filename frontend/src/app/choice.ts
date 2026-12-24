@@ -20,12 +20,14 @@ export function useChoice() {
   const [address, setAddress] = useSearchParams();
   const [soon, setSoon] = useState<{ change: Change; resting: boolean } | null>(null);
   const held = useRef<Change>({}), wrote = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pending = useRef<Change>({});        // written, and not in the address yet: a second write goes on from it
   const latest = useRef({ address, setAddress });
   latest.current = { address, setAddress };
   const write = useCallback(() => {
     clearTimeout(timer.current);
-    const c = held.current;
+    const c = { ...pending.current, ...held.current };
     held.current = {};
+    pending.current = c;
     wrote.current = Date.now();
     setSoon({ change: c, resting: true });   // drawn until the address itself has it: the router moves a moment later
     latest.current.setAddress(patch(latest.current.address, c), { replace: true, state: history.state?.usr });
@@ -35,12 +37,13 @@ export function useChoice() {
     const quiet = Date.now() - wrote.current > REST && !Object.keys(held.current).length;
     held.current = { ...held.current, ...c };
     if (quiet) { write(); return; }
-    setSoon({ change: held.current, resting: false });
+    setSoon({ change: { ...pending.current, ...held.current }, resting: false });
     clearTimeout(timer.current);
     timer.current = setTimeout(write, REST);
   }, [write]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const there = !soon || (soon.resting && Object.entries(soon.change).every(([k, v]) => (address.get(k) ?? "") === (v ?? "")));
+  if (there) pending.current = {};
   useEffect(() => { if (there) setSoon(null); }, [there]);
   const params = useMemo(() => (there || !soon ? address : patch(address, soon.change)), [address, soon, there]);
   return { params, set, later, resting: !soon || soon.resting };

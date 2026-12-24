@@ -1,4 +1,4 @@
-// V13 /account: the account routes (backend/strata/api/account_api.py). Every figure is the server's (strata.account).
+/* The account routes (backend/strata/api/account_api.py). Every figure is the server's (strata.account). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { Stale } from "@/pages/v12/api";
@@ -16,7 +16,7 @@ export interface Interval { low_percent: number; high_percent: number; block_day
 export interface Quantiles { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> }
 export type CalendarDays = Omit<Quantiles, "counts">;
 // decided: nothing about this start is in doubt; ends_differently: the stricter and the kinder reading end it differently (a start can be not decided although they agree)
-export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; calendar_days: number; optimistic_status: string }
+export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; day?: string | null; trading_days: number; calendar_days: number; optimistic_status: string }
 export interface DailyRow { day: string; trades_taken: number; day_result: number; closing_balance: number; threshold: number | null; stopped_by_daily_limit: boolean }
 export interface ExampleAccount { label: string; start_day: string; trading_days: number; calendar_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
 
@@ -97,38 +97,53 @@ export interface MonteCarlo {
 }
 
 export function useRuleSets() {
-  return useQuery({ queryKey: ["v13", "account", "rule-sets"], queryFn: () => api.get<RuleSetsResponse>("/api/account/rule-sets"), retry: false });
+  return useQuery({ queryKey: ["account", "rule-sets"], queryFn: () => api.get<RuleSetsResponse>("/api/account/rule-sets"), retry: false });
 }
 
 /** What saving answers: saved, or that a rule set of this name is there already, and then nothing was saved. */
 export type Saved = { name: string; taken?: undefined } | { taken: { name: string; saved: string | null } };
 
-// lib/api.ts keeps only the text of a refusal, and this one is a question to ask ({kind: "exists"}), so the route is called here
+/** Keep a rule set. A name that is taken is not an error but a question: `taken` says which one has it, and nothing was saved. */
 async function saveRuleSet(p: { name: string; rules: Rules; replace: boolean }): Promise<Saved> {
-  const res = await fetch(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rules: p.rules, replace: p.replace }) })
-    .catch(() => { throw new ApiError(0, "Cannot reach Strata's engine, so nothing was saved."); });
-  const data = await res.json().catch(() => null);
-  if (res.ok) return data as Saved;
-  const why = data?.detail;
-  if (res.status === 409 && why?.kind === "exists") return { taken: { name: why.name, saved: why.saved ?? null } };
-  throw new ApiError(res.status, typeof why === "string" ? why : "Nothing was saved: the engine refused it without saying why.");
+  try { return await api.put<Saved>(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { rules: p.rules, replace: p.replace }); } catch (e) {
+    const why = e instanceof ApiError && e.status === 409 ? (e.detail as { kind?: string; name: string; saved?: string } | null) : null;
+    if (why?.kind === "exists") return { taken: { name: why.name, saved: why.saved ?? null } };
+    throw e;
+  }
 }
 
 export function useSaveRuleSet() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: saveRuleSet, onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }) });
+  return useMutation({ mutationFn: saveRuleSet, onSuccess: () => qc.invalidateQueries({ queryKey: ["account", "rule-sets"] }) });
 }
 
 export function useDeleteRuleSet() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => api.del<{ deleted: string }>(`/api/account/rule-sets/${encodeURIComponent(name)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["account", "rule-sets"] }),
   });
 }
 
-export function usePassRate() {
-  return useMutation({ mutationFn: (p: { result_id: string; rules: Rules; size: number }) => api.post<PassRate>("/api/account/pass-rate", p) });
+/** The answer to the question an address names. The figures before stay on screen, dimmed, until the new ones are there. */
+export function usePassRate(id: string, rules: Rules | null, size: number | null) {
+  return useQuery({
+    queryKey: ["account", "pass-rate", id, rules, size], queryFn: () => api.post<PassRate>("/api/account/pass-rate", { result_id: id, rules, size }),
+    enabled: !!id && !!rules && size !== null, retry: false, staleTime: 300_000, placeholderData: (before) => before,
+  });
+}
+
+/** One account followed day by day from one start; `trades` are the backtest's own numbers of the day's trades. */
+export interface OneAccount {
+  status: "passed" | "failed" | "unresolved" | "not_decided"; start_day: string; decided: boolean; why_not_decided: string[] | null;
+  ended: { status: string; rule: string | null; day: string | null; trading_days: number; calendar_days: number; trades_taken: number; balance: number; threshold: number | null; closest_to_threshold: number | null; daily_limit_stops: number; trades_over_position_limit: number; target_reached_but_not_counted: number };
+  starting_balance: number; target_balance: number | null; daily: (DailyRow & { trades: number[] })[]; daily_is_of: string;
+}
+export function useOneAccount(id: string, rules: Rules, size: number, start: string | null) {
+  return useQuery({
+    queryKey: ["account", "one", id, rules, size, start], queryFn: () => api.post<OneAccount>("/api/account/one", { result_id: id, rules, size, start_day: start }),
+    enabled: !!start, retry: false, staleTime: 300_000,
+  });
 }
 
 /** What one start came to. With no profit target it failed or survived to the end of the data. */

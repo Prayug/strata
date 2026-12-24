@@ -107,3 +107,16 @@ select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-rig
 .find-do { display: inline-flex; align-items: center; gap: 14px; min-height: 28px; margin-left: auto; color: var(--mute); }
 .find-none { margin: 22px 0 0; font-size: 14px; line-height: 1.55; color: var(--mute); }
 .find-none p { margin: 0; }
+
+/* how many of each kind: one bar a kind, a press narrows the list (Tally.tsx) */
+.tally button { display: grid; grid-template-columns: minmax(140px, 190px) minmax(40px, 1fr) 42px; align-items: center; gap: 12px; width: 100%; height: 25px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--paper-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tally button:hover span, .tally button[aria-pressed="true"] span { color: var(--paper); }
+.tally button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+.tally span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tally i { display: block; height: 9px; }
+.tally i b { display: block; height: 100%; border-radius: 0 3px 3px 0; background: #6f7787; }
+.tally button:hover i b { background: #8a92a2; }
+.tally button[aria-pressed="true"] i b { background: var(--amber); }
+.tally em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.tally i b[data-tone="up"] { background: var(--up); } .tally i b[data-tone="down"] { background: var(--down); }
+.tally button[aria-pressed="true"] i b[data-tone] { background: var(--amber); }

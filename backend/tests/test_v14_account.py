@@ -997,3 +997,48 @@ def test_the_assistants_tool_gives_the_same_comparison_and_says_when_its_list_is
     with pytest.raises(ToolError) as e:
         AT.account_pass_rate(None, rules, trades=trades, compare_with={"rules": {"starting_balance": -1}})
     assert e.value.problems[0]["path"] == "compare_with.rules.starting_balance"
+
+
+# ----------------------------------------------------------------------------- one start opened on the page
+ONE = {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000}}
+
+
+def test_one_start_opened_on_the_page_is_the_account_the_list_counts(page):
+    # Monday +500, Tuesday -800, Wednesday -1,300. Opened on Monday: 50,500 with the limit at 48,000 that day; the limit then stands at
+    # 50,500 - 2,000 = 48,500; Tuesday 49,700; Wednesday would end at 48,400, so the limit is touched on the way down: over at 48,500.
+    # Opened on Tuesday: 49,200, the limit stays at 48,000; Wednesday would end at 47,900: over at 48,000.
+    page.kept["options00001"] = stored([day_trade("2024-01-01", 500), day_trade("2024-01-02", -800), day_trade("2024-01-03", -1300)])
+    ask = lambda day: page.post("/api/account/one", json={"result_id": "options00001", "rules": ONE, "size": 1, "start_day": day}).json()
+    monday, tuesday = ask("2024-01-01"), ask("2024-01-02")
+    assert [(d["day"], d["closing_balance"], d["threshold"], d["trades"]) for d in monday["daily"]] == [
+        ("2024-01-01", 50500, 48000, [1]), ("2024-01-02", 49700, 48500, [2]), ("2024-01-03", 48500, 48500, [3])]
+    assert (monday["ended"]["status"], monday["ended"]["rule"], monday["ended"]["day"], monday["ended"]["balance"]) == ("failed", "drawdown", "2024-01-03", 48500)
+    assert (monday["starting_balance"], monday["target_balance"]) == (50000, 53000)
+    assert [(d["closing_balance"], d["threshold"]) for d in tuesday["daily"]] == [(49200, 48000), (48000, 48000)]
+    listed = {x["start"]: x for x in page.post("/api/account/pass-rate", json={"result_id": "options00001", "rules": ONE}).json()["starts_by_day"]}
+    for one in (monday, tuesday, ask("2024-01-03")):
+        row = listed[one["start_day"]]
+        assert (row["status"], row["rule"], row["day"], row["trading_days"]) == tuple(one["ended"][k] for k in ("status", "rule", "day", "trading_days"))
+
+
+def test_one_start_of_a_futures_backtest_names_the_trades_of_the_day_and_has_no_target_without_one(page):
+    page.kept["futures00001"] = {"kind": "backtest", "status": "confirmed", "asset_class": "future", "plan": {"symbol": "NQ"}, "period": {"first": "2024-01-01", "last": "2024-01-02"},
+                                 "_trades": [{"id": 11, **trade("2024-01-01 15:00", "2024-01-01 15:30", 100)}, {"id": 12, **trade("2024-01-01 16:00", "2024-01-01 16:30", -40)},
+                                             {"id": 13, **trade("2024-01-02 15:00", "2024-01-02 15:30", 10)}]}
+    one = page.post("/api/account/one", json={"result_id": "futures00001", "rules": {"starting_balance": S}, "size": 2, "start_day": "2024-01-01"}).json()
+    assert [(d["day_result"], d["trades"]) for d in one["daily"]] == [(120, [11, 12]), (20, [13])]  # 2 x (100 - 40), 2 x 10
+    assert one["target_balance"] is None and (one["ended"]["status"], one["ended"]["day"]) == ("unresolved", "2024-01-02")  # its last day
+
+
+def test_a_start_day_that_is_no_date_and_rules_that_cannot_be_read_are_refused(page):
+    page.kept["options00001"] = stored([day_trade("2024-01-01", 500)])
+    assert page.post("/api/account/one", json={"result_id": "options00001", "rules": ONE, "start_day": "soon"}).status_code == 422
+    r = page.post("/api/account/one", json={"result_id": "options00001", "rules": {"starting_balance": "a lot"}, "start_day": "2024-01-01"})
+    assert r.status_code == 422 and "starting balance" in str(r.json()["detail"])
+
+
+def test_many_different_failing_days_are_told_by_their_middle_and_their_ends():
+    from strata.account.passrate import _failing_day_words
+    # five starts that failed on five days with five results: -100, -250, -300, -900 and -2,000; the third of them in order is -300
+    words = _failing_day_words([(f"2024-01-0{n}", f"2024-02-0{n}", v) for n, v in enumerate([-900.0, -100.0, -2000.0, -300.0, -250.0], 1)])["words"]
+    assert "came to -$300.00 in the middle case, from -$2,000.00 at the worst to -$100.00 at the best." in words

@@ -9,6 +9,7 @@ import { askClaudeCode } from "@/pages/v12/api";
 import { duration, int, plural, whenShort } from "@/pages/v12/format";
 import { AskBox } from "../AskBox";
 import { useChoice } from "../choice";
+import { Tally } from "../Tally";
 import { CLASSES, useFindings, useInvestigations, useSummary, type FindingRow, type Summary } from "./api";
 import { Finding, LIST_KEPT } from "./Finding";
 import { Investigation } from "./Investigation";
@@ -116,7 +117,7 @@ function Ideas({ rows }: { rows: FindingRow[] }) {
       {!q.trim() && <div className="lab-two">
         <figure>
           <figcaption className="cap">Where the ideas ended</figcaption>
-          <Reasons rows={reasons} total={rows.length} on={why} pick={(k) => set({ why: k === why ? "" : k })} />
+          <Tally rows={reasons.map((r) => ({ key: r.key, label: r.short, n: r.n, hint: `${int(r.n)} of ${int(rows.length)} ideas` }))} on={why || null} onPick={(k) => set({ why: k ?? "" })} testid="dv-reasons" rowTestid="dv-reason" label="Why the ideas ended" />
         </figure>
         <Later rows={rows} />
       </div>}
@@ -148,18 +149,6 @@ function Row({ r }: { r: FindingRow }) {
 }
 
 /** How many ideas ended for each reason; a bar narrows the list to them. */
-function Reasons({ rows, total, on, pick }: { rows: { key: string; short: string; n: number }[]; total: number; on: string; pick: (k: string) => void }) {
-  const most = Math.max(1, ...rows.map((r) => r.n));
-  return (
-    <div className="lab-why" data-testid="dv-reasons">
-      {rows.map((r) => (
-        <button key={r.key} aria-pressed={on === r.key} onClick={() => pick(r.key)} title={`${int(r.n)} of ${int(total)} ideas. ${on === r.key ? "Show every idea again" : "Show only these"}`} data-testid={`dv-reason-${r.key}`}>
-          <span>{r.short}</span><i><b style={{ width: `${(r.n / most) * 100}%` }} /></i><em>{int(r.n)}</em>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** What later years did to the ideas that were tried on them: each dot one idea, across what it made where it was chosen, up what it made afterwards. */
 function Later({ rows }: { rows: FindingRow[] }) {

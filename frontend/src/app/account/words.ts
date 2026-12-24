@@ -1,6 +1,6 @@
-// The sentences of the Account rules page: text only, no markup. Every count is the server's.
+/* The sentences of the Account rules page: text only, no markup. Every count is the server's. */
 import { date, dateRange, int, num, pct, plural, staleLevel3 } from "@/pages/v12/format";
-import type { CalendarDays, FirstRule, PassRate, Quantiles, Rate, Rules, StartResult, Survival } from "./api";
+import type { CalendarDays, FirstRule, PassRate, Quantiles, Rate, Rules, StartResult, StartRow, Survival } from "./api";
 
 // users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
 // pass rate, no interval on one, no "if every one had passed" and no time to pass; it leads with the server's own survival sentence
@@ -68,16 +68,54 @@ export function aboutText(d: PassRate): string {
 export const startSpan = (d: PassRate): [string, string] => [d.starts_by_day[0]?.start ?? d.path.first_day, d.starts_by_day[d.starts_by_day.length - 1]?.start ?? d.path.last_day];
 const startDays = (d: PassRate): string => dateRange(...startSpan(d));
 
+const PARTS: [number, number][] = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], [4, 5], [1, 6], [5, 6], [1, 7], [1, 8], [1, 9], [1, 10], [9, 10], [1, 12], [1, 15], [1, 20], [19, 20], [1, 25], [1, 30], [1, 40], [1, 50], [49, 50], [1, 100], [99, 100]];
+/** k of n as a reader pictures it: "about 1 time in 7", "about half the time". The exact counts stand beside it. */
+export function often(k: number, n: number): string {
+  if (k === 0) return "never";
+  if (k === n) return "every time";
+  const p = k / n;
+  if (p < 0.0075) return "less than 1 time in 100";
+  if (p > 0.9925) return "more than 99 times in 100";
+  // the nearest simple fraction, measured on the scale of odds so that 1 in 40 and 1 in 50 are told apart as 2 in 5 and 1 in 2 are
+  const odds = (x: number) => Math.log(x / (1 - x));
+  const [a, b] = PARTS.reduce((best, q) => (Math.abs(odds(q[0] / q[1]) - odds(p)) < Math.abs(odds(best[0] / best[1]) - odds(p)) ? q : best));
+  const words = a === 1 && b === 2 ? "half the time" : `${a} time${a === 1 ? "" : "s"} in ${b}`;
+  return k * b === a * n ? words : `about ${words}`;
+}
+
+/** The answer in one short sentence. */
 export function lead(d: PassRate): string {
   const survival = survivalOf(d);
-  if (survival) return survival.words;
+  if (survival) {
+    const n = survival.starts, up = survival.survived_to_end_of_data;
+    return up === n ? "This account survived from every start." : up === 0 ? "This account never survived to the end of the data." : `This account survived to the end of the data ${often(up, n)}.`;
+  }
   const main = d.conservative ?? d.optimistic, two = twoRates(d);
-  const counts = `passed ${times(main.passed)}, failed ${times(main.failed)} and was still open when the data ended ${times(main.unresolved_censored)}`;
-  const days = d.starts === 1 ? "the one day" : `each of the ${int(d.starts)} days`;
-  const opening = `${d.conservative ? "Started" : "Under the kinder reading alone, started"} on ${days} a trade was entered, ${startDays(d)}, `;
-  if (!two) return `${opening}this account ${counts}: ${rateText(main)}.`;
-  return `${opening}between ${two[0]} and ${two[1]} of the starts that finished passed. The range is there because what happened inside the trades is only partly known. `
-    + `The stricter reading ${counts}: ${rateText(main)}.`;
+  if (!finished(main)) return "No account finished: every one was still open when the data ended.";
+  if (two) return `This account passed between ${two[0]} and ${two[1]} of the time.`;
+  return `This account ${main.passed === 0 ? "never passed" : `passed ${often(main.passed, finished(main))}`}.`;
+}
+
+/** k of n in percent with two decimals, beside the counts it is made of. */
+export const exact = (k: number, n: number): string => `${((100 * k) / n).toFixed(2)}%`;
+
+/** The counts behind the sentence, and what the rate is a share of. */
+export function counts(d: PassRate): string {
+  const survival = survivalOf(d);
+  if (survival) {
+    const n = survival.starts;
+    return `Of ${plural(n, "start date")}, ${int(survival.failed)} failed and ${int(survival.survived_to_end_of_data)} survived to the end of the data. The rules have no profit target, so no account can pass and no pass rate is given.`;
+  }
+  const main = d.conservative ?? d.optimistic, n = finished(main), open = main.unresolved_censored;
+  const all = `Of ${plural(d.starts, "start date")}, ${int(main.passed)} passed, ${int(main.failed)} failed${open ? ` and ${int(open)} ${open === 1 ? "was" : "were"} still open when the data ended` : ""}`;
+  const rate = n ? `: ${int(main.passed)} of the ${int(n)} that finished is ${exact(main.passed, n)}` : "";
+  return `${twoRates(d) ? "How often depends on what happened inside the trades, which is only partly known. The stricter reading: of" : d.conservative ? "Of" : "Under the kinder reading alone, of"}${all.slice(2)}${rate}.`;
+}
+
+/** What one start came to, for the list: "Failed 17 Mar 2025", "Still open". */
+export function endedWords(r: StartRow, survival: boolean): string {
+  if (r.status === "unresolved") return survival ? "Survived" : "Still open";
+  return `${cap(r.status)}${r.day ? ` ${date(r.day)}` : ""}`;
 }
 
 /** What the 95% interval says, or "" when there is none. */
