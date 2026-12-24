@@ -273,7 +273,7 @@ def test_backtest_headline_names_commission_and_slippage_and_short_history_note_
     rec = _record(f, backtest(exits={"stop": 10}))
     assert "after $4 of commission and $10 of slippage (inside the fill prices)" in rec["headline"]
     assert rec["figures"]["gross_pnl_before_slippage"] - rec["figures"]["total_costs"] == pytest.approx(rec["figures"]["net_pnl"])
-    assert any(n.startswith("Short history: 1 trade dates (under about a year)") for n in rec["notes"])
+    assert any(n.startswith("Short history: 1 trade date (under about a year)") for n in rec["notes"])
 
 
 def test_backtest_interval_is_a_moving_block_bootstrap_over_trade_dates():

@@ -661,6 +661,7 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
     rep = {"path": str(p), "provider": provider, "dry": dry, "files": [], "rows_in": 0, "rows_written": 0, "rejected": {}, "sessions": 0, "symbols": [], "skipped": [], "peak_rows_in_memory": 0}
     writers: dict[tuple, _DayWriter] = {}
     bars: dict[tuple[str, str], list[pl.DataFrame]] = {}  # (symbol, length of the bars)
+    by_file: list[tuple[dict, dict[str, pl.DataFrame]]] = []  # what is said of a file of price bars, and its bars by symbol
     daily: dict[str, list[pl.DataFrame]] = {}
     seen: set[date] = set()
 
@@ -748,22 +749,43 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
                     n_out += out.height
                     if sym not in rep["symbols"] and sym not in mine:
                         rep["symbols"].append(sym)
-                for sym, parts in mine.items():  # by file: a folder can hold one-minute and five-minute bars of a symbol side by side
-                    whole = pl.concat(parts)
-                    bars.setdefault((sym, R.bar_length(whole["ts"])), []).append(whole)
-                    if sym not in rep["symbols"]:
-                        rep["symbols"].append(sym)
-                    seen |= set(whole["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list())
             except (_NoSymbol, UnsafeArchive, InterruptedError):
                 raise
             except Exception as e:  # noqa: BLE001 - what is wrong with one file is said, and the others are read
                 rep["skipped"].append({"file": label, "reason": R.why_not(e) + (f" (after {n_in:,} rows)" if n_out and not mine else "")})
                 continue
             done_bytes += fp.stat().st_size if fp.exists() else 0
-            rep["files"].append({"file": label, "format": f_fmt, "label": FORMATS[f_fmt]["label"], "rows_in": n_in, "rows_kept": n_out})
-            rep["rows_in"] += n_in
+            entry = {"file": label, "format": f_fmt, "label": FORMATS[f_fmt]["label"], "rows_in": n_in, "rows_kept": n_out}
+            if mine:
+                by_file.append((entry, {sym: pl.concat(parts) for sym, parts in mine.items()}))
+            else:
+                rep["files"].append(entry)
+                rep["rows_in"] += n_in
             if progress:
                 progress(min(0.95, done_bytes / total_bytes), f"{label}: {n_in:,} rows")
+    # The length of price bars is told file by file, since a folder can hold one-minute and five-minute bars of a symbol side by side; first by the files with enough
+    # rows, which then vouch for those with a few, such as the four hourly bars of a shortened day
+    told: dict[str, set[str]] = {}
+    for _, held in by_file:
+        for sym, m in held.items():
+            if R.steps(m["ts"]).len() >= R.FEW:
+                try:
+                    told.setdefault(sym, set()).add(R.bar_length(m["ts"]))
+                except ValueError:
+                    pass  # said below, for the file it is true of
+    for entry, held in by_file:
+        try:
+            lengths = {sym: R.bar_length(m["ts"], told.get(sym, ())) for sym, m in held.items()}
+        except ValueError as e:
+            rep["skipped"].append({"file": entry["file"], "reason": str(e)})
+            continue
+        rep["files"].append(entry)
+        rep["rows_in"] += entry["rows_in"]
+        for sym, m in held.items():
+            bars.setdefault((sym, lengths[sym]), []).append(m)
+            if sym not in rep["symbols"]:
+                rep["symbols"].append(sym)
+            seen |= set(m["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list())
     for (sym, kind), w in writers.items():
         w.add(pl.DataFrame(), final=True)
         reject(R.WORDS["twice_contract"], w.twice)

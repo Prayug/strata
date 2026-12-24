@@ -55,9 +55,11 @@ def _ends(o: dict) -> tuple:
 def _acts(path: Path, n: int, R: _R, worst: bool, end: tuple) -> dict[tuple, tuple]:
     """Everything the rules did to the account opened on start `n`: (day, rule, what it did), and when in that day it did so first."""
     acts: list = []
-    if _ends(_run(path, n, R, worst=worst, acts=acts)) != end:  # trades with no record of their ups and downs: `judge` gives one run as both readings
+    # the same reading; or the other one, where the trades have no record of their ups and downs and `judge` gives one run as both; or the third order it looks at
+    for kw in ({"worst": worst}, {"worst": not worst}, {"worst": False, "whole": True}):
         acts = []
-        _run(path, n, R, worst=not worst, acts=acts)
+        if _ends(_run(path, n, R, acts=acts, **kw)) == end:
+            break
     first: dict = {}
     for day, when, rule, did in acts:
         first[(day, rule, did)] = min(when, first.get((day, rule, did), when))

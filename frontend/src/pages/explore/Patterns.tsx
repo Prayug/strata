@@ -212,11 +212,11 @@ export default function Patterns() {
                     </Section>
                   )}
 
-                  <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 430px), 1fr))" }}>
                     {(r.regimes || []).map((g: any) => (
                       <Section key={g.title} title={g.title} sub={g.missing ? `${g.missing} occurrence${g.missing > 1 ? "s" : ""} without the reading` : undefined}>
-                        <table className="t"><thead><tr><th>Regime</th><th className="r">Occurrences</th><th className="r">Average</th><th className="r">Higher</th><th className="r">95% interval</th></tr></thead>
-                          <tbody>{g.rows.map((x: any) => <tr key={x.regime}><td>{x.regime}{x.thin && <span className="ml-1.5 text-[11px] text-warn">thin</span>}</td><td className="r num">{x.n}</td><td className="r num">{sr(x.mean)}</td><td className="r num">{pp(x.positive)}</td><td className="r num dim">{x.mean_ci95 ? `${sr(x.mean_ci95[0])} to ${sr(x.mean_ci95[1])}` : "—"}</td></tr>)}</tbody></table>
+                        <div className="overflow-auto"><table className="t"><thead><tr><th>Regime</th><th className="r">Occurrences</th><th className="r">Average</th><th className="r">Higher</th><th className="r">95% interval</th></tr></thead>
+                          <tbody>{g.rows.map((x: any) => <tr key={x.regime}><td>{x.regime}{x.thin && <span className="ml-1.5 text-[11px] text-warn">thin</span>}</td><td className="r num">{x.n}</td><td className="r num">{sr(x.mean)}</td><td className="r num">{pp(x.positive)}</td><td className="r num dim">{x.mean_ci95 ? `${sr(x.mean_ci95[0])} to ${sr(x.mean_ci95[1])}` : "—"}</td></tr>)}</tbody></table></div>
                       </Section>
                     ))}
                     <Section title="When it happened" sub="occurrences per year">

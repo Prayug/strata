@@ -45,7 +45,7 @@ export function Heatmap({ map, layer, onPick, picked }: { map: any; layer: strin
   const at = (xi: number, yi: number) => cells.find((c) => c.xi === xi && c.yi === yi);
   const f = FMT[layer] || ((v: number) => v.toFixed(2));
   return (
-    <div className="overflow-auto" data-testid="heatmap">
+    <div className="shrink-0 overflow-auto" data-testid="heatmap">
       <table className="border-separate" style={{ borderSpacing: 3 }}>
         <thead>
           <tr><th /><th colSpan={nx} className="pb-1 text-center text-xs font-medium dim">{map.x.label}</th></tr>

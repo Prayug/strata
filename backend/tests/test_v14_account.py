@@ -1069,6 +1069,23 @@ def test_a_target_reached_before_the_low_of_its_minute_is_a_reading_too():
     assert [got[k]["status"] for k in ("conservative", "optimistic")] == ["failed", "passed"] and not got["decided"]
 
 
+def test_a_day_that_the_limit_may_have_stopped_before_the_target_is_not_decided():
+    """Fifth reading: the first trade reached its target in a minute that also went 600 down. If the fall came first the daily limit ended the day there, the second trade
+    was never taken and the account goes on; if not, the second trade ended it. Both readings said failed, and so did Strata."""
+    def trade(hour, marks, pnl):
+        at = lambda m: f"2024-01-02T{hour}:{m:02d}:00Z"  # noqa: E731
+        return {"entry_time": at(0), "exit_time": at(len(marks)), "trade_date": "2024-01-02", "pnl": pnl, "contracts": 1, "exit_inside": True,
+                "marks": [{"time": at(i + 1), "low": a, "high": b, "close": c} for i, (a, b, c) in enumerate(marks)]}
+    rules = {"starting_balance": 50000, "profit_target": 3000, "drawdown": {"kind": "trailing_intraday", "amount": 800}, "daily_loss_limit": {"amount": 500, "on_breach": "stop_for_day"}}
+    trades = [trade(15, [(-600, 900, 900)], 900.0), trade(16, [(-100, 900, 400), (-300, 900, -300)], -300.0)]
+    r = simulate(rules, trades)
+    assert (r["decided"], r["why_codes"], r["conservative"]["status"]) == (False, ["order"], "failed")
+    assert (r["optimistic"]["status"], r["optimistic"]["balance"], r["optimistic"]["daily_limit_stops"]) == ("unresolved", 49500, 1)
+    failing = {**rules, "daily_loss_limit": {"amount": 500, "on_breach": "fail"}}
+    assert simulate(failing, trades)["status"] == "failed", "a limit that ends the account spares it nothing"
+    assert compared(rules, trades, {"rules": failing})["starts"] == 1, "both accounts can be followed side by side"
+
+
 def test_a_futures_backtest_says_which_of_its_trades_ended_inside_a_minute():
     from strata.futures import tools as FT
     rec = {"_trades": [{"id": k, "entry_time": "a", "exit_time": "b", "trade_date": "2024-03-04", "pnl": 0.0, "exit_reason": r} for k, r in enumerate(("stop", "target", "flat_at", "data_end_early"))]}

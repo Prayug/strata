@@ -8,6 +8,7 @@ tells, it is not read until somebody says which (`TwoReadings`). A row that cann
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -56,15 +57,26 @@ LENGTHS = {60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "60m"}
 _STORED = "Strata stores bars of 1, 5, 15, 30 or 60 minutes"
 
 
-def bar_length(ts: pl.Series) -> str:
+FEW = 5  # with fewer steps than this between its bars a file hardly tells their length
+
+
+def steps(ts: pl.Series) -> pl.Series:
+    """The seconds from each bar to the next one of the same day in New York."""
+    s = ts.drop_nulls().unique().sort().to_frame("ts")
+    return s.select(pl.col("ts").diff().over(pl.col("ts").dt.convert_time_zone(NY).dt.date()).dt.total_seconds().alias("s"))["s"].drop_nulls()
+
+
+def bar_length(ts: pl.Series, beside: Iterable[str] = ()) -> str:
     """How long the bars of a file are, from their starts inside the regular session: the longest step that all of them fall on within a day. Bars may be missing, so the
     commonest gap alone does not tell. Raises ValueError, in words, for a length that is not stored: 10-minute bars taken for one-minute ones gave the price of 10:10
-    for that of 10:05, in results that both calculations confirmed."""
-    s = ts.drop_nulls().unique().sort().to_frame("ts")
-    gaps = s.select(pl.col("ts").diff().over(pl.col("ts").dt.convert_time_zone(NY).dt.date()).dt.total_seconds().alias("s"))["s"].drop_nulls()
-    if gaps.len() < 5:
-        return "1m"  # too few rows to tell
-    counted = gaps.value_counts(sort=True)
+    for that of 10:05, in results that both calculations confirmed. A file with one row a day tells nothing and is refused: taken for one-minute bars, the price of its whole
+    day became that of 09:31. `beside`: the lengths that the other files of the same folder tell; one with only a few rows has to agree with one of them."""
+    if ts.drop_nulls().is_empty():
+        return "1m"  # nothing to store
+    gaps = steps(ts)
+    if gaps.is_empty():
+        raise ValueError("it has one row a day, so nothing in it tells how long its bars are. Daily prices are imported as a file by itself, under “Daily prices”")
+    counted = gaps.value_counts().sort(["count", "s"], descending=[True, False])
     often = [(int(g), k) for g, k in counted.iter_rows() if gaps.len() < 200 or k >= gaps.len() * .01]  # one odd row in a hundred is passed over
     common, times = often[0]
     step = math.gcd(*(g for g, _ in often))
@@ -76,6 +88,10 @@ def bar_length(ts: pl.Series) -> str:
         raise ValueError(f"its bars are not all equally long: most are {_minutes(common)} apart and some {_minutes(step)}. {_STORED}, all of one length")
     if step not in LENGTHS:
         raise ValueError(f"its bars are {_minutes(step)} long. {_STORED}: export it again in one of these lengths")
+    others = sorted({s for s, name in LENGTHS.items() if name in set(beside)})
+    if gaps.len() < FEW and others and step not in others:
+        raise ValueError(f"it has too few rows to tell how long its bars are: they are {_minutes(step)} apart, and the files beside it hold bars of "
+                         f"{' and '.join(_minutes(s) for s in others)}")
     return LENGTHS[step]
 
 

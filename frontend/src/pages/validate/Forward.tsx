@@ -231,10 +231,10 @@ function Detail({ id }: { id: string }) {
             </Panel>
           )}
           {(rep.revisions || []).length > 0 && (
-            <Panel title={`Revisions: stored data changed after a session was sealed (${rep.revisions.length})`} bodyClass="overflow-auto max-h-[200px]" className="shrink-0">
+            <Panel title={`Revisions: what comes out differently now than when it was sealed (${rep.revisions.length})`} bodyClass="overflow-auto max-h-[200px]" className="shrink-0">
               <table className="tbl" data-testid="forward-revisions"><thead><tr><th>Session</th><th>Noticed</th><th>What differed</th><th>Note</th></tr></thead>
                 <tbody>{rep.revisions.map((x: any, i: number) => <tr key={i}><td className="num">{x.session}</td><td className="text-muted">{ago(x.recorded_at)}</td><td>{x.what} {x.of ? `(${x.of})` : ""}</td><td className="text-muted">{x.note}</td></tr>)}</tbody></table>
-              <div className="border-t border-line px-2.5 py-1.5 text-2xs text-muted">The sealed entries were not altered. A revision is a record that today's data would give a different answer for a day that was already decided.</div>
+              <div className="border-t border-line px-2.5 py-1.5 text-2xs text-muted">The sealed entries were not altered. A revision is a record that today's data, or today's calculation, would give a different answer for a day that was already decided.</div>
             </Panel>
           )}
           {(rep.missing_data || []).length > 0 && (

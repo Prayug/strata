@@ -1048,9 +1048,10 @@ def test_a_calendar_withheld_for_its_silent_day_is_told_that_it_can_be_confirmed
     (said_,) = told(r, st, status="withheld", check=failed)
     assert said_.startswith("It was withheld because") and "can confirm it" in said_
     assert told(r, st) == []  # a confirmed one has nothing to gain
-    assert told(r, st, status="withheld", check={"agree": False, "checks": [{"name": "exits", "ok": True}, {"name": "profit", "ok": False}]}) == []
+    # withheld for something else: this correction is not named, only that both calculations have been corrected since
+    assert told(r, st, status="withheld", check={"agree": False, "checks": [{"name": "exits", "ok": True}, {"name": "profit", "ok": False}]}) == [AF.CHECK_CORRECTED]
     same_day = [{**t, "exit_time": "2024-11-27T16:00:00-05:00"} for t in r["_trades"]]
-    assert told({**r, "_trades": same_day}, st, status="withheld", check=failed) == []
+    assert told({**r, "_trades": same_day}, st, status="withheld", check=failed) == [AF.CHECK_CORRECTED]
 
 
 @pytest.mark.parametrize("why,strike,may", [
@@ -1141,6 +1142,6 @@ def test_a_correction_of_words_alone_is_never_said_to_change_a_figure():
     assert {f.fixed_in for f in by.values()} == {"7.3.0"} and {f.kinds for f in by.values()} == {("backtest",)}
     words = {"options-A1-not-dated", "options-A6", "options-A7", "options-A11", "options-shares-end-with-options"}
     assert {k for k, f in by.items() if "no figure changes" in f.sentence.lower()} == words
-    again = {"options-A8", "options-crossed-quote"}   # withheld before, and a new run can confirm it
+    again = {"options-A8", "options-crossed-quote", "options-half-day-close"}   # withheld before, and a new run can confirm it
     assert {getattr(by[k], "changes", "report") for k in words} == {"report"} and {getattr(by[k], "changes", "recheck") for k in again} == {"recheck"}
     assert {getattr(f, "changes", "figures") for k, f in by.items() if k not in words | again} == {"figures"}

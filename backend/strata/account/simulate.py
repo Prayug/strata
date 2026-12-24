@@ -294,11 +294,12 @@ class _Entries:
         return None
 
 
-def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False, acts: list | None = None, which: list | None = None) -> dict:
+def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False, acts: list | None = None, which: list | None = None, whole: bool = False) -> dict:
     """Follow one account to its end. On a Path it is the account opened on start number `i0`; on a list of simulated days, the one opened on
     day `i0`. `worst` picks the conservative order inside a bar (see the module's text). `overlap`: a simulated day may hold trades that were
     open at the same time (a Path knows it of itself). `acts`, on a Path: filled with everything a rule did to the account, as (day, when in it, rule, what it did). `which`: filled with the places
-    (`Trade.n`) of the trades taken, one list for every row of `daily`."""
+    (`Trade.n`) of the trades taken, one list for every row of `daily`. `whole`: the optimistic order, with the last bar of a trade that ended inside it read whole
+    all the same, its low before its exit (see `judge`)."""
     real = isinstance(days, Path)
     entries = _Entries(R) if overlap else None
     held_over, opened, data_end = False, None, None
@@ -316,7 +317,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
     limit = -math.inf        # the equity at which the daily loss limit acts on the day being followed
     limit_before = limit     # and on the day followed before it
     best_day = 0.0
-    days_traded = taken = stops = skipped = rejected = unknown = blocked = since_payout = spanned = 0
+    days_traded = taken = stops = skipped = rejected = unknown = blocked = since_payout = spanned = inside = 0
     stop_day = None          # the last day the daily loss limit stopped
     closest = math.inf       # the smallest distance between equity and the threshold
     payouts: list = []
@@ -388,7 +389,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             base, realised, closed_by_limit, k = bal, t.pnl, False, 0
             if halted:  # it was open when the day was stopped, so it was closed then, at a value nobody recorded: its worst, or its best
                 realised, closed_by_limit = (t.lo if worst else t.hi), True
-            its_end = len(t.bars) - 1 if t.inside and not worst else -1
+            its_end = len(t.bars) - 1 if t.inside and not worst and not whole else -1
+            inside += t.inside
             for k, (lo, hi, close) in enumerate(() if halted else (t.bars or ((t.lo, t.hi, t.pnl),))):
                 if k == its_end:  # optimistic: it was closed before the bar went anywhere else
                     lo = hi = close = t.pnl
@@ -518,7 +520,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
            # users r1 #12: was it one big day or a slow bleed? Only for the rules a day's trading ends (not the day or calendar limits)
            "failing_day_result": round(last_result, 2) if status == "failed" and rule in ("drawdown", "no_money", "daily_loss_limit") else None,
            "_unknown": unknown, "_together": entries.together if entries is not None else 0, "_to_zero": entries is not None and entries.to_zero,
-           "_spanned": spanned, "_unseen": unseen}
+           "_spanned": spanned, "_unseen": unseen, "_inside": inside}
     if R.payout is not None:
         out["payouts"], out["ended_by_its_own_payout"] = payouts, own_payout
         out["paid_to_trader"] = round(sum(x["to_trader"] for x in payouts), 2)
@@ -558,6 +560,9 @@ def _outside(R: _R, *runs: dict) -> list[tuple[str, str]]:
     return why
 
 
+_ORDER = "The order of the best and worst unrealised values inside a bar (or, with mae/mfe only, inside a trade) is not known, and the two orders end differently."
+
+
 def judge(days: Any, i0: int, R: _R, overlap: bool = False) -> tuple[dict | None, dict, list[tuple[str, str]]]:
     """Both runs of one account (see `_run`), and why they do not settle it: (code of WHY, sentence) pairs, none when they do. The
     conservative run is None when it cannot be given at all: trades whose path is unknown were taken under rules that look at the path."""
@@ -580,6 +585,12 @@ def judge(days: Any, i0: int, R: _R, overlap: bool = False) -> tuple[dict | None
     why = _outside(R, con, opt)
     if (con["_unseen"] or opt["_unseen"]) and "held" not in [c for c, _ in why]:
         why.append(unseen)
+    if R.dll is not None and not R.dll_fail and opt["_inside"] and ending(con) == ending(opt):
+        # A limit that stops the day can spare the account what came after it: a trade that first fell to the limit, and only would have reached its target later in the same
+        # minute, ends the day, and the loss of the next trade never comes. So this order has to end the same way too (V14, fifth reading: such an account was called failed)
+        third = _run(days, i0, R, worst=False, overlap=overlap, whole=True)
+        if ending(third) != ending(con):
+            return con, third, [*why, ("order", _ORDER)]
     if ending(con) != ending(opt):
         if R.dll is not None and not R.dll_fail and max(con["daily_limit_stops"], opt["daily_limit_stops"]):
             # users r1 #5: the page said "the order of prices" when what differs is where the daily limit's forced close was filled; with a
@@ -587,7 +598,7 @@ def judge(days: Any, i0: int, R: _R, overlap: bool = False) -> tuple[dict | None
             why.append(("forced_close", "The daily loss limit closed a trade, and where that forced close was filled is not known: anywhere from the limit itself (the kinder "
                                         "reading) to the worst value of its bar (the stricter one). The two fills end differently."))
         else:
-            why.append(("order", "The order of the best and worst unrealised values inside a bar (or, with mae/mfe only, inside a trade) is not known, and the two orders end differently."))
+            why.append(("order", _ORDER))
     return con, opt, why
 
 

@@ -217,20 +217,26 @@ def _whole_sessions(m: pl.DataFrame) -> pl.DataFrame:
     return d.filter(pl.col("_d").is_in(whole)).drop("_d")
 
 
+def _of_minutes(store: MarketStore, symbol: str, prov: str) -> pl.DataFrame:
+    """The daily prices that the stored one-minute bars of an import make."""
+    whole = _whole_sessions(_regular_session(store.read_minutes(symbol, provider=prov))[0])
+    return minutes_to_daily(whole) if not whole.is_empty() else pl.DataFrame(schema=DAILY_SCHEMA)
+
+
 def _made_daily(store: MarketStore, symbol: str, prov: str) -> pl.DataFrame:
     """The daily prices of an import that its one-minute bars made: a stored day with exactly the prices of its stored minutes. The others came from a file of
     daily prices, and what is taken out with the one leaves the other alone."""
     if not any(k.provider == prov for k in store.datasets(symbol, "underlying", res="1d")):
         return pl.DataFrame(schema=DAILY_SCHEMA)
-    daily, whole = store.read_daily(symbol, provider=prov), _whole_sessions(_regular_session(store.read_minutes(symbol, provider=prov))[0])
-    return daily.join(minutes_to_daily(whole), on=["date", "open", "high", "low", "close"], how="semi") if not whole.is_empty() else daily.clear()
+    daily, made = store.read_daily(symbol, provider=prov), _of_minutes(store, symbol, prov)
+    return daily.join(made, on=["date", "open", "high", "low", "close"], how="semi") if not made.is_empty() else daily.clear()
 
 
 def _take_out(store: MarketStore, r: Read, prov: str) -> bool:
     """Removes what earlier imports of this kind stored for the symbol, and the daily prices that were made from it."""
     gone, stays = _held(store, r, prov), None
     if r.kind == "underlying_daily":
-        stays = _made_daily(store, r.symbol, prov)
+        stays = _of_minutes(store, r.symbol, prov)  # also of days whose prices the daily file had replaced: a day with minutes keeps a daily price
     elif r.kind == "underlying_minutes" and r.res == "1m" and gone:
         made = _made_daily(store, r.symbol, prov)
         if not made.is_empty():

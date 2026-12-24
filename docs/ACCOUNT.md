@@ -123,7 +123,8 @@ Example B is A with `"drawdown": {"kind": "trailing_intraday", "amount": 2000, "
 
 Inside one bar (or, with mae/mfe only, inside one trade) the order of the low and the high is unknown, so every account is
 followed twice: **conservative** (favourable extreme first, which raises an intraday trailing threshold, then the adverse
-one) and **optimistic** (adverse first). An outcome is `decided` only when both end the same way on the same day and nothing
+one) and **optimistic** (adverse first). With a daily limit that stops the day, a third order is followed for trades that a stop
+or a target closed: a fall that ended the day before the target was reached can have spared the account the next trade. An outcome is `decided` only when both end the same way on the same day and nothing
 that could change it is unrecorded. With exit-only trades and a rule that looks inside trades, only a failure on the closed
 balance is certain, and only when no daily limit stops the day, no trade was open beside another and none counts on another day
 than it was entered on (another trade's open profit can have held the account up); everything else is `not_decided`. Each reason

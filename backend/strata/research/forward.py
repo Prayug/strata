@@ -785,7 +785,7 @@ def _report(ex: dict, rep: dict, window: list[date], extra: dict) -> dict:
     if rep.get("engine_version") and rep["engine_version"] != rep["engine_version_now"] and not str(rep["engine_version"]).startswith("unrecorded"):
         rep["notes"].append(f"Frozen under engine {rep['engine_version']}; the engine is now {rep['engine_version_now']}. Sessions already sealed keep the result computed when they were sealed.")
     if revs:
-        rep["notes"].append(f"{len(revs)} revision{'s' if len(revs) != 1 else ''} recorded: stored data for a sealed session changed afterwards. The sealed entries were not altered; the revisions are listed below.")
+        rep["notes"].append(f"{len(revs)} revision{'s' if len(revs) != 1 else ''} recorded: a sealed session comes out differently today, because its stored data or Strata's calculation changed afterwards. The sealed entries were not altered; the revisions are listed below.")
     if rep["awaiting_data"]:
         rep["notes"].append(f"{len(rep['awaiting_data'])} later session{'s have' if len(rep['awaiting_data']) != 1 else ' has'} closed but {'have' if len(rep['awaiting_data']) != 1 else 'has'} no stored {ex['symbol']} price yet, so {'they are' if len(rep['awaiting_data']) != 1 else 'it is'} not sealed.")
     if ex["kind"] == "strategy":

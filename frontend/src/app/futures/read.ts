@@ -41,15 +41,14 @@ const inNewYork = (c: Clock): string | null => (c.zone === null || c.zone === NY
 const OWN: Record<string, (at: string) => Partial<Clock>> = { "America/Los_Angeles": () => ({ zone: "America/Los_Angeles" }), "America/Denver": (at) => ({ at: add(at, 120), zone: NY }), "America/Chicago": (at) => ({ at: add(at, 60), zone: NY }) };
 const asMeant = (c: Clock | null, other: Clock | null, own: string | null | undefined): Clock | null => (c && own && OWN[own] && !c.zone && !c.loose && (!other?.zone || other.word) ? { ...c, ...OWN[own](c.at) } : c);
 const CITY = "(asian?|tokyo|london|europe(?:an)?|new york|ny)";
-/** The entry, and the end on New York's clock. A city named beside one of two times is that of both; "9:30 to 4:00" ends in the afternoon. Null when a time can be
-    read in two ways, or the end falls after the close of trading only because of the city it was given with the other. */
+/** The entry, and the end on New York's clock. A city named beside one of two times is that of both; "9:30 to 4:00" ends in the afternoon, of the clock it is meant on.
+    Null when a time can be read in two ways, or the end falls after the close of trading only because of the city it was given with the other. */
 function hoursOf(start: Clock | null, stop: Clock | null, own?: string | null): { at: Clock | null; until: string | null } | null {
-  const at = asMeant(start, stop, own), until = asMeant(stop, start, own), mine = !!until && until.zone !== stop!.zone;
+  if (start?.loose || (stop?.loose && start && (start.at < "06:00" || start.at >= "13:00"))) return null;
+  const last = stop?.loose ? { ...stop, at: add(stop.at, 720), loose: false } : stop;
+  const at = asMeant(start, last, own), until = asMeant(last, start, own), mine = !!until && until.zone !== last!.zone;
   const zone = until && (until.zone ?? at?.zone ?? null), carried = !!until && until.zone !== zone, from = at && { ...at, zone: at.zone ?? until?.zone ?? null };
-  if (at?.loose) return null;
-  let end = until && { ...until, zone };
-  if (end?.loose) { if (at && (at.at < "06:00" || at.at >= "13:00")) return null; end = { ...end, at: add(end.at, 720) }; }
-  const ny = end && inNewYork(end);
+  const end = until && { ...until, zone }, ny = end && inNewYork(end);
   if (end && (!ny || ((carried || mine) && ny > "17:00"))) return null;
   if (from && ny && from.zone !== at!.zone && !((inNewYork(from) ?? "24:00") < ny)) return null;
   return { at: from, until: ny };
@@ -144,7 +143,7 @@ export function readFutures(question: string, o: Overview | undefined, symbol?: 
     const on = take(`\\b(?:goes? (?:on )?|continues? )?${N}${PTS} (?:further|more|on)\\b`);
     if (on) got.go = on[0];
     const until = take(`\\b(?:until|by|watched until) ${TIME}`), c = until && clockOf(until);
-    if (until) { const h = c && !(c.loose && got.range) && hoursOf(null, c); if (!h) return null; got.until = h.until!; }
+    if (until) { const h = c && !(c.loose && got.range) && hoursOf(null, c, o?.own_clock); if (!h) return null; got.until = h.until!; }
     const way = [take(/\babove\b/) && "high", take(/\bbelow\b/) && "low"].filter(Boolean) as string[];
     if (way.length > 1 || (way.length && (either || (got.breaks && got.breaks !== way[0])))) return null;                      // below the high, above the low: another question
     if (way.length) got.breaks = way[0];

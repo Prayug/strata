@@ -162,6 +162,14 @@ test("a time without a city is meant on the clock that Settings says", () => {
   assert.deepEqual(at("NQ +40 before -20 from 9:30 to 16:00 New York", LA), { at: "09:30", clock: NEW_YORK, until: "16:00" });
   assert.deepEqual(at("NQ +40 before -20 from 6:30 to the close", LA), { at: "06:30", clock: LA, until: "16:00" });
   assert.equal(at("NQ +40 before -20 from 9:30 to 16:00", LA), undefined);      // four in the afternoon on the Pacific coast is after the close
+  // an end without am or pm is on that clock too, whichever it is: "flat by 3:00" was three in New York for somebody in Chicago (fifth reading)
+  const by = (from: string, to: string, own: string) => at(`long NQ at ${from} with a 20 point stop and a 40 point target, flat by ${to}`, own);
+  for (const [from, to, own] of [["8:30", "3:00", "America/Chicago"], ["8:30", "3 pm", "America/Chicago"], ["8:30", "15:00", "America/Chicago"], ["7:30", "2:00", "America/Denver"], ["7:30", "2 pm", "America/Denver"]])
+    assert.deepEqual(by(from, to, own), { at: "09:30", clock: NEW_YORK, until: "16:00" }, `${from} to ${to} in ${own}`);
+  for (const to of ["1:00", "1 pm", "13:00"]) assert.deepEqual(by("6:30", to, LA), { at: "06:30", clock: LA, until: "16:00" }, to);
+  assert.deepEqual(by("9:30 New York", "3:00", "America/Chicago"), { at: "09:30", clock: NEW_YORK, until: "15:00" });      // the city beside one is that of both
+  const broken = (to: string, own?: string) => readFutures(`When NQ breaks above the first 30 minutes, how often does it go 20 points further, until ${to}?`, { ...O, own_clock: own })?.values.until;
+  assert.deepEqual([broken("15:00"), broken("14:00", "America/Chicago"), broken("12:00", LA), broken("15:00 New York", LA)], ["15:00", "15:00", "15:00", "15:00"]);
 });
 
 test("the question the empty box suggests is one the reader without an assistant understands", () => {

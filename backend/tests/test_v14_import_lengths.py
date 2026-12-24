@@ -86,6 +86,60 @@ def test_a_folder_with_two_lengths_of_one_symbol_keeps_them_apart(tmp_path, stor
     assert rep["last"] == "2026-03-18", "the days of the file that was not stored are not counted"
 
 
+def folder(tmp_path, by_name: dict[str, pl.DataFrame]) -> str:
+    (tmp_path / "in").mkdir()
+    for name, df in by_name.items():
+        put(tmp_path / "in", df, name)
+    return str(tmp_path / "in")
+
+
+def one_file_a_day(first: date, days: int, minutes: int) -> dict[str, pl.DataFrame]:
+    return {f"{d}.csv": bars(d, 1, minutes) for d in cal.trading_days(first, first + timedelta(days=3 * days + 10))[:days]}
+
+
+def test_hourly_files_by_day_with_a_shortened_day_leave_the_minutes_alone(tmp_path, store):
+    """Fifth reading: the four hourly bars of 29 November 2024 were too few to tell their length, were taken for one-minute bars, and replaced its prices of 09:30, 10:30 ..."""
+    I.import_file(put(tmp_path, bars(date(2024, 11, 25), 8, 1), "minutes.csv"), "underlying_minutes", "SPY", store=store)
+    before = store.read_minutes("SPY")
+    rep = bulk.import_path(folder(tmp_path, one_file_a_day(date(2024, 11, 25), 8, 60)), "SPY", store=store)
+    assert rep["skipped"] == [] and list(rep["ranges"]) == ["SPY 60m bars"] and len(rep["files"]) == 8
+    assert store.read_minutes("SPY").equals(before)
+    assert store.read_bars("SPY", "60m").filter(pl.col("ts").dt.date() == date(2024, 11, 29)).height == 4
+
+
+@pytest.mark.parametrize("minutes", [90, 120])
+def test_files_by_day_of_a_length_that_is_not_stored_are_refused_one_by_one(tmp_path, store, minutes):
+    with pytest.raises(ValueError, match=f"its bars are {minutes} minutes long"):
+        bulk.import_path(folder(tmp_path, one_file_a_day(date(2024, 11, 25), 8, minutes)), "SPY", store=store)
+    assert store.datasets("SPY") == []
+
+
+def test_one_row_a_day_with_a_time_is_never_a_minute(tmp_path, store):
+    """Fifth reading: such a file replaced the bar of 09:30 with the whole day's, so that the price at 09:31 was that of the close, and "confirmed"."""
+    I.import_file(put(tmp_path, bars(date(2024, 11, 18), 9, 1), "minutes.csv"), "underlying_minutes", "SPY", store=store)
+    before = store.read_minutes("SPY")
+    days = bars(date(2024, 11, 18), 9, 390).filter(pl.col("time").str.ends_with("09:30"))
+    path = folder(tmp_path, {"days.csv": days})
+    with pytest.raises(ValueError, match="it has one row a day, so nothing in it tells how long its bars are. Daily prices are imported as a file by itself, under “Daily prices”"):
+        bulk.import_path(path, "SPY", store=store)
+    with pytest.raises(ValueError, match="Choose “Daily prices” for it"):
+        I.import_file(path + "/days.csv", "underlying_minutes", "SPY", store=store)
+    with pytest.raises(ValueError, match="it has one row a day"):
+        I.import_file(put(tmp_path, days.head(1), "one.csv"), "underlying_minutes", "SPY", store=store)
+    assert store.read_minutes("SPY").equals(before)
+    assert I.import_file(path + "/days.csv", "underlying_daily", "QQQ", store=store) and store.read_daily("QQQ").height == 9, "the way on that the sentence names"
+
+
+def test_a_file_with_a_few_rows_agrees_with_those_beside_it_or_is_left_out(tmp_path, store):
+    at = lambda *t: bars(date(2026, 3, 9), 1, 1).filter(pl.col("time").str.slice(11).is_in(list(t)))  # noqa: E731
+    path = folder(tmp_path, {**one_file_a_day(date(2026, 3, 2), 3, 1), "x1.csv": at("09:30", "10:30"), "x2.csv": at("09:30", "09:31", "09:36")})
+    rep = bulk.import_path(path, "SPY", store=store)
+    assert [(x["file"][-6:], x["reason"]) for x in rep["skipped"]] == [
+        ("x1.csv", "it has too few rows to tell how long its bars are: they are 60 minutes apart, and the files beside it hold bars of 1 minute")]
+    assert [k.res for k in store.datasets("SPY", "underlying") if k.res != "1d"] == ["1m"] and store.read_minutes("SPY").filter(pl.col("ts").dt.date() == date(2026, 3, 9)).height == 3
+    assert rep["rows_in"] == sum(x["rows_in"] for x in rep["files"]) == 3 * 390 + 3
+
+
 # ---------------------------------------------------------------------------- the tick that takes the earlier import out
 def daily_file(tmp_path, a: date, b: date, base=300.0) -> str:
     return put(tmp_path, pl.DataFrame([(d.isoformat(), base + i, base + i + 1, base + i - 1, base + i + .5, 1000) for i, d in enumerate(cal.trading_days(a, b))],
@@ -106,6 +160,18 @@ def test_taking_out_an_earlier_minute_file_leaves_the_daily_file_alone(tmp_path,
     far = pl.col("date") < date(2026, 3, 1)
     assert after.filter(far).equals(before.filter(far))
     assert set(store.read_minutes("SPY")["ts"].dt.date().unique()) == set(cal.trading_days(date(2026, 3, 16), date(2026, 3, 19)))
+
+
+def test_a_day_with_minutes_has_a_daily_price_after_the_daily_file_is_taken_out(tmp_path, store):
+    """Fifth reading: the daily file had replaced the prices the minutes had made; taken out, these days were left with minutes and without a daily price."""
+    I.import_file(put(tmp_path, bars(date(2026, 3, 2), 5, 1)), "underlying_minutes", "SPY", store=store)
+    made = store.read_daily("SPY")
+    I.import_file(daily_file(tmp_path, date(2026, 3, 2), date(2026, 3, 13)), "underlying_daily", "SPY", store=store)
+    assert not store.read_daily("SPY").filter(pl.col("date") <= date(2026, 3, 6)).equals(made)
+    I.import_file(daily_file(tmp_path, date(2026, 3, 11), date(2026, 3, 13), base=500.0), "underlying_daily", "SPY", store=store, meta={"fresh": True})
+    after = store.read_daily("SPY")
+    assert after["date"].to_list() == [*made["date"].to_list(), date(2026, 3, 11), date(2026, 3, 12), date(2026, 3, 13)]
+    assert after.filter(pl.col("date") <= date(2026, 3, 6)).select("open", "high", "low", "close").equals(made.select("open", "high", "low", "close"))
 
 
 def test_taking_out_an_earlier_daily_file_leaves_the_days_the_minutes_made(tmp_path, store):

@@ -96,7 +96,7 @@ function NewPortfolio() {
                 <td className="w-8"><Button size="iconSm" variant="ghost" onClick={() => setItems(items.filter((_, j) => j !== i))}><Trash2 /></Button></td>
               </tr>
             ))}
-            {!items.length && <tr><td colSpan={5} className="text-faint py-3">Add two or more strategies. Allocation is the share of portfolio equity each strategy sizes against; all of them draw on the same cash and buying power.</td></tr>}
+            {!items.length && <tr><td colSpan={5} className="text-faint py-3 !whitespace-normal">Add two or more strategies. Allocation is the share of portfolio equity each strategy sizes against; all of them draw on the same cash and buying power.</td></tr>}
           </tbody>
         </table>
         <div className="flex gap-2 p-2 border-t border-line">
