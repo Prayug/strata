@@ -888,8 +888,9 @@ class MarketStore:
 
     def note_asked(self, key: DatasetKey | None, asked: dict[tuple[date, str], int | None]) -> int:
         """Record that these (session, contract) pairs were asked for (again) at this moment: {(session, contract): `asked_ts`}. Only
-        pairs already in the index are touched, and only to an earlier moment; returns how many changed (the file is rewritten only then).
-        A download skips the pairs it holds, so without this the moment of a pair would depend on which request came first."""
+        pairs already in the index are touched, and only to an earlier moment; returns how many changed (only then is the file rewritten,
+        and the dataset gets a new version). A download skips the pairs it holds, so without this the moment of a pair would depend on
+        which request came first."""
         ip = self.dataset_dir(key) / "index.parquet" if key is not None else None
         known = {k: int(t) for k, t in asked.items() if t is not None}
         if ip is None or not known or not ip.exists():
@@ -904,6 +905,7 @@ class MarketStore:
                 idx = idx.with_columns(pl.when(earlier).then("_t").otherwise("asked_ts").alias("asked_ts")).drop("_t")
                 _atomic_parquet(idx, ip, compression="zstd")
                 self._dirty(key)
+                self.commit(key)  # here, because often nothing is downloaded after it that would
         return n
 
     def option_bar_index(self, sym: str, provider: str | None = None, dataset: DatasetKey | None = None) -> pl.DataFrame:

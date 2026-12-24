@@ -145,6 +145,26 @@ def test_the_order_of_downloads_and_questions_never_changes_a_decision(tmp_path,
         assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], pnl)], []), order
 
 
+@pytest.mark.parametrize("how", ["a question with nothing to download", "a download that finds every contract stored"])
+def test_a_moment_noted_without_a_download_is_a_new_version_of_the_store_at_once(tmp_path, monkeypatch, how):
+    """The strikes around 545 asked for at 13:15, then at 09:45: no price is downloaded, and yet a 10:00 entry has strikes now that it did
+    not have. Whether a result is out of date is read from the version written last, so this one is written at once."""
+    w = World(tmp_path, monkeypatch, 545.0)
+    w.band()
+    w.question("13:15", 545.0)
+    key = w.store.option_dataset("SPY", "trade")
+    was, before = w.store.head(key), w.decide()
+    if how.startswith("a question"):
+        got = w.question("09:45", 545.0)
+    else:
+        got = w.source.acquire("SPY", {D: [SRC.contract_from_occ(SRC.occ_symbol("SPY", D, "P", float(k)), asked_ts=et_epoch(D, "09:45")) for k in rng(542, 548)]})
+    assert got["requests"] == 0 and before[0] == "empty"
+    now = w.store.head(key)
+    assert [f for f in now["files"] if now["files"][f]["sha256"] != was["files"][f]["sha256"]] == ["index.parquet"] and now["version"] != was["version"]
+    assert w.store.manifest("SPY")["datasets"][key.id] == now["version"] == w.store.dataset_versions("SPY")[key.id]
+    assert w.decide()[0] == "confirmed"
+
+
 @pytest.mark.parametrize("pick", ["exact", "nearest", "at_least", "at_most"])
 def test_an_expiration_that_only_a_later_moment_asked_for_is_not_traded_at_an_earlier_one(tmp_path, monkeypatch, pick):
     """The band holds the contracts of the day itself. A 13:15 study asks for tomorrow's. At 10:00 a leg for tomorrow's expiration
