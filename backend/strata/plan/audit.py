@@ -741,10 +741,10 @@ def _priced_impossibly(t: dict) -> str:
         ends.append(shares * s + sum(q * m * _intrinsic(c, k, s) for c, k, q, m in legs))
     above = shares + sum(q * m for c, _k, q, m in legs if c)  # what one more dollar adds above the highest strike
     half = CENT / 2
-    nights = (_d(opts[0].get("expiration")) - _ny(int(t["entry_ts"])).date()).days
+    nights = (_d(opts[0].get("expiration")) - (_d(t["entry_date"]) if t.get("entry_date") else _ny(int(t["entry_ts"])).date())).days
     interest = abs(cash) * TOP_RATE * nights / 365
-    # on the last day the amounts are whole cents, and exactly nothing to lose is too good; with interest in them only more than a cent's rounding tells
-    if above > -1e-9 and cash + min(ends) > (half + (interest if cash < 0 else 0) if nights else -half):
+    # amounts in whole cents: exactly nothing to lose is too good. With interest on what was paid they are not, and only more than a cent's rounding tells
+    if above > -1e-9 and cash + min(ends) > (half + interest if cash < 0 and nights else -half):
         what = "at which it could not lose"
     elif above < 1e-9 and cash + max(ends) < -half - (interest if cash > 0 else 0) and not (shares and nights):
         what = "at which it could only lose"

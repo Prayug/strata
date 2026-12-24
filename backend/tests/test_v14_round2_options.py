@@ -452,11 +452,15 @@ def test_no_interest_pays_for_a_credit_as_large_as_the_spread(tmp_path):
 
 
 def test_the_check_calls_an_impossible_price_by_its_own_reading(tmp_path, monkeypatch):
-    """With the engine's own test switched off, the check withholds the collar at 494.91 and leaves the one at 495.21 alone."""
+    """With the engine's own test switched off, the check withholds the collar at 494.91 and leaves the one at 495.21 alone; and it withholds a spread sold for
+    exactly its width, 45 days before it ends, but not one sold for a cent less."""
     monkeypatch.setattr("strata.engine.engine.outside_its_value", lambda *a, **k: "")
     for call, status in ((11.70, "confirmed"), (12.00, "withheld")):
         rec = ask_weeks(held_for_weeks(tmp_path / str(call), {(500, "P"): 6.80, (502, "C"): call}), COLLAR, shares=100)
         assert rec["status"] == status, (call, rec["headline"])
+    legs = [leg({"type": "fixed", "strike": 495}, "put", "sell", id="short"), leg({"type": "fixed", "strike": 490}, "put", "buy", id="long")]
+    for low, status in ((1.00, "withheld"), (1.01, "confirmed")):
+        assert ask_weeks(held_for_weeks(tmp_path / f"spread{low}", {(495, "P"): 6.00, (490, "P"): low}), legs)["status"] == status, low
 
 
 # ============================================================================ shares sold in the last minute beside an option settled at the official close
