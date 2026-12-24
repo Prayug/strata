@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any, Callable, Iterable
 
@@ -150,6 +151,21 @@ def needed_pairs(record: dict, index: Any = None) -> list[Pair]:
     return sorted(out)
 
 
+def moments_asked(record: dict) -> dict[Pair, int | None]:
+    """{pair: when the record's trades first needed it} (store.INDEX_SCHEMA `asked_ts`): the entry's second on the session the
+    trade was opened, the open on the later sessions, where it was already held. A pair fetched for a trade opened at 13:15 is
+    then never offered to an entry of 10:00 on the same day."""
+    from strata.data.store import first_asked
+    root = str(record.get("symbol") or (record.get("plan") or {}).get("symbol") or "")
+    out: dict[Pair, int | None] = {}
+    for t in _trades(record):
+        entry = _day(t.get("entry_date")) or _session_of(t.get("entry_ts"))
+        for p in trade_pairs(t, root):
+            at = 0 if p[0] > entry else int(t["entry_ts"]) if t.get("entry_ts") is not None else None
+            out[p] = first_asked(out[p], at) if p in out else at
+    return out
+
+
 def _symbol(record: dict) -> str:
     return str(record.get("symbol") or (record.get("plan") or {}).get("symbol") or "").upper()
 
@@ -211,9 +227,10 @@ def choose_source(store, symbol: str):
     return srcs[0], None
 
 
-def _contracts(store, symbol: str, src, pairs: Iterable[Pair]) -> dict[date, list]:
-    """{session: [Contract]} for the pairs. A contract already defined in the dataset keeps its stored definition (so that
-    the definition written again with the bars is the same one); otherwise it is built from its OCC symbol."""
+def _contracts(store, symbol: str, src, pairs: Iterable[Pair], asked: dict[Pair, int | None] | None = None) -> dict[date, list]:
+    """{session: [Contract]} for the pairs, each with the moment it was asked for (`asked`; not recorded when it is not
+    named there). A contract already defined in the dataset keeps its stored definition (so that the definition written
+    again with the bars is the same one); otherwise it is built from its OCC symbol."""
     from strata.data.providers import sources as S
     pairs = list(pairs)
     key = store.option_dataset(symbol, "trade", src.name)
@@ -236,7 +253,7 @@ def _contracts(store, symbol: str, src, pairs: Iterable[Pair]) -> dict[date, lis
             else:
                 c = S.contract_from_occ(occ, source="constructed from the OCC symbol (a stored backtest needed it)")
             made[occ] = c
-        out.setdefault(d, []).append(c)
+        out.setdefault(d, []).append(replace(c, asked_ts=(asked or {}).get((d, occ))))
     return out
 
 
@@ -305,8 +322,10 @@ def _clean_report(rep: dict) -> dict:
     return out
 
 
-def fill(store, symbol: str, pairs: list[Pair], progress: Callable | None = None, should_cancel: Callable | None = None, source=None) -> dict:
-    """Download the option trade bars of `pairs` through the source's own `acquire` and return its report.
+def fill(store, symbol: str, pairs: list[Pair], progress: Callable | None = None, should_cancel: Callable | None = None, source=None,
+         asked: dict[Pair, int | None] | None = None) -> dict:
+    """Download the option trade bars of `pairs` through the source's own `acquire` and return its report. `asked` says when each
+    pair was needed (`moments_asked`); without it that is not recorded.
 
     Additive only: pairs already in the index are left out before the source is called (and the source skips them again),
     `force` is never passed, and nothing stored is deleted. Refused, with a plain sentence, in offline mode, without
@@ -329,7 +348,7 @@ def fill(store, symbol: str, pairs: list[Pair], progress: Callable | None = None
         rep = {"source": src.name, "symbol": symbol, "pairs_requested": 0, "pairs_cached": 0, "pairs_ok": 0, "pairs_empty": 0, "pairs_unavailable": 0,
                "pairs_failed": 0, "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
     else:
-        rep = src.acquire(symbol, _contracts(store, symbol, src, todo), progress, should_cancel)  # never force: additive only
+        rep = src.acquire(symbol, _contracts(store, symbol, src, todo, asked), progress, should_cancel)  # never force: additive only
     rep["pairs_already_stored"] = len(pairs) - len(todo)
     return _clean_report(rep)
 
@@ -477,7 +496,7 @@ def run_job(payload: dict, progress: Callable | None = None, should_cancel: Call
         else:
             pairs = [(_day(d), o) for d, o in s["missing"]]
             progress(0.0, f"fetching the prices of {_plural(len(pairs), 'contract-day')}")
-            rep = fill(store, s["symbol"], pairs, lambda f, m="": progress(0.8 * f, m), should_cancel)
+            rep = fill(store, s["symbol"], pairs, lambda f, m="": progress(0.8 * f, m), should_cancel, asked=moments_asked(rec))
             left = len(missing_pairs(rec, store))
             out = {"fetched": rep, "pairs_missing_before": s["pairs_missing"], "pairs_missing_after": left, "result_id": None}
             if should_cancel and should_cancel():

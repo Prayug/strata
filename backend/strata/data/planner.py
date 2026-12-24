@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import math
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
@@ -23,7 +24,7 @@ import polars as pl
 
 from strata.core import calendar as cal
 from strata.data.providers import sources as S
-from strata.data.store import INTRADAY_RES, DatasetKey, MarketStore
+from strata.data.store import INTRADAY_RES, DatasetKey, MarketStore, first_asked
 from strata.engine import expr as X
 from strata.engine.conditions import extra_symbols, walk_leaves
 from strata.engine.models import BacktestConfig, CondNode, LegSpec, StrategyConfig
@@ -661,13 +662,28 @@ def _pick_expiration(avail: list[date], d: date, leg: dict) -> date | None:
     return None if e is None else from_day_num(int(e))
 
 
+def _add_contracts(cur: list[S.Contract], new: list[S.Contract]) -> None:
+    """Add contracts to a session's list. One that is there already keeps the earlier of the two moments it was asked for."""
+    at = {c.occ: i for i, c in enumerate(cur)}
+    for c in new:
+        i = at.get(c.occ)
+        if i is None:
+            at[c.occ] = len(cur)
+            cur.append(c)
+        else:
+            cur[i] = replace(cur[i], asked_ts=first_asked(cur[i].asked_ts, c.asked_ts))
+
+
 def trade_contracts(source: S.OptionBarSource, client, store: MarketStore, sym: str, legs: list[dict], sig: dict, hold: int, widen: int = 0) -> tuple[dict[date, list[S.Contract]], list[str]]:
     """The (session, contract) pairs one signal needs: the contracts its legs could select at
     the signal, on the entry session and every session the position can stay open.
 
     Point-in-time: expirations must be on or after the signal session, strikes are chosen
     around the underlying price AT THE SIGNAL, and a contract only counts as existing on a
-    session if it traded there (decided by its bars, not by today's listing status)."""
+    session if it traded there (decided by its bars, not by today's listing status). Each pair
+    carries the moment it was asked for: the signal's second on its own session, so that no
+    earlier entry of that session is offered a strike this price chose, and the open on the
+    later sessions, where the position is already held."""
     d, price = sig["date"], float(sig["price"])
     notes: list[str] = []
     vix = None
@@ -717,8 +733,8 @@ def trade_contracts(source: S.OptionBarSource, client, store: MarketStore, sym: 
         chosen = [c for c in chosen if c.strike in keep]
         for s_ in sessions:
             if s_ <= exp:
-                cur = wanted.setdefault(s_, [])
-                cur += [c for c in chosen if c not in cur]
+                asked = 0 if s_ > d else int(sig["t"]) if sig.get("t") is not None else None
+                _add_contracts(wanted.setdefault(s_, []), [replace(c, asked_ts=asked) for c in chosen])
     return wanted, notes
 
 
@@ -766,8 +782,7 @@ def acquire_trades(store: MarketStore, req: dict, signals: list[dict], source_na
             w, n = trade_contracts(src, client, store, sym, opt["legs"], sig, int(opt["hold_sessions"]), int((widen or {}).get(sig["date"], 0)))
             notes += n
             for d, cs in w.items():
-                cur = wanted.setdefault(d, [])
-                cur += [c for c in cs if c not in cur]
+                _add_contracts(wanted.setdefault(d, []), cs)
     est = src.estimate(wanted, sym)
     large = est["est_bytes"] > LARGE_BYTES or est["est_seconds"] > LARGE_SECONDS or est["requests"] > LARGE_REQUESTS
     rep = {"source": src.name, "label": src.label, "signals_in_window": len(inside), "signals_outside_window": len(outside), "window": [a.isoformat(), b.isoformat()],
@@ -775,8 +790,14 @@ def acquire_trades(store: MarketStore, req: dict, signals: list[dict], source_na
     if large and not approve_large:
         return {**rep, "needs_approval": True}
     sub = (lambda f, m: progress(0.3 + 0.7 * f, m)) if progress else None
-    rep["result"] = src.acquire(sym, wanted, sub, should_cancel) if est["pairs_to_fetch"] else {"pairs_requested": est["pairs_requested"], "pairs_cached": est["pairs_cached"], "pairs_ok": 0, "pairs_empty": 0,
-                                                                                               "pairs_unavailable": 0, "pairs_failed": 0, "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
+    if est["pairs_to_fetch"]:
+        rep["result"] = src.acquire(sym, wanted, sub, should_cancel)
+    else:
+        # Nothing to download. A stored pair that a later signal had asked for becomes known at this signal's own second: to the caller
+        # it is a contract it did not have before, so it is counted with the pairs obtained and not with those it could use already.
+        n = store.note_asked(store.option_dataset(sym, "trade", src.name), S.moments_of(wanted))
+        rep["result"] = {"pairs_requested": est["pairs_requested"], "pairs_cached": est["pairs_cached"] - n, "pairs_ok": n, "pairs_empty": 0, "pairs_unavailable": 0, "pairs_failed": 0,
+                         "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
     return rep
 
 
@@ -812,7 +833,7 @@ def signal_readiness(store: MarketStore, cfg: BacktestConfig | dict, signals: li
 
     The result is what the stored data supports, not a promise: a run can still take fewer trades (capital, position
     limits). It cannot take more. Nothing is downloaded and nothing is modelled."""
-    from strata.engine.market import DayChain, UnderlyingSeries, day_num, expand_trade_bars, from_day_num
+    from strata.engine.market import DayChain, UnderlyingSeries, contract_key, day_num, expand_trade_bars, from_day_num
     from strata.engine.selection import _choose_expiration, dte_tolerance, select_contracts
     cfg = BacktestConfig.model_validate(cfg) if isinstance(cfg, dict) else cfg
     strat = cfg.strategies[0]
@@ -889,6 +910,22 @@ def signal_readiness(store: MarketStore, cfg: BacktestConfig | dict, signals: li
             else:
                 row(sig, "missing", STATUS_TEXT["missing"])
             continue
+        o, c = cal.session_bounds(d)
+        t_open, t_close = int(o.timestamp()), int(c.timestamp())
+        sig_t = int(sig.get("t") or t_open)
+        ready = sig_t + float(ex.latency_seconds)
+        ticks, t = [], sig_t
+        while t <= t_close:
+            ticks.append(t)
+            if t - sig_t >= wait:
+                break
+            t += step
+        # only contracts that had been asked for by the end of the entry window (DayChain.known_at): one that a later signal of the day
+        # chose is not known here, and this signal has to ask for it itself
+        day = day.filter(pl.col("asked_ts").fill_null(0) <= (ticks[-1] if ticks else sig_t))
+        if day.is_empty():
+            row(sig, "missing", "the option trade data stored for the session was chosen from a later price of that day, which this signal could not know: it asks for its own contracts")
+            continue
         today_n = int(day_num(d))
         traded = day.filter(pl.col("status") == "ok")
         need_exp, miss, far = set(), None, False
@@ -919,16 +956,6 @@ def signal_readiness(store: MarketStore, cfg: BacktestConfig | dict, signals: li
                 else:
                     row(sig, "expiration", f"no {'exact ' if exact else ''}{miss.dte}DTE {kind_} expiration is stored for the session (stored: {', '.join(str(x) + 'DTE' for x in have[:8]) or 'none'})")
             continue
-        o, c = cal.session_bounds(d)
-        t_open, t_close = int(o.timestamp()), int(c.timestamp())
-        sig_t = int(sig.get("t") or t_open)
-        ready = sig_t + float(ex.latency_seconds)
-        ticks, t = [], sig_t
-        while t <= t_close:
-            ticks.append(t)
-            if t - sig_t >= wait:
-                break
-            t += step
         bars = store.read_option_bars(sym, d, dataset=ds)
         bars = bars.filter(pl.col("expiration").is_in(sorted(need_exp))) if bars is not None else pl.DataFrame()
         entry, why = None, ""
@@ -939,16 +966,19 @@ def signal_readiness(store: MarketStore, cfg: BacktestConfig | dict, signals: li
             if not df.is_empty():
                 ch = DayChain(df, cfg.capital.risk_free_rate)
                 ch.kind, ch.complete = "trades", complete
+                every = by_day[d]
+                keys = contract_key(every["expiration"].cast(pl.Int32).to_numpy(), (every["right"] == "C").to_numpy(), every["strike"].to_numpy())
+                asked = every["asked_ts"].fill_null(0).to_numpy()
                 for tk in ticks:
                     if tk < ready:
                         continue
-                    si = ch.snapshot_at(tk)
-                    if si < 0 or tk - int(ch.snap_ts[si]) > max_age:
+                    now, si = ch.known_at(tk, keys, asked)
+                    if now is None or si < 0 or tk - int(now.snap_ts[si]) > max_age:
                         continue
                     spot = ser.price_at(tk, d)
-                    sel, why, _det = select_contracts(ch, si, list(strat.legs), float(spot), d, max_age)
+                    sel, why, _det = select_contracts(now, si, list(strat.legs), float(spot), d, max_age)
                     if sel is not None:
-                        entry = (tk, [(x.leg.right, float(x.strike), from_day_num(int(x.expiration)), int(tk - ch.quote_ts[x.row])) for x in sel if x.row >= 0])
+                        entry = (tk, [(x.leg.right, float(x.strike), from_day_num(int(x.expiration)), int(tk - now.quote_ts[x.row])) for x in sel if x.row >= 0])
                         break
         if entry is None:
             # the engine's reason is read against what is STORED for the session, so that a contract that exists in the store
@@ -1024,10 +1054,10 @@ def unpriced_signals(store: MarketStore, cfg: BacktestConfig | dict, signals: li
     A signal counts as priced when the engine's own selection, with the run's execution settings, finds the contract it
     asked for with a print inside the entry window and the exit window covered (`signal_readiness` status "trades").
     Everything else (a contract or an expiration that is not stored, a stale print, an uncovered exit, a session held in
-    part or not at all) goes to the acquisition step, which decides what can actually be fetched."""
+    part or not at all) goes to the acquisition step, which decides what can actually be fetched. Signal by signal: of two on
+    one day, the one that is priced does not answer for the other."""
     rd = signal_readiness(store, cfg, signals, provider)
-    ready = {r["date"] for r in rd["rows"] if r["status"] in READY}
-    return [s for s in signals if s["date"].isoformat() not in ready]
+    return [s for s, r in zip(signals, rd["rows"]) if r["status"] not in READY]
 
 
 def trade_coverage(store: MarketStore, req: dict, signals: list[dict], provider: str | None = None, cfg: BacktestConfig | dict | None = None) -> dict:
@@ -1073,6 +1103,8 @@ def trade_coverage(store: MarketStore, req: dict, signals: list[dict], provider:
         if d.isoformat() in part:
             bad.setdefault("the provider's option trade history for the session is incomplete (it starts late, stops early or is absent)", []).append(d)
             continue
+        if s.get("t") is not None:  # only what had been asked for by the signal (see signal_readiness)
+            day = day.filter(pl.col("asked_ts").fill_null(0) <= int(s["t"]))
         targets = leg_targets(opt["legs"], float(s["price"]), None, step)
         reason = None
         for leg in opt["legs"]:
