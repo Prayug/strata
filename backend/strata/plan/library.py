@@ -44,7 +44,7 @@ NY = I.NY
 GROUP_GAP_SECONDS = 30 * 60
 MAX_SESSIONS_SHOWN = 10
 RECORDS_KEPT = 8
-GROUP_ID = re.compile(r"^[cstrp][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from; p: a practice set
+GROUP_ID = re.compile(r"^[cstrpk][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from; p: a practice set; k: known answers checked on one day
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,7}$")
 USES_LABEL = re.compile(r"of result ([0-9a-f]{12})\b")
 KINDS = ("study", "backtest", "practice", "conversation", "notebook", "run")
@@ -52,6 +52,7 @@ SOURCE_LABELS = {
     "claude_code": "Claude Code, through the MCP server",
     "website": "the website's own research assistant",
     "website_page": "you, from a page of this website",  # origin.by "page": a button on a page (users r2 A9); `source` stays "website"
+    "website_check": "you, with the page Check the numbers",  # origin.by "check" (strata.plan.checkup)
     "command_line": "the strata.plan command line",
     "not_recorded": "not recorded: results stored before Strata kept where they came from do not say",
     "older_notebook": "a notebook in the website",
@@ -258,8 +259,8 @@ def _source_of(origin: Any) -> tuple[str, str]:
     via = origin.get("via")
     if via == "mcp":
         return "claude_code", ASKED_FROM_WEBSITE if origin.get("conversation") else SOURCE_LABELS["claude_code"]
-    if via == "website" and origin.get("by") == "page":
-        return "website", SOURCE_LABELS["website_page"]
+    if via == "website" and origin.get("by") in ("page", "check"):
+        return "website", SOURCE_LABELS[f"website_{origin['by']}"]
     if via in ("website", "command_line"):
         return via, SOURCE_LABELS[via]
     return "not_recorded", SOURCE_LABELS["not_recorded"]
@@ -299,6 +300,7 @@ def _result_entry(h: dict) -> dict:
             "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid),
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
+            "check": (origin or {}).get("by") == "check",
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
             "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
@@ -467,6 +469,8 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
     n = len(es)
     if how == "practice":
         return es[0]["title"], "Decided by you, in Practice."
+    if how == "check":
+        return f"Questions with a known answer, asked on {I.day_words(str(started)[:10])}", "Asked by the page Check the numbers, to see whether the known answer comes out."
     if how == "time":
         runs = es[0]["kind"] == "run"
         if runs:
@@ -488,7 +492,7 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
         note = "Made in one Claude Code session, through the MCP server."
     elif source == "command_line":
         note = "Made in one run of the strata.plan command line."
-    elif asked and all((e.get("_origin") or {}).get("by") == "page" for e in asked):
+    elif asked and all((e.get("_origin") or {}).get("by") in ("page", "check") for e in asked):
         note = "Made by you, from a page of this website."  # never "the website's research assistant" for a button (users r2 A9)
     else:
         note = "Made in one session of the website's research assistant."
@@ -516,7 +520,9 @@ def _group_all(items: list[dict]) -> list[dict]:
             put("c" + e["_id"], e, "conversation")
         elif e["kind"] == "practice":
             put("p" + e["_id"], e, "practice")
-        elif e["kind"] in ("study", "backtest") and o and o.get("by") == "page":
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") == "check" and not e.get("_again"):
+            put("k" + str(e["created"])[:10].replace("-", ""), e, "check")
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") in ("page", "check"):
             by_page.append(e)  # V13 fix9: grouped below by the result it was run again from, never by the browser's session
         elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
             put("c" + str(o["conversation"]), e, "conversation")
@@ -562,6 +568,8 @@ def _group_all(items: list[dict]) -> list[dict]:
         n = len(es)
         if how[gid] == "practice":
             label = f"A practice set: {es[0]['title']}"
+        elif how[gid] == "check":
+            label = "Questions with a known answer, asked again"
         elif how[gid] == "time":
             what = "older runs" if es[0]["kind"] == "run" else "results"
             label = (f"Grouped by time: {n} {what if n != 1 else what[:-1]} made {_day_span(started, ended)}, each within 30 minutes of the one before"
@@ -571,7 +579,7 @@ def _group_all(items: list[dict]) -> list[dict]:
             first = head or es[0]
             kind_words = {"conversation": "A conversation with Claude Code", "notebook": "A notebook"}.get(first["kind"], None)
             if kind_words is None:
-                by_page = all((e.get("_origin") or {}).get("by") == "page" for e in es)
+                by_page = all((e.get("_origin") or {}).get("by") in ("page", "check") for e in es)
                 kind_words = "One Claude Code session" if source == "claude_code" else ("One run of the command line" if source == "command_line"
                                                                                         else "Made by you, from a page of this website" if by_page
                                                                                         else "One session of the website's research assistant")
@@ -631,6 +639,21 @@ def _lead_of(rec: dict) -> str:
     return said["lead"] if said else ""
 
 
+def _short_of(rec: dict) -> str:
+    try:
+        from strata.plan import drift
+        return drift.figure(rec)
+    except Exception:  # noqa: BLE001  (a record of another version is listed by its sentence)
+        return ""
+
+
+def _took(rec: dict) -> float:
+    """How long it was calculated for, in seconds, as its record says; 0 when it does not."""
+    s = rec.get("seconds") if isinstance(rec.get("seconds"), dict) else {}
+    s = {k: float(v) for k, v in s.items() if isinstance(v, (int, float))}
+    return round(s["total"] if "total" in s else sum(s.values()), 2)
+
+
 def _record_facts(p: Path, sig) -> dict | None:
     hit = _facts_of_file.get(str(p))
     if hit is not None and hit[:2] == sig:
@@ -646,7 +669,7 @@ def _record_facts(p: Path, sig) -> dict | None:
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
     f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "short": _short_of(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
          "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
@@ -743,7 +766,7 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
 
 def _newer(old: dict, new: dict) -> dict:
     """What an older result says of the newest one of the same plan: where it is, and what was different when it was calculated."""
-    ways = [f"by engine {new['engine']}"] if new["engine"] and new["engine"] != old["engine"] else []
+    ways = [f"by version {new['engine']} of the calculation"] if new["engine"] and new["engine"] != old["engine"] else []
     if old["data"] and new["data"] != old["data"]:
         ways.append("on the data stored by then")
     if not ways and new["code"] != old["code"]:
@@ -822,18 +845,20 @@ def _state(e: dict) -> str:
 
 
 def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
-            state: str | None = None) -> dict:
+            state: str | None = None, recent: bool = False) -> dict:
     """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
     both kinds of result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
-    with its full count."""
+    with its full count. `recent` leaves out what the page Check the numbers calculated: a short list of the last answers is for what was asked."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
     if not 1 <= int(limit) <= 10_000 or int(offset) < 0:
         raise LibraryError("invalid", "`limit` is 1 to 10,000 and `offset` is 0 or more.")
     items, groups = _all()
+    if recent:
+        items = [e for e in items if not e.get("check")]
     if kind == "result":
         items = [e for e in items if e["kind"] in ("study", "backtest")]
     elif kind and kind != "all":

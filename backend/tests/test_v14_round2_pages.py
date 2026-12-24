@@ -60,7 +60,7 @@ def test_the_route_takes_the_filters(api, monkeypatch):  # noqa: F811
     asked = {}
     monkeypatch.setattr(L, "entries", lambda *a, **k: asked.update(k) or {"entries": []})
     assert api.get("/api/lib/entries", params={"q": "x", "symbol": "ES", "by": "page", "state": "data", "limit": 5000}).status_code == 200
-    assert asked == {"symbol": "ES", "by": "page", "state": "data"}
+    assert asked == {"symbol": "ES", "by": "page", "state": "data", "recent": False}
 
 
 def test_option_ideas_are_told_the_years_they_were_really_tried_on(monkeypatch, lab):  # noqa: F811

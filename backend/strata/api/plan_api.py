@@ -100,7 +100,7 @@ def plan_check(req: PlanReq):
     return _tool(_kit().call("check_plan", {"plan": req.plan}))
 
 
-def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Optional[list[str]] = None) -> Optional[dict]:
+def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Optional[list[str]] = None, who: str = "page") -> Optional[dict]:
     """Run a plan (a study, a backtest, or either on futures) that was changed from the stored result `source`, so that the new
     result names it in its origin (`run_again_from`, with what was changed), as the toolkit's own run_again does after missing
     prices are fetched; when `source` cannot be named, the answer's `not_linked` says why and the plan is run all the same. A new
@@ -120,7 +120,7 @@ def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Opt
             return kit._run_futures(node, question, TK._uses_of(plan), **how)
         return run(node, node.kind, question, TK._uses_of(plan), reuse=True, **how)
     by = getattr(kit, "made_by", None)  # a person's button on a page, not the website's assistant (users r2 A9)
-    with (by("page") if by else contextlib.nullcontext()):
+    with (by(who) if by else contextlib.nullcontext()):
         out = safely(go)
     return kit._answer(out["record"]) if "record" in out else out
 

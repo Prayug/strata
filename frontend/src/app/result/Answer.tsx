@@ -8,6 +8,7 @@ import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
 import { against, levelOf, staleNotice } from "../stale";
+import { Difference } from "../recheck/Difference";
 import { basis, changesFrom, mainFigure } from "./words";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -48,7 +49,7 @@ function OutOfDate({ v }: { v: ResultView }) {
     <div className="old" data-testid="stale-note" data-level={levelOf(v.stale) ?? ""} role="note">
       <p>
         {staleNotice(v.stale)}{" "}
-        {newer ? <><span className="q">{newer.text}</span> <Link className="lnk" to={newer.href} data-testid="stale-newer">Open the newer calculation</Link></>
+        {newer ? <><span className="q">{newer.text}</span> <Difference now={newer.id} than={v.id} /> <Link className="lnk" to={newer.href} data-testid="stale-newer">Open the newer calculation</Link></>
           : st.can_rerun && plan
           ? <><span className="q">A new calculation is saved beside this one.</span> <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
               onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button></>
@@ -66,7 +67,9 @@ const isResult = (e: Entry | null | undefined) => !!e && e.ref.startsWith("resul
 export const entryHref = (e: Entry) => (isResult(e) ? `/r/${refId(e.ref)}` : e.href);
 
 function Lineage({ v }: { v: ResultView }) {
-  const from = v.neighbours?.run_again_from ?? null, later = v.neighbours?.run_again_as ?? [];
+  const from = v.neighbours?.run_again_from ?? null;
+  // the newer calculation the notice above already leads to is not said a second time
+  const later = (v.neighbours?.run_again_as ?? []).filter((e) => !(staleOf(v.stale) && isResult(e) && refId(e.ref) === v.newer?.id));
   const st = useLocation().state as { reused?: boolean; id?: string } | null;
   const reused = !!st?.reused && st.id === v.id;
   if (!from && !later.length && !reused) return null;
@@ -88,7 +91,8 @@ function ChangedFrom({ v, from }: { v: ResultView; from: Entry }) {
   return (
     <p data-testid="lineage-source">
       {changes === null ? "Changed from an earlier result." : changes.length ? <>Changed: <b>{changes.map(cap).join("; ")}</b>.</> : "The same plan as an earlier result, calculated again."}
-      {then && now && <span data-testid="lineage-figures"> Before: {then}. Now: {now}.</span>}
+      {then && now && <span data-testid="lineage-figures"> Before: {then}. Now: {now}.</span>}{" "}
+      {changes && !changes.length && <Difference now={v.id} than={refId(from.ref)} />}
       {changes && !changes.length && engines && <span> The calculation went from version {old!.engine_version} to {v.engine_version}.</span>}{" "}
       <Link className="lnk" to={entryHref(from)} title={from.title || refId(from.ref)}>Open the earlier one</Link>
       {compare && <> <span className="q">·</span> <Link className="lnk" to={`/compare?ids=${refId(from.ref)},${v.id}`}>Compare the two</Link></>}

@@ -2,6 +2,8 @@
    (backend/strata/plan/affected.py), and its own reasons in full; these are the words of the level, in one place for every page. */
 export const LEVELS = ["affected", "data", "recheck", "report", "older"] as const;
 export type Level = (typeof LEVELS)[number] | "unknown";
+/** The levels at which a new calculation may say something else. */
+export const CAN_CHANGE: readonly string[] = ["affected", "data", "recheck"];
 
 /** null: nothing is known against the result. "unknown": an answer that carries no level (an older server). */
 export function levelOf(stale: unknown): Level | null {

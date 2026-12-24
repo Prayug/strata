@@ -50,7 +50,7 @@ export function Work({ onExpand }: { onExpand: () => void }) {
 
 export function Sidebar({ onSearch, onExpand, narrow, offline }: { onSearch: () => void; onExpand: () => void; narrow: boolean; offline: boolean }) {
   const { pathname } = useLocation();
-  const entries = useEntries({ limit: 12 });
+  const entries = useEntries({ limit: 12, recent: true });
   useLibraryLive();
   const recent = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.href).slice(0, 6), [entries.data]);
   const tool = TOOLS.flatMap((g) => g.items).find((p) => isAt(p, pathname));

@@ -22,6 +22,7 @@ const Library = page(() => import("@/app/library/Library"));
 const Result = page(() => import("@/app/result/ResultPage"));
 const Conversation = page(() => import("@/app/conversation/Conversation"));
 const Investigation = page(() => import("@/pages/v12/Investigation"));
+const Check = page(() => import("@/app/recheck/CheckPage"));
 const Compare = page(() => import("@/app/compare/ComparePage"));
 // V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
 const Discover = page(() => import("@/app/lab/LabPage"));
@@ -133,6 +134,7 @@ const router = createBrowserRouter([
       { path: "c/:sid", element: S(Conversation) },
       { path: "i/:gid", element: S(Investigation) },
       { path: "compare", element: S(Compare) },
+      { path: "check", element: S(Check) },
       { path: "discover", element: S(Discover) },
       { path: "futures", element: S(Futures) },
       { path: "account", element: S(Account) },

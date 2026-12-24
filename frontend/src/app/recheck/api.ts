@@ -1,0 +1,67 @@
+/* "Check the numbers": earlier answers and questions with a known answer, calculated again (backend/strata/plan/checkup.py). */
+import { useQuery } from "@tanstack/react-query";
+import { api, ApiError, queryClient } from "@/lib/api";
+import { int, plural } from "@/pages/v12/format";
+import { WORK_KEY } from "../work";
+
+export type Answer = { id: string; href: string; title: string; question: string; created: string; kind: string; status: string; said: string };
+export type OlderRow = Answer & {
+  state: "open" | "done"; level: string;
+  stale?: { reasons?: string[]; level?: string }; can_rerun?: boolean; failed?: string | null;   // open: why it may change
+  now?: Answer; differs?: boolean | null; words?: string | null;                                 // done: the later answer and what differs
+};
+export type KnownRow = { id: string; group: "odds" | "options" | "futures"; question: string; should: string; is: string | null; state: "same" | "differs" | "withheld" | "open" | "lacking"; lacks: string | null; failed: string | null;
+  result: { id: string; href: string; created: string } | null };
+export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; seconds: number };
+export type Known = { recorded: string; rows: KnownRow[]; same: number; differs: number; withheld: number; open: number; lacking: number };
+export type Checkup = { running: { id: string; title: string; done: number; total: number; now: string; started: number; stopping: boolean } | null; older: Older; known: Known };
+
+export type DriftRow = { date: string; was: string | null; now: string | null; by: number | null; then_n: number | null; now_n: number | null };
+export type Drift = { words: string; differs: boolean | null; unit?: string; same?: number; gone?: number; new?: number; changed?: number; rows: DriftRow[];
+  money?: { then: number; now: number; gone: number; new: number; changed: number; explained: boolean } | null };
+
+export const CHECK_KEY = ["checkup"];
+/** Rows whose two records the server has not laid side by side yet: it does a few at each request. */
+const unread = (c?: Checkup) => !!c?.older.rows.some((r) => r.state === "done" && r.words == null);
+export const useCheckup = () =>
+  useQuery({ queryKey: CHECK_KEY, queryFn: () => api.get<Checkup>("/api/checkup"), retry: false, refetchInterval: (q) => (q.state.data?.running ? 1000 : unread(q.state.data) ? 300 : false) });
+export const useDrift = (now: string, than: string, on: boolean) =>
+  useQuery({ queryKey: ["drift", now, than], queryFn: () => api.get<Drift>(`/api/lib/results/${now}/drift/${than}`), enabled: on, retry: false, staleTime: Infinity });
+
+/** Start a check. What went wrong in words, or null. */
+export async function startCheck(what: "older" | "known", scope: "can_change" | "all" = "can_change"): Promise<string | null> {
+  try {
+    await api.post("/api/checkup/run", { what, scope });
+    return null;
+  } catch (e) {
+    return e instanceof ApiError ? e.message : "The check could not be started.";
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: CHECK_KEY });
+    void queryClient.invalidateQueries({ queryKey: WORK_KEY });
+  }
+}
+
+/** Where the saved answers stand, in a sentence or two. */
+export function olderLead(o: Older): string {
+  if (!o.saved) return "Nothing is saved yet, so there is nothing to check.";
+  const done = o.rows.filter((r) => r.state === "done"), differs = done.filter((r) => r.differs).length, same = done.filter((r) => r.differs === false).length;
+  const out: string[] = [];
+  if (done.length) out.push(`${plural(done.length, "earlier answer")} ${done.length === 1 ? "was" : "were"} calculated again: ${differs ? `${int(differs)} came out differently` : "none came out differently"}${same && differs ? `, ${int(same)} the same` : ""}.`);
+  if (!o.open) return [...out, done.length ? "Nothing else is out of date." : `${o.saved === 1 ? "The one saved answer is" : `All ${int(o.saved)} saved answers are`} up to date: calculated by this version, on the prices stored now.`].join(" ");
+  const more = done.length ? "more " : "";
+  if (o.can_change) out.push(`${int(o.can_change)} ${more}of your ${plural(o.saved, "saved answer")} can change: a correction applies to ${o.can_change === 1 ? "it" : "them"}, or the stored prices have grown or changed since.`);
+  const old = o.open - o.can_change;
+  if (old) out.push(`${o.can_change ? `Another ${int(old)}` : `${int(old)} ${more}of your ${plural(o.saved, "saved answer")}`} ${old === 1 ? "was" : "were"} made by an earlier version. No known mistake reaches ${old === 1 ? "it" : "them"}.`);
+  return out.join(" ");
+}
+
+/** What the questions with a known answer show here. */
+export function knownLead(k: Known): string {
+  const n = k.rows.length, asked = k.same + k.differs + k.withheld;
+  if (k.lacking === n) return `None of the ${int(n)} can be asked here: the prices they were worked out from are not stored on this Mac.`;
+  const out: string[] = [];
+  if (asked) out.push(k.differs || k.withheld ? `${int(k.same)} of ${int(asked)} came out as they should; ${int(k.differs + k.withheld)} did not.` : asked === 1 ? "The one asked so far came out as it should." : `All ${int(asked)} came out as they should.`);
+  if (k.open) out.push(`${int(k.open)} ${asked ? "more " : ""}can be asked on the prices stored here.`);
+  if (k.lacking) out.push(`${int(k.lacking)} ${k.lacking === 1 ? "needs" : "need"} prices that are not stored here.`);
+  return out.join(" ");
+}

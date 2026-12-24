@@ -8,7 +8,7 @@ import { refId, useEntries, useLibraryLive, type Entry, type EntryKind, type Gro
 import { int, isSimulatedSymbol, makerWords, plural, whenRange, whenShort } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { useChoice } from "../choice";
-import { AGE, levelOf, staleLine, type Level } from "../stale";
+import { AGE, CAN_CHANGE, levelOf, staleLine, type Level } from "../stale";
 import "./library.css";
 
 const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["practice", "Practice", "practice"], ["conversation", "Conversations", "conversations"]];
@@ -98,7 +98,8 @@ export default function Library() {
   return (
     <div className="pg lib" data-testid="library" onKeyDown={walk}>
       <h1 className="pg-h">Library</h1>
-      <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, under <Link to="/discover">Lab findings</Link>.</p>
+      <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, under <Link to="/discover">Lab findings</Link>.{" "}
+        {ages.some((s) => CAN_CHANGE.includes(s)) && <><Link to="/check" data-testid="library-check">Check the numbers</Link> calculates those again that may have changed.</>}</p>
 
       <div className="find-bar">
         <input ref={find} className="find-in" type="search" value={q} onChange={(e) => later({ q: e.target.value, pages: null })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />

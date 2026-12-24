@@ -1459,7 +1459,7 @@ def test_what_differs_between_two_results_of_one_plan_is_said(kit):
     stored_at(kit, new, "2026-12-03T15:00:00+00:00")
     assert newer_of(old)["text"] == "The same plan was calculated again on 3 Dec 2026, on the data stored by then."
     stored_at(kit, old, "2026-12-01T15:00:00+00:00", engine_version="7.2.4")
-    assert newer_of(old)["text"] == f"The same plan was calculated again on 3 Dec 2026, by engine {AF.current()} and on the data stored by then."
+    assert newer_of(old)["text"] == f"The same plan was calculated again on 3 Dec 2026, by version {AF.current()} of the calculation and on the data stored by then."
     stored_at(kit, new, "2026-12-03T15:00:00+00:00", status="withheld")
     got = newer_of(old)
     assert got["status"] == "withheld" and got["text"].endswith("by then. That result is withheld.")

@@ -45,7 +45,7 @@ export default function Home() {
   const box = useRef<AskBoxHandle>(null);
   const starters = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000 });
   const futures = useOverview();
-  const entries = useEntries({ limit: 12 });
+  const entries = useEntries({ limit: 12, recent: true });
   const fresh = useLibraryLive();
   const run = useRun();
   const chosen = useAskStatus().data?.chosen;

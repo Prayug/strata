@@ -26,7 +26,8 @@ several side by side; **Check against account rules** takes a backtest to that p
 
 **When something is missing.** A page says what is not there and has the button for it. **Data** shows what is stored and gets more
 (some of it free). **Futures** can load a sample of one quarter with one click. **Settings** says which assistant answers and what
-each one costs. A result marked *out of date* is kept as it was; the note says why, and **Run it again** makes a new one beside it.
+each one costs. A result marked *out of date* is kept as it was; the note says why, and **Run it again** makes a new one beside it. **Check
+the numbers** (in *All tools*, or from the Library) does that for all of them at once and names the days and trades that came out differently.
 
 **Your things.** Results, conversations and practice sets are files in the data folder named at the bottom of Settings. One copy of
 Strata uses a data folder at a time; a second one waits and says which copy has it. More about the application, its updates and

@@ -401,10 +401,11 @@ export const qs = (o: Record<string, string | number | null | undefined>) => {
   return s ? `?${s}` : "";
 };
 
-export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string }
+/** `recent`: without what the page "Check the numbers" calculated: a short list of the last answers is for what was asked. */
+export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string; recent?: boolean }
 /** The research library, newest first. Keeps the previous answer on screen while a new search loads. */
 export function useEntries(p: EntriesQuery = {}) {
-  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "" };
+  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "", recent: p.recent ? "true" : "" };
   return useQuery({
     queryKey: ["v12", "entries", params],
     queryFn: () => api.get<EntriesResponse>(`/api/lib/entries${qs(params)}`),

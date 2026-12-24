@@ -1,7 +1,7 @@
 /* Where everything is: one list of pages, one name for each, used by the sidebar, the tools page, ⌘K and the "g" shortcuts.
    A page added to Strata is added here once. Old addresses keep working (main.tsx); `match` says which of them light up an entry. */
 import {
-  BarChart3, Blocks, BookOpenText, BrainCircuit, Briefcase, ChartCandlestick, CircleHelp, Code2, Compass, Crosshair, Database, FlaskConical, FolderOpen, Grid3x3,
+  BadgeCheck, BarChart3, Blocks, BookOpenText, BrainCircuit, Briefcase, ChartCandlestick, CircleHelp, Code2, Compass, Crosshair, Database, FlaskConical, FolderOpen, Grid3x3,
   Library as LibraryIcon, Microscope, PlayCircle, Scale, Settings as SettingsIcon, ShieldCheck, Sigma, Snowflake, Wrench, Waves,
 } from "lucide-react";
 
@@ -38,6 +38,7 @@ export const TOOLS: { id: string; label: string; what: string; items: Place[] }[
     { to: "/ide", label: "Strategy code", icon: Code2, key: "i", what: "Write a strategy as code" },
   ] },
   { id: "validate", label: "Check a strategy harder", what: "Older runs, optimisation and forward tests", items: [
+    { to: "/check", label: "Check the numbers", icon: BadgeCheck, key: "z", what: "Calculate your earlier answers again, and see what came out differently" },
     { to: "/results", label: "Builder backtests", icon: BarChart3, key: "r", what: "Results of the builder and the code page" },
     { to: "/forward", label: "Forward tests", icon: Snowflake, key: "f", what: "Freeze a strategy today and follow it on later data" },
     { to: "/optimize", label: "Optimisation", icon: Sigma, key: "o", what: "Try many settings, with the penalty for having tried them" },

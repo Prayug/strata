@@ -289,9 +289,11 @@ from strata.api.ask_api import router as ask_router  # noqa: E402
 
 app.include_router(ask_router)  # V12: a research conversation answered by the user's own Claude Code
 
+from strata.api.checkup_api import router as checkup_router  # noqa: E402
 from strata.api.work_api import router as work_router  # noqa: E402
 
 app.include_router(work_router)  # V14: everything Strata is doing, in one list, each stoppable
+app.include_router(checkup_router)  # V14: earlier answers and known ones, calculated again
 
 from strata.api.desktop_api import router as desktop_router  # noqa: E402
 

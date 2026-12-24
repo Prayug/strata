@@ -1,0 +1,893 @@
+{
+ "recorded": "2026-12-11",
+ "about": "Answers of Strata 13 on its owner's stored history. A separate program worked each of them out again from the raw files; where the two were not equal, the few days were found and the reason written down (docs/v13_evidence/recalculation, docs/V13_REPORT.md). The periods are fixed, so later days do not change them.",
+ "answers": [
+  {
+   "id": "spy-opening-candle",
+   "group": "odds",
+   "question": "How often did SPY's opening five-minute candle predict the rest of the day, against always guessing up?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-04"
+    },
+    "where": [
+     {
+      "type": "compare",
+      "left": {
+       "type": "price",
+       "at": "09:35"
+      },
+      "op": "!=",
+      "right": "open"
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "any",
+      "of": [
+       {
+        "type": "all",
+        "of": [
+         {
+          "type": "compare",
+          "left": {
+           "type": "price",
+           "at": "09:35"
+          },
+          "op": ">",
+          "right": "open"
+         },
+         {
+          "type": "compare",
+          "left": "close",
+          "op": ">",
+          "right": {
+           "type": "price",
+           "at": "09:35"
+          }
+         }
+        ]
+       },
+       {
+        "type": "all",
+        "of": [
+         {
+          "type": "compare",
+          "left": {
+           "type": "price",
+           "at": "09:35"
+          },
+          "op": "<",
+          "right": "open"
+         },
+         {
+          "type": "compare",
+          "left": "close",
+          "op": "<",
+          "right": {
+           "type": "price",
+           "at": "09:35"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "groups": [
+     {
+      "label": "Follow the opening candle"
+     },
+     {
+      "label": "Always guess up",
+      "measure": {
+       "type": "frequency",
+       "outcome": {
+        "type": "compare",
+        "left": "close",
+        "op": ">",
+        "right": {
+         "type": "price",
+         "at": "09:35"
+        }
+       }
+      }
+     }
+    ],
+    "assumptions": [
+     "A candle that closed exactly at the open is left out; a flat rest of the day counts as a miss."
+    ]
+   },
+   "says": "right on {k1} of {n1} days; always up, {k2} of {n2}",
+   "expect": {
+    "k1": 1385,
+    "n1": 2720,
+    "k2": 1470,
+    "n2": 2720
+   },
+   "where": [
+    "docs/v13_evidence/final/walk/results-shell.notes.md",
+    "docs/v13_evidence/corrections/w5-assistant.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-up-days",
+   "group": "odds",
+   "question": "How often does SPY close above its open?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "compare",
+      "left": "close",
+      "op": ">",
+      "right": "open"
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 1489,
+    "n1": 2751
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily"
+   ]
+  },
+  {
+   "id": "spy-after-2-down",
+   "group": "odds",
+   "question": "After SPY falls 2% or more in a day, how often is the next day up?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "where": [
+     {
+      "type": "compare",
+      "left": "prev_day_change_percent",
+      "op": "<=",
+      "right": -2
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "compare",
+      "left": "day_change_percent",
+      "op": ">",
+      "right": 0
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 57,
+    "n1": 94
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily"
+   ]
+  },
+  {
+   "id": "spy-gap-up-filled",
+   "group": "odds",
+   "question": "When SPY opens above the previous close, how often does it trade back to it the same day?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "where": [
+     {
+      "type": "compare",
+      "left": "gap_percent",
+      "op": ">",
+      "right": 0
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "touches",
+      "level": "prev_close",
+      "side": "at_or_below",
+      "from": "open",
+      "to": "close"
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 879,
+    "n1": 1541
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-new-high",
+   "group": "odds",
+   "question": "When SPY trades above yesterday's high, how often does it close above it?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "where": [
+     {
+      "type": "touches",
+      "level": "prev_high",
+      "side": "above",
+      "from": "open",
+      "to": "close"
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "compare",
+      "left": "close",
+      "op": ">",
+      "right": "prev_high"
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 960,
+    "n1": 1529
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-strong-first-five",
+   "group": "odds",
+   "question": "When SPY's first five minutes rise 0.3% or more, how often does it close higher still?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "where": [
+     {
+      "type": "compare",
+      "left": {
+       "type": "change",
+       "from": "open",
+       "to": {
+        "type": "price",
+        "at": "09:35"
+       }
+      },
+      "op": ">=",
+      "right": 0.3
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "compare",
+      "left": "close",
+      "op": ">",
+      "right": {
+       "type": "price",
+       "at": "09:35"
+      }
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 40,
+    "n1": 70
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-recover-1",
+   "group": "odds",
+   "question": "When SPY falls 1% below its open, how often does it close back at the open or higher?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "where": [
+     {
+      "type": "touches",
+      "level": {
+       "type": "level",
+       "base": "open",
+       "percent": -1
+      },
+      "side": "at_or_below",
+      "from": "open",
+      "to": "close"
+     }
+    ],
+    "measure": {
+     "type": "frequency",
+     "outcome": {
+      "type": "compare",
+      "left": "close",
+      "op": ">=",
+      "right": "open"
+     }
+    }
+   },
+   "says": "{k1} of {n1} days",
+   "expect": {
+    "k1": 51,
+    "n1": 457
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-race-10",
+   "group": "odds",
+   "question": "From 10:00, does SPY gain 1% before it loses 0.5%?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "measure": {
+     "type": "race",
+     "a": {
+      "type": "reaches",
+      "level": {
+       "type": "level",
+       "base": {
+        "type": "price",
+        "at": "10:00"
+       },
+       "percent": 1.0
+      },
+      "side": "at_or_above"
+     },
+     "b": {
+      "type": "reaches",
+      "level": {
+       "type": "level",
+       "base": {
+        "type": "price",
+        "at": "10:00"
+       },
+       "percent": -0.5
+      },
+      "side": "at_or_below"
+     },
+     "from": "10:00",
+     "to": "close"
+    }
+   },
+   "says": "up first {first}, down first {second}, neither {neither}",
+   "expect": {
+    "first": 240,
+    "second": 955,
+    "same_minute": 0,
+    "neither": 1555
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-race-tight",
+   "group": "odds",
+   "question": "From the open, does SPY gain 0.05% before it loses 0.05%?",
+   "plan": {
+    "kind": "study",
+    "symbol": "SPY",
+    "period": {
+     "start": "2016-01-04",
+     "end": "2026-12-10"
+    },
+    "measure": {
+     "type": "race",
+     "a": {
+      "type": "reaches",
+      "level": {
+       "type": "level",
+       "base": "open",
+       "percent": 0.05
+      },
+      "side": "at_or_above"
+     },
+     "b": {
+      "type": "reaches",
+      "level": {
+       "type": "level",
+       "base": "open",
+       "percent": -0.05
+      },
+      "side": "at_or_below"
+     },
+     "from": "open",
+     "to": "close"
+    }
+   },
+   "says": "up first {first}, down first {second}, both in one minute {same_minute}",
+   "expect": {
+    "first": 1286,
+    "second": 1207,
+    "same_minute": 257,
+    "neither": 0
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/studies/COMPARISON.md",
+    "docs/v13_evidence/recalculation/studies/compare.out.txt"
+   ],
+   "needs": [
+    "daily",
+    "minutes"
+   ]
+  },
+  {
+   "id": "spy-call-hour",
+   "group": "options",
+   "question": "Buy a same-day SPY at-the-money call at 09:35, sell it at 10:35",
+   "plan": {
+    "kind": "backtest",
+    "symbol": "SPY",
+    "period": {
+     "start": "2024-01-18",
+     "end": "2026-12-10"
+    },
+    "legs": [
+     {
+      "id": "call",
+      "side": "buy",
+      "right": "call",
+      "strike": {
+       "type": "atm"
+      },
+      "expiration": {
+       "days": 0
+      }
+     }
+    ],
+    "entry": {
+     "at": [
+      "09:35"
+     ]
+    },
+    "exits": {
+     "time": "10:35"
+    },
+    "costs": {
+     "commission_per_contract": 0.7,
+     "slippage_percent": 3
+    }
+   },
+   "says": "{trades} trades, {net}",
+   "expect": {
+    "trades": 720,
+    "net": -9557.1
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+   ],
+   "needs": [
+    "minutes",
+    "options"
+   ]
+  },
+  {
+   "id": "spy-call-stop",
+   "group": "options",
+   "question": "The same call with a 25% stop and a 50% target",
+   "plan": {
+    "kind": "backtest",
+    "symbol": "SPY",
+    "period": {
+     "start": "2024-01-18",
+     "end": "2026-12-10"
+    },
+    "legs": [
+     {
+      "id": "call",
+      "side": "buy",
+      "right": "call",
+      "strike": {
+       "type": "atm"
+      },
+      "expiration": {
+       "days": 0
+      }
+     }
+    ],
+    "entry": {
+     "at": [
+      "09:35"
+     ]
+    },
+    "exits": {
+     "profit_target": {
+      "percent": 50
+     },
+     "stop_loss": {
+      "percent": 25
+     },
+     "time": "10:35"
+    },
+    "costs": {
+     "commission_per_contract": 0.7,
+     "slippage_percent": 3
+    }
+   },
+   "says": "{trades} trades, {net}",
+   "expect": {
+    "trades": 720,
+    "net": -9418.39
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+   ],
+   "needs": [
+    "minutes",
+    "options"
+   ]
+  },
+  {
+   "id": "qqq-put-hour",
+   "group": "options",
+   "question": "Buy a same-day QQQ at-the-money put at 09:35, sell it at 10:35",
+   "plan": {
+    "kind": "backtest",
+    "symbol": "QQQ",
+    "period": {
+     "start": "2024-01-18",
+     "end": "2026-12-10"
+    },
+    "legs": [
+     {
+      "id": "put",
+      "side": "buy",
+      "right": "put",
+      "strike": {
+       "type": "atm"
+      },
+      "expiration": {
+       "days": 0
+      }
+     }
+    ],
+    "entry": {
+     "at": [
+      "09:35"
+     ]
+    },
+    "exits": {
+     "time": "10:35"
+    },
+    "costs": {
+     "commission_per_contract": 0.7,
+     "slippage_percent": 3
+    }
+   },
+   "says": "{trades} trades, {net}",
+   "expect": {
+    "trades": 719,
+    "net": -10351.92
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+   ],
+   "needs": [
+    "minutes",
+    "options"
+   ]
+  },
+  {
+   "id": "spy-straddle",
+   "group": "options",
+   "question": "Buy a same-day SPY straddle at 10:00, sell it at 15:00",
+   "plan": {
+    "kind": "backtest",
+    "symbol": "SPY",
+    "period": {
+     "start": "2024-01-18",
+     "end": "2026-12-10"
+    },
+    "legs": [
+     {
+      "id": "call",
+      "side": "buy",
+      "right": "call",
+      "strike": {
+       "type": "atm"
+      },
+      "expiration": {
+       "days": 0
+      }
+     },
+     {
+      "id": "put",
+      "side": "buy",
+      "right": "put",
+      "strike": {
+       "type": "from_leg",
+       "leg": "call",
+       "points": 0
+      },
+      "expiration": {
+       "days": 0
+      }
+     }
+    ],
+    "entry": {
+     "at": [
+      "10:00"
+     ]
+    },
+    "exits": {
+     "time": "15:00"
+    },
+    "costs": {
+     "commission_per_contract": 0.7,
+     "slippage_percent": 3
+    }
+   },
+   "says": "{trades} trades, {net}",
+   "expect": {
+    "trades": 712,
+    "net": -13470.14
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+   ],
+   "needs": [
+    "minutes",
+    "options"
+   ]
+  },
+  {
+   "id": "qqq-credit-spread",
+   "group": "options",
+   "question": "Sell a same-day QQQ put spread, $5 wide, at 11:00, with a 50% target and a stop at twice the credit",
+   "plan": {
+    "kind": "backtest",
+    "symbol": "QQQ",
+    "period": {
+     "start": "2024-01-18",
+     "end": "2026-12-10"
+    },
+    "legs": [
+     {
+      "id": "short_put",
+      "side": "sell",
+      "right": "put",
+      "strike": {
+       "type": "atm"
+      },
+      "expiration": {
+       "days": 0
+      }
+     },
+     {
+      "id": "long_put",
+      "side": "buy",
+      "right": "put",
+      "strike": {
+       "type": "from_leg",
+       "leg": "short_put",
+       "points": -5
+      },
+      "expiration": {
+       "days": 0
+      }
+     }
+    ],
+    "entry": {
+     "at": [
+      "11:00"
+     ]
+    },
+    "exits": {
+     "profit_target": {
+      "percent": 50
+     },
+     "stop_loss": {
+      "multiple": 2
+     },
+     "hold_to_expiration": true
+    },
+    "costs": {
+     "commission_per_contract": 0.7,
+     "slippage_percent": 3
+    }
+   },
+   "says": "{trades} trades, {net}",
+   "expect": {
+    "trades": 704,
+    "net": -4782.96
+   },
+   "where": [
+    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+   ],
+   "needs": [
+    "minutes",
+    "options"
+   ]
+  },
+  {
+   "id": "nq-40-20",
+   "group": "futures",
+   "question": "From 09:30 New York, does NQ go 40 points up before 20 down?",
+   "plan": {
+    "kind": "futures_study",
+    "symbol": "NQ",
+    "bar_minutes": 1,
+    "period": {
+     "start": "2026-09-10",
+     "end": "2026-12-11"
+    },
+    "measure": {
+     "type": "first_passage",
+     "entries": {
+      "type": "at_time",
+      "at": "09:30"
+     },
+     "target": 40,
+     "stop": 20,
+     "side": "long",
+     "horizon": {
+      "until": "16:00"
+     }
+    }
+   },
+   "says": "up first {target_first}, down first {stop_first}, both in one bar {both_in_one_bar}, of {entries}",
+   "expect": {
+    "entries": 66,
+    "target_first": 17,
+    "stop_first": 45,
+    "both_in_one_bar": 4,
+    "neither": 0
+   },
+   "where": [
+    "docs/V13_REPORT.md"
+   ]
+  },
+  {
+   "id": "nq-30-20",
+   "group": "futures",
+   "question": "The same with 30 points up",
+   "plan": {
+    "kind": "futures_study",
+    "symbol": "NQ",
+    "bar_minutes": 1,
+    "period": {
+     "start": "2026-09-10",
+     "end": "2026-12-11"
+    },
+    "measure": {
+     "type": "first_passage",
+     "entries": {
+      "type": "at_time",
+      "at": "09:30"
+     },
+     "target": 30,
+     "stop": 20,
+     "side": "long",
+     "horizon": {
+      "until": "16:00"
+     }
+    }
+   },
+   "says": "up first {target_first}, down first {stop_first}, both in one bar {both_in_one_bar}, of {entries}",
+   "expect": {
+    "entries": 66,
+    "target_first": 21,
+    "stop_first": 37,
+    "both_in_one_bar": 8,
+    "neither": 0
+   },
+   "where": [
+    "docs/V13_REPORT.md"
+   ]
+  },
+  {
+   "id": "nq-trade",
+   "group": "futures",
+   "question": "Buy one NQ at 09:30 New York with a 40-point target and a 20-point stop, out by 16:00",
+   "plan": {
+    "kind": "futures_backtest",
+    "symbol": "NQ",
+    "bar_minutes": 1,
+    "period": {
+     "start": "2026-09-10",
+     "end": "2026-12-11"
+    },
+    "entry": {
+     "type": "at_time",
+     "at": "09:30"
+    },
+    "direction": "long",
+    "exits": {
+     "stop": 20,
+     "targets": [
+      {
+       "distance": 40
+      }
+     ],
+     "flat_at": "16:00"
+    },
+    "size": {
+     "contracts": 1
+    }
+   },
+   "says": "{trades} trades, {net}; {targets} at the target, {stops} at the stop",
+   "expect": {
+    "trades": 66,
+    "net": -7747.0,
+    "targets": 16,
+    "stops": 50
+   },
+   "where": [
+    "docs/V13_REPORT.md"
+   ]
+  }
+ ]
+}

@@ -39,6 +39,7 @@ named after a version; `frontend/src/pages` holds the specialist tools and older
 | Ask | `frontend/src/app/Home.tsx`, `frontend/src/app/AskBox.tsx`, `frontend/src/app/who.ts` | `backend/strata/api/ask_api.py`, `backend/strata/api/plan_api.py` |
 | a result, a trade, a day | `frontend/src/app/result` | `backend/strata/api/lib_api.py` |
 | Compare | `frontend/src/app/compare` | `backend/strata/plan/sidebyside.py` |
+| Check the numbers: earlier answers and known ones, calculated again | `frontend/src/app/recheck` | `backend/strata/plan/checkup.py`, `drift.py` (what differs between two results of one plan), `known_answers.json` |
 | Library | `frontend/src/app/library` | `backend/strata/plan/library.py` |
 | Futures | `frontend/src/app/futures` | `backend/strata/api/futures_api.py`, `backend/strata/futures/web.py` |
 | Practice | `frontend/src/app/practice` | `backend/strata/api/practice_api.py`, `backend/strata/practice` |
