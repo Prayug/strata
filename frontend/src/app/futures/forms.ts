@@ -135,21 +135,31 @@ const points = (s: string) => `${s.trim()} point${num(s) === 1 ? "" : "s"}`;
 const timeWords = (v: Values) => `${clock(v.at)}${v.clock === NY ? "" : ` ${clockName(v.clock)} time`}`;
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], dayAt = (v: Values) => v.days.split(",").map((d) => WEEKDAYS.findIndex(([k]) => k === d) + 1).filter((i) => i > 0);
+// a Sunday, Monday and Tuesday of winter and of summer: the clocks of two cities are further apart in one half of the year than in the other
+const WEEKS = [["2026-01-04", "2026-01-05", "2026-01-06"], ["2026-07-05", "2026-07-06", "2026-07-07"]];
 /** The weekdays chosen for an entry made on another day than the trading day it belongs to: that begins at 18:00 New York the evening before, so "Mon" with an
     entry at 18:30 is entered on Sunday evenings, and at 05:00 on Tokyo's clock on Tuesday mornings. Null when no weekday is chosen, or when the entry falls on
     the day itself on the clock it is given on. */
 export function eveningsOf(v: Values): string | null {
   const days = dayAt(v);
   if (!days.length || !isClock(v.at)) return null;
-  // Monday 5 January and Monday 6 July 2026: the clocks of two cities are further apart in one half of the year than in the other
-  const weeks = [["2026-01-04", "2026-01-05", "2026-01-06"], ["2026-07-05", "2026-07-06", "2026-07-07"]], at = clock(v.at);
-  const other = weeks.some(([sunday]) => instant(sunday, at, v.clock) >= instant(sunday, "18:00", NY)) ? -1 : weeks.some(([, monday, tuesday]) => instant(tuesday, at, v.clock) < instant(monday, "17:00", NY)) ? 1 : 0;
+  const at = clock(v.at);
+  const other = WEEKS.some(([sunday]) => instant(sunday, at, v.clock) >= instant(sunday, "18:00", NY)) ? -1 : WEEKS.some(([, monday, tuesday]) => instant(tuesday, at, v.clock) < instant(monday, "17:00", NY)) ? 1 : 0;
   return other ? `on ${listed(days.map((d) => DAY_NAMES[d + other]))} ${other > 0 ? "mornings" : at < "18:00" ? "afternoons" : "evenings"} (${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} trading day${days.length > 1 ? "s" : ""})` : null;
 }
 /** Where the Asia session of the weekdays chosen lies: a trading day begins with it. Null when every day is asked, or no Asia session. */
 export function asiaOf(form: FormId, v: Values): string | null {
   const days = dayAt(v), asked = form === "sessions" ? v.windows.split(",").includes("asia") : form === "break" && v.range === "asia";
   return days.length && asked ? `${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} Asia session${days.length > 1 ? "s begin" : " begins"} on ${listed(days.map((d) => DAY_NAMES[d - 1]))} evening${days.length > 1 ? "s" : ""} in New York` : null;
+}
+/** What stands beside the choice of weekdays: the evenings or mornings an entry is made on, those of New York where only its clock shows another day (09:00 in
+    Tokyo, as the result's title says it), or the evening the Asia session begins on. Before a weekday is chosen, what "Mon" would be. */
+export function besideDays(form: FormId, v: Values): string | null {
+  if (form !== "first" && form !== "test") return asiaOf(form, v);
+  const days = dayAt({ ...v, days: v.days || "mon" }), own = eveningsOf({ ...v, days: v.days || "mon" })?.slice(3), at = isClock(v.at) ? clock(v.at) : null;
+  const there = !own && at !== null && WEEKS.some(([sunday, monday]) => { const t = instant(monday, at, v.clock); return t >= instant(sunday, "18:00", NY) && t < instant(monday, "00:00", NY); });
+  const said = own ?? (there ? `${listed(days.map((d) => DAY_NAMES[d - 1]))} evenings in New York (${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} trading day${days.length > 1 ? "s" : ""})` : null);
+  return said && (v.days ? said : `Mon means ${said}`);
 }
 /** " on Mondays and Fridays", with the entry's own evenings where it is made before midnight; nothing when every day is asked. */
 const daysOf = (form: FormId, v: Values) => { const days = dayAt(v), eve = form === "first" || form === "test" ? eveningsOf(v) : null; return eve ? ` ${eve}` : days.length ? ` on ${listed(days.map((d) => `${DAY_NAMES[d]}s`))}` : ""; };

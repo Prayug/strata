@@ -16,7 +16,7 @@ import { useRun } from "../run";
 import { useLoadSample, useOverview, type Overview } from "./api";
 import { Import } from "./Import";
 import { Running } from "../Running";
-import { asiaOf, BACK, barSizes, CLOCKS, defaultsOf, dollarsOf, eveningsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
+import { BACK, barSizes, besideDays, CLOCKS, defaultsOf, dollarsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
 import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
@@ -159,7 +159,6 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
     field("target", "Target", "number", { after: "points", placeholder: "none", note: worth("target", d?.target) }),
     field("stop", "Stop", "number", { after: "points", placeholder: "none", note: worth("stop", d?.stop) }),
   ];
-  const eve = eveningsOf({ ...v, days: v.days || "mon" }), evenings = !eve ? null : v.days ? `${cap(eve.slice(3))}` : `Mon means ${eve.slice(3)}`;
   const until = (label: string) => field("until", label, "time", { note: span && otherClock(v.until, NY, span.last, span.last) });
 
   return (
@@ -193,7 +192,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
         {day("from", "From")}
         {day("to", "To")}
         {choice("bars", "Bars", (off ? [1] : barSizes(o, v.symbol)).map((n) => [String(n), n === 60 ? "1 hour" : `${n} min`]))}
-        {several("days", "Weekdays", WEEKDAYS, true, form === "first" || form === "test" ? evenings : asiaOf(form, v))}
+        {several("days", "Weekdays", WEEKDAYS, true, besideDays(form, v))}
       </div>
 
       <div className="fut-go">

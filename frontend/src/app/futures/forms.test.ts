@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, asiaOf, barSizes, defaultsOf, dollarsOf, elsewhere, eveningsOf, FORMS, inAddress, instant, inSteps, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, type FormId, unread, valuesOf } from "./forms";
+import { add, asiaOf, barSizes, besideDays, defaultsOf, dollarsOf, elsewhere, eveningsOf, FORMS, inAddress, instant, inSteps, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, type FormId, unread, valuesOf } from "./forms";
 
 const NY = "America/New_York", LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
 const NQ = { root: "NQ", point_value: 20, tick_size: 0.25, tick_value: 5, commission_assumed_per_side: 2.25, mini: null } as any, MNQ = { ...NQ, root: "MNQ", point_value: 2, tick_value: 0.5, mini: "NQ" } as any;
@@ -109,6 +109,19 @@ test("an entry in the evening belongs to the next trading day, and is called by 
   assert.equal(at("22:00", LONDON, "mon"), null);
   assert.equal(sentence("test", values("test", "at=18:30&days=mon")), "What would 1 NQ contract have made, long at 18:30 on Sunday evenings (Monday’s trading day) with a 20-point stop and a 40-point target, flat by 16:00?");
   assert.equal(sentence("test", values("test", "at=18:30")), "What would 1 NQ contract have made, long at 18:30 every day with a 20-point stop and a 40-point target, flat by 16:00?");
+});
+
+test("beside the weekdays stands what they are in New York, where the clock chosen shows another day", () => {
+  const beside = (time: string, zone: string, days: string) => besideDays("test", values("test", new URLSearchParams({ at: time, clock: zone, days }).toString()));
+  assert.equal(beside("18:30", NY, "mon"), "Sunday evenings (Monday’s trading day)");
+  assert.equal(beside("18:30", NY, ""), "Mon means Sunday evenings (Monday’s trading day)");
+  assert.equal(beside("09:00", TOKYO, "mon"), "Sunday evenings in New York (Monday’s trading day)");              // 19:00 there in winter, 20:00 in summer
+  assert.equal(beside("00:30", LONDON, "tue,fri"), "Monday and Thursday evenings in New York (Tuesday’s and Friday’s trading days)");   // 19:30 there
+  assert.equal(beside("09:00", TOKYO, ""), "Mon means Sunday evenings in New York (Monday’s trading day)");
+  for (const [time, zone] of [["09:30", NY], ["08:00", LONDON], ["05:00", LONDON], ["14:00", TOKYO], ["06:30", LA], ["00:00", NY]]) assert.equal(beside(time, zone, "mon"), null, `${time} ${zone}`);
+  assert.equal(besideDays("sessions", values("sessions", "windows=asia&days=mon")), "Monday’s Asia session begins on Sunday evening in New York");
+  assert.equal(besideDays("first", values("first", "at=18:30&days=mon")), "Sunday evenings (Monday’s trading day)");
+  assert.equal(besideDays("break", values("break", "days=mon")), null);
 });
 
 test("the Asia session of a weekday is said to begin on the evening before", () => {
