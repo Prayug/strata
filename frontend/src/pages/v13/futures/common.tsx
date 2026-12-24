@@ -16,9 +16,6 @@ export function level(x: number | null | undefined): string {
   return x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const hm = (s: string | null | undefined) => (s ? s.slice(11, 16) : "—");
-export const clockOf = hm;
-
 /* ---------------------------------------------------------------- your own clock (users r1 #70, #156: a west-coast trader)
    One display setting, kept in this browser: the time zone shown beside the exchange's and New York's. It changes only how a moment
    is written on these pages; every window, entry time and figure is calculated in the zone the plan names, never in this one. */
@@ -61,22 +58,6 @@ export function zoneGapWords(iso: string | null | undefined, zone: string): stri
   const n = Math.abs(gap);
   return `${zoneWord(zone)} is ${n % 1 ? n.toFixed(1) : n} hour${n === 1 ? "" : "s"} ${gap < 0 ? "behind" : "ahead of"} New York`;
 }
-export function ZonePicker({ at }: { at?: string | null }) {
-  const z = useMyZone();
-  const opts = MY_ZONES.some(([k]) => k === z) ? MY_ZONES : [[z, zoneWord(z)] as [string, string], ...MY_ZONES];
-  return (
-    <p className="v12-under" data-testid="futures-my-zone">
-      <label>Your clock:{" "}
-        <select value={z} onChange={(e) => setMyZone(e.target.value)} data-testid="futures-my-zone-select">
-          {opts.map(([k, w]) => <option key={k} value={k}>{w}</option>)}
-        </select>
-      </label>{" "}
-      Times are written in the zone each one names; your clock is added beside them ({zoneGapWords(at, z)}{at ? " on that date" : " today"}). It
-      changes only how times are written here, never a calculation.
-    </p>
-  );
-}
-
 export function SampleSection({ r }: { r: FResult }) {
   const s = r.series || {};
   const lim: string[] = Array.isArray(s.limitations) ? s.limitations : [];

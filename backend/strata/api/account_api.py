@@ -67,7 +67,12 @@ def _refuse(e: Exception, status: int = 422) -> HTTPException:
     if problems:
         what = "The trades cannot be read" if str(getattr(e, "message", "")).startswith("The trades") else "The rules cannot be read"
         return HTTPException(status, f"{what}: " + "; ".join(f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in problems) + ".")
-    return HTTPException(status, getattr(e, "message", None) or str(e))
+    return HTTPException(status, _no_tools(getattr(e, "message", None) or str(e)))
+
+
+def _no_tools(message: str) -> str:
+    """A refusal written for the assistant names the tool that says why; on the page the backtest's own page says it."""
+    return message.replace("get_research says why.", "Its own page says why.")
 
 
 def _words(message: str) -> str:
@@ -152,6 +157,10 @@ class RulesBody(BaseModel):
     rules: dict[str, Any]
 
 
+class SaveBody(RulesBody):
+    replace: bool = False  # the owner said yes to replacing the rule set of this name
+
+
 @router.get("/rule-sets")
 def list_rule_sets() -> dict:
     """The user's saved rule sets (in name order) and the labelled examples. When the file cannot be read, `unreadable` says so and
@@ -165,7 +174,10 @@ def list_rule_sets() -> dict:
 
 
 @router.put("/rule-sets/{name}")
-def save_rule_set(name: str, body: RulesBody) -> dict:
+def save_rule_set(name: str, body: SaveBody) -> dict:
+    """Save a rule set under the user's name for it. A name that is taken, whatever its capitals, is refused with 409 and {kind: "exists", name, saved}
+    in `detail` until the request says `replace`: one click used to destroy a set checked against the firm's terms (V14 A7). The other 409, a file
+    that cannot be read, has a sentence there."""
     from datetime import datetime, timezone
 
     from strata.account.rules import RulesError, parse_rules, reading
@@ -184,6 +196,11 @@ def save_rule_set(name: str, body: RulesBody) -> dict:
             sets = _load()
         except Unreadable as e:
             raise HTTPException(409, e.words("Nothing was saved")) from None
+        taken = name if name in sets else next((k for k in sets if k.casefold() == name.casefold()), None)
+        if taken is not None:
+            if not body.replace:
+                raise HTTPException(409, {"kind": "exists", "name": taken, "saved": sets[taken].get("saved")})
+            del sets[taken]
         sets[name] = {"rules": clean, "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         _save(sets)
     return {"name": name, "rules": clean, "reading": reading(r)}
@@ -237,16 +254,20 @@ def _whole(v: Any, lo: int, hi: int) -> int | None:
     return int(x) if x is not None and x.is_integer() and lo <= x <= hi else None
 
 
-def _check_inputs(rules: Any, numbers: list[tuple[str, Any, Any]]) -> None:
-    """Every problem with the request at once, each named as the page names the field and saying what is allowed, before anything
-    is calculated (users r1 #8, #15, #20: one error at a time, in validator words, or none at all for 1e400). `numbers` are
-    (label, value, check) where check returns None for a value that is refused."""
+def _rule_problems(rules: Any) -> list[str]:
     from strata.account.rules import RulesError, parse_rules
-    problems: list[str] = []
     try:
         parse_rules(rules)
     except RulesError as e:
-        problems += [f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in e.problems]
+        return [f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in e.problems]
+    return []
+
+
+def _check_inputs(rules: Any, numbers: list[tuple[str, Any, Any]], more: list[str] | None = None) -> None:
+    """Every problem with the request at once, each named as the page names the field and saying what is allowed, before anything
+    is calculated (users r1 #8, #15, #20: one error at a time, in validator words, or none at all for 1e400). `numbers` are
+    (label, value, check) where check returns None for a value that is refused; `more` are problems already found."""
+    problems = _rule_problems(rules) + (more or [])
     for label, value, check in numbers:
         if check(value) is None:
             problems.append(label)
@@ -272,6 +293,21 @@ class PassRateBody(BaseModel):
     size: Any = 1.0
     commissions: Any = None
     sizes: Any = None
+    compare_with: Any = None  # a second setting on the same starts, {"rules", "size"}, either left out when it stays the same
+
+    def _second(self) -> list[str]:
+        """What is wrong with the second setting, each problem saying that it is the second one's."""
+        c = self.compare_with
+        if c is None:
+            return []
+        if not isinstance(c, dict) or not c or set(c) - {"rules", "size"}:
+            return ["what to compare with: give another rule set, another size, or both"]
+        said = [f"the rules to compare with: {p}" for p in _rule_problems(c["rules"])] if "rules" in c else []
+        return said + ([f"the size to compare with {SIZE_RULE}"] if "size" in c and _size_ok(c["size"]) is None else [])
+
+    def second(self) -> dict | None:
+        c = self.compare_with
+        return c if c is None or "size" not in c else {**c, "size": float(c["size"])}
 
     def check(self) -> None:
         _check_inputs(self.rules, [
@@ -279,15 +315,15 @@ class PassRateBody(BaseModel):
             ("commissions to compare: at most 6 numbers of dollars, each from 0 to 1,000,000", self.commissions,
              lambda v: _list_ok(v, lambda x: (y := _finite(x)) is not None and 0 <= y <= 1_000_000 or None)),
             (f"sizes to compare: at most 6 numbers, each {SIZE_RULE}", self.sizes, lambda v: _list_ok(v, _size_ok)),
-        ])
+        ], self._second())
 
 
-def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
+def _example_paths(rules: dict, trades: list[dict], size: float, data_end: str | None, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
     """Three accounts followed day by day, picked from the pass rate's own per-start outcomes (`starts`): a typical pass (the
     pass whose trading days are nearest the median), a typical failure (likewise) and the quickest failure. When every failure fell
     on one day (`all_failed_on`), the shortest-lived failure is only the latest start, not a quicker one (users r2 A4): it is named so."""
     from strata.account import tools as AT
-    trades, _src = AT._path_of(tk, None, result_id)
+    from strata.account.simulate import simulate
     if not starts:
         return []
 
@@ -308,8 +344,8 @@ def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[di
                      (quickest, min(pool("failed"), key=lambda s: (s["trading_days"], s["start"]), default=None))):
         if s is None or any(p["start_day"] == s["start"] for p in picks):
             continue
-        sim = AT.account_simulate(tk, rules=rules, trades=trades, start_day=s["start"], size=size)
-        picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "status": sim.get("status"), "rule": sim.get("rule"),
+        sim = AT._guard(simulate, rules, trades, start_day=s["start"], size=size, data_end=data_end)
+        picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "calendar_days": s["calendar_days"], "status": sim.get("status"), "rule": sim.get("rule"),
                       "decided": sim.get("decided"), "daily": sim.get("daily", []), "daily_is_of": sim.get("daily_is_of"),
                       "why_not_decided": sim.get("why_not_decided")})
     return picks
@@ -325,14 +361,16 @@ def pass_rate(body: PassRateBody) -> dict:
     # the same function the assistant's tool calls, asked also for every start's outcome, so the headline, the strip, the table by
     # year and the failure reasons are all read from ONE computation (users r1 #1: they once came from two and disagreed)
     size = float(body.size)
-    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True)}
+    data_end = src.get("data_end")
+    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end,
+                                 compare_with=body.second())}
     if out.get("status") == "no_trades":
         return out
-    picks = _call(_example_paths, tk, body.rules, body.result_id, size, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
+    picks = _call(_example_paths, body.rules, trades, size, data_end, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
     out["example_accounts"] = picks
     rec = tk.results.load(body.result_id)
     out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),
-                       "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status")}
+                       "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status"), "stale": src.get("stale")}
     return out
 
 

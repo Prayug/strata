@@ -578,6 +578,7 @@ def result_page(rid: str) -> dict:
     rec = _record(rid)
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
+    head["intervals"] = (rec.get("intervals") or {}) if rec.get("status") != "withheld" else {}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
     try:
         spec = specs.get(rec.get("symbol") or "")

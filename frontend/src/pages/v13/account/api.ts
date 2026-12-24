@@ -1,6 +1,7 @@
 // V13 /account: the account routes (backend/strata/api/account_api.py). Every figure is the server's (strata.account).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import type { Stale } from "@/pages/v12/api";
 
 export type Rules = Record<string, unknown>;
 
@@ -12,10 +13,12 @@ export interface RuleSetsResponse { saved: RuleSet[]; examples: RuleSet[]; store
 // with no profit target (answer_kind "survival") the server gives no rate at all: both keys are then absent (users r2 A4)
 export interface Rate { passed: number; failed: number; unresolved_censored: number; pass_rate_percent?: number | null; pass_rate_range_over_censored_percent?: [number, number] | null }
 export interface Interval { low_percent: number; high_percent: number; block_days: number; effective_blocks: number; resamples: number; seed: number; method: string }
-export interface Quantiles { median: number; p10: number; p25: number; p75: number; p90: number; min: number; max: number; counts: Record<string, number> }
-export interface StartRow { start: string; decided: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; optimistic_status: string }
+export interface Quantiles { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> }
+export type CalendarDays = Omit<Quantiles, "counts">;
+// decided: nothing about this start is in doubt; ends_differently: the stricter and the kinder reading end it differently (a start can be not decided although they agree)
+export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; calendar_days: number; optimistic_status: string }
 export interface DailyRow { day: string; trades_taken: number; day_result: number; closing_balance: number; threshold: number | null; stopped_by_daily_limit: boolean }
-export interface ExampleAccount { label: string; start_day: string; trading_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
+export interface ExampleAccount { label: string; start_day: string; trading_days: number; calendar_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
 
 export interface Survival {
   answer_kind: "survival"; reading: "conservative" | "optimistic"; starts: number; failed: number; survived_to_end_of_data: number; still_running: number;
@@ -29,11 +32,13 @@ export interface PassRate {
   input: { source: string; trades?: number; level_of_detail?: string; backtest_reading?: string };
   reading: string;
   what_this_is: string;
-  path: { first_day: string; last_day: string; trading_days: number; trades: number; level_of_detail: string; trades_open_together: number;
+  // trading_days are days with a trade; weekdays_in_span is how long the history is, traded on or not
+  path: { first_day: string; last_day: string; trading_days: number; weekdays_in_span: number; trades: number; level_of_detail: string; trades_open_together: number;
           trades_spanning_days?: number; contracts_per_trade_before_size?: { min: number; median: number; max: number } | null };
   size: number;
   starts: number;
   decided_starts: number;
+  ends_differently: number;
   // counts only (no rate over part of the starts: one once lay outside both readings' rates, users r1 verifier)
   decided: { passed: number; failed: number; unresolved_censored: number; not_decided: number; not_decided_with_the_same_ending_under_both: number; is: string };
   // the one pass rate to lead with: every start less those still running at the end of the data (named); inside its bounds by construction
@@ -46,7 +51,9 @@ export interface PassRate {
   optimistic: Rate;
   figures_below_are_of: string;
   trading_days_to_pass?: Quantiles;
-  trading_days_to_fail?: { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> };
+  trading_days_to_fail?: Quantiles;
+  calendar_days_to_pass?: CalendarDays;
+  calendar_days_to_fail?: CalendarDays;
   failed_by_rule: Record<string, number>;
   // the trading result of the day each failed attempt ended (the drawdown or the daily loss limit), in dollars (users r1 #12)
   // users r2 A6: `words` lists the values with their starts (each start is its own account) and says when every failure fell on one day
@@ -59,20 +66,22 @@ export interface PassRate {
   // users r2 A6: what this page's drawdown follows, against the backtest page's largest fall from a peak (closed trades, end of day)
   drawdown_basis?: string;
   censoring: string;
-  not_decided?: string;
+  not_decided?: string; // one sentence for each reason some starts are not settled
   starts_by_day: StartRow[];
   example_accounts: ExampleAccount[];
-  backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null };
+  backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null; stale: Stale | null }; // stale: the backtest is out of date
 }
 
 export interface McTally {
-  accounts: number; pass_percent: number; pass_se: number; fail_percent: number; fail_se: number; censored_percent: number;
-  pass_percent_of_resolved: number | null; risk_of_ruin_percent: number; failed_by_rule: Record<string, number>;
+  accounts: number; passed: number; failed: number; still_open: number; finished: number;
+  pass_percent_of_resolved: number | null; pass_se_of_resolved: number | null; failed_by_rule: Record<string, number>;
   trading_days_to_pass: Record<string, number> | null; trading_days_to_fail: Record<string, number> | null;
 }
 export interface MonteCarlo {
   status: "ok" | "not_run";
   method: string;
+  answer?: string; // one sentence, with what its rate is a share of
+  not_decided?: string;
   what_this_is: string;
   simulated_accounts: number;
   horizon_trading_days: number;
@@ -84,8 +93,6 @@ export interface MonteCarlo {
   iid_warning?: string;
   conservative?: McTally | null;
   optimistic?: McTally;
-  accounts_where_the_two_readings_differ?: number;
-  standard_errors?: string;
   seed: number;
 }
 
@@ -93,12 +100,23 @@ export function useRuleSets() {
   return useQuery({ queryKey: ["v13", "account", "rule-sets"], queryFn: () => api.get<RuleSetsResponse>("/api/account/rule-sets"), retry: false });
 }
 
+/** What saving answers: saved, or that a rule set of this name is there already, and then nothing was saved. */
+export type Saved = { name: string; taken?: undefined } | { taken: { name: string; saved: string | null } };
+
+// lib/api.ts keeps only the text of a refusal, and this one is a question to ask ({kind: "exists"}), so the route is called here
+async function saveRuleSet(p: { name: string; rules: Rules; replace: boolean }): Promise<Saved> {
+  const res = await fetch(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rules: p.rules, replace: p.replace }) })
+    .catch(() => { throw new ApiError(0, "Cannot reach Strata's engine, so nothing was saved."); });
+  const data = await res.json().catch(() => null);
+  if (res.ok) return data as Saved;
+  const why = data?.detail;
+  if (res.status === 409 && why?.kind === "exists") return { taken: { name: why.name, saved: why.saved ?? null } };
+  throw new ApiError(res.status, typeof why === "string" ? why : "Nothing was saved: the engine refused it without saying why.");
+}
+
 export function useSaveRuleSet() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (p: { name: string; rules: Rules }) => api.put<{ name: string; reading: string }>(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { rules: p.rules }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }),
-  });
+  return useMutation({ mutationFn: saveRuleSet, onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }) });
 }
 
 export function useDeleteRuleSet() {
@@ -111,6 +129,23 @@ export function useDeleteRuleSet() {
 
 export function usePassRate() {
   return useMutation({ mutationFn: (p: { result_id: string; rules: Rules; size: number }) => api.post<PassRate>("/api/account/pass-rate", p) });
+}
+
+/** What one start came to. With no profit target it failed or survived to the end of the data. */
+export interface StartResult { result: "passed" | "failed" | "survived" | "still_running"; rule: string | null; day: string | null }
+/** The first thing a rule did to only one of the two accounts; `in`: before or after the change. */
+export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target"; day: string; in: "before" | "after" }
+export interface Switched { start: string; before: StartResult; after: StartResult; first_rule: FirstRule; certain: boolean }
+export interface Comparison {
+  with: { size: number; reading: string }; reading: "conservative" | "optimistic"; starts: number; compared: number; left_out: number;
+  counts: Record<string, number>; first_rules: Record<string, number>; not_certain: number; answer: string; switched: Switched[];
+}
+
+export function useComparison() {
+  return useMutation({
+    mutationFn: async (p: { result_id: string; rules: Rules; size: number; compare_with: { rules?: Rules; size?: number } }) =>
+      (await api.post<{ comparison: Comparison }>("/api/account/pass-rate", p)).comparison,
+  });
 }
 
 export function useMonteCarlo() {

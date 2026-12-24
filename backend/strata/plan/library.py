@@ -810,8 +810,9 @@ def _base_view(rec: dict) -> dict:
             "asset_class": rec.get("asset_class")}
     if rec.get("asset_class") == "future":
         # a futures record has its own layout (series, entries, intervals; no option trades): the futures module's view of it
-        from strata.futures import tools as FT
-        return {**base, **FT.library_view(rec)}
+        from strata.futures import tools as FT, words as FW
+        view = FT.library_view(rec)
+        return {**base, **view, "conclusion": FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})}
     if not I.confirmed(rec) and not I.no_result(rec):
         brief = _withheld_brief(rec)
         notes = brief.get("notes") or []

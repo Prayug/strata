@@ -1,0 +1,50 @@
+.fut { max-width: 980px; margin: 0 auto; }
+.fut-ask { margin-top: 22px; }
+.opts.big button { height: 32px; padding: 0 14px; font-size: 13.5px; }
+.fut-q { margin: 20px 0 16px; font-family: var(--serif); font-size: 20px; font-weight: 400; line-height: 1.35; max-width: 820px; text-wrap: balance; }
+.fut .flds { align-items: flex-start; }
+.fut .fld[data-type="number"] .in input { width: 46px; }
+.fut .fld[data-path="symbol"] select { width: 104px; }
+.fut-at { display: flex; gap: 6px; }
+.fut-at .fld:last-child { min-width: 96px; }
+.fld-l { font-size: 12px; color: var(--mute); }
+.fld > .opts button { height: 30px; }
+.fut-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.fut-go { display: flex; align-items: center; gap: 18px; margin-top: 20px; }
+.fut-go .btn2 { min-width: 92px; min-height: 34px; font-size: 14px; flex: none; }
+.fut-go p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--paper-2); }
+.fut-go p b { font-weight: 500; }
+.fut-go p .up { color: var(--up); }
+.fut-go p .down { color: var(--down); }
+.fut-go .lnk { margin-left: auto; flex: none; }
+.fut-reading { margin-top: 12px; }
+.fut-reading p { margin: 6px 0 0; max-width: 820px; font-size: 13px; line-height: 1.6; color: var(--paper-2); }
+.fut-words { margin-top: 6px; }
+.fut-try { list-style: none; margin: 10px 2px 0; padding: 0; font-size: 13px; line-height: 1.7; }
+.fut-try .lnk { text-align: left; }
+.fut-done { margin: 12px 0 0; font-size: 13.5px; color: var(--paper-2); }
+.fut-none { margin-top: 18px; padding: 16px 20px 18px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); }
+.fut-none h2 { margin: 0 0 6px; font-family: var(--serif); font-size: 19px; font-weight: 400; }
+.fut-none p { margin: 0 0 10px; max-width: 760px; font-size: 14px; line-height: 1.55; color: var(--paper-2); }
+.fut-none .fut-what { color: var(--mute); font-size: 13.5px; }
+
+/* tables of facts, one style for every page */
+.tbl-x { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th, .tbl td { padding: 7px 16px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; font-weight: 400; color: var(--paper-2); white-space: nowrap; }
+.tbl thead th { color: var(--mute); font-size: 12px; border-bottom-color: var(--rule-2); }
+.tbl tbody th { color: var(--paper); }
+.tbl small { display: block; font-size: 12px; color: var(--mute); }
+.tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl .wrap { white-space: normal; min-width: 240px; }
+.tbl .wrap span { display: block; }
+.tbl :is(th, td):last-child { padding-right: 0; }
+
+.fut-limits h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--paper); }
+.fut-limits ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--paper-2); max-width: 820px; }
+.fut-clock .lane { width: 34%; }
+.fut-clock .lane i { position: relative; display: block; height: 14px; font-style: normal; }
+.fut-clock .lane u { position: absolute; transform: translateX(-50%); text-decoration: none; font-size: 11px; color: var(--faint); }
+.fut-clock .lane u:first-child { transform: none; }
+.fut-clock .lane b { position: absolute; top: 4px; height: 8px; border-radius: 2px; background: var(--mute); }
+.fut .note select { height: 26px; padding: 0 8px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 12.5px; color-scheme: dark; }

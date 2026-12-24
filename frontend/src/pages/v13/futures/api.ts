@@ -81,7 +81,7 @@ export interface FResult {
 }
 export interface DayBars { symbol: string; series: string; provider: string; trade_date: string; bar_minutes: number; bars: CandleBar[] }
 
-export const useOverview = () => useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<Overview>("/api/futures/overview"), retry: false, staleTime: 30_000 });
+export const useOverview = (enabled = true) => useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<Overview>("/api/futures/overview"), retry: false, staleTime: 30_000, enabled });
 
 export function useLoadSample() {
   const qc = useQueryClient();
@@ -108,4 +108,3 @@ export const SESSION_WORD: Record<string, string> = {
   asia: "Asia", london: "London", ny_morning: "New York morning", ny_afternoon: "New York afternoon", rth: "Regular hours", eth: "Full session", other: "Outside the named sessions",
 };
 export const WEEKDAY_WORD: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
-export const ZONE_WORD: Record<string, string> = { "America/Chicago": "Chicago", "America/New_York": "New York", "Europe/London": "London", "Asia/Tokyo": "Tokyo", UTC: "UTC" };

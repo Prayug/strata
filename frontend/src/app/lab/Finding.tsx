@@ -1,13 +1,17 @@
-// V13 /discover?finding=<id>: one finding of the research lab in full. The answer first (its class and why), then what supports it
-// (each split side by side, years, costs, the family's neighbourhood, the search behind it), then what limits it.
-import { useState } from "react";
+/* One idea of the lab (/discover?finding=<id>): what became of it and why, in plain words, with its result on each stretch of
+   history; then its rule, its figures and everything the record holds, in parts that open. */
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Page, Prose, Section, Problem, Loading, Table, type Column } from "@/pages/v12/ui";
-import { Bars } from "@/pages/v12/charts/Bars";
+import { Failed } from "@/components/common";
+import { Prose, Problem, Table, type Column } from "@/pages/v12/ui";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { seriesColor, T, alpha } from "@/pages/v12/theme";
 import { int, share, num, dateRange, when, plural } from "@/pages/v12/format";
+import { Fold } from "../Fold";
+import { CaseBars } from "../result/WhatIf";
 import { useFinding, useRerun, useSpendHoldout, type FindingFull, type SplitFigures, type Heatmap, type RerunOutcome } from "./api";
+import { Spans, type Span } from "./Spans";
+import "../result/result.css";
 import { bp, bpRange, fig, figRange, pval, per10k, ruleWords, axisWords, axisValue, SPLIT_WORD, trades } from "./words";
 
 const LEG = "Figures shown are one leg: everything in this section is the leg the team's finding names, not the market-neutral pair (the harness cannot evaluate the pair; its own figures are in the first table of “How did it do on each part of the history?” and in the reasons). ";
@@ -22,168 +26,169 @@ const NEXT: Record<string, string> = {
   "Awaiting prospective validation": "The prospective record as it accumulates on sessions after 10 December 2026.",
 };
 
-export function FindingView({ id }: { id: string }) {
+/** The list as it was left: its search and filters are in its address, kept while an idea is open (LabPage). */
+export const LIST_KEPT = "strata.lab.list";
+export function listAddress(): string {
+  try { const at = sessionStorage.getItem(LIST_KEPT) ?? ""; return at.startsWith("?") && !at.includes("finding=") ? `/discover${at}` : "/discover"; } catch { return "/discover"; }
+}
+
+export function Finding({ id }: { id: string }) {
   const q = useFinding(id);
-  // final walk D9: the list keeps its filter and search in the address and its place in the tab's storage when a finding is opened
-  // (Discover.tsx, key "strata.discover.list"); this link goes back to that same address, where the list gives the place back
-  let back = "/discover";
-  try { const s = JSON.parse(sessionStorage.getItem("strata.discover.list") ?? "{}").search; if (typeof s === "string" && s.startsWith("?") && !s.includes("finding=")) back += s; } catch { /* storage refused: the whole list */ }
   return (
-    <Page testid="discover-finding">
-      <p className="dv-back"><Link to={back} data-testid="dv-back">← Everything the lab has tried</Link></p>
-      {q.isError ? <Problem error={q.error} what="Go back to the list and open another finding, or check that Strata's engine is running." />
-        : <Loading loading={q.isLoading} text="Reading the finding and its figures…">{q.data && <Body f={q.data} />}</Loading>}
-    </Page>
+    <div className="pg lab" data-testid="discover-finding">
+      <p className="lab-back"><Link to={listAddress()} data-testid="dv-back">All lab findings</Link></p>
+      {q.isError ? <Failed what="This idea could not be read." error={q.error} again={() => q.refetch()} /> : !q.data ? <p className="find-none" role="status">Reading the idea and its figures…</p> : <Body f={q.data} />}
+    </div>
   );
 }
 
+const Part = ({ q, lede, testid, children, open }: { q: string; lede?: ReactNode; testid?: string; children: ReactNode; open?: boolean }) => (
+  <Fold q={q} testid={testid} open={open}>{lede && <p className="v12-lede">{lede}</p>}{children}</Fold>
+);
+
+const yr = (s: SplitFigures) => (s.first && s.last ? (s.first.slice(0, 4) === s.last.slice(0, 4) ? s.first.slice(0, 4) : `${s.first.slice(0, 4)} to ${s.last.slice(0, 4)}`) : "");
+const STRETCH: Record<string, string> = { development: "Chosen on", validation: "Tried later on", holdout: "Final test on" };
+
+/** Its result per trade on each stretch of history; for a pair, the pair's own figures and not one leg's. */
+export function stretches(f: FindingFull): Span[] {
+  if (f.pair) {
+    const d = f.pair.development;
+    return typeof d?.mean_bp === "number" ? [{ key: "development", label: "Chosen on, the pair", mean: d.mean_bp, range: d.ci ?? null, note: trades(d.trades), asked: true }] : [];
+  }
+  return f.splits.flatMap((s) => {
+    const mean = s.mean ?? s.mean_bp, r = s.ci ?? s.ci_bp;
+    return typeof mean === "number" ? [{ key: s.split, label: `${STRETCH[s.split] ?? s.split} ${yr(s)}`, mean, range: typeof r?.[0] === "number" && typeof r?.[1] === "number" ? [r[0], r[1]] as [number, number] : null, note: trades(s.trades), asked: s.split === "development" }] : [];
+  });
+}
+
 function Body({ f }: { f: FindingFull }) {
-  const r = f.record;
+  const r = f.record, said = f.said;
   const dev = f.splits.find((s) => s.split === "development");
   const val = f.splits.find((s) => s.split === "validation");
   const ho = f.splits.find((s) => s.split === "holdout");
   const synthetic = !!r.synthetic_data || String(dev?.data_fingerprint ?? "").startsWith("synthetic:");
   const reasons: string[] = r.classification_reasons ?? [];
-  // contract C-A: every figure in its own unit, as the server gives it (an options plan's figures are dollars per trade)
+  // every figure in its own unit, as the server gives it (an options plan's figures are dollars per trade)
   const unit = f.unit ?? dev?.unit ?? "bp";
   const usdUnit = unit === "usd";
+  const rows = stretches(f);
   return (
     <>
-      <Prose>
-        <div className="kicker mb-3">{r.classification}{f.reversed_in_validation ? <b data-testid="dv-reversed"> · reversed in validation</b> : null} · {r.investigation ? "from an investigation" : `${r.family}${r.team ? ` · ${r.team}` : ""}`}</div>
-        <h1 className="display dv-h1">{r.hypothesis}</h1>
-        <p className="dv-small">The hypothesis as its family registered it before the test; the one configuration these figures belong to is under “The rule” below.</p>
-        {synthetic && <p className="dv-synth" data-testid="dv-synthetic">This finding was calculated on SYNTHETIC bars: its figures describe no market.</p>}
-        {f.pair && <PairNote f={f} />}
-        {f.listed?.merged_into && <p className="dv-small" data-testid="dv-merged-into">The list shows this finding as one row with{" "}
-          <Link className="v12-action" to={`/discover?finding=${encodeURIComponent(f.listed.merged_into)}`}>{f.listed.merged_into}</Link>: both record the same
-          configuration on each part of the history, with the same class and the same figures.</p>}
-        {!f.listed?.merged_into && (f.listed?.also_recorded_as.length ?? 0) > 0 && <p className="dv-small" data-testid="dv-also-recorded">Also recorded as{" "}
-          {f.listed!.also_recorded_as.map((x, i) => <span key={x}>{i ? ", " : ""}<Link className="v12-action" to={`/discover?finding=${encodeURIComponent(x)}`}>{x}</Link></span>)}{" "}
-          (the same configuration and figures, listed as this one row).</p>}
-        <p className="lede mt-4" data-testid="dv-answer">
-          {r.classification}{reasons.length ? `, because ${reasons.map(tidyReason).join("; ")}` : ""}.{" "}
-          {f.pair?.development && <>On development the pair{f.pair.pair ? ` (${f.pair.pair})` : ""} made {bp(f.pair.development.mean_bp)} per trade after costs over {trades(f.pair.development.trades)}, 95% interval {bpRange(f.pair.development.ci)}; the leg whose figures follow:{" "}</>}
-          {dev && <>On development{dev.first && dev.last ? ` (${dateRange(dev.first, dev.last)}${dev.period_basis === "protocol_split" ? ", the split's bounds" : ""})` : ""} {f.pair ? "the one leg" : "the rule"} made {fig(dev.mean ?? dev.mean_bp, unit)} per trade after costs over {trades(dev.trades)}, 95% interval {figRange(dev.ci ?? dev.ci_bp, unit)}.</>}{" "}
-          {val ? <>On validation it made {fig(val.mean ?? val.mean_bp, unit)} per trade over {trades(val.trades)} (interval {figRange(val.ci ?? val.ci_bp, unit)}).</>
-            : f.validation === "refused" ? <span data-testid="dv-validation-refused">Its validation was attempted and refused before it produced a figure: {f.validation_reason ?? "the record gives no reason"}.</span>
-            : <>It was not taken to validation.</>}{" "}
-          {ho ? <>On its one holdout evaluation: {fig(ho.mean ?? ho.mean_bp, unit)} over {trades(ho.trades)}.</> : null}
-        </p>
-        <p className="dv-small" data-testid="dv-unit">{usdUnit
-          ? "This is an options plan: its figures are dollars of net profit per trade, after the plan's commissions and slippage, from the plan engine's own backtest of each part of the history. "
-          : "Figures are basis points of the amount traded, after the protocol's costs: 1 bp is $1 per $10,000. "}These are simulated trades on recorded history; this is what the recorded history did under these rules, not a forecast.</p>
-        {/* recheck D: an options finding's record carries the share engine's standard text (bar fills, bp of notional, 2x/4x, no overnight
-            position), which is not how an options plan is filled or charged: it is named for what it is, not shown as this plan's */}
-        {r.execution_assumptions && usdUnit && <p className="dv-small" data-testid="dv-execution">{OPTIONS_EXECUTION_WORDS}</p>}
-        {r.execution_assumptions && !usdUnit && <p className="dv-small" data-testid="dv-execution"><b>How trades are filled and what they cost.</b> {r.execution_assumptions}
-          {r.rules && (!r.rules.kind || r.rules.kind === "intraday") ? " Fills are at recorded bar prices (an open, a stop or target level, the last close), not at a bid or an ask, so the cost per side is the whole allowance for the spread, commission and slippage: nothing else is charged." : ""}</p>}
-      </Prose>
+      <header>
+        <h1 className="lab-name">{said?.name || r.hypothesis}</h1>
+        {said?.name && r.hypothesis !== said.name && <p className="pg-sub">{r.hypothesis}</p>}
+        {synthetic && <p className="lab-synth" data-testid="dv-synthetic">Tested on made-up prices: its figures describe no market.</p>}
+      </header>
+      <section className="lab-lead" data-testid="dv-verdict">
+        <p className="lead">{said?.verdict_words ?? r.classification}.</p>
+        <p className="second">{(said?.why ?? []).filter((w, i, all) => all.findIndex((x) => x.text === w.text) === i).map((w) => w.text).join(" ")}</p>
+        {f.pair && <p className="note" data-testid="dv-pair-short">It is long one symbol and short another as one strategy. The figure below is the pair’s own; the tables further down are of one leg.</p>}
+      </section>
+      <div className="lab-two">
+        <figure>
+          <figcaption className="cap">Made per trade, after costs{usdUnit ? "" : " (bp: $1 for every $10,000 traded)"}</figcaption>
+          {rows.length ? <Spans rows={rows} say={(x) => fig(x, unit, 2)} testid="dv-stretches" /> : <p className="note">The record holds no figures for this idea.</p>}
+          {!val && !f.pair && rows.length > 0 && <p className="note">{f.validation === "refused" ? `Its try on later years was refused: ${f.validation_reason ?? "the record gives no reason"}.` : "It was not tried on later years."}</p>}
+          {rows.length > 0 && <p className="note">The line is the 95% range. One that crosses zero cannot rule out luck.</p>}
+        </figure>
+        {f.charts.per_year.length > 0 && (
+          <figure data-testid="dv-years">
+            <figcaption className="cap">The same, year by year{f.pair ? " (one leg)" : ""}</figcaption>
+            <CaseBars testid="dv-year" say={(x) => fig(x, unit, 2)} what="Made per trade in each year" rows={f.charts.per_year.filter((y) => typeof y.mean_bp === "number").map((y) => ({ id: `${y.split}-${y.year}`, label: `${y.year}${y.split === "development" ? "" : y.split === "validation" ? ", later" : ", final test"}`, net: y.mean_bp as number, hint: `${SPLIT_WORD[y.split] ?? y.split}, ${trades(y.trades)}` }))} />
+            <p className="note">{yearsLede(f)}</p>
+          </figure>
+        )}
+      </div>
 
-      <Section q="What was the idea, exactly?" ruled>
+      <Part q="The rule, and why it might have worked" open>
         <Prose>
-          <p><b>Why it might work.</b> {r.mechanism || "No mechanism was recorded."}</p>
-          {r.refutation && <p><b>What would refute it</b> (written before the test). {r.refutation}</p>}
-          {f.pair ? <p data-testid="dv-pair-rule"><b>The rule.</b> A market-neutral pair{f.pair.pair ? ` of ${f.pair.pair.split("-").join(" and ")}` : ""}: two registered legs traded as one strategy{f.pair.leg_ids?.length ? ` (the legs' evaluations ${f.pair.leg_ids.join(" and ")})` : ""}.
-            The leg whose figures are in the sections below: {ruleWords(r.rules)}</p>
-            : <p><b>The rule.</b> {ruleWords(r.rules)}</p>}
+          {r.mechanism && <p>{r.mechanism}</p>}
+          {f.pair ? <p data-testid="dv-pair-rule">A pair{f.pair.pair ? ` of ${f.pair.pair.split("-").join(" and ")}` : ""}: two legs traded as one strategy{f.pair.leg_ids?.length ? ` (evaluations ${f.pair.leg_ids.join(" and ")})` : ""}.
+            The leg in the tables below: {ruleWords(r.rules)}</p> : <p>{ruleWords(r.rules)}</p>}
+          {r.refutation && <p><b>What would have refuted it</b>, written before the test: {r.refutation}</p>}
           <details className="dv-details"><summary>The rule as the lab stores it</summary><pre>{JSON.stringify(r.rules, null, 1)}</pre></details>
-          {r.investigation && <p className="dv-small">From the investigation <Link className="v12-action" to={`/discover?investigation=${encodeURIComponent(r.investigation)}`}>{r.investigation_title || r.investigation}</Link>.</p>}
+          {r.investigation && <p className="dv-small">From <Link className="v12-action" to={`/discover?investigation=${encodeURIComponent(r.investigation)}`}>{r.investigation_title || r.investigation}</Link>.</p>}
         </Prose>
-      </Section>
+      </Part>
 
-      <Section q="How did it do on each part of the history?" lede="Development is where the rule was chosen; validation was seen once, after it was registered; the holdout is evaluated at most once, by your decision." testid="dv-splits">
+      <Part q="Every figure, stretch by stretch" lede="It was chosen on the first stretch, tried once on the second, and the third is used at most once, by your decision." testid="dv-splits">
         {f.pair && <PairTable f={f} />}
         {f.pair && <Prose><p className="dv-small" data-testid="dv-leg-caption"><b>One leg, not the pair.</b> {LEG}</p></Prose>}
         {usdUnit ? <OptionsSplitTable splits={f.splits} /> : <SplitTable splits={f.splits} />}
         <Prose><p className="dv-small">{usdUnit
           ? "For an options plan the record holds no figure against the market's drift, no random-entry placebo and no doubled or quadrupled costs in this form; the interval and the p-value are the plan engine's own (Student's t over the trades)."
           : drift(dev, val)}</p></Prose>
-      </Section>
-
-      {f.charts.per_year.length > 0 && (
-        <Section q="Was it the same every year?" lede={(f.pair ? LEG : "") + yearsLede(f)} testid="dv-years">
-          <Bars kind="number" signed valueLabel={`Mean per trade (${usdUnit ? "$" : "bp"})`} format={(v) => fig(v, unit)}
-            items={f.charts.per_year.map((y) => ({ key: `${y.split}-${y.year}`, label: `${y.year} · ${SPLIT_WORD[y.split] ?? y.split} · ${trades(y.trades)}`, value: y.mean_bp }))} />
-        </Section>
-      )}
+      </Part>
 
       {f.charts.cumulative.length > 0 && (
-        <Section q="How did the result build up?" lede={`${f.pair ? LEG : ""}The running total of net ${usdUnit ? "dollars" : "basis points"} over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing). Each part of the history starts from zero.`} testid="dv-cumulative">
-          {/* users r2 A15: a series without a session calendar carries session numbers, which a time axis reads as seconds after
-              1 January 1970 ("31 Dec 1969, 19:08"); only dated series are drawn, and the others are said in words */}
+        <Part q="How the result built up" lede={`${f.pair ? LEG : ""}The running total of net ${usdUnit ? "dollars" : "basis points"} over ${f.charts.cumulative.map((c) => `${int(c.sessions)} ${c.split} sessions`).join(" and ")} (a session without a trade adds nothing).`} testid="dv-cumulative">
+          {/* a series without a session calendar carries session numbers, which a time axis would read as seconds after 1 January 1970: only dated ones are drawn, the others are said in words */}
           {f.charts.cumulative.some((c) => c.x_kind === "date") && (
             <TimeSeries kind="number" format={(v) => fig(v, unit, 0)} axisFormat={(v) => num(v, 0)} zeroLine xLabel="Session date"
               series={f.charts.cumulative.map((c, i) => ({ c, i })).filter(({ c }) => c.x_kind === "date").map(({ c, i }) => ({ id: c.split, name: SPLIT_WORD[c.split] ?? c.split, color: seriesColor(i) ?? T.neutral,
-                                                            points: c.x.map((x, j) => [x, (c.y ?? c.y_bp ?? [])[j]] as [string | number, number]) }))} />
+                points: c.x.map((x, j) => [x, (c.y ?? c.y_bp ?? [])[j]] as [string | number, number]) }))} />
           )}
           {f.charts.cumulative.filter((c) => c.x_kind !== "date").map((c) => (
-            <Prose key={c.split}><p className="dv-small" data-testid="dv-cumulative-undated">{SPLIT_WORD[c.split] ?? c.split}: no session calendar is stored with this record, so its running total is not drawn against dates; over its {int(c.sessions)} sessions it ended at {fig((c.y ?? c.y_bp ?? []).at(-1), c.unit ?? unit, 0)}.</p></Prose>
+            <Prose key={c.split}><p className="dv-small" data-testid="dv-cumulative-undated">{SPLIT_WORD[c.split] ?? c.split}: no session calendar is stored with this record, so its running total is not drawn against dates; over its {int(c.sessions)} sessions it added up to {fig((c.y ?? c.y_bp ?? []).at(-1), unit, 0)}.</p></Prose>
           ))}
-        </Section>
+        </Part>
       )}
 
-      <Section q="Does it survive worse execution?" testid="dv-costs" lede={f.pair ? LEG : undefined}>
+      <Part q="With costs twice and four times as high" testid="dv-costs" lede={f.pair ? LEG : undefined}>
         <Prose>
-          {usdUnit ? <p data-testid="dv-costs-options">The record holds no doubled- or quadrupled-cost evaluation of this options plan in the form this page shows, so this section has no figures.</p>
-            : dev ? <p>At the protocol's costs it made {bp(dev.mean_bp)} per trade on development; at doubled costs {bp(dev.mean_bp_2x)}; at four times the costs {bp(dev.mean_bp_4x)}.
-            {val ? <> On validation: {bp(val.mean_bp)}, {bp(val.mean_bp_2x)} and {bp(val.mean_bp_4x)}.</> : null}
-            {" "}{typeof dev.mean_bp_2x !== "number" ? "" : dev.mean_bp_2x > 0 ? "It stays positive at doubled costs on development." : "It does not stay positive at doubled costs on development, so it cannot be more than exploratory."}
-            {dev.mean_bp_optimistic != null && dev.mean_bp_optimistic !== dev.mean_bp ? <> If every bar that touched both stop and target had reached the target first, development would read {bp(dev.mean_bp_optimistic)} (the recorded figure assumes the stop).</> : null}</p>
-            : <p>No development figures are recorded for this finding.</p>}
+          {usdUnit ? <p data-testid="dv-costs-options">The record holds no figures for this options plan at higher costs.</p>
+            : dev ? <p>At the lab's costs it made {bp(dev.mean_bp)} per trade where it was chosen; at doubled costs {bp(dev.mean_bp_2x)}; at four times the costs {bp(dev.mean_bp_4x)}.
+            {val ? <> On later years: {bp(val.mean_bp)}, {bp(val.mean_bp_2x)} and {bp(val.mean_bp_4x)}.</> : null}
+            {" "}{typeof dev.mean_bp_2x !== "number" ? "" : dev.mean_bp_2x > 0 ? "It still makes money at doubled costs where it was chosen." : "It stops making money at doubled costs, so it cannot be more than a lead."}
+            {dev.mean_bp_optimistic != null && dev.mean_bp_optimistic !== dev.mean_bp ? <> If every bar that touched both stop and target had reached the target first, it would read {bp(dev.mean_bp_optimistic)} (the recorded figure assumes the stop).</> : null}</p>
+            : <p>The record holds no figures for this idea where it was chosen.</p>}
         </Prose>
-      </Section>
+      </Part>
 
-      <Section q="Is it a plateau or a spike?" lede={(f.pair ? LEG : "") + stabLede(r, f)} testid="dv-heat">
+      <Part q="Do settings close to it work as well?" lede={(f.pair ? LEG : "") + stabLede(r, f)} testid="dv-heat">
         {f.charts.heatmap ? <HeatTable h={f.charts.heatmap} rules={r.rules} /> : <Prose><p className="dv-small" data-testid="dv-no-map">{NO_MAP[f.charts.heatmap_missing ?? "layout"] ?? NO_MAP.layout}</p></Prose>}
-      </Section>
+      </Part>
 
-      <Section q="How much searching was behind it?" testid="dv-search">
+      <Part q="How much searching was behind it" testid="dv-search">
         <Prose><p>{searchWords(r, f.search)}</p></Prose>
-      </Section>
+      </Part>
 
-      <Section q="What could be wrong with it?" testid="dv-objections">
+      <Part q="The verdict in the lab’s own words, and what would change it" testid="dv-why">
         <Prose>
-          {(r.failure_modes ?? []).length > 0 ? <ul className="dv-list">{(r.failure_modes as string[]).map((m, i) => <li key={i}>{m}</li>)}</ul> : <p>No failure modes were recorded.</p>}
-          {r.reviewer_assessment && <p><b>The review</b> (as the reviewer wrote it at the time; its counts and p-values are the ones it was shown then, and may differ from the figures above, which come from the record as it stands). {r.reviewer_assessment}</p>}
-          <p className="dv-small">{r.limitations}</p>
-        </Prose>
-      </Section>
-
-      <Section q="Why this class, and what would change it?" testid="dv-why">
-        <Prose>
-          <p>{r.classification}{reasons.length ? `: ${reasons.map(tidyReason).join("; ")}.` : "."}</p>
+          <p data-testid="dv-answer">
+            {r.classification}{reasons.length ? `, because ${reasons.map(tidyReason).join("; ")}` : ""}.{" "}
+            {f.pair?.development && <>On development the pair made {bp(f.pair.development.mean_bp)} per trade after costs over {trades(f.pair.development.trades)}, 95% interval {bpRange(f.pair.development.ci)}. </>}
+            {dev && <>On development{dev.first && dev.last ? ` (${dateRange(dev.first, dev.last)}${dev.period_basis === "protocol_split" ? ", the split's bounds" : ""})` : ""} {f.pair ? "the one leg" : "the rule"} made {fig(dev.mean ?? dev.mean_bp, unit)} per trade after costs over {trades(dev.trades)}, 95% interval {figRange(dev.ci ?? dev.ci_bp, unit)}. </>}
+            {val ? <>On validation it made {fig(val.mean ?? val.mean_bp, unit)} per trade over {trades(val.trades)} (interval {figRange(val.ci ?? val.ci_bp, unit)}).</>
+              : f.validation === "refused" ? <span data-testid="dv-validation-refused">Its validation was attempted and refused before it produced a figure: {f.validation_reason ?? "the record gives no reason"}.</span>
+              : <>It was not taken to validation.</>}{" "}
+            {ho ? <>On its one holdout evaluation: {fig(ho.mean ?? ho.mean_bp, unit)} over {trades(ho.trades)}.</> : null}
+          </p>
           <NextSteps f={f} />
+          {(r.failure_modes ?? []).length > 0 && <><p><b>What could be wrong with it</b></p><ul className="dv-list">{(r.failure_modes as string[]).map((m, i) => <li key={i}>{m}</li>)}</ul></>}
+          {r.reviewer_assessment && <p><b>The review</b> (as the reviewer wrote it at the time; its counts and p-values are the ones it was shown then, and may differ from the figures above, which come from the record as it stands). {r.reviewer_assessment}</p>}
+          {r.limitations && <p className="dv-small">{r.limitations}</p>}
         </Prose>
-      </Section>
+      </Part>
+
+      <Part q="How trades are filled, what they cost, and where this is kept" testid="dv-assumptions">
+        <Prose>
+          <p className="dv-small" data-testid="dv-unit">{usdUnit
+            ? "This is an options plan: its figures are dollars of net profit per trade, after the plan's commissions and slippage, from the plan engine's own backtest of each part of the history. "
+            : "Figures are basis points of the amount traded, after the lab's costs: 1 bp is $1 per $10,000. "}These are simulated trades on recorded history; this is what the recorded history did under these rules, not a forecast.</p>
+          <p className="dv-small" data-testid="dv-execution">{usdUnit && r.execution_assumptions ? OPTIONS_EXECUTION_WORDS : r.execution_assumptions}</p>
+          <p className="dv-small">Idea {r.id} of the family {r.family}{r.team ? `, team ${r.team}` : ""}. Recorded {when(r.written)}. Data {dev?.data_fingerprint ?? "not named"}.</p>
+          {f.listed?.merged_into && <p className="dv-small" data-testid="dv-merged-into">The list shows this one as a single row with{" "}
+            <Link className="v12-action" to={`/discover?finding=${encodeURIComponent(f.listed.merged_into)}`}>{f.listed.merged_into}</Link>: both record the same settings with the same verdict and figures.</p>}
+          {!f.listed?.merged_into && (f.listed?.also_recorded_as.length ?? 0) > 0 && <p className="dv-small" data-testid="dv-also-recorded">Also recorded as{" "}
+            {f.listed!.also_recorded_as.map((x, i) => <span key={x}>{i ? ", " : ""}<Link className="v12-action" to={`/discover?finding=${encodeURIComponent(x)}`}>{x}</Link></span>)}, with the same settings and figures.</p>}
+          {r.reproduce && <details className="dv-details"><summary>The command recorded with it</summary><p className="dv-small">Its folder is where the idea was first written and may no longer exist on this Mac.</p><pre>{r.reproduce}</pre></details>}
+        </Prose>
+      </Part>
 
       <Rerun f={f} />
       <Holdout f={f} />
-
-      <Section q="Under what assumptions?">
-        <Prose><p className="dv-small">{usdUnit && r.execution_assumptions ? OPTIONS_EXECUTION_WORDS : r.execution_assumptions}</p>
-          <p className="dv-small">Recorded {when(r.written)}. Data fingerprint {dev?.data_fingerprint ?? "—"}.{f.rerun?.available === false ? "" : " “Run it again” above reproduces it from this page."}</p>
-          {r.reproduce && <details className="dv-details"><summary>For developers: the command recorded with it</summary>
-            <p className="dv-small">Its folder is where the finding was first written and may no longer exist on this Mac.</p><pre>{r.reproduce}</pre></details>}</Prose>
-      </Section>
     </>
-  );
-}
-
-/** A market-neutral pair: the class was applied by hand to the pair (reasons[0]); the figures attached to the finding are one leg's.
- * The pair's own figures from the record, where it has them, so the reader is not left with the leg's. */
-function PairNote({ f }: { f: FindingFull }) {
-  const p = f.pair!;
-  const d = p.development;
-  return (
-    <div className="dv-synth" data-testid="dv-pair">
-      <p><b>Figures shown are one leg.</b> This idea is a market-neutral pair{p.pair ? ` (${p.pair})` : ""}: two registered legs traded as one strategy. The lab's harness classifies each leg
-        as a directional rule and cannot classify the pair, so the class above was applied by hand from the legs' recorded results. The development and validation figures on this page are
-        the leg the team's finding names, not the pair's.</p>
-      {d ? <p data-testid="dv-pair-figures">The pair itself, from the record: on development {bp(d.mean_bp)} per trade over {trades(d.trades)}{d.ci ? `, 95% interval ${bpRange(d.ci)}` : ""}{d.p != null ? `, p ${pval(d.p)}` : ""};
-        at doubled costs {bp(p.mean_bp_2x)}, at four times {bp(p.mean_bp_4x)}{p.placebo ? `; random-entry placebo p ${pval(p.placebo.p)}` : ""}. The record holds no validation figure of the pair in this form; the reasons below give it in words.</p>
-        : <p>The record holds no figures of the pair in a form this page can show; the reasons below give them in words.</p>}
-    </div>
   );
 }
 
@@ -307,10 +312,11 @@ function drift(dev?: SplitFigures, val?: SplitFigures): string {
 }
 
 function yearsLede(f: FindingFull): string {
-  const by = (s: string) => f.charts.per_year.filter((y) => y.split === s);
-  const pos = (s: string) => by(s).filter((y) => (y.mean_bp ?? 0) > 0).length;
-  const parts = ["development", "validation", "holdout"].filter((s) => by(s).length).map((s) => `${pos(s)} of ${by(s).length} ${s} years positive`);
-  return `Mean net per trade in each calendar year: ${parts.join(", ")}.`;
+  const told = ([["development", "years it was chosen on"], ["validation", "later years"], ["holdout", "years of the final test"]] as const).flatMap(([split, words]) => {
+    const own = f.charts.per_year.filter((y) => y.split === split);
+    return own.length ? [`${own.filter((y) => (y.mean_bp ?? 0) > 0).length} of ${own.length} ${words}`] : [];
+  });
+  return `It made money in ${told.length > 1 ? `${told.slice(0, -1).join(", ")} and ${told.at(-1)}` : told[0]}.`;
 }
 
 /** Why there is no map, by the server's reason (lab_api._no_map). */
@@ -424,7 +430,7 @@ function Rerun({ f }: { f: FindingFull }) {
     : st.reason === "options" ? "It cannot be run again from this page: an options plan is reproduced with the plan engine (the result it records), not by the lab's rerun."
     : st.reason === "no_evaluation" ? "There is no recorded evaluation with figures to run again." : "";
   return (
-    <Section q="Does it reproduce?" lede={st.available
+    <Part q="Run it again" lede={st.available
       ? "Evaluates the same rule again on the same stored history and compares every figure and every session's result. Each rerun is recorded in this research record as one more evaluation; a holdout is never run again."
       : "A rerun evaluates the same rule again on the same stored history and compares every figure and every session's result."} testid="dv-rerun">
       <Prose>
@@ -446,7 +452,7 @@ function Rerun({ f }: { f: FindingFull }) {
           </div>
         )}
       </Prose>
-    </Section>
+    </Part>
   );
 }
 
@@ -485,7 +491,7 @@ function Holdout({ f }: { f: FindingFull }) {
       </div>
     );
   }
-  return <Section q="What about the holdout?" testid="dv-holdout"><Prose>{body}</Prose></Section>;
+  return <Part q="The final test, which can be used once" testid="dv-holdout"><Prose>{body}</Prose></Part>;
 }
 
 /** Recheck D: what an options finding's `execution_assumptions` is (the share rules' standard text, copied into every record). */

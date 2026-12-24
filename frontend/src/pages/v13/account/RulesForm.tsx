@@ -14,6 +14,22 @@ export interface Form {
   source: string; checked_on: string;
 }
 
+/** The kinds of drawdown: the rule's name for it, a short name, and what it does. */
+export const DRAWDOWNS: [Exclude<Form["dd_kind"], "">, string, string][] = [
+  ["static", "Static", "a fixed floor below the starting balance"],
+  ["trailing_end_of_day", "Trailing, end of day", "follows the highest closing balance"],
+  ["trailing_intraday", "Trailing, intraday", "follows the highest equity, open profit included"],
+];
+
+// The size the page runs: the box read as a number above zero, or null and nothing is run (review 2 S2-2: "1,5" once ran size 1 by
+// a fallback, answered a question nobody asked, and put "1,5" in the address, which then refused to run). The server checks the upper bound.
+export function readSize(text: string): number | null {
+  const t = text.trim();
+  if (t === "") return null;
+  const k = Number(t);
+  return Number.isFinite(k) && k > 0 ? k : null;
+}
+
 export const EMPTY: Form = {
   starting_balance: "", profit_target: "", dd_kind: "", dd_amount: "", dd_stops: "", dll_amount: "", dll_on: "stop_for_day", pos_contracts: "", pos_over: "reject_trade",
   consistency: "", min_days: "", max_days: "", max_calendar: "", commission: "", eval_fee: "", eval_billing: "one_time", reset: "", activation: "",
@@ -94,10 +110,10 @@ export function RulesForm({ form, set }: { form: Form; set: (f: Form) => void })
       <fieldset>
         <legend>The account</legend>
         <Field label="Starting balance ($)">{text("starting_balance", "50,000")}</Field>
-        <Field label="Profit target ($)" hint="Leave empty for a funded account with payouts instead of a target.">{text("profit_target", "3,000")}</Field>
-        <Field label="Minimum trading days" hint="Days with at least one trade before the target counts.">{text("min_days")}</Field>
-        <Field label="Maximum trading days" hint="It fails if it has not passed by then.">{text("max_days")}</Field>
-        <Field label="Maximum calendar days">{text("max_calendar")}</Field>
+        <Field label="Profit target ($)" hint="Leave empty for a funded account: the answer is then how often it survived.">{text("profit_target", "3,000")}</Field>
+        <Field label="Minimum trading days" hint="The target counts only after this many days with a trade.">{text("min_days")}</Field>
+        <Field label="Maximum trading days" hint="The account fails if it is still running after this many days with a trade. Days without a trade are not counted.">{text("max_days")}</Field>
+        <Field label="Maximum calendar days" hint="The account fails if it is still running after this many days. Every day counts, weekends too.">{text("max_calendar")}</Field>
       </fieldset>
       <fieldset>
         <legend>How much it may lose</legend>
@@ -105,9 +121,7 @@ export function RulesForm({ form, set }: { form: Form; set: (f: Form) => void })
           {(id) => (
             <select id={id} className="acc-input" value={form.dd_kind} onChange={up("dd_kind")}>
               <option value="">No drawdown rule</option>
-              <option value="static">Static: a fixed floor below the starting balance</option>
-              <option value="trailing_end_of_day">Trailing, end of day: follows the highest closing balance</option>
-              <option value="trailing_intraday">Trailing, intraday: follows the highest equity, open profit included</option>
+              {DRAWDOWNS.map(([k, name, what]) => <option key={k} value={k}>{name}: {what}</option>)}
             </select>
           )}
         </Field>
@@ -164,7 +178,7 @@ export function RulesForm({ form, set }: { form: Form; set: (f: Form) => void })
         <legend>Payouts (a funded account, no profit target)</legend>
         <Field label="Your share of a payout (%)">{text("payout_split")}</Field>
         <Field label="Least that can be withdrawn ($)">{text("payout_threshold")}</Field>
-        <Field label="Trading days between payouts">{text("payout_between")}</Field>
+        <Field label="Trading days between payouts" hint="Days with a trade.">{text("payout_between")}</Field>
         <Field label="Buffer kept above the start ($)">{text("payout_buffer")}</Field>
       </fieldset>
       <fieldset>

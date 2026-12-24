@@ -46,8 +46,9 @@ def test_the_headline_divides_by_every_start_less_the_named_still_running_ones_a
     assert (d["passed"], d["failed"], d["unresolved_censored"], d["not_decided"], d["not_decided_with_the_same_ending_under_both"]) == (4, 1, 2, 2, 1)
     assert "pass_rate_percent" not in d and "pass_rate_range_over_censored_percent" not in d
     assert "80%" not in out["answer"] and "80.0" not in json.dumps(out)
-    assert "4 of the 7 starts that ended within the data passed, 57.14%" in out["answer"]
-    assert "between 57.14% and 71.43%" in out["answer"] and "2001-01-10, 2001-01-11" in out["answer"]
+    # V14 (A17): the sentences give a share once, with one decimal, as the page does (4/7 = 57.14%, 5/7 = 71.43%)
+    assert "4 of the 7 starts that ended within the data passed, 57.1%" in out["answer"]
+    assert "between 57.1% and 71.4%" in out["answer"] and "2001-01-10, 2001-01-11" in out["answer"]
 
 
 def test_with_no_start_still_running_the_denominator_is_every_start():

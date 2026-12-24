@@ -1,0 +1,81 @@
+/* What a futures result lists and draws, read from its stored record: the outcome of each day or trade in words, which rows a filter
+   leaves, and the same trades in other cases. The arithmetic here only adds up trades the engine calculated. */
+import type { FResult, FTrade } from "@/pages/v13/futures/api";
+import { dateMatches, type Sort } from "../../result/desk";
+
+const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+/* ------------------------------------------------------------------------------------------------ trades */
+export const CLOSED: Record<string, string> = {
+  stop: "Stop", target: "Target", flat_at: "Closed at the set time", session_end: "End of the day", max_minutes: "Time limit", roll: "Contract change", roll_flat: "Contract change", daily_loss_limit: "Daily loss limit",
+  end_of_data: "End of the data", trail: "Trailing stop", break_even: "Break-even stop",
+};
+export interface TradeChoice { show: string; exit: string | null; session: string | null; find: string; sort: Sort }
+
+export function chooseTrades(rows: FTrade[], c: TradeChoice): FTrade[] {
+  const by = c.sort.dir === "down" ? -1 : 1;
+  const kept = rows.filter((t) => (c.show === "all" || (c.show === "won" ? t.pnl > 0 : c.show === "lost" ? t.pnl <= 0 : t.ambiguous)) && (!c.exit || t.exit_reason === c.exit) && (!c.session || t.session === c.session) && dateMatches(t.trade_date, c.find));
+  return kept.sort((a, b) => (c.sort.key === "pnl" ? by * (a.pnl - b.pnl) : by * (a.entry_time < b.entry_time ? -1 : a.entry_time > b.entry_time ? 1 : 0)) || by * (a.id - b.id));
+}
+
+export interface Case { id: string; label: string; net: number; asked?: boolean; gap?: boolean; hint?: string }
+/** The result in other cases: the unclear bars the other way round, before costs, and without its best trades. */
+export function casesOf(r: FResult): Case[] {
+  const f = r.figures ?? {}, net = f.net_pnl, ts = r.trades ?? [];
+  if (!ok(net)) return [];
+  const rows: Case[] = [{ id: "asked", label: "As it was run", net, asked: true }];
+  if ((r.ambiguous?.trades ?? 0) > 0 && ok(r.bounds?.net_pnl_optimistic)) rows.push({ id: "other", label: "Unclear bars as targets", net: r.bounds!.net_pnl_optimistic!, hint: "Where one bar held both the stop and the target, the target is taken as reached first" });
+  if (ok(f.before_costs)) rows.push({ id: "free", label: "Before any cost", net: f.before_costs, hint: "No commission and no slippage" });
+  const best = [...ts].sort((a, b) => b.pnl - a.pnl);
+  for (const k of [1, 3]) {
+    if (ts.length >= 10) rows.push({ id: `best${k}`, label: k === 1 ? "Without its best trade" : "Without its best three", net: net - best.slice(0, k).reduce((s, t) => s + t.pnl, 0), gap: k === 1, hint: `Left out: ${best.slice(0, k).map((t) => t.trade_date).join(", ")}` });
+  }
+  return rows;
+}
+
+/* ------------------------------------------------------------------------------------------------ the rows of a study */
+export interface Outcome { key: string; label: string; one: string; tone?: "hit" | "miss" }
+/** How a day can come out, by the study's measure: the list's filter and the words of a row. */
+export const OUTCOMES: Record<string, Outcome[]> = {
+  first_passage: [
+    { key: "target", label: "Target first", one: "target", tone: "hit" }, { key: "stop", label: "Stop first", one: "stop", tone: "miss" },
+    { key: "both_in_one_bar", label: "Both in one bar", one: "both in one bar" }, { key: "neither", label: "Neither", one: "neither" },
+  ],
+  level_break: [
+    { key: "continuation", label: "Went on", one: "went on", tone: "hit" }, { key: "reversal", label: "Turned back", one: "turned back", tone: "miss" }, { key: "both_in_one_bar", label: "Both in one bar", one: "both in one bar" },
+    { key: "undecided_in_break_bar", label: "Inside the break's bar", one: "inside the break’s bar" }, { key: "neither", label: "Neither", one: "neither" }, { key: "unbroken", label: "Not broken", one: "not broken" },
+  ],
+  opening_range: [{ key: "both", label: "Both ends", one: "both ends" }, { key: "high", label: "Only the high", one: "only the high" }, { key: "low", label: "Only the low", one: "only the low" }, { key: "neither", label: "Neither", one: "neither" }],
+  session_conditional: [{ key: "yes", label: "Days that qualified", one: "qualified", tone: "hit" }, { key: "no", label: "The others", one: "did not" }],
+  time_to_move: [{ key: "reached", label: "Reached", one: "reached", tone: "hit" }, { key: "not", label: "Not reached", one: "not reached" }],
+};
+export type Raw = Record<string, any>;
+export function outcomeOf(measure: string | undefined, r: Raw): string | null {
+  if (measure === "first_passage") return r.outcome ?? null;
+  if (measure === "level_break") return r.broken ? r.outcome ?? null : "unbroken";
+  if (measure === "opening_range") return r.up_break_time && r.down_break_time ? "both" : r.up_break_time ? "high" : r.down_break_time ? "low" : "neither";
+  if (measure === "session_conditional") return r.qualifies ? "yes" : "no";
+  if (measure === "time_to_move") return r.reached ? "reached" : "not";
+  return measure === "sessions" ? r.window ?? null : null;
+}
+
+/** The number a study's row is ordered by and shows last: what the measure is about. */
+export const VALUE: Record<string, { key: string; label: string }> = {
+  first_passage: { key: "minutes", label: "After" }, level_break: { key: "minutes", label: "After" }, opening_range: { key: "range_points", label: "Range" }, sessions: { key: "range_points", label: "Range" },
+  session_conditional: { key: "then_change_points", label: "Change" }, excursion: { key: "end_points", label: "Ended" }, time_to_move: { key: "minutes", label: "After" }, time_profile: { key: "range", label: "Range" },
+};
+
+export interface StudyRow { id: string; date: string; out: string | null; value: number | null; raw: Raw }
+export function studyRows(measure: string | undefined, rows: Raw[]): StudyRow[] {
+  const v = VALUE[measure ?? ""]?.key;
+  return rows.map((r, i) => ({ id: String(i), date: String(r.trade_date), out: outcomeOf(measure, r), value: v && ok(r[v]) ? r[v] : null, raw: r }));
+}
+export function chooseRows(rows: StudyRow[], c: { show: string; side: string | null; find: string; sort: Sort }): StudyRow[] {
+  const by = c.sort.dir === "down" ? -1 : 1, at = (r: StudyRow) => Number(r.id);
+  const days = (a: StudyRow, b: StudyRow) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return rows.filter((r) => (c.show === "all" || r.out === c.show) && (!c.side || r.raw.side === c.side) && dateMatches(r.date, c.find)).sort((a, b) => {
+    if (c.sort.key === "date") return by * days(a, b) || at(a) - at(b);
+    if (a.value === null || b.value === null) return a.value === b.value ? days(a, b) : a.value === null ? 1 : -1;   // not known: last, whatever the order
+    return by * (a.value - b.value) || days(a, b) || at(a) - at(b);
+  });
+}

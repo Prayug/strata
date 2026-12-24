@@ -225,7 +225,7 @@ export function EquityChart({ points, start, link, note, height: fixed, onPick }
     c.applyOptions({ timeScale: { tickMarkFormatter: tickMarkWithin(() => span) } });
     s.createPriceLine({
       price: start, color: T.faint, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, axisLabelColor: T.ink2,
-      axisLabelTextColor: T.paper2, title: "start",
+      axisLabelTextColor: T.paper2, title: "",
     });
     c.timeScale().fitContent();
     const host = el.current;
