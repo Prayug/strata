@@ -232,7 +232,7 @@ def _distance(label: str | Callable, section: str) -> Callable:
 def _first_stretch(p: dict, place: Place, x: Any) -> dict:
     up = _get(p, ("measure", "move", "op")) == ">="
     way = ("rises at least" if up else "falls at least") if (_number(x) and x >= 0) == up else "falls at most" if up else "rises at most"
-    return {"label": f"First stretch {way}", "section": "Study", "after": {"percent": "%", "sigma": "× its usual move"}.get(place[2], "points")}
+    return {"label": f"First stretch {way}", "of_what": "First stretch", "op": way, "section": "Study", "after": {"percent": "%", "sigma": "× its usual move"}.get(place[2], "points")}
 
 
 _FUTURES: list[tuple[re.Pattern, Callable]] = [(re.compile(r), f) for r, f in (
@@ -267,7 +267,8 @@ _FUTURES: list[tuple[re.Pattern, Callable]] = [(re.compile(r), f) for r, f in (
 def fields(plan: Any) -> list[dict]:
     """The values of a plan that have a name of their own: {"places" (a time of day read by several conditions is one field), "label",
     "section", "kind" (number, clock or choice), "value", and as it applies "before", "after", "options", "zone", "rule" (the place of the
-    target or stop it is the one number of), "unsaid" (what holds when the plan says nothing there)}."""
+    target or stop it is the one number of), "unsaid" (what holds when the plan says nothing there), "of_what" and "op" (the two halves of the
+    label of a threshold: what is compared, and how)}."""
     out: list[dict] = []
     clocks: dict[tuple, dict] = {}
     rules = [*_FUTURES, *_RULES] if str((plan or {}).get("kind") if isinstance(plan, dict) else "").startswith("futures_") else _RULES
@@ -306,8 +307,9 @@ def fields(plan: Any) -> list[dict]:
             elif _number(x) and last in _THRESHOLD:
                 cmp = _get(plan, place[:-2]) if len(place) > 1 and place[-2] == "right" else None
                 op = cmp.get("op") if isinstance(cmp, dict) else None
-                label = f"{_left(cmp.get('left'))}, {_OP.get(op, op)}" if op else _capital(last.replace("_", " "))
-                put(place, x, label, "Conditions", after=_left_unit(cmp.get("left")) if isinstance(cmp, dict) else "%" if last == "percent" else None)
+                left = f"{_left(cmp.get('left'))}," if op else ""
+                put(place, x, f"{left} {_OP.get(op, op)}" if op else _capital(last.replace("_", " ")), "Conditions", after=_left_unit(cmp.get("left")) if isinstance(cmp, dict) else "%" if last == "percent" else None,
+                    **({"of_what": left, "op": _OP.get(op, op)} if op else {}))
         elif _number(x) and _NUMBERS.search(flat) and last not in ("day", "minutes"):
             words = ", ".join(str(k + 1) if isinstance(k, int) else k.replace("_", " ") for k in place[1:])
             put(place, x, _capital(words), "Exits" if place[0] == "exits" else "Size and costs")
@@ -340,6 +342,12 @@ def _bare(f: dict, x: Any) -> str:
     return f"{f.get('before') or ''}{s}{'%' if (f.get('after') or '').startswith('%') else ''}"
 
 
+def _told(f: dict, x: Any) -> tuple[dict, Any]:
+    """The field and its number as they are told: minutes after a moment that are fewer than none are minutes before it."""
+    after = f.get("after") or ""
+    return ({**f, "after": after.replace(" after ", " before ", 1)}, -x) if _number(x) and x < 0 and after.startswith("min after the ") else (f, x)
+
+
 def _say(f: dict, x: Any) -> str:
     if x is None:
         return "none"
@@ -347,8 +355,41 @@ def _say(f: dict, x: Any) -> str:
         return (f.get("options") or {}).get(x) or str(x)
     if f["kind"] == "clock":
         return f"{x} {_zone(f['zone'])}" if f.get("zone") and f["zone"] != "America/New_York" else str(x)
+    f, x = _told(f, x)
     after = f.get("after") or ""
     return _bare(f, x) + (after[1:] if after.startswith("%") else f" {after}" if after else "")
+
+
+def _beside(f: dict, place: Place) -> list[Place]:
+    """The places next to a value that say what it means: the zone of a time of day, the moment minutes are counted from, how a threshold
+    is compared. Changed with it or without it, they are told with the value."""
+    if f["kind"] == "clock":
+        return [(*place[:-1], "zone")] if place[-1] == "clock" else []
+    if (f.get("after") or "").startswith("min after the "):
+        return [(*place[:-1], "anchor")]
+    return [(*place[:-1], "op") if f["of_what"] == "First stretch" else (*place[:-2], "op")] if f.get("op") else []
+
+
+def _named(f: dict) -> tuple[str, str]:
+    """What a number is a number of: what a threshold is compared with (a time of day in that name is a field of its own), and its unit. Minutes are
+    minutes whatever they are counted from: that is said."""
+    unit = f.get("after") or ""
+    return re.sub(r"\d\d:\d\d", "", f.get("of_what") or ""), "min" if unit.startswith("min after the ") else unit
+
+
+def _change(f: dict, x: Any, g: dict, y: Any) -> str:
+    """"commission $0.70 → $1.00 a contract": one value before, called `f` in its plan, and after, called `g`. What means the same in both is
+    said once; a zone, a moment or a comparison that changed is said on both sides ("close at 15:30 New York → 12:30 Los Angeles")."""
+    name = f["label"]
+    if f["kind"] == "clock" and _zone(f.get("zone")) != _zone(g.get("zone")):
+        was, now = f"{x} {_zone(f.get('zone'))}", f"{y} {_zone(g.get('zone'))}"
+    elif f.get("op") != g.get("op"):
+        name, was, now = f["of_what"], f"{f['op']} {_say(f, x)}", f"{g['op']} {_say(g, y)}"
+    else:
+        (f1, a), (g1, b) = _told(f, x), _told(g, y)
+        once = f["kind"] == g["kind"] == "number" and a is not None and b is not None and all((f1.get(k) or "") == (g1.get(k) or "") for k in ("before", "after"))
+        was, now = _bare(f1, a) if once else _say(f, x), _say(g, y)
+    return f"{name[:1].lower() + name[1:]} {was} → {now}"
 
 
 def _day(iso: str) -> str:
@@ -462,26 +503,26 @@ def changes(before: Any, after: Any, parts_before: Any = None, parts_after: Any 
         out.append(f"symbol {s0 or 'none'} → {s1 or 'none'}")
     if _period(before) != _period(after):
         out.append(f"dates {_dates(_period(before))} → {_dates(_period(after))}")
-    known = []
+    known, there = [], {place: g for g in fields(after) for place in g["places"]}
     for f in fields(before):
         if f.get("rule"):  # a target or stop is one number of one of three kinds: said by the kind it has now
             now = next(((k, v) for k, v in (_get(after, f["rule"]) or {}).items() if k in _PRICE_RULE and v is not None), None)
             known.append(f)
-            f2 = f if now is None or now[0] == f["places"][0][-1] else {"kind": "number", "value": now[1], **_price_rule(after, (*f["rule"], now[0]), now[1])}
+            g = f if now is None or now[0] == f["places"][0][-1] else {"kind": "number", "value": now[1], **_price_rule(after, (*f["rule"], now[0]), now[1])}
             to = now[1] if now else None
-            if f2 is f and _same(to, f["value"]):
+            if g is f and _same(to, f["value"]):
                 continue
-        else:
-            here = [x if (x := _get(after, place)) is not None else f.get("unsaid") for place in f["places"]]
-            to, f2 = here[0], f
-            if to is None or any(not _same(x, to) for x in here) or not _same(_get(before, f.get("of", ())) if f.get("of") else 0, _get(after, f["of"]) if f.get("of") else 0):
-                continue  # not there any more, changed in one of several places, or a number of another kind now: said by the plans' sentences
-            known.append(f)
-            if _same(to, f["value"]):
-                continue
-        label = f["label"][:1].lower() + f["label"][1:]
-        both = f["kind"] == "number" and f["value"] is not None and to is not None and f2 is f
-        out.append(f"{label} {_bare(f, f['value']) if both else _say(f, f['value'])} → {_say(f2, to)}")
+            out.append(_change(f, f["value"], g, to))
+            continue
+        here = [x if (x := _get(after, place)) is not None else f.get("unsaid") for place in f["places"]]
+        to, g, beside = here[0], there.get(f["places"][0], f), [_beside(f, place) for place in f["places"]]
+        if (to is None or any(not _same(x, to) for x in here) or not _same(_get(before, f.get("of", ())) if f.get("of") else 0, _get(after, f["of"]) if f.get("of") else 0)
+                or len({str([_get(after, p) for p in places]) for places in beside}) > 1 or _named(f) != _named(g)):
+            continue  # not there any more, changed in one of several places, or a number of another kind now: said by the plans' sentences
+        beside = [p for places in beside for p in places]
+        known.append({**f, "places": [*f["places"], *beside]})
+        if not _same(to, f["value"]) or any(not _same(*(_zone(_get(q, p)) if p[-1] == "zone" else _get(q, p) for q in (before, after))) for p in beside):
+            out.append(_change(f, f["value"], g, to))
     if s0 == s1 and not _same(before.get("series"), after.get("series")):
         out.append("the futures series")
     return out + _other(before, after, _differing(_rest(before, known), _rest(after, known)), parts_before, parts_after)

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import PAIRS from "../../../../backend/tests/plan_changes.json";
 import { changesBetween, dropAt, followUpText, getAt, periodOf, periodWords, planFields, sayValue, setAt, symbolsFor, typedQuestion, withField, withPeriod, withSymbol, type PathKey, type PlanField } from "./edit";
 
 const NY = "America/New_York", LA = "America/Los_Angeles";
@@ -92,6 +93,14 @@ test("nothing is said to be the same that is not: a rule of another kind, one of
   assert.deepEqual([changesBetween(BREAK, from("break_bar")), changesBetween(from("break_bar"), BREAK)], [[], []]);
   assert.deepEqual(changesBetween(from("after_break_bar"), BREAK), ["counting from the bar after it → the bar that breaks it"]);
   assert.deepEqual(changesBetween(from("after_break_bar"), setAt(BREAK, ["measure"], { type: "opening_range", start: { clock: "09:30", zone: NY }, minutes: 30 })), ["other parts of the plan's text"]);
+});
+
+test("the page says of two plans what the engine says of them", () => {
+  for (const { name, plan, set, says, page } of PAIRS.pairs as any[]) {
+    const before = (PAIRS.plans as any)[plan];
+    const after = set.reduce((p: any, [path, value]: [PathKey, any]) => (value === null ? dropAt(p, path) : setAt(p, path, value)), before);
+    assert.deepEqual(changesBetween(before, after), page ?? says, name);
+  }
 });
 
 test("a futures series is chosen again for another symbol, and kept for the same one", () => {
