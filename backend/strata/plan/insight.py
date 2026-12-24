@@ -105,15 +105,57 @@ def no_result(record: dict) -> bool:
             and not any(isinstance(c, dict) and c.get("ok") is False for c in (record.get("check") or {}).get("checks") or []))
 
 
+def open_positions(record: dict) -> int:
+    """How many positions a backtest opened that have no exit price, because the stored prices end before they could be closed: in none of the
+    figures. From the record's own list, or from its count where the list was left out."""
+    own = record.get("_unresolved")
+    if isinstance(own, list):
+        return sum(1 for t in own if isinstance(t, dict))
+    return int(_num(((record.get("figures") or {}).get("exit_kinds") or {}).get("unavailable")) or 0)
+
+
+def opened_words(n: int, more: bool = False) -> str:
+    """"1 position was opened and has no exit price, because its stored prices end before it could be closed" (`more`: "1 more position ...")."""
+    return (f"{n:,}{' more' if more else ''} position{'' if n == 1 else 's'} {'was' if n == 1 else 'were'} opened and {'has' if n == 1 else 'have'} no exit price, because "
+            f"{'its' if n == 1 else 'their'} stored prices end before {'it' if n == 1 else 'they'} could be closed")
+
+
+def open_cash_words(record: dict) -> str:
+    """The money that went into or came out of the positions without an exit price at their entry: " To open it, $350.00 was paid.", or ""."""
+    cash = [c for c in (_num(t.get("entry_cash")) for t in record.get("_unresolved") or [] if isinstance(t, dict)) if c]
+    paid, taken = -sum(c for c in cash if c < 0), sum(c for c in cash if c > 0)
+    said = " and ".join(f"{money(x)} was {w}" for x, w in ((paid, "paid"), (taken, "taken in")) if x)
+    return f" To open {'it' if len(cash) == 1 else 'them'}, {said}." if said else ""
+
+
+def open_positions_finding(record: dict) -> dict | None:
+    """The positions without an exit price beside the trades of a result (V14, defect A7: neither the headline nor the findings said it)."""
+    n = open_positions(record)
+    if not n:
+        return None
+    days = sorted(str(t.get("entry_date"))[:10] for t in record.get("_unresolved") or [] if isinstance(t, dict) and t.get("entry_date"))
+    when = "" if not days else f" ({'entered' if n == 1 else 'the first entered'} {day_words(days[0])})"
+    return _finding("no_exit_price", "caution", "Positions without an exit price",
+                    f"{opened_words(n, more=True)}{when}. {'It is' if n == 1 else 'They are'} in none of the figures: what became of {'it' if n == 1 else 'them'} is not known."
+                    + open_cash_words(record), {"positions": n, "first_entry_date": days[0] if days else None})
+
+
 def skipped_words(record: dict) -> str:
-    """Why the entry moments of a backtest were skipped, from the record's own counts: "all 16 entry moments were skipped:
-    16 because the chosen contract had not traded in the five minutes before the entry". "" when nothing was counted."""
+    """Why the entry moments of a backtest gave no trade, from the record's own counts: "all 16 entry moments were skipped:
+    16 because the chosen contract had not traded in the five minutes before the entry". "" when nothing was counted. A position that was
+    opened and never closed is no skipped moment (V14): it is said first, and the others are counted without it."""
     ent = record.get("entries") or {}
     sk = [s for s in ent.get("skipped") or [] if isinstance(s, dict) and s.get("reason") and int(s.get("count") or 0) > 0]
     n = int(ent.get("moments") or 0)
     if not n:
         return "no session met the entry conditions" if ent.get("sessions_meeting_conditions") == 0 else ""
+    opened = open_positions(record)
+    left = n - opened
     head = "its only entry moment was skipped" if n == 1 else f"all {n:,} entry moments were skipped"
+    if opened:
+        if left <= 0:
+            return opened_words(opened)
+        head = f"{opened_words(opened)}; the other {f'{left:,} entry moments were' if left > 1 else 'entry moment was'} skipped"
     if not sk:
         return head
     sk.sort(key=lambda s: -int(s.get("count") or 0))
@@ -122,10 +164,11 @@ def skipped_words(record: dict) -> str:
 
 def _no_result_insight(record: dict) -> dict:
     if record.get("kind") == "backtest":
-        why = skipped_words(record)
-        text = "No trade was made, so there is no profit or loss to judge" + (f": {why}." if why else ".")
-        return {"findings": [_finding("no_trades", "caution", "No trade was made", text,
-                                      {"trades": 0, "moments": (record.get("entries") or {}).get("moments")})]}
+        why, opened = skipped_words(record), open_positions(record)
+        text = (f"No {'position was closed' if opened else 'trade was made'}, so there is no profit or loss to judge" + (f": {why}." if why else ".")
+                + (open_cash_words(record) if opened else ""))
+        return {"findings": [_finding("no_trades", "caution", "No position was closed" if opened else "No trade was made", text,
+                                      {"trades": 0, "moments": (record.get("entries") or {}).get("moments"), **({"without_an_exit_price": opened} if opened else {})})]}
     return {"findings": [_finding("no_sessions", "caution", "No session was selected",
                                   "No session met the conditions, so there is nothing to measure.", {"selected": 0})]}
 
@@ -1234,6 +1277,9 @@ def backtest(record: dict) -> dict:
     bx = beyond_max_loss_finding(trades)
     if bx is not None:
         out.append(bx)
+    still_open = open_positions_finding(record)
+    if still_open is not None:
+        out.append(still_open)
 
     # one setting of the rule: nothing here says whether a neighbouring choice would have done the same
     chosen = _choices(record)
@@ -1753,7 +1799,7 @@ def _answer_backtest(record: dict) -> dict:
         span = f"from {day_words(min(dated))} to {day_words(max(dated))}"
     if not trades:
         why = skipped_words(record)
-        return {"lead": f"The rule made no trade {span}" + (f": {why}." if why else "."), "points": []}
+        return {"lead": f"{'No position of the rule was closed' if open_positions(record) else 'The rule made no trade'} {span}" + (f": {why}." if why else "."), "points": []}
     c = costs(trades)
     n, net = len(trades), c["net"]
     took = c["slippage"] + c["commissions"]

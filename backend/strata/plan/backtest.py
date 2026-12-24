@@ -1403,7 +1403,9 @@ def _strike_skip_words(skipped: list[dict], verb: str) -> str:
     return "; ".join(parts)
 
 
-def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, skipped: list[dict], n_moments: int) -> str:
+def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, skipped: list[dict], n_moments: int, opened: int = 0) -> str:
+    """The result in one sentence. `opened`: positions that were opened and have no exit price: no trades, and no skipped moments either (V14)."""
+    from strata.plan.insight import opened_words
     head = f"{plan.symbol}, {cov['start']} to {cov['end']}"
     if cov.get("shorter"):
         head = (f"{plan.symbol}, tested only from {cov['start']} to {cov['end']} (the plan asked for {_iso(plan.period.start) or 'the start of the history'} to "
@@ -1414,6 +1416,11 @@ def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, sk
         if not n_moments:
             return f"{head}: no trade, because no session met the entry conditions."
         top = max(skipped, key=lambda s: s["count"]) if skipped else None
+        if opened:
+            left = n_moments - opened
+            return (f"{head}: no trade was completed: {opened_words(opened)}"
+                    + ("" if left <= 0 else f"; the other {f'{left} entry moments were' if left > 1 else 'entry moment was'} skipped"
+                       + (f", {'most often ' if left > 1 else ''}because {top['reason']}{'' if left == 1 else ' (' + str(top['count']) + ')'}" if top else "")) + ".")
         if n_moments == 1:  # "all 1 entry moments were skipped" (users r1, polish)
             return f"{head}: no trade: its only entry moment was skipped" + (f", because {top['reason']}." if top else ".")
         return f"{head}: no trade: all {n_moments} entry moments were skipped" + (f", most often because {top['reason']} ({top['count']})." if top else ".")
@@ -1421,6 +1428,8 @@ def _headline(plan: S.Backtest, cov: dict, f: dict, prices: str, status: str, sk
     word = "net profit" if net > 0 else "net loss" if net < 0 else "net result"
     gap_words = _strike_skip_words(skipped, "left out")
     gap_words = f" {gap_words[0].upper()}{gap_words[1:]} (see the notes)." if gap_words else ""
+    if opened:
+        gap_words += f" {opened_words(opened, more=True)} (see the notes)."
     # a run without costs says so: "after $0.00 of costs" reads as if costs had been counted (V13 fix 4, w2-R2 patch 3)
     return (f"{head}: {f['trades']:,} trade{'s' if f['trades'] != 1 else ''}, {f['win_rate_percent']:.1f}% profitable, {word} of {money(abs(net)) if net else '$0.00'} "
             + (f"after {money(f['total_costs'])} of costs" if f['total_costs'] else
@@ -1947,7 +1956,7 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         rec["unconfirmed_notes"] = [x for x in notes if any(ch.isdigit() for ch in x)]
         notes = [first] + [x for x in notes if not any(ch.isdigit() for ch in x)]
     else:
-        rec["headline"] = _headline(plan, cov, f, cov["mode"], status, skipped, len(mlist))
+        rec["headline"] = _headline(plan, cov, f, cov["mode"], status, skipped, n_in, len(unresolved))
         rec["figures"] = f
     rec.update(status=status, notes=notes, check={"method": METHOD if cfg is not None else METHOD_EMPTY, "agree": ok, "checks": checks}, _trades=trades,
                _unresolved=unresolved, _raw={"moments": mlist, "config": cfg, "equity": equity})

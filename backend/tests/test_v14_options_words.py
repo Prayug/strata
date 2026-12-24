@@ -14,7 +14,7 @@ from strata.core import calendar as cal
 from strata.plan import backtest as B, insight as I
 from tests import fix_a_fixture as fx, test_v11_backtest as T
 
-D, NEXT, FRIDAY, MONDAY = date(2024, 11, 26), date(2024, 11, 27), date(2024, 11, 29), date(2024, 12, 2)  # the 28th is Thanksgiving; 13:00 is the close on the 29th
+D, NEXT, SHORT = date(2024, 11, 26), date(2024, 11, 27), date(2024, 11, 29)  # the 28th is Thanksgiving; the 29th closes at 13:00
 
 
 def every(d: date, k: float, right: str, exp: date, price: float, first: str, last: str, step: int = 5) -> list[tuple]:
@@ -77,3 +77,66 @@ def test_a_fixed_number_of_contracts_is_the_same_test_at_any_cost(tmp_path):
 def test_a_daily_loss_limit_counts_money_after_costs_and_the_sentence_says_so(tmp_path):
     r = risen(tmp_path, {"type": "contracts", "value": 2}, account={"daily_loss_limit": 50})
     assert SAME not in said(r, "trigger_basis") and "daily loss limit" in said(r, "trigger_basis")
+
+
+# ============================================================================ A7: opened, and no price to close it at
+EXPIRY = date(2024, 12, 20)
+WEEK = cal.trading_days(date(2024, 11, 18), date(2024, 11, 22))
+MON, TUE, WED = WEEK[:3]
+
+
+def silent_after(root, prints: list[tuple], start: date, end: date, side: str = "buy", max_open: int = 5) -> dict:
+    """A 100 call that ends on 20 December, bought (or sold) at 10:00 and to be closed at 15:00 of the next session. It trades as `prints` says and
+    never again; another call shows that the store goes on until Friday the 22nd."""
+    others = [p for d in WEEK for p in every(d, 101.0, "C", EXPIRY, 2.5, "09:35", "15:55")]
+    st = fx.build(root, WEEK, lambda d, i: 100.0, prints + others, [(d, 100.0, "C", EXPIRY) for d in WEEK])
+    leg = {"id": "c", "side": side, "right": "call", "strike": {"type": "fixed", "strike": 100}, "expiration": {"date": EXPIRY.isoformat()}}
+    return fx.run(st, fx.plan(period={"start": start.isoformat(), "end": end.isoformat()}, legs=[leg], entry={"at": ["10:00"], "max_open": max_open},
+                              exits={"time": "15:00", "sessions_later": 1}), real_audit=True)
+
+
+def told(r: dict) -> list[str]:
+    """What the pages and the assistant say of a result in a sentence: its headline, its findings, its answer."""
+    return [r["headline"], *(f["text"] for f in I.backtest(r)["findings"]), I.answer(r)["lead"]]
+
+
+def test_a_position_without_an_exit_price_is_never_called_a_skipped_moment(tmp_path):
+    r = silent_after(tmp_path, every(MON, 100.0, "C", EXPIRY, 3.00, "09:35", "15:55"), MON, MON)
+    assert r["status"] == "empty" and len(r["_unresolved"]) == 1 and not r["entries"]["skipped"]
+    for s in told(r):
+        assert "skipped" not in s and "1 position was opened and has no exit price" in s, s
+    assert any("$300.00" in s for s in told(r))  # 3.00 for 100 shares was paid
+
+
+def test_opened_and_skipped_moments_are_counted_apart(tmp_path):
+    """It trades at 10:00 on Monday and never again: bought once, and not to be had at 10:00 on Tuesday and Wednesday."""
+    r = silent_after(tmp_path, [(MON, "10:00", 100.0, "C", EXPIRY, 3.00)], MON, WED)
+    assert r["status"] == "empty" and len(r["_unresolved"]) == 1 and r["entries"]["skipped"][0]["count"] == 2
+    for s in told(r):
+        assert "1 position was opened and has no exit price" in s and "the other 2 entry moments were skipped" in s and "all 3" not in s, s
+
+
+@pytest.mark.parametrize("side,words", [("buy", "$350.00 was paid"), ("sell", "$350.00 was taken in")])
+def test_a_result_with_trades_says_how_many_more_have_no_exit_price_and_what_they_cost(tmp_path, side, words):
+    """Bought at 3.00 on Monday and sold at 3.50 on Tuesday, at the call's last trade: +$50. Bought again on Tuesday at 3.50, and it never trades
+    again: $350 was paid, and what became of it is not known."""
+    r = silent_after(tmp_path, every(MON, 100.0, "C", EXPIRY, 3.00, "09:35", "15:55") + [(TUE, "10:00", 100.0, "C", EXPIRY, 3.50)], MON, TUE, side)
+    assert r["status"] == "confirmed" and [round(t["pnl"], 2) for t in r["_trades"]] == [50.0 if side == "buy" else -50.0] and len(r["_unresolved"]) == 1
+    assert "1 more position was opened and has no exit price" in r["headline"]
+    f = next(f for f in I.backtest(r)["findings"] if f["id"] == "no_exit_price")
+    assert f["tone"] == "caution" and "1 more position was opened" in f["text"] and words in f["text"] and "19 Nov 2024" in f["text"]
+    assert f["numbers"]["positions"] == 1 and "in none of the figures" in f["text"]
+
+
+def test_a_result_whose_every_position_was_closed_says_nothing_of_it(tmp_path):
+    r = risen(tmp_path, {"type": "contracts", "value": 1})
+    assert "no exit price" not in " ".join(told(r))
+
+
+def test_an_entry_time_after_an_early_close_is_a_skipped_moment_in_the_headline_too(tmp_path):
+    """The session met the plan's conditions; 14:00 does not exist on it."""
+    st = fx.build(tmp_path, [SHORT], lambda d, i: 100.0, every(SHORT, 100.0, "C", SHORT, 1.0, "09:35", "12:55"))
+    r = fx.run(st, fx.plan(period=one_day(SHORT), legs=[call()], entry={"at": ["14:00"]}, exits={"time": "close"}), real_audit=True)
+    assert r["status"] == "empty" and r["entries"]["moments"] == 1
+    for s in told(r):
+        assert "its only entry moment was skipped" in s and "closes early" in s, s
