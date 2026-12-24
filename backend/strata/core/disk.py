@@ -18,7 +18,7 @@ LITTLE = 64 << 20  # bytes reported as free below which it is tried: a full disk
 OWN = ("app.db", "instance.json", "server.lock")  # what every start writes to: one of them locked is as good as the whole folder
 
 _SAYS = {errno.ENOSPC: "full", errno.EDQUOT: "full", errno.EROFS: "read_only"}
-_IN_TEXT = re.compile(r"\(os error (\d+)\)")  # Polars gives the system's number in its text only
+_IN_TEXT = re.compile(r"\(os error (\d+)\)")  # Polars gives the system's number in its text only, and not always as an OSError
 
 STATE = {"full": "{disk} is full", "read_only": "{disk} can only be read now", "forbidden": "this user may not write in Strata's data folder"}
 WAY = {"full": "Make some room on it", "read_only": "Eject it and connect it again",
@@ -77,9 +77,10 @@ def reason(e: BaseException | None) -> str:
                 got = refuses(_library(), sure=True)
         elif isinstance(e, PermissionError):
             got = refuses(_library())  # a library that may not be written to at all; one file that is locked is something else
-        elif isinstance(e, OSError):
-            m = _IN_TEXT.search(str(e)) if e.errno is None else None
-            got = _SAYS.get(e.errno if e.errno is not None else int(m[1]) if m else -1, "")
+        elif isinstance(e, OSError) and e.errno is not None:
+            got = _SAYS.get(e.errno, "")
+        elif m := _IN_TEXT.search(str(e)):
+            got = _SAYS.get(int(m[1]), "")
         if got:
             return got
         e = e.__cause__ or e.__context__

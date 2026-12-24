@@ -163,8 +163,8 @@ def _disk(request: Request, exc: Exception):
     return JSONResponse({"detail": words}, status_code=507)
 
 
-app.add_exception_handler(OSError, _disk)
-app.add_exception_handler(sqlite3.Error, _disk)
+for _kind in (OSError, sqlite3.Error, pl.exceptions.PolarsError):
+    app.add_exception_handler(_kind, _disk)
 
 
 @app.get("/docs", include_in_schema=False)

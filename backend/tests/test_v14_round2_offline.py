@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import polars as pl
 import pytest
 
 from strata import desktop
@@ -146,6 +147,9 @@ def _raised(e: BaseException, cause: BaseException) -> BaseException:
         return got
 
 
+CUT_OFF = "parquet: File out of specification: underlying IO error: No space left on device (os error 28)"  # what Polars said on a small disk of its own, and no OSError
+
+
 def test_every_way_a_full_disk_is_reported_is_recognised(tmp_path, monkeypatch, settings_back):  # noqa: F811
     settings_back(data_dir=tmp_path)
     cannot_open = _sqlite(at=tmp_path / "not-there.db")
@@ -155,10 +159,12 @@ def test_every_way_a_full_disk_is_reported_is_recognised(tmp_path, monkeypatch, 
             "a folder's quota": (OSError(errno.EDQUOT, "Disc quota exceeded"), "full"),
             "sqlite": (_sqlite(full=True), "full"),
             "polars": (OSError("No space left on device (os error 28): /x/p.parquet"), "full"),
+            "polars, in the middle of a file": (pl.exceptions.ComputeError(CUT_OFF), "full"),
             "inside another error": (_raised(RuntimeError("not saved"), OSError(errno.ENOSPC, "No space left on device")), "full"),
             "python, only readable": (OSError(errno.EROFS, "Read-only file system"), "read_only"),
             "polars, only readable": (OSError("Read-only file system (os error 30): /x/p.parquet"), "read_only"),
             "a file that is not there": (FileNotFoundError(errno.ENOENT, "No such file or directory"), ""),
+            "polars, a column that is not there": (pl.exceptions.ColumnNotFoundError("price"), ""),
             "something else": (ValueError("No space left on device"), "")}
     assert {k: disk.reason(e) for k, (e, _) in seen.items()} == {k: why for k, (_, why) in seen.items()}
 
@@ -225,6 +231,18 @@ def test_a_full_disk_is_said_to_be_full_on_every_route(full, method, path, body)
     assert r.status_code == 507, (path, r.status_code, r.text[:300])
     assert r.json()["detail"] == ("The disk your Strata library is on is full, so this could not be done. Make some room on it, then try again. "
                                   "What was saved before is not lost.")
+
+
+def test_a_price_file_that_could_not_be_finished_is_said_too(client, monkeypatch):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from strata.api import db
+    from strata.api.app import app
+    quiet = TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8765", raise_server_exceptions=False)
+    for text, code in ((CUT_OFF, 507), ("cannot compare string with numeric type (i32)", 500)):
+        monkeypatch.setattr(db, "connect", lambda *a, _t=text, **k: (_ for _ in ()).throw(pl.exceptions.ComputeError(_t)))
+        r = quiet.get("/api/backtests")
+        assert r.status_code == code and ("is full, so this could not be done" in r.text) is (code == 507), (text, r.text[:200])
 
 
 def test_an_error_that_is_not_the_disks_stays_an_error(client, monkeypatch):  # noqa: F811
@@ -491,9 +509,10 @@ def leaves(fn, when):
     """The folder goes away right after this function's answer to the daemon's loop, once that has gone round a few times."""
     def ask(*a, **k):
         got = fn(*a, **k)
-        asked[0] += sys._getframe(1).f_globals["__name__"] == "strata.cli"
-        if asked[0] == when and root.exists():
-            root.rename(root.parent / "moved")
+        if sys._getframe(1).f_globals["__name__"] == "strata.cli":  # (the thread that waits for the folder asks as well)
+            asked[0] += 1
+            if asked[0] == when:
+                root.rename(root.parent / "moved")
         return got
     return ask
 
@@ -523,7 +542,7 @@ def test_the_collector_outlives_a_folder_that_goes_away_at_any_moment_and_says_i
         assert "".join(said).count(GONE) == 1, "said once: " + "".join(said)[-900:]
         before = (away / "collector.heartbeat").read_text()
         away.rename(library)
-        assert _until(lambda: (library / "collector.heartbeat").read_text() not in ("", before), 20), "it goes on by itself"
+        assert _until(lambda: (library / "collector.heartbeat").read_text() not in ("", before), 20), "it goes on by itself: " + "".join(said)[-900:]
     finally:
         p.kill()
         p.wait()
