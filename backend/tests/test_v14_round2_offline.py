@@ -62,7 +62,7 @@ def test_a_folder_that_comes_back_and_cannot_be_written_is_said_for_what_it_is_u
     """It used to say "is being opened. If this stays, choose Restart Strata" for as long as it lasted."""
     server.get("/api/backtests").raise_for_status()
     disk_again = _on_a_new_disk(library)
-    assert _until(lambda: GONE in server.get("/api/backtests").json().get("detail", ""), 10)
+    assert _until(lambda: GONE in server.get("/api/backtests").json().get("detail", ""), 10) and server.get("/api/health").json()["standby"]["back"] is False
     locked(disk_again, how)
     library.symlink_to(disk_again)  # (a folder that is locked cannot be moved back)
     what, way = CANNOT[how]
@@ -71,7 +71,8 @@ def test_a_folder_that_comes_back_and_cannot_be_written_is_said_for_what_it_is_u
     said = r.json()["detail"]
     assert r.status_code == 503 and "is there again, but it cannot be opened" in said and str(library) in said and way in said
     assert "or choose another data folder in the Strata menu" in said and "continues by itself as soon as it can write there" in said and "Restart Strata" not in said
-    assert server.get("/api/health").json()["standby"]["gone"] is True, "the window goes on offering another folder"
+    state = server.get("/api/health").json()["standby"]
+    assert state["gone"] is True and state["back"] is True, "the window goes on offering another folder, and a page can tell the two apart"
     locked(disk_again, "")
     assert _until(lambda: server.get("/api/backtests").status_code == 200, 10), "it goes on by itself"
 
@@ -263,6 +264,41 @@ def test_its_owner_can_go_on_without_it_and_keeps_the_results(lost, capsys):
     assert desktop.new_database()["ok"] is True and [x["id"] for x in db.list_strategies()] == ["s2"], "a database that is there is never replaced"
 
 
+def test_a_note_left_by_a_copy_that_has_gone_does_not_stop_it_and_one_that_runs_does(lost, monkeypatch):
+    """The folder's note of who holds it is that of another machine: it is watched for a while, as every command does."""
+    from strata.core import instance
+    data, aside = lost
+    monkeypatch.setenv("STRATA_INSTANCE_GUARD", "1")
+    monkeypatch.setattr(instance, "RECHECK", 0.0)
+    monkeypatch.setattr(instance, "TTL", 0.5)
+    monkeypatch.setattr(instance, "HEARTBEAT", 0.1)
+    monkeypatch.setattr(instance, "CLAIM_MARGIN", 0.1)
+    instance.forget()
+
+    def note(seq: int) -> None:
+        (data / "instance.json").write_text(json.dumps({"kernel": "another", "machine": "", "container": False, "seq": seq, "beat": time.time(), "holder": {"where": "a copy in a container"}}))
+    ensure = instance.ensure
+    note(1)
+    beats = iter(range(2, 1000))
+    monkeypatch.setattr(instance, "ensure", lambda root=None, wait=None: (note(next(beats)), ensure(root, wait=0.0))[1])  # it goes on beating
+    got = desktop.new_database()
+    assert got["ok"] is False and "in use by another copy of Strata: a copy in a container" in got["error"] and not (data / "app.db").exists()
+    monkeypatch.setattr(instance, "ensure", ensure)
+    try:
+        assert desktop.new_database()["ok"] is True and (data / "app.db").is_file(), "it has fallen silent"
+        assert json.loads((data / "instance.json").read_text())["released"] is True, "and the folder is let go again for the engine"
+    finally:
+        instance.forget()
+
+
+def test_a_process_with_a_bare_path_is_on_the_same_computer():
+    """One started by cron, or by another program, could not ask which computer this is and took the running application for another one's."""
+    code = "from strata.core import instance\nprint(instance.kernel_id(), instance.machine_id() or '-')"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("STRATA_INSTANCE")}
+    said = {subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env={**env, "PATH": path}, capture_output=True, text=True, timeout=60).stdout for path in ("/usr/bin:/bin:/usr/sbin:/sbin", "/usr/bin:/bin")}
+    assert len(said) == 1 and len(said.pop().split()) == 2
+
+
 def test_an_empty_folder_and_market_files_alone_are_no_question(usual):  # noqa: F811
     """A first download makes market files before anything else is there."""
     home, data = usual
@@ -280,6 +316,11 @@ def test_the_first_copy_is_made_of_a_library_without_its_database_too(lost, tmp_
     got = desktop.first_backup(str(into))
     assert got["made"] is True and verify(got["backup"])["ok"] is True and (Path(got["backup"]) / "results" / "r1" / "summary.json").read_text() == '{"pnl": 12.5}'
     assert desktop.first_backup(str(into)) == {"ok": True, "made": False, "backup": got["backup"]}
+    aside.rename(data / "app.db")  # found again: what it keeps has not been copied yet
+    time.sleep(1.1)  # a copy is named by the second
+    whole = desktop.first_backup(str(into))
+    assert whole["made"] is True and (Path(whole["backup"]) / "app.db").is_file() and Path(got["backup"]).is_dir()
+    assert desktop.first_backup(str(into)) == {"ok": True, "made": False, "backup": whole["backup"]}
 
 
 def test_market_files_without_a_database_do_not_settle_the_first_copy(usual, tmp_path):  # noqa: F811

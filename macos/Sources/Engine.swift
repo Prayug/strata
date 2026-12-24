@@ -146,6 +146,25 @@ final class Engine {
         work.async { if self.take(n) { self.bringUpNow(why) } }
     }
 
+    /// The usual data folder is not there, or the library's database is not, and its owner said to start with an empty one: only then is it made.
+    func bringUpAnew(_ command: String, failed: String) {
+        showNow(.working("Starting Strata…", ""))
+        let n = ask()
+        work.async {
+            guard self.take(n) else { return }
+            var why = ""
+            switch Helper.run([command], seconds: 90) {
+            case .success(let r) where r.json["ok"] as? Bool == true:
+                Log.say("\(command) in \(r.json["data_dir"] as? String ?? ""), as its owner chose")
+                self.bringUpNow("its owner chose to start with an empty one")
+                return
+            case .success(let r): why = r.json["error"] as? String ?? ""
+            case .failure(let w): why = w
+            }
+            if !self.isQuitting { self.fail(failed, why, command == "new-folder" ? [.data, .empty] : self.dataOffers + [.without]) }
+        }
+    }
+
     /// Stop the engine this application started and start it again. `onlyIfSilent`: for Try Again after that engine failed
     /// to answer. If it answers by now it is used as it is: work may be running in it.
     func restart(onlyIfSilent: Bool = false) {

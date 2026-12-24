@@ -444,9 +444,12 @@ def new_database() -> dict:
         from strata.api import db
         from strata.core import instance
         try:
+            instance.ensure(data, wait=25.0)  # as a command does: whoever is named as holding the folder may have gone long ago
             db.init_db()
+        except instance.Busy as e:
+            return {"ok": False, "error": str(e)}
         finally:
-            instance.release()
+            instance.release(data)
     return {"ok": (data / "app.db").is_file(), "data_dir": str(data), "error": f"There is no library in {_tilde(data)}."}
 
 
@@ -528,7 +531,9 @@ def first_backup(into: str) -> dict:
         done = {}
     if str(data) in done:
         had = done[str(data)]
-        return {"ok": True, "made": False, "backup": had if had and Path(had).is_dir() else ""}
+        if not had or not Path(had).is_dir() or (Path(had) / "app.db").is_file() or not (data / "app.db").is_file():
+            return {"ok": True, "made": False, "backup": had if had and Path(had).is_dir() else ""}
+        # that copy was made while the library's database was missing, and it is there now: it is copied too
     place.mkdir(parents=True, exist_ok=True, mode=0o700)
     for half in place.glob("strata-backup-*"):  # one that was cut off has no list of its files yet
         if not (half / "MANIFEST.json").exists():
@@ -1605,7 +1610,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             out = {"ok": True, "stamp": stamp()}
     except Exception as e:  # noqa: BLE001  (the application shows this sentence; a traceback would tell its user nothing)
-        out = {"ok": False, "error": _tidy(f"{type(e).__name__}: {e}")[:400]}
+        from strata.core import disk
+        out = {"ok": False, "error": disk.said(e) or _tidy(f"{type(e).__name__}: {e}")[:400]}
     print(json.dumps(out))
     return 0
 

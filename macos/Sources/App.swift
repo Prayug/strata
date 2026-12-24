@@ -176,8 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             case .setupAnew: setUpInTerminal(anew: true)
             case .data: chooseDataFolder(nil)
             case .usual: useUsualDataFolder(nil)
-            case .empty: makeAndStart("new-folder", said: "an empty library is started in", failed: "The folder could not be made")
-            case .without: makeAndStart("new-database", said: "an empty database is made in", failed: "The database could not be made")
+            case .empty: Engine.shared.bringUpAnew("new-folder", failed: "The folder could not be made")
+            case .without: Engine.shared.bringUpAnew("new-database", failed: "The database could not be made")
             case nil: break
             }
         }
@@ -246,24 +246,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         main.show()
         main.forgetPage()  // a place remembered from the library before means nothing in this one
         Engine.shared.restart()
-    }
-
-    /// The usual data folder is not there, or the library's database is not, and its owner said to start with an empty one: only then is it made.
-    private func makeAndStart(_ command: String, said: String, failed: String) {
-        DispatchQueue.global().async {
-            let r = Helper.run([command], seconds: 60)
-            onMain {
-                if case .success(let reply) = r, reply.json["ok"] as? Bool == true {
-                    Log.say("\(said) \(reply.json["data_dir"] as? String ?? ""), as its owner chose")
-                    Engine.shared.bringUp("its owner chose an empty library")
-                    return
-                }
-                var why = ""
-                if case .failure(let w) = r { why = w }
-                if case .success(let reply) = r { why = reply.json["error"] as? String ?? "" }
-                Ask.tell("empty_failed", title: failed, text: why)
-            }
-        }
     }
 
     /// What Strata runs on is not there or does not work. Setting it up is the one step that needs a terminal: the command is

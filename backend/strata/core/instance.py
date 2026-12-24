@@ -217,7 +217,8 @@ def kernel_id() -> str:
             if sys.platform.startswith("linux"):
                 k = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             elif sys.platform == "darwin":
-                k = subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
+                # by its full name: a process with a bare PATH (one started by cron, or by another program) took itself for another computer
+                k = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             k = ""
         _kernel = f"{sys.platform}:{k or platform.node()}"
@@ -247,7 +248,7 @@ def machine_id() -> str:
             if sys.platform.startswith("linux"):
                 raw = Path("/etc/machine-id").read_text().strip()
             elif sys.platform == "darwin":
-                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
+                out = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
                 for line in out.splitlines():
                     if "IOPlatformUUID" in line:
                         raw = line.split("=", 1)[-1].strip().strip('"')
@@ -480,8 +481,8 @@ def configure(role: str | None = None, url: str | None = None, root: Path | None
 def status(root: Path | None = None) -> dict:
     """{"standby": False} when this process holds the lease (or the guard is off), else who holds it, or that the folder is away."""
     away = gone()
-    if away:
-        return {"standby": True, "gone": True, "holder": {}, "message": away}
+    if away:  # `back`: it is there again and could not be opened yet
+        return {"standby": True, "gone": True, "back": bool(_opened and _opened.there()), "holder": {}, "message": away}
     if not enabled():
         return {"standby": False}
     try:
