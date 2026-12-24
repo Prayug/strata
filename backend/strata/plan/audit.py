@@ -37,7 +37,9 @@ A record without `exit_kind` is judged by the older rules above, exactly as befo
 from __future__ import annotations
 
 import math
+import os
 import statistics
+import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -52,6 +54,7 @@ SAMPLE = 200           # trades whose option prices are read from the store
 CENT = 0.01
 EPS = 1e-6
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
+PRINTS_KEPT = 32  # (session, expiration) pairs of intraday prints one audit holds beside `KEPT` (about 0.2 MB each)
 FRAMES_KEPT = 8  # sessions of stored option prices held in memory at a time (see `_Data.frame`)
 EXIT_KINDS = ("on_time", "older_trade", "delayed", "settlement", "unavailable")
 PARTIAL_FLAG = "held_through_partial_session"
@@ -156,6 +159,73 @@ def _sample(trades: list[dict], n: int | None = None) -> list[dict]:
 
 
 # ----------------------------------------------------------------------------- the stored data, read a day at a time
+class _Prints:
+    """One session's stored one-minute closes of one expiration, as this module reads them: for each (strike, right) its bars' start minutes and
+    closes, in the order of the file. Raw observations only, read by the audit itself (never the engine's). Read-only."""
+    __slots__ = ("where", "minute", "close", "nbytes")
+
+    def __init__(self, f, d: date):
+        """`f`: ts, strike, right, close of one expiration."""
+        import numpy as np
+        k, call = np.round(f["strike"].cast(float).to_numpy(), 4), (f["right"] == "C").to_numpy()
+        order = np.lexsort((k, call))  # stable: a contract's rows stay in the order of the file
+        k, call = k[order], call[order]
+        # every minute of a session has the same distance from UTC (clocks change on Sundays at 02:00)
+        midnight = int(datetime(d.year, d.month, d.day, 12, tzinfo=NY).timestamp()) - 43200
+        self.minute = ((f["ts"].dt.epoch("s").to_numpy()[order] - midnight) // 60).astype(np.int16)
+        self.close = f["close"].cast(float).to_numpy()[order]
+        cut = np.flatnonzero(np.r_[True, (k[1:] != k[:-1]) | (call[1:] != call[:-1])]) if k.size else np.zeros(0, np.int64)
+        self.where = {(float(k[a]), "C" if call[a] else "P"): (int(a), int(b)) for a, b in zip(cut, np.r_[cut[1:], k.size])}
+        self.minute.flags.writeable = self.close.flags.writeable = False
+        self.nbytes = self.minute.nbytes + self.close.nbytes + 260 * len(self.where) + 300
+
+    def series(self, strike: float, right: str) -> dict[int, float]:
+        at = self.where.get((round(strike, 4), right))
+        return dict(zip(self.minute[at[0]:at[1]].tolist(), self.close[at[0]:at[1]].tolist())) if at else {}
+
+    def strikes(self, right: str) -> list[float]:
+        return sorted(k for k, r in self.where if r == right)
+
+
+class _Kept:
+    """What the audits of this process have read, for the next one: a batch of related plans asks for the same sessions again and again. Filed
+    under the file and the expiration; the file's size, time (to the nanosecond) and number must still be the same, so a file written since
+    is read again. At most `limit` bytes. When not everything fits, what is there stays while the audits still use it (dropping the oldest
+    would drop each session just before the next audit asks for it): only what neither this audit nor the one before used is let go."""
+
+    def __init__(self, limit: int | None = None):
+        """`limit`: bytes, or None for what STRATA_AUDIT_CACHE_MB says when an audit starts (16 MB when it says nothing; more in a calculation
+        worker, plan/worker._serve)."""
+        self.fixed, self.limit, self.bytes, self.audits, self.kept, self.lock = limit is not None, int(limit or 16 * 2 ** 20), 0, 0, {}, threading.Lock()
+
+    def begin(self) -> None:
+        """An audit starts."""
+        self.audits += 1
+        if not self.fixed:
+            self.limit = int(float(os.environ.get("STRATA_AUDIT_CACHE_MB") or 16) * 2 ** 20)
+
+    def get(self, key: tuple, stamp: tuple):
+        got = self.kept.get(key)
+        if got is None or got[0] != stamp:
+            return None
+        got[3] = self.audits
+        return got[1]
+
+    def put(self, key: tuple, stamp: tuple, prints: "_Prints") -> None:
+        with self.lock:
+            old = self.kept.pop(key, None)
+            self.bytes -= old[2] if old else 0
+            if self.bytes + prints.nbytes > self.limit:
+                for k in [k for k, v in self.kept.items() if v[3] < self.audits - 1]:
+                    self.bytes -= self.kept.pop(k)[2]
+            if self.bytes + prints.nbytes <= self.limit:
+                self.kept[key] = [stamp, prints, prints.nbytes, self.audits]
+                self.bytes += prints.nbytes
+
+
+KEPT = _Kept()
+
+
 class _Data:
     def __init__(self, store, symbol: str, prices: str):
         self.store, self.sym, self.prices = store, symbol, prices
@@ -166,6 +236,10 @@ class _Data:
         self._opt: dict[date, Any] = {}
         self._series: dict[tuple, dict[int, float]] = {}
         self._ix: Any = False            # the whole option-bar index (False: not read yet; None: none stored)
+        self._dir: Any = False
+        self._day: dict[tuple, Any] = {}
+        self._ahead: Any = None
+        self._any: dict[date, bool] = {}
         self._ix_day: dict[date, dict[tuple, str]] = {}
         self._ix_asked: dict[date, dict[tuple, int]] = {}
         self._ix_ladders: dict[date, dict[tuple, list[tuple[float, int]]]] = {}
@@ -284,8 +358,14 @@ class _Data:
         df = df.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").alias("ny"))
         minute = pl.col("ny").dt.hour().cast(pl.Int32) * 60 + pl.col("ny").dt.minute().cast(pl.Int32)
         df = df.with_columns(pl.col("ny").dt.date().alias("d"), minute.alias("m"))
-        for (d,), part in df.partition_by("d", as_dict=True).items():
-            self._bars[d] = {m: (o, h, lo, c) for m, o, h, lo, c in part.select("m", "open", "high", "low", "close").iter_rows()}
+        import numpy as np
+        if not df["ts"].is_sorted():
+            df = df.sort("ts", maintain_order=True)
+        day = df["d"].to_physical().to_numpy()
+        cut = np.flatnonzero(np.r_[True, day[1:] != day[:-1]]).tolist() + [len(day)]
+        m, o, h, lo, c = (df[x].to_list() for x in ("m", "open", "high", "low", "close"))
+        for a, b in zip(cut, cut[1:]):
+            self._bars[date.fromordinal(719163 + int(day[a]))] = dict(zip(m[a:b], zip(o[a:b], h[a:b], lo[a:b], c[a:b])))
         self._loaded = (start, end)
 
     def bars(self, d: date) -> dict[int, tuple] | None:
@@ -338,6 +418,7 @@ class _Data:
         return None if f is None else sorted(set(f["expiration"].to_list()))
 
     def frame(self, d: date):
+        """A session's end-of-day quotes (None: none stored, or not readable)."""
         if d in self._opt:
             self._opt[d] = self._opt.pop(d)  # most recently used last
             return self._opt[d]
@@ -347,12 +428,9 @@ class _Data:
             # sessions around the one being read are the ones asked for again.
             self._opt.pop(next(iter(self._opt)))
         f = None
-        if self.store is not None:
+        if self.store is not None and self.prices == "end_of_day":
             try:
-                if self.prices == "intraday":
-                    f = self.store.read_option_bars(self.sym, d, columns=["ts", "expiration", "strike", "right", "close"])
-                elif self.prices == "end_of_day":
-                    f = self.store.read_option_day(self.sym, d, obs="quote")
+                f = self.store.read_option_day(self.sym, d, obs="quote")
             except Exception:  # noqa: BLE001  (an unreadable day is "not checkable", never a pass)
                 f = None
         if f is not None and f.is_empty():
@@ -360,22 +438,104 @@ class _Data:
         self._opt[d] = f
         return f
 
+    def _file(self, d: date) -> tuple[str, tuple] | None:
+        """The file of a session's intraday trade bars and (size, time, number) of it as it is now; None when the store does not say."""
+        try:
+            if self._dir is False:
+                from strata.data.store import MarketStore
+                if type(self.store) is not MarketStore:  # another kind of store may answer with something else than the file
+                    self._dir = None
+            if self._dir is False:
+                ds = self.store.option_dataset(self.sym, "trade") if self.store is not None else None
+                self._dir = None if ds is None else self.store.dataset_dir(ds) / "data"
+            if self._dir is None:
+                return None
+            p = self._dir / f"{d.year}" / f"{d.isoformat()}.parquet"
+            st = p.stat()
+            return str(p), (st.st_size, st.st_mtime_ns, st.st_ino)
+        except (AttributeError, OSError, TypeError):  # a store without files of its own, or no file for the session: nothing is kept
+            return None
+
+    def prints(self, d: date, exp: date) -> "_Prints | None":
+        """The session's stored trade bars of one expiration (with no contract in it when there are none), or None when the session has no stored
+        price at all, or none that can be read. Read with one look at the file; kept for this audit and for the next (`KEPT`)."""
+        key = (d, exp)
+        if key in self._day:
+            self._day[key] = self._day.pop(key)  # most recently used last
+            return self._day[key]
+        from strata.core.ahead import NOT_READ
+        got = self._ahead.get(key, key) if self._ahead is not None else NOT_READ
+        if got is NOT_READ:
+            got = self._read(d, exp)
+        while len(self._day) >= PRINTS_KEPT:
+            self._day.pop(next(iter(self._day)))
+        self._day[key] = got
+        self._any[d] = got is not None
+        return got
+
+    def read_ahead(self, trades: list[dict]) -> None:
+        """The entry sessions of these trades will be wanted, in this order."""
+        from strata.core.ahead import Ahead
+        asks: dict[tuple, None] = {}
+        for t in trades:
+            d = _ny(int(t["entry_ts"])).date()
+            for l in _opt_legs(t):
+                if l.get("expiration"):
+                    asks[(d, _d(l["expiration"]))] = None
+        if self.prices != "intraday":
+            return
+        new = [k for k in asks if (at := self._file(k[0])) is None or (at[0], k[1]) not in KEPT.kept]
+        if len(new) > 4:
+            self._ahead = Ahead(self._read, [(k, k) for k in new])
+
+    def close(self) -> None:
+        if self._ahead is not None:
+            self._ahead.close()
+            self._ahead = None
+
+    def _read(self, d: date, exp: date) -> "_Prints | None":
+        """The file itself, or what an audit of this process kept of it (`KEPT`)."""
+        at = self._file(d)
+        got = KEPT.get((at[0], exp), at[1]) if at else None
+        if got is None and self.store is not None:
+            import polars as pl
+            cols = ["ts", "strike", "right", "close"]
+            try:
+                f = self.store.read_option_bars(self.sym, d, columns=["expiration", *cols], where=pl.col("expiration") == exp)
+                if f is not None:
+                    f = f.filter(pl.col("expiration") == exp)  # a store that does not know `where` gives the whole session
+                    if f.height or self._anything(d):
+                        got = _Prints(f.select(cols), d)
+                        if at and self._file(d) == at:  # not replaced while it was read
+                            KEPT.put((at[0], exp), at[1], got)
+            except Exception:  # noqa: BLE001  (an unreadable day is "not checkable", never a pass)
+                got = None
+        return got
+
+    def _anything(self, d: date) -> bool:
+        f = self.store.read_option_bars(self.sym, d, columns=["expiration"])
+        return f is not None and not f.is_empty()
+
+    def stored(self, d: date, exp: date | None = None) -> bool:
+        """Whether the session has stored option prices that can be read (of any expiration)."""
+        if self.prices != "intraday":
+            return self.frame(d) is not None
+        if d not in self._any and exp is not None:
+            self.prints(d, exp)
+        if d not in self._any:
+            try:
+                self._any[d] = self.store is not None and self._anything(d)
+            except Exception:  # noqa: BLE001
+                self._any[d] = False
+        return self._any[d]
+
     def series(self, d: date, exp: date, strike: float, right: str) -> dict[int, float] | None:
         """{bar start minute: close} of one contract on one session (intraday trade bars)."""
         key = (d, exp, round(strike, 4), right)
-        if key in self._series:
-            return self._series[key]
-        f = self.frame(d)
-        out = None
-        if f is not None:
-            import polars as pl
-            sub = f.filter((pl.col("expiration") == exp) & ((pl.col("strike") - strike).abs() < 1e-6) & (pl.col("right") == right))
-            out = {}
-            for ts, c in sub.select("ts", "close").iter_rows():
-                t = ts.astimezone(NY)
-                out[t.hour * 60 + t.minute] = float(c)
-        self._series[key] = out
-        return out
+        if key not in self._series:
+            day = self.prints(d, exp)
+            self._series[key] = None if day is None else day.series(strike, right)
+        return self._series[key]
 
     def price(self, d: date, exp: date, strike: float, right: str, minute: int) -> float | None:
         """The contract's recorded trade price at a minute: the last bar that ended by then, its trade at most 300 seconds old."""
@@ -417,15 +577,11 @@ class _Data:
     def chain(self, d: date, exp: date, right: str, minute: int) -> tuple[list[float], list[float], dict[float, float]] | None:
         """(strikes listed by that minute, strikes listed that session, {strike: price or |delta| source row}) for one
         expiration and right. Intraday: listed = traded earlier in the session; prices = recorded prices at the minute."""
-        f = self.frame(d)
-        if f is None:
-            return None
-        import polars as pl
-        sub = f.filter((pl.col("expiration") == exp) & (pl.col("right") == right))
-        if not sub.height:
-            return None
         if self.prices == "intraday":
-            day = sorted(set(float(k) for k in sub["strike"].to_list()))
+            all_ = self.prints(d, exp)
+            day = all_.strikes(right) if all_ is not None else []
+            if not day:
+                return None
             before, prices = set(), {}
             for k in day:
                 s = self.series(d, exp, k, right) or {}
@@ -435,6 +591,13 @@ class _Data:
                 if p is not None:
                     prices[k] = p
             return sorted(before), day, prices
+        f = self.frame(d)
+        if f is None:
+            return None
+        import polars as pl
+        sub = f.filter((pl.col("expiration") == exp) & (pl.col("right") == right))
+        if not sub.height:
+            return None
         rows = {float(r["strike"]): r for r in sub.iter_rows(named=True)}
         day = sorted(rows)
         return day, day, rows
@@ -599,6 +762,8 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
         if unres:
             last = max(last, data.index_last() or last)
         data.load_bars(first - timedelta(days=7), last + timedelta(days=1))
+        KEPT.begin()
+        data.read_ahead(trades)
     sample = _sample(trades)
     sampled = {_tid(t) for t in sample}
 
@@ -622,6 +787,7 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
                _costs(trades, per, info)]
     if unresolved is not None:
         checks.append(_unresolved(plan, trades, unres, moments, positions, data, policy))
+    data.close()
     summary = _summary(trades)
     if unresolved is not None or any(_is_new(t) for t in trades):
         kinds = {k: 0 for k in EXIT_KINDS}
@@ -2446,7 +2612,7 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
             elif "underlying" in rules:
                 unread = True
             if "premium" in rules and not found and (first_exp is None or d <= first_exp):
-                if data.frame(d) is None:
+                if not data.stored(d, _d(opt[0]["expiration"]) if opt else None):
                     unread = True
                 minutes = range(lo, hi + 1) if data.prices == "intraday" else ([close_m] if lo <= close_m <= hi else [])
                 for m in minutes:
@@ -2831,8 +2997,8 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
             exp, k, right = _d(l["expiration"]), float(l["strike"]), l["right"]
             ref_in = _ref_price(data, prices, d0, m0, exp, k, right, side)
             if ref_in is None:
-                unread = True if data.frame(d0) is None else unread
-                if data.frame(d0) is not None:
+                unread = True if not data.stored(d0, exp) else unread
+                if data.stored(d0, exp):
                     probs.append(f"leg {l.get('id')}: no recorded price at the entry {d0} {_hhmm(m0)}")
             else:
                 probs += _fill_ok(l, "entry", ref_in, side, pc, pd_)
@@ -2853,7 +3019,7 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
                 # an exit made at the session's close for want of a recent trade: the leg's last trade of that session, however old
                 ref_out = data.last_price(xd, exp, k, right, xm)
             if ref_out is None:
-                if data.frame(xd) is None:
+                if not data.stored(xd, exp):
                     unread = True
                 else:
                     probs.append(f"leg {l.get('id')}: no recorded price at the exit {xd} {_hhmm(xm)}")

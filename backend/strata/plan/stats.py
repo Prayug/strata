@@ -69,6 +69,18 @@ def k_proportions(ks: list[int], ns: list[int]) -> dict | None:
     return {"chi2": float(r[0]), "df": int(r[2]), "p_value": min(float(r[1]), 1.0), "groups": len(ks), "method": "chi_square"}
 
 
+def _t_quantile(q: float, df: float) -> float:
+    """scipy.stats.t.ppf(q, df), which is this function of scipy.special: loading scipy.stats alone took half a second of the first backtest."""
+    from scipy.special import stdtrit
+    return float(stdtrit(df, q))
+
+
+def _t_tail(t: float, df: float) -> float:
+    """scipy.stats.t.sf(t, df)."""
+    from scipy.special import stdtr
+    return float(stdtr(df, -t))
+
+
 def mean_interval(values: list[float]) -> dict | None:
     """The mean of a sample with its standard error, a 95% interval (Student's t) and the t statistic against zero."""
     xs = [float(v) for v in values if v is not None and math.isfinite(float(v))]
@@ -81,9 +93,8 @@ def mean_interval(values: list[float]) -> dict | None:
     if not _usable(se, m):  # every value the same (or equal up to rounding): there is no spread to test against
         se = 0.0
     try:
-        from scipy import stats as _st
-        t = float(_st.t.ppf(0.975, n - 1))
-        p = float(2 * _st.t.sf(abs(m / se), n - 1)) if se > 0 else None
+        t = _t_quantile(0.975, n - 1)
+        p = 2 * _t_tail(abs(m / se), n - 1) if se > 0 else None
     except Exception:  # noqa: BLE001  (scipy is a declared dependency; the normal value is the fallback of last resort)
         t, p = Z95, (2 * (1 - _phi(abs(m / se))) if se > 0 else None)
     return {"n": n, "mean": m, "standard_error": se, "low": m - t * se, "high": m + t * se, "t": (m / se if se > 0 else None), "p_value": p}
@@ -104,8 +115,7 @@ def two_means(a: list[float], b: list[float]) -> dict | None:
     t = (ma - mb) / se
     df = (va / len(xa) + vb / len(xb)) ** 2 / ((va / len(xa)) ** 2 / (len(xa) - 1) + (vb / len(xb)) ** 2 / (len(xb) - 1))
     try:
-        from scipy import stats as _st
-        p = float(2 * _st.t.sf(abs(t), df))
+        p = 2 * _t_tail(abs(t), df)
     except Exception:  # noqa: BLE001
         p = 2 * (1 - _phi(abs(t)))
     return {"difference": ma - mb, "t": t, "p_value": p}
@@ -205,10 +215,9 @@ def session_mean_interval(xs: list[float], lag: int, what: str = "the sessions o
     se = math.sqrt(max(var, 0.0) / (n - 1))  # n - 1: with no overlap this is the ordinary standard error of the mean
     if not _usable(se, m):
         return out
-    from scipy import stats as _st
     df = max(periods - 1, 1)
-    q = float(_st.t.ppf(0.975, df))
-    out.update(standard_error=se, low=m - q * se, high=m + q * se, t=m / se, p_value=float(2 * _st.t.sf(abs(m / se), df)))
+    q = _t_quantile(0.975, df)
+    out.update(standard_error=se, low=m - q * se, high=m + q * se, t=m / se, p_value=2 * _t_tail(abs(m / se), df))
     return out
 
 

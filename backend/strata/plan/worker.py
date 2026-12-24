@@ -181,6 +181,9 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
     os.environ["STRATA_SEALED"] = "1"  # and no stored key can be looked up from here either
     os.environ["STRATA_OFFLINE"] = "1"
     os.environ["STRATA_INSTANCE_GUARD"] = "0"
+    room = (memory_mb or 4096) // 12  # a third of a worker's memory at most for the session files kept between its jobs (engine/tape, plan/audit)
+    os.environ.setdefault("STRATA_TAPE_CACHE_MB", str(min(320, 2 * room)))
+    os.environ.setdefault("STRATA_AUDIT_CACHE_MB", str(min(160, room)))
     threading.Thread(target=_watch, args=(memory_mb * 1024 * 1024,), daemon=True).start()
     from strata.plan import jobs
     while True:
@@ -353,6 +356,18 @@ class Pool:
         theirs.close()
         self._procs[slot] = (p, ours)
         return self._procs[slot]
+
+    def warm(self) -> threading.Thread:
+        """Start a worker now and let it load what a backtest needs, so that the first question does not wait for it. A failure is met again, and said,
+        by the first job."""
+        def go():
+            try:
+                self.run("ready", {}, 60)
+            except JobError:
+                pass
+        t = threading.Thread(target=go, daemon=True, name="strata-plan-warm")
+        t.start()
+        return t
 
     def _drop(self, slot: int) -> int | None:
         held = self._procs.pop(slot, None)

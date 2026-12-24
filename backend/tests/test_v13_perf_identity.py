@@ -100,6 +100,9 @@ def _record(store, plan, monkeypatch, plain: bool) -> tuple[dict, int]:
         calls.append(1)
         return real(cls, a, r)
     monkeypatch.setattr(M.DayChain, "from_trade_arrays", classmethod(counting))
+    from strata.engine import engine as E
+    tape = E.session_tape
+    monkeypatch.setattr(E, "session_tape", lambda *a, **k: (calls.append(1), tape(*a, **k))[1])
     if plain:
         monkeypatch.setenv("STRATA_ENGINE_PLAIN_LOOP", "1")
     else:
