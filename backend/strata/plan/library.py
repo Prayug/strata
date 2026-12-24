@@ -2087,7 +2087,7 @@ def compare_view(ids: list[str], costs: dict | None = None, without: list[str] |
     if len(set(ids)) != len(ids):
         raise LibraryError("invalid", "A result is named twice.")
     recs = [CP.as_compared(record(check_id(i))) for i in ids]
-    if any(not I.confirmed(r) for r in recs):
+    if any(not (I.confirmed(r) or I.no_result(r)) for r in recs):  # a run in which nothing qualified was checked too: it is one of them, without a trade
         raise LibraryError("withheld", "One of these results is withheld as unconfirmed: a check of it failed, so it is not compared.")
     if any(r.get("kind") != "backtest" for r in recs):
         raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")

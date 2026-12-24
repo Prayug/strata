@@ -5,8 +5,13 @@ it out is a day on which it made $0, and the other's profit of that day counts; 
 ranked; counts of days always belong to the stretch they are given for; a name never says another trade than the one tested."""
 from __future__ import annotations
 
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 
+from strata.core import calendar as cal
+from strata.plan import compare as CP
 from strata.plan import sidebyside as S
 from strata.plan import whatif as WF
 from tests.test_v12_compare import _leg, _record, _trade
@@ -15,10 +20,14 @@ DAYS = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08", "2
 CALENDAR = lambda _symbol: ["2023-12-29", *DAYS, "2024-01-17"]  # noqa: E731
 
 
+def ts(day: str, clock: str) -> int:
+    return int(datetime.fromisoformat(f"{day}T{clock}:00").replace(tzinfo=ZoneInfo("America/New_York")).timestamp())
+
+
 def run_(rid: str, made: dict[str, float], asked: list[str] | None = None, days: list[str] = DAYS, skipped: list[dict] | None = None, sold: dict[str, float] | None = None, **plan) -> dict:
     """A finished backtest: what it made on each day, the days it asked for a trade on, and why some were not made. `sold`: the price each
     option bought at 1.00 was sold at, so that other slippage can be worked out from it."""
-    trades = [_trade(k + 1, d, x, **({"legs": [_leg("buy", 1.0, sold[d])]} if sold else {})) for k, (d, x) in enumerate(made.items())]
+    trades = [_trade(k + 1, d, x, entry_ts=ts(d, "09:35"), exit_ts=ts(d, "15:30"), **({"legs": [_leg("buy", 1.0, sold[d])]} if sold else {})) for k, (d, x) in enumerate(made.items())]
     r = _record(rid, trades, **plan)
     r["period"] = {"tested": {"start": days[0], "end": days[-1], "sessions": len(days)}}
     r["entries"] = {"skipped": skipped or []}
@@ -123,3 +132,244 @@ def test_no_figure_at_a_slippage_that_turns_a_credit_into_a_debit():
 def test_a_futures_plan_without_a_stop_is_not_told_about_its_stop(exits, said):
     r = {"result_id": "a", "kind": "backtest", "status": "confirmed", "asset_class": "future", "plan": {"exits": exits, "costs": {"slippage_ticks": 1}}, "_trades": [{"id": 1, "pnl": 10.0, "entry_date": "2024-01-02"}]}
     assert WF.rows(r)["why_not"].startswith(said)
+
+
+# ------------------------------------------------------------------------------------------------ what kept a plan out of a day
+POSITION = "a position was already open (the plan allows 1 at a time)"
+ACCOUNT = "the account did not have the buying power for it"
+NO_PRICE = "no recorded price within five minutes"
+EARLY = "the entry time does not exist on this session, which closes early, at 13:00 (the plan's early-close policy is \"keep_times\", the default)"
+
+
+def why(reason: str, on: list[str]) -> dict:
+    """One line of a record's skipped entries: it counts all of them and names the first five days."""
+    return {"reason": reason, "count": len(on), "examples": sorted(set(on))[:5]}
+
+
+def holding(rid: str, trades: list[tuple[str, str, float]], skipped: list[dict], days: list[str] = DAYS, asked: list[str] | None = None, **plan) -> dict:
+    """A plan that enters at 09:35 when it holds nothing and closes at 15:30 some days later: (entered on, closed on, made)."""
+    r = run_(rid, {a: x for a, _, x in trades}, asked or days, days, skipped, **plan)
+    for t, (a, b, _) in zip(r["_trades"], trades):
+        t.update(entry_ts=ts(a, "09:35"), exit_ts=ts(b, "15:30"), exit_time=f"{b}T15:30:00", exit_date=b)
+    return r
+
+
+# A holds from the 1st to the 4th day, from the 5th to the 8th, and from the 9th to the 10th: +30, -12, +6, which is +24
+WEEKLY = [(DAYS[0], DAYS[3], 30.0), (DAYS[4], DAYS[7], -12.0), (DAYS[8], DAYS[9], 6.0)]
+BUSY = [DAYS[i] for i in (1, 2, 3, 5, 6, 7, 9)]
+# B trades every day: +50, +10 and +10 on the days A enters, and -20 on each of the other seven, which is -70
+DAILY = {d: {0: 50.0, 4: 10.0, 8: 10.0}.get(i, -20.0) for i, d in enumerate(DAYS)}
+
+
+def pair(*recs: dict, **kw) -> dict:
+    return S.page(list(recs), calendar=CALENDAR, **kw)["pairs"][0]["every"]
+
+
+def test_a_day_inside_its_own_position_made_nothing_and_the_others_loss_of_that_day_counts():
+    """On the three days both trade B is ahead by 70 - 24 = 46. Over all ten days A made 24 and B lost 70: A is ahead by 94, 9.40 a day."""
+    v = S.page([holding("a", WEEKLY, [why(POSITION, BUSY)]), run_("b", DAILY)], calendar=CALENDAR)
+    e = v["pairs"][0]["every"]
+    assert (e["days"], e["left_out"], e["both"], e["a_only"], e["b_only"], e["neither"]) == (10, 0, 3, 0, 7, 0)
+    assert e["total_difference"] == pytest.approx(94.0) and e["mean_difference"] == pytest.approx(9.4)
+    assert e["words"].startswith("Over all 10 days both were tested on, A ended $9.40 a day ahead of B on average")
+    assert v["days"]["state"]["a"] == "tllltllltl"
+    a = v["items"][0]
+    assert a["could_not"] == {"count": 0, "reasons": []} and a["held"] == {"count": 7, "reasons": [{"words": "still in an earlier position", "count": 7}]}
+
+
+def test_a_price_that_was_missing_while_a_position_was_open_changes_nothing():
+    """The engine looks for a price before it looks at what is open, so the day can carry either reason. It made nothing in both cases."""
+    r = holding("a", WEEKLY, [why(POSITION, BUSY[:4]), why(NO_PRICE, BUSY[4:])])
+    assert pair(r, run_("b", DAILY))["total_difference"] == pytest.approx(94.0)
+
+
+def test_an_account_that_ran_out_made_nothing_afterwards_and_only_the_day_without_a_price_is_left_out():
+    """A lost 40 on each of two days and could not pay for seven more; on 10 January there was no price. Without it B made -70 + 20 = -50:
+    A made -80, so B is ahead by 30 over nine days."""
+    broke = [d for d in DAYS[2:] if d != "2024-01-10"]
+    r = run_("a", {DAYS[0]: -40.0, DAYS[1]: -40.0}, DAYS, skipped=[why(ACCOUNT, broke), why(NO_PRICE, ["2024-01-10"])])
+    v = S.page([r, run_("b", DAILY)], calendar=CALENDAR)
+    e = v["pairs"][0]["every"]
+    assert (e["days"], e["left_out"]) == (9, 1) and e["total_difference"] == pytest.approx(-30.0)
+    assert v["days"]["state"]["a"] == "ttllllxlll"
+    assert v["conclusion"]["why"].startswith("A could not pay for every entry (7 left out), so its total stops short.")
+    assert v["items"][0]["could_not"]["count"] == 1 and v["items"][0]["held"]["reasons"] == [{"words": "the account could not pay for it", "count": 7}]
+
+
+def test_days_that_cannot_be_told_apart_are_not_guessed_and_the_reason_is_said():
+    """Eight days without a price and eight the account could not pay for, of which the record names five each: six are not told apart."""
+    days = [d.isoformat() for d in cal.trading_days(date(2024, 1, 2), date(2024, 1, 31))][:18]
+    r = run_("a", {days[0]: -40.0, days[1]: -40.0}, days, days, [why(ACCOUNT, days[2:10]), why(NO_PRICE, days[10:18])])
+    v = S.page([r, run_("b", {d: 1.0 for d in days}, days=days)], calendar=CALENDAR)
+    p = v["pairs"][0]
+    assert v["days"]["state"]["a"] == "tt" + "lllll" + "uuu" + "xxxxx" + "uuu" and p["every"] is None
+    assert p["no_every"] == "It is not recorded on which days A could not trade and on which its own limits kept it out, so the two are compared only on the days both traded."
+
+
+def test_a_day_left_out_takes_the_trade_held_from_it_along():
+    """B has no price on the first day, on which A enters a trade it holds to the fourth. A's result of those four days is left out with the
+    first, so the second to the fourth are left out as well: B's -20 on each would stand against nothing. Six days are left: A made -6, B 20 - 80."""
+    b = run_("b", {d: x for d, x in DAILY.items() if d != DAYS[0]}, DAYS, skipped=[why(NO_PRICE, [DAYS[0]])])
+    e = pair(holding("a", WEEKLY, [why(POSITION, BUSY)]), b)
+    assert (e["days"], e["left_out"]) == (6, 4) and e["total_difference"] == pytest.approx(-6.0 + 60.0)
+    assert e["left_out_dates"] == DAYS[:4]
+    # the same when the page is asked to leave the first day out: "what if it had not happened"
+    e = pair(holding("a", WEEKLY, [why(POSITION, BUSY)]), run_("b", DAILY), without=[DAYS[0]])
+    assert (e["days"], e["left_out"]) == (6, 3) and e["total_difference"] == pytest.approx(54.0)
+
+
+def test_a_range_allows_for_trades_that_stay_open_for_days_or_is_not_given():
+    """A's trades cover three more days each, so ten days are only a few separate stretches: no chance is given, and it is said."""
+    e = pair(holding("a", WEEKLY, [why(POSITION, BUSY)]), run_("b", DAILY))
+    assert e["interval_95"] is None and e["p_value"] is None
+    assert e["words"] == "Over all 10 days both were tested on, A ended $9.40 a day ahead of B on average. Trades stay open for up to 3 more days here, which leaves too few separate stretches to say how often chance alone gives this."
+
+
+def test_an_entry_time_that_an_early_close_took_away_is_a_day_it_could_not_trade():
+    """3 July 2024 closed at 13:00: A enters at 14:00, so it had no such moment that day. B lost 5 on it, which is left out."""
+    days = ["2024-07-01", "2024-07-02", "2024-07-03", "2024-07-05"]
+    a = run_("a", {days[0]: 1.0, days[1]: 2.0, days[3]: 3.0}, days=days, skipped=[why(EARLY, [days[2]])])
+    v = S.page([a, run_("b", {days[0]: 1.0, days[1]: 1.0, days[2]: -5.0, days[3]: 1.0}, days=days)])
+    assert v["days"]["state"]["a"] == "ttxt" and v["pairs"][0]["every"]["left_out"] == 1 and v["pairs"][0]["every"]["total_difference"] == pytest.approx(3.0)
+
+
+def future(rid: str, trades: list[tuple[str, str, float]], days: list[str], skipped: dict[str, list[str]] | None = None, symbol: str = "ES", **plan) -> dict:
+    p = {"kind": "futures_backtest", "symbol": symbol, "bar_minutes": 1, "entry": {"type": "at_time", "at": "09:30"}, "direction": "long", "exits": {"flat_at": "16:00"}, "size": {"contracts": 1}, "costs": {}, **plan}
+    rows = [{"id": k + 1, "trade_date": b, "entry_trade_date": a, "entry_time": f"{a}T14:30:00+00:00", "exit_time": f"{b}T20:30:00+00:00", "pnl": x, "commission": 0.0, "slippage": 0.0} for k, (a, b, x) in enumerate(trades)]
+    return CP.as_compared({"result_id": rid, "kind": "backtest", "asset_class": "future", "status": "confirmed", "symbol": symbol, "question": rid, "headline": "", "plan": p, "figures": {}, "period": {"first": days[0], "last": days[-1]},
+                           "entries": {"due": len(days), "traded": len(rows), "skipped": {k: len(v) for k, v in (skipped or {}).items()}}, "skipped_dates": skipped or {}, "equity": [{"trade_date": d, "equity": 1.0} for d in days], "_trades": rows, "_raw": {}})
+
+
+def test_a_futures_rule_that_holds_for_days_is_compared_over_every_day_too():
+    a = future("a", WEEKLY, DAYS, {"max_open_trades": BUSY}, exits={"max_minutes": 5700, "overnight": True})
+    v = S.page([a, future("b", [(d, d, x) for d, x in DAILY.items()], DAYS)])
+    e = v["pairs"][0]["every"]
+    assert (e["days"], e["left_out"]) == (10, 0) and e["total_difference"] == pytest.approx(94.0) and v["days"]["state"]["a"] == "tllltllltl"
+    assert v["items"][0]["held"]["reasons"] == [{"words": "still in an earlier trade", "count": 7}]
+
+
+def test_two_futures_markets_are_compared_over_the_dates_each_was_tested_on():
+    """NQ has bars on nine of the ten dates: over those nine ES made 1 + 2 + ... + 10 less 4, and NQ 1 on each."""
+    days = [d for d in DAYS if d != DAYS[3]]
+    v = S.page([future("a", [(d, d, float(i + 1)) for i, d in enumerate(DAYS)], DAYS), future("b", [(d, d, 1.0) for d in days], days, symbol="NQ")])
+    e = v["pairs"][0]["every"]
+    assert e["days"] == 9 and e["total_difference"] == pytest.approx(51.0 - 9.0) and v["tested"]["sessions"] == 9
+
+
+# ------------------------------------------------------------------------------------------------ a strategy without a trade
+def empty(rid: str, skipped: list[dict] | None = None, asked: list[str] | None = None, **plan) -> dict:
+    """A backtest every check passed and in which nothing qualified."""
+    r = run_(rid, {}, asked or [], skipped=skipped, **plan)
+    return {**r, "status": "empty", "check": {"agree": True, "checks": []}, "figures": {}}
+
+
+def test_a_strategy_whose_days_were_all_left_out_is_not_said_to_have_made_the_same():
+    """A traded only on the first two days, which are left out. B lost 5 on each of the ten, so 40 on the eight that are left."""
+    a, b = run_("a", {DAYS[0]: 10.0, DAYS[1]: 10.0}), run_("b", {d: -5.0 for d in DAYS})
+    v = S.page([a, b], without=DAYS[:2], calendar=CALENDAR)
+    said = v["conclusion"]
+    assert said["lead"] == "Only B, test b, traded on these days: it lost $40.00 on 8 trades."
+    assert said["why"].startswith("A made no trade: all its trades were on the days left out.") and "same" not in " ".join(x or "" for x in said.values())
+    assert v["pairs"] == [] and [(i["letter"], i["trades"], i["net"]) for i in v["items"]] == [("A", 0, None), ("B", 8, -40.0)]
+    assert v["items"][0]["none"] == "all its trades were on the days left out" and v["items"][1]["none"] is None
+    assert v["scopes"]["full"]["items"]["a"]["trades"] == 0 and v["tested"]["sessions"] == 8
+
+
+def test_a_strategy_without_a_trade_is_named_and_never_ranked():
+    a, b, c = run_("a", {DAYS[0]: 10.0}), run_("b", {d: -5.0 for d in DAYS}), run_("c", {d: -2.0 for d in DAYS})
+    v = S.page([a, b, c], without=[DAYS[0]], calendar=CALENDAR)
+    said = v["conclusion"]
+    assert said["lead"].startswith("C") and "lost less: -$18.00, against -$45.00." in said["lead"]
+    assert said["why"].startswith("A made no trade: all its trades were on the days left out.")
+    assert [(p["a"], p["b"]) for p in v["pairs"]] == [("b", "c")] and v["scopes"]["common"]["sessions"] == 9       # the days both of the others traded
+    four = S.page([a, b, c, run_("d", {d: -1.0 for d in DAYS})], without=[DAYS[0]], calendar=CALENDAR)["conclusion"]
+    assert four["lead"].startswith("All three that traded lost money. D") and four["why"].startswith("A made no trade")
+
+
+def test_a_run_in_which_nothing_qualified_is_compared_and_says_why():
+    none, skipped = empty("a"), empty("c", [why(NO_PRICE, DAYS[:3])], DAYS[:3])
+    v = S.page([none, run_("b", {DAYS[0]: 5.0}), skipped, run_("d", {DAYS[1]: 7.0})], calendar=CALENDAR)
+    assert [(i["letter"], i["trades"], i["none"]) for i in v["items"]] == [("A", 0, "no day met its conditions"), ("B", 1, None), ("C", 0, "none of its 3 entries could be made (no recorded trade near the time)"), ("D", 1, None)]
+    assert v["conclusion"]["lead"].endswith("made more: $7.00, against $5.00.")
+    assert "A made no trade: no day met its conditions. C made no trade: none of its 3 entries could be made (no recorded trade near the time)." in v["conclusion"]["why"]
+    nobody = S.page([none, skipped], calendar=CALENDAR)
+    assert nobody["conclusion"]["lead"] == "None of these made a trade." and nobody["pairs"] == [] and "no day met its conditions" in nobody["conclusion"]["why"]
+
+
+@pytest.fixture
+def kept(tmp_path, monkeypatch):
+    """Results as the library reads them: save(record) under a throw-away folder."""
+    from strata.plan import library as L
+    held = {}
+    monkeypatch.setattr(L, "record", lambda rid: held[rid])
+    monkeypatch.setattr(L, "subtitles", dict)
+    monkeypatch.setattr(L, "stale_of", lambda rid, rec: None)
+    return lambda *recs: ([held.update({r["result_id"]: r}) for r in recs], [r["result_id"] for r in recs])[1]
+
+
+def test_only_a_result_whose_check_failed_is_called_withheld(kept):
+    from strata.plan import library as L
+    one, two, none = "a" * 12, "b" * 12, "c" * 12
+    ids = kept(run_(one, {DAYS[0]: 5.0}), run_(two, {DAYS[0]: 7.0}), empty(none))
+    assert [i["trades"] for i in L.compare_view(ids)["items"]] == [1, 1, 0]
+    bad = {**run_("d" * 12, {DAYS[0]: 5.0}), "status": "withheld"}
+    with pytest.raises(L.LibraryError, match="withheld"):
+        L.compare_view(kept(run_(one, {DAYS[0]: 5.0}), bad))
+    broken = {**empty("e" * 12), "check": {"agree": False, "checks": []}}      # nothing qualified, and a check did not agree
+    with pytest.raises(L.LibraryError, match="withheld"):
+        L.compare_view(kept(run_(one, {DAYS[0]: 5.0}), broken))
+
+
+# ------------------------------------------------------------------------------------------------ how many days, and of which stretch
+def test_days_are_counted_inside_the_stretch_both_were_tested_on():
+    """A was tested on the first six days and B on the last seven, so on three together. Both traded every day of their own."""
+    a = run_("a", {d: 4.0 for d in DAYS[:6]}, days=DAYS[:6])
+    b = run_("b", {d: 1.0 for d in DAYS[3:]}, days=DAYS[3:])
+    v = S.page([a, b], calendar=CALENDAR)
+    assert v["tested"] == {"start": DAYS[3], "end": DAYS[5], "sessions": 3, "same": False}
+    said = v["conclusion"]["why"]
+    assert "only" not in said and said.startswith("They were not tested on the same days: A on 6, B on 7, and both on 3.")
+    assert v["pairs"][0]["every"]["days"] == 3 and v["pairs"][0]["every"]["total_difference"] == pytest.approx(9.0)
+    # one that acts on few days of the shared stretch is counted there: A has six trades of its own and one of them inside it
+    rare = run_("a", {d: 4.0 for d in DAYS[:4]}, days=DAYS[:9])
+    many = run_("b", {d: 1.0 for d in DAYS[3:]}, days=DAYS[3:])
+    assert "A traded on only 1 of the 6 days both were tested on." in S.page([rare, many], calendar=CALENDAR)["conclusion"]["why"]
+
+
+def test_two_stretches_without_a_common_day_say_so():
+    v = S.page([run_("a", {d: 4.0 for d in DAYS[:4]}, days=DAYS[:4]), run_("b", {d: 1.0 for d in DAYS[6:]}, days=DAYS[6:])], calendar=CALENDAR)
+    assert v["tested"] == {"start": None, "end": None, "sessions": 0, "same": False}
+    assert v["pairs"][0]["every"] is None and v["pairs"][0]["no_every"] == "There is no day on which both were tested, so they cannot be set against each other day by day."
+    assert "not recorded" not in " ".join(v["notes"]) and v["conclusion"]["why"].startswith("There is no day on which both were tested, so their totals come from different days.")
+
+
+def test_days_that_are_left_out_are_not_counted_as_tested():
+    v = S.page([run_("a", {DAYS[0]: 5.0, DAYS[4]: 5.0}), run_("b", {d: 1.0 for d in DAYS})], without=[DAYS[1], DAYS[2]], calendar=CALENDAR)
+    assert v["tested"]["sessions"] == 8 and v["conclusion"]["why"].startswith("A traded on only 2 of 8 days.")
+    every = S.page([run_("a", {d: 2.0 for d in DAYS}), run_("b", {d: 1.0 for d in DAYS})], calendar=CALENDAR)["conclusion"]["why"]
+    assert "only" not in every
+
+
+def test_a_rule_that_was_in_its_own_position_is_not_said_to_have_missed_the_days():
+    v = S.page([holding("a", WEEKLY, [why(POSITION, BUSY)]), run_("b", DAILY)], calendar=CALENDAR)
+    assert v["conclusion"]["why"].startswith("A traded on 3 of 10 days; on 7 more its own limits kept it out (still in an earlier position).")
+    assert v["notes"][0] == "On a day a rule chose not to trade, or its own limits kept it out, it made $0. Days on which one of the two could not trade, for want of a price or an open market, are left out."
+
+
+def test_a_position_held_through_an_early_close_was_open_on_it():
+    """A enters at 14:00 on 2 July and closes on 5 July; on 3 July the market closed at 13:00. It was in its trade that day: B's -5 counts. Five
+    early closes are named and one more is counted, so the sixth is found in the calendar."""
+    days = ["2024-07-01", "2024-07-02", "2024-07-03", "2024-07-05"]
+    a = run_("a", {days[0]: 1.0, days[1]: 2.0}, asked=[days[0], days[1], days[3]], days=days, skipped=[why(EARLY, [days[2]]), why(POSITION, [days[3]])])
+    for m in a["_raw"]["moments"]:
+        m["minute"] = 840
+    a["_trades"][1].update(entry_ts=ts(days[1], "14:00"), exit_ts=ts(days[3], "15:30"), exit_time=f"{days[3]}T15:30:00", exit_date=days[3])
+    a["_trades"][0].update(entry_ts=ts(days[0], "14:00"))
+    v = S.page([a, run_("b", {days[0]: 1.0, days[1]: 1.0, days[2]: -5.0, days[3]: 1.0}, days=days)])
+    e = v["pairs"][0]["every"]
+    assert v["days"]["state"]["a"] == "ttll" and (e["days"], e["left_out"]) == (4, 0) and e["total_difference"] == pytest.approx(3.0 + 2.0)
+    two = [d.isoformat() for d in cal.trading_days(date(2024, 1, 2), date(2025, 12, 31))]
+    six = ["2024-07-03", "2024-11-29", "2024-12-24", "2025-07-03", "2025-11-28", "2025-12-24"]
+    late = run_("a", {d: 1.0 for d in two if d not in six}, days=two, skipped=[why(EARLY, six)])
+    v = S.page([late, run_("b", {d: 0.5 for d in two}, days=two)])
+    assert [d for d, s in zip(v["days"]["dates"], v["days"]["state"]["a"]) if s == "x"] == six and v["pairs"][0]["every"]["left_out"] == 6
