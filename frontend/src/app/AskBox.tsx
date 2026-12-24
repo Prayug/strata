@@ -30,19 +30,22 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false);
   const { who, again } = useWho();
+  // saved with every key: an answer that is ready opens its own page, also between two keys of the next question
+  const write = (t: string) => { keep(key, t); setText(t); setNote(null); };
   useImperativeHandle(ref, () => ({
-    fill: (t) => { setText(t); setNote(null); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
-  }), []);
-  useEffect(() => { const t = setTimeout(() => keep(key, text), 200); return () => clearTimeout(t); }, [key, text]);
+    fill: (t) => { write(t); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
+  }), [key]);
 
   const send = async (to: "claude" | "other") => {
     if (busy.current) return;      // Enter twice asks once
     busy.current = true;
+    const sent = text.trim();
     setState("sending"); setNote(null);
     try {
-      await (to === "claude" ? onClaude : onOther!)(text.trim());
-      keep(key, "");
-      setText("");
+      await (to === "claude" ? onClaude : onOther!)(sent);
+      // being accepted can take as long as a calculation, and the next question may have been typed meanwhile: only what was sent is cleared
+      if (saved(key).trim() === sent) keep(key, "");
+      setText((now) => (now.trim() === sent ? "" : now));
     } catch (e) {
       setNote(`${(e as Error)?.message || e} Your question is still here.`);
     } finally {
@@ -69,7 +72,7 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
     <div className={big ? "askbox big" : "askbox"}>
       <div className="askbox-in">
         <textarea ref={box} autoFocus={autoFocus} rows={rows} value={text} placeholder={placeholder} aria-label="Your question" data-testid={testid}
-          onChange={(e) => { setText(e.target.value); setNote(null); }}
+          onChange={(e) => write(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         <button className="askbox-go" onClick={submit} disabled={!text.trim() || state !== "idle" || !can} aria-label="Ask">
           {state === "idle" ? <ArrowUp size={16} aria-hidden /> : <Loader2 size={16} className="animate-spin" aria-hidden />}
