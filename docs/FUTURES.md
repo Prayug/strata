@@ -169,7 +169,10 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - `mfe` counts only prices known to come while the trade was open; `mfe_upper` also counts the exit bar's best price.
 - `level_break`: the break bar cannot decide a reversal with an extreme that may have come before the break (`undecided_in_break_bar`,
   carried in the bounds of both shares), unless finer bars are stored for all of it: they then say what came first
-  (`ordered_with_finer_bars`). `start: after_break_bar` counts only from the bar after the break. `time_profile` groups a window's
+  (`ordered_with_finer_bars`). `start: after_break_bar` counts only from the bar after the break. Watched from later than the range's
+  end (the Asia range from 09:30), a level the price is already at or beyond when the watch begins is no break: that date is left out for
+  that end, out of "broken on N of M days" too, and its count stands beside the figure. A backtest that enters `on_break` is an order and
+  is still filled there; its sentence says so. `time_profile` groups a window's
   stretches by their place in the window, named on the window's own clock.
 - `first_passage`: the percent is of the entries decided by one level first, and the driftless baseline is given only when at most 2%
   of the entries reached neither level. A path of `first_passage`, `excursion` or `time_to_move` whose horizon the stored bars do not

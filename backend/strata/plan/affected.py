@@ -514,6 +514,21 @@ def _futures_undecided_break(rec: dict) -> bool | None:
     return None if (p.get("measure") or {}).get("type") == "level_break" and (p.get("bar_minutes") or 0) > 1 and (f.get("undecided_in_break_bar") or f.get("both_in_one_bar")) else False
 
 
+def _futures_late_watch(rec: dict) -> bool | None:
+    """A study of breaks whose watch began later than its range ended on a date of its period: whether the price had passed the level by then is not stored."""
+    from datetime import timedelta
+
+    from strata.futures import sessions
+    from strata.futures import types as T
+    m, held = _plan(rec).get("measure") or {}, rec.get("period") or {}
+    if m.get("type") != "level_break" or not ((rec.get("figures") or {}).get("all") or {}).get("dates"):
+        return False
+    m = T.LevelBreak.model_validate(m)
+    end, start = sessions.window_moments(m.of)[1], sessions.window_moments(m.watch)[0]
+    first, last = date.fromisoformat(held["first"]), date.fromisoformat(held["last"])
+    return None if any(sessions.resolve(start, d) > sessions.resolve(end, d) for d in (first + timedelta(days=k) for k in range((last - first).days + 1)) if d.weekday() < 5) else False
+
+
 def _futures_cut_paths(rec: dict) -> bool | None:
     return None if (_plan(rec).get("measure") or {}).get("type") in ("excursion", "time_to_move") and (rec.get("quality") or {}).get("short_sessions") else False
 
@@ -1170,6 +1185,9 @@ FIXES: tuple[Fix, ...] = (
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),
+    Fix("v14-futures-late-watch", "7.3.0", ("future",), _futures_late_watch,
+        "The watch began later than its range had ended, and a level the price had already passed by then was counted as broken there. Such a day is no break now, nor a chance of "
+        "one: how often the level was broken, and how often it then went on, can change."),
     Fix("v14-futures-cut-paths", "7.3.0", ("future",), _futures_cut_paths,
         "A path on a trade date whose bars end before the path does is now left out by name; before, only those of the last date were, so its shares and averages can differ."),
     Fix("v14-futures-cut-undecided", "7.3.0", ("future",), _futures_cut_undecided,

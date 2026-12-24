@@ -194,6 +194,17 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     return _said(lead, second, why, None, None)
 
 
+def already_beyond(r: dict) -> str | None:
+    """The days a level was already passed when the watch began, which is no break of it: "On 2 more days the price was already beyond the high …"."""
+    left = r.get("left_out") or {}
+    n = [(end, left[f"already_beyond_{end}"]) for end in ("high", "low") if left.get(f"already_beyond_{end}")]
+    if not n:
+        return None
+    one = sum(k for _, k in n) == 1
+    return (f"On {_n(n[0][1], 'more day')} the price was already beyond the {n[0][0]} when the watch began" + (f" and on {n[1][1]:,} beyond the {n[1][0]}" if len(n) > 1 else "")
+            + (": not a break, so not counted." if one else ": not breaks, so not counted."))
+
+
 def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     g = f.get("all") or f.get("high") or f.get("low") or {}
     p, broken = g.get("continuation_percent"), g.get("broken")
@@ -216,6 +227,7 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     ends = [(k, f[k]) for k in ("high", "low") if isinstance(f.get(k), dict) and f[k].get("dates")]
     second = (f"The {ends[0][0]} of {_session(m['of'])} was broken on " + " and its low on ".join(f"{e['broken']:,} of {_n(e['dates'], 'day') if i == 0 else format(e['dates'], ',')} ({_pct(e['broken_percent'])})"
               for i, (_, e) in enumerate(ends)) + ".") if ends and m.get("of") else None
+    second = " ".join(x for x in (second, already_beyond(r)) if x) or None
     if base is not None:
         second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
     if base is not None and not iv:

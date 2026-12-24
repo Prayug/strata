@@ -651,7 +651,13 @@ def _level_break(c: Ctx, m: T.LevelBreak):
             continue
         H = max(b["high"] for b in obars)
         L = min(b["low"] for b in obars)
+        # Watched from later than the range's end, an end that the price stands on or past at the first bar of the watch was not broken in the watch:
+        # the date says nothing about that end, neither yes nor no.
+        gone_by = {"high": wbars[0]["open"] >= H, "low": wbars[0]["open"] <= L} if ob[1] < wb[0] else {}
         for side in sides:
+            if gone_by.get(side):
+                c.leave("already_beyond_high" if side == "high" else "already_beyond_low", d)
+                continue
             level = H if side == "high" else L
             brk = None
             for k, b in enumerate(wbars):

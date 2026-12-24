@@ -134,4 +134,5 @@ export const LEFT_OUT_WORD: Record<string, string> = {
   not_aligned: "the two series had no bars at the same times", no_bar: "no bar near the moment asked", market_closed: "the market is closed at that moment",
   distance_unavailable: "the distance could not be worked out yet", path_incomplete: "the stored bars stop before the end of the time measured",
   path_too_short: "the time measured ends before its first bar does",
+  already_beyond_high: "the price was already beyond the high when the watch began, which is no break", already_beyond_low: "the price was already beyond the low when the watch began, which is no break",
 };

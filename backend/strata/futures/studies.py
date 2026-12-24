@@ -613,8 +613,14 @@ def _level_break(C: Calc, m: T.LevelBreak):
             C.leave("spans_roll", d)
             continue
         H, L = float(A.h[o0:o1].max()), float(A.l[o0:o1].min())
+        # Design section 6: a watch that begins later than its range ended meets a price that may have passed the level before anybody watched.
+        # At or beyond it there, that end is no break of this date and no chance of one. A watch from the range's end misses nothing: a gap counts.
+        begins = float(A.o[w0]) if wb[0] > ob[1] else None
         for side in sides:
             level = H if side == "high" else L
+            if begins is not None and (begins >= level if side == "high" else begins <= level):
+                C.leave(f"already_beyond_{side}", d)
+                continue
             hit = np.flatnonzero(A.h[w0:w1] > level) if side == "high" else np.flatnonzero(A.l[w0:w1] < level)
             row = {"trade_date": str(d), "side": side, "level": level, "other_level": None, "continuation_level": None, "broken": bool(hit.size),
                    "break_time": None, "outcome": None, "minutes": None, "closed_back_inside": None, "driftless_continuation_percent": None,

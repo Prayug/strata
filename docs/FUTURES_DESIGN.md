@@ -415,7 +415,11 @@ holds everywhere: a path or window that reaches a segment end is `spans_roll`. N
 Definitions F3 fixes in code and words: an entry moment's price is the OPEN of its bar (rule 1 of section 5 for which bar); a level is
 reached when a bar's high >= it (or low <= it); the entry bar counts; target and stop both inside one bar: `both_in_one_bar`, counted
 apart and carried as bounds, never assigned; `finer` bars are not used by studies tonight. `level_break`: the level is the high (low)
-of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it); from that bar,
+of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it). When `watch` begins
+later than `of` ended, a level that its first open is at or beyond was passed before anybody watched: that is no break and no chance of
+one, so that date gives no row for that end and is counted as `already_beyond_high` / `already_beyond_low` (V14; before, the price
+standing 30 points beyond was a break that "went 20 further" at once). When `watch` begins where `of` ends nothing is missed, and a gap
+beyond the level is a break. From the break bar,
 `continuation` = level + distance (high side) and the reversal level = `opposite_extreme` (the window's low), `midpoint`, or
 level - `reversal`. The break bar (review F2): if it opened beyond the level the break was at its open and the race starts at that
 bar as for any path; otherwise its extreme on the other side may have come before the break, so if that extreme reaches the reversal

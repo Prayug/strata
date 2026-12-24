@@ -89,7 +89,14 @@ def _entry(e) -> str:
         return f"every {e.minutes} minutes through {_window(e.window)}"
     if e.type == "on_move":
         return f"after a move of {distance(e.move)} within {e.within_minutes} minutes during {_window(e.window)}, at the next bar's open"
-    return f"when a bar of {_window(e.watch)} first trades beyond the {'high or low' if e.side == 'either' else e.side} of {_window(e.of)}, at the next bar's open"
+    late = ", also where the price is already beyond it when the watch begins" if _later(e.of, e.watch) else ""
+    return f"when a bar of {_window(e.watch)} first trades beyond the {'high or low' if e.side == 'either' else e.side} of {_window(e.of)}{late}, at the next bar's open"
+
+
+def _later(of: T.Window, watch: T.Window) -> bool:
+    """Whether the watch begins later than its range has ended, on a winter or a summer date (two cities may change their clocks in different weeks)."""
+    end, start = sessions.window_moments(of)[1], sessions.window_moments(watch)[0]
+    return any(sessions.resolve(start, d) > sessions.resolve(end, d) for d in (date(2026, 1, 5), date(2026, 3, 16), date(2026, 7, 6), date(2026, 10, 27)))
 
 
 def _side(node) -> str:
@@ -189,7 +196,8 @@ def _measure(m, node, spec) -> str:
         lv = {"high": "high", "low": "low", "either": "high or low"}[m.side]
         rev = {"opposite_extreme": "the window's opposite extreme", "midpoint": "the window's midpoint", "distance": f"{distance(m.reversal, tick)} back through the level"}[m.reversal_to]
         frm = "from the bar after that one" if m.start == "after_break_bar" else "from that bar"
-        return (f"whether the {lv} of {_window(m.of)} is traded beyond during {_window(m.watch)}, and {frm} which comes first: "
+        late = " (a level the price is at or beyond when the watch begins is no break, and that date is counted apart)" if _later(m.of, m.watch) else ""
+        return (f"whether the {lv} of {_window(m.of)} is traded beyond during {_window(m.watch)}{late}, and {frm} which comes first: "
                 f"{distance(m.continuation, tick)} further beyond it, or {rev}")
     if t == "opening_range":
         return f"the range of the {m.minutes} minutes from {sessions.moment_text(m.start)}: whether its high, its low, both or neither are passed before {sessions.moment_text(m.until)}, and which first"

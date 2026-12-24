@@ -190,7 +190,8 @@ LEFT_OUT_WORDS = {"no_bars": "no bars are stored for it", "window_missing": "a w
                   "not_aligned": "the bars do not line up with the clock times asked", "no_bar": "there is no bar at the moment asked",
                   "market_closed": "the market is closed at the moment asked (17:00 to 18:00 New York time)",
                   "distance_unavailable": "the distance could not be worked out", "path_incomplete": "the stored bars stop before the end of the time measured",
-                  "path_too_short": "the time measured ends before its first bar does"}
+                  "path_too_short": "the time measured ends before its first bar does",
+                  "already_beyond_high": "the price was already beyond the high when the watch began", "already_beyond_low": "the price was already beyond the low when the watch began"}
 # why an entry of a backtest was not made, one phrase each: "N entries were not made because ..."
 SKIP_WORDS = {"no_bar": "no bar starts within five minutes of them", "market_closed": "the market is closed at that time (17:00 to 18:00 New York time)",
               "after_flat": "they come at or after the flat time", "incomplete_window": "the window has too few bars on those dates",

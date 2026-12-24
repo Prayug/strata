@@ -455,7 +455,8 @@ class LevelBreak(Node):
     """The high (or low) of the finished window `of` is first traded beyond inside `watch`: how often, and from the break on which
     comes first: `continuation` further beyond the level, or the reversal (back to the window's other extreme, to its
     midpoint, or `reversal` back through the level). `start`: count from the break itself, inside the bar that makes it (break_bar, as
-    when it is not given), or only from the bar after that one (after_break_bar)."""
+    when it is not given), or only from the bar after that one (after_break_bar). When `watch` starts later than `of` ends, a level the
+    price is at or beyond at that moment is no break of that date: it is left out and counted."""
     type: Literal["level_break"] = "level_break"
     of: Window
     side: Literal["high", "low", "either"] = "either"
@@ -518,7 +519,8 @@ ENTRY_REASONS = ("at_time", "every", "on_move", "on_break", "roll_reopen", "add"
 SKIP_REASONS = ("no_bar", "market_closed", "after_flat", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
                 "distance_unavailable", "segment_end", "end_of_data")
 LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar", "market_closed",
-            "distance_unavailable", "path_incomplete", "path_too_short")  # path_incomplete: the stored bars do not finish the path (review F4)
+            "distance_unavailable", "path_incomplete", "path_too_short",  # path_incomplete: the stored bars do not finish the path (review F4)
+            "already_beyond_high", "already_beyond_low")  # watched from later than the range's end, and the price was at or beyond that level then (V14)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",
             "max_contracts", "max_open_trades", "max_trades_per_day", "on_move", "on_break", "roll_flat", "roll_reopen", "adds", "finer_bars")

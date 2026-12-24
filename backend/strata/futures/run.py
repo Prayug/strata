@@ -420,7 +420,8 @@ def _headline(rec: dict) -> str:
                 s += ". The share of the decided ones leans towards continuation: a break bar that also touched the reversal level is what cannot be ordered"
         if (rec["plan"]["measure"] or {}).get("start") == "after_break_bar":
             s += " (counted from the bar after the break)"
-        return s + "."
+        from strata.futures.words import already_beyond
+        return " ".join(x for x in (s + ".", already_beyond(rec)) if x)
     if m == "opening_range":
         return f"Both sides of the opening range were passed on {_pct(f.get('both_percent'))} of {f.get('dates')} trade dates{ivs('both_percent')}."
     if m == "relationship":
