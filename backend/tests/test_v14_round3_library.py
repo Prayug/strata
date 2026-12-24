@@ -32,6 +32,8 @@ def test_a_figure_is_found_the_way_it_is_shown_and_the_way_it_is_typed(lib, monk
     save(lib, a), save(lib, b)
     shown = {"aaaaaaaaaaaa": "It lost $13,975 after costs on 474 trades.", "bbbbbbbbbbbb": "It lost $1,397 after costs on 12 trades."}
     monkeypatch.setattr(L, "_figure_of", shown.get)
+    a["figures"]["net_pnl"] = -13974.92
+    assert L._net_of(a) == "\u2212$13,974.92" and L._net_of(study_record("cccccccccccc")) == ""
     for q in ("13,975", "$13,975", "13975", "lost $13,975", "13,974.92", "$4,776.92"):
         assert ids(q) == ["aaaaaaaaaaaa"], q
     assert ids("-$1,397.40") == ids("−1,397.40") == ["bbbbbbbbbbbb"]
@@ -63,6 +65,23 @@ def test_a_period_is_the_days_that_were_tested_not_the_ones_asked_for():
     assert L.subtitle_between(me, other) == "2 Jan 2025 to 4 Dec 2026"
     whole = {**other, "parts": {**other["parts"], "period": "over the whole stored history"}, "tested": me["tested"]}
     assert L.subtitle_between(me, whole) == "2 Jan 2025 to 4 Dec 2026, all that is stored of what was asked"
+
+
+def test_one_moment_in_two_zones_is_no_difference_and_a_long_part_says_where_it_differs():
+    side = lambda i, **p: {"id": i, "parts": p, "costs": {}, "created": f"2026-12-0{i}T10:00:00+00:00", "kind": "backtest", "symbol": "NQ"}  # noqa: E731
+    a, b = side("1", entry="every trade date at 09:30 New York time", size="1 contract"), side("2", entry="every trade date at 06:30 Los Angeles time", size="1 contract")
+    assert L.subtitle_between(b, a) == "the same plan as 1, run again"
+    assert L.subtitle_between(side("3", **{"entry.at[0]": "at 07:00 Los Angeles time (10:00 New York time)"}), side("4", **{"entry.at[0]": "at 09:35 New York time"})) == "entry 10:00"
+    long = "whether the high or low of 09:30 to 10:00 New York time is traded beyond during 10:00 to 16:00 New York time, and from that bar which comes first: {} further beyond it, or the window's {}"
+    c, d = side("5", measure=long.format("20 points", "opposite extreme")), side("6", measure=long.format("5 points", "midpoint"))
+    assert L.subtitle_between(c, d) == "20 points further beyond it, or the window's opposite extreme"
+    assert L.subtitle_between(d, c) == "5 points further beyond it, or the window's midpoint"
+
+
+def test_a_coin_flip_of_the_same_seed_is_the_same_plan_and_of_another_is_said_with_it():
+    flip = lambda i, seed: {"id": i, "parts": {"direction": "random", "size": "1 contract"}, "costs": {}, "random_seed": seed}  # noqa: E731
+    assert L.subtitle_between(flip("b", 1), flip("a", 1)) == "the same plan as a, run again"
+    assert L.subtitle_between(flip("b", 5), flip("a", 1)) == "random direction (seed 5): a baseline, not a rule"
 
 
 def test_the_tested_days_are_read_from_every_kind_of_record():

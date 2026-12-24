@@ -302,7 +302,7 @@ def _result_entry(h: dict) -> dict:
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label, "made_by": (origin or {}).get("by") if source == "website" else None,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "check": (origin or {}).get("by") in ("check", "follow"),  # made by a page of Strata's own accord, not asked: left out of the short lists
-            "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
+            "_reading": str(h.get("reading") or ""), "_net": _fact_of(rid, "net"), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
             "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
 
@@ -609,6 +609,9 @@ SUBTITLE_MOST = 4           # phrases in one subtitle; more are counted ("and 2 
 MISSING_PART = {"where": "on every day", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
                 "exits.stop_loss": "no stop", "exits.profit_target": "no profit target", "exits.trailing_stop": "no trailing stop"}
 NY_TIME = re.compile(r"\b(\d{1,2}:\d{2}) New York time")
+BOTH_TIMES = re.compile(r"\b\d{1,2}:\d{2} [A-Z][A-Za-z ]+? time \((\d{1,2}:\d{2} New York time)\)")
+US_TIME = re.compile(r"\b(\d{1,2}):(\d{2}) (Los Angeles|Denver|Chicago) time")
+BEHIND_NEW_YORK = {"Los Angeles": 3, "Denver": 2, "Chicago": 1}
 ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
@@ -643,6 +646,12 @@ def _lead_of(rec: dict) -> str:
     except Exception:  # noqa: BLE001  (a record of another version is listed without it, never hidden)
         said = None
     return said["lead"] if said else ""
+
+
+def _net_of(rec: dict) -> str:
+    """What a test kept, to the cent, so that a search finds the figure its page shows; "" for anything else."""
+    x = _num((rec.get("figures") or {}).get("net_pnl")) if rec.get("kind") == "backtest" and isinstance(rec.get("figures"), dict) else None
+    return W.money(x, cents=True) if x is not None else ""
 
 
 def _counts_days(rec: dict) -> bool:
@@ -692,7 +701,7 @@ def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
     f = {"id": str(rec.get("result_id") or p.stem), "tested": _tested(rec), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "net": _net_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
          "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
@@ -727,6 +736,20 @@ def _short(text: str, most: int = 60) -> str:
     return t
 
 
+def _in_new_york(text: str | None) -> str | None:
+    """A part's words with every time of the United States said in New York's: 06:30 in Los Angeles and 09:30 in New York are one moment, not two plans."""
+    if text is None:
+        return None
+    return US_TIME.sub(lambda m: f"{(int(m[1]) + BEHIND_NEW_YORK[m[3]]) % 24:02d}:{m[2]} New York time", BOTH_TIMES.sub(r"\1", text))
+
+
+def _where_they_part(mine: str, theirs: str) -> str:
+    """The clause in which two texts that begin alike first say something else."""
+    at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
+    begins = max([m.end() for m in re.finditer(r"[,:;] |\(", mine) if m.end() <= at], default=0)
+    return _short(mine[begins:], 72) if mine[begins:].strip() else ""
+
+
 def _phrase(path: str, me: dict, other: dict) -> list[str]:
     text = me["parts"].get(path)
     if path == "period" and me.get("tested") and text:
@@ -750,7 +773,9 @@ def _phrase(path: str, me: dict, other: dict) -> list[str]:
     if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
         v = float(sz["value"])
         return [f"{v:g} contract{'s' if v != 1 else ''}"]
-    return [ISO_DAY.sub(lambda m: I.day_words(m.group()), _short(text))]
+    theirs = other["parts"].get(path)
+    said_ = _where_they_part(_in_new_york(text), _in_new_york(theirs)) if theirs and _short(text) == _short(theirs) else ""
+    return [ISO_DAY.sub(lambda m: I.day_words(m.group()), said_ or _short(text))]
 
 
 def subtitle_between(me: dict, other: dict | None) -> str:
@@ -759,8 +784,9 @@ def subtitle_between(me: dict, other: dict | None) -> str:
     if not other:
         return ""
     paths = list(dict.fromkeys([*me["parts"], *other["parts"]]))
-    differ = [k for k in paths if me["parts"].get(k) != other["parts"].get(k)]
-    if me.get("random_seed") is not None and "direction" not in differ and "direction" in me["parts"]:
+    differ = [k for k in paths if _in_new_york(me["parts"].get(k)) != _in_new_york(other["parts"].get(k))]
+    seeds = me.get("random_seed") != other.get("random_seed")
+    if me.get("random_seed") is not None and (differ or seeds) and "direction" not in differ and "direction" in me["parts"]:
         differ.insert(0, "direction")   # two coin-flip runs differ in their seed alone: still said first, as a baseline
     if not differ:
         return f"the same plan as {other['id']}, run again"
@@ -782,7 +808,7 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
         same = sum(1 for k, v in me["parts"].items() if o["parts"].get(k) == v)
         if not same or 2 * same < len(me["parts"]):   # a plan sharing under half its parts is no sibling: its subtitle would list everything
             continue
-        differs = me["parts"] != o["parts"]
+        differs = me["parts"] != o["parts"] or me.get("random_seed") != o.get("random_seed")
         if not differs and (_seconds(o["created"]) or 0, o["id"]) >= mine:
             continue  # a later (or same-instant, higher id) identical run is not what this one was run again from
         k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
@@ -902,7 +928,7 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] == kind]
     needle = _plain((q or "")[:200])
     if needle:
-        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e.get("figure"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
+        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e.get("figure"), e.get("_net"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
         whole, words = [e for e, xs in held if any(needle in x for x in xs)], needle.split()
         items = whole or [e for e, xs in held if all(any(w in x for x in xs) for w in words)]   # the words apart, when nothing holds them together
     offers = {"symbols": _held(items, lambda e: e["symbol"]), "makers": _held(items, lambda e: e["source"]), "states": _held(items, _state)}
