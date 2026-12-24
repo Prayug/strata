@@ -36,8 +36,8 @@ A record merged from several teams' registries (`<data folder>/lab` with a `prog
 (outside `strata/lab`, whose files are hashed into every evaluation).
 
 It is not a fresh start. The rules tried (distinct configurations: one tried in both records is one), the candidates of the Benjamini-Hochberg step, the three
-candidates per idea and the final test years are read over both records together. A candidate that differs from one of the closed record only in its numbers, and whose
-final years were seen there, finds them spent here. The page lists both records and marks your own ideas; an idea of the closed record can be run again, and that evaluation
+candidates per idea and the final test years are read over both records together. A candidate that makes nearly the same trades as one of the closed
+record whose final years were seen there finds them spent here, whatever its rule is called: 80% of the trades of either one, or results that move together. The page lists both records and marks your own ideas; an idea of the closed record can be run again, and that evaluation
 is written into yours. The closed folder is not touched by any of it (`backend/tests/test_v14_own_lab.py` compares it byte for byte). Leaving the page out, `python -m strata.lab`
 works on one folder at a time (`--registry`).
 

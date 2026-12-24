@@ -47,10 +47,14 @@ named after a version; `frontend/src/pages` holds the specialist tools and older
 | Account rules | `frontend/src/app/account` | `backend/strata/api/account_api.py`, `backend/strata/account` |
 | Lab findings | `frontend/src/app/lab` | `backend/strata/api/lab_api.py`, `backend/strata/lab`; `backend/strata/own_lab.py` (your own record beside a closed one) |
 | Settings | `frontend/src/app/settings` | `backend/strata/api/settings.py` |
+| Data | `frontend/src/app/data` | `backend/strata/data` (`rows.py`: how the rows and dates of a file are read; nothing is stored before the page has shown them) |
 
 One place for each of these: numbers, dates and clocks as text `frontend/src/pages/v12/format.ts`; chart colours `frontend/src/pages/v12/theme.ts`; what is
 chosen on a page and kept in its address `frontend/src/app/choice.ts`; where Strata reopens `frontend/src/app/place.ts`; colours, type and spacing
-`frontend/src/app/app.css`; buttons, fields and notes `frontend/src/app/controls.css`; one session's chart `frontend/src/app/charts/DayChart.tsx`.
+`frontend/src/app/app.css`; buttons, fields and notes `frontend/src/app/controls.css`; one session's chart `frontend/src/app/charts/DayChart.tsx`; a number
+as it is typed `frontend/src/lib/typed.ts`; how old a result is, in words `frontend/src/app/stale.ts`; what a page says when a plan is refused
+`backend/strata/api/refusals.py` (the assistant's tools keep their own words); writing a record so that two programs cannot both do it
+`backend/strata/core/place.py`; a full disk `backend/strata/core/disk.py`.
 
 ## Common changes, step by step
 
@@ -60,7 +64,7 @@ chosen on a page and kept in its address `frontend/src/app/choice.ts`; where Str
 
 **Add a field to a plan.** In this order, because each step is what notices a mistake in the one before:
 1. `backend/strata/plan/schema.py`: the field, with a default that means what plans without it meant. Old records are read with it.
-2. `backend/strata/plan/validate.py`: what is refused, in a sentence that says what to do.
+2. `backend/strata/plan/validate.py`: what is refused, in a sentence that says what to do; `backend/strata/api/refusals.py`: the same for a page.
 3. `backend/strata/plan/render.py`: how it is read back in English. A field that is not read back does not exist for the person asking.
 4. The first calculation, then the second (table above), without sharing code between them.
 5. `backend/strata/plan/guide.py`, so that Claude Code knows it; `docs/MCP.md` if a tool changes.

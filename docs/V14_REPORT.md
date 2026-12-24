@@ -32,7 +32,7 @@ of these one click on the Mac that holds your data.
 - **Check the numbers** (new, `/check`): calculates your earlier answers again with this version and lists what came out differently, day by day. It also asks 17
   questions whose answers are known from V13 and says whether they came out as they should.
 - **Follow it forward** (new, on a result): freezes an answer with its costs, what it must beat and when it is judged, and judges it only on days that come
-  after. An idea can fail there, and says so.
+  after, the first ones asked for, in the order of the days. A day that had to be left out is named. An idea can fail there, and says so.
 - **The lab takes questions again.** The merged record of 11 December stays closed and is never written. New research goes into a record of its own
   beside it, and everything the lab's rules count is counted over both.
 - **For the next version:** the pages are organised by what they do (`frontend/src/app`), one editor changes plans, one page shows results, one place says
@@ -51,11 +51,18 @@ results can hold it.
 | A target or stop reached in a minute without a share price was noticed and then not carried out | V13 |
 | A futures question asked again after finer bars were stored handed back the old answer as current; so did a question on two instruments after the other one's bars changed | V13 |
 | Joined futures history without a table of changes booked the difference between two contracts as overnight profit | V13 |
-| Import: times written as Unix seconds or with a zone were put on the form's clock; two-digit years became the year 26; another instrument's prices were stored under the chosen name | V13 |
+| Finer futures bars that belong to another price level (another contract month) could fill a stop, and hourly bars that begin at 09:30 were read as beginning on the hour | V13 |
+| A question to the older notebook about NQ or ES was answered with QQQ or SPY | V13 |
+| Prices that were never adjusted for a split: the split itself counted as a move of the market, in backtests and in questions that look from one day to the next | V13 |
+| An open spread was valued from trades of different minutes; one crossed quote of an end-of-day record withheld the whole test; modeled prices were called recorded ones | V13 |
+| Import: times written as Unix seconds or with a zone were put on the form's clock; two-digit years became the year 26; day and month were exchanged; another instrument's prices were stored under the chosen name | V13 |
 | The 95% range of an outcome that spans several days was too narrow | V13 |
 | Account rules: an answer could stand beside settings it was not calculated for; a rule set could be saved over another without a word | V13 |
 | A sentence of the assistant that turned an answer round ("more than 50%" for 48.6%, a loss as a gain) was marked as found in the results | V13 |
 | A result titled "no commission" after it was run at $1 a contract | V13 |
+| Results of end-of-day prices were not marked when those prices were corrected later | V13 |
+| The lab's sealed final years opened a second time for a rule that made the same trades under another name | V13 |
+| A backup made while something was being stored could not be opened again: 10 of 54 were whole, now 29 of 29 | V13 |
 | Offline mode let ten pages reach their providers | V13 |
 | A question typed while the assistant's state was unknown went to the older notebook | V13 |
 
@@ -80,9 +87,11 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 - **By hand:** a futures file of five made-up days, 1,955 bars, was worked out on paper first. Every figure of eleven questions on it matches and is a
   permanent test.
 - **Account rules:** 81,990 random accounts against a simulator written by the reviewer; 2 differ, both where two trades share a minute, and are explained.
-- **The fast calculation** gives the same complete records as the slow one for 38 kinds of plan (‹identity›), and 21 deliberate mistakes in it are all noticed.
+- **The fast calculation** gives the same complete records as the slow one for ‹identity› kinds of plan, and 21 deliberate mistakes in it are all noticed.
 - **Saved results:** 2,660 questions asked again on 75 invented markets that keep changing: no wrong one was handed back as current.
 - **Comparison pages:** 248,852 figures recomputed separately, none different.
+- **Typed futures questions:** 80,000 generated ones, none read as something else. What is not fully understood is refused and the text kept.
+- **Splits:** 468 plans around made-up splits, none wrong; 72 questions on adjusted and on unadjusted prices give the same answer or are refused.
 
 ## Speed
 
@@ -112,7 +121,7 @@ were helper sessions of the same model, not people, and none of them had written
 |---|---|---|---|---|
 | 1 | Everything, once the core was built | 98 | 40 | 57 (1 not placed) |
 | 2 | The repaired version: futures and practice, saved results, options and comparison, the whole walk through the app | 67 | about 30 | about 35 |
-| 3 | The newest 1,300 lines | 15 | 1 | 14 |
+| 3 | The newest 1,300 lines | 15 | 1 or 2 | the rest |
 
 Every finding was reproduced before it was repaired, and has a test. Those left open are in the next section. Each round still found something that could have
 misled you, so expect that a fourth would too; the rounds got smaller and the consequences milder.
@@ -155,7 +164,8 @@ misled you, so expect that a fourth would too; the rounds got smaller and the co
 **Known gaps:**
 
 - Finer futures bars settle the order inside a bar in backtests, not yet in the target-or-stop study.
-- Dividends are not paid to share positions; what was left out is said. A position held across a split is withheld.
+- Dividends are not paid to share positions; what was left out is said. A position held across a split is withheld, and so is a question that looks across one whose
+  stored prices were never adjusted, such as prices brought in from a file.
 - One off-market IWM price (2 April 2018) is still in the stored data.
 - The check of the assistant's sentences leaves about one right sentence in eight as "not checked". It informs you; it never changes an answer.
 - The draft of an unsent question belongs to the window's address: if Strata has to start on another port, the draft stays behind.
@@ -166,7 +176,8 @@ misled you, so expect that a fourth would too; the rounds got smaller and the co
 Defaults were kept wherever a choice is economic. Those worth knowing:
 
 - An exit priced beyond a spread's width is marked, not capped. A stop waits for a trade in every leg.
-- A range is given only from 10 trading days with a trade (futures) and 15 days at all.
+- A 95% range is given only from 10 trades or trading days on, and "too few to tell this from luck" is said below 30.
+- A followed idea is judged on the first days asked for, in the order of the days, however late you look.
 - The maximum number of trading days of a rule set counts days with a trade. Without a profit target, reaching it counts as a failure.
 - "The last three years" is stored as two dates, so that the same question gives the same answer tomorrow.
 - A position held across a share split is withheld, not converted.
