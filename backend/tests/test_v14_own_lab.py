@@ -195,6 +195,22 @@ def test_a_record_that_can_be_added_to_has_none_beside_it(tmp_path):
     assert s["can_ask"] is True and "own" not in s and s["read_only"] is None
 
 
+@pytest.mark.parametrize("tail,kept", [(b'{"seq": 10, "prev": "ab', False), (b"\xe2\x80", False), (None, True)])
+def test_a_line_cut_while_it_was_written_stops_no_page(page, lab, tail, kept):
+    """The Mac goes down in the middle of a line. `kept`: the line itself was whole and only its end was missing."""
+    _asked(lab)
+    own, n = OL.beside(lab).root, len(OL.counting(lab).rows())
+    f = own / "registry.jsonl"
+    whole = f.read_bytes()
+    f.write_bytes(whole[:-1] if kept else whole + tail)
+    again = I.Lab(lab.root, data=lab.data())
+    assert len(OL.counting(again).rows()) == n and f.read_bytes() == whole and OL.counting(again).verify()["intact"]
+    assert (own / "registry.jsonl.cut").exists() is not kept and (kept or (own / "registry.jsonl.cut").read_bytes() == tail + b"\n")
+    assert page.get("/api/lab/findings").status_code == 200
+    _asked(again, grid={"filters.0.max": [-15, -25]})  # and it goes on from there
+    assert len(OL.counting(again).rows()) > n and OL.counting(again).verify()["intact"]
+
+
 def test_a_closed_record_that_was_changed_is_noticed(lab):
     _asked(lab)
     f = lab.root / "registry.jsonl"

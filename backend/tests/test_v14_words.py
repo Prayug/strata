@@ -291,3 +291,18 @@ def test_a_level_watched_only_later_is_not_called_a_break_in_the_title():
     entry = lambda of, watch: W.title({**plan, "entry": {"type": "on_break", "of": of, "side": "high", "watch": watch}})  # noqa: E731
     assert "once beyond the Asia high from 09:30 to 16:00" in entry({"session": "asia"}, {"start": ny("09:30"), "end": ny("16:00")})
     assert "on a break of the 09:30 to 10:00 high from 10:00 to 16:00" in entry({"start": ny("09:30"), "end": ny("10:00")}, {"start": ny("10:00"), "end": ny("16:00")})
+
+
+def test_the_amounts_of_a_sentence_add_up_as_they_are_read():
+    """"It lost $9,362: $8,465 before any cost, and costs added $896" is a dollar short. In such a case the sentence is written with cents."""
+    import random
+    from strata.plan import words as W
+    say = W.alike(-9361.50, -8465.20, 896.30)
+    assert [say(abs(x)) for x in (-9361.50, -8465.20, 896.30)] == ["$9,361.50", "$8,465.20", "$896.30"]
+    assert W.alike(-13975.40, -11605.20, 2370.20)(13975.40) == "$13,975" and W.alike(1200.0, 900.0)(1200.0) == "$1,200"
+    rng, as_read = random.Random(7), lambda text: float(text.replace("$", "").replace(",", ""))  # noqa: E731
+    for _ in range(2000):
+        before, costs = round(rng.uniform(-20000, 20000), 2), round(rng.uniform(0, 5000), 2)
+        net = round(before - costs, 2)
+        say, sign = W.alike(net, before, costs), lambda x: -1 if x < 0 else 1  # noqa: E731
+        assert abs(sign(net) * as_read(say(abs(net))) - (sign(before) * as_read(say(abs(before))) - as_read(say(costs)))) < 0.005, (net, before, costs)

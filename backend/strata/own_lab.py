@@ -18,6 +18,7 @@ every evaluation is stamped with a hash of that folder's files.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from typing import Any
@@ -25,12 +26,21 @@ from typing import Any
 import numpy as np
 
 from strata.lab import investigate as I
-from strata.lab.registry import Registry
+from strata.lab.registry import CHAINED, Registry
 from strata.lab.stats import per_day_sharpe
 
 NAME = "your own record"
 NEARLY = 0.8      # of the trades of one of two rules: from here on the final years of one say what those of the other would
 ALIKE = 0.95      # correlation of what two rules made on the days both traded: from here on they hold the same position but for a few minutes
+
+
+def _ends_whole(f) -> bool:
+    """Whether the last line of a file has its end (a file that is not there, or empty, has no line without one)."""
+    if not f.exists() or not f.stat().st_size:
+        return True
+    with open(f, "rb") as fh:
+        fh.seek(-1, os.SEEK_END)
+        return fh.read(1) == b"\n"
 
 
 class Beside(Registry):
@@ -48,6 +58,27 @@ class Beside(Registry):
         self.dates: Callable[[str, str], list[str] | None] = lambda fingerprint, split: None  # the sessions a vector's values belong to (OwnLab.calendar)
         self._common: dict[tuple[str, str], tuple[int, int, int] | None] = {}
         self._near: tuple[int, dict[str, dict], dict[str, dict], list[dict], dict[str, dict]] | None = None
+        self._mend()
+
+    def _mend(self) -> None:
+        """A line that was being written when the Mac went down is not a line. It is set aside (`registry.jsonl.cut`) and the record ends with the last whole one; until
+        then every page of the lab stopped at it. Nothing is lost: an evaluation is told only after its line is on the disk."""
+        for f in (self.path / name for name in CHAINED):
+            if _ends_whole(f):
+                continue
+            with self._locked():  # not while another program is in the middle of writing one
+                raw = f.read_bytes()
+                keep = raw.rfind(b"\n") + 1
+                if keep == len(raw):
+                    continue
+                try:
+                    json.loads(raw[keep:])
+                    with open(f, "ab") as fh:
+                        fh.write(b"\n")  # the line is whole, only its end was missing
+                except ValueError:
+                    with open(f.with_name(f"{f.name}.cut"), "ab") as fh:
+                        fh.write(raw[keep:] + b"\n")
+                    os.truncate(f, keep)
 
     def _read(self, name: str) -> list[dict]:
         if name not in self._closed_lines:  # it does not change: read once

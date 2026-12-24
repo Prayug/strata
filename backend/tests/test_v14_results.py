@@ -1254,7 +1254,9 @@ FUTURES = {"kind": "futures_backtest", "symbol": "NQ", "bar_minutes": 5, "entry"
     ({"weekdays": ["mon", "wed"]}, "NQ: Buy at 09:30, +40 points / \u221220 points, flat by 16:00, on Mondays and Wednesdays"),
     ({"costs": {"commission_per_side": 2.5, "slippage_ticks": 0}}, "NQ: Buy at 09:30, +40 points / \u221220 points, flat by 16:00, commission $2.50 a side, no slippage"),
     ({"entry": {"type": "on_break", "of": "asia", "side": "high", "watch": {"session": "london", "end": "09:30"}}, "direction": "follow"},
-     "NQ: Follow a break of the Asia high in London until 09:30, +40 points / \u221220 points, flat by 16:00"),
+     "NQ: Follow a move beyond the Asia high in London until 09:30, +40 points / \u221220 points, flat by 16:00"),
+    ({"entry": {"type": "on_break", "of": {"start": "09:30", "end": "10:00"}, "side": "either", "watch": {"start": "10:00", "end": "15:00"}}, "direction": "follow"},
+     "NQ: Follow a break of the 09:30 to 10:00 range from 10:00 to 15:00, +40 points / \u221220 points, flat by 16:00"),
     ({"entry": {"type": "on_move", "move": 100, "within_minutes": 30, "window": "rth"}, "direction": "fade", "exits": {"stop": {"atr": 1.5}, "trail": {"distance": 1}}},
      "NQ: Fade a move of 100 points within 30 min in regular hours, \u22121.5 ATR, trailing 1 point"),
 ])

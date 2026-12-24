@@ -43,9 +43,13 @@ def money(x: float, cents: bool | None = None) -> str:
 
 def alike(*amounts: float | None):
     """One way of writing the amounts of a sentence, so that they can be added up as they are read: with cents when all of them are below $1,000,
-    in whole dollars when any is above, unless two different ones would then read the same."""
+    in whole dollars when any is above, unless two different ones would then read the same, or a result (the first of three) would no longer be what
+    was made before costs less those costs: "lost $9,362: $8,465 before any cost, costs added $896"."""
     xs = {round(x, 2) for x in amounts if x is not None}
     small = all(abs(x) < 1000 for x in xs) or len({money(x, False) for x in xs}) < len(xs)
+    if not small and len(amounts) == 3 and None not in amounts:
+        net, before, costs = (round(x, 2) for x in amounts)
+        small = abs(net - (before - costs)) < 0.005 and round(net) != round(before) - round(costs)
     return lambda x: money(x, small)
 
 
@@ -1048,7 +1052,7 @@ def _futures(p: dict) -> str:
     side = {"long": "Buy", "short": "Sell short", "random": "Random long or short", "alternate": "Alternate long and short", "follow": "Follow", "fade": "Fade"}.get(str(p.get("direction")), "Trade")
     entry = _futures_entry(p.get("entry") or {})
     if side in ("Follow", "Fade"):
-        entry = re.sub(r"^(after|on) ", "", entry)
+        entry = re.sub(r"^once ", "a move ", re.sub(r"^(after|on) ", "", entry))
     return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), days, _futures_costs(p.get("costs"))], (3, 1, 2), say)
 
 

@@ -324,7 +324,7 @@ def _daily_rows(store, symbol: str):
     def work():
         import numpy as np
         import polars as pl
-        df = store.read_daily(symbol)
+        df = store.read_daily(symbol).filter(pl.col("date").is_not_null())
         return [str(d)[:10] for d in df["date"].to_list()], np.column_stack(
             [df[c].cast(pl.Float64).fill_null(float("nan")).to_numpy() for c in ("open", "high", "low", "close", "volume")])
     return _once(("daily", str(store.root), symbol), files, work)
