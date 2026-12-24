@@ -72,13 +72,15 @@ def test_a_group_that_is_not_text_is_refused_in_words(kit, tool):
     assert out["error"]["kind"] == "invalid_arguments" and "`group`" in out["error"]["message"]
 
 
-def test_an_unexpected_failure_inside_a_tool_is_returned_as_an_error_without_its_python_message(kit, monkeypatch):
+@pytest.mark.parametrize("failure, kind", [(RuntimeError, "internal"), (FileNotFoundError, "not_saved")])
+def test_an_unexpected_failure_inside_a_tool_is_returned_as_an_error_without_its_python_message(kit, monkeypatch, failure, kind):
+    """V14: a result that cannot be written is no unexpected failure any more; it has a message of its own. Neither names a folder."""
     def boom(*a, **k):
-        raise FileNotFoundError("/Users/someone/private/folder/x.tmp")
+        raise failure("/Users/someone/private/folder/x.tmp")
     # V13 (saved-results, w2-RS): results are stored with `create` (never replacing a record), not `save`
     monkeypatch.setattr(kit.results, "create", boom)
     out = kit.call("run_study", {"plan": PLAN})
-    assert out["error"]["kind"] == "internal" and "FileNotFoundError" in out["error"]["message"]
+    assert out["error"]["kind"] == kind and (failure.__name__ in out["error"]["message"]) == (kind == "internal")
     assert "/Users/someone" not in json.dumps(out)
 
 
