@@ -147,6 +147,37 @@ def _list_columns(rec: dict, measure: int, raw: dict, symbol: str) -> tuple[dict
     return ({n: _unit(*RS.measure_unit(schema.Statistics(value=c.value), rec.get("plan")), symbol) for n, c in zip(names, m.columns)}, lambda values: dict(zip(names, values)))
 
 
+def _beside(rid: str, src: dict, plan: Any, own: dict[str, Any], unit: str) -> tuple[dict[str, str], dict[str, dict]]:
+    """What a study's page has beside each day's answer: the answer of every group that asks something else of the same day ("Always guess up" beside
+    "Follow the candle"), and how far the price went between the moments the study is about. ({column: unit}, {day: its cells}); a move that is the
+    answer itself is not written twice, and none stands here where the page has none (the stored prices have changed since)."""
+    from strata.api.plan_api import _kit
+    from strata.plan import library as L
+    from strata.plan import moves, render
+    columns: dict[str, str] = {}
+    cells: dict[str, dict] = {}
+
+    def add(name: str, unit_: str, of: dict[str, Any]) -> None:
+        columns[name] = unit_
+        for d, x in of.items():
+            cells.setdefault(d, {})[name] = x
+    asked = {str(g.label): g.measure for g in getattr(plan, "groups", None) or [] if getattr(g, "measure", None) is not None}
+    for g in moves.groups(src):
+        said = g.get("values") if "values" in g else {d: OUTCOMES[k] for k in OUTCOMES for d in g.get(k) or []}
+        if any(own.get(d) != x for d, x in said.items()):
+            what = getattr(asked.get(g["label"]), "outcome", None)
+            add(f"{g['label']}: {render.condition(what)}" if what is not None else f"{g['label']}: its answer", unit if "values" in g else "", said)
+    try:
+        got = L.session_moves(rid, _kit())
+    except L.LibraryError:
+        got = {"columns": [], "rows": {}}
+    for i, name in enumerate(got["columns"]):
+        of = {d: x[i] for d, x in got["rows"].items() if i < len(x)}
+        if name not in columns and not all(isinstance(x, (int, float)) and of.get(d) is not None and abs(x - of[d]) < 1e-3 for d, x in own.items()):
+            add(name, "%", of)
+    return columns, cells
+
+
 def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None = None) -> Response:
     """The sessions behind one measure of a study, as its page lists them, all of them or those of one outcome and one group."""
     from strata.plan import insight as I
@@ -164,8 +195,10 @@ def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None
         rows = [{"session": d, **written(x), "groups": [k for k, days in of.items() if d in days]} for d, x in _listed(raw).items()]
     else:
         rows, labels, words, kind, unit = L.sessions_behind(rid, measure, outcome)
-        columns = {words: _unit(kind, unit, sym)}
-        rows = [{"session": r["date"], words: OUTCOMES[r["outcome"]] if r["outcome"] else r["value"], "groups": r.get("groups") or []} for r in rows]
+        said = {r["date"]: OUTCOMES[r["outcome"]] if r["outcome"] else r["value"] for r in rows}
+        more, cells = _beside(rid, rec if not int(measure) else rec["more"][int(measure) - 1], I._plan(rec), said, _unit(kind, unit, sym)) if rows else ({}, {})
+        columns = {words: _unit(kind, unit, sym), **more}
+        rows = [{"session": r["date"], **{c: x for c, x in cells.get(r["date"], {}).items() if c in more}, words: said[r["date"]], "groups": r.get("groups") or []} for r in rows]
     name = f"strata-{rid}-sessions" + (f"-measure-{int(measure) + 1}" if measure else "") + (f"-{OUTCOMES[outcome].replace(' ', '-')}" if outcome != "all" else "")
     if group is not None:
         if group not in labels:

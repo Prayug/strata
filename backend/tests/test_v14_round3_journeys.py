@@ -441,3 +441,23 @@ def test_two_presses_are_one_run_of_the_first_question(monkeypatch):
     assert v6_api.usecase_run() == {"run_id": "run1"} and v6_api.usecase_run() == {"run_id": "run1", "running": True}
     state["run1"]["status"] = "done"
     assert v6_api.usecase_run() == {"run_id": "run2"} and sent == ["run1", "run2"]
+
+
+# ----------------------------------------------------------------------------- 20: the file of a study's days
+from tests.test_v14_results import closed, kit, library_routes, read_table  # noqa: E402,F401  (a small store of daily bars, every third day a fall)
+
+
+def test_the_file_of_days_has_each_days_moves_and_every_rules_own_answer(kit, monkeypatch):  # noqa: F811
+    """As the page lists them: what each rule said of a day, and how far the price went between the moments it is about."""
+    monkeypatch.setattr("strata.api.plan_api._kit", lambda: kit)
+    down = {"type": "compare", "left": "close", "op": "<", "right": "open"}
+    groups = [{"label": "Up", "where": []}, {"label": "Always down", "where": [], "measure": {"type": "frequency", "outcome": down}}]
+    rid = kit.call("run_study", {"plan": {**closed(0, 9), "groups": groups}})["result_id"]
+    head, rows = read_table(library_routes().get(f"/api/lib/results/{rid}/sessions.csv"))
+    assert head == ["session", "the close is above the open", "Always down: the close is below the open", "Open to close (%)", "group", "result id"]
+    assert [(r["the close is above the open"], r["Always down: the close is below the open"], float(r["Open to close (%)"])) for r in rows] == [("no", "yes", -1.0) if i % 3 == 0 else ("yes", "no", 1.0) for i in range(10)]
+    # a value that is the move itself is not written twice, and moves that cannot be read leave the days as they were
+    value = kit.call("run_study", {"plan": {**closed(0, 9), "measure": {"type": "statistics", "value": {"type": "change", "from": "open", "to": "close", "unit": "percent"}}}})["result_id"]
+    assert read_table(library_routes().get(f"/api/lib/results/{value}/sessions.csv"))[0] == ["session", "the percent change from the open to the close (%)", "result id"]
+    monkeypatch.setattr("strata.plan.moves.moves", lambda rec, kit: {"columns": [], "rows": {}, "why": "The stored prices have changed", "groups": []})
+    assert read_table(library_routes().get(f"/api/lib/results/{rid}/sessions.csv"))[0] == ["session", "the close is above the open", "Always down: the close is below the open", "group", "result id"]
