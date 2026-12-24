@@ -521,6 +521,14 @@ def test_the_exact_range_counts_what_the_cases_of_a_day_amount_to():
         assert a["target_first_percent"] == pytest.approx(b["target_first_percent"], abs=1e-7)
 
 
+def test_a_move_of_many_digits_is_the_same_move_for_both_calculations(tmp_path):
+    ds = days("2026-10-12", "2026-11-06")
+    m = of_bars(tmp_path, (5, drawn(ds, {str(d): {"09:40": (21000.0, 21011.0, 20999.0, 21000.0)} for d in ds})))
+    r = ran(study({"type": "time_to_move", "entries": {"type": "at_time", "at": "09:30"}, "moves": [5, 10000.25], "direction": "either", "horizon": {"until": "16:00"}}), m)
+    assert r["status"] == "confirmed", r["check"]
+    assert r["intervals"]["reached_percent:5"][1] == 100.0 and r["intervals"]["reached_percent:10000.2"][0] == 0.0   # its name holds six digits
+
+
 def test_a_range_on_which_the_two_calculations_differ_withholds_the_result(tmp_path, monkeypatch):
     from strata.futures import studies_ref
     ds = days("2026-10-12", "2026-11-06")
@@ -564,6 +572,17 @@ def test_of_three_sessions_the_two_that_move_alike_stand_against_the_one_that_do
     said = words.conclusion(r)
     assert said["lead"] == "On an average day NQ moved 41 points from high to low in the New York morning and 40 in the New York afternoon, against 2 in London."
     assert said["why"].startswith(UNSURE)
+
+
+def test_windows_of_ones_own_are_named_by_their_times(tmp_path):
+    own = {"type": "sessions", "windows": [{"start": "10:00", "end": "11:00"}, {"start": "14:00", "end": "15:00"}]}
+    said = words.conclusion(windows_of(tmp_path, [30, 50], [50, 28], own))
+    assert said["lead"] == "On an average day NQ moved 41 points from high to low from 10:00 to 11:00 New York time and 40 from 14:00 to 15:00 New York time."
+    assert said["second"].startswith("It ended higher than it began on 0.0% of days from 10:00 to 11:00 New York time, ")
+    said = words.conclusion(windows_of(tmp_path / "b", [60, 80], [30, 28], own))
+    assert said["lead"] == "NQ moves most from 10:00 to 11:00 New York time: 71 points from high to low on an average day, against 30 from 14:00 to 15:00 New York time."
+    assert [words.during(x) for x in ("asia", "09:00 Asia/Tokyo to 02:00 America/New_York", "09:00 Asia/Tokyo to 15:00 Asia/Tokyo", "late morning")] == \
+        ["in Asia", "from 09:00 Tokyo time to 02:00 New York time", "from 09:00 to 15:00 Tokyo time", "in late morning"]
 
 
 def test_one_session_alone_does_not_move_most(tmp_path):

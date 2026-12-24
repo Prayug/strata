@@ -986,7 +986,8 @@ def _share(measure: str, figure: str):
     if measure == "first_passage" and name == "target_first_percent":
         return lambda r: of(r) and r["outcome"] in ("target", "stop"), lambda r: r["outcome"] == "target"
     if measure == "time_to_move" and name == "reached_percent":
-        return lambda r: r["move"] == float(key), lambda r: r["reached"]
+        move = float(key)  # the name of a figure holds six digits: 10,000.25 points is called 10000.2
+        return lambda r: math.isclose(r["move"], move, rel_tol=1e-5), lambda r: r["reached"]
     if measure == "session_conditional" and name == "then_up_percent":
         return lambda r: r["qualifies"], lambda r: r["then_up"]
     if measure == "level_break" and name in ("reversal_percent", "continuation_percent"):

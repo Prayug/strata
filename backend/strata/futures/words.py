@@ -1,10 +1,11 @@
 """What a futures result says, in the sentences a trader would use: the count and what it is out of, what it is compared with, and
-how far the bars can be trusted to know. Read from the stored record; nothing is calculated again here.
+how far the bars can be trusted to know. Read from the stored record and its days; no price is read and no figure calculated again here.
 
 `conclusion(record)` has the shape of strata.plan.words.conclusion: {"lead", "second", "why", "asked", "benchmark", "gap_points"},
 or None for a record without confirmed figures and for a study whose own headline says it as well as a sentence could."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from strata.futures import types as T
@@ -213,6 +214,16 @@ def _ahead(r: dict, part: str, size: str, top: Any) -> dict[Any, bool | None]:
     return {k: None if x is None else x[0] > 0 for k, x in zip(others, found)}
 
 
+def during(window: str) -> str:
+    """A part of the day as it stands in a sentence: "in Asia", "from 10:00 to 11:00 New York time" (a window of one's own is kept as its two clocks)."""
+    own = None if window in SESSION else re.fullmatch(r"(\d\d:\d\d) (\S+) to (\d\d:\d\d) (\S+)", window)
+    if not own:
+        return f"in {SESSION.get(window, window)}"
+    a, from_, b, to = own.groups()
+    clock = lambda zone: f" {zone.rsplit('/', 1)[-1].replace('_', ' ')} time"  # noqa: E731
+    return f"from {a}{'' if from_ == to else clock(from_)} to {b}{clock(to)}"
+
+
 def _by_range(f: dict) -> list[tuple[str, dict]]:
     return sorted(((k, v) for k, v in f.items() if isinstance(v, dict) and v.get("mean_range_points") is not None), key=lambda kv: -kv[1]["mean_range_points"])
 
@@ -234,25 +245,25 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     sym = r.get("symbol") or "It"
     top, low = rows[0][0], rows[-1]
     of = lambda kv: f"{kv[1]['mean_range_points']:,.0f}"  # noqa: E731
-    where = lambda kv: SESSION.get(kv[0], kv[0])  # noqa: E731
+    where = lambda kv: during(kv[0])  # noqa: E731
     ahead = _ahead(r, "window", "range_points", top)
     close = [kv for kv in rows[1:] if ahead.get(kv[0]) is False]
     few = _few_days(r)
     if close or len(rows) == 1:  # how far each one moved is what was measured; that one of them moves most is not said
-        lead = f"{few or 'On an average day '}{sym} moved {of(rows[0])} points from high to low{' on average' if few else ''} in {where(rows[0])}"
-        lead += "".join(f"{' and' if i == len(close) - 1 else ','} {of(kv)} in {where(kv)}" for i, kv in enumerate(close))
-        lead += f", against {of(low)} in {where(low)}." if ahead.get(low[0]) else "."
+        lead = f"{few or 'On an average day '}{sym} moved {of(rows[0])} points from high to low{' on average' if few else ''} {where(rows[0])}"
+        lead += "".join(f"{' and' if i == len(close) - 1 else ','} {of(kv)} {where(kv)}" for i, kv in enumerate(close))
+        lead += f", against {of(low)} {where(low)}." if ahead.get(low[0]) else "."
     else:
-        lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {where(rows[0])}: {of(rows[0])} points from high to low on {'average' if few else 'an average day'}, "
-                f"against {of(low)} in {where(low)}.")
+        lead = (f"{few}{sym} {'moved' if few else 'moves'} most {where(rows[0])}: {of(rows[0])} points from high to low on {'average' if few else 'an average day'}, "
+                f"against {of(low)} {where(low)}.")
     ups = [(k, x["up_days_percent"], x.get("dates") or 0) for k, x in rows if x.get("up_days_percent") is not None]
     second, turned = None, turns(r)
     if len(turned) == 1 and len(rows) == 2:  # two sessions held against each other: whether the later one turns round; how often each ended higher is in the chart
         second = _turn_words(turned[0])
     elif ups:
-        second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days in {SESSION.get(k, k)}" for k, p, _ in ups) + "."
+        second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days {during(k)}" for k, p, _ in ups) + "."
     # a session asked for that has no bars at all is said beside the figures: a list of two would pass for the answer about four
-    gone = [SESSION.get(k, k) for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]
+    gone = [("the time " if during(k).startswith("from ") else "") + during(k).removeprefix("in ") for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]
     if gone:
         second = " ".join(x for x in (f"{' and '.join(gone) if len(gone) < 3 else ', '.join(gone[:-1]) + ' and ' + gone[-1]} could not be compared: no complete session of {'it is' if len(gone) == 1 else 'them is'} stored.", second) if x)
         second = second[0].upper() + second[1:]
