@@ -106,7 +106,8 @@ def _setting(key: str, default: Any = None) -> Any:
 
 
 def _offline() -> bool:
-    return os.environ.get("STRATA_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    from strata.core.offline import offline
+    return offline()
 
 
 def _max_seconds() -> float:
@@ -290,7 +291,7 @@ def otherwise() -> dict:
     """Who reads a typed question when Claude Code is not the chosen assistant (V14: the page says it before anything is
     sent): Strata's own reader, a model on this computer, or a provider that bills the owner's key."""
     built_in = {"kind": "built_in", "name": "Strata's own reader", "paid": False}
-    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules" or _offline():
+    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules":
         return built_in
     from strata.ai import llm
     try:

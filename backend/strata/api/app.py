@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import numpy as np
 import polars as pl
-from fastapi import BackgroundTasks, Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +26,7 @@ from strata.api.jobs import JobManager
 from strata.api.results import _clean, delete_results, dumps, load_result, load_trades, run_dir, trade_replay
 from strata.config import ENGINE_VERSION, get_settings
 from strata.core import calendar as cal
+from strata.core import offline
 from strata.data.store import MarketStore
 from strata.engine.models import BacktestConfig, Execution, StrategyConfig
 
@@ -137,9 +138,18 @@ async def lifespan(app: FastAPI):
     single.release()
 
 
-app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan,
+async def _offline_gate(request: Request) -> None:
+    """Offline mode (strata.core.offline): a route that would ask another computer is refused before it does anything."""
+    what = offline.ROUTES.get((request.method, getattr(request.scope.get("route"), "path", "")))
+    if what:
+        offline.refuse(what)
+
+
+app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan, dependencies=[Depends(_offline_gate)],
               description="Options backtesting & research platform. All long-running work (backtests, optimisations, ingestion) runs as background jobs; poll /api/jobs or stream /api/jobs/{id}/stream.")
 app.add_middleware(CORSMiddleware, allow_origins=list(get_settings().cors_origins), allow_methods=["*"], allow_headers=["*"])
+
+app.add_exception_handler(offline.Offline, lambda request, exc: JSONResponse({"detail": str(exc), "offline": True}, status_code=409))
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
@@ -326,7 +336,7 @@ def health(request: Request, background_tasks: BackgroundTasks):
     # pid, started, desktop (V12.1): which process answers and since when, so that whoever started it (the Mac application)
     # can tell its own server from another, and code changed since from code that is running
     return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None,
-            "pid": os.getpid(), "started": STARTED, "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
+            "pid": os.getpid(), "started": STARTED, "offline": offline.offline(), "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
 
 
 def _warm_library() -> None:
@@ -519,6 +529,9 @@ def events(start: Optional[date] = None, end: Optional[date] = None):
 def providers(check: bool = False):
     from strata.data.providers import PROVIDERS
     out = []
+    if check and offline.refused():  # said on every row, where the page shows what a check answered; no key is looked up
+        return J([{"name": k, "label": c.label, "configured": None, "status": {"ok": False, "message": offline.sentence("the check")}, "docs": c.docs, "resolution": c.resolution, "cache_bytes": None}
+                  for k, c in PROVIDERS.items()])
     for k, cls in PROVIDERS.items():
         p = cls()
         st = p.check() if check else {"ok": p.configured(), "message": "configured" if p.configured() else "not configured"}

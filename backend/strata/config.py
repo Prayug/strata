@@ -83,6 +83,9 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+from strata.core import offline as _offline  # noqa: E402
+
+_offline.net()  # V14: after .env, which may hold the switch: from here on an offline process cannot reach another computer
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

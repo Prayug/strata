@@ -166,6 +166,8 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
     os.environ["STRATA_NO_DOTENV"] = "1"  # set before anything of Strata that reads settings is imported
     os.environ["STRATA_SEALED"] = "1"  # and no stored key can be looked up from here either
     os.environ["STRATA_OFFLINE"] = "1"
+    from strata.core import offline
+    offline.net()
     os.environ["STRATA_INSTANCE_GUARD"] = "0"
     if memory_mb:
         threading.Thread(target=_watch_memory, args=(memory_mb * 1024 * 1024,), daemon=True).start()
