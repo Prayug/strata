@@ -408,6 +408,7 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
               "heatmap": hm, "heatmap_missing": None if hm else _no_map(lab, d), "cost_stress": cost_stress(rows["development"]) if rows["development"] else None,
               "stability_now": _stability_now(lab, d, rows["development"])}
     cand = I.candidate_id(reg, d)
+    near = near_words(reg, cand, d) if cand else None
     can_spend = bool(cand) and not d.get("holdout") and d.get("classification") in I.HOLDOUT_CLASSES
     if can_spend:
         # review lab-account H2: the class name is not the gate ("Promising but unvalidated" is also the class of a validation that was
@@ -430,10 +431,29 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     vm = (d.get("validation") or {}).get("metrics") or {}
     rev = reversed_in_validation(options_mean(dm), options_mean(vm)) if unit == "usd" else reversed_in_validation(dm.get("mean_bp"), vm.get("mean_bp"))
     vstate, vreason = validation_state(reg, d)
-    return {"record": d, "said": W.said(d), "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
-                                                       "status": d.get("holdout_status"), "candidate": cand},
+    said = W.said(d)
+    if near:
+        said["why"] = [*said["why"], {"key": "holdout", "short": "Final test already used", "text": near, "written": near}]
+    return {"record": d, "said": said, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
+                                                       "status": d.get("holdout_status"), "candidate": cand, "why": near},
             "unit": unit, "validation": vstate, "validation_reason": vreason, "read_only": lab.read_only(), "own": isinstance(lab, OL.OwnLab),
             "rerun": rerun_state(lab, rows), "listed": listed_as(lab, fid)}
+
+
+def near_words(reg, cand: str, d: dict) -> str | None:
+    """What a candidate of the owner's own record shares with a rule whose final years were seen (own_lab.Beside.nearly), in a sentence; None for nothing."""
+    c = next((x for x in reg.candidates() if x["candidate"] == cand), None) or {}
+    name = lambda family: f"\u201c{str(family or '').rsplit(':', 1)[-1].replace('-', ' ')}\u201d"  # noqa: E731
+    o = c.get("overlap")
+    if o:
+        same = f"{o['shared']:,} of its {o['mine']:,} trades in the years it was chosen on are trades of {name(o['family'])} too" if o["shared"] / o["mine"] >= OL.NEARLY else \
+            f"It holds {o['shared']:,} of the {o['theirs']:,} trades that {name(o['family'])} made in the years it was chosen on"
+        return f"{same}, and the final years of that rule were already looked at. They count as used for this one as well."
+    if c.get("unchecked") and not d.get("holdout") and not c.get("holdout_spent"):
+        one, names = len(c["unchecked"]) == 1, ", ".join(name(f) for f in c["unchecked"][:3]) + (f" and {len(c['unchecked']) - 3} more" if len(c["unchecked"]) > 3 else "")
+        return (f"The final years of {names} were already looked at, and the older record holds no trades of {'that rule' if one else 'those rules'}: whether this one takes "
+                "nearly the same trades could not be checked.")
+    return None
 
 
 def rerun_state(lab: I.Lab, rows: dict) -> dict:
@@ -822,6 +842,9 @@ def lab_holdout(fid: str, body: HoldoutBody):
         lab = OL.holding(_lab(), fid)
         from strata.lab.tools import finding_brief
         finding_brief(lab, fid)
+        d = json.loads((lab.root / "findings" / f"{fid}.json").read_text())
+        if isinstance(lab, OL.OwnLab) and (c := next((x for x in lab.registry.candidates() if x["candidate"] == I.candidate_id(lab.registry, d)), None)) and c.get("overlap"):
+            raise I.LabError("refused", f"{near_words(lab.registry, c['candidate'], d)} It is not evaluated.")
         return I.spend_holdout(lab, fid, body.confirm, body.review, body.token)
     return _answer(run)
 

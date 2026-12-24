@@ -8,7 +8,8 @@ It is not a fresh start. Whoever asks has read what the closed record found, so 
 
   - the number of rules tried (distinct configurations: one tried in both records is one), which the deflated Sharpe ratio is worked out with;
   - the candidates: for the Benjamini-Hochberg step, for "at most three per idea" and for "one configuration is one candidate";
-  - the final test years: a candidate whose configuration, parameter family or trades had its holdout evaluated in the closed record finds it spent here.
+  - the final test years: a candidate whose configuration, parameter family or trades had its holdout evaluated in the closed record finds it spent here;
+    so does one that takes nearly the same trades (`NEARLY` of either's): one filter added to a rule whose final years were seen is not a new rule.
 
 `Beside` is that registry and `OwnLab` the lab that works on it; the functions below say which record holds what. This file lives outside `strata/lab` because
 every evaluation is stamped with a hash of that folder's files.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -26,6 +28,7 @@ from strata.lab.registry import Registry
 from strata.lab.stats import per_day_sharpe
 
 NAME = "your own record"
+NEARLY = 0.8      # of the trades of one of two rules: from here on the final years of one say what those of the other would
 
 
 class Beside(Registry):
@@ -40,6 +43,8 @@ class Beside(Registry):
         self.program = {**merged, "sources": [*(merged.get("sources") or []), {"name": NAME, "path": str(self.path)}]}
         self._merge_writing = True  # the record that takes no lines is `closed`, not this one
         self._memo = _Kept(self)
+        self.dates: Callable[[str, str], list[str] | None] = lambda fingerprint, split: None  # the sessions a vector's values belong to (OwnLab.calendar)
+        self._common: dict[tuple[str, str], tuple[int, int, int] | None] = {}
 
     def _read(self, name: str) -> list[dict]:
         if name not in self._closed_lines:  # it does not change: read once
@@ -54,6 +59,70 @@ class Beside(Registry):
     def vector(self, row: dict | str) -> np.ndarray:
         row = self.get(row) if isinstance(row, str) else row
         return self.closed.vector(row) if row.get("team_registry") else super().vector(row)
+
+    # ------------------------------------------------------------------ nearly the same trades
+    def _shared(self, a: dict, b: dict) -> tuple[int, int, int] | None:
+        """(trades both took, those of `a`, those of `b`) of two development evaluations: one trade a session at most, the same one when it came to
+        the same. None when one of them holds no trades to compare, or not the days they belong to."""
+        key = (a["id"], b["id"])
+        if key not in self._common:
+            try:
+                x, y = (np.asarray(self.vector(r), float)[0] for r in (a, b))
+                if a.get("data_fingerprint") != b.get("data_fingerprint") or x.shape != y.shape:   # calculated on other prices: laid side by side by the day
+                    days = [self.dates(str(r.get("data_fingerprint") or ""), "development") for r in (a, b)]
+                    if any(d is None or len(d) != len(v) for d, v in zip(days, (x, y))):
+                        raise LookupError
+                    all_ = {d: i for i, d in enumerate(sorted({*days[0], *days[1]}))}
+                    laid = np.full((2, len(all_)), np.nan)
+                    for row, d, v in zip(laid, days, (x, y)):
+                        row[[all_[q] for q in d]] = v
+                    x, y = laid
+                fx, fy = np.isfinite(x), np.isfinite(y)
+                self._common[key] = (int((fx & fy & (np.abs(np.nan_to_num(x) - np.nan_to_num(y)) <= 1e-4)).sum()), int(fx.sum()), int(fy.sum())) if fx.any() and fy.any() else None
+            except (KeyError, OSError, LookupError, ValueError, IndexError):
+                self._common[key] = None
+        return self._common[key]
+
+    def nearly(self, c: dict) -> dict:
+        """What a candidate of the owner's shares with the rules whose final years were evaluated before its own: {"overlap": {"family", "team", "shared", "mine",
+        "theirs"}} with the one it shares most with, when that is nearly all of either's trades; {"unchecked": [family, ...]} for those whose record holds no
+        trades to compare. Only rules of the same instrument and direction can take the same trades."""
+        ok = [r for r in self.rows() if r.get("status") == "ok"]
+        me = next((r for r in ok if r["id"] == c.get("development_evaluation")), None)
+        if me is None:
+            return {}
+        dev = {r["spec_hash"]: r for r in ok if r["split"] == "development"}
+        best, blind = None, []
+        for h in ok:
+            if h["split"] != "holdout":
+                continue
+            if h["spec_hash"] == c["spec_hash"]:
+                break    # its own final test: what was evaluated later says nothing about it
+            other = dev.get(h["spec_hash"])
+            if _what(h.get("spec")) != _what(c.get("spec")):
+                continue
+            n = self._shared(me, other) if other else None
+            if n is None:
+                blind.append(str(h.get("family") or ""))
+            elif max(n[0] / n[1], n[0] / n[2]) >= NEARLY and (best is None or n[0] / n[1] > best["shared"] / best["mine"]):
+                best = {"family": h.get("family"), "team": h.get("team"), "shared": n[0], "mine": n[1], "theirs": n[2]}
+        return {"overlap": best} if best else {"unchecked": list(dict.fromkeys(blind))} if blind else {}
+
+    def candidates(self, family: str | None = None) -> list[dict]:
+        out = super().candidates(family)
+        for c in out:
+            if not c.get("team_registry") and (near := self.nearly(c)):   # those of the closed record stay as they were recorded
+                c.update(near, holdout_spent=bool(c.get("holdout_spent")) or "overlap" in near)
+        return out
+
+    def register_candidate(self, family: str, spec: dict, team: str, note: str = "") -> dict:
+        c = super().register_candidate(family, spec, team, note)
+        return next((x for x in self.candidates(family) if x["candidate"] == c["candidate"]), c)
+
+    def _append(self, name: str, rows: list[dict]) -> list[dict]:
+        if name == "candidates.jsonl":  # the line that puts it forward says what was known then
+            rows = [{**r, "holdout_spent": True, **near} if r.get("event") == "candidate" and "overlap" in (near := self.nearly(r)) else r for r in rows]
+        return super()._append(name, rows)
 
     def _head_ok(self, name: str) -> bool | None:
         return False if self.closed._head_ok(name) is False else super()._head_ok(name)
@@ -76,6 +145,13 @@ class Beside(Registry):
             block = np.load((self.closed if closed else self).path / "vectors" / name, mmap_mode="r")
             out.extend(per_day_sharpe(np.asarray(block[i][0], float)) for i in rows)
         return out
+
+
+def _what(spec: Any) -> tuple:
+    """The instrument and the direction of a rule."""
+    s = spec if isinstance(spec, dict) else {}
+    plan = s.get("plan") if isinstance(s.get("plan"), dict) else {}
+    return s.get("kind") == "options_plan", s.get("symbol") or plan.get("symbol"), s.get("side") or s.get("direction") or plan.get("direction")
 
 
 class _Kept(dict):
@@ -103,6 +179,7 @@ class OwnLab(I.Lab):
     def registry(self) -> Beside:
         if self._registry is None:
             self._registry = Beside(self.root, self.closed.registry)
+            self._registry.dates = self.calendar
         return self._registry
 
     def calendar(self, fingerprint: str, split: str) -> list[str] | None:

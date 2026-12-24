@@ -10,13 +10,17 @@ from datetime import date, datetime, timedelta, timezone
 import polars as pl
 import pytest
 
+from strata import own_lab as OL
 from strata.core import calendar as cal
+from strata.lab import investigate as I
 from strata.plan import affected as AF
 from strata.plan import checkup as C
 from strata.plan import follow as F
 from strata.plan import library as L
 from strata.research import forward as FW
 from tests.test_v12_library import folder  # noqa: F401  (a throw-away data folder)
+from tests.test_v13_lab_app_investigation import GAP, GAP_GRID, ORB, ORB_GRID, WORDS
+from tests.test_v14_own_lab import ask, lab, night, page  # noqa: F401  (a closed research record whose final years were used once)
 from tests.test_v14_follow import AFTER, ALL, BEFORE, CALL, FOLLOW, SHARE, add, bars, by_hand, calls, world  # noqa: F401
 
 CLOSES = {d: c for d, c in bars(ALL)[1].select("date", "close").iter_rows()}
@@ -495,3 +499,50 @@ def test_earlier_looks_at_an_idea_are_not_the_owners_answers(world):  # noqa: F8
     AF.clear()
     o = C.older()
     assert {r["id"] for r in o["rows"]} & set(looks) == set(last) and o["saved"] == 4
+
+
+# ------------------------------------------------------------------------------------------------ 9: the final years of nearly the same rule
+def _narrower(lab, night, name="narrow"):  # noqa: F811
+    """The rule whose final years were seen, with one more filter that hardly leaves anything out: asked, chosen, tried on the later years, concluded."""
+    more = {"feature": "gap_bp", "min": -80}
+    inv = ask(lab, "start", question="Does SPY drift up after it opens lower, but not too much lower?", title="gap down, not too far")["investigation"]
+    ask(lab, "run_family", investigation=inv, name=name, base={**GAP, "filters": [*GAP["filters"], more]}, grid=GAP_GRID, **WORDS)
+    v = ask(lab, "validate", investigation=inv, family=name, spec={**night["spec"], "filters": [*night["spec"]["filters"], more]})
+    ask(lab, "conclude", investigation=inv)
+    return v, f"{inv}-{name}"
+
+
+def test_one_more_filter_does_not_open_the_final_years_again(page, lab, night):  # noqa: F811
+    v, fid = _narrower(lab, night)
+    assert v["holdout_spent_at_registration"] is True
+    d = page.get(f"/api/lab/findings/{fid}").json()
+    said = d["holdout"]["why"]
+    assert d["holdout"]["available"] is False and "trades of “gap down” too, and the final years of that rule were already looked at" in said, said
+    shared, mine = (int(x) for x in said.split(" trades")[0].split(" of its "))
+    assert mine > shared >= 0.8 * mine or shared == mine
+    assert said in [w["text"] for w in d["said"]["why"]], "the page prints it with the reasons of its class"
+    r = page.post(f"/api/lab/findings/{fid}/holdout", json={"confirm": I.CONFIRM})
+    assert r.status_code == 409 and "They count as used for this one as well" in r.text, r.text
+    own = OL.beside(lab)
+    with pytest.raises(I.LabError):
+        I.spend_holdout(own, fid, I.CONFIRM)
+    [line] = [x for x in own.registry.mine("candidates.jsonl") if x["event"] == "candidate"]
+    assert line["holdout_spent"] is True and line["overlap"]["shared"] == shared and own.registry.verify()["intact"]
+
+
+def test_a_rule_with_other_trades_keeps_its_own_final_test(lab, night):  # noqa: F811
+    inv = ask(lab, "start", question="Does SPY go on after it breaks the first range?", title="breaks")["investigation"]
+    g = ask(lab, "run_family", investigation=inv, name="breaks", base=ORB, grid=ORB_GRID, **WORDS)
+    v = ask(lab, "validate", investigation=inv, family="breaks", spec=g["centre"]["spec"])
+    assert v["holdout_spent_at_registration"] is False
+    reg = OL.beside(lab).registry
+    assert "overlap" not in reg.candidates(f"{inv}:breaks")[0]
+
+
+def test_where_the_older_record_holds_no_trades_it_is_said_that_this_could_not_be_checked(page, lab, night):  # noqa: F811
+    for f in (lab.root / "vectors").rglob("*.npy"):
+        f.unlink()
+    v, fid = _narrower(lab, night)
+    d = page.get(f"/api/lab/findings/{fid}").json()
+    assert v["holdout_spent_at_registration"] is False
+    assert "holds no trades of that rule: whether this one takes nearly the same trades could not be checked" in d["holdout"]["why"]
