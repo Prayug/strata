@@ -92,14 +92,19 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
           {state === "idle" ? <ArrowUp size={16} aria-hidden /> : <Loader2 size={16} className="animate-spin" aria-hidden />}
         </button>
       </div>
-      <WhoAnswers who={who} again={again} waiting={state === "waiting"} asks={!!onOther} />
+      <WhoAnswers who={who} again={again} waiting={state === "waiting"} asks={!!onOther}
+        instead={onOther && text.trim() && state === "idle" ? () => void send("other") : undefined} />
       {note && <p className="askbox-note" role="alert" data-testid="ask-note">{note}</p>}
     </div>
   );
 }
 
 /** One line: who answers what is typed above, and the one thing to do when nobody can. */
-export function WhoAnswers({ who, again, waiting = false, asks = true }: { who: Who; again: () => void; waiting?: boolean; asks?: boolean }) {
+export function WhoAnswers({ who, again, waiting = false, asks = true, instead }: {
+  who: Who; again: () => void; waiting?: boolean; asks?: boolean;
+  /** gives this one question to Strata's own reader, which runs on this Mac: offered while the chosen assistant cannot answer, never done by itself */
+  instead?: () => void;
+}) {
   const choose = useChooseClaudeCode();
   const status = useAskStatus();
   const pick = (
@@ -107,9 +112,10 @@ export function WhoAnswers({ who, again, waiting = false, asks = true }: { who: 
       {choose.isPending ? "Choosing…" : "Answer with Claude Code"}
     </button>
   );
+  const other = instead && <button className="lnk" onClick={instead} data-testid="ask-own-reader">Let Strata's own reader try this question</button>;
   if (who.state === "checking") return <p className="who" data-testid="who-checking">{waiting ? "Checking who answers, then sending…" : "Checking who answers…"}</p>;
   if (who.state === "unknown") {
-    return <p className="who warn" role="alert" data-testid="who-unknown">{who.why} Nothing was sent. <button className="lnk" onClick={again} data-testid="who-again">Try again</button></p>;
+    return <p className="who warn" role="alert" data-testid="who-unknown">{who.why} Nothing was sent. <button className="lnk" onClick={again} data-testid="who-again">Try again</button>{other && <> or {other}</>}</p>;
   }
   if (who.state === "claude") return <p className="who" data-testid="answered-by">Answered by {who.name} on this Mac, with your own login. It counts toward your Claude plan.</p>;
   if (who.state === "blocked") {
@@ -117,6 +123,7 @@ export function WhoAnswers({ who, again, waiting = false, asks = true }: { who: 
       <div className="who warn" data-testid="ask-problem">
         <span>{[who.why, who.next].filter(Boolean).join(" ")}</span>
         {who.signIn ? <SignInClaude status={status.data} /> : <> <button className="lnk" onClick={again} data-testid="check-claude-again">Check again</button></>}
+        {other && <p className="who-or">Or without it: {other}.</p>}
       </div>
     );
   }

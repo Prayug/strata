@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
-import { askClaudeCode, useEntries, useLibraryLive, type Entry } from "@/pages/v12/api";
+import { askClaudeCode, useAskStatus, useEntries, useLibraryLive, type Entry } from "@/pages/v12/api";
 import { date, listed } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { startNotebook } from "@/pages/v8/data";
@@ -48,6 +48,7 @@ export default function Home() {
   const entries = useEntries({ limit: 12 });
   const fresh = useLibraryLive();
   const run = useRun();
+  const chosen = useAskStatus().data?.chosen;
   const [unread, setUnread] = useState<string | null>(null);
   const has = futures.data?.loaded ? roots(futures.data) : [];
   const lines = storedLines(starters.data?.stored, has);
@@ -71,7 +72,7 @@ export default function Home() {
       <AskBox ref={box} big autoFocus draft="home" testid="home-ask" onClaude={ask} onOther={read}
         placeholder="How often did SPY's opening five-minute candle predict the rest of the day?" />
       {run.running === "typed" && <Running />}
-      {unread && <p className="who" data-testid="unread">Two others may: Claude Code, if you choose it above, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
+      {unread && <p className="who" data-testid="unread">Two others may: Claude Code, {chosen ? "once it is signed in and ready" : "if you choose it above"}, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
       {run.error && <Problem testid="home-run-error">{run.error}</Problem>}
 
       {none ? <NoData sample={!!futures.data?.sample?.files} /> : lines.length > 0 && (

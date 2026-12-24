@@ -261,6 +261,31 @@ test("while Claude Code cannot answer, the box says why and sends nothing to any
   expect(posted).toEqual([]);
 });
 
+test("on the first page there is a way on without signing in: Strata's own reader takes this one question, and only when told to", async ({ page }) => {
+  test.setTimeout(90_000);
+  const posted: any[] = [], sent: string[] = [];
+  page.on("request", (r) => { if (r.method() !== "GET") sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  await standIn(page, (b) => { posted.push(b); return { status: 500, body: {} }; }, { ...READY, claude_code: { ...READY.claude_code, ready: false, signed_in: false, problem: "Claude Code is not signed in.", what_to_do: "Sign in once." } });
+  await page.goto("/");
+  const box = page.getByTestId("home-ask"), other = page.getByTestId("ask-own-reader");
+  await expect(page.getByTestId("ask-problem")).toContainText("Claude Code is not signed in.");
+  await expect(other).toHaveCount(0);                     // nothing is typed, so there is nothing to hand over
+  await box.fill("After LNG falls 1% or more in a day, how often is the next day up?");
+  await box.press("Enter");
+  await expect(box).toHaveValue(/^After LNG falls/);
+  expect(sent).toEqual([]);
+  await box.fill("What did my dentist say?");
+  await other.click();
+  await expect(page.getByTestId("ask-note")).toContainText("but not this one. Your question is still here.");
+  await expect(page.getByTestId("unread")).toContainText("Claude Code, once it is signed in and ready, or an older notebook");
+  await box.fill("After LNG falls 1% or more in a day, how often is the next day up?");
+  await other.click();
+  await page.waitForURL((u) => newId(u, "-"), { timeout: 60_000 });
+  await expect(page.getByTestId("result-question")).toContainText("After LNG falls 1% or more in a day");
+  expect(posted).toEqual([]);
+  expect(new Set(sent)).toEqual(new Set(["POST /api/plan/read", "POST /api/plan/run"]));
+});
+
 /* ------------------------------------------------------------------------------------------------ the comparison */
 test("a comparison leads with who made most, can be limited to the days all of them traded, and is worked out again without one of them", async ({ page }) => {
   await page.goto(`/compare?ids=${id.call},${id.afterRise},${id.put}`);
