@@ -190,7 +190,7 @@ class Ctx:
         self.fine = finer
         self.fine_bar = timedelta(seconds=int(finer["bar_seconds"][0])) if finer is not None else self.bar
         self.edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), self.bar)
-        self.grace = max(timedelta(minutes=T.ENTRY_GRACE_MINUTES), self.bar)
+        self.five = timedelta(minutes=T.ENTRY_GRACE_MINUTES)
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}
         self.used: set = set()
@@ -224,6 +224,15 @@ class Ctx:
             return "window_missing"
         if len({b["segment"] for b in bars}) > 1:
             return "spans_roll"
+        # step through the clock from the window's start by whole bars: its first bar must begin on one of those steps (within five minutes), and in the
+        # same way its end must be a whole number of bars after the last one began. Otherwise a stored bar lies across the start or the end
+        step, last = s, bars[-1]["ts"]
+        while step + self.bar <= bars[0]["ts"]:
+            step += self.bar
+        while last + self.bar <= e:
+            last += self.bar
+        if bars[0]["ts"] - step >= self.five or e - last >= self.five:
+            return "window_between_bars"
         expected = (e - s) / self.bar
         if bars[0]["ts"] - s > self.edge or e - (bars[-1]["ts"] + self.bar) > self.edge or len(bars) < T.WINDOW_MIN_COVERAGE * expected:
             return "window_incomplete"
@@ -279,7 +288,7 @@ class Ctx:
     def entry_bar(self, t, wend, d):
         day = self.data.days.get(d)
         for b in (day.bars if day else []):
-            if t <= b["ts"] < t + self.grace and (wend is None or b["ts"] + self.bar <= wend):
+            if t <= b["ts"] < t + self.five and (wend is None or b["ts"] + self.bar <= wend):
                 return b
         return None
 
@@ -336,7 +345,7 @@ class Ctx:
                 if p[-1]["ts"] != self.data.last_ts:  # inside the data a few minutes without a trade are ordinary, up to a fifth of the path
                     if horizon.until is None and horizon.minutes is None:
                         should_end = self.clock.find(self.data.usual_end, "America/New_York", d) or should_end
-                    let_by = max(let_by, min(self.grace, (should_end - b["ts"]) / 5))
+                    let_by = max(let_by, min(self.five, (should_end - b["ts"]) / 5))
                 if should_end - (p[-1]["ts"] + self.bar) > let_by:
                     if also_cut_short and p[-1]["ts"] != self.data.last_ts:
                         items.append((d, b, p, None))

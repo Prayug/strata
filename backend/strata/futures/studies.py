@@ -10,7 +10,7 @@ agree row for row; otherwise the result is withheld and its values are kept unde
     run(frame, info, spec, plan, other=None, finer=None) -> dict         both calculations, the check, intervals, timings
 
 Definitions fixed here (and written the same way in the reference): an entry moment's price is the OPEN of the first bar
-starting in [moment, moment + max(5 minutes, one bar)); a level is reached when a bar's high >= it (low <= it); the entry
+starting in [moment, moment + 5 minutes); a level is reached when a bar's high >= it (low <= it); the entry
 bar counts; a level the bar's open is already past is reached first, at the open (that order is known); two levels reached
 inside one bar after its open are `both_in_one_bar`, counted apart and carried as bounds, never assigned; a level break asks
 the stored finer bars (`finer`) first. A path never leaves its trade date or its segment: one that would cross a segment is
@@ -229,7 +229,7 @@ class Calc:
         self.A, self.spec, self.plan = A, spec, plan
         self.finer = Finer(finer) if finer is not None and finer.height else None
         self.edge = max(T.WINDOW_EDGE_MINUTES * 60 * US, A.bar)
-        self.grace = max(T.ENTRY_GRACE_MINUTES * 60 * US, A.bar)
+        self.wait = T.ENTRY_GRACE_MINUTES * 60 * US  # how long an entry waits for its bar, and how far a window may begin or end from one
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}
         self.used: set = set()
@@ -270,6 +270,8 @@ class Calc:
             return "window_missing"
         if A.seg[i0:i1].min() != A.seg[i0:i1].max():
             return "spans_roll"
+        if max((A.ts[i0] - s) % A.bar, (e - A.ts[i1 - 1]) % A.bar) >= self.wait:  # a bar runs across an end of the window: what lies inside is another, shorter one
+            return "window_between_bars"
         if A.ts[i0] - s > self.edge or e - (A.ts[i1 - 1] + A.bar) > self.edge or (i1 - i0) < T.WINDOW_MIN_COVERAGE * ((e - s) / A.bar):
             return "window_incomplete"
         return "ok"
@@ -323,7 +325,7 @@ class Calc:
                 if t >= close:
                     self.leave("market_closed", d)
                     continue
-                if not (r0 <= i < r1) or A.ts[i] >= t + self.grace or (wend is not None and A.ts[i] + A.bar > wend):
+                if not (r0 <= i < r1) or A.ts[i] >= t + self.wait or (wend is not None and A.ts[i] + A.bar > wend):
                     self.leave("no_bar", d)
                     continue
                 if horizon.minutes is not None:
@@ -347,7 +349,7 @@ class Calc:
                 last, open_end = j == A.n, horizon.minutes is None and horizon.until is None
                 due = (self.usual_close(d) if open_end and not last else None) or min(end, close)
                 missing, path = due - (int(A.ts[j - 1]) + A.bar), due - int(A.ts[i])
-                stops = missing > (A.bar if last else max(A.bar, min(self.grace, path // 5)))
+                stops = missing > (A.bar if last else max(A.bar, min(self.wait, path // 5)))
                 if stops and (last or not cut):
                     self.leave("path_incomplete", d)
                     continue
@@ -929,7 +931,7 @@ def notes(plan, info) -> list[str]:
                    else "Counted from the break itself: the bar that breaks the level is ordered by the stored finer bars, or left undecided when it also touched "
                         "the reversal level and they do not say which came first.")
     if m.type in ("first_passage", "excursion", "time_to_move"):
-        out.append("An entry is the open of the first bar starting within max(5 minutes, one bar) of its moment; a path never leaves its trade date "
+        out.append("An entry is the open of the first bar starting within five minutes of its moment; a path never leaves its trade date "
                    "or its contract segment.")
     if m.type == "time_to_move":
         out.append("Minutes are among the entries that reached the move; the others are censored (the horizon or the trade date ended first) "

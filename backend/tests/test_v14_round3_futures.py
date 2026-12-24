@@ -15,7 +15,7 @@ from strata.futures import types as T
 from strata.futures import words
 from strata.futures.store import FuturesStore
 from strata.plan import affected
-from tests.test_v14_futures import accepted, backtest, days, ran, study
+from tests.test_v14_futures import accepted, backtest, days, ran, refused, study
 
 NY, UTC = ZoneInfo("America/New_York"), timezone.utc
 
@@ -101,11 +101,11 @@ def test_an_entry_on_a_level_already_passed_is_filled_as_before_and_is_not_calle
     assert "already" not in accepted(p, m)["reading"]
 
 
-def told(rec: dict, about: str) -> list[tuple[str, str]]:
-    """(level, words) of one notice on a record as Strata 13 stored it."""
+def told(rec: dict, about: str, store=None) -> list[str]:
+    """The words of one notice on a record as Strata 13 would have stored it."""
     rec = {**rec, "engine_version": "7.2.1"}
     fix = next(f for f in affected.FIXES if f.key == about)
-    said = [s for _, s in affected.corrections(rec)]
+    said = [s for _, s in affected.corrections(rec, store)]
     return [s for s in said if fix.sentence[1:] in s]
 
 
@@ -180,3 +180,88 @@ def test_a_break_is_not_ordered_by_minutes_of_another_price(tmp_path):
         assert (g[by]["undecided_in_break_bar"], g[by]["ordered_with_finer_bars"], g[by]["finer_bars_differ"]) == (1, 0, 1)
         assert g[None] == {**g[by], "finer_bars_differ": 0}
         assert any("show another high or low than this bar, so they were not used" in n for n in out[by]["notes"])
+
+
+# ----------------------------------------------------------------------------- bars that do not start on the clock: 09:30, 10:30 …
+def hourly(dates, first="09:30", until="16:00", minutes=60) -> pl.DataFrame:
+    """Bars of a day session that start at `first` and every `minutes` after it: the bar k rises k points from 21,000 + 10 k, so each names its place."""
+    rows = []
+    for d in dates:
+        t, end = (datetime.combine(d, time.fromisoformat(x), NY).astimezone(UTC) for x in (first, until))
+        k = 0
+        while t < end:
+            rows.append({"ts": t, "open": 21000.0 + 10 * k, "high": 21001.0 + 11 * k, "low": 20999.0 + 9 * k, "close": 21000.0 + 11 * k, "volume": 10.0})
+            t, k = t + timedelta(minutes=minutes), k + 1
+    return pl.DataFrame(rows, schema_overrides={"ts": pl.Datetime("us", "UTC")})
+
+
+HALF = days("2026-10-26", "2026-11-06")  # New York changes its clocks on 1 November
+AT = lambda at, **kw: backtest(bar_minutes=60, entry={"type": "at_time", "at": at}, exits={"flat_at": "15:30"}, **FREE, **kw)  # noqa: E731
+
+
+def test_an_import_says_that_its_bars_start_at_half_past(tmp_path):
+    from strata.futures import quality
+    fs = FuturesStore(of_bars(tmp_path, (60, hourly(HALF))))
+    said = {x["kind"]: x["words"] for x in quality.report_dataset(fs, fs.keys("NQ")[0])["findings"]}
+    assert said["off_clock"] == ("the 60-minute bars start at 09:30, 10:30, 11:30, 12:30 … New York time and not on the hour: a question can only name times at which one of them starts or "
+                                 "ends, and 10:00 or 16:00 falls inside a bar. Import bars of 30 minutes or less to ask about those")
+    fs = FuturesStore(of_bars(tmp_path / "clock", (60, hourly(HALF, first="09:00"))))
+    assert "off_clock" not in {x["kind"] for x in quality.report_dataset(fs, fs.keys("NQ")[0])["findings"]}
+
+
+def test_a_time_is_taken_when_the_stored_bars_start_then_and_refused_when_it_falls_inside_one(tmp_path):
+    m = of_bars(tmp_path, (60, hourly(HALF)))
+    r = ran(AT("09:30"), m)
+    assert {t["entry_ny"][11:16] if "entry_ny" in t else t["entry_price"] for t in r["_trades"]} == {21000.0} and len(r["_trades"]) == len(HALF)
+    assert {(t["entry_price"], t["exit_price"], t["exit_reason"]) for t in r["_trades"]} == {(21000.0, 21055.0, "flat_at")}  # in at 09:30, out at 15:30, the close of the bar from 14:30
+    why = refused(AT("10:00"), m)
+    assert list(why) == ["entry.at"] and why["entry.at"] == ("10:00 New York time falls inside one of the stored 60-minute bars: they start at 09:30, 10:30, 11:30, 12:30 … New York time. "
+                                                             "Write 09:30 or 10:30, or use bars of 30 minutes or less")
+    late = refused({**AT("09:30"), "exits": {"flat_at": "16:00"}}, m)
+    assert list(late) == ["exits.flat_at"] and "Write 15:30 or 16:30" in late["exits.flat_at"]
+    # a clock of another city: 14:30 in London is 09:30 in New York on most of these dates, 13:30 is an hour before
+    assert not refused_or_none(AT({"clock": "14:30", "zone": "Europe/London"}), m)
+    # a window is judged by both its ends; one that fits is measured whole
+    win = lambda a, b: study({"type": "sessions", "windows": [{"start": a, "end": b}]}, bar_minutes=60)  # noqa: E731
+    assert set(refused(win("10:00", "15:00"), m)) == {"measure.windows[0].start", "measure.windows[0].end"}
+    f = next(iter(ran(win("10:30", "15:30"), m)["figures"].values()))
+    assert (f["dates"], f["mean_change_points"], f["mean_range_points"]) == (len(HALF), 45.0, 21001 + 55 - (20999 + 9))  # bars 1 to 5: opens at 21,010, closes at 21,055
+    # hourly bars dated at their end: the last, half an hour long and dated 16:00, is read as from 15:00 though its first price is that of 15:30
+    ends = pl.concat([hourly(HALF, until="15:30"), hourly(HALF, first="15:00", until="16:00")]).sort("ts")
+    ninja = of_bars(tmp_path / "ninja", (60, ends))
+    assert "Write 14:30 or 15:30" in refused({**AT("15:00"), "exits": {"flat_at": "16:00"}}, ninja)["entry.at"]
+    assert not refused_or_none(win("10:30", "15:30"), ninja) and not refused_or_none(win("10:30", "16:00"), ninja)
+    # a file on the clock keeps its rule and its words
+    on = of_bars(tmp_path / "on", (60, hourly(HALF, first="09:00")))
+    assert "not on the 60-minute bar grid" in refused(AT("09:30"), on)["entry.at"]
+
+
+def refused_or_none(p, m) -> dict:
+    from strata.futures import tools
+    out = tools.check_plan(p, m)
+    return {x["path"]: x["message"] for x in out.get("problems") or []}
+
+
+def test_on_a_day_whose_bars_start_at_half_past_nothing_is_entered_or_measured_late(tmp_path):
+    # eight days on the clock and two at half past: "at 10:00" is no bar of those two, and a window from 10:00 to 15:00 is not measured from 10:30 to 14:30
+    odd = [date(2026, 10, 28), date(2026, 11, 4)]
+    m = of_bars(tmp_path, (60, pl.concat([hourly([d for d in HALF if d not in odd], first="09:00"), hourly(odd)]).sort("ts")))
+    r = ran({**AT("10:00"), "exits": {"flat_at": "15:00"}}, m)
+    assert r["entries"]["skipped"] == {"no_bar": 2} and {t["trade_date"] for t in r["_trades"]} == {str(d) for d in HALF if d not in odd}
+    s = ran(study({"type": "sessions", "windows": [{"start": "10:00", "end": "15:00"}]}, bar_minutes=60), m)
+    assert s["status"] == "confirmed" and s["left_out"] == {"window_between_bars": 2} and s["left_out_examples"]["window_between_bars"] == [str(d) for d in odd]
+    p = ran(study({"type": "first_passage", "entries": {"type": "at_time", "at": "10:00"}, "target": 5, "stop": 50, "horizon": {"until": "15:00"}, "side": "long"}, bar_minutes=60), m)
+    assert p["status"] == "confirmed" and p["left_out"] == {"no_bar": 2} and p["figures"]["all"]["entries"] == 8
+    b = ran(study({"type": "level_break", "of": {"start": "10:00", "end": "12:00"}, "watch": {"start": "12:00", "end": "15:00"}, "continuation": 5, "reversal_to": "opposite_extreme"}, bar_minutes=60), m)
+    assert b["left_out"] == {"window_between_bars": 2}
+
+
+def test_a_stored_result_that_entered_late_on_such_bars_is_marked(tmp_path):
+    m = of_bars(tmp_path, (60, hourly(HALF)))
+    late = ran(AT("09:30"), m)
+    late["plan"]["entry"]["at"]["clock"] = "09:00"  # what Strata 13 did: asked for 09:00 and entered at 09:30
+    assert [x[:16] for x in told(late, "v14-futures-off-clock", m)] == ["May be affected:"]
+    on = of_bars(tmp_path / "on", (60, hourly(HALF, first="09:00")))
+    assert not told(ran({**AT("10:00"), "exits": {"flat_at": "15:00"}}, on), "v14-futures-off-clock", on)
+    s = ran(study({"type": "sessions", "windows": [{"start": "10:30", "end": "15:30"}]}, bar_minutes=60), m)
+    assert [x[:16] for x in told(s, "v14-futures-off-clock", m)] == ["May be affected:"]

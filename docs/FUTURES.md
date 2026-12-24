@@ -151,7 +151,8 @@ Every one of them is a simulation on recorded 5-minute (or 1-minute) bars of NQZ
    1% of BTC). 69 BTC bars without an NQ bar were left out, never filled; lags of 1 to 3 bars show correlations near 0.
 
 Refusals the tools gave, in words: a daily plan ("daily bars cannot place a moment, a window or a stop inside a trade date"),
-09:30 on 60-minute bars ("not on the 60-minute bar grid"), a bar size not stored (it lists what is stored), a relationship whose
+09:30 on 60-minute bars that start on the hour ("not on the 60-minute bar grid"), a time inside a stored bar (hourly bars from 09:30
+and "at 10:00": it lists when the stored bars start), a bar size not stored (it lists what is stored), a relationship whose
 other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from NQ bars".
 
 ## Conventions corrected after the review (2026-12-11)
@@ -183,7 +184,11 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
 - Finer bars settle which of two levels came first only when none of them is missing up to that moment and together they show the bar's
   own high and low, to the tick. Bars of other prices (another contract month, or adjusted ones) or without the minute that made one of
   the two settle nothing: the answer says on how many bars, and both orders are given. A joined series uses each
-  contract's own. A signal is filled at the next bar only when that begins within five minutes (or one bar); later it is skipped.
+  contract's own. An entry at a time waits five minutes for its bar, whatever the bar size, and a signal as long for the next one;
+  later it is skipped (V14; before, one whole bar, so "at 10:00" on hourly bars from 09:30 was entered at 10:30).
+- Bars that do not start on the clock (hourly bars of the day session: 09:30, 10:30 …; V14). The import says so and what it means. A
+  time is taken when a stored bar starts or ends then, so 09:30 is and 10:00 is not. On a date whose bars lie across a window's start
+  or end, the window is left out by name (`window_between_bars`; a backtest: `incomplete_window`), never measured shorter.
 - The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
   (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the
   starting balance and whether it was Strata's default of $50,000 (`start_is_default`; `start_known` is false on a record stored

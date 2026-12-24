@@ -186,10 +186,21 @@ class FuturesStore:
         day = pl.col("date") if key.res == "1d" else sessions.trade_date_expr("ts")
         g = df.select(day.alias("d"), pl.col("volume").alias("v"), pl.col("low")).group_by("d").agg(pl.col("v").sum(), pl.col("low").min()).sort("d")
         dates = g["d"].to_list()
-        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list())), "low": dict(zip(dates, g["low"].to_list()))}
+        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list())), "low": dict(zip(dates, g["low"].to_list())),
+               "begins": sessions.begins(df["ts"]) if key.res != "1d" else {}}
         if len(_FACTS) > 512:
             _FACTS.clear()
         _FACTS[str(base)] = (state, out)
+        return out
+
+    def begins(self, ch: dict, bar_minutes: int) -> dict[int, int] | None:
+        """How many bars of the chosen series begin at each minute of the New York day; None where its bars are made here from smaller ones, on the clock."""
+        if any(T.BAR_SIZES[k.res] != bar_minutes * 60 for k in ch["parts"]):
+            return None
+        out: dict[int, int] = {}
+        for k in ch["parts"]:
+            for m, n in self.facts(k)["begins"].items():
+                out[m] = out.get(m, 0) + n
         return out
 
     def days(self, key: DatasetKey) -> dict[str, str]:

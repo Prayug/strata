@@ -8,6 +8,7 @@ to write instead; what fails on a few is allowed and said (`cautions`). No bar i
 from __future__ import annotations
 
 import math
+from collections import Counter
 from datetime import date
 from functools import lru_cache
 from itertools import permutations
@@ -223,6 +224,26 @@ def _late_ones(first: int, end: int, step: int, last: int, path: str, why: str, 
     late = first + ((last - first) // step + 1) * step
     if late < end:
         yield path, "some late", False, f"Entries from {_ny(late)} New York time on are not {done}: {why}."
+
+
+def between_bars(mo: T.Moment, bar: int, begins: dict[int, int] | None, dates: list[date]) -> str | None:
+    """Why no bar of `bar` minutes can begin or end at this time; None when one can. `begins`: when the stored bars do (store.begins): some files of hourly
+    bars start at 09:30, 10:30 …, and then those are the times there are. Where no bar is stored around that time of day, or the bars are made here, the
+    clock decides: a whole number of bars after the hour."""
+    if begins and bar > T.ENTRY_GRACE_MINUTES and dates:
+        at = Counter((_minute(mo.clock, mo.zone, d) + 18 * 60) % 1440 for d in dates).most_common(1)[0][0]
+        inside = max(range(1, bar), key=lambda k: begins.get((at - k) % 1440, 0))
+        most = begins.get((at - inside) % 1440, 0)
+        if begins.get(at, 0) > most or begins.get((at - bar) % 1440, 0) >= max(most, 1):
+            return None  # a bar begins then, or ends then
+        if most and (at - inside) % bar:
+            a, z = (f"{m % 1440 // 60:02d}:{m % 60:02d}" for m in (at - inside, at - inside + bar))
+            smaller = [s for s in (30, 15, 10, 5) if s < bar and at % s == 0]
+            return (f"{sessions.moment_text(mo)} falls inside one of the stored {bar}-minute bars: they start at {sessions.hours_of(begins)} New York time. "
+                    f"Write {a} or {z}{'' if mo.zone == T.NY else ' New York time'}, or use bars of {smaller[0] if smaller else 1} minutes or less")
+    if sessions.on_grid(mo, bar * 60):
+        return None
+    return f"{mo.clock} {mo.zone} is not on the {bar}-minute bar grid: write a time that is a whole number of bars after the hour, or a smaller `bar_minutes`"
 
 
 def _by_clock(node, dates: list[date]) -> list[tuple[dict[str, tuple[T.Moment, int]], list[date]]]:

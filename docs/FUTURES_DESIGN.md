@@ -205,8 +205,9 @@ Named sessions (`T.SESSION_DEFS`; a plan may replace one end, or give both momen
 London exchange's whole day is written out: start 08:00, end 16:30, zone Europe/London). A reading prints a window's clock times and zone.
 A window on a trade date is `ok` when its first bar starts within max(5 minutes, one bar) of its start, its last bar ends within
 the same of its end, and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
-all: `window_missing`; the bars span two segments: `spans_roll`. A window whose ends are not on the plan's bar grid (09:30 on
-60-minute bars) is refused when the plan is checked.
+all: `window_missing`; the bars span two segments: `spans_roll`; a bar lies across its start or end (hourly bars from 09:30, a window
+from 10:00): `window_between_bars` (V14). A time at which no bar can start or end is refused when the plan is checked: the clock
+decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`).
 
 F1 `sessions.py` (write this file FIRST; F2 and F3 import it):
 ```python
@@ -306,7 +307,7 @@ costs, gross, commission, slippage, mfe, mae, risk` to 0.005; marks equal in num
 
 Conventions (both implementations follow these words; they are the specification):
 1. Time. A decision uses only bars that have ENDED. `at_time` and `every` are known beforehand: the fill is the OPEN of the first bar
-   starting in [moment, moment + max(5 minutes, one bar)); none: skipped `no_bar`. `on_move` and `on_break` are seen at a bar's
+   starting in [moment, moment + 5 minutes); none: skipped `no_bar`. `on_move` and `on_break` are seen at a bar's
    close and filled at the NEXT bar's open (same trade date, same segment; else skipped `segment_end`). `on_move`: |close - close
    `within_minutes` earlier| >= move, both bars in the window; once filled, the next signal needs a bar where the condition was false.
 2. Side. long, short as written; `alternate`: long first, then the opposite of the last entry; `follow`/`fade`: with or against the

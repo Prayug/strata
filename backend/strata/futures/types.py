@@ -31,7 +31,7 @@ ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"   # every time in a result: UTC, whole seconds
 SOURCE_NAMES = {"import": "your import", "cnbc": "CNBC"}  # how a sentence names where stored bars came from
 TRADE_DATE_ROLLOVER = "18:00"       # New York time: a bar that starts at or after it belongs to the next calendar day's trade date
 BREAK_NY = ("17:00", "18:00")       # the daily maintenance break, New York time: no bar starts inside it
-ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + max(this, one bar)); else no_bar
+ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + this); else no_bar
 WINDOW_EDGE_MINUTES = 5             # a window is complete when its first bar starts and its last bar ends within max(this, one bar) of its ends ...
 WINDOW_MIN_COVERAGE = 0.8           # ... and it holds at least this share of the bars its length allows
 ROLL_WINDOW_DAYS = 12               # a provider-rolled series is searched for its roll in the trade dates this many calendar days before each expiration
@@ -520,6 +520,7 @@ SKIP_REASONS = ("no_bar", "market_closed", "after_flat", "incomplete_window", "m
                 "distance_unavailable", "segment_end", "end_of_data")
 LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar", "market_closed",
             "distance_unavailable", "path_incomplete", "path_too_short",  # path_incomplete: the stored bars do not finish the path (review F4)
+            "window_between_bars",  # the window begins or ends inside a stored bar (hourly bars from 09:30 and a window from 10:00): never measured shorter (V14)
             "already_beyond_high", "already_beyond_low")  # watched from later than the range's end, and the price was at or beyond that level then (V14)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",

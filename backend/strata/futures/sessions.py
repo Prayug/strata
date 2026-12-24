@@ -120,6 +120,20 @@ def on_grid(moment: T.Moment, bar_seconds: int) -> bool:
     return True
 
 
+def begins(ts: pl.Series) -> dict[int, int]:
+    """How many bars begin at each minute of the New York day (0 is midnight)."""
+    t = ts.dt.convert_time_zone(T.NY)
+    g = pl.DataFrame({"m": t.dt.hour().cast(pl.Int32) * 60 + t.dt.minute().cast(pl.Int32)}).group_by("m").len().sort("m")
+    return dict(zip(g["m"].to_list(), g["len"].to_list()))
+
+
+def hours_of(starts: dict[int, int]) -> str:
+    """The first four of the times most bars begin at, in the order of a trade date: "09:30, 10:30, 11:30, 12:30 …"."""
+    top = max(starts.values(), default=0)
+    ms = sorted((m for m, n in starts.items() if 2 * n > top), key=lambda m: (m - 18 * 60) % 1440)
+    return ", ".join(f"{m // 60:02d}:{m % 60:02d}" for m in ms[:4]) + (" …" if len(ms) > 4 else "")
+
+
 def _us(dt: datetime) -> int:
     return int(dt.timestamp()) * 1_000_000 + dt.microsecond
 

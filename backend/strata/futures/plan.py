@@ -114,10 +114,8 @@ def review(node, store) -> tuple[list[Problem], list[str]]:
         what = ", ".join(f"{i} {r}" for i, r in stored[:12]) or "nothing"
         return [Problem("bar_minutes" if stored else "symbol", f"{e}; stored for {node.symbol}: {what}. Write a bar size that is stored (or a whole multiple of one), "
                                                                "or import intraday bars with the import form at the bottom of the Futures page")], []
-    for path, mo in feasible.moments(node):
-        if not sessions.on_grid(mo, node.bar_minutes * 60):
-            out.append(Problem(path, f"{mo.clock} {mo.zone} is not on the {node.bar_minutes}-minute bar grid: write a time that is a whole number of bars "
-                                     "after the hour, or a smaller `bar_minutes`"))
+    begins = fs.begins(ch, node.bar_minutes)
+    out += [Problem(path, why) for path, mo in feasible.moments(node) if (why := feasible.between_bars(mo, node.bar_minutes, begins, ch["dates"]))]
     for path, _, d in feasible.distances(node):
         if d.atr is not None and d.atr_of == "day" and node.kind == "futures_study":
             out.append(Problem(path, 'a distance in daily ATR is not built for studies: write "atr_of": "bar" (ATR over bars of the plan\'s size), points, ticks or percent'))

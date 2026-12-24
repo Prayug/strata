@@ -185,6 +185,7 @@ END_OF_DATA_NOTICE = ("The last trade was still open when the stored data ended 
                       "the record and its figures are unchanged.")
 
 LEFT_OUT_WORDS = {"no_bars": "no bars are stored for it", "window_missing": "a window has no bars on it", "window_incomplete": "a window is incomplete",
+                  "window_between_bars": "a window begins or ends inside a stored bar",
                   "windows_overlap": "the condition's window and the window measured overlap, so the second does not come after the first",
                   "holiday": "it is a holiday or short session", "spans_roll": "it spans a contract roll", "not_enough_history": "there is not enough history before it",
                   "not_aligned": "the bars do not line up with the clock times asked", "no_bar": "there is no bar at the moment asked",
@@ -194,7 +195,7 @@ LEFT_OUT_WORDS = {"no_bars": "no bars are stored for it", "window_missing": "a w
                   "already_beyond_high": "the price was already beyond the high when the watch began", "already_beyond_low": "the price was already beyond the low when the watch began"}
 # why an entry of a backtest was not made, one phrase each: "N entries were not made because ..."
 SKIP_WORDS = {"no_bar": "no bar starts within five minutes of them", "market_closed": "the market is closed at that time (17:00 to 18:00 New York time)",
-              "after_flat": "they come at or after the flat time", "incomplete_window": "the window has too few bars on those dates",
+              "after_flat": "they come at or after the flat time", "incomplete_window": "the window has too few bars on those dates, or begins or ends inside one",
               "max_open_trades": "as many trades as the plan allows were open", "max_contracts": "the size is over the plan's limit of contracts",
               "max_trades_per_day": "the plan's number of trades a day was reached", "daily_loss_limit": "the daily loss limit was reached",
               "risk_too_small": "one contract risks more than the plan allows", "distance_unavailable": "the distance of a stop or target could not be worked out yet",

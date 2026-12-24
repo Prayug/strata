@@ -252,7 +252,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
                     marks.append({"time": _iso_us(b.end[i + j]), "low": float(lo_v[j]), "high": float(hi_v[j]), "close": float(cl_v[j])})
                 i += k
         for sig, q_add in pending:  # adds seen at the last close, filled at this open when still the same trade date and contract, and in time
-            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.ts[i] >= b.end[sig] + ctx["grace"]:
+            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.ts[i] >= b.end[sig] + ctx["wait"]:
                 late_adds += 1
             elif b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i]:
                 price = round_to_tick(b.o[i] + s * slip * tick, tick)
@@ -361,6 +361,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     comm = costs.commission_per_side if costs.commission_per_side is not None else spec.commission_per_side
     slip = costs.slippage_ticks
     grace = max(T.ENTRY_GRACE_MINUTES * 60, info.bar_seconds) * 1_000_000  # what may pass without a trade before bars count as missing
+    wait = T.ENTRY_GRACE_MINUTES * 60_000_000  # how long an entry waits for its bar: with bars from 09:30, "at 10:00" is not half an hour later
     fb = _Bars(finer[0], finer[1].bar_seconds) if (finer is not None and plan.finer_bars and finer[0].height) else None
     flat_by_day = {}
     if ex.flat_at is not None:
@@ -404,7 +405,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
 
     ctx = {"tick": tick, "mult": mult, "comm": comm, "slip": slip, "slip_t": costs.slippage_ticks_target, "conv": convention,
            "entry_type": plan.entry.type, "time_exit": time_exit, "adds": plan.adds, "trail": ex.trail, "be": ex.break_even, "finer": fb,
-           "grace": grace}
+           "wait": wait}
     daily = _daily_atr_factory(b) if any(d is not None and d.atr is not None and d.atr_of == "day" for d in
                                          [ex.stop, ex.trail.distance if ex.trail else None, ex.trail.after if ex.trail else None,
                                           ex.break_even.after if ex.break_even else None] + [tg.distance for tg in ex.targets] + [x.after for x in plan.adds]) else None
@@ -422,7 +423,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     def next_bar(di: int, d: date, k: int, hint: int) -> None:
         if k + 1 > b.day_end[di] or b.seg[k + 1] != b.seg[k]:
             skip_due(b.end[k], d, "segment_end", "no next bar on the same trade date and contract")
-        elif b.ts[k + 1] >= b.end[k] + grace:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
+        elif b.ts[k + 1] >= b.end[k] + wait:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
             skip_due(b.end[k], d, "no_bar", "no bar follows the signal within five minutes")
         else:
             due_by_day.setdefault(di, []).append((k + 1, int(b.end[k]), hint))
@@ -447,6 +448,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             ts, en = b.ts[a:z + 1], b.end[a:z + 1]
             ins = np.flatnonzero((ts >= wo[0]) & (en <= wo[1]))
             ok = (ins.size > 0 and ts[ins[0]] - wo[0] <= edge and wo[1] - en[ins[-1]] <= edge
+                  and max((ts[ins[0]] - wo[0]) % b.bar, (wo[1] - en[ins[-1]]) % b.bar) < wait  # its bars begin and end where it does, or a whole one is missing
                   and ins.size >= T.WINDOW_MIN_COVERAGE * (wo[1] - wo[0]) / b.bar and np.all(b.seg[a + ins] == b.seg[a + ins[0]]))
             if not ok:
                 skipped.append({"time": _iso_us(wo[1]), "trade_date": d.isoformat(), "reason": "incomplete_window",
@@ -498,7 +500,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         used: set[int] = set()
         for m, p in zip(ms, pos):
             j = a + int(p)
-            ok = p < day_ts.size and b.ts[j] < m + grace and (wend is None or b.ts[j] < wend)
+            ok = p < day_ts.size and b.ts[j] < m + wait and (wend is None or b.ts[j] < wend)
             if not ok and m >= _resolve(T.BREAK_NY[0], T.NY, d):
                 skip_due(m, d, "market_closed", "the daily halt: nothing trades from 17:00 to 18:00 New York time")
             elif not ok or j in used:

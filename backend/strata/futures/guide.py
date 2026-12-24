@@ -17,7 +17,7 @@ refused; the examples use 5 for brevity: when the user names no size and the sto
 size and say so in "assumptions", since coarse bars leave more bars that reach both), "period" {"start","end"} (trade dates, optional), "weekdays" ["mon",...] (of the TRADE DATE,
 which begins at 18:00 New York the evening before: a trade at 18:30 on Monday evenings is "tue", and "mon" is entered on Sunday evenings), "series" (leave out: the tools choose and the
 reading says which), "seed", "assumptions".
-TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_Angeles"}; it must sit on the bar grid. A trade date
+TIMES: a moment is "09:30" (New York) or {"clock":"06:30","zone":"America/Los_Angeles"}; a bar must start or end then. A trade date
 runs 18:00 New York the evening before to 17:00. Windows: "asia" (09:00-15:00 Tokyo, the evening before), "london" (08:00-13:00
 London), "ny_morning" (09:30-12:00), "ny_afternoon" (12:00-16:00), "rth" (09:30-16:00), "eth" (18:00-17:00), or
 {"session":"london","end":"09:30"} or {"start":{...},"end":{...}}. Daylight saving is handled per zone. A window is used only on

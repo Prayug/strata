@@ -176,6 +176,13 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         if spec.calendar != "always" and outside == 0 and n >= TZ_CHECK_MIN_BARS:
             say("regular_hours_only", n, "no bars outside 09:30-16:00 New York: the file holds regular hours only, no overnight session, so every trade "
                 "date's bars stop at 16:00 (read as short sessions, not early closes) and the Asia and London sessions have no bars")
+        off = frame.filter((pl.col("ts").dt.epoch("s") % bs).is_between(T.ENTRY_GRACE_MINUTES * 60, bs - 1)) if spec.calendar != "always" else frame.clear()
+        if off.height:
+            b = bs // 60
+            some = f"the {b}-minute bars" if off.height == n else f"{off.height:,} of the {n:,} {b}-minute bars"
+            say("off_clock", off.height, f"{some} start at {sessions.hours_of(sessions.begins(off['ts']))} New York time and not on "
+                f"{'the hour' if b == 60 else 'a whole number of bars after the hour'}: a question can only name times at which one of them starts or ends"
+                + (", and 10:00 or 16:00 falls inside a bar. Import bars of 30 minutes or less to ask about those" if b == 60 else ""))
     st = sessions.session_table(frame)
     closed = st.filter(pl.col("status") == "closed")
     out["weekdays_without_bars"] = [{"date": str(d), "label": "nyse_holiday" if h else "unexplained"}

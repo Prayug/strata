@@ -208,6 +208,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     slip, slip_t = plan.costs.slippage_ticks, plan.costs.slippage_ticks_target
     ex, acct = plan.exits, plan.account
     grace = max(timedelta(minutes=T.ENTRY_GRACE_MINUTES), bar)
+    five = timedelta(minutes=T.ENTRY_GRACE_MINUTES)  # an entry is made in the bar of its moment or not at all: none that begins five minutes later or more
     weekdays = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4}
     want_days = {weekdays[w] for w in plan.weekdays}
 
@@ -232,12 +233,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
 
     def signal_fill(k: int, d: date, side_hint: int) -> None:
         """A signal seen at the close of bar k: filled at the next bar's open, same trade date and segment, else segment_end. That bar must
-        begin within the same five minutes (or one bar) a timed entry waits, else no_bar: hours later is another price."""
+        begin within the same five minutes a timed entry waits, else no_bar: later is another price."""
         m = rows[k]["ts"] + bar
         follows = rows[k + 1] if k + 1 < n and rows[k + 1]["trade_date"] == d and rows[k + 1]["segment"] == rows[k]["segment"] else None
         if follows is None:
             skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "segment_end", "detail": "no next bar on the same trade date and contract"})
-        elif follows["ts"] - m < grace:
+        elif follows["ts"] - m < five:
             due.setdefault(k + 1, []).append((m, side_hint))
         else:
             skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "no_bar", "detail": "the next bar comes too late after the signal"})
@@ -265,7 +266,9 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             inside = [i for i in range(i0, i1 + 1) if in_window(i, w_of)]
             expected = (w_of[1] - w_of[0]) / bar
             complete = (bool(inside) and rows[inside[0]]["ts"] - w_of[0] <= edge and w_of[1] - (rows[inside[-1]]["ts"] + bar) <= edge
-                        and len(inside) >= T.WINDOW_MIN_COVERAGE * expected and len({rows[i]["segment"] for i in inside}) == 1)
+                        and len(inside) >= T.WINDOW_MIN_COVERAGE * expected and len({rows[i]["segment"] for i in inside}) == 1
+                        # a bar that runs across either end of the window is not in it: what is left is then a shorter window than the one asked
+                        and (rows[inside[0]]["ts"] - w_of[0]) % bar < five and (w_of[1] - rows[inside[-1]]["ts"]) % bar < five)
             if not complete:
                 skipped.append({"time": _iso(w_of[1]), "trade_date": d.isoformat(), "reason": "incomplete_window",
                                 "detail": "the window whose high and low are watched is missing, incomplete or spans a roll"})
@@ -319,7 +322,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             hit = None
             for i in range(i0, i1 + 1):
                 ts = rows[i]["ts"]
-                if m <= ts < m + grace and (wend is None or ts < wend):
+                if m <= ts < m + five and (wend is None or ts < wend):
                     hit = i
                     break
             if hit is None and time(17, 0) <= m.astimezone(NYZ).time() < time(18, 0):
@@ -569,7 +572,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         for p in open_pos:
             for sig_i, q_add in p.pending:
                 if rows[sig_i]["trade_date"] == d and rows[sig_i]["segment"] == r["segment"]:
-                    if ts - (rows[sig_i]["ts"] + bar) >= grace:
+                    if ts - (rows[sig_i]["ts"] + bar) >= five:
                         adds_too_late += 1
                         continue
                     price = _tick(o + p.side * slip * tick, tick)

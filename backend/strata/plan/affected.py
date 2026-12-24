@@ -504,6 +504,28 @@ def _futures_after_flat(rec: dict) -> bool:
     return any(datetime.fromisoformat(t["entry_time"].replace("Z", "+00:00")) + bar > sessions.resolve(flat, date.fromisoformat(t["trade_date"])) for t in _trades(rec))
 
 
+def _futures_off_clock(rec: dict, store=None) -> bool | None:
+    """Bars of 10 minutes or more that do not begin on the clock (hourly from 09:30): told from the times the result itself names, which are starts of
+    its bars, else from the bars stored now under the name it read."""
+    from strata.futures import types as T
+    p, s = _plan(rec), rec.get("series") or {}
+    bar = p.get("bar_minutes") or 0
+    if bar <= T.ENTRY_GRACE_MINUTES or (p.get("measure") or {}).get("type") == "relationship":  # two instruments bar by bar: no time of day is asked
+        return False
+    named = [t for x in (_trades(rec) or rec.get("_rows") or []) for t in (x.get("entry_time"), x.get("time"), x.get("break_time"), x.get("up_break_time"), x.get("down_break_time")) if t]
+    if named:
+        return None if any((int(t[11:13]) * 60 + int(t[14:16])) % bar for t in named) else False
+    if store is None:
+        return None
+    from strata.futures.store import FuturesStore
+    fs = FuturesStore(store)
+    names = s.get("contracts") or [s.get("id")]
+    held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == s.get("res")]
+    if not held or s.get("res") != next((r for r, x in T.BAR_SIZES.items() if x == bar * 60), None):
+        return None if not held else False  # made from smaller bars, on the clock
+    return None if any(m % bar for k in held for m in fs.facts(k)["begins"]) else False
+
+
 def _futures_signal(rec: dict) -> bool | None:
     p = _plan(rec)
     return None if _trades(rec) and ((p.get("entry") or {}).get("type") in ("on_move", "on_break") or p.get("adds")) else False
@@ -1181,7 +1203,10 @@ FIXES: tuple[Fix, ...] = (
         lambda rec: None if (rec.get("series") or {}).get("kind") == "built_continuous" and (rec.get("ambiguous") or {}).get("bars") else False,
         "Bars of a series joined from contracts that reached both levels are now settled with the finer bars stored for each contract; before, they were left undecided."),
     Fix("v14-futures-late-signal", "7.3.0", ("future",), _futures_signal,
-        "A signal is now filled only when the next bar begins within five minutes (or one bar) of it; before, a gap in the stored bars could put the fill hours later at another price."),
+        "A signal is now filled only when the next bar begins within five minutes of it; before, a gap in the stored bars could put the fill hours later at another price."),
+    Fix("v14-futures-off-clock", "7.3.0", ("future",), _futures_off_clock,
+        "Its bars do not start on the clock (hourly bars from 09:30, 10:30 …). A time inside a bar was taken as the next bar's start, up to a bar later than asked, and a window from or "
+        "to such a time was measured shorter than asked. Such a time is refused now, and a day on which that happens is left out by name.", uses_store=True),
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),
