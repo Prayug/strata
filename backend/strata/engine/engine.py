@@ -1705,7 +1705,10 @@ class Backtester:
         """Times at which strategies evaluate their rules, derived from the UNDERLYING's
         bars (independent of when option quotes exist): the open, every
         `signal_interval_minutes` of completed bars, the close, plus any clock times the
-        rules mention when the session's bar resolution can observe them."""
+        rules mention when the session's bar resolution can observe them. A research plan is
+        followed at every step of the session, also where the share has no bar: its options may
+        have traded in that minute, and a target reached then is reached (the share stands at its
+        last price). Its entries are at its own moments only, so no signal is read twice."""
         step = max(60, int(self.ex.signal_interval_minutes) * 60)
         ticks: set[int] = set()
         for st in self.strategies:
@@ -1727,6 +1730,8 @@ class Backtester:
                     t = t_open + (m - 570) * 60
                     if t_open <= t <= t_close and (t - t_open) % res == 0:
                         ticks.add(t)
+                if getattr(st, "every_minute", False):
+                    ticks.update(range(t_open, t_close + 1, grid))
         return ticks
 
     def _modeled_chain(self, sym: str, d: date, ticks: list[int]):

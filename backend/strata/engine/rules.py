@@ -107,6 +107,7 @@ class RuleStrategy(Strategy):
             if leaf.type == "entry_times":  # open / close always have a tick, so only clock times can be unobservable
                 self.entry_minutes |= {cal.parse_hhmm(x) for x in str((leaf.params or {}).get("times", "")).replace(";", ",").split(",") if x.strip() and x.strip().lower() not in ("open", "close")}
         self.explicit_minutes = explicit_minutes(cfg.entry.conditions) | explicit_minutes(ex.custom)
+        self.every_minute = any(leaf.type == "plan_moments" for leaf in walk_leaves(cfg.entry.conditions))  # a research plan (Backtester._signal_ticks)
         self.tracker = SequenceTracker(cfg.entry.sequence)
         self.add_pending: dict[int, int] = {}  # root position id -> tick at which an add was first attempted (for reporting)
         self.fired_system: str | None = None  # the entry system behind the signal being worked

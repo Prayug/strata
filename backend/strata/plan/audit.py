@@ -2594,7 +2594,7 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
         e_spot = data.spot(d0, m0)
         basis_u, credit = _trigger(t)
         recd = _recorded(t)
-        tol = EPS * max(1.0, basis_u) if recd else CENT + costs_per_unit(plan, t)
+        tol = CENT + costs_per_unit(plan, t)
         stop_l = _rule_level(x.stop_loss, basis_u, "stop", credit)[0] if x.stop_loss else None
         tgt_l = _rule_level(x.profit_target, basis_u, "target", credit)[0] if x.profit_target else None
         opt = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
@@ -2617,10 +2617,10 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                     if s is None:
                         continue
                     mv = (s / e_spot - 1) * 100
-                    if x.underlying_up is not None and mv >= x.underlying_up + 1e-9:
-                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, past the plan's rise of {x.underlying_up:g}%"
-                    elif x.underlying_down is not None and -mv >= x.underlying_down + 1e-9:
-                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, past the plan's fall of {x.underlying_down:g}%"
+                    if x.underlying_up is not None and mv >= x.underlying_up - 1e-9:
+                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, at or past the plan's rise of {x.underlying_up:g}%"
+                    elif x.underlying_down is not None and -mv >= x.underlying_down - 1e-9:
+                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, at or past the plan's fall of {x.underlying_down:g}%"
                     if found:
                         break
             elif "underlying" in rules:
@@ -2654,11 +2654,12 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                     g_print, g_fill, g_rec = g_print / units, g_fill / units, g_rec / units
                     if recd:
                         # engine 7.2.3: the rule is on recorded prices from the recorded entry, so a minute before the exit at which they
-                        # had reached a level is a missed exit (no tolerance for slippage or commissions, which never move a trigger)
-                        if stop_l is not None and -g_rec >= stop_l + tol:
-                            found = f"at {d} {_hhmm(m)} the position had lost {-g_rec:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
-                        elif tgt_l is not None and g_rec >= tgt_l + tol:
-                            found = f"at {d} {_hhmm(m)} the position had gained {g_rec:.2f} a unit at the recorded prices, past the plan's target of {tgt_l:.2f}"
+                        # had reached a level is a missed exit (no tolerance for slippage or commissions, which never move a trigger). V14:
+                        # a level met exactly is met; before, a target touched to the cent and not carried out was confirmed
+                        if stop_l is not None and _met("stop", g_rec, stop_l):
+                            found = f"at {d} {_hhmm(m)} the position had lost {-g_rec:.2f} a unit at the recorded prices, at or past the plan's stop of {stop_l:.2f}"
+                        elif tgt_l is not None and _met("target", g_rec, tgt_l):
+                            found = f"at {d} {_hhmm(m)} the position had gained {g_rec:.2f} a unit at the recorded prices, at or past the plan's target of {tgt_l:.2f}"
                     # older records: what the recorded prices show beyond doubt: a loss past the stop even before slippage, a gain past the target even after it
                     elif stop_l is not None and -g_print >= stop_l + tol:
                         found = f"at {d} {_hhmm(m)} the position had lost {-g_print:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
