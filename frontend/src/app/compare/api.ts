@@ -38,10 +38,31 @@ export interface SideBySide {
   same_on_common: { ids: string[]; names: string[]; sessions: number; text: string }[];
 }
 
+/** Studies that count how often, on the days all of them counted (backend/strata/plan/together.py): the same address answers with this for them. */
+export interface Share { k: number; n: number; percent: number | null; range: [number, number] | null }
+export interface StudySide {
+  id: string; letter: string; who: string; symbol: string; title: string; question?: string | null; plan?: unknown; stale?: { level?: string } | null;
+  /** what was asked, then the simpler rule it is held against on the same days */
+  counts: { name: string | null; own: Share; common: Share }[];
+  /** days it counted and not every other one did */
+  only_here: number;
+}
+export interface Together {
+  kind: "study"; items: StudySide[]; common: { days: number; first: string | null; last: string | null };
+  pair: { both: number; neither: number; only_first: number; only_second: number; p_value: number | null } | null;
+  conclusion: { lead: string; second: string | null; why: string | null };
+  /** newest first: the day, then 1 or 0 for each: was it right */
+  rows: [string, ...(0 | 1)[]][];
+}
+export const isStudies = (v: SideBySide | Together | undefined): v is Together => (v as Together | undefined)?.kind === "study";
+export type StudyShow = "all" | "part" | "first" | "second";
+/** The days on which two of them part, or on which one alone was right. */
+export const studyRows = (rows: Together["rows"], show: StudyShow) => (show === "all" ? rows : rows.filter(([, a, b]) => a !== b && (show === "part" || (show === "first" ? a === 1 : b === 1))));
+
 export function useSideBySide(ids: string[], o: { off?: string[]; without?: string[]; slippage?: number | null }) {
   const params = { ids: ids.join(","), off: o.off?.join(",") || undefined, without: o.without?.join(",") || undefined, slippage_percent: o.slippage ?? undefined };
   return useQuery({
-    queryKey: ["v12", "side", params], queryFn: () => api.get<SideBySide>(`/api/lib/compare${qs(params)}`),
+    queryKey: ["v12", "side", params], queryFn: () => api.get<SideBySide | Together>(`/api/lib/compare${qs(params)}`),
     enabled: ids.length >= 2 && ids.length <= 12, placeholderData: keepPreviousData, staleTime: 5 * 60_000, retry: false,
   });
 }

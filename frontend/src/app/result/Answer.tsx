@@ -91,6 +91,9 @@ function ChangedFrom({ v, from }: { v: ResultView; from: Entry }) {
   const then = old && mainFigure(old), now = mainFigure(v);
   const engines = old && old.engine_version && v.engine_version && old.engine_version !== v.engine_version;
   const compare = v.kind === "backtest" && v.status === "confirmed" && old?.status === "confirmed" && old.kind === "backtest";
+  const counts = (r?: ResultView) => r?.kind === "study" && r.status === "confirmed" && r.study?.measures?.[0]?.type === "frequency";
+  // of the same days another outcome was counted: another market, or another question. With other days only, both would say the same of the days they share
+  const days = counts(v) && counts(old) && (old!.symbol !== v.symbol || JSON.stringify(old!.plan?.measure) !== JSON.stringify(v.plan?.measure));
   return (
     <p data-testid="lineage-source">
       {changes === null ? "Changed from an earlier result." : changes.length ? <>Changed: <b>{changes.map(cap).join("; ")}</b>.</> : "The same plan as an earlier result, calculated again."}
@@ -98,7 +101,7 @@ function ChangedFrom({ v, from }: { v: ResultView; from: Entry }) {
       {changes && !changes.length && <Difference now={v.id} than={refId(from.ref)} />}
       {changes && !changes.length && engines && <span> The calculation went from version {old!.engine_version} to {v.engine_version}.</span>}{" "}
       <Link className="lnk" to={entryHref(from)} title={from.title || refId(from.ref)}>Open the earlier one</Link>
-      {compare && <> <span className="q">·</span> <Link className="lnk" to={`/compare?ids=${refId(from.ref)},${v.id}`}>Compare the two</Link></>}
+      {(compare || days) && <> <span className="q">·</span> <Link className="lnk" to={`/compare?ids=${refId(from.ref)},${v.id}`} data-testid="lineage-compare">{days ? "Compare them on the days both counted" : "Compare the two"}</Link></>}
     </p>
   );
 }

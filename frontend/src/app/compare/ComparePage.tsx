@@ -17,9 +17,10 @@ import type { WhatIfView } from "../result/WhatIf";
 import { useRun } from "../run";
 import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
-import { colourOf, running, useSideBySide, type Item, type SideBySide } from "./api";
+import { colourOf, isStudies, running, useSideBySide, type Item, type SideBySide } from "./api";
 import { PairDesk } from "./PairDesk";
 import { Picker } from "./Picker";
+import { Studies } from "./Studies";
 import "../result/result.css";
 import "./compare.css";
 
@@ -47,7 +48,7 @@ export default function ComparePage() {
   const raw = params.get("slippage"), slippage = raw !== null && SLIP.includes(Number(raw)) ? Number(raw) : null;
   const q = useSideBySide(ids, { off, without, slippage });
   const choosing = params.get("do") === "choose" || ids.length < 2 || ids.length > 12;
-  const v = q.data;
+  const studies = isStudies(q.data) ? q.data : null, v = isStudies(q.data) ? undefined : q.data;
   // while other settings are being worked out, the figures on the page are still those of the settings before, and are described by them
   const last = useRef(slippage), waiting = q.isPlaceholderData;
   if (!waiting) last.current = slippage;
@@ -61,6 +62,11 @@ export default function ComparePage() {
       <Picker own={ids} here={v?.all} start={ids} futures={v?.all.length ? v.all[0].asset_class === "future" : undefined} go={(next) => setParams(patch(params, { ids: next.join(","), off: null, x: null, y: null, day: null, do: null }))} label={(n) => (n >= 2 ? `Compare the ${n}` : "Choose at least two")} />
     </section>
   );
+  if (studies) {
+    const pick = (next: string[]) => setParams(patch(params, { ids: next.join(","), show: null, find: null, sort: null, day: null, do: null }));
+    return <Studies v={studies} choosing={choosing} toggle={() => set({ do: choosing ? null : "choose" })} choose={
+      <section className="acts-open" data-testid="panel-choose" aria-label="Which questions"><Picker studies most={2} own={ids} here={studies.items.map((i) => ({ id: i.id, letter: i.who, title: i.title }))} start={ids} go={pick} label={(n) => (n >= 2 ? "Compare the two" : "Choose two")} /></section>} />;
+  }
   if (ids.length < 2 || ids.length > 12) {
     return <div className="pg res" data-testid="compare"><h1 className="pg-h">Compare backtests</h1><p className="pg-sub">{ids.length > 12 ? `${ids.length} backtests were named, and twelve is the most that fit side by side.` : "Choose two to twelve backtests. You can switch them on and off afterwards."}</p>{choose}</div>;
   }

@@ -4,7 +4,7 @@ import { refId } from "@/pages/v12/api";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { offered } from "./Picker";
-import { atChosen, colourOf, every, openedOn, pairDays, running, sameMoment, type Days } from "./api";
+import { atChosen, colourOf, every, openedOn, pairDays, running, sameMoment, type Days, studyRows, type StudyShow, type Together } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -44,6 +44,17 @@ test("the backtests on the page can all be ticked off, also one without a trade 
   assert.deepEqual(got.map((r) => [refId(r.e.ref), r.e.title, r.why]), [["a", "title a", "A on this page"], ["b", "title b", "B on this page"], ["c", "three", "C on this page"], ["n", "title n", ""]]);
   // on the page of one result: itself is not offered, the nearest ones come first
   assert.deepEqual(offered([], [{ e: e("b", "confirmed"), why: "near" }], [e("a", "confirmed"), e("b", "confirmed"), e("n", "confirmed")], ["a"]).map((r) => [refId(r.e.ref), r.why]), [["b", "near"], ["n", ""]]);
+});
+
+test("beside a question of how often, only questions that count days are offered", () => {
+  const e = (id: string, counts_days: boolean, status = "confirmed") => ({ ref: `result:${id}`, title: id, status, counts_days }) as any;
+  assert.deepEqual(offered([], [], [e("a", true), e("mean", false), e("b", true), e("w", true, "withheld")], ["a"], undefined, true).map((r) => refId(r.e.ref)), ["b"]);
+});
+
+test("the days on which two questions part", () => {
+  const rows: Together["rows"] = [["2024-01-05", 1, 1], ["2024-01-04", 1, 0], ["2024-01-03", 0, 1], ["2024-01-02", 0, 0]];
+  const days = (show: StudyShow) => studyRows(rows, show).map((r) => r[0].slice(8));
+  assert.deepEqual([days("all"), days("part"), days("first"), days("second")], [["05", "04", "03", "02"], ["04", "03"], ["04"], ["03"]]);
 });
 
 test("switching a strategy off never repaints another", () => {

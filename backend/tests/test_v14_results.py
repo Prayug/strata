@@ -1168,7 +1168,7 @@ def at(clock: str) -> dict:
     (ask(where=[{"type": "weekday", "days": ["mon", "fri"]}, is_("gap_percent", ">", 0.5)]), "SPY: How often it closes above its open on Mondays and Fridays after a gap up of more than 0.5%"),
     (ask({"type": "frequency", "outcome": is_("close", "<", "prev_close")},
          groups=[{"label": "A", "where": [{"type": "weekday", "days": ["mon"]}]}, {"label": "Fridays", "where": [{"type": "weekday", "days": ["fri"]}]}]),
-     "SPY: How often it closes down on the day, Mondays against Fridays"),
+     "SPY: How often it closes below the day before, Mondays against Fridays"),
     (ask({"type": "rows", "columns": [{"label": "x", "value": "day_change_percent"}], "order": "first_column", "limit": 10}, where=[{"type": "weekday", "days": ["mon"]}]),
      "SPY: The 10 days with the smallest change from the previous close to the close, on Mondays"),
     (ask({"type": "race", "a": {"level": {"type": "level", "percent": 1, "base": "prev_close"}, "side": "at_or_above"}, "b": {"level": "prev_close", "side": "at_or_below"}, "from": "10:30"},

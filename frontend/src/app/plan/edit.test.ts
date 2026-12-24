@@ -79,6 +79,25 @@ test("a stop can be added and taken out again", () => {
   assert.equal(withField(with50, field(with50, "exits.stop_loss.percent"), null).exits.stop_loss, undefined);
 });
 
+test("a question about the opening candle can be asked of days that moved enough, and of every day again", () => {
+  const where = (plan: any) => (plan.kind === "study" ? plan.where : plan.entry.where);
+  for (const plan of [{ ...STUDY, where: [{ type: "compare", left: at935, op: "!=", right: open }] }, { ...OPTIONS, entry: { ...OPTIONS.entry, where: [{ type: "compare", left: at935, op: ">", right: open }] } }]) {
+    const f = field(plan, "smallest");
+    assert.deepEqual([f.label, f.value, f.after, f.main], ["Smallest move from the open to 09:35", null, "%", true]);
+    const more = withField(plan, f, 0.25);
+    // the condition as the ready question writes it, beside the ones there were; the plan it came from is as it was
+    assert.deepEqual(where(more), [...where(plan), { type: "compare", left: { type: "math", op: "abs", of: [{ type: "change", from: open, to: at935 }] }, op: ">=", right: { type: "number", value: 0.25 } }]);
+    assert.equal(where(plan).length, 1);
+    assert.deepEqual(changesBetween(plan, more), ["smallest move from the open to 09:35 none → 0.25%"]);
+    const now = field(more, "smallest");
+    assert.equal(now.value, 0.25);
+    for (const none of [null, 0, ""]) assert.deepEqual(where(withField(more, now, none)), where(plan));
+    assert.deepEqual(changesBetween(more, withField(more, now, 0.5)), ["smallest move from the open to 09:35 0.25% → 0.5%"]);
+  }
+  // a plan that never looks at the opening candle is not offered it
+  assert.ok(!planFields({ kind: "study", symbol: "SPY", where: [], measure: { type: "frequency", outcome: { type: "compare", left: { type: "close" }, op: ">", right: { type: "open" } } } }).some((x) => x.key === "smallest"));
+});
+
 test("nothing is said to be the same that is not: a rule of another kind, one of two times of day, half a cent", () => {
   const stop = (rule: any) => setAt(OPTIONS, ["exits", "stop_loss"], rule);
   assert.deepEqual(changesBetween(OPTIONS, stop({ multiple: 2 })), ["stop at none → 2 × the entry price"]);

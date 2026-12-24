@@ -54,6 +54,8 @@ export interface Entry {
   symbol: string | null;
   /** V14: "future" on a futures result */
   asset_class?: string | null;
+  /** V14: a study that counts how often something happened: it can be held against another one day by day */
+  counts_days?: boolean;
   /** empty: both calculations agree that nothing qualified */
   status: "confirmed" | "empty" | "withheld" | null;
   created: string;

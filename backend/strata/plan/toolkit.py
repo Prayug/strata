@@ -1749,6 +1749,11 @@ class Toolkit:
             else:
                 out["figures"] = None
                 out["note_on_figures"] = "These results measure different kinds of thing, so there is no figure to set side by side; their headlines are above."
+            if types == {"frequency"} and all(r.get("status") == "confirmed" for r in recs):
+                from strata.plan import together
+                tv = together.view(recs)  # V14: "compare only the dates both had": like for like, and the page that shows it
+                out["on_common_days"] = {**tv["common"], "results": [{"result_id": i["id"], "called": i["who"], "shares": [{"name": c["name"], **c["common"]} for c in i["counts"]], "days_only_here": i["only_here"]} for i in tv["items"]],
+                                         **({"right_and_wrong": tv["pair"]} if tv["pair"] else {}), "words": " ".join(x for x in tv["conclusion"].values() if x)}
             if isinstance(out.get("difference"), dict):
                 # V13 (statistics-review S5): the same rule as run_study: no independent-samples test for an outcome several sessions
                 # long, nor for two results that share sessions (one result's sessions inside the other's are not an independent sample)
@@ -1773,8 +1778,8 @@ class Toolkit:
             how = ""
         out["note"] = ("`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them." + how)
         # the comparison page of exactly these results (frontend Compare.tsx reads /compare?ids=a,b,...; it sets backtests side by
-        # side): the figures quoted from here must be on a page the answer links; studies have no comparison page, so each one's own
-        out["page"] = ("/compare?ids=" + ",".join(str(r["result_id"]) for r in recs) if out["kind"] == "backtest" else None)
+        # side): the figures quoted from here must be on a page the answer links; studies that count no share have no comparison page, so each one's own
+        out["page"] = ("/compare?ids=" + ",".join(str(r["result_id"]) for r in recs) if out["kind"] == "backtest" or out.get("on_common_days") else None)
         if out["page"] is None:
             out["pages"] = [f"/r/{r['result_id']}" for r in recs]
         return self._marked(out, *stale)
@@ -2675,6 +2680,7 @@ TOOLS: list[dict] = [
                                                      "question": {"type": "string", "description": "The user's request in their own words; kept with every result."}}, "required": ["plans"]}},
     {"name": "compare_results",
      "description": "Set 2 to 12 stored results of the same kind side by side: their figures, the difference between two studies with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both. "
+                    "For studies that count how often something happened `on_common_days` gives each one's share on only the days all of them counted (\"compare only the dates both had\") and, for two, on how many days one was right and the other wrong. "
                     "For confirmed backtests `comparison` adds, without new runs: each result's figures over every session it traded (`scopes.full`) and over only the sessions all of them traded (`scopes.common`, the like-for-like one); "
                     "for each pair, the average difference a session with its 95% range, a paired t-test and a sign test; and a `cost_grid`: the net result at other commissions and slippage. "
                     "Other costs are recalculated only where they cannot change which trades are made or when they close: a fixed number of contracts priced from recorded option trades, closed by time, "

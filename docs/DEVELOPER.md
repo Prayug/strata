@@ -38,7 +38,7 @@ named after a version; `frontend/src/pages` holds the specialist tools and older
 |---|---|---|
 | Ask | `frontend/src/app/Home.tsx`, `frontend/src/app/AskBox.tsx`, `frontend/src/app/who.ts` | `backend/strata/api/ask_api.py`, `backend/strata/api/plan_api.py` |
 | a result, a trade, a day | `frontend/src/app/result` | `backend/strata/api/lib_api.py` |
-| Compare | `frontend/src/app/compare` | `backend/strata/plan/sidebyside.py` |
+| Compare | `frontend/src/app/compare` | `backend/strata/plan/sidebyside.py` (backtests), `together.py` (questions of how often) |
 | Check the numbers: earlier answers and known ones, calculated again | `frontend/src/app/recheck` | `backend/strata/plan/checkup.py`, `drift.py` (what differs between two results of one plan), `known_answers.json` |
 | Follow an answer forward: frozen today, judged only on later days | `frontend/src/app/follow` | `backend/strata/plan/follow.py`; its record is that of the forward tests, `backend/strata/research/forward.py` (append-only, chained) |
 | Library | `frontend/src/app/library` | `backend/strata/plan/library.py` |

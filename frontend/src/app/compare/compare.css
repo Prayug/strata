@@ -58,6 +58,8 @@ h4 .tag i { position: relative; top: 1px; }
 .pair-leave { margin: 14px 0 0; font-size: 13px; }
 .open-two h4 .tag { font-size: 13px; }
 .pair .open-two p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.5; }
+.cmp-names { margin: 12px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.6; color: var(--mute); }
+.cmp-names b { display: inline-block; min-width: 34px; margin-right: 6px; font-weight: 500; color: var(--paper-2); }
 
 .cmp-many { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px 34px; padding: 6px 0 10px; }
 .cmp-many.wide { grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); }

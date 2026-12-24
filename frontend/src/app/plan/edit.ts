@@ -22,6 +22,8 @@ export interface PlanField {
   options?: [string, string][];
   /** a rule the plan may do without: emptied, `drop` is taken out of the plan */
   drop?: PathKey;
+  /** the rule as it is written where the plan has none yet; the value then goes to its place */
+  rule?: unknown;
   /** the clock's zone, when the value is a time of day */
   zone?: string;
   /** the two halves of a threshold's label: what is compared, and how */
@@ -37,7 +39,7 @@ export const getAt = (obj: any, path: PathKey): any => path.reduce((o, k) => (o 
 export function setAt<T>(obj: T, path: PathKey, value: unknown): T {
   if (!path.length) return value as T;
   const [k, ...rest] = path;
-  const here: any = Array.isArray(obj) ? [...(obj as any)] : { ...(obj as any) };
+  const here: any = Array.isArray(obj) ? [...(obj as any)] : obj == null && typeof k === "number" ? [] : { ...(obj as any) };
   here[k as any] = setAt(here[k as any], rest, value);
   return here;
 }
@@ -52,8 +54,8 @@ export function dropAt<T>(obj: T, path: PathKey): T {
 
 /** The plan with this field changed; null takes an optional rule out. */
 export function withField(plan: Plan, f: PlanField, value: number | string | null): Plan {
-  if (value === null || (value === "" && f.drop)) return f.drop ? dropAt(plan, f.drop) : plan;
-  return f.paths.reduce((p, path) => setAt(p, path, value), plan);
+  if (value === null || (value === "" && f.drop) || (value === 0 && f.rule)) return f.drop ? dropAt(plan, f.drop) : plan;
+  return f.paths.reduce((p, path) => setAt(p, path, value), f.rule && getAt(plan, f.drop!) === undefined ? setAt(plan, f.drop!, f.rule) : plan);
 }
 
 /* ------------------------------------------------------------------------------------------------ what each number is */
@@ -78,6 +80,26 @@ function leftWords(x: any): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 const unitOfLeft = (x: any): string => { const c = x?.type === "math" ? x.of?.[0] : x; return c?.type === "change" && (c.unit ?? "percent") === "percent" ? "%" : ""; };
+
+/* The smallest move a day needs to count: "only when it moved at least 0.25% from the open to 09:35". A plan that compares a price of the day with
+   its open (the opening candle) may have this condition or do without it. */
+const isOpen = (x: any) => x?.type === "open" && !x.day, isAt = (x: any) => x?.type === "price" && !x.day && !!x.at?.clock;
+function candleOf(x: any): any {
+  if (!x || typeof x !== "object") return null;
+  if (x.type === "compare" && ((isAt(x.left) && isOpen(x.right)) || (isOpen(x.left) && isAt(x.right)))) return isAt(x.left) ? x.left : x.right;
+  for (const v of Object.values(x)) { const c = candleOf(v); if (c) return c; }
+  return null;
+}
+interface Smallest { at: PathKey; value: number | null; to: any }
+function smallest(plan: Plan): Smallest | null {
+  const where: PathKey | null = plan?.kind === "study" ? ["where"] : plan?.kind === "backtest" ? ["entry", "where"] : null, to = where && candleOf(plan);
+  if (!to) return null;
+  const list: any[] = getAt(plan, where!) ?? [], i = list.findIndex((x) => typeof x?.right?.value === "number" && x.left?.of?.[0]
+    && canon(setAt(x, ["left", "of", 0, "unit"], x.left.of[0].unit ?? "percent")) === canon(setAt(setAt(moveRule(to), ["left", "of", 0, "unit"], "percent"), ["right", "value"], x.right.value)));
+  return { at: [...where!, i < 0 ? list.length : i], value: i < 0 ? null : list[i].right.value, to };
+}
+const moveRule = (to: unknown) => ({ type: "compare", left: { type: "math", op: "abs", of: [{ type: "change", from: { type: "open", day: 0 }, to }] }, op: ">=", right: { type: "number", value: 0 } });
+const moveField = (s: Smallest): PlanField => ({ paths: [[...s.at, "right", "value"]], key: "smallest", label: `Smallest move from the open to ${s.to.at.clock}`, section: "Conditions", kind: "number", value: s.value, after: "%", drop: s.at, rule: moveRule(s.to), main: true });
 
 type Spec = Partial<PlanField> & { label: string; section: Section };
 /** null: this value is not offered. undefined: another rule says what it is. */
@@ -233,6 +255,9 @@ export function planFields(plan: Plan | null | undefined): PlanField[] {
       if (!plan.exits[k]) out.push({ paths: [["exits", k, "percent"]], key: `exits.${k}.percent`, label, section: "Exits", kind: "number", value: null, after: `% ${w}`, drop: ["exits", k], main: true });
     }
   }
+  // the smallest move that counts, for a question about the opening candle: a field also while the plan has none
+  const least = smallest(plan);
+  if (least) { const i = out.findIndex((f) => canon(f.paths[0]) === canon([...least.at, "right", "value"])); if (i < 0) out.push(moveField(least)); else out[i] = moveField(least); }
   // whether the bar that breaks a level counts is left unsaid while it does, so that such a plan keeps the id it always had
   if (isFutures({ plan }) && plan.measure?.type === "level_break") {
     const x = plan.measure.start ?? null;
@@ -347,8 +372,14 @@ export function changesBetween(before: Plan, after: Plan): string[] {
   if (s0 !== s1) out.push(`symbol ${s0 || "none"} → ${s1 || "none"}`);
   const p0 = periodOf(before), p1 = periodOf(after);
   if (p0.start !== p1.start || p0.end !== p1.end) out.push(`dates ${periodWords(p0)} → ${periodWords(p1)}`);
+  const m0 = smallest(before), m1 = smallest(after);
+  if (m0 && m1) {      // wherever in the list of conditions it stands
+    if (m0.value !== m1.value) out.push(sayChange(moveField(m0), m0.value, moveField(m1), m1.value));
+    before = dropAt(before, m0.at); after = dropAt(after, m1.at);
+  }
   const its = planFields(after), fields: PlanField[] = [];      // the fields that were compared by themselves
   for (const f of planFields(before)) {
+    if (f.key === "smallest") continue;      // said above, or part of what is left
     const kind = kindOf(f);
     if (kind && getAt(before, kind) !== getAt(after, kind)) continue;      // a value of another kind now: found in what is left
     if (f.drop) {     // a plan may do without it. A target or stop is one number, in percent, as a multiple or in dollars: said by the kind it has in each plan

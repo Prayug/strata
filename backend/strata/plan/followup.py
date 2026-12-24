@@ -425,6 +425,36 @@ def _rest(plan: dict, known: list[dict]) -> dict:
     return q
 
 
+def _candle(x: Any) -> dict | None:
+    """The price of the day that a plan compares with the day's open (the end of the opening candle), or None."""
+    if isinstance(x, dict) and x.get("type") == "compare":
+        for a, b in ((x.get("left"), x.get("right")), (x.get("right"), x.get("left"))):
+            if _get(a, ("type",)) == "price" and not _get(a, ("day",)) and _get(a, ("at", "clock")) and _get(b, ("type",)) == "open" and not _get(b, ("day",)):
+                return a
+    return next((c for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()) if (c := _candle(v))), None)
+
+
+def _smallest(plan: dict) -> tuple[Place, float | None, dict] | None:
+    """The smallest move from the open that a day needs to count: where it stands among the plan's conditions (or would), its percent (None:
+    the plan does without it) and the price it is measured to. None for a plan that is not about the opening candle."""
+    where: Place = {"study": ("where",), "backtest": ("entry", "where")}.get(str(plan.get("kind")), ())
+    to = _candle(plan) if where else None
+    if to is None:
+        return None
+    listed = _get(plan, where) or []
+    for i, x in enumerate(listed):
+        value, unit = _get(x, ("right", "value")), _get(x, ("left", "of", 0, "unit")) or "percent"
+        rule = {"type": "compare", "left": {"type": "math", "op": "abs", "of": [{"type": "change", "from": {"type": "open", "day": 0}, "to": to, "unit": "percent"}]}, "op": ">=", "right": {"type": "number", "value": value}}
+        if _number(value) and _same(_with(x, ("left", "of", 0), {**(_get(x, ("left", "of", 0)) or {}), "unit": unit}), rule):
+            return (*where, i), value, to
+    return (*where, len(listed)), None, to
+
+
+def _without(plan: dict, place: Place) -> dict:
+    listed = _get(plan, place[:-1])
+    return _with(plan, place[:-1], [x for i, x in enumerate(listed) if i != place[-1]]) if listed else plan
+
+
 def _differing(a: Any, b: Any, place: Place = ()) -> list[Place]:
     """The places at which two values differ, each as far down as both still have the same shape."""
     if isinstance(a, dict) and isinstance(b, dict):
@@ -503,6 +533,13 @@ def changes(before: Any, after: Any, parts_before: Any = None, parts_after: Any 
         out.append(f"symbol {s0 or 'none'} → {s1 or 'none'}")
     if _period(before) != _period(after):
         out.append(f"dates {_dates(_period(before))} → {_dates(_period(after))}")
+    least = _smallest(before), _smallest(after)
+    if all(least):  # wherever in the list of conditions it stands
+        (at0, x, to0), (at1, y, to1) = least
+        if not _same(x, y):
+            named = [{"label": f"Smallest move from the open to {_get(to, ('at', 'clock'))}", "kind": "number", "after": "%"} for to in (to0, to1)]
+            out.append(_change(named[0], x, named[1], y))
+        before, after = _without(before, at0), _without(after, at1)
     known, there = [], {place: g for g in fields(after) for place in g["places"]}
     for f in fields(before):
         if f.get("rule"):  # a target or stop is one number of one of three kinds: said by the kind it has now

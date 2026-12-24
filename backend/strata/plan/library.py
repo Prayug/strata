@@ -298,7 +298,7 @@ def _result_entry(h: dict) -> dict:
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
-            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid),
+            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid), "counts_days": bool(_fact_of(rid, "counts")),
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label, "made_by": (origin or {}).get("by") if source == "website" else None,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "check": (origin or {}).get("by") in ("check", "follow"),  # made by a page of Strata's own accord, not asked: left out of the short lists
@@ -316,10 +316,14 @@ def _title_of(rid: str, h: dict) -> str:
     return (f or {}).get("title") or str(h.get("question") or h.get("reading") or rid)
 
 
-def _figure_of(rid: str) -> str:
+def _fact_of(rid: str, name: str) -> Any:
     p = results_dir() / f"{rid}.json"
     sig = _stat(p)
-    return ((_record_facts(p, sig) if sig is not None else None) or {}).get("figure") or ""
+    return ((_record_facts(p, sig) if sig is not None else None) or {}).get(name)
+
+
+def _figure_of(rid: str) -> str:
+    return _fact_of(rid, "figure") or ""
 
 
 def _db():
@@ -641,6 +645,12 @@ def _lead_of(rec: dict) -> str:
     return said["lead"] if said else ""
 
 
+def _counts_days(rec: dict) -> bool:
+    """Whether it is a study that counts how often something happened, which can be held against another one day by day."""
+    from strata.plan import together
+    return rec.get("kind") == "study" and rec.get("asset_class") != "future" and rec.get("status") == "confirmed" and bool(together.counts(rec))
+
+
 def _short_of(rec: dict) -> str:
     try:
         from strata.plan import drift
@@ -671,7 +681,7 @@ def _record_facts(p: Path, sig) -> dict | None:
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
     f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "short": _short_of(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
          "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
@@ -2141,6 +2151,23 @@ def bars(symbol: Any, day: Any, store=None) -> dict:
 
 
 # ----------------------------------------------------------------------------- several backtests
+def _studies_view(recs: list[dict], mixed: bool) -> dict:
+    """Studies that count how often, on the days all of them counted (strata.plan.together)."""
+    from strata.plan import together
+    if mixed:
+        raise LibraryError("invalid", "A backtest and a study cannot be held against each other: one counts dollars, the other days.")
+    if any(r.get("asset_class") == "future" for r in recs):
+        raise LibraryError("invalid", "Studies of futures are not held against each other here: open each one by itself.")
+    try:
+        out = together.view(recs)
+    except ValueError as e:
+        raise LibraryError("invalid", str(e)) from None
+    for it, r in zip(out["items"], recs):
+        it["plan"] = r.get("plan") or {}
+        it["question"], it["stale"] = asked_and_changed(r.get("question"), r.get("origin") if isinstance(r.get("origin"), dict) else None)[0], stale_of(str(it["id"]), r)
+    return out
+
+
 def compare_view(ids: list[str], costs: dict | None = None, without: list[str] | None = None, calendar: Callable[[str], list[str]] | None = None, off: list[str] | None = None) -> dict:
     """GET /api/lib/compare: 2 to 12 confirmed backtests side by side (strata.plan.sidebyside.page, on compare.view)."""
     from strata.plan import sidebyside
@@ -2152,8 +2179,9 @@ def compare_view(ids: list[str], costs: dict | None = None, without: list[str] |
     recs = [CP.as_compared(record(check_id(i))) for i in ids]
     if any(not (I.confirmed(r) or I.no_result(r)) for r in recs):  # a run in which nothing qualified was checked too: it is one of them, without a trade
         raise LibraryError("withheld", "One of these results is withheld as unconfirmed: a check of it failed, so it is not compared.")
-    if any(r.get("kind") != "backtest" for r in recs):
-        raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
+    studies = [r for r in recs if r.get("kind") != "backtest"]
+    if studies:
+        return _studies_view(recs, len(studies) < len(recs))
     try:
         out = sidebyside.finite(sidebyside.page(recs, costs, without, calendar, off))
     except ValueError as e:

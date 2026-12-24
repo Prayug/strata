@@ -620,7 +620,7 @@ def _joined(what: str, where: str) -> str:
 
 
 _OUTCOMES = {("open", ">", "close"): "it closes above its open", ("open", "<", "close"): "it closes below its open", ("close", ">", "next_close"): "the next day is up",
-             ("close", "<", "next_close"): "the next day is down", ("prev_close", ">", "close"): "it closes up on the day", ("prev_close", "<", "close"): "it closes down on the day",
+             ("close", "<", "next_close"): "the next day is down", ("prev_close", ">", "close"): "it closes above the day before", ("prev_close", "<", "close"): "it closes below the day before",
              ("close", ">", "next_open"): "it opens higher the next day", ("close", "<", "next_open"): "it opens lower the next day"}
 
 

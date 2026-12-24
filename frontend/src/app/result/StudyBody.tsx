@@ -65,7 +65,7 @@ function GroupOdds({ v, first, asked, base, own }: { v: ResultView; first: Measu
     : own ? [] : (first.by_year ?? []).map((y) => ({ year: y.year, asked: { k: y.k, n: y.n } }));
   const askedAll = asked ? groups.find((g) => g.label === asked) : null;
   return (
-    <div className={years.length > 1 ? "two" : undefined}>
+    <div className={years.length > 1 ? "two" : "pane-1"}>
       <section>
         <div className="pane-h"><h2>{asked ? "How often each was right" : own ? "How often each happened" : "How often it happened in each group"}</h2></div>
         <Odds rows={rows} testid="rate-compare" note={rows.some((r) => r.range) ? "The line through each dot is its 95% range: where the true share could well lie, given this many days." : undefined} />
@@ -94,7 +94,7 @@ function PlainOdds({ v, m, rest }: { v: ResultView; m: MeasureView; rest: Measur
   ];
   const years: YearOdd[] = (m.by_year ?? []).map((y) => ({ year: y.year, asked: { k: y.k, n: y.n } }));
   return (
-    <div className={years.length > 1 ? "two" : undefined}>
+    <div className={years.length > 1 ? "two" : "pane-1"}>
       <section>
         <div className="pane-h"><h2>How often it happened</h2></div>
         <Odds rows={rows} testid="rate-compare" note={rows[0].range ? "The line through the dot is its 95% range: where the true share could well lie, given this many days." : (f.interval_withheld ? `No 95% range is given: ${f.interval_withheld}.` : undefined)} />
