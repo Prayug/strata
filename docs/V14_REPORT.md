@@ -113,7 +113,45 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 
 ## Speed
 
-‹speed table›
+Both versions on this Mac (M1, 8 GB, two calculations at once), on the same invented prices, with the same plans and settings, one after the other. Medians, and in
+brackets how often it was run with the shortest and the longest. The load average was 2.4 to 4.8, most of it the work itself. Compare the columns, not the
+seconds: your M5 is faster and holds more days.
+
+| Work | Strata 13 | Strata 14 | |
+|---|---|---|---|
+| One options test, the first after a start, 713 trading days | 11.1 s (3: 10.6 to 11.6) | 5.4 s (3: 5.3 to 5.5) | 2.0 times as fast |
+| The next one, with another entry time | 8.9 s (3: 8.8 to 9.1) | 1.8 s (3: 1.8 to 1.8) | 5.0 |
+| The same two on 280 days | 4.9 s and 3.4 s (3 each) | 2.7 s and 0.7 s (3 each) | 1.8 and 4.8 |
+| Ten related tests, 280 days | 22.6 s (3: 22.3 to 22.8) | 7.5 s (3: 7.4 to 7.6) | 3.0 |
+| Ten that differ only in their costs, 280 days | 21.0 s (1) | 7.1 s (1) | 2.9 |
+| The five-way comparison A to E, tested and compared, 483 days | 12.4 s (3: 12.4 to 12.7) | 5.9 s (3: 5.8 to 5.9) | 2.1 |
+| 100 related tests, 280 days | about 211 s, reckoned from 20 that took 42.2 s | 46 s (1) | about 4.6 |
+| 100 related tests, 713 days | not run | 116 s (1) | |
+| The same test asked for again | 0.03 to 0.07 s | 0.04 to 0.08 s | no gain, there was none to have |
+| Memory of one calculation | 546 to 790 MB | 690 to 1,064 MB | a quarter to a third more |
+
+V13's report gives 7.5 s for a first options test, 6 s for a later one and 453 s for 100 related ones, on your Mac and your data. The same factors would make that about
+4 s, 1.2 s and 100 s; that is a reckoning, not a measurement. With 16 GB or more, Strata 14 calculates up to four at once.
+
+In the pages, Strata 14 in Chrome on this Mac, a library of 61 entries:
+
+| What you wait for | Median | Longest | Goal |
+|---|---|---|---|
+| The first page after a start of the engine | 2.4 s (5) | 3.4 s | 3 s |
+| A saved answer | 0.07 s (28) | 0.73 s | 0.3 s |
+| The next trade with its chart | 0.04 s (25) | 0.05 s | 0.2 s |
+| A question of history over another period | 0.4 s (6) | 1.0 s | 1 s |
+| An options test over another period, up to 483 days | 0.9 s (5) | 1.2 s | 5 s |
+| *Stop* is acknowledged; nothing runs any more | 0.006 s; 0.1 s (2) | 0.006 s; 0.2 s | 0.5 s |
+
+**Goals missed on this Mac:** the first options test on 713 days (5.4 s, goal 5), 100 related tests on 713 days (116 s, goal 30 to 60), and the first page in one start of
+five (3.4 s, goal 3). The slowest
+saved answers (0.7 s, 3 of 28) came when the test went on to the next one while a futures page was still working out its comparison of long and short; apart from
+that none of 56 took longer than 0.17 s. **Not measured:** the time a real Claude takes, since it is not signed in here.
+
+Where the time went: for every day and every variation V13 built the whole option chain, a row for every contract at every minute, of which a test reads the few that
+it trades. V14 keeps a day's recorded prices once, shares them between the variations of a run and makes a row only when it is read
+(`backend/strata/engine/tape.py`). A switch brings the old way back, and both give the same records. No check was left out to get here.
 
 ## Practice (hidden sessions)
 
@@ -222,7 +260,7 @@ Run on 24 December on copies of the finished code that nothing else touched. Wha
 | What was run | What it is | Result |
 |---|---|---|
 | Strata 14, engine and data | direct calls, offline | 7,760 passed, none failed, 298 skipped: they need your stored history (285), a live provider (12) or Linux (1) |
-| Strata 14, pages | clicks in Chrome on the real pages and engine, invented market, a stand-in for Claude | ‹browser› |
+| Strata 14, pages | clicks in Chrome on the real pages and engine, invented market, a stand-in for Claude | 226 of 226 passed |
 | Strata 14, page logic | small tests without a browser | 197 passed |
 | Strata 14, the Mac application | test copies opened and quit by macOS itself | 69 of 70 passed. The last expected the wrong program name for this Mac's Python, and fails here in Strata 13 too; the test is corrected and passes |
 | Strata 13, untouched, for comparison | the same, on this Mac | engine 4,926 passed, 1 failed (it fails only from 22 to 28 December; corrected); pages 164 passed |

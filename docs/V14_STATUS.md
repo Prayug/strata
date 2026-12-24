@@ -14,7 +14,7 @@ All checks use an invented market made by a script. The page *Check the numbers*
 | New frame, Ask, Library, results, trades, comparison, Futures, Account rules, Lab findings, Settings, Data; one look for the older tools | done |
 | Practice (hidden sessions), start to review | done |
 | Corrections: saved results, options, futures, offline, assistant (engine 7.3.0) | done |
-| Speed (2.5 to 7 times faster on the same work) | done; 38 plan shapes give the same output with and without it (to be repeated on the final revision) |
+| Speed (1.8 to 5 times faster on the same work, table in the report) | done; 38 of 38 plan shapes give the same output with and without it on the final code |
 | Check the numbers; the lab takes questions again beside its closed record; follow an answer forward | done |
 | Three independent reviews: 98, 67 and 15 findings | all repaired and merged; what became of them is in the report |
 | Fourth reading, by two readers on `1ec32b5`: 24 findings, 10 of them small | all repaired, `bdda392` to `c2223d4` |
