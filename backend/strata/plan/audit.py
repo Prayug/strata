@@ -1186,7 +1186,9 @@ def _expirations(trades, per, info, data: _Data, sampled) -> dict:
             if not exps:
                 unchecked = True
                 continue
-            exps = [x for x in exps if x >= d]
+            # an option that ends at the very moment of the entry cannot be bought: at Friday's close, this Friday's is not "the one nearest 3 days out"
+            gone = _minute(int(t.get("signal_ts") or t["entry_ts"])) >= _close_minute(d)
+            exps = [x for x in exps if x >= d and not (gone and _session_on_or_before(x) == d)]
             if got not in exps:
                 probs.append(f"leg {pl_.id} expires {got}, which is not stored for {d}")
                 continue

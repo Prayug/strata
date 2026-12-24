@@ -539,7 +539,7 @@ def at_the_close(tmp_path: Path, days: list[date], spot, quotes: list[tuple]) ->
     st.upsert_symbol(SymbolMeta(symbol="SPY", kind="etf", multiplier=100.0))
     fx.write_minutes(st, "SPY", [cal.prev_trading_day(days[0])] + days, lambda d, i: spot(d))
     for d in days:
-        end = et_epoch(d, "16:00")
+        end = int(cal.session_bounds(d)[1].timestamp())  # 13:00 on 3 July 2024
         rows = [{"ts": end, "expiration": e, "strike": float(k), "right": r, "bid": bid, "ask": ask, "bid_size": 100, "ask_size": 100, "volume": 10, "open_interest": 10, "iv": 0.2, "delta": 0.5 if r == "C" else -0.5,
                  "gamma": 0.0, "theta": 0.0, "vega": 0.0, "underlying_price": spot(d), "quote_ts": end} for x, e, k, r, bid, ask in quotes if x == d]
         df = pl.DataFrame(rows).with_columns([pl.from_epoch(c, time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")) for c in ("ts", "quote_ts")])
@@ -561,3 +561,60 @@ def test_the_costs_of_a_covered_call_are_one_number_everywhere(tmp_path):
     assert [round(x, 2) for x in (f["net_pnl"], f["slippage"], f["commissions"], f["total_costs"])] == [78.0, 20.0, 2.0, 22.0]
     assert [round(line[k], 2) for k in ("before_costs", "slippage", "commissions", "net")] == [100.0, 20.0, 2.0, 78.0]
     assert [round(row[k], 2) for k in ("before_costs", "slippage", "commissions", "pnl")] == [100.0, 20.0, 2.0, 78.0]
+
+
+# ============================================================================ the last entries before the stored prices end
+TO_JULY = cal.trading_days(date(2024, 6, 24), date(2024, 7, 12))  # fourteen sessions; 4 July is a holiday
+FRIDAYS = [date(2024, 6, 28), date(2024, 7, 5), date(2024, 7, 12), date(2024, 7, 19), date(2024, 7, 26)]
+
+
+@pytest.mark.parametrize("exits", [{"hold_to_expiration": True}, {"time": "close", "sessions_later": 12}, {"time": "close", "on_expiration_day": True}], ids=["held", "twelve sessions", "on its last day"])
+def test_a_position_that_ends_inside_the_stored_prices_is_a_trade(tmp_path, exits):
+    """Only Fridays are listed. The one nearest 14 days out is 5 July from 24 June (three days off, 12 July is four), and 12 July from 25, 26, 27, 28 June and 1 July; from
+    2 July on it is 19 July. The prices end on 12 July, so six positions end inside them and eight do not. Each call costs 5.00 and is worth 500.11 - 500 = 0.11
+    at its end, also where the plan would sell it later than that: -489."""
+    quotes = [(d, e, k, r, 4.90, 5.00) for d in TO_JULY for e in FRIDAYS if e >= d for k in (490, 495, 500, 505, 510) for r in "CP"]
+    rec = fx.run(at_the_close(tmp_path, TO_JULY, lambda d: 500.11, quotes), fx.plan(period={"start": TO_JULY[0].isoformat(), "end": TO_JULY[-1].isoformat()}, prices="end_of_day", exits=exits,
+                 legs=[leg(days={"days": 14, "pick": "nearest"})], entry={"at": ["close"], "max_open": 20}), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    assert [(t["entry_date"], t["legs"][0]["expiration"], round(t["pnl"], 2)) for t in rec["_trades"]] == [
+        (d, e, -489.0) for d, e in [("2024-06-24", "2024-07-05")] + [(d, "2024-07-12") for d in ("2024-06-25", "2024-06-26", "2024-06-27", "2024-06-28", "2024-07-01")]]
+    assert [(x["count"], x["reason"]) for x in rec["entries"]["skipped"]] == [(8, "the position would still be open when the stored option prices end (2024-07-12)")]
+
+
+def test_an_intraday_position_that_ends_on_the_last_stored_day_is_a_trade(tmp_path):
+    """Every weekday is listed. The expiration nearest 3 days out: Thursday from Monday, Friday from Tuesday and, one day off, from Wednesday; Monday the 11th from Thursday
+    and Friday. The prices end on Friday the 8th, when the 500 call is worth 0.11: 1.11 less than the 1.22 paid."""
+    after = FIVE + [date(2024, 3, 11), date(2024, 3, 12)]
+    st = fx.build(tmp_path, FIVE, lambda d, i: 500.11, [(d, fx.hm(m), k, "C", e, 1.22) for d in FIVE for m in range(571, 961) for k in (499, 500, 501) for e in after if e >= d and (e - d).days <= 5])
+    rec = fx.run(st, fx.plan(period={"start": FIVE[0].isoformat(), "end": FIVE[-1].isoformat()}, legs=[leg(days={"days": 3, "pick": "nearest"})], entry={"at": ["10:00"], "max_open": 5},
+                             exits={"hold_to_expiration": True}), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    assert [(t["entry_date"][8:], t["legs"][0]["expiration"][8:], round(t["pnl"], 2)) for t in rec["_trades"]] == [("04", "07", -111.0), ("05", "08", -111.0), ("06", "08", -111.0)]
+    assert [(x["count"], x["reason"]) for x in rec["entries"]["skipped"]] == [(2, "the position would still be open when the stored option prices end (2024-03-08)")]
+
+
+def ask_at_the_close(tmp_path: Path, listed: list[date], days: int, exits: dict) -> dict:
+    quotes = [(d, e, k, r, 4.90, 5.00) for d in TO_JULY for e in listed if e >= d for k in (490, 495, 500, 505, 510) for r in "CP"]
+    return fx.run(at_the_close(tmp_path, TO_JULY, lambda d: 500.11, quotes), fx.plan(period={"start": TO_JULY[0].isoformat(), "end": TO_JULY[-1].isoformat()}, prices="end_of_day", exits=exits,
+                  legs=[leg(days={"days": days, "pick": "nearest"})], entry={"at": ["close"], "max_open": 20}), real_audit=True)
+
+
+@pytest.mark.parametrize("exits", [{"time": "close", "sessions_later": 1}, {"time": "close", "on_expiration_day": True}], ids=["next session", "on its last day"])
+def test_at_the_close_an_option_that_ends_that_day_is_not_the_nearest_one(tmp_path, exits):
+    """"The expiration nearest 3 days out", with Fridays only: this Friday's from Monday to Thursday, and next Friday's at Friday's close, when this one has ended. Bought at
+    5.00: sold at 4.90 the next session, -10, and -489 where that is its last day or it is held until then."""
+    rec = ask_at_the_close(tmp_path, FRIDAYS, 3, exits)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    taken = ["2024-06-28"] * 4 + ["2024-07-05"] * 4 + ["2024-07-12"] * 5
+    ends_next = {"2024-06-27", "2024-07-03", "2024-07-11"}
+    assert [(t["entry_date"], t["legs"][0]["expiration"], round(t["pnl"], 2)) for t in rec["_trades"]] == [
+        (d.isoformat(), e, -489.0 if "sessions_later" not in exits or d.isoformat() in ends_next else -10.0) for d, e in zip(TO_JULY[:13], taken)]
+    assert [(x["count"], x["reason"]) for x in rec["entries"]["skipped"]] == [(1, "the position would still be open when the stored option prices end (2024-07-12)")]
+
+
+def test_no_position_is_opened_that_the_stored_prices_cannot_close(tmp_path):
+    """Only 19 July and 16 August are listed: "nearest 14 days out" is 19 July on every session, a week after the prices end."""
+    rec = ask_at_the_close(tmp_path, [date(2024, 7, 19), date(2024, 8, 16)], 14, {"hold_to_expiration": True})
+    assert (rec["_trades"], rec.get("_unresolved") or []) == ([], [])
+    assert [(x["count"], x["reason"]) for x in rec["entries"]["skipped"]] == [(14, "the position would still be open when the stored option prices end (2024-07-12)")]
