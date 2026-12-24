@@ -1457,6 +1457,30 @@ def test_a_result_whose_bars_were_replaced_says_so_in_the_library_and_to_the_ass
     assert told() == (None, None, None)
 
 
+def test_how_often_a_session_turns_against_the_one_before_it_is_counted_from_the_studys_own_days():
+    from strata.futures import words
+
+    def rec(moves: dict[str, list], windows=None):
+        rows = [{"trade_date": f"2026-10-{i + 1:02d}", "window": w, "change_points": c} for w, cs in moves.items() for i, c in enumerate(cs) if c is not None]
+        figures = {w: {"dates": sum(c is not None for c in cs), "mean_range_points": 100 + i, "up_days_percent": 50.0} for i, (w, cs) in enumerate(moves.items())}
+        return {"kind": "study", "status": "confirmed", "symbol": "NQ", "plan": {"measure": {"type": "sessions", "windows": windows or list(moves)}}, "figures": figures, "_rows": rows}
+    # five days: against, with, against, one that ended where it began (says nothing), and one without London
+    few = rec({"asia": [5, 5, -3, 0, 7], "london": [-1, 2, 4, 6, None]})
+    assert words.turns(few) == [{"before": "asia", "session": "london", "against": 2, "days": 3, "percent": 100 * 2 / 3, "range": None}]
+    assert words.conclusion(few)["second"] == "London went against Asia on 2 of 3 days (66.7%)."           # too few days to hold it against a coin
+    # the order is the trading day's, whichever was asked for first, and a range of the whole day is no session of its own
+    many = rec({"rth": [1] * 20, "london": [1, -1] * 10, "asia": [1] * 20})
+    assert [(t["before"], t["session"], t["against"], t["days"]) for t in words.turns(many)] == [("asia", "london", 10, 20)]
+    two = rec({"london": [1, -1] * 10, "asia": [1] * 20})
+    assert words.conclusion(two)["second"] == "London went against Asia on 10 of 20 days (50.0%), about as often as a coin would."
+    assert words.conclusion(rec({"asia": [1] * 20, "london": [-1] * 18 + [1] * 2}))["second"] == "London went against Asia on 18 of 20 days (90.0%), more often than a coin would."
+    # more than two: each against the one before it, in the chart; the sentence stays with how often each ended higher
+    four = rec({"asia": [1] * 20, "london": [-1] * 20, "ny_morning": [-1] * 20, "ny_afternoon": [1] * 20})
+    assert [(t["session"], t["against"]) for t in words.turns(four)] == [("london", 20), ("ny_morning", 0), ("ny_afternoon", 20)]
+    assert words.conclusion(four)["second"].startswith("It ended higher than it began on ")
+    assert words.turns({**few, "status": "withheld"}) == [] and words.turns({**few, "_rows": None}) == []
+
+
 def test_without_a_likely_range_nothing_is_said_to_happen_more_often_than_chance():
     from strata.futures import words
     levels = {"type": "level_break", "of": "asia", "side": "high", "watch": {"start": "03:00", "end": "16:00"}, "continuation": {"points": 50.0}, "reversal_to": "opposite_extreme"}

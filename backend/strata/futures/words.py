@@ -9,6 +9,7 @@ from typing import Any
 
 from strata.futures import types as T
 from strata.plan.insight import day_words
+from strata.plan.stats import wilson
 from strata.plan.words import after_costs, alike, money, none_counted
 
 SESSION = {"asia": "Asia", "london": "London", "ny_morning": "the New York morning", "ny_afternoon": "the New York afternoon", "rth": "regular hours", "eth": "the full trading day"}
@@ -24,6 +25,10 @@ def _n(n: int, one: str, many: str | None = None) -> str:
 
 def _num(x: float) -> str:
     return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
 
 
 def _pair(iv: Any) -> tuple[float, float] | None:
@@ -133,6 +138,34 @@ def _unknown(both: int, entries: int, low: float | None, high: float | None, min
     return out
 
 
+IN_A_DAY = ("asia", "london", "ny_morning", "ny_afternoon")  # one after the other in a trading day, none inside another
+FEW_TURNS = 15  # days; under it a share is not held against a coin
+
+
+def turns(r: dict) -> list[dict]:
+    """How often each session asked for went against the one asked for before it, counted from the study's own days: those on which both are stored
+    and neither ended exactly where it began. `range` is the 95% range of the share, on the days taken as independent of each other."""
+    if ((r.get("plan") or {}).get("measure") or {}).get("type") != "sessions" or r.get("status") != "confirmed":
+        return []
+    moved: dict[str, dict[str, float]] = {}
+    for x in r.get("_rows") or []:
+        if x.get("window") in IN_A_DAY and x.get("change_points"):
+            moved.setdefault(x["window"], {})[x["trade_date"]] = x["change_points"]
+    out, asked = [], [k for k in IN_A_DAY if k in moved]
+    for a, b in zip(asked, asked[1:]):
+        both = moved[a].keys() & moved[b].keys()
+        if both:
+            k, n = sum((moved[a][d] > 0) != (moved[b][d] > 0) for d in both), len(both)
+            out.append({"before": a, "session": b, "against": k, "days": n, "percent": 100 * k / n, "range": list(wilson(k, n)) if n >= FEW_TURNS else None})
+    return out
+
+
+def _turn_words(t: dict) -> str:
+    than = _against(t["percent"], tuple(t["range"]), 50.0) if t["range"] else None
+    return (f"{_cap(SESSION[t['session']])} went against {SESSION[t['before']]} on {t['against']:,} of {_n(t['days'], 'day')} ({_pct(t['percent'])})"
+            + (f", {than} a coin would." if than else "."))
+
+
 def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     rows = sorted(((k, v) for k, v in f.items() if isinstance(v, dict) and v.get("mean_range_points") is not None), key=lambda kv: -kv[1]["mean_range_points"])
     if not rows:
@@ -143,8 +176,10 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     low = rows[-1]
     lead += f", against {low[1]['mean_range_points']:,.0f} in {SESSION.get(low[0], low[0])}." if len(rows) > 1 else "."
     ups = [(k, x["up_days_percent"], x.get("dates") or 0) for k, x in rows if x.get("up_days_percent") is not None]
-    second = None
-    if ups:
+    second, turned = None, turns(r)
+    if len(turned) == 1 and len(rows) == 2:  # two sessions held against each other: whether the later one turns round; how often each ended higher is in the chart
+        second = _turn_words(turned[0])
+    elif ups:
         second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days in {SESSION.get(k, k)}" for k, p, _ in ups) + "."
     # a session asked for that has no bars at all is said beside the figures: a list of two would pass for the answer about four
     gone = [SESSION.get(k, k) for k, v in f.items() if isinstance(v, dict) and v.get("dates") == 0]

@@ -97,6 +97,8 @@ export interface FResult {
   intervals?: Record<string, [number, number] | null> | null; baseline?: Record<string, any> | null; trade_dates?: { in_period: number; used: number } | null;
   left_out?: Record<string, number>; left_out_examples?: Record<string, string[]>; difference?: Record<string, any> | null;
   rows_total?: number; rows?: Record<string, any>[]; study_notes?: string[] | null; measure?: string;
+  /** how often a session went against the one before it in the trading day, on the days both are stored (absent on older servers) */
+  turns?: { before: string; session: string; against: number; days: number; percent: number; range: [number, number] | null }[];
 }
 /** Unix seconds, open, high, low, close, volume. */
 export type CandleBar = [number, number, number, number, number, number];

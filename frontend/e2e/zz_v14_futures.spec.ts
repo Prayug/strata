@@ -84,6 +84,24 @@ test("+40 before -20 is counted as by hand, and so is +50", async ({ page }) => 
   await says(page, "result-why", "1 entry reached neither level in time.");
 });
 
+test("the same question typed is the same calculation, on Futures and on Ask, and one that is not understood is sent nowhere", async ({ page }) => {
+  const id = await ask(page, "/futures"), typed = "How often does NQ go +40 before -20 from 09:30 to 16:00 New York?";
+  for (const [address, box] of [["/futures", "futures-ask-input"], ["/", "home-ask"]]) {
+    await page.goto(address);
+    await page.getByTestId(box).fill(typed);
+    await page.getByTestId(box).press("Enter");
+    await page.waitForURL(new RegExp(`/r/${id}`), { timeout: 60_000 });
+  }
+  const runs: string[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /plan\/(run|batch)|claude-code\/ask|\/ask\//.test(r.url())) runs.push(r.url()); });
+  await page.goto("/");
+  await page.getByTestId("home-ask").fill("How long does NQ usually take to move 10 points after 09:30?");
+  await page.getByTestId("home-ask").press("Enter");
+  await expect(page.getByTestId("ask-note")).toContainText("but not this one. Your question is still here.");
+  await expect(page.getByTestId("unread")).toContainText("On Futures you can ask about NQ by filling in fields");
+  expect(runs).toEqual([]);
+});
+
 test("the trades of those levels add up to the cent, and the bar that cannot tell is said with what it is worth", async ({ page }) => {
   await page.goto("/futures?do=test");
   await expect(page.getByTestId("futures-money")).toHaveText("After costs a stop is -$409.50 and a target +$795.50: the target has to come first 34.0% of the time to break even.");

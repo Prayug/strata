@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from strata.data.store import DatasetKey
 from strata.futures import changed, sides, specs
 from strata.futures import types as T
+from strata.futures import words as FW
 from strata.futures.run import SHORT_HISTORY_DATES
 
 NYZ = ZoneInfo("America/New_York")
@@ -700,7 +701,7 @@ def result_page(rid: str) -> dict:
         head.update({"figures": rec.get("figures"), "intervals": rec.get("intervals"), "baseline": rec.get("baseline"), "trade_dates": rec.get("trade_dates"),
                      "left_out": rec.get("left_out") or {}, "left_out_examples": rec.get("left_out_examples") or {}, "difference": rec.get("difference"),
                      "rows_total": len(rec.get("_rows") or []), "rows": (rec.get("_rows") or [])[:5000], "study_notes": rec.get("study_notes"),
-                     "measure": ((rec.get("plan") or {}).get("measure") or {}).get("type")})
+                     "measure": ((rec.get("plan") or {}).get("measure") or {}).get("type"), "turns": FW.turns(rec)})
     return head
 
 

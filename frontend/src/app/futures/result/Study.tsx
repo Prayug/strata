@@ -77,7 +77,10 @@ function Top({ r, chance }: { r: FResult; chance: boolean }) {
   if (r.measure === "sessions") {
     const rows = Object.entries(f).filter(([, x]) => x && ok((x as Raw).mean_range_points)) as [string, Raw][];
     return two(
-      <><h2 className="pane-t">How far it travelled, from high to low</h2><Sizes rows={rows.map(([k, x]) => ({ key: k, label: NAME[k] ?? k, value: x.mean_range_points, range: iv(r, `mean_range_points:${k}`), hint: `${plural(x.dates, "day")}; half of them under ${pts(x.median_range_points)} points` }))} unit="points" /></>,
+      <><h2 className="pane-t">How far it travelled, from high to low</h2><Sizes rows={rows.map(([k, x]) => ({ key: k, label: NAME[k] ?? k, value: x.mean_range_points, range: iv(r, `mean_range_points:${k}`), hint: `${plural(x.dates, "day")}; half of them under ${pts(x.median_range_points)} points` }))} unit="points" />
+        {!!r.turns?.length && <><h2 className="pane-t again">How often it went against the session before</h2>
+          <Odds testid="futures-turns" rows={r.turns.map((t) => odd(`${t.session}-turn`, `${NAME[t.session] ?? t.session} after ${NAME[t.before] ?? t.before}`, t.against, t.days, t.percent, "asked", t.range))} against={{ label: "a coin", percent: 50 }}
+            note="One ended higher than it began and the other lower, on the days both are stored." /></>}</>,
       <><h2 className="pane-t">How often it ended higher than it began</h2><Odds rows={rows.map(([k, x]) => odd(k, NAME[k] ?? k, Math.round((x.up_days_percent * x.dates) / 100), x.dates, x.up_days_percent, "asked"))} against={{ label: "a coin", percent: 50 }} testid="futures-up" note="From each session’s first price to its last. Near the dashed line it leaned neither way." /></>,
     );
   }

@@ -12,6 +12,7 @@ import { Problem } from "@/pages/v12/ui";
 import { startNotebook } from "@/pages/v8/data";
 import { AskBox, type AskBoxHandle } from "./AskBox";
 import { useOverview, type Overview } from "./futures/api";
+import { aboutFutures, futuresPlan } from "./futures/read";
 import { Fields, type Field } from "./Fields";
 import { useRun } from "./run";
 import { Running } from "./Running";
@@ -62,8 +63,9 @@ export default function Home() {
     setUnread(null);
     if (run.running) throw new Error("The question before this one is still being calculated. This one was not started.");
     const b = await api.post<BuiltStarter>("/api/plan/read", { question: text });
-    if (!b.id) { setUnread(text); throw new Error("Strata can read its ready questions, also with other numbers in them, but not this one."); }
-    if (!(await run.start("typed", () => ({ plans: b.plans, labels: b.labels, question: text })))) throw new Error("It was not answered.");
+    const plan = b.id ? null : futuresPlan(text, futures.data ?? (await futures.refetch()).data);      // or one of the Futures page's own questions
+    if (!b.id && !plan) { setUnread(text); throw new Error("Strata's own reader knows its ready questions and those of the Futures page, also with other numbers in them, but not this one."); }
+    if (!(await run.start("typed", () => ({ plans: plan ? [plan] : b.plans, labels: b.labels, question: text })))) throw new Error("It was not answered.");
   };
 
   return (
@@ -72,7 +74,7 @@ export default function Home() {
       <AskBox ref={box} big autoFocus draft="home" testid="home-ask" onClaude={ask} onOther={read}
         placeholder="How often did SPY's opening five-minute candle predict the rest of the day?" />
       {run.running === "typed" && <Running />}
-      {unread && <p className="who" data-testid="unread">Two others may: Claude Code, {chosen ? "once it is signed in and ready" : "if you choose it above"}, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
+      {unread && <p className="who" data-testid="unread">{aboutFutures(unread, futures.data) && (has.length ? <>On <Link to="/futures">Futures</Link> you can ask about {listed(has)} by filling in fields: levels, sessions, breakouts and single trades. </> : <>No futures prices are stored on this Mac yet: <Link to="/futures">Futures</Link> says how to add them. </>)}Others may read it as it is: Claude Code, {chosen ? "once it is signed in and ready" : "if you choose it above"}, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
       {run.error && <Problem testid="home-run-error">{run.error}</Problem>}
 
       {none ? <NoData sample={!!futures.data?.sample?.files} /> : lines.length > 0 && (

@@ -2221,7 +2221,8 @@ class Toolkit:
         with self.working("lab", title, can_stop=False) if what else contextlib.nullcontext():
             # where the lab's record is closed, new research goes into the owner's own beside it and is counted with it
             lab = OL.for_action(LT.lab_for(self), action, kw)
-            if action in ("start", "run_family", "validate"):
+            needs = next(t for t in LT.LAB_TOOLS if t["name"] == f"lab_{action}")["parameters"].get("required", [])
+            if action in ("start", "run_family", "validate") and all(kw.get(k) not in (None, "") for k in needs):  # what the call itself lacks is said first, below
                 try:
                     OL.prices(lab)
                 except LabError as e:

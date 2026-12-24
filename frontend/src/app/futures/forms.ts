@@ -124,6 +124,12 @@ export function planOf(form: FormId, v: Values): Plan {
   };
 }
 
+/** The same plan as it can be asked of what is stored: dates from before the contract was the front month are read only by a plan that says from when. */
+export function askedOf(form: FormId, v: Values, o: Overview): Plan {
+  const span = spanOf(o, v.symbol, v.bars);
+  return planOf(form, span?.named && !v.from ? { ...v, from: span.first } : v);
+}
+
 /** The field a refusal is about, so that it is said beside it. */
 export function fieldOf(form: FormId, path: string): string | null {
   const table: [RegExp, string][] = [[/entries|entry/, "at"], [/horizon|flat_at/, "until"], [/target/, "target"], [/stop/, "stop"], [/bar_minutes/, "bars"], [/period.*end/, "to"], [/period/, "from"], [/symbol|series/, "symbol"],

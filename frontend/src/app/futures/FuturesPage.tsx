@@ -16,7 +16,9 @@ import { useRun } from "../run";
 import { useLoadSample, useOverview, type Overview } from "./api";
 import { Import } from "./Import";
 import { Running } from "../Running";
-import { BACK, barSizes, besideDays, CLOCKS, defaultsOf, dollarsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
+import { useWho } from "../who";
+import { askedOf, BACK, barSizes, besideDays, CLOCKS, defaultsOf, dollarsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
+import { futuresPlan, ownExamples } from "./read";
 import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
@@ -105,7 +107,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
   const [check, setCheck] = useState<{ of: string; answer: CheckAnswer } | null>(null);
   const bad = unread(form, v), wrong = Object.keys(bad).length > 0;
   const span = spanOf(o, v.symbol, v.bars);
-  const plan = useMemo(() => (wrong ? null : planOf(form, span?.named && !v.from ? { ...v, from: span.first } : v)), [form, JSON.stringify(v), wrong, span?.first]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => (wrong ? null : askedOf(form, v, o)), [form, JSON.stringify(v), wrong, span?.first]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = JSON.stringify(plan), rested = useRested(now, resting);
   useEffect(() => {
     if (off || !plan || rested !== now) return;
@@ -219,13 +221,23 @@ function examples(o: Overview): string[] {
 }
 
 function OwnWords({ o }: { o: Overview }) {
-  const nav = useNavigate(), box = useRef<AskBoxHandle>(null);
+  const nav = useNavigate(), box = useRef<AskBoxHandle>(null), run = useRun(), { params } = useChoice(), { who } = useWho();
+  // without an assistant: the questions of the forms above, in words. The contract chosen there is the one meant when none is named
+  const read = async (text: string) => {
+    run.clear();
+    if (run.running) throw new Error("The question before this one is still being calculated. This one was not started.");
+    const plan = futuresPlan(text, o, params.get("symbol") ?? defaultsOf("first", o).symbol);
+    if (!plan) throw new Error("Strata's own reader knows the questions of the four forms above, also with other numbers in them, but not this one.");
+    if (!(await run.start("typed", () => ({ plans: [plan], question: text })))) throw new Error("It was not answered.");
+  };
   return (
     <section className="fut-words" data-testid="futures-ask">
       <h2 className="home-sec">Or ask in your own words</h2>
       <AskBox ref={box} draft="futures" testid="futures-ask-input" rows={2} placeholder="Try NQ from 06:30 Pacific with a 20-point stop. Does the side matter?"
-        onClaude={async (t, request) => { const r = await askClaudeCode(t, null, request); nav(`/c/${r.conversation}`); }} />
-      <ul className="fut-try" data-testid="futures-examples" aria-label="Examples">{examples(o).map((e) => <li key={e}><button className="lnk quiet" onClick={() => box.current?.fill(e)} data-testid="futures-example">{e}</button></li>)}</ul>
+        onClaude={async (t, request) => { const r = await askClaudeCode(t, null, request); nav(`/c/${r.conversation}`); }} onOther={read} />
+      {run.running && <Running />}
+      {run.error && <p className="fld-problem" role="alert" data-testid="futures-typed-failure">{cap(run.error)}</p>}
+      <ul className="fut-try" data-testid="futures-examples" aria-label="Examples">{(who.state === "claude" ? examples(o) : ownExamples(o)).map((e) => <li key={e}><button className="lnk quiet" onClick={() => box.current?.fill(e)} data-testid="futures-example">{e}</button></li>)}</ul>
     </section>
   );
 }

@@ -216,6 +216,7 @@
 .odds-ag i { display: inline-block; width: 14px; height: 0; margin-right: 7px; vertical-align: middle; border-top: 1px dashed var(--mute); }
 .res-body > section:first-child:not(.desk) { margin-top: 26px; }
 .pane-t { margin: 0 0 10px; font-size: 14px; font-weight: 600; min-height: 26px; }
+.pane-t.again { margin-top: 24px; }
 .cnt-row { display: grid; grid-template-columns: 126px minmax(0, 1fr) 34px 46px; align-items: center; column-gap: 12px; width: 100%; min-height: 32px; padding: 0; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--paper-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .cnt[data-after] .cnt-row { grid-template-columns: 126px minmax(0, 1fr) 34px 46px 92px; }
 .cnt-row:first-child { border-top: 0; }
