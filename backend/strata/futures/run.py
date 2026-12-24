@@ -141,11 +141,12 @@ def _study(rec, node, frame, info, spec, fs, read) -> None:
     rec["notes"] = notes(rec, info, rec["quality"])
 
 
-def _backtest(rec, node, frame, info, spec, fs, read) -> None:
-    """Writes the backtest into `rec`, and into `read` the other bars it read."""
+def _backtest(rec, node, frame, info, spec, fs, read: dict | None = None) -> None:
+    """Writes the backtest into `rec`, and into `read`, when it is given, the other bars it read."""
     from strata.futures import engine
     finer, rec["finer"] = _finer(node, frame, info, fs)
-    read["finer"] = finer[1] if finer else None
+    if read is not None:
+        read["finer"] = finer[1] if finer else None
     try:
         out = engine.run(frame, info, spec, node, finer)
     except Exception as e:
