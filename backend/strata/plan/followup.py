@@ -267,7 +267,7 @@ _FUTURES: list[tuple[re.Pattern, Callable]] = [(re.compile(r), f) for r, f in (
 def fields(plan: Any) -> list[dict]:
     """The values of a plan that have a name of their own: {"places" (a time of day read by several conditions is one field), "label",
     "section", "kind" (number, clock or choice), "value", and as it applies "before", "after", "options", "zone", "rule" (the place of the
-    target or stop it is the one number of)}."""
+    target or stop it is the one number of), "unsaid" (what holds when the plan says nothing there)}."""
     out: list[dict] = []
     clocks: dict[tuple, dict] = {}
     rules = [*_FUTURES, *_RULES] if str((plan or {}).get("kind") if isinstance(plan, dict) else "").startswith("futures_") else _RULES
@@ -317,6 +317,9 @@ def fields(plan: Any) -> list[dict]:
             for k, label, w in (("profit_target", "Take profit at", "gain"), ("stop_loss", "Stop at", "loss")):
                 if not plan["exits"].get(k):  # a rule the plan does without: "stop at none → 50% loss" when the other has one
                     out.append({"places": [("exits", k, "percent")], "label": label, "section": "Exits", "kind": "number", "value": None, "after": f"% {w}", "rule": ("exits", k)})
+        if rules is not _RULES and _get(plan, ("measure", "type")) == "level_break":  # left unsaid in a plan while the bar that breaks the level counts
+            out.append({"places": [("measure", "start")], "label": "Counting from", "section": "Study", "kind": "choice", "value": _get(plan, ("measure", "start")) or "break_bar", "unsaid": "break_bar",
+                        "of": ("measure", "type"), "options": {"break_bar": "the bar that breaks it", "after_break_bar": "the bar after it"}})
     return sorted(out, key=lambda f: _SECTIONS.index(f["section"]))
 
 
@@ -373,8 +376,8 @@ def _rest(plan: dict, known: list[dict]) -> dict:
     left out too: it is a note in words beside the plan, and changes nothing that is calculated."""
     q = {k: v for k, v in plan.items() if k not in ("symbol", "period", "series", "assumptions")}
     for f in known:
-        if f.get("rule"):
-            q = _with(q, f["rule"][:1], {k: v for k, v in (_get(q, f["rule"][:1]) or {}).items() if k != f["rule"][1]})
+        if gone := f.get("rule") or (f["places"][0] if f.get("unsaid") else None):  # there in one of the plans only
+            q = _with(q, gone[:1], {k: v for k, v in (_get(q, gone[:1]) or {}).items() if k != gone[1]})
         else:
             for place in f["places"]:
                 q = _with(q, place, None)
@@ -469,7 +472,7 @@ def changes(before: Any, after: Any, parts_before: Any = None, parts_after: Any 
             if f2 is f and _same(to, f["value"]):
                 continue
         else:
-            here = [_get(after, place) for place in f["places"]]
+            here = [x if (x := _get(after, place)) is not None else f.get("unsaid") for place in f["places"]]
             to, f2 = here[0], f
             if to is None or any(not _same(x, to) for x in here) or not _same(_get(before, f.get("of", ())) if f.get("of") else 0, _get(after, f["of"]) if f.get("of") else 0):
                 continue  # not there any more, changed in one of several places, or a number of another kind now: said by the plans' sentences

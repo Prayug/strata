@@ -75,6 +75,18 @@ def test_what_is_no_field_is_said_by_the_plans_own_sentences():
     assert FU.changes(after, before, [*said, {"path": "entry.where[2]", "text": "SPY at 09:31 is above its open"}], said) == ["without the condition \u201cSPY at 09:31 is above its open\u201d"]
 
 
+def test_what_a_plan_leaves_unsaid_is_compared_as_what_it_means():
+    """A breakout counts from the bar that breaks the level unless its plan says otherwise. Said or unsaid, that is the same plan."""
+    unsaid = DATA["plans"]["breakout"]
+    said, later = put(unsaid, ["measure", "start"], "break_bar"), put(unsaid, ["measure", "start"], "after_break_bar")
+    assert FU.changes(unsaid, said) == FU.changes(said, unsaid) == []
+    assert FU.changes(said, later) == ["counting from the bar that breaks it → the bar after it"]
+    assert FU.changes(later, unsaid) == ["counting from the bar after it → the bar that breaks it"]
+    # another study that has a "start" of its own, a time of day, is not told as a new value of this one
+    other = put(later, ["measure"], {"type": "opening_range", "start": {"clock": "09:30", "zone": "America/New_York"}, "minutes": 30, "until": {"clock": "16:00", "zone": "America/New_York"}})
+    assert not any(x.startswith("counting from") for x in FU.changes(later, other)) and FU.changes(later, other)
+
+
 # ----------------------------------------------------------------------------- the results of a conversation
 def record(rid: str, plan: dict, **more) -> dict:
     return {"result_id": rid, "kind": "study" if plan["kind"].endswith("study") else "backtest", "status": "confirmed", "headline": f"headline of {rid}", "plan": plan, "parts": [],
