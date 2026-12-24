@@ -503,3 +503,29 @@ def test_a_position_settled_as_a_whole_still_cannot_lose_more_than_its_maximum(t
     worse = [{**t, "pnl": t["pnl"] - 6.0} for t in rec["_trades"]]
     c = next(c for c in A.audit(p, worse, B.moments(p, st)["moments"], st)["checks"] if c["name"] == "maximum_loss")
     assert not c["ok"] and "held to expiration and lost 137.00, more than its maximum loss of 131.00" in c["examples"][0]
+
+
+# ============================================================================ an entry at 13:00 on a day that closes at 13:00
+HALF_DAY = date(2024, 11, 29)  # the Friday after Thanksgiving
+AROUND = [date(2024, 11, 26), date(2024, 11, 27), HALF_DAY, date(2024, 12, 2), date(2024, 12, 3)]
+
+
+def around_a_half_day(tmp_path: Path) -> MarketStore:
+    """The share stands at 500.11. A call costs its intrinsic value plus 2.00 when it expires the next session and plus 1.00 on its last day."""
+    after = {a: b for a, b in zip(AROUND, AROUND[1:] + [date(2024, 12, 4)])}
+    return fx.build(tmp_path, AROUND, lambda d, i: 500.11, [(d, fx.hm(m), k, "C", e, round(max(500.11 - k, 0) + (1.0 if e == d else 2.0), 2)) for d in AROUND
+                                                            for m in range(571, 571 + cal.session_minutes(d)) for k in range(497, 504) for e in (d, after[d])])
+
+
+@pytest.mark.parametrize("policy", [None, "keep_times", "exit_at_close", "skip_day"])
+@pytest.mark.parametrize("at", ["13:00", "12:59", {"clock": "10:00", "zone": "America/Los_Angeles"}], ids=["13:00", "12:59", "10:00 Pacific"])
+def test_an_entry_at_one_o_clock_is_a_result_also_when_the_period_holds_a_half_day(tmp_path, each_path, at, policy):
+    """The next session's 500 call is bought at 2.11 and sold at 10:00 on its last day at 1.11: -100 each. Friday's session ends at 13:00: that minute is its last, and
+    the day is left out only when the plan says so. The last entry, on 3 December, has no later session in the period's prices."""
+    rec = fx.run(around_a_half_day(tmp_path), fx.plan(period={"start": AROUND[0].isoformat(), "end": AROUND[-1].isoformat()}, legs=[leg(days={"sessions": 1})], entry={"at": [at], "max_open": 2},
+                                                      exits={"time": "10:00", "sessions_later": 1}, early_close=policy), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    entered = [d for d in AROUND[:4] if not (policy == "skip_day" and d == HALF_DAY)]
+    if policy == "skip_day":
+        entered.remove(AROUND[1])  # it would be sold on the half day
+    assert [(t["entry_date"], round(t["pnl"], 2)) for t in rec["_trades"]] == [(d.isoformat(), -100.0) for d in entered]

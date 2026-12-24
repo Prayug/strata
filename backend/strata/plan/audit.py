@@ -866,7 +866,6 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
 def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" = None, policy: str = "keep_times") -> dict:
     c = _Check("entries")
     partial = data.partial_sessions() if data is not None else set()
-    at_close = any(a.anchor == "close" and a.minutes == 0 for a in plan.entry.at)  # "close" means each session's own close
     n_new = n_bars = 0
     want: dict[tuple, int] = {}
     labels = {p.label.strip().lower(): p.label for p in positions}
@@ -893,8 +892,8 @@ def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" =
             why = f"a second trade at the moment {d} {_hhmm(m)}"
         elif fill - sig > MAX_FILL_DELAY or fill < sig:
             why = f"filled {fill - sig} seconds after its moment {d} {_hhmm(m)} (at most {MAX_FILL_DELAY} allowed)"
-        elif m > _close_minute(d) or (m == _close_minute(d) and _early(d) and not at_close):
-            why = f"opened on {d} at {_hhmm(m)}, at or after that session's close ({_hhmm(_close_minute(d))}): the moment does not exist that day"
+        elif m > _close_minute(d):  # the closing minute itself is the session's last, at 16:00 and on an early close at 13:00 alike
+            why = f"opened on {d} at {_hhmm(m)}, after that session's close ({_hhmm(_close_minute(d))}): the moment does not exist that day"
         elif d in partial:
             why = f"opened on {d}, a session whose option record is stored only in part, where no entry is taken"
         elif policy == "skip_day" and _early(d):
