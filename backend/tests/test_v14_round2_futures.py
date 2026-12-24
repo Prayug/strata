@@ -532,3 +532,10 @@ def test_a_trade_closed_in_two_parts_is_told_with_both_prices(tmp_path):
                           {"reason": "stop", "price": 20960.0, "contracts": 1, "time": "2026-11-02T15:05:00Z", "ny": "2026-11-02 10:05"}]
     assert t["exit_price"] == (21020.25 + 20960.0) / 2
     assert "parts" not in row(backtest())
+
+
+def test_the_assistant_is_told_what_the_weekdays_of_a_futures_plan_are():
+    """Asked for "Monday evenings at 18:30" it would otherwise test Sunday evenings (the engine's own answer: see the exact sentence above)."""
+    from strata.futures.guide import GUIDE
+    said = " ".join(GUIDE.split())
+    assert 'a trade at 18:30 on Monday evenings is "tue"' in said and "10 of them with a trade" in said and len(GUIDE.split()) < 1500
