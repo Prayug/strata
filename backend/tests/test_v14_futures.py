@@ -357,9 +357,9 @@ def test_finer_bars_with_a_missing_minute_do_not_settle_the_order():
         assert (only_trade(out)["exit_reason"], only_trade(out, "optimistic")["exit_reason"]) == ("stop", "target")
         # stop: 90.25 less a tick of slippage is 90.00, so -10.25 points x $20 - $4.50; target: +20 points x $20 - $4.50
         assert only_trade(out)["pnl"] == pytest.approx(-209.5) and only_trade(out, "optimistic")["pnl"] == pytest.approx(395.5)
-        assert only_trade(out)["ambiguous"] and out["conservative"]["ambiguous"] == {"bars": 1, "trades": 1, "resolved_with_finer_bars": 0}
-    # with every minute stored up to the one that reaches the target, the order is known: the minutes after it do not matter
-    whole = bars([(100, 101, 99, 100), (100, 121, 99, 120)], start="09:35", minutes=1)
+        assert only_trade(out)["ambiguous"] and out["conservative"]["ambiguous"] == {"bars": 1, "trades": 1, "resolved_with_finer_bars": 0, "finer_differ": 1}
+    # with every minute stored up to the one that reaches the target, and the bar's high and low among those stored, the order is known: 09:38 and 09:39 do not matter
+    whole = bars([(100, 101, 99, 100), (100, 121, 99, 120), (120, 120, 89, 100)], start="09:35", minutes=1)
     out = confirmed(f, p, finer=fine(whole))
     assert only_trade(out)["exit_reason"] == "target" and not only_trade(out)["ambiguous"] and out["conservative"]["ambiguous"]["resolved_with_finer_bars"] == 1
 

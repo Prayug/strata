@@ -150,7 +150,7 @@ def test_finer_bars_decide_the_order_and_then_both_conventions_agree():
     out = confirmed(f, plan(exits={"stop": 10, "targets": [{"distance": 20}]}), finer=(fine, info(1)))
     c, o = only_trade(out), only_trade(out, "optimistic")
     assert c["exit_reason"] == o["exit_reason"] == "target" and not c["ambiguous"]
-    assert out["conservative"]["ambiguous"] == {"bars": 1, "trades": 0, "resolved_with_finer_bars": 1}
+    assert out["conservative"]["ambiguous"] == {"bars": 1, "trades": 0, "resolved_with_finer_bars": 1, "finer_differ": 0}
     off = confirmed(f, plan(exits={"stop": 10, "targets": [{"distance": 20}]}, finer_bars=False), finer=(fine, info(1)))
     assert only_trade(off)["exit_reason"] == "stop"
 

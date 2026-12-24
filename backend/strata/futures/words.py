@@ -57,6 +57,20 @@ def _too_open(n: int, minutes: Any, finer: str | None = None) -> str:
         "." if finer else ": distances wider than a one-minute bar would leave fewer open." if minutes == 1 else f": finer bars would settle {'it' if n == 1 else 'more of them'}.")
 
 
+def not_these_bars(r: dict) -> str | None:
+    """Why stored finer bars left bars open that reached two levels: together they are other bars than those, so nothing was read from them."""
+    n, open_ = (r.get("ambiguous") or {}).get("finer_differ"), (r.get("ambiguous") or {}).get("bars", 0) - (r.get("ambiguous") or {}).get("resolved_with_finer_bars", 0)
+    if r.get("kind") == "study":
+        g = (r.get("figures") or {}).get("all") or {}
+        n, open_ = g.get("finer_bars_differ"), (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
+    if not n:
+        return None
+    size = T.BAR_SIZES[r["finer"]["res"]] // 60
+    which = ("this bar" if n == 1 else "these bars") if n >= open_ else f"{n:,} of these bars"
+    return (f"the stored {size}-minute bars show another high or low than {which}, so they were not used "
+            "(a minute is missing there, or that file holds other prices: another contract month, or adjusted ones)")
+
+
 def _distance(d: Any) -> str:
     d = d if isinstance(d, dict) else {"points": d} if isinstance(d, (int, float)) else {}
     for key, unit in (("points", "point"), ("ticks", "tick"), ("percent", "%"), ("atr", " average range")):
@@ -219,8 +233,11 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
     why = f"{lost:,} of {_n(broken, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
     than = _against(p, iv, base, g.get("continuation_percent_low"), g.get("continuation_percent_high")) if base is not None and iv else None
+    other = not_these_bars(r)
     if base is not None and iv and than is None:
-        base, why = None, f"{why} {_too_open(lost, minutes)}"
+        base, why = None, f"{why} {_too_open(lost, minutes, other)}"
+    if other:
+        why = f"{why} {_cap(other)}."
     lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {than} a price without any drift would do it." if than else "."
     # each end by itself: with both watched a day counts twice in "all", and "89% of 130" is no share of days
@@ -383,7 +400,8 @@ def _backtest(r: dict, f: dict) -> dict | None:
         flips = (other > 0) != (net > 0)
         why = (f"In {_n(both, 'trade')} one bar held both the stop and the target. {'It counts' if both == 1 else 'They count'} here as "
                f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {say(other)}"
-               + (", so these bars cannot say whether it makes or loses money." if flips else "."))
+               + (", so these bars cannot say whether it makes or loses money." if flips else ".")
+               + (f" {_cap(other)}." if (other := not_these_bars(r)) else ""))
     else:
         from strata.futures.run import no_range, trade_days
         iv, none = _pair((r.get("intervals") or {}).get("average_trade")), no_range(r)

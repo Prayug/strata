@@ -180,7 +180,9 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
   missing bars: told from the bars, no calendar is assumed). Inside the data an entry of `first_passage` that had reached a level
   before the bars stopped is known and counts; only one still undecided is left out (V14; before, it was counted as `neither`, which
   does not enter the percent). A backtest closes a trade there as `data_end_early` and names the dates.
-- Finer bars settle which of two levels came first only when none of them is missing up to that moment; a joined series uses each
+- Finer bars settle which of two levels came first only when none of them is missing up to that moment and together they show the bar's
+  own high and low, to the tick. Bars of other prices (another contract month, or adjusted ones) or without the minute that made one of
+  the two settle nothing: the answer says on how many bars, and both orders are given. A joined series uses each
   contract's own. A signal is filled at the next bar only when that begins within five minutes (or one bar); later it is skipped.
 - The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
   (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the

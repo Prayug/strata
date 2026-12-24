@@ -114,3 +114,69 @@ def test_a_stored_break_watched_from_later_is_marked_and_one_from_the_ranges_end
     late, at_once = ran(of_asia(), m), ran(of_asia(start={"clock": "15:00", "zone": "Asia/Tokyo"}), m)
     assert [s[:16] for s in told(late, "v14-futures-late-watch")] == ["May be affected:"] and not told(at_once, "v14-futures-late-watch")
     assert not told(ran(backtest(), m), "v14-futures-late-watch")
+
+
+# ----------------------------------------------------------------------------- finer bars settle a bar only when together they make it
+# Long at 21,000 at 10:00 with a stop 20 points below and a target 40 above. The 5-minute bar from 10:00 holds both; its minutes show the stop first.
+BOTH = {"10:00": (21000.0, 21040.0, 20980.0, 21000.0)}
+MINUTES = {"10:00": (21000.0, 21000.0, 20980.0, 21000.0), "10:01": (21000.0, 21001.0, 20999.0, 21000.0), "10:02": (21000.0, 21040.0, 21000.0, 21000.0)}
+FREE = dict(costs={"commission_per_side": 0, "slippage_ticks": 0})
+LEVELS = ("open", "high", "low", "close")
+
+
+def moved(df: pl.DataFrame, by: float) -> pl.DataFrame:
+    return df.with_columns(pl.col(*LEVELS) + by)
+
+
+def two_files(tmp_path, by: float | None, on=("2026-11-03", "2026-11-04"), minutes=MINUTES) -> dict:
+    """The backtest at 10:00 on five days, two of which hold both levels in one bar, with 1-minute bars whose prices lie `by` points away (None: without)."""
+    ds = days("2026-11-02", "2026-11-06")
+    five, one = drawn(ds, {d: BOTH for d in on}), drawn(ds, {d: minutes for d in on}, minutes=1)
+    m = of_bars(tmp_path / str(by), (5, five), *(() if by is None else ((1, moved(one, by)),)))
+    return ran(backtest(entry={"type": "at_time", "at": "10:00"}, **FREE), m)
+
+
+@pytest.mark.parametrize("by", [300.0, 25.0, 0.25, -0.25, -300.0])
+def test_minutes_of_another_price_settle_nothing_and_change_no_fill(tmp_path, by):
+    without, same, other = (two_files(tmp_path, x) for x in (None, 0.0, by))
+    assert same["ambiguous"] == {"bars": 2, "trades": 0, "resolved_with_finer_bars": 2, "finer_differ": 0} and same["figures"]["net_pnl"] == 2 * -20 * 20
+    assert other["_trades"] == without["_trades"] and other["bounds"] == without["bounds"]  # as if they were not stored: the stop, with the target beside it
+    assert other["ambiguous"] == {"bars": 2, "trades": 2, "resolved_with_finer_bars": 0, "finer_differ": 2}
+    assert without["ambiguous"]["finer_differ"] == 0
+    note = next(n for n in other["notes"] if "could not be put in order" in n)
+    assert note == ("2 bars that reached two levels could not be put in order, so both orders are given: the stored 1-minute bars show another high or low than these bars, so they "
+                    "were not used (a minute is missing there, or that file holds other prices: another contract month, or adjusted ones).")
+    said = words.conclusion(other)["why"]
+    assert said.startswith("In 2 trades one bar held both the stop and the target.") and "The stored 1-minute bars show another high or low than these bars, so they were not used" in said
+    assert "were not used" not in words.conclusion(without)["why"]
+
+
+def test_minutes_settle_a_bar_they_make_also_when_a_quiet_one_is_missing_after_the_decision(tmp_path):
+    ds = days("2026-11-02", "2026-11-06")
+    one = drawn(ds, {"2026-11-03": MINUTES}, minutes=1)
+    quiet = one.filter(pl.col("ts") != datetime(2026, 11, 3, 15, 4, tzinfo=UTC))      # 10:04: neither the high nor the low was made in it
+    lost = one.filter(pl.col("ts") != datetime(2026, 11, 3, 15, 2, tzinfo=UTC))       # 10:02 made the high: the minutes left do not make the bar
+    first = one.filter(pl.col("ts") != datetime(2026, 11, 3, 15, 0, tzinfo=UTC))      # 10:00 is missing: what came first is not known
+    for k, (part, bars) in enumerate(((quiet, (1, 0)), (lost, (0, 1)), (first, (0, 1)))):
+        r = ran(backtest(entry={"type": "at_time", "at": "10:00"}, **FREE), of_bars(tmp_path / str(k), (5, drawn(ds, {"2026-11-03": BOTH})), (1, part)))
+        assert (r["ambiguous"]["resolved_with_finer_bars"], r["ambiguous"]["finer_differ"]) == bars
+
+
+def test_a_break_is_not_ordered_by_minutes_of_another_price(tmp_path):
+    ds = days("2026-11-02", "2026-11-06")
+    # the first half hour is 20,999 to 21,001; the bar from 10:00 breaks the high and touches 20,981: its minutes show the touch first, then the break, then 20 further
+    wide = {"10:00": (21000.0, 21021.0, 20981.0, 21021.0)}
+    ordered = {"10:00": (21000.0, 21000.0, 20981.0, 21000.0), "10:01": (21000.0, 21021.0, 21000.0, 21021.0), "10:02": (21021.0,) * 4, "10:03": (21021.0,) * 4, "10:04": (21021.0,) * 4}
+    p = study({"type": "level_break", "of": {"start": "09:30", "end": "10:00"}, "side": "high", "watch": {"start": "10:00", "end": "16:00"}, "continuation": 20, "reversal_to": "distance",
+               "reversal": 20})
+    out = {}
+    for by in (None, 0.0, 25.0, -0.25):
+        files = [(5, drawn(ds, {"2026-11-03": wide}))] + ([] if by is None else [(1, moved(drawn(ds, {"2026-11-03": ordered}, minutes=1), by))])
+        r = out[by] = ran(p, of_bars(tmp_path / str(by), *files))
+        assert r["status"] == "confirmed"
+    g = {k: r["figures"]["high"] for k, r in out.items()}
+    assert (g[0.0]["continuation_first"], g[0.0]["ordered_with_finer_bars"], g[0.0]["finer_bars_differ"]) == (1, 1, 0)
+    for by in (25.0, -0.25):
+        assert (g[by]["undecided_in_break_bar"], g[by]["ordered_with_finer_bars"], g[by]["finer_bars_differ"]) == (1, 0, 1)
+        assert g[None] == {**g[by], "finer_bars_differ": 0}
+        assert any("show another high or low than this bar, so they were not used" in n for n in out[by]["notes"])

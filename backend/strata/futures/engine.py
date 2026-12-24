@@ -159,7 +159,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
     avg, entered, max_q = t.avg, t.q, t.q
     fills = [{"time": _iso_us(b.ts[i0]), "price": avg, "contracts": t.q, "reason": t.reason, "slippage": slip * tv * t.q, "commission": comm * t.q}]
     marks: list[dict] = []
-    amb = resolved = late_adds = 0
+    amb = resolved = differ = late_adds = 0
     trade_amb = False
     # the bar at whose close a time exit falls, and its reason
     te, why = ctx["time_exit"](i0)
@@ -271,10 +271,15 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
         if res == "ambiguous":
             amb += 1
             settled = False
-            if finer is not None:
+            j, z = (int(x) for x in np.searchsorted(finer.ts, [b.ts[i], b.end[i]], side="left")) if finer is not None else (0, 0)
+            if j < z and not (abs(finer.h[j:z].max() - b.h[i]) < tick / 2 and abs(finer.l[j:z].min() - b.l[i]) < tick / 2):
+                # together they are another bar: a minute that made its high or its low is missing, or the file is of another price (another contract
+                # month, adjusted prices), where the stop and the target of this trade mean nothing
+                differ += 1
+            elif j < z:
                 # finer bars say what came first only while none is missing: from this bar's start on each must follow the one before it, and
                 # together they must close the trade, as the bar itself says one of its two levels did
-                j, due_ts, whole = int(np.searchsorted(finer.ts, b.ts[i], side="left")), b.ts[i], True
+                due_ts, whole = b.ts[i], True
                 while whole and qty > 0 and due_ts < b.end[i]:
                     if j >= finer.n or finer.ts[j] != due_ts:
                         whole = False
@@ -339,7 +344,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
     xq = sum(f["contracts"] for f in exits)
     return {"exit_i": i, "fills": fills, "marks": marks, "gross": gross, "pnl": pnl, "commission": comm_paid, "slippage": slip_paid,
             "exit_reason": exits[-1]["reason"], "exit_price": sum(f["price"] * f["contracts"] for f in exits) / xq,
-            "max_q": max_q, "entry_price": sum(f["price"] * f["contracts"] for f in ins) / sum(f["contracts"] for f in ins), "amb_bars": amb, "resolved": resolved, "ambiguous": trade_amb, "late_adds": late_adds, "close_series": [m["close"] for m in marks]}
+            "max_q": max_q, "entry_price": sum(f["price"] * f["contracts"] for f in ins) / sum(f["contracts"] for f in ins), "amb_bars": amb, "resolved": resolved, "differ": differ, "ambiguous": trade_amb, "late_adds": late_adds, "close_series": [m["close"] for m in marks]}
 
 
 def simulate(frame, info, spec, plan, convention: str = "conservative", finer=None, only: set[str] | None = None) -> T.EngineResult:
@@ -638,11 +643,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         carried = [(t, r) for (t, r) in carried + new if r["exit_i"] > z]
 
     out_trades = []
-    amb_bars = resolved = 0
+    amb_bars = resolved = differ = 0
     successor = {t.link: t.id for t, _ in trades if t.link is not None}
     for t, r in sorted(trades, key=lambda x: x[0].id):
         amb_bars += r["amb_bars"]
         resolved += r["resolved"]
+        differ += r["differ"]
         e = r["exit_i"]
         marks = r["marks"]
         out_trades.append({
@@ -683,7 +689,8 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         notes.append(f"contracts were not added {late_adds} time{'s' if late_adds != 1 else ''}, because no bar followed the move within five minutes")
     return {"convention": convention, "trades": out_trades, "skipped": skipped, "skipped_counts": counts,
             "entries_due": len(out_trades) + len(skipped),
-            "ambiguous": {"bars": amb_bars, "trades": sum(1 for x in out_trades if x["ambiguous"]), "resolved_with_finer_bars": resolved},
+            "ambiguous": {"bars": amb_bars, "trades": sum(1 for x in out_trades if x["ambiguous"]), "resolved_with_finer_bars": resolved,
+                          "finer_differ": differ},  # left open because the finer bars stored there are together another bar
             "equity": equity, "notes": notes}
 
 

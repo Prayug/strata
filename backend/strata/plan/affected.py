@@ -1175,8 +1175,8 @@ FIXES: tuple[Fix, ...] = (
     Fix("v14-futures-after-flat", "7.3.0", ("future",), _futures_after_flat,
         "Some of its trades were entered at or after its own flat time and could run to 17:00 New York time; such entries are left out now, so its trades and figures differ."),
     Fix("v14-futures-finer-holes", "7.3.0", ("future",), lambda rec: None if (rec.get("ambiguous") or {}).get("resolved_with_finer_bars") else False,
-        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment; before, a hole in them could name the wrong one, so a trade "
-        "can have ended the other way."),
+        "Finer bars now settle which of two levels came first only when none of them is missing up to that moment and together they show the bar's own high and low; before, a hole in "
+        "them, or a file of other prices, could name the wrong one or a price that was never there, so a trade can have ended the other way or for another amount."),
     Fix("v14-futures-joined-finer", "7.3.0", ("future",),
         lambda rec: None if (rec.get("series") or {}).get("kind") == "built_continuous" and (rec.get("ambiguous") or {}).get("bars") else False,
         "Bars of a series joined from contracts that reached both levels are now settled with the finer bars stored for each contract; before, they were left undecided."),

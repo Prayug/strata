@@ -338,7 +338,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     day_hit: set[date] = set()
     day_count: dict[date, int] = {}
     last_side = None
-    amb_bars = resolved = adds_too_late = 0
+    amb_bars = resolved = not_this_bar = adds_too_late = 0
 
     def full_stop_loss(stop_points: float) -> float:
         """Rule 5, a contract's risk: entered at p.avg (its slippage is in that price), stopped stop_points away from p.avg with one stop
@@ -595,6 +595,14 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
                 known = has_fine
                 if known and d not in fine_of:
                     fine_of[d] = {fr["ts"]: fr for fr in finer[0].filter(finer[0]["trade_date"] == d).iter_rows(named=True)}
+                # and first of all they must be this bar: those stored between its start and its end reach its high and its low, neither short of
+                # them nor past them by as much as half a tick. If not they are told apart from "none stored" and nothing is read from them
+                parts = [fr for t0, fr in fine_of[d].items() if ts <= t0 < end] if known else []
+                if parts:
+                    top, bottom = max(fr["high"] for fr in parts), min(fr["low"] for fr in parts)
+                    if 2 * abs(top - h) >= tick or 2 * abs(bottom - l) >= tick:
+                        known = False
+                        not_this_bar += 1
                 for k in range(int(bar / fine_step)) if known else ():
                     fr = fine_of[d].get(ts + k * fine_step)
                     if fr is None:
@@ -698,5 +706,6 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     if adds_too_late:
         notes.append(f"{adds_too_late} additions of contracts were not made: the next bar came too late")
     return {"convention": convention, "trades": trades, "skipped": skipped, "skipped_counts": counts, "entries_due": len(trades) + len(skipped),
-            "ambiguous": {"bars": amb_bars, "trades": sum(1 for t in trades if t["ambiguous"]), "resolved_with_finer_bars": resolved},
+            "ambiguous": {"bars": amb_bars, "trades": sum(1 for t in trades if t["ambiguous"]), "resolved_with_finer_bars": resolved,
+                          "finer_differ": not_this_bar},
             "equity": equity, "notes": notes}

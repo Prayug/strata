@@ -217,6 +217,12 @@ class Finer:
         n = int(there[0]) if there.size else int(j - i)
         return self.o[i:i + n], self.h[i:i + n], self.l[i:i + n], n == bar // self.bar
 
+    def make(self, start: int, bar: int, high: float, low: float, tick: float) -> bool | None:
+        """Whether the finer bars stored inside this bar are together this bar, its high and its low to the tick; None when none is stored there.
+        Where they are not, a minute that made one of the two is missing, or the file is of another price: they say nothing of this bar."""
+        i, j = np.searchsorted(self.ts, [start, start + bar], "left")
+        return None if i == j else bool(max(abs(float(self.h[i:j].max()) - high), abs(float(self.l[i:j].min()) - low)) < tick / 2)
+
 
 class Calc:
     def __init__(self, A: Arrays, spec, plan, finer: pl.DataFrame | None = None):
@@ -354,9 +360,13 @@ class Calc:
         code, k = _first(A.o[i:j], A.h[i:j], A.l[i:j], up, down)
         return code, None if k is None else i + k
 
+    def made(self, k: int) -> bool | None:
+        """Whether the finer bars stored for bar k make it: only then may they say what happened inside it. None when there are none."""
+        return None if self.finer is None else self.finer.make(int(self.A.ts[k]), self.A.bar, float(self.A.h[k]), float(self.A.l[k]), self.spec.tick_size)
+
     def order(self, k: int, up: float, down: float) -> str | None:
         """Which of two levels bar k reached first, by its finer bars; None when they do not say."""
-        if self.finer is None:
+        if not self.made(k):
             return None
         o, h, l, _whole = self.finer.inside(int(self.A.ts[k]), self.A.bar)
         code, _k = _first(o, h, l, up, down)
@@ -365,7 +375,7 @@ class Calc:
     def after_break(self, b: int, s: float, level: float, cont: float, rev: float) -> str | None:
         """Bar b broke `level` after its open and also touched `rev`: what came after the break, by its finer bars. 'continuation', 'reversal',
         'neither' (the touch came before the break, and nothing after it inside this bar), or None when they do not say. s = -1 for a low."""
-        if self.finer is None:
+        if not self.made(b):
             return None
         o, h, l, whole = self.finer.inside(int(self.A.ts[b]), self.A.bar)
         if s < 0:  # a break of a low is a break of a high with the prices turned over
@@ -381,8 +391,8 @@ class Calc:
                 return "continuation"
             k += 1
         code, _k = _first(o[k:], h[k:], l[k:], cont, rev)
-        if code == "neither":  # only a full set says that nothing came, and only one that shows the touch the bar itself had
-            return "neither" if whole and bool((l[:k] <= rev).any()) else None
+        if code == "neither":  # only a full set says that nothing came: the touch is then in one of the bars before the break
+            return "neither" if whole else None
         return {"up": "continuation", "down": "reversal"}.get(code)
 
     def minutes(self, i: int, k: int) -> float:
@@ -624,7 +634,7 @@ def _level_break(C: Calc, m: T.LevelBreak):
             hit = np.flatnonzero(A.h[w0:w1] > level) if side == "high" else np.flatnonzero(A.l[w0:w1] < level)
             row = {"trade_date": str(d), "side": side, "level": level, "other_level": None, "continuation_level": None, "broken": bool(hit.size),
                    "break_time": None, "outcome": None, "minutes": None, "closed_back_inside": None, "driftless_continuation_percent": None,
-                   "ordered_with_finer_bars": False}
+                   "ordered_with_finer_bars": False, "finer_bars_differ": False}
             if hit.size:
                 b = w0 + int(hit[0])
                 dc = C.points(m.continuation, level, b)
@@ -656,8 +666,6 @@ def _level_break(C: Calc, m: T.LevelBreak):
                     start = b
                 elif (back - rev) * s <= 0:
                     got = C.after_break(b, s, level, cont, rev)
-                    if got == "neither" and (far - cont) * s >= 0:
-                        got = None  # the bar went on that far and its finer bars do not show it: they are not this bar's
                     fine = got is not None
                     if got is None:
                         out = "undecided_in_break_bar"
@@ -672,11 +680,13 @@ def _level_break(C: Calc, m: T.LevelBreak):
                         code = C.order(k, up, down) or code
                         fine = code != "both"
                     out = words.get(code, code)
+                open_bar = {"both": k, "undecided_in_break_bar": b}.get(out)  # the bar that was left open
                 last = float(A.c[w1 - 1])
                 row.update({"other_level": rev, "continuation_level": cont, "break_time": _iso_us(A.ts[b]),
                             "outcome": "both_in_one_bar" if out == "both" else out, "minutes": C.minutes(b, k) if k is not None else None,
                             "closed_back_inside": (last < level) if side == "high" else (last > level),
-                            "driftless_continuation_percent": None if from_level is None else 100.0 * from_level, "ordered_with_finer_bars": fine})
+                            "driftless_continuation_percent": None if from_level is None else 100.0 * from_level, "ordered_with_finer_bars": fine,
+                            "finer_bars_differ": open_bar is not None and C.made(open_bar) is False})
             rows.append(row)
             C.used.add(d)
     figures = {}
@@ -688,7 +698,7 @@ def _level_break(C: Calc, m: T.LevelBreak):
         dec = co + rv + bo + ud  # an undecided break bar may be either outcome: it widens both bounds
         figures[g] = {"dates": len(rs), "broken": len(br), "broken_percent": _pct(len(br), len(rs)),
                       "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "undecided_in_break_bar": ud, "neither": cnt["neither"],
-                      "ordered_with_finer_bars": sum(r["ordered_with_finer_bars"] for r in br),
+                      "ordered_with_finer_bars": sum(r["ordered_with_finer_bars"] for r in br), "finer_bars_differ": sum(r["finer_bars_differ"] for r in br),
                       "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo + ud, dec),
                       "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo + ud, dec),
                       "closed_back_inside_percent": _pct(sum(bool(r["closed_back_inside"]) for r in br), len(br)),

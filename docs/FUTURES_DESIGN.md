@@ -331,7 +331,9 @@ Conventions (both implementations follow these words; they are the specification
    the bar reaches after its open: `conservative`: the stop fills first, on everything still open; no target
    fills in that bar. `optimistic`: every target the bar reaches fills first, then the stop on what is left if the bar reaches it.
    The trade is `ambiguous` and counted. With `finer` bars for that bar the same rules are applied to them in order; what they settle
-   is counted `resolved_with_finer_bars` and is then the same under both conventions.
+   is counted `resolved_with_finer_bars` and is then the same under both conventions. They are read only when together they are that bar:
+   the highest high and the lowest low of those stored inside it are its own, to the tick (V14; before, a 1-minute file of adjusted prices
+   beside 5-minute bars as traded filled a 20-point target 750 points away). Otherwise the bar stays open and is counted `finer_differ`.
 8. Partial exits: target i closes round(fraction_i * entry contracts) (at least 1, never more than what is open); the stop, trail and
    time exits close what is left. `adds`: at the open of the bar after the condition, part of the same trade (a fill with reason `add`);
    stops stay where they are; `entry_price` becomes the average.
@@ -414,7 +416,8 @@ holds everywhere: a path or window that reaches a segment end is `spans_roll`. N
 
 Definitions F3 fixes in code and words: an entry moment's price is the OPEN of its bar (rule 1 of section 5 for which bar); a level is
 reached when a bar's high >= it (or low <= it); the entry bar counts; target and stop both inside one bar: `both_in_one_bar`, counted
-apart and carried as bounds, never assigned; `finer` bars are not used by studies tonight. `level_break`: the level is the high (low)
+apart and carried as bounds, never assigned. `level_break` alone reads `finer` bars, by rule 7 of section 5: only where together they
+are the bar (`finer_bars_differ` counts the open bars where they are not). `level_break`: the level is the high (low)
 of window `of`, complete on that date; "broken" = the first bar of `watch` whose high > the level (low < it). When `watch` begins
 later than `of` ended, a level that its first open is at or beyond was passed before anybody watched: that is no break and no chance of
 one, so that date gives no row for that end and is counted as `already_beyond_high` / `already_beyond_low` (V14; before, the price

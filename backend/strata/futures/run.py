@@ -523,7 +523,10 @@ def _order_notes(rec: dict) -> list[str]:
     if settled:
         out.append(f"{settled} {'bars that reached two levels were' if settled != 1 else 'bar that reached two levels was'} put in order: {fin['words']}.")
     if left:
+        from strata.futures.words import not_these_bars
         why = f"some of {'its' if left == 1 else 'their'} finer bars are missing, or one of them reached both levels itself" if fin.get("used") and not fin.get("without") else fin["words"]
+        if other := not_these_bars(rec):
+            why = other if left == (amb.get("finer_differ") if rec.get("kind") == "backtest" else f.get("finer_bars_differ")) else f"{other}; for the others, {why}"
         out.append(f"{left} {'bars that reached two levels' if left != 1 else 'bar that reached two levels'} could not be put in order, so both orders are given: {why}.")
     return out
 
