@@ -2131,6 +2131,33 @@ def days_from(plan: Any, uses: Any = ()) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _lists(rec: dict) -> dict:
+    """Every list of days that another question can take from a result (`Toolkit._dates_of`), by its name."""
+    if rec.get("kind") == "backtest":
+        days = [(str(t.get("entry_date") or t.get("entry_time") or "")[:10], (t.get("pnl") or 0) > 0) for t in rec.get("_trades") or []]
+        return {won: {d for d, w in days if w == won} for won in (True, False)}
+    first = (rec.get("_raw") or {}).get("first") or {}
+    parts = [("", first), *((str(g.get("label") or g.get("group")), g) for g in [*(first.get("groups") or []), *(first.get("split") or [])])]
+    out = {}
+    for name, part in parts:
+        m = part.get("measure") or {}
+        kinds = m["dates"] if isinstance(m.get("dates"), dict) else {k: m.get(k) for k in ("hits", "misses", "unknown")}
+        out |= {(name, k): set(v or []) for k, v in {"all": part.get("selected") or part.get("dates"), "not_evaluable": part.get("not_evaluable"), **kinds}.items()}
+    return out
+
+
+def _run_since(folder: Path, rid: str, store) -> tuple[str | None, bool]:
+    """(the result that calculated this one's plan again since and is not out of date itself, whether every list of days in it is the same)."""
+    from strata.plan import library as L
+    if folder != L.results_dir():  # only the library knows which results are of one plan
+        return None, False
+    again = (L._beside_others()[1].get(rid) or {}).get("id")
+    f = facts_of(folder / f"{again}.json", None, store) if again else None
+    if f is None or f["status"] == "withheld" or f["changed_meanwhile"] or f["corrections"] or data_reasons(store, f):
+        return None, False
+    return again, _once(("again", str(folder), rid, again), (), lambda: _lists(L.record(rid)) == _lists(L.record(again)))  # records never change
+
+
 def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset = frozenset()) -> list[tuple[str, str]]:
     """(level, sentence) for each result the days come from that is not what it was: out of date in a way that can change its days,
     withheld, gone, or only of an earlier engine."""
@@ -2145,7 +2172,13 @@ def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset =
             out.append(("affected", f"Its days come from result {rid}, which is withheld: its two calculations do not agree."))
         else:
             old = stale_of_facts(f, store, seen | {rid})
-            if old and old["level"] in ("affected", "data"):
+            again, same = _run_since(folder, rid, store) if old and old["level"] in ("affected", "data") else (None, False)
+            if same:
+                continue
+            if again:
+                out.append((old["level"], f"Its days come from result {rid}, which has other days since it was calculated again (result {again}). Ask this question on the days "
+                                           "of that one: this one, run again, would keep the old days."))
+            elif old and old["level"] in ("affected", "data"):
                 out.append((old["level"], f"Its days come from result {rid}, which is out of date. Run that one again, then ask this question on the days of the new result: "
                                            "this one, run again, would keep the old days."))
             elif old:

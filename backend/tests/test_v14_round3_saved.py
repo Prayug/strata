@@ -651,3 +651,26 @@ def test_a_backup_lists_the_files_after_the_database_that_names_them(tmp_path, m
         return connect(name, *a, **kw)
     monkeypatch.setattr(B.sqlite3, "connect", meanwhile)
     assert (Path(B.backup(tmp_path / "disk", data_dir=data)["path"]) / "plan_results" / ("b" * 12 + ".json")).exists()
+
+
+# ------------------------------------------------------------------------------------------------ 12: a source that was calculated again
+@pytest.mark.parametrize("bump,same", [(0.01, True), (-9.0, False)])
+def test_a_source_run_again_with_the_same_days_no_longer_marks_what_was_built_on_it(world, bump, same):  # noqa: F811
+    source = world.ask({**SHARE, "period": {"end": BEFORE[-1].isoformat()}})
+    m = L.record(source)["_raw"]["first"]["measure"]
+    late = next(d for d in reversed(BEFORE[45:-2]) if d.isoformat() in m["hits"])     # a day it happened on, after everything the second question reads
+    days = [d for d in m["hits"] if d < BEFORE[40].isoformat()]
+    built = world.ask({**SHARE, "period": {"end": BEFORE[41].isoformat()}, "where": [{"type": "dates", "dates": days, "label": f"days it happened of result {source}"}]})
+    stale = lambda: AF.stale_at(L.results_dir() / f"{built}.json", world.store)  # noqa: E731
+    assert stale() is None
+    add(world.store, [late], bump={late: bump})
+    AF.clear()
+    assert stale()["level"] == "data" and "which is out of date. Run that one again" in stale()["reasons"][0]
+    again = world.ask({**SHARE, "period": {"end": BEFORE[-1].isoformat()}})
+    assert again != source
+    AF.clear()
+    if same:
+        assert stale() is None, "the days are the ones it was asked on"
+    else:
+        assert stale()["level"] == "data" and stale()["reasons"] == [f"Its days come from result {source}, which has other days since it was calculated again (result {again}). "
+                                                                     "Ask this question on the days of that one: this one, run again, would keep the old days."]
