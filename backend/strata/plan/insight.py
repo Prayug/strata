@@ -2045,7 +2045,7 @@ def _answer_backtest(record: dict) -> dict:
     if modeled(record):
         lead = f"{MODELED}: {lead[:1].lower()}{lead[1:]}"
     wins = sum(1 for t in trades if float(t.get("pnl") or 0) > 0)
-    points = [f"{wins:,} of {n:,} trades ({pct(100 * wins / n)}) made money."]
+    points = [f"{wins:,} of {n:,} trades ({pct(100 * wins / n)}) made money." if n > 1 else f"Its one trade {'made' if wins else 'did not make'} money."]
     dd, ddp = _num(fig.get("max_drawdown_dollars")), _num(fig.get("max_drawdown_percent"))
     if dd is not None:
         points.append(f"The largest fall from a peak was {money(dd)}" + (f" ({pct(ddp)} of the account)." if ddp is not None else "."))

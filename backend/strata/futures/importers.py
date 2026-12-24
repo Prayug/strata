@@ -289,6 +289,8 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         if tcol is None:
             raise ValueError("the roll file needs a ts or trade_date column")
         rr = rr.with_columns(table.times(rr.select(pl.col(tcol).alias("ts")), tz).ts)
+        if rr.schema.get("trade_date") == pl.String:  # a date written out as text: the trade date of the change itself
+            rr = rr.with_columns(sessions.trade_date_expr("ts").alias("trade_date"))
         own = df["date"] if res == "1d" else df.select(sessions.trade_date_expr("ts").alias("d"))["d"] if stamp == "start" else \
             df.select((pl.col("ts") - pl.duration(seconds=T.BAR_SIZES[res])).alias("ts")).select(sessions.trade_date_expr("ts").alias("d"))["d"]
         store.write_rolls(key, rr, own.min(), own.max())

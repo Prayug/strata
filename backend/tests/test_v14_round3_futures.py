@@ -465,6 +465,16 @@ def changes_in(fs) -> list[tuple[str, str]]:
     return [(str(r["trade_date"]), r["how"]) for r in fs.rolls(T.SeriesRef("import", "NQ.c.import"), "30m").iter_rows(named=True)]
 
 
+def test_a_table_of_changes_with_its_dates_written_out_is_read(tmp_path):
+    """A column of trade dates written as text ended the import with the words of the program that reads files."""
+    from strata.futures import importers
+    fs = FuturesStore(MarketStore(tmp_path / "m"))
+    joined(("2026-03-09", "2026-03-13", 21000.0), ("2026-03-16", "2026-03-20", 21250.0)).write_csv(tmp_path / "bars.csv", datetime_format="%Y-%m-%dT%H:%M:%SZ")
+    (tmp_path / "changes.csv").write_text("ts,trade_date,from_contract,to_contract\n2026-03-15T22:00:00Z,03/16/2026,NQH2026,NQM2026\n")
+    importers.import_file(fs, str(tmp_path / "bars.csv"), "NQ", "provider_continuous", label="import", rolls_path=str(tmp_path / "changes.csv"))
+    assert changes_in(fs) == [("2026-03-16", "declared")]
+
+
 HELD = backtest(bar_minutes=30, series={"id": "NQ.c.import"}, entry={"type": "at_time", "at": "10:00"}, account={"max_open_trades": 40},
                 exits={"overnight": True, "max_minutes": 43200}, **FREE)  # in every day at 10:00, held for 30 days: 0 points in a quiet market, 250 when it is paid the next contract's price
 MARCH, JUNE, SEPTEMBER = (date(2026, 3, 16), "NQH2026", "NQM2026"), (date(2026, 6, 15), "NQM2026", "NQU2026"), (date(2026, 9, 14), "NQU2026", "NQZ2026")

@@ -214,6 +214,8 @@ def state(m: dict, measure: S.Node, who: str = "", plan=None) -> str:
             return f"There is no {of[:-1] if of.endswith('s') else of} with a value."
         sg = _signed(measure.value)
         f = lambda x: fmt_measure(x, measure, plan)  # noqa: E731
+        if m["n"] == 1:
+            return f"On the one {of[:-1] if of.endswith('s') else of} with a value, {render.value(measure.value)} is {f(m['mean'])}."
         tail = f"; it is above zero on {pct(100 * m['share_positive'])} of them" if sg and m.get("share_positive") is not None else ""
         return (f"Across {m['n']:,} {of}, {render.value(measure.value)} averages {f(m['mean'])} (median {f(m['median'])}; from {f(m['min'])} to {f(m['max'])}){tail}.")
     if t == "time_distribution":

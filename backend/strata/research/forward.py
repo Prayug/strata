@@ -522,7 +522,7 @@ def reconcile(eid: str, store: MarketStore | None = None, force: bool = False, _
     ex = get(eid)
     if ex is None:
         raise LookupError("experiment not found")
-    out = {"experiment": eid, "checked": 0, "changed": [], "revisions_new": 0, "revisions": [], "forced": bool(force)}
+    out = {"experiment": eid, "checked": 0, "changed": [], "replayed": 0, "revisions_new": 0, "revisions": [], "forced": bool(force)}
     if ex["kind"] != "strategy":
         out["note"] = "A market study is compared with its sealed entries at every evaluation."
         return out
@@ -537,13 +537,15 @@ def reconcile(eid: str, store: MarketStore | None = None, force: bool = False, _
         d = date.fromisoformat(sess)
         out["checked"] += 1
         fp = fingerprint(ex, d, store)
-        if not force and fp == row["data_fingerprint"]:
+        if fp != row["data_fingerprint"]:
+            out["changed"].append(sess)
+        elif not force:
             continue
-        out["changed"].append(sess)
         before = json.loads(by[order[i - 1]]["state"]) if i > 0 else None
         events, ex1 = _strategy_events(ex, [d], store, before, incremental=True)
         if ex1.get("failed"):
             continue
+        out["replayed"] += 1
         ex1["fingerprint"] = fp
         _new, revs = _reconcile(ex, [d], stored, events, ex1, compare_only=True)
         out["revisions"] += revs
@@ -551,9 +553,11 @@ def reconcile(eid: str, store: MarketStore | None = None, force: bool = False, _
     if not _evaluating and out["changed"]:
         with db.connect() as con:
             con.execute("UPDATE forward_experiments SET updated_at=? WHERE id=?", (db.now(), eid))
-    out["text"] = (f"{out['checked']} sealed session(s) checked against the data stored now. " + (f"{len(out['changed'])} read different observations than when they were sealed ({', '.join(out['changed'][:6])}"
-                   + (f" and {len(out['changed']) - 6} more" if len(out['changed']) > 6 else "") + f"); replaying them from their own starting state gave {out['revisions_new']} difference(s), recorded as revisions. " if out["changed"] else
-                   "None of them reads different observations than when it was sealed. ") + "The sealed record and every later decision are unchanged.")
+    many = lambda n, one: f"{n:,} {one}{'' if n == 1 else 's'}"  # noqa: E731
+    out["text"] = (f"{many(out['checked'], 'sealed session')} checked against the data stored now. " + (f"{len(out['changed'])} read different observations than when sealed ({', '.join(out['changed'][:6])}"
+                   + (f" and {len(out['changed']) - 6} more" if len(out['changed']) > 6 else "") + "). " if out["changed"] else "None of them reads different observations than when it was sealed. ")
+                   + (f"{many(out['replayed'], 'session')} replayed from {'its' if out['replayed'] == 1 else 'their'} own starting state gave {many(out['revisions_new'], 'difference')}"
+                      + (", recorded as revisions. " if out["revisions_new"] else ". ") if out["replayed"] else "") + "The sealed record and every later decision are unchanged.")
     return out
 
 

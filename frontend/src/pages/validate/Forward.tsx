@@ -67,8 +67,8 @@ function Account({ id, strategy }: { id: string; strategy: boolean }) {
         {rec && (
           <div className={cn("mt-2 border px-2.5 py-2", rec.revisions_new ? "border-warn/50 bg-warn/[0.06]" : "border-line")} data-testid="forward-reconcile-result">
             {rec.note ? rec.note : <>Checked {rec.checked} sealed session{rec.checked === 1 ? "" : "s"} against the data stored now: {rec.changed.length === 0 ? "none of them has changed." : `${rec.changed.length} read different data (${rec.changed.slice(0, 6).join(", ")}).`}
-              {rec.changed.length > 0 && (rec.revisions_new ? ` ${rec.revisions_new} revision${rec.revisions_new === 1 ? " was" : "s were"} added to the ledger. The sealed entries and every later decision are unchanged.` : " Re-run on the new data they give the same entries: nothing to record.")}</>}
-            {rec.changed.length === 0 && !rec.note && <button className="ml-2 text-info hover:underline" onClick={() => reconcile(true)}>Replay every sealed session anyway</button>}
+              {rec.replayed > 0 && (rec.revisions_new ? ` ${rec.revisions_new} revision${rec.revisions_new === 1 ? " was" : "s were"} added to the ledger. The sealed entries and every later decision are unchanged.` : ` ${rec.replayed} replayed: the same entries, nothing to record.`)}</>}
+            {rec.changed.length === 0 && !rec.replayed && !rec.note && <button className="ml-2 text-info hover:underline" onClick={() => reconcile(true)}>Replay every sealed session anyway</button>}
           </div>
         )}
       </div>

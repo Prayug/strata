@@ -458,24 +458,24 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
     s = rec.get("series") or {}
     p = rec.get("period") or {}
     n_dates = s.get("stored_trade_dates")
-    out = [f"Data: {s.get('id')} {s.get('res')} bars from {s.get('provider')}, {s.get('kind')}, trade dates {p.get('first')} to {p.get('last')} ({n_dates} trade dates)."]
+    out = [f"Data: {s.get('id')} {s.get('res')} bars from {s.get('provider')}, {s.get('kind')}, trade dates {p.get('first')} to {p.get('last')} ({n_dates} trade date{'' if n_dates == 1 else 's'})."]
     if s.get("synthetic"):
         out.insert(0, "SYNTHETIC DATA: these are not market prices.")
     if n_dates is not None and n_dates < SHORT_HISTORY_DATES:
-        out.append(f"Short history: {n_dates} trade dates (under about a year) is one market regime; it says what happened then, not what usually happens, and "
+        out.append(f"Short history: {n_dates} trade date{'' if n_dates == 1 else 's'} (under about a year) is one market regime; it says what happened then, not what usually happens, and "
                    "longer intraday history needs the user's own files, imported with the import form on the Futures page.")
     if s.get("kind") == "contract" and s.get("front_from") and p.get("first") and p.get("first") >= s["front_from"]:
         out.append(f"One dated contract, used from {s['front_from']}, when it became the front month; its earlier, thinly traded back-month bars are not used.")
     used = (rec.get("trade_dates") or {}).get("used")
     if rec.get("kind") == "study" and used is not None and used < 20:
-        out.append(f"Only {used} trade dates were usable: too few for a share or an average to mean much.")
+        out.append(f"Only {used} trade date{' was' if used == 1 else 's were'} usable: too few for a share or an average to mean much.")
     from strata.futures.words import not_compared
     if rec.get("kind") == "study" and (base := not_compared(rec)) is not None:
         out.append(f"What single bars leave open could turn the answer round: this share cannot be called more or less than the {_pct(base)} of a price without drift.")
     if rec.get("kind") == "backtest":
         tr = (rec.get("figures") or {}).get("trades")
         if tr is not None and tr < 30:
-            out.append(f"Only {tr} trades: a result this small is decided by a few trades.")
+            out.append(f"Only {tr} trades: a result this small is decided by a few trades." if tr != 1 else "Only 1 trade: one trade says nothing about a rule.")
         biv = (rec.get("intervals") or {}).get("net_pnl")
         if biv and biv[0] < 0 < biv[1]:
             out.append(f"The sign of the net result is not established: its 95% interval runs from {_usd(biv[0])} to {_usd(biv[1])}.")

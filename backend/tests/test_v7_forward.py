@@ -124,6 +124,10 @@ def test_data_revised_after_a_seal_becomes_a_revision_and_changes_no_decision(tm
     before_ledger = [e for e in FW.ledger(ex["id"]) if e["kind"] in ("fill", "exit", "session")]
     before_states = states(ex["id"])
     assert FW.reconcile(ex["id"], st)["changed"] == [], "nothing was revised: nothing is replayed"
+    anyway = FW.reconcile(ex["id"], st, force=True)      # replayed on request: that is not to say that the data changed (V14: it said so of every session)
+    assert anyway["changed"] == [] and anyway["replayed"] == anyway["checked"] == 2 and anyway["revisions_new"] == 0
+    assert anyway["text"] == ("2 sealed sessions checked against the data stored now. None of them reads different observations than when it was sealed. "
+                              "2 sessions replayed from their own starting state gave 0 differences. The sealed record and every later decision are unchanged.")
     # the first session's quotes are rewritten: the short put would now have been sold at 2.00, not 1.00
     q = quotes(D[0], D[1])
     for row in q:
