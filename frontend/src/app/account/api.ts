@@ -69,7 +69,7 @@ export interface PassRate {
   not_decided?: string; // one sentence for each reason some starts are not settled
   starts_by_day: StartRow[];
   example_accounts: ExampleAccount[];
-  backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null; stale: Stale | null }; // stale: the backtest is out of date
+  backtest: { result_id: string; title?: string; question: string | null; symbol: string | null; status: string | null; stale: Stale | null }; // stale: the backtest is out of date
 }
 
 export interface McTally {

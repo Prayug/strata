@@ -150,7 +150,8 @@ def wanted_contracts(store: MarketStore, sym: str, sessions: list[date], cfg: di
         ks = sorted((atm + i * step for i in range(-n, n + 1)), key=lambda k: abs(k - atm))
         exps = sorted({next((e for e in cal.trading_days(d + timedelta(days=int(b)), d + timedelta(days=int(b) + 6))), None) for b in o["dte"]} - {None})
         exps = [e for e in exps if e >= today - timedelta(days=1)]  # older ones were already purged by a source that only serves listed contracts
-        cs = [S.contract_from_occ(S.occ_symbol(sym, e, r, round(k, 3)), source="constructed from the OCC symbol; existence verified by the fetch")
+        # asked_ts=0: every one of them is chosen from the close before the session, so by its open it was known that they would be asked for
+        cs = [S.contract_from_occ(S.occ_symbol(sym, e, r, round(k, 3)), source="constructed from the OCC symbol; existence verified by the fetch", asked_ts=0)
               for k in ks for e in exps for r in o["rights"]]  # nearest the money first across every expiration, so a budget trims the wings
         out[d] = cs
         info["contracts"] += len(cs)

@@ -47,7 +47,7 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
   const cols: Col<Row>[] = [
     { key: "date", label: "Date", width: "118px", sort: { key: "date", first: "down" }, cell: (r) => <>{weekday(r.date)} {fmtDate(r.date)}</> },
     { key: "what", label: "Traded", width: "minmax(0, 1fr)", cell: (r) => tradedWords(r), title: (r) => `${tradedWords(r)}${positions.length > 1 ? ` (${r.position})` : ""}` },
-    { key: "out", label: "Closed", width: "62px", cell: (r) => <span className={r.exit_kind === "on_time" ? "quiet" : "late"}>{closedAt(r)}</span>,
+    { key: "out", label: "Closed", width: "62px", cell: (r) => <span className={r.exit_kind === "on_time" || r.exit_kind === "reach_not_recorded" ? "quiet" : "late"}>{closedAt(r)}</span>,
       title: (r) => (!recorded && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r)), hint: "New York time. White: not closed at its planned minute; point at it to see why." },
     { key: "pnl", label: "After costs", width: "80px", right: true, sort: { key: "pnl", first: show === "lost" ? "up" : "down" }, cell: (r) => <span className={tone(r.pnl)}>{moneySigned(r.pnl, true)}</span> },
   ];

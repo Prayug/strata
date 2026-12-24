@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ResultView } from "@/pages/v12/api";
 import { EquityChart } from "@/pages/v12/BacktestView";
 import { useTimeLink } from "@/pages/v12/charts/TimeSeries";
-import { date as fmtDate, int, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
+import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { SESSION_WORD, unix, WEEKDAY_WORD, type FGroup, type FResult, type FTrade } from "../api";
 import { useMyZone, zoneClock, zoneWord } from "../zones";
 import { useChoice, useRested, type Change } from "../../choice";
@@ -14,14 +14,13 @@ import { List, Step, type Col } from "../../result/List";
 import { CaseBars } from "../../result/WhatIf";
 import { NY } from "../forms";
 import { level, Prices } from "./Prices";
-import { casesOf, chooseTrades, CLOSED, someDates } from "./rows";
+import { casesOf, chooseTrades, CLOSED, hm, someDates } from "./rows";
 import { Sides } from "./Sides";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : x > 0 ? "up" : "down");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const hm = (s: string | null) => (s ? s.slice(11, 16) : "");
-const whole = (x: number) => `${x < 0 ? "-" : x > 0 ? "+" : ""}$${int(Math.abs(x))}`;
+const whole = (x: number) => moneyWhole(x, true);
 const nights = (t: FTrade) => (t.entry_ny && t.exit_ny ? Math.round((Date.parse(t.exit_ny.slice(0, 10)) - Date.parse(t.entry_ny.slice(0, 10))) / 86_400_000) : 0);
 
 export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
@@ -33,12 +32,12 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
   const rows = useMemo(() => chooseTrades(all, { show, exit, session, find, sort }), [r, show, exit, session, find, sort.key, sort.dir]); // eslint-disable-line react-hooks/exhaustive-deps
   const asked = Number(params.get("trade")), open = all.find((t) => t.id === asked) ?? rows[0] ?? null, shown = useRested(open, resting);
   const go = (i: number) => rows[i] && later({ trade: String(rows[i].id) });
-  const mixed = new Set(all.map((t) => `${t.side} ${hm(t.entry_ny)}`)).size > 1;   // the same side at the same time every day is said once, above
+  const mixed = new Set(all.map((t) => `${t.side} ${hm(t.entry_ny)}`)).size > 1, once = new Set(all.map((t) => hm(t.entry_ny))).size === 1;   // what is the same every day is said once, above
   const counts: [string, string, number][] = [["all", "All", all.length], ["won", "Made money", all.filter((t) => t.pnl > 0).length], ["lost", "Lost money", all.filter((t) => t.pnl <= 0).length], ["unclear", "Unclear bars", all.filter((t) => t.ambiguous).length]];
   const cols: Col<FTrade>[] = [
     { key: "date", label: "Date", width: "120px", sort: { key: "date", first: "down" }, cell: (t) => <>{cap(t.weekday)} {fmtDate(t.trade_date)}</> },
-    ...(mixed ? [{ key: "side", label: "Opened", width: "82px", cell: (t: FTrade) => `${t.side} ${hm(t.entry_ny)}` } as Col<FTrade>] : []),
-    { key: "out", label: "Closed", width: "minmax(0, 1fr)", cell: (t) => <span className={t.ambiguous ? "late" : "quiet"}>{(CLOSED[t.exit_reason ?? ""] ?? "").split(" ").slice(0, 2).join(" ").toLowerCase()} {hm(t.exit_ny)}</span>, title: (t) => `${CLOSED[t.exit_reason ?? ""] ?? t.exit_reason}${t.ambiguous ? ". One bar held both the stop and the target" : ""}`, hint: "New York time. White: one bar held both the stop and the target" },
+    ...(mixed ? [{ key: "side", label: once ? "Side" : "Opened", width: once ? "44px" : "82px", cell: (t: FTrade) => once ? t.side : `${t.side} ${hm(t.entry_ny)}` } as Col<FTrade>] : []),
+    { key: "out", label: "Closed", width: "minmax(0, 1fr)", cell: (t) => <span className={t.ambiguous ? "late" : "quiet"}>{(CLOSED[t.exit_reason ?? ""] ?? "").split(" ").slice(0, 2).join(" ").toLowerCase()} {(once || !mixed) && hm(t.exit_ny)}</span>, title: (t) => `${CLOSED[t.exit_reason ?? ""] ?? t.exit_reason}${t.ambiguous ? ". One bar held both the stop and the target" : ""}`, hint: "New York time. White: one bar held both the stop and the target" },
     { key: "pnl", label: "After costs", width: "78px", right: true, sort: { key: "pnl", first: show === "lost" ? "up" : "down" }, cell: (t) => <span className={tone(t.pnl)}>{moneySigned(t.pnl, true)}</span> },
   ];
   return (

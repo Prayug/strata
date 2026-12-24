@@ -78,7 +78,7 @@ export function Answer({ d, name, rules, size }: { d: PassRate; name?: string; r
         <p className="note">
           {interval && <span data-testid="account-interval">{interval} </span>}
           {overlap && <span data-testid="account-overlap">{overlap} </span>}
-          <span data-testid="account-about">It rests on <Link to={`/r/${d.backtest.result_id}`}>{name || d.backtest.question || "this backtest"}</Link>: {aboutText(d)}.</span>
+          <span data-testid="account-about">It rests on <Link to={`/r/${d.backtest.result_id}`}>{name || d.backtest.title || d.backtest.question || "this backtest"}</Link>: {aboutText(d)}.</span>
         </p>
       </section>
 

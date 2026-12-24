@@ -49,7 +49,7 @@
 .fut-clock .lane b { position: absolute; top: 4px; height: 8px; border-radius: 2px; background: var(--mute); }
 .fut .note select { height: 26px; padding: 0 8px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 12.5px; color-scheme: dark; }
 
-.fut-practice { display: flex; align-items: center; justify-content: space-between; gap: 24px; max-width: 860px; margin: 28px 0 0; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.fut-practice { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 28px 0 0; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .fut-practice p { margin: 0; } .fut-practice b { font-weight: 500; color: var(--paper); } .fut-practice span { display: block; max-width: 620px; font-size: 13px; line-height: 1.5; color: var(--mute); }
 
 /* bars of your own: the choices, then what is in the file and what storing it does */

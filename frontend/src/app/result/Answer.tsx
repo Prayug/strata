@@ -7,7 +7,7 @@ import { when } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
-import { levelOf, staleNotice } from "../stale";
+import { against, levelOf, staleNotice } from "../stale";
 import { basis, changesFrom, mainFigure } from "./words";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -25,7 +25,7 @@ export function Answer({ v }: { v: ResultView }) {
   const title = v.title || asked || "Untitled";
   return (
     <header className="ans">
-      <p className="ans-top"><b data-testid="result-title">{title}</b>{basis(v).map((x) => <span key={x}>{x}</span>)}</p>
+      <p className="ans-top"><b className="name" data-testid="result-title">{title}</b>{basis(v).map((x) => <span key={x}>{x}</span>)}</p>
       <h1 data-testid="result-lead">{lead}</h1>
       {(c?.second || more) && <p className="ans-second" data-testid="result-second">{c?.second ?? more}</p>}
       {c?.why && <p className="ans-why" data-testid="result-why">{c.why}</p>}
@@ -42,20 +42,22 @@ function OutOfDate({ v }: { v: ResultView }) {
   const run = useRun();
   const st = staleOf(v.stale);
   if (!st) return null;
-  const words = staleWords(st);
+  const words = staleWords(st), why = against(v.stale), newer = v.newer ?? null;
   const plan = v.plan && Object.keys(v.plan).length ? v.plan : null;
   return (
     <div className="old" data-testid="stale-note" data-level={levelOf(v.stale) ?? ""} role="note">
       <p>
         {staleNotice(v.stale)}{" "}
-        {st.can_rerun && plan
+        {newer ? <><Link className="lnk" to={newer.href} data-testid="stale-newer">Open the newer calculation</Link> <span className="q">{newer.text}</span></>
+          : st.can_rerun && plan
           ? <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
-              onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || v.title || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button>
+              onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button>
           : "It cannot be calculated again here, so it is kept as it was."}
-        {st.can_rerun && plan && <span className="q"> The new result is saved beside this one.</span>}
+        {!newer && st.can_rerun && plan && <span className="q"> The new result is saved beside this one.</span>}
       </p>
       {run.error && <p role="alert">{run.error} Nothing was saved.</p>}
-      {words && <details data-testid="stale-why"><summary>What changed since</summary><p>{words}</p></details>}
+      {why.length === 1 ? <p className="old-why" data-testid="stale-why">{why[0]}</p>
+        : words && <details data-testid="stale-why"><summary>What changed since</summary>{why.length > 1 ? <ul>{why.map((w) => <li key={w}>{w}</li>)}</ul> : <p>{words}</p>}</details>}
     </div>
   );
 }

@@ -63,9 +63,11 @@ def _future(rid: str) -> Optional[dict]:
 def _futures_view(rid: str, rec: dict, fn):
     """The library's view of a futures result when it can make one, always with the futures block; else the futures block alone."""
     from strata.futures import tools as FT
+    from strata.plan.compare import costs_setting
     from strata.plan.words import title
     # V13 staleness contract: every result view carries `stale`, the futures ones too (worked out now, never stored)
-    extra = {"asset_class": "future", "futures": FT.library_view(rec), "futures_page": f"/api/futures/results/{rid}", "stale": L.stale_of(rid, rec)}
+    extra = {"asset_class": "future", "futures": FT.library_view(rec), "futures_page": f"/api/futures/results/{rid}", "stale": L.stale_of(rid, rec),
+             "costs_setting": costs_setting(rec) if rec.get("kind") == "backtest" else None}
     try:
         base = fn()
     except Exception:  # noqa: BLE001  (the library has no layout for a futures record yet: hook P11)

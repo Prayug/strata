@@ -15,7 +15,7 @@ export interface RunDone { href: string; ids: string[]; problems: string[]; reus
 export async function runPlans({ plans, labels, question, from, changes }: RunAsk): Promise<RunDone> {
   if (plans.length === 1) {
     const r = await runPlan(plans[0], question, from, changes);
-    return { href: `/r/${r.result_id}`, ids: [r.result_id], problems: [], reused: !!r.reused };
+    return { href: `/r/${r.result_id}`, ids: [r.result_id], problems: r.not_linked ? [r.not_linked] : [], reused: !!r.reused };
   }
   const r = await post("/api/plan/batch", { plans, labels: labels ?? undefined, question });
   const rows: any[] = r.results ?? [];

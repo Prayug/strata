@@ -6,16 +6,18 @@ import { typedQuestion } from "../plan/edit";
 
 export interface Near { e: Entry; why: string }
 
-export function Picker({ own, near = [], start, most = 12, go, label }: {
+export function Picker({ own, near = [], start, most = 12, go, label, futures }: {
   /** ids already on the page: kept, shown ticked when `start` names them */
   own: string[]; near?: Near[]; start: string[]; most?: number; go: (ids: string[]) => void; label: (n: number) => string;
+  /** futures are set beside futures, options beside options; left out: not known yet, so everything is offered */
+  futures?: boolean;
 }) {
   const q = useEntries({ kind: "backtest", limit: 80 });
   const list = useMemo(() => {
-    const rows: Near[] = [...near, ...(q.data?.entries ?? []).filter((e) => e.status === "confirmed" && (e as any).asset_class !== "future").map((e) => ({ e, why: "" }))];
+    const rows: Near[] = [...near, ...(q.data?.entries ?? []).filter((e) => e.status === "confirmed" && (futures === undefined || (e.asset_class === "future") === futures)).map((e) => ({ e, why: "" }))];
     const seen = new Set<string>();
     return rows.filter(({ e }) => { const id = refId(e.ref); if (seen.has(id) || (own.length === 1 && id === own[0])) return false; seen.add(id); return true; });
-  }, [near, q.data, own]);
+  }, [near, q.data, own, futures]);
   const [picked, setPicked] = useState<string[]>(start);
   const [find, setFind] = useState("");
   const words = find.trim().toLowerCase();

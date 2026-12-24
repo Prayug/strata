@@ -95,7 +95,7 @@ export default function AccountPage() {
         <div className="acc-which">
           <label htmlFor="acc-bt">Backtest</label>
           <select id="acc-bt" value={id} data-testid="account-backtest" onChange={(e) => set({ backtest: e.target.value, result: null, start: null, show: null, by: null, find: null })}>
-            {unlisted && <option value={id}>{card.data?.question || id}</option>}
+            {unlisted && <option value={id}>{card.data?.title || card.data?.question || id}</option>}
             {!entries.data && <option value={id}>Reading the library…</option>}
             {backtests.map((e) => <option key={e.ref} value={idOf(e)}>{nameOf(e)}, {e.created ? e.created.slice(0, 10) : ""}{e.stale ? `, ${staleLine(e.stale)}` : ""}</option>)}
           </select>
@@ -214,7 +214,7 @@ function Unlisted({ id, card }: { id: string; card: ReturnType<typeof useCard> }
   if (c?.status === "withheld" && c.kind === "backtest") {
     return <Problem testid="account-withheld-backtest" what={<><Link to={`/r/${id}`}>Its own page</Link> says why. Choose another one below.</>}>This backtest is withheld: a check of it failed, so its trades are not an answer and no account is followed on them.</Problem>;
   }
-  if (c && c.kind !== "backtest") return <Problem testid="account-unknown-backtest" what="Choose a backtest below.">“{c.question || id}” is a study of what the market did, not a backtest, so it has no trades to follow.</Problem>;
+  if (c && c.kind !== "backtest") return <Problem testid="account-unknown-backtest" what="Choose a backtest below.">“{c.title || c.question || id}” is a study of what the market did, not a backtest, so it has no trades to follow.</Problem>;
   if (c) return null;
   if (card.error instanceof ApiError && card.error.status !== 404) return <Problem error={card.error} what="Choose a backtest below." />;
   return <Problem testid="account-unknown-backtest" what="Choose one below.">There is no saved backtest called “{id}”: it may have been deleted, or the link is mistyped.</Problem>;

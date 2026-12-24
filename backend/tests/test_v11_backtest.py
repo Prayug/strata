@@ -1011,14 +1011,17 @@ def test_a_session_chain_is_freed_as_soon_as_the_engine_lets_go_of_it(store):
         gc.enable()
 
 
-def test_the_audit_keeps_only_a_few_sessions_of_stored_prices_in_memory(store):
+def test_the_audit_keeps_only_a_few_sessions_of_stored_prices_in_memory(store, monkeypatch):
+    """One audit holds PRINTS_KEPT sessions of one expiration, and all audits of a process together (`KEPT`) at most a number of bytes."""
     from strata.plan import audit as A
+    monkeypatch.setattr(A, "PRINTS_KEPT", 3)
+    one = A._Data(store, "SPY", "intraday").prints(DAYS[0], DAYS[0]).nbytes
+    monkeypatch.setattr(A, "KEPT", A._Kept(int(one * 2.5)))
     data = A._Data(store, "SPY", "intraday")
     for d in DAYS:
-        assert data.frame(d) is not None
-    assert len(data._opt) == min(len(DAYS), A.FRAMES_KEPT) and list(data._opt) == DAYS[-A.FRAMES_KEPT:]
-    first = data.frame(DAYS[-A.FRAMES_KEPT])  # read again: it becomes the most recent and is not the next to go
-    assert list(data._opt)[-1] == DAYS[-A.FRAMES_KEPT] and first is not None
+        assert data.prints(d, d) is not None and 0 < A.KEPT.bytes <= A.KEPT.limit
+    assert list(data._day) == [(d, d) for d in DAYS[-3:]] and len(A.KEPT.kept) < len(DAYS)
+    assert data.prints(DAYS[-3], DAYS[-3]) is not None and list(data._day)[-1] == (DAYS[-3], DAYS[-3])  # asked for again: not the next to go
     assert data.price(DAYS[0], DAYS[0], 500.0, "C", 600) == pytest.approx(option_price(DAYS[0], 600, 500, "C", DAYS[0]))  # a dropped session is read again
 
 

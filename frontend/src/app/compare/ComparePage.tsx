@@ -3,13 +3,18 @@
    off, left out, compared or open lives in the address, so a link, a reload and Back show the same page. */
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { api } from "@/lib/api";
+import type { ResultView } from "@/pages/v12/api";
 import { MonthGrid } from "@/pages/v12/charts/MonthGrid";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { SharedHistogram } from "../charts/SharedHistogram";
-import { date as fmtDate, dateRange, int, moneySigned, pct, plural } from "@/pages/v12/format";
+import { date as fmtDate, dateRange, int, moneySigned, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { seriesColor } from "@/pages/v12/theme";
 import { Fold } from "../Fold";
 import { patch } from "../choice";
+import { typedQuestion } from "../plan/edit";
+import { useRun } from "../run";
+import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
 import { colourOf, running, useSideBySide, type Item, type SideBySide } from "./api";
 import { PairDesk } from "./PairDesk";
@@ -19,7 +24,7 @@ import "./compare.css";
 
 const list = (raw: string | null) => (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 /** Whole dollars, with the sign: "-$9,818". */
-export const signed = (x: number | null | undefined) => (typeof x === "number" ? `${Math.round(x) < 0 ? "-" : Math.round(x) > 0 ? "+" : ""}$${int(Math.abs(x))}` : "—");
+export const signed = (x: number | null | undefined) => moneyWhole(x, true);
 /** Cents where they matter, whole dollars from $1,000 up. */
 export const short = (x: number | null | undefined) => (typeof x === "number" && Math.abs(x) < 1000 ? moneySigned(x, true) : signed(x));
 export const tone = (x: number | null | undefined) => (typeof x !== "number" || Math.abs(x) < 0.005 ? undefined : x > 0 ? "up" : "down");
@@ -48,7 +53,7 @@ export default function ComparePage() {
   }, [v?.all, ids, off]);
   const choose = (
     <section className="acts-open" data-testid="panel-choose" aria-label="Which backtests">
-      <Picker own={ids} start={ids} go={(next) => setParams(patch(params, { ids: next.join(","), off: null, x: null, y: null, day: null, do: null }))} label={(n) => (n >= 2 ? `Compare the ${n}` : "Choose at least two")} />
+      <Picker own={ids} start={ids} futures={v?.all.length ? v.all[0].asset_class === "future" : undefined} go={(next) => setParams(patch(params, { ids: next.join(","), off: null, x: null, y: null, day: null, do: null }))} label={(n) => (n >= 2 ? `Compare the ${n}` : "Choose at least two")} />
     </section>
   );
   if (ids.length < 2 || ids.length > 12) {
@@ -63,13 +68,14 @@ export default function ComparePage() {
   return (
     <div className="pg res" data-testid="compare" aria-busy={q.isFetching || undefined}>
       <Head v={v} strats={strats} slippage={slippage} />
+      <OutOfDate v={v} />
       <div className="acts">
         <div className="acts-row">
           <button className="btn2" aria-expanded={choosing} onClick={() => set({ do: choosing ? null : "choose" })} data-testid="add-or-remove">Add or remove</button>
           <Choice label="Which days" testid="scope" value={params.get("days") === "same" ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={!enough}
             options={[["all", "Every day each one traded"], ["same", enough ? `Only the ${plural(v.scopes.common.sessions, "day")} all traded` : "Only the days all traded"]]} />
-          <Choice label="Slippage" testid="slippage" value={slippage === null ? "run" : String(slippage)} onPick={(k) => set({ slippage: k === "run" ? null : k })} disabled={!enough}
-            options={[["run", "Costs as run"], ...SLIP.map((s): [string, string] => [String(s), `${s}%`])]} />
+          {v.items.some((i) => i.recost.ok) && <Choice label="Slippage" testid="slippage" value={slippage === null ? "run" : String(slippage)} onPick={(k) => set({ slippage: k === "run" ? null : k })} disabled={!enough}
+            options={[["run", "Costs as run"], ...SLIP.map((s): [string, string] => [String(s), `${s}%`])]} />}
         </div>
         {choosing && choose}
       </div>
@@ -103,6 +109,27 @@ function Head({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippag
     </header>
   );
 }
+
+/** The ones whose figures a correction or other stored prices may change, and one way to have all of them calculated afresh. */
+function OutOfDate({ v }: { v: SideBySide }) {
+  const run = useRun();
+  const old = v.items.filter((i) => ["affected", "data"].includes(levelOf(i.stale) ?? ""));
+  if (!old.length) return null;
+  const why = [...new Set(old.map((i) => staleBecause(i.stale)))].map((w) => old.filter((i) => staleBecause(i.stale) === w));
+  const again = async () => {
+    const all = await Promise.all(v.all.map((s) => api.get<ResultView>(`/api/lib/results/${s.id}`)));
+    return { plans: all.map((r) => r.plan), question: new Set(all.map((r) => typedQuestion(r.question))).size === 1 ? typedQuestion(all[0].question) : "" };
+  };
+  return (
+    <div className="old" role="note" data-testid="compare-stale">
+      <p>{why.map((xs) => `${listed(xs.map((i) => i.letter))} ${staleBecause(xs[0].stale, xs.length > 1)}.`).join(" ")}{" "}
+        <button className="lnk" disabled={run.running !== null} onClick={() => void run.start("again", again)} data-testid="compare-again">{run.running ? "Running them again…" : `Run ${v.all.length === 2 ? "both" : `all ${v.all.length}`} again`}</button>
+        <span className="q"> The new comparison opens beside this one.</span></p>
+      {run.error && <p role="alert">{run.error} Nothing was changed.</p>}
+    </div>
+  );
+}
+const listed = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: Strat[]; toggle: (id: string) => void; scope: "full" | "common"; slippage: number | null }) {
   const on = strats.filter((s) => s.on && v.items.some((i) => i.id === s.id)), drawn = on.filter((s) => s.colour);
@@ -196,6 +223,7 @@ function Could({ it, same }: { it?: Item; same: boolean }) {
 function Costs({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippage: number | null }) {
   const items = new Map(v.items.map((i) => [i.id, i]));
   const why = v.items.filter((i) => !i.what_if?.costs.length);
+  if (v.items.length > 0 && why.length === v.items.length) return <Paid v={v} strats={strats} why={why[0].what_if?.why_not ?? why[0].recost.why} />;
   const run = new Set(v.items.map((i) => i.costs_setting.slippage_percent));
   return (
     <div data-testid="cmp-costs">
@@ -216,6 +244,29 @@ function Costs({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippa
         </tbody>
       </table></div>
       <p className="cap">Slippage is how much worse than the recorded price each fill is taken to be. Commissions stay as run; “No costs” leaves both out. The same trades worked out again on paper, not new tests.{why.length ? ` Not possible for ${why.map((i) => i.letter).join(", ")}: ${why[0].what_if?.why_not ?? why[0].recost.why}` : ""}</p>
+    </div>
+  );
+}
+
+/** Where no trade can be worked out again on paper: what each one paid, and why other costs need a new run. */
+function Paid({ v, strats, why }: { v: SideBySide; strats: Strat[]; why: string }) {
+  return (
+    <div data-testid="cmp-paid">
+      <div className="pane-h"><h2>What costs took</h2></div>
+      <div className="cmp-box"><table className="cmp-tab costs">
+        <thead><tr><th scope="col" className="who" /><th scope="col">Before costs</th><th scope="col" title="Commissions and slippage">Costs</th><th scope="col">After costs</th></tr></thead>
+        <tbody>
+          {strats.map((s) => {
+            const f = v.scopes.full.items[s.id];
+            return (
+              <tr key={s.id}><th scope="row" className="who"><Tag s={s} /></th>
+                <td><span className={tone(f?.before_costs)}>{signed(f?.before_costs)}</span></td><td>{signed(typeof f?.costs === "number" ? -f.costs : null)}</td>
+                <td><span className={tone(f?.net)}>{signed(f?.net)}</span></td></tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+      <p className="cap">{why}</p>
     </div>
   );
 }

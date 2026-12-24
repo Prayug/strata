@@ -181,7 +181,7 @@ function RunNotices({ run }: { run: RunRow }) {
   return (
     <div className="border-b border-line px-3 py-2 text-xs text-fg-2" role="note" data-testid="run-notices">
       {/* recheck E: the Library lists exactly these runs (the same notices, plan/library.py _run_stale) at level "affected", in these words */}
-      <span className="text-warn">{staleLine({ level: "affected" })}.</span> {list.join(" ")}
+      <span className="text-warn">{staleLine({ level: list.every((x) => /^It was calculated by engine/.test(x)) ? "older" : "affected" })}.</span> {list.join(" ")}
       {run.kind !== "study" && <span className="text-muted"> Re-run calculates it again and keeps this one.</span>}
     </div>
   );

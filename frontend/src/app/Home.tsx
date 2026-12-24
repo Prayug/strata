@@ -124,7 +124,7 @@ export default function Home() {
 
 /** The last things asked, each with the one line that says how it came out. */
 function GoOn({ e, fresh }: { e: Entry; fresh: boolean }) {
-  const said = e.status === "withheld" ? "Withheld: its two calculations did not agree, so no figure is given." : e.headline;
+  const said = e.status === "withheld" ? "Withheld: its two calculations did not agree, so no figure is given." : e.figure || e.headline;
   return (
     <li data-testid="entry" data-fresh={fresh || undefined}>
       <Link to={e.href}><b>{e.title || "(no question recorded)"}</b><time>{ago(e.created)}</time>{said && <span>{said}</span>}</Link>

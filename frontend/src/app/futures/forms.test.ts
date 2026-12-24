@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, defaultsOf, dollarsOf, elsewhere, FORMS, inAddress, instant, keysOf, otherClock, planOf, sentence, symbolsOf, unread, valuesOf, type FormId } from "./forms";
+import { add, barSizes, defaultsOf, dollarsOf, elsewhere, FORMS, inAddress, instant, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, unread, valuesOf, type FormId } from "./forms";
 
 const NY = "America/New_York", LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
 const NQ = { root: "NQ", point_value: 20, tick_size: 0.25, tick_value: 5, commission_assumed_per_side: 2.25, mini: null } as any, MNQ = { ...NQ, root: "MNQ", point_value: 2, tick_value: 0.5, mini: "NQ" } as any;
-const series = (root: string, res: string, kind = "contract", provider = "cnbc") => ({ root, res, kind, provider, first_trade_date: "2026-09-10", last_trade_date: "2026-12-11", trade_dates: 67 }) as any;
-const O = { instruments: [NQ, MNQ, { ...NQ, root: "ES" }], series: [series("NQ", "1m"), series("NQ", "5m"), series("ES", "1d")] } as any;
+const reads = (root: string, bar_minutes: number[], more = {}) => ({ root, bar_minutes, priced_from: null, first: "2026-09-10", last: "2026-12-11", trade_dates: 67, start_needed: false, ...more }) as any;
+const O = { instruments: [NQ, MNQ, { ...NQ, root: "ES" }], plans_read: [reads("MNQ", [1, 5], { priced_from: "NQ" }), reads("NQ", [1, 5, 15]), reads("NQ", [30], { first: "2024-01-02", trade_dates: 700, start_needed: true })] } as any;
 const values = (form: FormId, q = "") => valuesOf(form, new URLSearchParams(q), O);
 
 test("a micro is offered where its big contract has bars, and says which", () => assert.deepEqual(symbolsOf(O), [{ root: "NQ", from: null }, { root: "MNQ", from: "NQ" }]));
+
+test("bar sizes and dates are the ones a plan would read, each size from its own series", () => {
+  assert.deepEqual(barSizes(O, "NQ"), [1, 5, 15, 30]);
+  assert.deepEqual(spanOf(O, "NQ", "5"), { first: "2026-09-10", last: "2026-12-11", dates: 67, named: false });
+  assert.deepEqual(spanOf(O, "NQ", "30"), { first: "2024-01-02", last: "2026-12-11", dates: 700, named: true });
+  assert.equal(spanOf(O, "ES"), null);      // stored day by day only: nothing to ask by the minute
+});
 
 test("a form, its address and back: a changed field is written, a default one is not", () => {
   for (const [form] of FORMS) {
@@ -29,6 +36,8 @@ test("the fields make the plan they say", () => {
     kind: "futures_backtest", symbol: "NQ", bar_minutes: 1, period: { start: "2026-10-01" }, entry: { type: "at_time", at: { clock: "06:30", zone: LA } }, direction: "random", seed: 7,
     exits: { stop: 20, targets: [{ distance: 40 }], flat_at: "16:00" }, size: { contracts: 1 }, costs: { commission_per_side: 0, slippage_ticks: 0 } });
   assert.equal(planOf("break", values("break", "mins=45")).measure.watch.start, "10:15");
+  assert.equal("start" in planOf("break", values("break")).measure, false);        // the default is left unsaid, so the plan keeps the id it always had
+  assert.equal(planOf("break", values("break", "begin=after_break_bar")).measure.start, "after_break_bar");
   assert.equal(sentence("first", values("first")), "From 09:30, does NQ go 40 points up before 20 down, by 16:00?");
   assert.equal(sentence("test", values("test", "stop=none&contracts=2")), "What would 2 NQ contracts have made, long at 09:30 every day with a 40-point target, flat by 16:00?");
 });

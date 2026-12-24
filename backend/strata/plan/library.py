@@ -300,7 +300,7 @@ def _result_entry(h: dict) -> dict:
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
-            "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
+            "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
 
 def _title_of(rid: str, h: dict) -> str:
@@ -948,10 +948,16 @@ def _base_view(rec: dict) -> dict:
                            "slippage_per_share": I.slippage_charged(rec, trades),
                            "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
                            "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
+                           "beside": _beside_figures(rec),
                            "insight": I.backtest(rec), "recost": {"ok": ok, "why": why},
                            "drawdown_dates": drawdown_dates(rec), "what_if": _what_if(rec)}
     out["conclusion"] = W.conclusion({**out, "_raw": rec.get("_raw")})
     return out
+
+
+def _beside_figures(rec: dict) -> list[str]:
+    """The record's own notes that change what its figures mean: they belong beside the figures, not in a fold further down."""
+    return [n for n in rec.get("notes") or [] if isinstance(n, str) and (n.startswith("Dividends are not counted") or "the store does not say when" in n)]
 
 
 def _what_if(rec: dict) -> dict | None:

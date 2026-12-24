@@ -10,6 +10,24 @@ export function levelOf(stale: unknown): Level | null {
   return LEVELS.find((x) => x === l) ?? "unknown";
 }
 
+/** What stands against it, in the server's own words, without the line that only names the two versions of the calculation. A reason the server
+    cannot decide from the record ("May be affected: ...") loses those three words where `undecided` already says them. */
+export function against(stale: unknown): string[] {
+  const all = stale && typeof stale === "object" ? (stale as { reasons?: unknown }).reasons : null;
+  const said = (Array.isArray(all) ? all : []).filter((r): r is string => typeof r === "string" && r.trim() !== "")
+    .filter((r) => !/^It was calculated by engine \S+; the current engine is \S+$/.test(r.trim()));
+  return said.map((r) => { const x = r.trim().replace(MAYBE, ""); return x.charAt(0).toUpperCase() + x.slice(1) + (/[.!?]$/.test(x) ? "" : "."); });
+}
+const MAYBE = /^May be affected:\s*/;
+
+/** Every correction against it is one that may or may not reach it: only a new run can tell. */
+export function undecided(stale: unknown): boolean {
+  if (levelOf(stale) !== "affected") return false;
+  const all = (stale as { reasons?: unknown }).reasons;
+  const said = (Array.isArray(all) ? all : []).filter((r) => typeof r === "string" && !/^It was calculated by engine /.test(r.trim()));
+  return said.length > 0 && said.every((r) => MAYBE.test(r.trim()));
+}
+
 /** One line beside a result in a list. */
 const LINE: Record<Level, string> = {
   affected: "May change: a correction made since applies to it",
@@ -19,18 +37,18 @@ const LINE: Record<Level, string> = {
   older: "Made with an earlier version; no known mistake applies",
   unknown: "May be out of date",
 };
-export const staleLine = (stale: unknown): string => LINE[levelOf(stale) ?? "unknown"];
+export const staleLine = (stale: unknown): string => (undecided(stale) ? "May change: a correction made since may apply to it" : LINE[levelOf(stale) ?? "unknown"]);
 
 /** The first sentence on the result itself. */
 const NOTICE: Record<Level, string> = {
-  affected: "This may be wrong: a mistake corrected since applies to it.",
-  data: "The stored prices it was calculated from are not what they were: days were added, or prices were corrected.",
+  affected: "A mistake that has been corrected since applies to it.",
+  data: "The stored prices it was calculated from are not what they were.",
   recheck: "It was withheld. A correction made since may let it be confirmed.",
   report: "Its figures stand. A new run says more about some of its trades.",
   older: "It was made with an earlier version of the calculation. No known mistake applies to it.",
   unknown: "It may be out of date: what it was calculated from has changed since.",
 };
-export const staleNotice = (stale: unknown): string => NOTICE[levelOf(stale) ?? "unknown"];
+export const staleNotice = (stale: unknown): string => (undecided(stale) ? "A correction made since may apply to it. Only a new run can tell." : NOTICE[levelOf(stale) ?? "unknown"]);
 
 /** The end of a sentence that names the result: "The backtest behind these figures ...". */
 const BECAUSE: Record<Level, string> = {
@@ -41,7 +59,11 @@ const BECAUSE: Record<Level, string> = {
   older: "was made with an earlier version; no known mistake applies to it",
   unknown: "may be out of date",
 };
-export const staleBecause = (stale: unknown): string => BECAUSE[levelOf(stale) ?? "unknown"];
+/** `many`: the sentence names several results. */
+export function staleBecause(stale: unknown, many = false): string {
+  const said = undecided(stale) ? "may change: a correction made since may apply to it" : BECAUSE[levelOf(stale) ?? "unknown"];
+  return many ? said.replace(/ to it$/, " to them").replace(": its ", ": their ") : said;
+}
 
 /** The choices of a filter. */
 export const AGE: Record<Level | "current", string> = {

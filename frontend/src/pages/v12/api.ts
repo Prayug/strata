@@ -52,6 +52,8 @@ export interface Entry {
   /** one short line of what came out ("-$14,255 after costs on 474 trades, 2 Jan 2025 to 4 Dec 2026"); absent on an older server */
   figure?: string;
   symbol: string | null;
+  /** V14: "future" on a futures result */
+  asset_class?: string | null;
   status: "confirmed" | "withheld" | null;
   created: string;
   source: Source;
@@ -86,7 +88,7 @@ export interface GroupResponse { group: Group; entries: Entry[] }
 export interface Card {
   id: string;
   kind: "study" | "backtest";
-  /** V14: the result's name, written from the plan that was run */
+  /** V14: its name, written from the plan that was run */
   title?: string;
   question: string;
   created: string;
@@ -192,6 +194,8 @@ export interface BacktestView {
   coverage?: ContractDays | null;
   early_closes?: Record<string, any> | null;
   unresolved?: Record<string, any>[];
+  /** V14: notes of the calculation that change what the figures mean, shown beside them */
+  beside?: string[];
   insight: Insight;
   recost: { ok: boolean; why: string };
   /** the largest fall's dates, worked out by the server when the record is read (users r2 A6); null when it gives none */
@@ -260,6 +264,10 @@ export interface ResultView {
   conclusion?: Conclusion | null;
   /** other results of the same batch, and the address that compares them */
   batch?: { size: number; stored: number; compare: string | null } | null;
+  /** V14: the same plan calculated again since, on other data or by corrected code */
+  newer?: { id: string; href: string; created: string; status: string; text: string } | null;
+  /** V14: what was changed from the result it was made from, in words */
+  changes?: string[];
 }
 export interface Conclusion {
   lead: string; second: string | null; why: string | null; asked: string | null; benchmark: string | null; gap_points: number | null;

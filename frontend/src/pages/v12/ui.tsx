@@ -189,7 +189,7 @@ export function staleWords(st: Stale): string {
 /** One line of research: the question (serif), the headline (small, muted), then when and what kind.
     A withheld result shows no headline figures, only that it is withheld. `check` adds a checkbox in front. */
 export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolean; check?: { checked: boolean; onChange: (v: boolean) => void; label: string } | null; testid?: string }) {
-  const headline = e.status === "withheld" ? WITHHELD : e.headline;
+  const headline = e.status === "withheld" ? WITHHELD : e.figure || e.headline;
   const st = staleOf(e.stale);
   const body = (
     <>

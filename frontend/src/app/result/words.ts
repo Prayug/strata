@@ -11,12 +11,13 @@ const some = (xs: (string | null | undefined | false)[]) => xs.filter((x): x is 
 export function costWords(plan: Plan | null | undefined): string | null {
   const c = plan?.costs;
   if (!c || typeof c !== "object") return null;
-  const com = c.commission_per_contract, pc = c.slippage_percent, d = c.slippage_dollars;
+  const com = c.commission_per_contract, pc = c.slippage_percent, d = c.slippage_dollars, ticks = c.slippage_ticks;
   const out: string[] = [];
   if (ok(com)) out.push(com === 0 ? "no commission" : `$${com.toFixed(2)} a contract each way`);
   if (ok(pc) && pc > 0) out.push(`${pc}% worse fills`);
   if (ok(d) && d > 0) out.push(`fills $${d} worse`);
-  if (!(ok(pc) && pc > 0) && !(ok(d) && d > 0) && (ok(pc) || ok(d))) out.push("no slippage");
+  if (ok(ticks) && ticks > 0) out.push(`${plural(ticks, "tick")} of slippage`);
+  if (![pc, d, ticks].some((x) => ok(x) && x > 0) && [pc, d, ticks].some(ok)) out.push("no slippage");
   return out.length ? out.join(", ") : null;
 }
 
@@ -33,6 +34,12 @@ export function sizeWords(v: ResultView): string | null {
 
 /** "2 Jan 2025 to 4 Dec 2026, 483 days · 1 contract a trade · $0.70 a contract each way, 3% worse fills" */
 export function basis(v: ResultView): string[] {
+  const f = v as unknown as { asset_class?: string; period?: { first?: string; last?: string }; costs_setting?: Record<string, any> };
+  if (f.asset_class === "future") {
+    const n = v.plan?.size?.contracts, p = f.period;
+    return some([p?.first && p.last && dateRange(p.first, p.last), v.plan?.bar_minutes && `${v.plan.bar_minutes}-minute bars`,
+      v.kind === "backtest" && ok(n) && `${plural(n, "contract")} a trade`, v.kind === "backtest" && costWords({ costs: f.costs_setting })]);
+  }
   if (v.kind === "backtest") {
     const t = v.backtest?.period?.tested;
     return some([t && `${dateRange(t.start, t.end)}, ${plural(t.sessions, "trading day")}`, sizeWords(v), costWords(v.plan)]);

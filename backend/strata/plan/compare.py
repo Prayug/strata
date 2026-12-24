@@ -125,6 +125,12 @@ def recostable(record: dict) -> tuple[bool, str]:
         return False, (f"The plan closes positions at {' and '.join(has)}, and this result was made before targets and stops were checked on "
                        f"recorded prices (engine 7.2.3): other fill prices would change when {'those are' if len(has) > 1 else 'it is'} "
                        "reached. Run it again to recalculate its costs.")
+    # a target or stop in percent (or a multiple) of the premium has no premium to stand on when the recorded prices of the legs cancel: the
+    # engine then measures it against the largest loss (Position.trigger_basis), which holds the slippage of the entry
+    if any((ex.get(k) or {}).get(w) is not None for k in ("profit_target", "stop_loss") for w in ("percent", "multiple")) \
+            and any(abs(_recorded_entry(t)) <= 1e-9 for t in _trades(record)):
+        return False, ("In some trades the recorded prices of the legs cancel to a premium of 0.00, so the target or stop was measured against the "
+                       "largest loss, which other costs would change. Run it again to recalculate its costs.")
     if any(ex.get(k) is not None for k in ("underlying_up", "underlying_down")):
         return False, "The plan closes positions on a move of the underlying; such exits are not recalculated."
     if (plan.get("account") or {}).get("daily_loss_limit") is not None:
@@ -246,6 +252,12 @@ def trade_row(t: dict) -> dict:
     pnl, comm, slip = float(t.get("pnl") or 0), float(t.get("commissions") or 0), trade_slippage(t)  # as the record's figures count it
     return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": pnl, "before_costs": pnl + comm + slip,
             "commissions": comm, "slippage": slip}
+
+
+def _recorded_entry(t: dict) -> float:
+    """The cash of a trade's entry at the recorded prices its fills started from (0.0 too when a leg has none: not recostable then)."""
+    return sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100) * (_num(l.get("entry_print")) or 0.0)
+               for l in t.get("legs") or [])
 
 
 def recost_trade(t: dict, commission_per_contract: float, slippage_percent: float, slippage_dollars: float) -> dict:

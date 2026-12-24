@@ -72,7 +72,7 @@ function Picture({ p }: { p: NonNullable<Card["picture"]> }) {
 function CardBody({ c, compact, titled }: { c: Card; compact?: boolean; titled?: boolean }) {
   const open = <Link className="v12-action v12-card-open" to={`/r/${c.id}`} data-testid="card-open">Open</Link>;
   // one of several backtests run at once: they share their question, so the name it was given there is its title
-  const title = c.batch?.label || c.question;
+  const title = c.batch?.label || c.title || c.question;
   // a backtest that made no trade (status "empty": every check passed) is no withheld result: `why` is its own headline
   if ((c.status as string) === "empty") {
     return (

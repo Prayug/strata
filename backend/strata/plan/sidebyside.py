@@ -351,7 +351,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     named, called = names(records), letters([r["result_id"] for r in records])
     recs = [_without(r, drop) for r in records if r["result_id"] not in away]
     everyone = [{"id": r["result_id"], "letter": called[r["result_id"]], "name": named[r["result_id"]], "title": W.title(r.get("plan") or {}), "on": r["result_id"] not in away,
-                 "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "costs_setting": CP.costs_setting(r), "tested": _tested(r)} for r in records]
+                 "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "asset_class": r.get("asset_class"), "costs_setting": CP.costs_setting(r), "tested": _tested(r)} for r in records]
     if len(recs) < 2:
         return {"all": everyone, "items": [], "without": sorted(drop)}
     v = CP.view(recs, costs, called)

@@ -22,6 +22,14 @@ export function money(x: number | null | undefined): string {
   return `${x < 0 && s !== sep(0, d) ? "-" : ""}$${s}`;
 }
 
+/** Money in whole dollars, for a column or a label where every amount should be written alike: -$13,975; `signed` gives a gain its
+    sign too. Rounded by the server's rule, so that $906.50 of costs is $906 in a sentence of the server and in a table of a page. */
+export function moneyWhole(x: number | null | undefined, signed = false): string {
+  if (!ok(x)) return DASH;
+  const s = sep(Math.abs(x), 0), mark = s === "0" ? "" : x < 0 ? "-" : signed ? "+" : "";
+  return mark + "$" + s;
+}
+
 /** Money of one trade (or one price): always two decimals. -$80.77, $1.16. */
 export function moneyTrade(x: number | null | undefined): string {
   if (!ok(x)) return DASH;

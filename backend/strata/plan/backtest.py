@@ -23,6 +23,7 @@ import ast
 import inspect
 import json
 import math
+import threading
 import re
 import statistics
 import time
@@ -98,7 +99,18 @@ def _iso(d) -> str | None:
 
 
 # ----------------------------------------------------------------------------- what the stored data covers
+_RUNNING = threading.local()  # (plan, store, coverage) of the run this thread is in: `run`, `moments` and `compile` ask for the same
+
+
 def _coverage(plan: S.Backtest, store) -> dict:
+    """`_read_coverage`, read once for a run."""
+    held = getattr(_RUNNING, "held", None)
+    if held is not None and held[0] is plan and held[1] is store:
+        return held[2] if held[2] is not None else held.__setitem__(2, _read_coverage(plan, store)) or held[2]
+    return _read_coverage(plan, store)
+
+
+def _read_coverage(plan: S.Backtest, store) -> dict:
     """The price source the plan is tested on, the sessions it is stored for, and the tested period (the plan's period cut to
     them). `problems` holds what only the stored data can refuse. On the recorded intraday trades, `stored` is what the
     store's option-bar index holds (strata.plan.prices.Stored): which expirations each session has."""
@@ -1684,6 +1696,16 @@ def _default_auditor():
 
 
 def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
+    """The record of a backtest plan (`_run`); what the store holds for it is read once."""
+    store = _store(store)
+    _RUNNING.held = [plan, store, None]
+    try:
+        return _run(plan, store, auditor, calculators)
+    finally:
+        _RUNNING.held = None
+
+
+def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     """The record of a backtest plan (see the module docstring). Raises validate.PlanError for a plan that cannot be run as
     written and CompileDefect when the compiled configuration does not say what the plan says."""
     from strata.engine.engine import run_backtest

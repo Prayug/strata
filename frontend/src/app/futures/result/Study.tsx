@@ -68,6 +68,7 @@ function Top({ r }: { r: FResult }) {
           ...(one ? [] : [odd("all", "Either end", all.continuation_first, all.continuation_first + all.reversal_first, all.continuation_percent, "asked", rv ? [100 - rv[1], 100 - rv[0]] : null)])]}
           against={ok(base) ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note="Of the breaks where one came clearly first. The dashed line is what a price without drift would do from the same distances." /></>,
       <><h2 className="pane-t">How the days ended</h2><Counts r={r} n={all.dates ?? 0} what="chances" of={{ continuation: all.continuation_first, reversal: all.reversal_first, both_in_one_bar: all.both_in_one_bar, undecided_in_break_bar: all.undecided_in_break_bar, neither: all.neither, unbroken: (all.dates ?? 0) - (all.broken ?? 0) }} />
+        {(all.both_in_one_bar ?? 0) + (all.undecided_in_break_bar ?? 0) > 0 && ok(all.continuation_percent_low) && <p className="cap" data-testid="futures-bounds">With every unclear break counted as turned back it went on {pct(all.continuation_percent_low)} of the time; with every one as gone on, {pct(all.continuation_percent_high)}.</p>}
         {ok(all.closed_back_inside_percent) && <p className="cap">{pct(all.closed_back_inside_percent)} of the breaks were back inside the range at the end.</p>}</>,
     );
   }

@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { BacktestView as BV, ResultView } from "@/pages/v12/api";
 import { CalendarSection, CarefulSection, drawdownBasis, ExitsSection, MoneySection, SkippedSection } from "@/pages/v12/BacktestView";
-import { date as fmtDate, int, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
+import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { Account } from "./Account";
 import { Fold } from "../Fold";
 import { patch } from "../choice";
@@ -12,7 +12,7 @@ import { TradeDesk } from "./TradeDesk";
 import { WhatIf, type WhatIfView } from "./WhatIf";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-const whole = (x: number | null | undefined) => (!ok(x) ? "—" : `${x < 0 ? "-" : x > 0 ? "+" : ""}$${int(Math.abs(x))}`);
+const whole = (x: number | null | undefined) => moneyWhole(x, true);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : x > 0 ? "up" : "down");
 
 export function BacktestBody({ v }: { v: ResultView }) {
@@ -83,10 +83,15 @@ function Skipped({ bt }: { bt: BV }) {
   if (!ok(e.trades)) return null;
   const main = [...list].sort((a, b) => b.count - a.count)[0];
   const short = main ? main.reason.split(/:\s| \(/)[0].trim().replace(/,$/, "") : "";
+  const open = bt.unresolved?.length ?? 0;   // opened, and no price to close it at: in no figure
   return (
+    <>
     <p className="rests" data-testid="rests">
-      {n === 0 ? `Every one of the ${int(e.moments ?? e.trades)} entries became a trade.` : <>{int(n)} of {int(e.moments ?? n + e.trades)} entries gave no trade, {list.length === 1 ? "" : "most often "}because {short}.</>}
+      {n === 0 ? open > 0 ? "" : `Every one of the ${int(e.moments ?? e.trades)} entries became a trade.` : <>{int(n)} of {int(e.moments ?? n + e.trades)} entries gave no trade, {list.length === 1 ? "" : "most often "}because {short}.</>}
       {ok(bt.coverage?.pairs_missing) && bt.coverage!.pairs_missing > 0 && ` Prices were never downloaded for ${plural(bt.coverage!.trades_affected, "trade")}.`}
+      {open > 0 && ` ${plural(open, "position")} ${open === 1 ? "was" : "were"} opened and ${open === 1 ? "has" : "have"} no price to close at, so ${open === 1 ? "it is" : "they are"} in none of these figures.`}
     </p>
+    {(bt.beside ?? []).map((w) => <p key={w} className="rests" data-testid="beside-figures">{w}</p>)}
+    </>
   );
 }
