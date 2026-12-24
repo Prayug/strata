@@ -237,6 +237,14 @@ def test_two_counts_that_are_not_of_one_group_are_not_confirmed_as_one_of_the_ot
     assert said("It won 128 of its 474 trades: 224 calls and 250 puts, 346 of them lost.", "LOSS") == "found"
 
 
+def test_a_number_of_trades_is_not_confirmed_as_a_number_of_sessions():
+    """483 sessions, 479 moments to enter, 474 trades."""
+    for text in ("It was tested over 474 sessions.", "There were 479 trades.", "There were 483 trades."):
+        assert said(text, "LOSS") == "not checked", (text, F.figures_check(text, pool(LOSS)))
+    for text in ("It was tested over 483 sessions.", "It lost $13,974.92 over 474 trades.", "There were 474 trades.", "There were 479 moments to enter and 474 trades."):
+        assert said(text, "LOSS") == "found", (text, F.figures_check(text, pool(LOSS)))
+
+
 def test_costs_and_a_drawdown_are_found_only_as_what_they_are():
     """$9,565.33 is what the puts lost, $13,974.92 what all trades lost, 32.6% how often the calls won: none of them is what these sentences say."""
     for text in ("Costs were $9,565.33.", "Costs came to $13,974.92.", "Slippage was $654.50.", "Commissions took $4,122.42.", "Of the costs, $4,776.92 was slippage.", "Costs come to $4,122.42.", "The maximum drawdown was $13,974.92.", "The drawdown was 14.0%.", "The win rate was 32.6%.", "It won 22.0% of its trades."):

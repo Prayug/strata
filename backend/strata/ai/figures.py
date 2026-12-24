@@ -84,7 +84,7 @@ _YEAR_SAID = re.compile(r"(?<![\d$.,/-])" + "".join(rf"(?<!{word} )" for word in
                                                                            "august", "september", "october", "november", "december")) + r"((?:19|20)\d{2})\b(?!\s*[-–—/]\s*\d|\s+(?:to|through|until)\s|[.,]\d)", re.I)
 _THING = re.compile("|".join(rf"\b(?P<{name}>{words})\b" for name, words in _THINGS.items()) , re.I)
 _ASIDE_KEY = frozenset({"baseline", "comparison", "other", "others", "control", "benchmark", "intervals"})  # what the main figure is compared with, and how sure it is
-_COUNT_KEY = {**dict.fromkeys(("trades", "winners", "losers", "entries", "exits"), "trades"), **dict.fromkeys(("sessions", "days", "dates"), "days")}
+_COUNT_KEY = {**dict.fromkeys(("trades", "winners", "losers", "entries", "exits"), "trades"), **dict.fromkeys(("sessions", "days", "dates"), "days"), "moments": "moments"}
 _WHOLES = frozenset({"n", "of", "out_of", "total", "selected", "sessions", "moments", "dates", "trades", "in_period", "broken"})  # what a share is taken of
 
 
@@ -813,7 +813,8 @@ class _Home:
             lo, hi = _window(f)
             if any(lo - 0.05 <= v <= hi + 0.05 for side in (*_OUTCOME, "broke") for v in self.marks(side, f.unit)):
                 return "open"
-        return "open" if (not outcomes and both & _OUTCOME) or named.get("trades") == "other" or named.get("days") == "other" else "yes"
+        untraded = f.whole and named.get("trades") == "" and self.is_for("moments", f)  # 479 moments to enter, of which 474 became a trade
+        return "open" if (not outcomes and both & _OUTCOME) or named.get("trades") == "other" or named.get("days") == "other" or untraded else "yes"
 
 
 def _way(s: _Said, whole: bool = True) -> int:
@@ -1033,7 +1034,7 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
         look = f._replace(tol=_exact(f), bound="") if limit else f
         across = limit and f.whole and phrase.lower().startswith("over ") and any(h.has(look, 0, k) for h in homes for k in (kinds, ("withheld",)))
         if across:  # "over 474 trades" is said of what came of them all
-            limit, sides, both, phrase = False, frozenset(), frozenset(), f.raw
+            limit, sides, both, phrase = False, sides & {"trades", "days"}, frozenset(), f.raw
         way = f.sign
         if way < 0 and f.unit in ("", "pts") and f.raw[0] in "-−–" and any(abs(v - f.value) <= 1e-9 for h in homes for v in h.marks("set", "pts")):
             way = 1  # "+40 before -20": the stop that was asked for, 20 points away
