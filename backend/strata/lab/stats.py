@@ -74,23 +74,24 @@ def by_year(x, dates) -> dict:
 
 # ----------------------------------------------------------------------------- placebos
 def placebo_inputs(data, spec: dict, r: dict, mask: np.ndarray) -> dict:
-    """What the matched random-entry placebo needs: the split's price path per session (bar opens, then the last close as
-    column 390) and each real trade's entry minute, exit minute and direction."""
-    from strata.lab.data import MINUTES
-    b = data.symbols[spec["symbol"]]
-    S = len(data)
-    lc = np.where(b.last_bar >= 0, b.close[np.arange(S), np.maximum(b.last_bar, 0)], np.nan)
-    px = np.concatenate([np.asarray(b.open), lc[:, None]], axis=1)[mask]
-    ex = r["ex"]
-    t = np.isfinite(r["net"][1.0])[mask]
-    em = ex["entry_min"][mask][t]
-    xm = np.where(ex["reason"][0] == 4, MINUTES, ex["exit_min"][0])[mask][t]
-    return {"px": px, "entry": em, "exit": xm, "dir": ex["direction"][mask][t], "cost_bp": P.COST_BP[spec["symbol"]], "actual": float(np.nanmean(r["net"][1.0][mask]))}
+    """What the matched random-entry placebo needs: what the rule's own exits (stop, target, trail, clock) would have made of its entry minutes and
+    directions in every session of the split (`controls.table`), and what the rule made. `r` is a run the evaluator made (strategy.run)."""
+    from strata.lab import controls
+    from strata.lab.strategy import _EVALUATOR
+    tb = controls.table(spec, data, r, mask, _via=_EVALUATOR)
+    return {"table": tb, "actual": float(tb["actual"].mean()) if tb["actual"].size else float("nan")}
 
 
 def placebo(pi: dict, draws: int = P.PLACEBO_DRAWS, seed: int = 13) -> dict:
-    """Matched random-entry placebo: the real trades' (entry minute, exit minute, direction) moved to sessions drawn at
-    random from the split, net of the same per-side costs. p = share of placebo means at or above the real mean."""
+    """Matched random-entry placebo: the real trades (entry minute, direction, and the rule's own exits) made on sessions drawn at
+    random from the split, net of the same costs. p = share of placebo means at or above the real mean, never 0.
+
+    The exits are REPLAYED on each drawn session (V15). Before, the exit minutes observed on the real days were moved with the entries: a stop's losses then
+    disappeared from the placebo and the stop itself looked like an edge. Inputs of that older form (`px`, `entry`, `exit`: a rule with nothing but a
+    clock exit) are still read; for such a rule both give the same figures. The block-aware version is in `controls.policy_controls`."""
+    if "table" in pi:
+        from strata.lab import controls
+        return controls.random_entries(pi["table"], draws, seed)
     px, em, xm, d = pi["px"], pi["entry"], pi["exit"], pi["dir"]
     n = em.size
     if n < 2:
@@ -106,7 +107,7 @@ def placebo(pi: dict, draws: int = P.PLACEBO_DRAWS, seed: int = 13) -> dict:
             v = d * (rel - 1) * 1e4 - c - c * rel
         means[i] = np.nanmean(v)
     means = means[np.isfinite(means)]
-    return {"p": float((1 + np.sum(means >= pi["actual"])) / (1 + means.size)), "placebo_mean_bp": float(means.mean()), "placebo_95": [float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))],
+    return {"p": float((1 + np.sum(means >= pi["actual"] - 1e-9)) / (1 + means.size)), "placebo_mean_bp": float(means.mean()), "placebo_95": [float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))],
             "draws": int(means.size)}
 
 

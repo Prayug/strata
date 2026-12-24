@@ -1191,7 +1191,10 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
         m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, exct)
         m["tape"] = tape_report(s, v, r, detail=50)
         if full and m["trades"] > 1:
-            m["report"] = LS.report(net, exc, sess, placebo_in=LS.placebo_inputs(v, s, r, mask))
+            from strata.lab import controls
+            pi = LS.placebo_inputs(v, s, r, mask)
+            m["report"] = LS.report(net, exc, sess, placebo_in=pi)
+            m["controls"] = controls.policy_controls(pi["table"])
             m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, draws=2_000, seed=9), "basis": f"against the average path of earlier sessions only (at least {BASELINE_MIN_SESSIONS}); `excess` uses the whole split, later sessions included"}
         m["seconds"] = round(time.perf_counter() - t0, 4)
         row = registry.record([{**base, "status": "ok", "metrics": m}], np.stack([net, exc])[None])[0]
