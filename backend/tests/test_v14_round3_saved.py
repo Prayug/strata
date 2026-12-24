@@ -381,6 +381,20 @@ def test_an_answer_that_is_out_of_date_is_run_again_first(world):  # noqa: F811
     F.stop(held)
     with pytest.raises(L.LibraryError, match="Run it again first"):
         F.start(rid, "x")
+    new = world.ask({**SHARE, "period": {"start": BEFORE[5].isoformat(), "end": AFTER[1].isoformat()}})
+    old = world.ask({**SHARE, "period": {"start": BEFORE[5].isoformat(), "end": AFTER[0].isoformat()}})
+    assert new != old
+    path = L.results_dir() / f"{old}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "plan": json.loads((L.results_dir() / f"{new}.json").read_text())["plan"], "engine_version": "7.2.4",
+                                "created": "2024-01-02T00:00:00+00:00"}))
+    L.clear_cache()
+    marked = {"level": "affected", "reasons": ["It was calculated by engine 7.2.4; the current engine is 7.3.0", "A long story."]}
+    stale_of, L.stale_of = L.stale_of, lambda *a, **kw: marked
+    try:
+        why = F.offer(old)["why"]
+    finally:
+        L.stale_of = stale_of
+    assert why == "This answer is out of date, and it would be judged against its old figures. The same plan was calculated again since: follow that answer."
 
 
 def test_days_that_cannot_be_calculated_are_said_and_not_an_error(world, monkeypatch):  # noqa: F811

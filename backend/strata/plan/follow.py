@@ -99,7 +99,9 @@ def _refused(rec: dict) -> dict | None:
         return {"can": False, "why": why, "again": False}
     stale = L.stale_of(str(rec.get("result_id") or ""), rec) if rec.get("result_id") else None
     if stale and stale.get("level") in ("affected", "data", "recheck"):
-        return {"can": False, "why": f"This answer is out of date, and it would be judged against its old figures. {stale['reasons'][0]} Run it again first, and follow the new answer.", "again": True}
+        then = "The same plan was calculated again since: follow that answer." if L._beside_others()[1].get(rec["result_id"]) else "Run it again first, and follow the new answer."
+        because = f"{stale['reasons'][0]} " if stale["level"] == "data" else ""  # a correction is explained on the answer itself, at length
+        return {"can": False, "why": f"This answer is out of date, and it would be judged against its old figures. {because}{then}", "again": True}
     if why := _unbeatable(past(rec)):
         return {"can": False, "why": why, "again": False}
     return None
