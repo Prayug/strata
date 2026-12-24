@@ -30,13 +30,75 @@ test("the same thing said in other ways is the same plan", () => {
     "Long NQ at 09:30: how often does it reach a 40 point target before a 20 point stop, flat by 16:00?", "nq +40 before -20", "How often does NQ go 40 points up before it falls down 20, from 06:30 to 13:00 Pacific?".replace("06:30 to 13:00 Pacific", "09:30 to 16:00")])
     assert.deepEqual(plan(q), first, q);
   assert.deepEqual(read("From 6:30 to 1 pm pacific does NQ go down 30 before up 15.5?"), ["first", { side: "short", at: "06:30", clock: LA, target: "30", stop: "15.5" }]);   // 1 pm there is 16:00
-  assert.deepEqual(read("How often does NQ go 50 points one way before 25 the other, from 03:00 London until 12:00?"), ["first", { side: "both", at: "03:00", clock: LONDON, target: "50", stop: "25", until: "12:00" }]);
+  assert.deepEqual(read("How often does NQ go 50 points one way before 25 the other, from 03:00 London until 12:00 New York?"), ["first", { side: "both", at: "03:00", clock: LONDON, target: "50", stop: "25", until: "12:00" }]);
   assert.deepEqual(read("Go short NQ at 10:00 with a 15-point stop, out at 11:30, 2 contracts, $1.24 commission per side, 2 ticks of slippage"),
     ["test", { side: "short", at: "10:00", stop: "15", target: "", until: "11:30", contracts: "2", fee: "1.24", slip: "2" }]);
   assert.deepEqual(read("When NQ breaks above the Asia high, how often does it go 50 points further before it falls back to the Asia low?"), ["break", { range: "asia", breaks: "high", go: "50" }]);
   for (const q of ["Go long or short NQ by a coin flip at 06:30 Pacific, stop 20 points, target 40 points", "Random NQ at 6:30 am PT with a 20 point stop and a 40 point target", "buy or sell nq".replace("buy or sell", "by a coin flip, long or short") + " at 06:30 pacific, 20-point stop, 40-point target"])
     assert.deepEqual(read(q), ["test", { side: "random", at: "06:30", clock: LA }], q);
   assert.deepEqual(read("+40 before -20 on mondays and fridays with 5 minute bars since 2026-10-01", "ES"), ["first", { symbol: "ES", from: "2026-10-01", days: "mon,fri", bars: "5" }]);
+});
+
+test("a stop and a target are told apart whichever is named first, and wherever their numbers stand", () => {
+  const long = planOf("test", defaultsOf("test", O));                      // long at 09:30, a 20-point stop and a 40-point target, flat by 16:00
+  for (const levels of ["stop 20, target 40", "target 40, stop 20", "target 40 stop 20", "40 target 20 stop", "20 stop, target 40", "40 target, stop 20", "a target of 40 and a stop of 20", "target: 40, stop: 20", "tp 40 sl 20",
+    "take profit at 40 points, stop loss at 20 points", "40pt target 20pt stop", "profit target 40, protective stop 20", "40 pt target / 20 pt stop", "a 40-point target and a 20-point stop", "stop 20, 1 contract, target 40"]) {
+    const r = readFutures(`Long NQ at 09:30, ${levels}`, O);
+    assert.deepEqual(r && planOf(r.form, r.values), long, levels);
+  }
+  assert.deepEqual(read("Short ES at 10:00, target 12.5 pts, stop 8 pts"), ["test", { symbol: "ES", side: "short", at: "10:00", target: "12.5", stop: "8" }]);
+  for (const levels of ["stop 20 target", "a stop at 24,950 and a target at 25,050", "40 point target, stop at 11:00", "stop $20, target $40", "stop 20 ticks, target 40 ticks", "20 point stop, 40 point target, 60 point target", "no stop, 40 point target"])
+    assert.equal(readFutures(`Long NQ at 09:30, ${levels}`, O), null, levels);
+});
+
+test("weekdays: a range is every day in it, and one of them is not all of them", () => {
+  const days = (q: string) => read(`How often does NQ go +40 before -20 ${q}?`);
+  for (const q of ["Monday to Friday", "mon-fri", "from Monday through Friday", "on weekdays", "every weekday"]) assert.deepEqual(days(q), ["first", {}], q);
+  assert.deepEqual(days("from Tuesday to Thursday"), ["first", { days: "tue,wed,thu" }]);
+  assert.deepEqual(days("between Monday and Thursday"), ["first", { days: "mon,tue,wed,thu" }]);
+  assert.deepEqual(days("on Wed to Fri"), ["first", { days: "wed,thu,fri" }]);
+  assert.deepEqual(days("on Mondays and Wednesdays"), ["first", { days: "mon,wed" }]);
+  for (const q of ["every other Monday", "on the first Friday", "every third Friday", "from Friday to Monday", "every other day", "on days other than Mondays", "except on Fridays", "on Friday 2026-10-16"]) {
+    assert.equal(days(q), null, q);
+    assert.equal(read(`Which session moves NQ more, Asia or London, ${q}?`), null, q);
+  }
+});
+
+test("a city beside one of two times is that of both; a time that is read in two ways is not read", () => {
+  const la = { at: "06:30", clock: LA };
+  for (const q of ["at 06:30 Pacific, flat by 13:00", "at 06:30, flat by 13:00 Pacific", "at 6:30 am PT, flat by 1 pm", "at 6:30 a.m., flat by 1 p.m. PT", "from 6:30 PT to 1:00"]) assert.deepEqual(read(`Long NQ ${q}, stop 20, target 40`), ["test", la], q);
+  assert.deepEqual(read("Long NQ at 9:30, stop 20, target 40, flat by 4:00"), ["test", {}]);
+  assert.deepEqual(read("How often does NQ go +40 before -20 in the first hour?"), ["first", { until: "10:30" }]);
+  for (const q of ["at 2:00, flat by 3:30", "at 06:30 PT, flat by 16:00", "from 03:00 London until 12:00", "at 09:30, flat by 21:00 London"]) assert.equal(read(`Short NQ ${q}, stop 20, target 40`), null, q);
+});
+
+test("chance picks the side, never the time", () => {
+  for (const q of ["Go long NQ at a random time", "Go long NQ at random times", "Go short NQ at a random time each day", "Random entry on NQ", "Go long NQ at random at 09:30"]) assert.equal(read(`${q} with a 20-point stop and a 40-point target`), null, q);
+});
+
+test("a breakout is read with the end and the minutes it names, or not at all", () => {
+  const of = (q: string) => read(`When NQ breaks ${q}, how often does it go 20 points further?`);
+  assert.deepEqual(of("above the Asia high"), ["break", { range: "asia", breaks: "high" }]);
+  assert.deepEqual(of("below the low of the first 15 minutes"), ["break", { mins: "15", breaks: "low" }]);
+  assert.deepEqual(of("the opening range of the first 5-minute candle"), ["break", { mins: "5" }]);
+  assert.deepEqual(of("the high of the first hour"), ["break", { mins: "60", breaks: "high" }]);
+  for (const q of ["below the Asia high", "above the Asia low", "above the low of the first 30 minutes", "both ends of the Asia range", "both sides of the first 30 minutes", "the first 15 minutes or the first 30 minutes", "the high in the first 30 minutes"]) assert.equal(of(q), null, q);
+});
+
+test("the sessions form answers how far they move and how often one turns against an earlier one, nothing else", () => {
+  const two = ["sessions", { windows: "asia,london" }];
+  for (const q of ["Does NQ move more in London than in Asia?", "Tell us which session moves NQ more, Asia or London", "How often does London reverse Asia on NQ?", "Asia versus London on NQ: how often does one reverse the other?"]) assert.deepEqual(read(q), two, q);
+  for (const q of ["Which moves NQ more, the New York morning or afternoon?", "How far does NQ move in the US session?", "how far does nq move in the us session?"]) assert.deepEqual(read(q), ["sessions", { windows: "ny_morning,ny_afternoon" }], q);
+  for (const q of ["How often does NQ trade in the Asia range in London?", "How often does NQ go up in London?", "How often does Asia reverse London on NQ?", "Which session has the most volume on NQ, Asia or London?"]) assert.equal(read(q), null, q);
+});
+
+test("a commission is read when it is said to be one way or both", () => {
+  const fee = (q: string) => read(`Go long NQ at 09:30 with a 20-point stop and a 40-point target, ${q}`);
+  for (const q of ["commission $2 per side", "$2 per contract per side", "$4 round trip", "$2 each way"]) assert.deepEqual(fee(q), ["test", { fee: "2" }], q);
+  for (const q of ["$4.50 per contract", "$4.50 commission", "to make $500 per contract"]) assert.equal(fee(q), null, q);
+  assert.deepEqual(fee("no slippage"), ["test", { slip: "0" }]);
+  assert.deepEqual(read("Buy NQ at the open and sell at 11:30 with a 20-point stop"), ["test", { target: "", until: "11:30" }]);
+  assert.deepEqual(read("What if I went short NQ at 10:00 with a 20-point stop and a 40-point target?"), ["test", { side: "short", at: "10:00" }]);
 });
 
 test("what a form says of itself can be typed again and is the same question", () => {
@@ -67,8 +129,8 @@ test("a plan on bars from before their contract was the front month says from wh
 });
 
 test("which questions are about futures, so that the page for them is named", () => {
-  for (const q of ["How long does ES take to move 10 points?", "What does London do after a quiet Asia session?", "is there an edge in futures"]) assert.ok(aboutFutures(q, O), q);
-  for (const q of ["Will Tesla go up tomorrow?", "what does es mean", "What about the afternoon?"]) assert.ok(!aboutFutures(q, O), q);
+  for (const q of ["Where does NQ1! open?", "NQs after CPI", "NQZ2026 or ESZ26", "How long does ES take to move 10 points?", "What does London do after a quiet Asia session?", "is there an edge in futures"]) assert.ok(aboutFutures(q, O), q);
+  for (const q of ["ESG funds", "ES&S", "Will Tesla go up tomorrow?", "what does es mean", "What about the afternoon?"]) assert.ok(!aboutFutures(q, O), q);
 });
 
 test("a question that was not understood to its last word is not answered", () => {

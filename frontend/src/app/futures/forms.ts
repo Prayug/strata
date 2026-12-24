@@ -139,6 +139,8 @@ export function fieldOf(form: FormId, path: string): string | null {
 
 const points = (s: string) => `${s.trim()} point${num(s) === 1 ? "" : "s"}`;
 const timeWords = (v: Values) => `${clock(v.at)}${v.clock === NY ? "" : ` ${clockName(v.clock)} time`}`;
+/** The end is on New York's clock; beside an entry on another one that is said. */
+const endWords = (v: Values) => `${clock(v.until)}${v.clock === NY ? "" : " New York"}`;
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], dayAt = (v: Values) => v.days.split(",").map((d) => WEEKDAYS.findIndex(([k]) => k === d) + 1).filter((i) => i > 0);
 // a Sunday, Monday and Tuesday of winter and of summer: the clocks of two cities are further apart in one half of the year than in the other
@@ -186,11 +188,11 @@ export function sentence(form: FormId, v: Values): string {
   const side = v.side === "random" ? "long or short by a coin flip" : v.side;
   if (form === "test") {
     const outs = [v.stop.trim() && `a ${v.stop.trim()}-point stop`, v.target.trim() && `a ${v.target.trim()}-point target`].filter(Boolean) as string[];
-    return `What would ${v.contracts} ${s} contract${num(v.contracts) === 1 ? "" : "s"} have made, ${side} at ${timeWords(v)}${on || " every day"}${outs.length ? ` with ${listed(outs)}` : ""}, flat by ${clock(v.until)}?`;
+    return `What would ${v.contracts} ${s} contract${num(v.contracts) === 1 ? "" : "s"} have made, ${side} at ${timeWords(v)}${on || " every day"}${outs.length ? ` with ${listed(outs)}` : ""}, flat by ${endWords(v)}?`;
   }
-  if (v.side === "long") return `From ${timeWords(v)}${on}, does ${s} go ${v.target.trim()} points up before ${v.stop.trim()} down, by ${clock(v.until)}?`;
-  if (v.side === "short") return `From ${timeWords(v)}${on}, does ${s} go ${v.target.trim()} points down before ${v.stop.trim()} up, by ${clock(v.until)}?`;
-  return `From ${timeWords(v)}${on}, how often does ${s} go ${v.target.trim()} points one way before ${v.stop.trim()} the other, by ${clock(v.until)}${v.side === "random" ? ", the side chosen by a coin flip" : ", long and short each by itself"}?`;
+  if (v.side === "long") return `From ${timeWords(v)}${on}, does ${s} go ${v.target.trim()} points up before ${v.stop.trim()} down, by ${endWords(v)}?`;
+  if (v.side === "short") return `From ${timeWords(v)}${on}, does ${s} go ${v.target.trim()} points down before ${v.stop.trim()} up, by ${endWords(v)}?`;
+  return `From ${timeWords(v)}${on}, how often does ${s} go ${v.target.trim()} points one way before ${v.stop.trim()} the other, by ${endWords(v)}${v.side === "random" ? ", the side chosen by a coin flip" : ", long and short each by itself"}?`;
 }
 
 /* ------------------------------------------------------------------------------------------------ dollars */
