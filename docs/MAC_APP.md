@@ -37,7 +37,8 @@ It puts back the database and the other files of that copy. The conversations, n
 longer in the library. The database that held them stays in the data folder, as `app.db.before-restore-` and the time. Results
 saved with Strata 14 stay in the library, and Strata 13 lists them among its own. So does market data added since.
 
-To look at the copy without changing your library, put it into an empty folder instead, and open that one with Choose Data Folder…:
+To look at the copy without changing your library, put it into an empty folder instead, and open that folder in Strata 14 with
+**Choose Data Folder…**:
 
     cd ~/Coding/strata && backend/.venv/bin/strata --data-dir "an empty folder" restore "the folder" --force
 
