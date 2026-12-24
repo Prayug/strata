@@ -153,8 +153,8 @@ test("a coin flip with its seed, and the micro contract at a tenth of the size",
   // half a cent short of nothing: -$48.50 is one amount on this page, in every place that has no room for the cents
   await ask(page, "/futures?symbol=MNQ&do=test");
   await says(page, "result-lead", "It lost $48.50 after costs on 5 trades.");
-  const shown = (await page.getByTestId("result").innerText()).match(/-\$4[89]\b(?!\.)/g) ?? [];
-  expect([...new Set(shown)]).toEqual(["-$48"]);
+  // (the charts with such places are drawn a moment after the sentence)
+  await expect.poll(async () => [...new Set((await page.getByTestId("result").innerText()).match(/-\$4[89]\b(?!\.)/g) ?? [])]).toEqual(["-$48"]);
 });
 
 test("each end of a range is counted over the days, and a session that is not stored is named", async ({ page }) => {
