@@ -454,6 +454,23 @@ def test_the_title_of_a_notebook_ends_with_a_whole_word(tmp_settings):  # noqa: 
         assert next(x for x in web.get("/api/ai/sessions").json() if x["id"] == made["id"])["title"] == "Three green days"
 
 
+# ----------------------------------------------------------------------------- 20: what is known of a stored trade, on the account page
+def test_the_account_page_says_in_plain_words_how_much_is_known_of_a_trade():
+    from strata.account import tools as AT
+    from strata.account.simulate import simulate
+    from strata.api.account_api import _plain
+    from tests.test_v13_account_simulate import R, T
+    static, trailing = R(drawdown={"kind": "static", "amount": 1000}), R(drawdown={"kind": "trailing_intraday", "amount": 1000})
+    said = [AT.DETAIL_OF_STORED, AT.DETAIL_OF_FUTURES]
+    said += simulate(static, [T("2025-03-03", -500)])["why_not_decided"] + simulate(static, [T("2025-03-03", -500), T("2025-03-04", -100)])["why_not_decided"]
+    said += simulate(trailing, [T("2025-03-03", 0, mae=-900, mfe=600)])["why_not_decided"]
+    page = [_plain(x) for x in said]
+    assert len(page) >= 5 and all(a != b for a, b in zip(said, page))
+    assert not [x for x in page if re.search(r"mae|mfe|marks|unrealised|conservative|optimistic", x)]
+    assert page[2].startswith("Of one of the trades taken only the result is stored, not how far it went") and page[3].startswith("Of 2 of the trades taken only the result is stored, not how far they went")
+    assert _plain("Any other sentence.") == "Any other sentence."
+
+
 # ----------------------------------------------------------------------------- 20: the file of a study's days
 from tests.test_v14_results import closed, kit, library_routes, read_table  # noqa: E402,F401  (a small store of daily bars, every third day a fall)
 
