@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import polars as pl
 import pytest
 
-from strata.data.store import MarketStore
+from strata.data.store import MarketStore, minutes_to_daily
 from strata.futures import specs
 from strata.futures import tools as FT
 from strata.futures.store import FuturesStore
@@ -19,7 +20,7 @@ from strata.plan import library as L
 from strata.plan import toolkit as T
 from strata.plan.worker import Inline
 from tests.test_v13_futures_plan_tools import BT, ST, _bars
-from tests.test_v14_results import PLAN, SYM, _nothing_kept, closed, kit, put_daily, stale_now  # noqa: F401  (fixtures, and a small options kit)
+from tests.test_v14_results import DAYS, PLAN, SYM, _nothing_kept, closed, kit, library_routes, put_daily, read_table, stale_now  # noqa: F401  (fixtures, and a small options kit)
 
 PRICES = ("open", "high", "low", "close")
 FREE = {"commission_per_side": 0, "slippage_ticks": 0}
@@ -638,3 +639,58 @@ def test_the_result_before_is_the_one_made_before_whatever_the_clock_says(kit, m
         made.append(kit.call("run_study", {"plan": closed(0, last)}))
     assert "reused" in made[3] and made[3]["result_id"] == made[0]["result_id"], "the first plan once more"
     assert [x["changed_from_previous"]["previous_result"] for x in made[1:]] == [x["result_id"] for x in made[:4]]
+
+
+# ----------------------------------------------------------------------------- the days of a study as a file
+def race_minutes(first: list[str]) -> pl.DataFrame:
+    """SYNTHETIC one-minute bars at 100 from 09:30 New York on one session for each word of `first`: "up" is 2 higher at 10:00 and 2 lower at 11:00,
+    "down" the other way round, "both" has the two in the minute of 10:00, "neither" stays at 100."""
+    rows = []
+    for d, what in zip(DAYS, first):
+        t0 = datetime.combine(d, time(9, 30), ZoneInfo("America/New_York")).astimezone(timezone.utc)
+        for i in range(390):
+            up, down = (i == 30 and what in ("up", "both")) or (i == 90 and what == "down"), (i == 30 and what in ("down", "both")) or (i == 90 and what == "up")
+            rows.append({"ts": t0 + timedelta(minutes=i), "open": 100.0, "high": 102.0 if up else 100.0, "low": 98.0 if down else 100.0, "close": 100.0, "volume": 100.0})
+    return pl.DataFrame(rows)
+
+
+def test_the_days_a_study_was_asked_to_list_are_all_in_its_file(kit):
+    """The page shows the first twenty rows; the file has every row that was asked for, each value under its label and unit."""
+    listed = {"type": "rows", "order": "first_column_desc", "limit": 30, "columns": [{"label": "move", "value": {"type": "change", "from": "open", "to": "close", "unit": "percent"}},
+                                                                                   {"label": "session", "value": "volume"}, {"label": "result id", "value": "high"}]}
+    rid = kit.call("run_study", {"plan": {**closed(0, 49), "measure": listed}})["result_id"]
+    head, rows = read_table(library_routes().get(f"/api/lib/results/{rid}/sessions.csv"))
+    assert head == ["session", "move (%)", "session, column 2 (shares)", "result id, column 3 ($)", "result id"]
+    up = [str(d) for i, d in enumerate(DAYS[:50]) if i % 3]
+    assert [x["session"] for x in rows] == up[:30] and {float(x["move (%)"]) for x in rows} == {1.0} and {float(x["result id, column 3 ($)"]) for x in rows} == {101.5}
+    assert {x["result id"] for x in rows} == {rid}
+
+
+def test_what_came_first_on_each_day_of_a_race_is_in_its_file(kit):
+    first = ["up", "down", "neither", "up", "both", "down"]
+    kit.store.write_minutes(SYM, race_minutes(first))
+    kit.store.write_daily(SYM, minutes_to_daily(race_minutes(first)), provider="import")
+    kit.store.rebuild_manifest(SYM)
+    level = lambda pct: {"type": "level", "base": "open", "percent": pct}  # noqa: E731
+    race = {"type": "race", "a": {"type": "reaches", "level": level(1), "side": "at_or_above"}, "b": {"type": "reaches", "level": level(-1), "side": "at_or_below"}}
+    groups = [{"label": "Tuesdays", "where": [{"type": "weekday", "days": ["tue"]}]}, {"label": "the rest", "where": [{"type": "not", "of": {"type": "weekday", "days": ["tue"]}}]}]
+    made = kit.call("run_study", {"plan": {**closed(0, 5), "measure": race, "groups": groups}})
+    assert made.get("status") == "confirmed", made
+    at_ = f"/api/lib/results/{made['result_id']}/sessions.csv"
+    head, rows = read_table(library_routes().get(at_))
+    assert head == ["session", "what came first", "group", "result id"]
+    words = {"up": "trades at or above the level 1% above the open", "down": "trades at or below the level 1% below the open", "both": "both in the same minute", "neither": "neither"}
+    assert [(x["session"], x["what came first"], x["group"]) for x in rows] == [(str(d), words[w], "Tuesdays" if d.weekday() == 1 else "the rest") for d, w in zip(DAYS, first)]
+    _, tuesday = read_table(library_routes().get(at_, params={"group": "Tuesdays"}))
+    assert [x["session"] for x in tuesday] == [str(d) for d in DAYS[:6] if d.weekday() == 1]
+    said = library_routes().get(at_, params={"outcome": "hit"})
+    assert said.status_code == 422 and said.json()["detail"] == "This measure is a list of days, not an outcome: ask for outcome=all."
+
+
+@pytest.mark.parametrize("measure", [{"type": "count"}, {"type": "path"}])
+def test_a_count_and_a_course_over_the_day_have_no_list_of_days(kit, measure):
+    kit.store.write_minutes(SYM, race_minutes(["up", "down", "up"]))
+    kit.store.rebuild_manifest(SYM)
+    rid = kit.call("run_study", {"plan": {**closed(0, 2), "measure": measure}})["result_id"]
+    said = library_routes().get(f"/api/lib/results/{rid}/sessions.csv")
+    assert said.status_code == 422 and said.json()["detail"] == "This measure is a count or a course over the day: it has no list of sessions."

@@ -121,22 +121,59 @@ def trades(rid: str) -> Response:
 OUTCOMES = {"hit": "yes", "miss": "no", "unknown": "not known"}
 
 
+def _unit(kind: str | None, label: str | None, symbol: str) -> str:
+    """The unit of a study's values, from what sort of number they are."""
+    return {"percent": "%", "price": _level(symbol), "points": "points", "time": NEW_YORK, "volume": "shares", "vix": "points", "count": "sessions"}.get(kind, label or "")
+
+
+def _listed(raw: dict) -> dict[str, Any]:
+    """{day: what is said of it}, in order, of a measure that is a list of days itself: the days a study was asked to list, all that it stored (its
+    page shows the first of them), or for each day of a race what came first. {} for every other measure."""
+    if raw.get("type") == "rows":
+        return {str(r["date"]): r["values"] for r in raw.get("rows") or []}
+    return dict(sorted((str(d), k) for k, days in raw["dates"].items() for d in days)) if raw.get("type") == "race" and raw.get("dates") else {}
+
+
+def _list_columns(rec: dict, measure: int, raw: dict, symbol: str) -> tuple[dict[str, str], Any]:
+    """The columns of such a list with their units, and what writes one day's entry under them."""
+    from strata.plan import insight as I
+    from strata.plan import render, schema
+    from strata.plan import result as RS
+    m = I._plan(rec).measures()[measure]
+    if raw["type"] == "race":
+        words = {"a_first": render.reaches(m.a), "b_first": render.reaches(m.b), "same_minute": "both in the same minute", "neither": "neither"}
+        return {"what came first": ""}, lambda k: {"what came first": words[k]}
+    names = [c.label if c.label not in ("session", "group", "prices", "result id") else f"{c.label}, column {i}" for i, c in enumerate(m.columns, 1)]
+    return ({n: _unit(*RS.measure_unit(schema.Statistics(value=c.value), rec.get("plan")), symbol) for n, c in zip(names, m.columns)}, lambda values: dict(zip(names, values)))
+
+
 def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None = None) -> Response:
     """The sessions behind one measure of a study, as its page lists them, all of them or those of one outcome and one group."""
+    from strata.plan import insight as I
     from strata.plan import library as L
     outcome = (outcome or "all").strip().lower()
-    rows, labels, words, kind, unit = L.sessions_behind(rid, measure, outcome)
+    rows, labels = L._sessions(rid, measure, outcome)  # refuses a backtest, a withheld result and a measure that is not there
+    rec = L.record(rid)
+    sym, raw = str(rec.get("symbol") or ""), I._measure_parts(rec)[int(measure)]["raw"] or {}
+    if raw.get("type") in ("rows", "race"):
+        if outcome != "all":
+            raise L.LibraryError("invalid", "This measure is a list of days, not an outcome: ask for outcome=all.")
+        columns, written = _list_columns(rec, int(measure), raw, sym)
+        src = rec if not int(measure) else rec["more"][int(measure) - 1]
+        of = {str(g.get("label")): _listed(g.get("measure") or {}) for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or []}
+        rows = [{"session": d, **written(x), "groups": [k for k, days in of.items() if d in days]} for d, x in _listed(raw).items()]
+    else:
+        rows, labels, words, kind, unit = L.sessions_behind(rid, measure, outcome)
+        columns = {words: _unit(kind, unit, sym)}
+        rows = [{"session": r["date"], words: OUTCOMES[r["outcome"]] if r["outcome"] else r["value"], "groups": r.get("groups") or []} for r in rows]
     name = f"strata-{rid}-sessions" + (f"-measure-{int(measure) + 1}" if measure else "") + (f"-{OUTCOMES[outcome].replace(' ', '-')}" if outcome != "all" else "")
     if group is not None:
         if group not in labels:
             raise L.LibraryError("invalid", f"This study has no group {group[:60]!r}. Its groups are: {'; '.join(labels)}." if labels else "This study has no groups.")
-        rows, name = [r for r in rows if group in (r.get("groups") or [])], f"{name}-group-{labels.index(group) + 1}"
-    sym = str(L.record(rid).get("symbol") or "")
+        rows, name = [r for r in rows if group in r["groups"]], f"{name}-group-{labels.index(group) + 1}"
     last, ends = _ends(rid, _made_up(sym))
-    units = {"percent": "%", "price": _level(sym), "points": "points", "time": NEW_YORK, "volume": "shares", "vix": "points", "count": "sessions"}
-    columns = {"session": "", words: units.get(kind, unit or ""), **({"group": ""} if labels else {}), **last}
-    return download(table(columns, ({"session": r["date"], words: OUTCOMES[r["outcome"]] if r["outcome"] else r["value"], "group": "; ".join(r.get("groups") or []), **ends}
-                                    for r in rows)), f"{name}.csv")
+    columns = {"session": "", **columns, **({"group": ""} if labels else {}), **last}
+    return download(table(columns, ({**r, "group": "; ".join(r["groups"]), **ends} for r in rows)), f"{name}.csv")
 
 
 def minutes(symbol: str, day: str) -> Response:

@@ -2296,7 +2296,7 @@ def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, mo
     assert web.get(f"/api/lib/results/{st}/sessions.csv?outcome=hit").status_code == 422
     about = web.get(f"/api/lib/results/{st}/about.txt").content.decode("utf-8-sig")
     rec = tk.results.load(st)
-    assert rec["series"]["fingerprint"] in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
+    assert f"Stored data: {rec['data_fingerprint']}" in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
     edit_record(tk, st, status="withheld")
     edit_record(tk, bt, status="withheld")
     assert [web.get(f"/api/lib/results/{x}").status_code for x in (f"{st}/sessions.csv", f"{bt}/trades.csv", f"{bt}/about.txt")] == [409, 409, 409]
