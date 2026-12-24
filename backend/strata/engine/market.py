@@ -9,6 +9,7 @@ information that was observable at or before `t`:
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 from dataclasses import dataclass
@@ -618,9 +619,17 @@ class UnderlyingSeries:
             return
         for name in ("o", "h", "l", "c", "d_o", "d_h", "d_l", "d_c"):
             setattr(self, name, getattr(self, name) * k)
+        self.d_c = cent_close(self.d_c)  # a close was a price in cents in the shares of its day: a settlement against it is exact
         self._tf_cache.clear()
         self._ind_cache.clear()
         self._memo.clear()
+
+    def in_other_shares(self, k: float) -> "UnderlyingSeries":
+        """`rescale` as a series of its own: this one stays as it is, for another run may be reading it (engine.SERIES)."""
+        out = copy.copy(self)
+        out._tf_cache, out._ind_cache, out._ind_days, out._memo = {}, {}, {}, {}
+        out.rescale(k)
+        return out
 
     # ----- index helpers
     def day_index(self, d: date) -> int:

@@ -232,6 +232,7 @@ class _Data:
         self._bars: dict[date, dict[int, tuple]] = {}
         self._loaded: tuple[date, date] | None = None
         self._daily: dict[date, float] | None = None
+        self._splits: list[tuple[date, float]] | None = None
         self._index: dict[date, dict[date, int]] | None = None
         self._opt: dict[date, Any] = {}
         self._series: dict[tuple, dict[int, float]] = {}
@@ -371,17 +372,30 @@ class _Data:
     def bars(self, d: date) -> dict[int, tuple] | None:
         return self._bars.get(d)
 
+    def shares_since(self, d: date) -> float:
+        """How many of today's shares one share of session d has become. Some providers deliver share prices divided by every split since;
+        strikes and option prices are written in the shares of their own day, so a stored price is multiplied by this before it is held
+        against them. 1 where prices are stored as they were traded."""
+        if self._splits is None:
+            self._splits = []
+            try:
+                if any(self.store.descriptor(k).get("adjustment") == "split" for k in self.store.datasets(self.sym, "underlying")):
+                    self._splits = [(r["ex_date"], float(r["ratio"])) for r in self.store.read_corporate_actions(self.sym).to_dicts() if r["action"] == "split" and r["ratio"]]
+            except Exception:  # noqa: BLE001  (a store without descriptions or corporate actions says nothing of a split)
+                pass
+        return math.prod(ratio for day, ratio in self._splits if day > d)
+
     def spot(self, d: date, minute: int) -> float | None:
-        """The underlying's last traded price at a minute: the close of the last bar that ended by then (the open at 09:30)."""
+        """The underlying's last traded price at a minute, in the shares of that day: the close of the last bar that ended by then (the open at 09:30)."""
         b = self._bars.get(d)
         if not b:
             return None
         if minute <= 570:
             first = b.get(570)
-            return first[0] if first else None
+            return first[0] * self.shares_since(d) if first else None
         for m in range(minute - 1, 569, -1):
             if m in b:
-                return b[m][3]
+                return b[m][3] * self.shares_since(d)
         return None
 
     def official_close(self, d: date) -> float | None:
@@ -393,7 +407,7 @@ class _Data:
                     # cent prices stored as float32 (218.00999450683594 for 218.01): snapped to the cent, as a settlement uses them.
                     # Only a value within float32's rounding of a cent (2e-7 of the price) is moved: a close with real fractions of
                     # a cent is kept (the engine's rule, written again here: nothing is imported from the engine)
-                    self._daily = {r[0]: (lambda v: round(v, 2) if abs(v - round(v, 2)) <= abs(v) * 2e-7 + 1e-12 else v)(float(r[1])) for r in df.iter_rows()}
+                    self._daily = {r[0]: (lambda v: round(v, 2) if abs(v - round(v, 2)) <= abs(v) * 2e-7 + 1e-12 else v)(float(r[1]) * self.shares_since(r[0])) for r in df.iter_rows()}
         return self._daily.get(d)
 
     # options ----------------------------------------------------------------

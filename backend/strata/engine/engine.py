@@ -1642,10 +1642,10 @@ class Backtester:
                 self._finalize(pos, t_open, pos.exit_reason or reason)
 
     def apply_splits(self, d: date):
-        for sym, ser in self.series.items():
+        for sym, ser in list(self.series.items()):
             r = self.splits.get(sym, {}).get(d)
-            if r and getattr(ser, "split_adjusted", False):
-                ser.rescale(1.0 / r)  # history is now quoted in post-split share terms
+            if r and d > self.cfg.start and getattr(ser, "split_adjusted", False):  # on its first session a run is in that day's shares already (_load)
+                self.series[sym] = ser.in_other_shares(1.0 / r)  # history is now quoted in post-split share terms, for this run alone (SERIES keeps the other)
         for pos in self.account.positions:
             r = self.splits.get(pos.symbol, {}).get(d)
             if not r:
@@ -2091,6 +2091,7 @@ class Backtester:
                 self._day_max_bp, self._day_max_pos = 0.0, 0
                 self._day_open_equity = self.account.equity()
                 self._peak_equity = max(getattr(self, "_peak_equity", self._day_open_equity), self._day_open_equity)
+                self.apply_splits(d)
                 self._record_day(d)
                 if self.progress and (di % 5 == 0 or di == len(days) - 1):
                     self.progress(di + 1, len(days), d)
