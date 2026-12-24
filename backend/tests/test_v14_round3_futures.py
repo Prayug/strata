@@ -359,3 +359,65 @@ def test_a_table_speaks_for_the_days_of_its_own_file_only(tmp_path):
     f = next((tmp_path / "old").glob("m/**/rolls.parquet"))
     pl.read_parquet(f).select(list(T.ROLL_SCHEMA)).write_parquet(f)
     assert changes_in(FuturesStore(MarketStore(tmp_path / "old" / "m"))) == [("2026-03-16", "declared"), ("2026-06-15", "detected"), ("2026-09-14", "detected")]
+
+
+# ----------------------------------------------------------------------------- a file that names another month than the one chosen
+def about(tmp_path, name=None, column="Symbol", chosen="NQZ2026", kind="contract", file="bars.csv") -> dict[str, str]:
+    """What is said of a file, before anything is stored, whose rows carry `name` in `column`."""
+    from strata.futures import importers
+    df = drawn(days("2026-12-14", "2026-12-18"), minutes=30)
+    text = ["Timestamp," + (f"{column}," if name else "") + "Open,High,Low,Close"]
+    text += [f"{r['ts']:%Y-%m-%dT%H:%M:%SZ}," + (f"{name}," if name else "") + f"{r['open']},{r['high']},{r['low']},{r['close']}" for r in df.iter_rows(named=True)]
+    f = tmp_path / "pending.csv"
+    f.write_text("\n".join(text))
+    got, _ = importers.tried(str(f), "NQ", kind, name=file, **({"contract": chosen} if kind == "contract" else {"label": "import"}))
+    return {x["kind"]: x["words"] for x in got["quality"]["findings"]}
+
+
+@pytest.mark.parametrize("name", ["NQH27", "NQH7", "NQH2027", "CME_MINI:NQH2027", "@NQH27", "NQ 03-27", "NQ MAR27", "NQZ25", "NQZ5", "202703", "H27"])
+def test_rows_of_another_contract_month_are_said_before_they_are_stored(tmp_path, name):
+    got = about(tmp_path, name)
+    which = "December 2025" if "Z" in name else "March 2027"
+    assert got["other_month"] == (f"the file names its rows {name}, which is {which}, and you chose NQZ2026, December 2026: storing them there would put the prices of one contract month among "
+                                  "those of another, and the difference between the two would count as a move of the price")
+
+
+@pytest.mark.parametrize("name", ["NQZ26", "NQZ6", "NQZ2026", "CME_MINI:NQZ2026", "NQ 12-26", "NQ DEC26", "NQZ26.CME", "202612", "20261218", "NQ", "CME_MINI:NQ", "anything", None])
+def test_rows_of_the_chosen_month_or_of_no_month_are_stored_without_a_word(tmp_path, name):
+    assert not {"other_month", "joined_name", "other_name"} & set(about(tmp_path, name))
+
+
+@pytest.mark.parametrize("name", ["NQ1!", "CME_MINI:NQ1!", "NQ=F", "@NQ", "/NQ", "NQ.c.0", "NQ.v.0", "NQ ##-##", "NQ1"])
+def test_a_history_joined_from_months_is_not_stored_as_one_contract_without_a_word(tmp_path, name):
+    got = about(tmp_path, name)
+    assert got["joined_name"] == (f"the file names its rows {name}, a name for contract months joined into one history, and you chose one contract month: where it goes from one month "
+                                  "to the next, the difference between the two would count as a move of the price")
+    assert not {"joined_name", "other_month"} & set(about(tmp_path, name, kind="provider_continuous"))
+
+
+def test_the_month_is_also_read_from_a_second_column_and_from_the_files_own_name(tmp_path):
+    for column in ("raw_symbol", "Contract", "localSymbol"):
+        assert "other_month" in about(tmp_path, "NQH7", column=column), column
+    # TradingView writes the name of the chart into the file's name, not into its rows; NinjaTrader too
+    assert about(tmp_path, file="CME_MINI_NQ1!, 30.csv")["joined_name"].startswith("the file's name says NQ1!, a name for contract months joined")
+    for file in ("CME_MINI_NQH2027, 30.csv", "NQ 03-27.Last.txt", "NQH27.csv"):
+        assert about(tmp_path, file=file)["other_month"].startswith("the file's name says NQ"), file
+    # H4 and M15 are bar sizes, and 09-16 are hours
+    for file in ("NQ_M15.csv", "NQM30.csv", "NQH4.csv", "NQ_H1.csv", "NQ 09-16.csv", "NQ 5min.csv", "NQZ2026.csv", "NQ 12-26.Last.txt", "ESZ26 and NQZ26.csv"):
+        assert not {"other_month", "joined_name"} & set(about(tmp_path, file=file)), file
+    # what the rows say goes before what the file is called
+    assert not {"other_month", "joined_name"} & set(about(tmp_path, "NQZ6", file="CME_MINI_NQ1!, 30.csv"))
+
+
+def test_the_page_hands_on_the_files_name(tmp_path):
+    from strata import config
+    from strata.futures import web
+    before = config.get_settings().data_dir
+    config.override_settings(data_dir=tmp_path / "data")
+    try:
+        df = drawn(days("2026-12-14", "2026-12-18"), minutes=30)
+        data = "\n".join(["Timestamp,Open,High,Low,Close"] + [f"{r['ts']:%Y-%m-%dT%H:%M:%SZ},{r['open']},{r['high']},{r['low']},{r['close']}" for r in df.iter_rows(named=True)]).encode()
+        p = web.preview_import("CME_MINI_NQ1!, 30.csv", data, {"root": "NQ", "kind": "contract", "contract": "NQZ2026", "tz": "UTC"})
+        assert "joined_name" in {x["kind"] for x in p["quality"]["findings"]}
+    finally:
+        config.override_settings(data_dir=before)

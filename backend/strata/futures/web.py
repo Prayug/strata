@@ -341,7 +341,7 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a}))
     from strata.futures import importers
     try:
-        got, incoming = importers.tried(str(path), **a)
+        got, incoming = importers.tried(str(path), **a, name=filename)
     except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
         path.unlink(missing_ok=True)
         (path.parent / f"{token}.json").unlink(missing_ok=True)

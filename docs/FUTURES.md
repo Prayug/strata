@@ -28,8 +28,10 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   12 or 24 hours, years of two digits, dates day first. A time that carries its own clock (Unix time, `Z`, an offset such as `-05:00`) keeps
   it, whatever clock is chosen, and the preview says so. Where a date could be read both ways, the preview says which way was taken. A file
   whose first line does not name its columns is refused with the line to write. The preview's first findings are the ones that matter
-  most: bars that belong to another instrument, a clock that is read hours early or late (told from where the bars stop at 17:00 and
-  begin again at 18:00 New York time), prices far from those of a series stored for the same instrument.
+  most: bars that belong to another instrument, to another contract month than the one chosen, or to a history joined from months when one
+  month was chosen (told from the names in the rows, such as `NQH27` or `NQ1!`, or else from the file's own name; V14), a clock that is read
+  hours early or late (told from where the bars stop at 17:00 and begin again at 18:00 New York time), prices far from those of a series
+  stored for the same instrument.
 - A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would

@@ -275,10 +275,36 @@ def times(df: pl.DataFrame, tz: str) -> Times:
 
 
 # ----------------------------------------------------------------------------- whose bars they are
-def names_in(df: pl.DataFrame) -> pl.Series | None:
-    """The column that names the instrument of each row, when the file has one."""
-    c = next((c for c in df.columns if re.sub(r"[^a-z]", "", c.lower()) in ("symbol", "ticker", "instrument", "contract", "product")), None)
-    return None if c is None else df[c].cast(pl.String).str.strip_chars().alias("name")
+def names_in(df: pl.DataFrame) -> list[pl.Series]:
+    """The columns that name the instrument, or the contract month, of each row."""
+    known = ("symbol", "ticker", "instrument", "contract", "product", "rawsymbol", "localsymbol", "contractmonth")
+    return [df[c].cast(pl.String).str.strip_chars().alias("name") for c in df.columns if re.sub(r"[^a-z]", "", c.lower()) in known]
+
+
+def month_of(name: str, root: str) -> tuple[int, str] | str | None:
+    """What a name in a file says of the contract month: the month and the digits of its year (NQZ6, NQZ2026, NQ 12-26, NQ DEC26, Z26, 202612);
+    "joined" for a series that goes from one month to the next (NQ1!, NQ=F, @NQ, /NQ, NQ.c.0, NQ ##-##); None when it says neither."""
+    x = re.sub(r"\s+", " ", name.upper().rsplit(":", 1)[-1].strip())
+    if re.fullmatch(rf"[@/]{root}|[@/]?{root} ?(\d{{1,2}}!?|=F|#|##-##|\.[CNV]\.\d+)( INDEX)?", x):
+        return "joined"
+    of = rf"(?:[@/]?{root}[ ._-]?)?"
+    if m := re.match(rf"{of}([{''.join(T.MONTH_CODES)}]) ?(\d{{4}}|\d{{1,2}})(?![0-9A-Z])", x):
+        return T.MONTH_CODES[m[1]], m[2]
+    if m := re.match(rf"{of}({'|'.join(_MONTHS).upper()})[A-Z]*[ ._'-]?(\d{{4}}|\d{{2}})(?!\d)", x):
+        return _MONTHS[m[1].lower()], m[2]
+    if m := re.match(rf"[@/]?{root} ?(\d\d)-(\d{{4}}|\d\d)(?!\d)", x):
+        return (int(m[1]), m[2]) if 1 <= int(m[1]) <= 12 else None
+    m = re.fullmatch(r"(20\d\d)-?(\d\d)(?:-?\d\d)?", x)  # the expiration, as brokers write it
+    return (int(m[2]), m[1]) if m and 1 <= int(m[2]) <= 12 else None
+
+
+def month_in_name(file: str, root: str) -> str | None:
+    """The part of a file's name that says a contract month, or a joined history: "NQ1!" of "CME_MINI_NQ1!, 30.csv", "NQ 12-26" of NinjaTrader's
+    "NQ 12-26.Last.txt". Bar sizes (NQ_H4, NQ_M15) are none."""
+    x = file.upper()
+    found = re.findall(rf"(?<![A-Z0-9])({root}(?:\d!|=F| ?##-##| ?\d\d-\d\d(?=\.(?:LAST|BID|ASK)\b)|[{''.join(T.MONTH_CODES)}](?:20\d\d|\d\d)(?![0-9A-Z])))", x)
+    found = [n for n in found if not re.fullmatch(rf"{root}(M15|M30)", n)]
+    return found[0] if len(found) == 1 else None
 
 
 def root_of(name: str) -> str | None:
