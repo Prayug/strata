@@ -114,10 +114,11 @@ def _chosen(rows: list[dict], key: str, only: str | None, what: str) -> tuple[li
     have, keep = {str(r[key]) for r in rows}, set()
     for part in filter(None, (x.strip() for x in only.split(","))):
         run = re.fullmatch(r"(\d{1,7})-(\d{1,7})", part)
-        some = {k for k in have if k.isdigit() and int(run[1]) <= int(k) <= int(run[2])} if run else {part} & have
-        if not some:
-            raise L.LibraryError("invalid", f"There is no {what} {part[:40]!r} in this result, so no file was made.")
-        keep |= some
+        some = (str(n) for n in range(int(run[1]), int(run[2]) + 1)) if run and int(run[1]) <= int(run[2]) else [part]
+        for one in some:      # stops at the first that is not there, so at most one more step than there are rows
+            if one not in have:
+                raise L.LibraryError("invalid", f"There is no {what} {one[:40]!r} in this result, so no file was made.")
+            keep.add(one)
     if not keep:
         raise L.LibraryError("invalid", f"No {what} was chosen, so no file was made.")
     out = [r for r in rows if str(r[key]) in keep]

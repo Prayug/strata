@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -158,6 +159,12 @@ def test_the_assistant_is_given_the_same_figures_and_the_page_that_shows_them(ki
     assert [r["shares"][0]["k"] for r in days["results"]] == [up, up] and [r["days_only_here"] for r in days["results"]] == [20, 20]
     assert days["right_and_wrong"]["only_first"] == days["right_and_wrong"]["only_second"] == 0 and days["words"].startswith("On the 20 days both counted, ")
     mean = kit.call("run_study", {"plan": {"kind": "study", "symbol": "SPY", "measure": {"type": "statistics", "value": {"type": "change_percent", "from": "open", "to": "close"}}}})
+    path = kit.results.root / f"{a}.json"                                             # one that kept its counts and not its days: the rest of the answer stands
+    rec = json.loads(path.read_text())
+    del rec["_raw"]["first"]["measure"]["hits"]
+    path.write_text(json.dumps(rec))
+    less = kit.call("compare_results", {"result_ids": [a, b]})
+    assert less["on_common_days"] is None and "does not hold the days it counted" in less["note_on_common_days"] and less["page"] is None and less["figures"], less
     if "result_id" in mean:                                                           # a study that counts no share: as before, each one's own page
         none = kit.call("compare_results", {"result_ids": [a, mean["result_id"]]})
         assert "on_common_days" not in none and none["page"] is None

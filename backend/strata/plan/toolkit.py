@@ -1752,8 +1752,11 @@ class Toolkit:
                 out["note_on_figures"] = "These results measure different kinds of thing, so there is no figure to set side by side; their headlines are above."
             if types == {"frequency"} and all(r.get("status") == "confirmed" for r in recs):
                 from strata.plan import together
-                tv = together.view(recs)  # V14: "compare only the dates both had": like for like, and the page that shows it
-                out["on_common_days"] = {**tv["common"], "results": [{"result_id": i["id"], "called": i["who"], "shares": [{"name": c["name"], **c["common"], "on_all_its_own_days": c["own"]} for c in i["counts"]], "days_only_here": i["only_here"]} for i in tv["items"]],
+                try:
+                    tv = together.view(recs)  # V14: "compare only the dates both had": like for like, and the page that shows it
+                except ValueError as e:       # a record that kept its counts and not its days: the rest of the comparison stands
+                    tv, out["note_on_common_days"] = None, str(e)
+                out["on_common_days"] = tv and {**tv["common"], "results": [{"result_id": i["id"], "called": i["who"], "shares": [{"name": c["name"], **c["common"], "on_all_its_own_days": c["own"]} for c in i["counts"]], "days_only_here": i["only_here"]} for i in tv["items"]],
                                          **({"right_and_wrong": tv["pair"]} if tv["pair"] else {}), "words": " ".join(x for x in tv["conclusion"].values() if x)}
             if isinstance(out.get("difference"), dict):
                 # V13 (statistics-review S5): the same rule as run_study: no independent-samples test for an outcome several sessions

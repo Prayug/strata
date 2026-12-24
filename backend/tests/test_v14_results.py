@@ -2140,7 +2140,8 @@ def test_the_trades_of_a_backtest_are_a_table_whose_columns_add_up(tmp_path, mon
     assert read_table(r) == (head, [rows[0], rows[3], rows[4]]) and f'filename="strata-{rid}-trades-3-of-6.csv"' in r.headers["content-disposition"]
     whole = web.get(f"/api/lib/results/{rid}/trades.csv?only=1-6")
     assert read_table(whole)[1] == rows and f'filename="strata-{rid}-trades.csv"' in whole.headers["content-disposition"]
-    for wrong, said in (("1,99", "There is no trade '99' in this result, so no file was made."), ("7-9", "There is no trade '7-9' in this result, so no file was made."),
+    for wrong, said in (("1,99", "There is no trade '99' in this result, so no file was made."), ("7-9", "There is no trade '7' in this result, so no file was made."), ("5-7", "There is no trade '7' in this result, so no file was made."),
+                        ("3-1", "There is no trade '3-1' in this result, so no file was made."),
                         ("=1+1", "There is no trade '=1+1' in this result, so no file was made."), ("", "No trade was chosen, so no file was made."), (" , ", "No trade was chosen, so no file was made.")):
         bad = web.get(f"/api/lib/results/{rid}/trades.csv", params={"only": wrong})
         assert bad.status_code == 422 and bad.json()["detail"] == said, wrong
@@ -2312,6 +2313,7 @@ def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, mo
     some = web.get(f"/api/lib/results/{st}/sessions.csv?only=2,118-120")
     assert read_table(some)[1] == [rows[1], *rows[117:]] and f'filename="strata-{st}-sessions-4-of-120.csv"' in some.headers["content-disposition"]
     assert web.get(f"/api/lib/results/{st}/sessions.csv?only=121").json()["detail"] == "There is no row '121' in this result, so no file was made."
+    assert web.get(f"/api/lib/results/{st}/sessions.csv?only=118-9999999").json()["detail"] == "There is no row '121' in this result, so no file was made."   # it gave three rows
     about = web.get(f"/api/lib/results/{st}/about.txt").content.decode("utf-8-sig")
     rec = tk.results.load(st)
     assert f"Stored data: {rec['data_fingerprint']}" in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
