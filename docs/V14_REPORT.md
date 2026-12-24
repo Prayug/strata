@@ -17,6 +17,9 @@ record and no futures sample here, and Claude Code is not signed in on it. Every
 **Nothing here has been compared with your own results**, and **no question was answered by the real Claude**. The page *Check the numbers* makes the first
 of these one click on the Mac that holds your data.
 
+To run Strata here at all, the packages the project already names were installed at the start from the public Python and npm package sites, into `backend/.venv` and
+`frontend/node_modules` (neither is in Git). Strata 14 on this Mac runs on the first of the two: keep that folder. No package was added to the project.
+
 ## What changed
 
 - **One way in.** The first page is *Ask*: a box to type in, what the stored data can answer, four ready questions that need no assistant, and the last
@@ -255,7 +258,8 @@ Two rules of the brief were broken by helpers, both on 23 and 24 December, both 
 
 ## Tests
 
-Run on 24 December on copies of the finished code that nothing else touched. What each kind of test is worth is said beside it.
+Run on 24 December on copies of the finished code that nothing else touched: the engine on `245260b`, the pages on `d89030d`. Between the two only pages, tests and
+documents changed. What each kind of test is worth is said beside it.
 
 | What was run | What it is | Result |
 |---|---|---|
@@ -279,5 +283,9 @@ Python environment, the `.env` file and the data folder, and it never changes th
 - **On the Mac with your data:** send the application over by AirDrop and drag it from Downloads to Applications. macOS stops it the first time, because it is not
   signed by a registered developer: double-click it, press *Done*, then System Settings, *Privacy & Security*, near the bottom *Open Anyway*. (Before macOS 15:
   Control-click it, then *Open*.) If the project folder is somewhere else, it asks for it. This step could not be tried here.
-- **Tried, on copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full disk, a
-  missing data folder, an interrupted update, quitting while something runs.
+- **Tried, on test copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full
+  disk, a missing data folder, an interrupted update, quitting while something runs.
+- **Tried, on the finished file itself**, opened as the Finder opens it, with copies of libraries: the first start on this Mac, 3.4 s to an empty library; the
+  five-minute test and a practice set on the invented market, every figure as expected, no connection to the outside; a library made by Strata 13, whose research it
+  copied first and whose five affected answers *Check the numbers* calculated again in 6.6 s, all unchanged; quitting, 0.9 s, with nothing left running. The pages were
+  clicked in Chrome against its engine; choosing the folder in its own menu was tried on a test copy only.
