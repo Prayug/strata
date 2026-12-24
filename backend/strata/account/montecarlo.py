@@ -212,7 +212,7 @@ class _Week:
         return here
 
 
-def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, fee: float) -> list[Trade]:
+def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, fee: float, contracts: float) -> list[Trade]:
     day = []
     for j in range(k):
         w = rng.random() < p
@@ -220,7 +220,7 @@ def _parametric_day(rng, k: int, p: float, win: float, loss: float, sd: float, f
         x = (max(x, 0.0) if w else min(x, 0.0)) - fee
         # straight to its result: the path is known (a loss falls to x, a win never dips below 0 and is realised at the exit), so it is
         # given as one bar whose high, 0, cannot raise a threshold; as mae/mfe the conservative reading would let a win come back to 0
-        day.append(Trade(None, float(j), j + 0.5, x, 1.0, min(0.0, x), max(0.0, x), ((min(x, 0.0), 0.0, min(x, 0.0)),), "marks"))
+        day.append(Trade(None, float(j), j + 0.5, x, contracts, min(0.0, x), max(0.0, x), ((min(x, 0.0), 0.0, min(x, 0.0)),), "marks"))
     return day
 
 
@@ -265,9 +265,9 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         out["assumptions"] = [f"each trade wins {avg_win * size:g} with probability {win_rate:g} or loses {avg_loss * size:g}" + (f", spread by a normal of sd {payoff_sd * size:g} that never changes the sign" if payoff_sd else ""),
                               "trades are independent and identically distributed", f"{k} trade(s) every trading day",
                               "a trade goes straight to its result: it is never worse than its loss or better than its win while open",
-                              "the rules' commission per contract is taken off every trade (1 contract each)"]
+                              f"the rules' commission per contract is taken off every trade ({size:g} contract{'' if size == 1 else 's'} each)"]
         def draw():
-            return _parametric_day(rng, k, win_rate, avg_win * size, avg_loss * size, payoff_sd * size, r.fees.commission_per_contract)
+            return _parametric_day(rng, k, win_rate, avg_win * size, avg_loss * size, payoff_sd * size, r.fees.commission_per_contract * size, size)
     else:
         if trades is None:
             raise ValueError(f"the {method} method resamples a trade path: give `trades`")

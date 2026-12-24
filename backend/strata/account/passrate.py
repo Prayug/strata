@@ -47,6 +47,10 @@ INDEPENDENCE_NOTE = ("Starts on neighbouring days share most of their trades, so
                      "starts with a known answer it held the true rate 87% to 95% of the time, against the 95% it claims).")
 
 
+def _row(o: dict) -> tuple:
+    return (o["status"], o["rule"], o["day"], o["trading_days"], o["daily_limit_stops"], o["failing_day_result"], o["calendar_days"], o.get("ended_by_its_own_payout", False))
+
+
 def _starts(path: Path, R: _R) -> list[dict]:
     """One row per start day: whether it is settled, why not (codes of simulate.WHY), whether the two readings end it differently, and
     each reading's own outcome."""
@@ -54,8 +58,7 @@ def _starts(path: Path, R: _R) -> list[dict]:
     for n, (opened, _, _) in enumerate(path.starts):
         con, opt, why = judge(path, n, R)
         rows.append({"start": opened.isoformat(), "decided": not why, "why": [c for c, _ in why], "differs": con is not None and ending(con) != ending(opt),
-                     "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"], con["calendar_days"]),
-                     "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"], opt["calendar_days"])})
+                     "con": None if con is None else _row(con), "opt": _row(opt)})
     return rows
 
 
@@ -282,7 +285,7 @@ def _failing_day_words(fday_by_start: list[tuple[str, str, float]]) -> dict:
         words = (lead + ": " + said if lead else said[0].upper() + said[1:]) + "."
     else:
         xs = sorted(v for _s, _d, v in fday_by_start)
-        words = (lead + ". " if lead else "") + (f"That day's trading came to {_money(xs[len(xs) // 2])} in the middle case, from {_money(xs[0])} at the worst to {_money(xs[-1])} at the best.")
+        words = (lead + ". " if lead else "") + (f"That day's trading came to {_money(float(np.median(xs)))} in the middle case, from {_money(xs[0])} at the worst to {_money(xs[-1])} at the best.")
     if len(values) > 1:
         words += (" Each start is a different account: it reaches its own highest equity, so its drawdown threshold, and the distance left to it "
                   "on the failing day, differ from start to start. A single start followed day by day, as in the assistant's answer about one account, gives "
@@ -333,6 +336,8 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
         if o[0] == "failed":
             fails[o[1]] = fails.get(o[1], 0) + 1
     out["failed_by_rule"] = fails
+    if own := sum(o[7] for o in main):  # counted above as ended by the drawdown limit, which alone does not say that no loss did it
+        out["ended_by_their_own_payout"] = own
     out["failures"] = [{"start": r["start"], "rule": o[1], "day": o[2]} for r, o in zip(rows, main) if o[0] == "failed"][:400]
     out["starts_where_daily_limit_stopped_trading"] = sum(o[4] > 0 for o in main)
     out["daily_limit_stops_total"] = int(sum(o[4] for o in main))

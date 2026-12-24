@@ -11,7 +11,7 @@ import { questionKey, type Answered, type StartRow } from "./api";
 import { Changes } from "./Changes";
 import { MonteCarlo } from "./MonteCarlo";
 import { Starts } from "./Starts";
-import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, ruleWord, share, shortHistory, staleText, survivalOf, tradeDays, rateHead } from "./words";
+import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, payoutWords, ruleWord, share, shortHistory, staleText, survivalOf, tradeDays, rateHead } from "./words";
 
 type Lane = { key: string; label: string; tone?: "up" | "down" | "quiet"; has: (r: StartRow) => boolean };
 
@@ -92,6 +92,7 @@ export function Answer({ of, name }: { of: Answered; name?: string }) {
           <figcaption className="cap">What ended it</figcaption>
           <Tally rows={endings} on={on} onPick={pick} testid="account-endings" rowTestid="account-ending" label="What ended the accounts" />
           {maxDays && <p className="note" data-testid="account-max-days">{maxDays}</p>}
+          {!!d.ended_by_their_own_payout && <p className="note" data-testid="account-own-payout">{payoutWords(d.ended_by_their_own_payout)}</p>}
           {unsettled > 0 && <p className="note">{plural(unsettled, "start")} {unsettled === 1 ? "is" : "are"} counted here by {d.conservative ? "the stricter" : "the kinder"} reading and not settled.</p>}
         </figure>
       </div>

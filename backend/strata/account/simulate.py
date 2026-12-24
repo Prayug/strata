@@ -103,6 +103,7 @@ class Trade:
     level: str        # marks | mae_mfe | exit_only
     spans: bool = False  # entered on an earlier trading day than its trade_date (or held more than 24 hours)
     opened: date | None = None  # the trading day it was entered on; None for a made-up trade
+    n: int = -1       # its place in the list the path was read from
 
 
 @dataclass(frozen=True)
@@ -187,7 +188,7 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
             long = exit_ - entry > 86400
             spans = (entry_day is not None and entry_day < day) or long
             opened = entry_day or (min(day, datetime.fromtimestamp(entry, timezone.utc).date()) if long else day)
-            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level, spans, opened))
+            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level, spans, opened, n))
         except (ValueError, TypeError, AttributeError) as e:
             if len(problems) < 20:
                 problems.append({"path": f"trades[{n}]", "message": str(e)})
@@ -289,10 +290,11 @@ class _Entries:
         return None
 
 
-def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False, acts: list | None = None) -> dict:
+def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False, acts: list | None = None, which: list | None = None) -> dict:
     """Follow one account to its end. On a Path it is the account opened on start number `i0`; on a list of simulated days, the one opened on
     day `i0`. `worst` picks the conservative order inside a bar (see the module's text). `overlap`: a simulated day may hold trades that were
-    open at the same time (a Path knows it of itself). `acts`, on a Path: filled with everything a rule did to the account, as (day, when in it, rule, what it did)."""
+    open at the same time (a Path knows it of itself). `acts`, on a Path: filled with everything a rule did to the account, as (day, when in it, rule, what it did). `which`: filled with the places
+    (`Trade.n`) of the trades taken, one list for every row of `daily`."""
     real = isinstance(days, Path)
     entries = _Entries(R) if overlap else None
     held_over, opened, data_end = False, None, None
@@ -313,6 +315,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
     stop_day = None          # the last day the daily loss limit stopped
     closest = math.inf       # the smallest distance between equity and the threshold
     payouts: list = []
+    own_payout = False       # the account's own payout took its balance to the threshold
     status = rule = None
     when = _AT_DAYS_END      # the moment of its last day at which the account ended
     still_open: list = []    # trades open when something other than their own prices ended the account
@@ -347,6 +350,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             break
         end_day = day
         day_start, day_real, halted, stopper, traded, taken0 = bal, 0.0, False, None, False, taken
+        if which is not None:
+            which.append([])
         if overlap:
             entries.next_day(trades)
         for t in trades:
@@ -370,6 +375,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             unknown += t.level == "exit_only"
             spanned += t.spans
             taken += 1
+            if which is not None:
+                which[-1].append(t.n)
             if not traded:
                 traded, days_traded = True, days_traded + 1
             base, realised, closed_by_limit, k = bal, t.pnl, False, 0
@@ -473,7 +480,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             if kind:
                 closest = min(closest, bal - floor)
                 if bal <= floor + EPS:  # the withdrawal does not lower the threshold, so it can leave the balance on or under it
-                    status, rule, still_open = "failed", ends_by, left_on(i + 1, day)
+                    status, rule, still_open, own_payout = "failed", ends_by, left_on(i + 1, day), True
                     if log is not None:
                         log.append({"day": day.isoformat(), "event": "failed", "rule": rule, "equity": round(bal, 2), "threshold": round(floor, 2),
                                     "cause": "the payout left the balance at or under the drawdown threshold (a payout does not lower it; a larger `buffer` keeps the balance above it)"})
@@ -491,7 +498,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
     unseen = bool(still_open) and bal + sum(o.lo for o in still_open) <= max(top, limit) + EPS
     if entries is not None:
         skipped, rejected = entries.skipped, entries.rejected
-    out = {"status": status or "unresolved", "rule": rule, "day": end_day.isoformat(), "trading_days": days_traded, "calendar_days": end_day.toordinal() - ord0 + 1,
+    until = max(end_day, data_end) if status is None and data_end else end_day  # an account still open lives to the end of the data, traded or not
+    out = {"status": status or "unresolved", "rule": rule, "day": end_day.isoformat(), "trading_days": days_traded, "calendar_days": until.toordinal() - ord0 + 1,
            "trades_taken": taken, "balance": round(bal, 2), "threshold": round(floor, 2) if kind else None,
            "closest_to_threshold": round(closest, 2) if kind and closest < math.inf else None,
            "daily_limit_stops": stops, "trades_not_taken_after_a_stop": skipped, "trades_over_position_limit": rejected,
@@ -501,7 +509,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
            "_unknown": unknown, "_together": entries.together if entries is not None else 0, "_to_zero": entries is not None and entries.to_zero,
            "_spanned": spanned, "_unseen": unseen}
     if R.payout is not None:
-        out["payouts"] = payouts
+        out["payouts"], out["ended_by_its_own_payout"] = payouts, own_payout
         out["paid_to_trader"] = round(sum(x["to_trader"] for x in payouts), 2)
     return out
 
@@ -577,9 +585,10 @@ def ending(o: dict) -> tuple:
     return o["status"], o["rule"], o["day"]
 
 
-def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float = 1.0, data_end: Any = None) -> dict:
+def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float = 1.0, data_end: Any = None, which: list | None = None) -> dict:
     """One account over a trade path, opened on `start_day` (the first day a trade was entered when omitted; else the first such
-    day on or after it). Returns what was decided, the conservative and the optimistic run, a day-by-day record and the events."""
+    day on or after it). Returns what was decided, the conservative and the optimistic run, a day-by-day record and the events.
+    `which` is filled with the trades the account took: for every row of the day-by-day record, their places in `trades`."""
     r = parse_rules(rules)
     path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract, data_end)
     if not path.days:
@@ -597,14 +606,14 @@ def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float 
     # the day-by-day record is the conservative run's when there is one; when the trades have no path the conservative run is
     # not given (judge returns the optimistic run in its place), and its record must not be shown under that name
     has_con = con is not None and con is not opt and R.path_rules
-    shown = _run(path, n, R, worst=has_con, log=log, daily=daily)
+    shown = _run(path, n, R, worst=has_con, log=log, daily=daily, which=which)
     decided = not why
     out = {"reading": reading_of(r), "start_day": path.starts[n][0].isoformat(), "level_of_detail": path.level(), "trades_by_level": {k: v for k, v in path.levels.items() if v},
            "decided": decided, "status": opt["status"] if decided else "not_decided"}
     if decided:
         main = con if con is not None else opt  # the same ending in both; where a forced close was filled differs, so the balance may
         out.update({k: v for k, v in _public(main).items() if k != "status"})
-        if opt["balance"] != main["balance"]:
+        if opt["balance"] != main["balance"] and main["daily_limit_stops"]:
             out["balance_if_forced_closes_filled_at_the_limit"] = opt["balance"]
         out["fees"] = _fees(r, main)
         if opt["status"] == "unresolved":

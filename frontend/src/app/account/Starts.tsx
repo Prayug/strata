@@ -10,7 +10,7 @@ import { useChoice, useRested, type Change } from "../choice";
 import { dateMatches, sortFrom, sortTo, type Sort } from "../result/desk";
 import { List, Step, type Col } from "../result/List";
 import { useOneAccount, type OneAccount, type PassRate, type Rules, type StartRow } from "./api";
-import { cap, endedWords, readingWords, ruleWord, survivalOf, tradeDays } from "./words";
+import { cap, endedWords, payoutWords, readingWords, ruleWord, survivalOf, tradeDays } from "./words";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const weekday = (iso: string) => WD[new Date(`${iso.slice(0, 10)}T12:00:00Z`).getUTCDay()] ?? "";
@@ -83,7 +83,7 @@ function One({ id, rules, size, start, moving, at, of, go, survival }: { id: str
     <article className="open" data-testid="open-start" data-start={v.start_day} aria-busy={!q.data || moving || undefined}>
       <header><h3>{weekday(v.start_day)} {date(v.start_day)} <span>{verdict}</span></h3><Step at={at} of={of} onGo={go} one="start" /></header>
       <dl className="open-facts">
-        <div><dt>{e.status === "unresolved" ? "Last day" : "Ended"}</dt><dd>{date(e.day ?? days[days.length - 1]?.day)}</dd></div>
+        <div><dt>{e.status === "unresolved" ? "Last day with a trade" : "Ended"}</dt><dd>{date(e.day ?? days[days.length - 1]?.day)}</dd></div>
         <div><dt>It ran for</dt><dd>{tradeDays(e.trading_days)}, {plural(e.calendar_days, "day")} on the calendar</dd></div>
         <div><dt>Balance at the end</dt><dd className="tab">{money(e.balance)}</dd></div>
         {e.status !== "failed" && e.closest_to_threshold !== null && <div><dt>Closest to its limit</dt><dd className="tab">{money(e.closest_to_threshold)} away</dd></div>}
@@ -96,17 +96,18 @@ function One({ id, rules, size, start, moving, at, of, go, survival }: { id: str
         ]} />
       )}
       {v.why_not_decided?.length ? <p className="note warn" data-testid="open-start-unsettled">Not settled. {v.why_not_decided.join(" ")}</p> : null}
+      {e.ended_by_its_own_payout && <p className="note" data-testid="open-start-payout">{payoutWords(1)}</p>}
       {e.daily_limit_stops > 0 && <p className="note">The daily loss limit ended {plural(e.daily_limit_stops, "day")} early.</p>}
       <details className="more">
         <summary>Day by day, with its trades</summary>
         <Table<OneAccount["daily"][number]> label="This account day by day" testid="open-start-days" maxHeight={300} rowKey={(r) => r.day} rows={days} columns={[
           { key: "day", label: "Day", render: (r) => date(r.day) },
-          { key: "trades", label: "Trades", render: (r) => (r.trades.length ? r.trades.slice(0, 6).map((n, i) => <span key={n}>{i ? ", " : ""}<Link to={`/r/${id}?trade=${n}`}>{n}</Link></span>) : "none") },
+          { key: "trades", label: "Trades taken", render: (r) => <>{r.trades.slice(0, 6).map((n, i) => <span key={n}>{i ? ", " : ""}<Link to={`/r/${id}?trade=${n}`}>{n}</Link></span>)}{r.trades.length > 6 ? ` and ${int(r.trades.length - 6)} more` : r.trades.length ? "" : "none"}{r.not_taken > 0 ? `, ${int(r.not_taken)} not taken` : ""}</> },
           { key: "day_result", label: "The day", right: true, render: (r) => `${moneySigned(r.day_result)}${r.stopped_by_daily_limit ? ", stopped" : ""}` },
           { key: "closing_balance", label: "Balance", right: true, render: (r) => money(r.closing_balance) },
           { key: "threshold", label: "Limit", right: true, render: (r) => (r.threshold === null ? "none" : money(r.threshold)) },
         ]} />
-        <p className="note">This is {readingWords(v.daily_is_of)}. The numbers open the backtest’s own trades.</p>
+        <p className="note">This is {readingWords(v.daily_is_of)}. The numbers open the backtest’s own trades.{days.some((r) => r.not_taken > 0) ? " A trade is not taken when the account was opened after it, or after it had ended, when the daily loss limit had ended the day, or when it is larger than the position limit." : ""}</p>
       </details>
     </article>
   );

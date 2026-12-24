@@ -132,6 +132,10 @@ export function intervalText(d: PassRate): string {
   return iv.resamples !== 0 ? said : `${said} Every start that finished ${main.passed ? "passed" : "failed"}: a true rate as ${main.passed ? `low as ${limit(iv.low_percent)}` : `high as ${limit(iv.high_percent)}`} would still give that 1 time in 20.`;
 }
 
+/** Accounts that no loss ended: the money of their own payout did. They are counted under the drawdown limit. */
+export const payoutWords = (n: number): string => `${n === 1 ? "This account was ended by its own payout" : `${int(n)} of these accounts were ended by their own payout`}: `
+  + "the money taken out left the balance at or below the drawdown limit, which a payout does not lower. More money kept above the start keeps it away from the limit.";
+
 /** Trading days, as the rules count them: days on which the account took a trade. */
 export const tradeDays = (n: number): string => `${plural(n, "day")} with a trade`;
 

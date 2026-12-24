@@ -55,6 +55,8 @@ export interface PassRate {
   calendar_days_to_pass?: CalendarDays;
   calendar_days_to_fail?: CalendarDays;
   failed_by_rule: Record<string, number>;
+  /** how many of the failures by the drawdown limit no loss caused, but the account's own payout; absent when none */
+  ended_by_their_own_payout?: number;
   // the trading result of the day each failed attempt ended (the drawdown or the daily loss limit), in dollars (users r1 #12)
   // users r2 A6: `words` lists the values with their starts (each start is its own account) and says when every failure fell on one day
   failing_day_result?: { median: number; p25: number; p75: number; worst: number; best: number; failures: number; is: string; words?: string;
@@ -142,8 +144,9 @@ export const questionKey = (a: Answered): string => JSON.stringify([a.d.backtest
 /** One account followed day by day from one start; `trades` are the backtest's own numbers of the day's trades. */
 export interface OneAccount {
   status: "passed" | "failed" | "unresolved" | "not_decided"; start_day: string; decided: boolean; why_not_decided: string[] | null;
-  ended: { status: string; rule: string | null; day: string | null; trading_days: number; calendar_days: number; trades_taken: number; balance: number; threshold: number | null; closest_to_threshold: number | null; daily_limit_stops: number; trades_over_position_limit: number; target_reached_but_not_counted: number };
-  starting_balance: number; target_balance: number | null; daily: (DailyRow & { trades: number[] })[]; daily_is_of: string;
+  ended: { status: string; rule: string | null; day: string | null; trading_days: number; calendar_days: number; trades_taken: number; balance: number; threshold: number | null; closest_to_threshold: number | null; ended_by_its_own_payout?: boolean | null; daily_limit_stops: number; trades_over_position_limit: number; target_reached_but_not_counted: number };
+  starting_balance: number; target_balance: number | null; /** `trades`: the backtest's trades this account took that day; `not_taken`: how many of that day it did not */
+  daily: (DailyRow & { trades: number[]; not_taken: number })[]; daily_is_of: string;
 }
 export function useOneAccount(id: string, rules: Rules, size: number, start: string | null) {
   return useQuery({

@@ -13,6 +13,7 @@ from strata.account.montecarlo import monte_carlo
 from strata.account.passrate import _block_interval, pass_rate
 from strata.account.rules import RulesError, parse_rules
 from strata.account.simulate import simulate
+from tests.test_v14_account import page, stored, trade  # noqa: F401
 from tests.test_v14_practice import API, NY, day_bars, play, start, use, utc, weekdays, write  # noqa: F401
 
 S = 50_000
@@ -339,3 +340,99 @@ def test_a_payout_that_only_one_account_had_is_what_made_the_difference():
     days = [one("2024-01-02", 900), one("2024-01-03", -200)]
     assert first_rules(rules, days, {"rules": {**rules, "payout": {"profit_split_percent": 80, "threshold": 500}}}) == [
         ("survived", "failed", "payout", "took_money_out", "2024-01-02", "after")]
+
+
+# ----------------------------------------------------------------------------- account_practice 11: with payouts the truth can lie outside both readings
+def test_with_a_payout_a_fill_between_the_two_readings_can_end_better_than_both():
+    """Static drawdown 1,000, daily limit 500 that stops the day, everything from 1,000 of profit is paid out. +900; one bar down to -2,000; +650; three days of -400.
+    Filled at the bar's worst: failed at once. Filled at the limit: 51,050 on the third day, 1,050 is paid out, and the losses end it. Filled at -600: nothing is ever paid out, and it lives."""
+    d = [str(MONDAY + timedelta(days=i)) for i in range(5)] + ["2024-01-15"]
+    trades = [one(d[0], 900), one(d[1], -2000), one(d[2], 650), *(one(x, -400) for x in d[3:])]
+    rules = {"starting_balance": S, "drawdown": static(1000), "daily_loss_limit": {"amount": 500, "on_breach": "stop_for_day"}, "payout": {"profit_split_percent": 90, "threshold": 1000}}
+    r = simulate(rules, trades)
+    assert [(r[x]["status"], r[x]["day"]) for x in ("conservative", "optimistic")] == [("failed", d[1]), ("failed", d[5])]
+    no_limit = {k: v for k, v in rules.items() if k != "daily_loss_limit"}
+    true = simulate(no_limit, [trades[0], one(d[1], -600), *trades[2:]])  # that trade closed by the limit at -600; no other day comes near the limit
+    assert (true["status"], true["balance"], true["payouts"]) == ("unresolved", 49_750, [])
+    said = pass_rate(rules, trades, n_boot=20)["not_decided"]
+    assert "with payouts it can lie outside both" in said
+    plain = pass_rate({k: v for k, v in rules.items() if k != "payout"} | {"profit_target": 5000}, trades, n_boot=20)["not_decided"]
+    assert "lies between the stricter and the kinder reading" in plain and "payout" not in plain
+
+
+# ----------------------------------------------------------------------------- account_practice 14: an opened account shows the trades it took
+def test_an_opened_account_lists_the_trades_it_took_and_counts_the_others(page):
+    """The first loss of a day stops it, so the two trades after it are not taken; the first trade of all was entered before the account was opened."""
+    page.kept["f"] = stored([trade("2024-01-01 15:00", "2024-01-02 15:00", 50, -10, 60), trade("2024-01-02 15:30", "2024-01-02 16:00", -1200, -1200, 0),
+                             trade("2024-01-02 17:00", "2024-01-02 17:30", 500, 0, 500), trade("2024-01-02 18:00", "2024-01-02 18:30", 400, 0, 400), trade("2024-01-03 15:00", "2024-01-03 16:00", 100, 0, 100)])
+    rules = {"starting_balance": S, "profit_target": 3000, "daily_loss_limit": {"amount": 1000, "on_breach": "stop_for_day"}}
+    r = page.post("/api/account/one", json={"result_id": "f", "rules": rules, "size": 1, "start_day": "2024-01-02"}).json()
+    assert [(x["day"], x["trades"], x["not_taken"], x["day_result"]) for x in r["daily"]] == [("2024-01-02", [2], 3, -1200), ("2024-01-03", [5], 0, 100)]
+    assert r["ended"]["trades_taken"] == 2 == sum(len(x["trades"]) for x in r["daily"])
+
+
+# ----------------------------------------------------------------------------- account_practice 15, 16 and the suspected ones
+def test_an_account_still_open_lives_and_pays_until_the_data_end():
+    """One trade on 2 January, data to 28 June 2024: 30 + 29 + 31 + 30 + 31 + 28 = 179 days, and $100 on 2 Jan, 1 Feb, 2 Mar, 1 Apr, 1 May and 31 May."""
+    rules = {"starting_balance": S, "profit_target": 3000, "fees": {"evaluation": {"amount": 100, "billing": "monthly"}}}
+    r = simulate(rules, [one("2024-01-02", 100)], data_end="2024-06-28")
+    assert (r["status"], r["calendar_days"], r["trading_days"], r["day"], r["fees"]["total_paid"]) == ("unresolved", 179, 1, "2024-01-02", 600)
+    ended = simulate({**rules, "max_calendar_days": 100}, [one("2024-01-02", 100)], data_end="2024-06-28")
+    assert (ended["status"], ended["day"], ended["calendar_days"], ended["fees"]["total_paid"]) == ("failed", "2024-04-10", 100, 400)
+    assert simulate(rules, [one("2024-01-02", 100)])["calendar_days"] == 1  # nobody said how far the data go
+
+
+def test_a_balance_at_another_fill_is_given_only_when_a_limit_closed_a_trade():
+    trailing = {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}
+    r = simulate(trailing, [one("2024-01-02", -950, mfe=100)])  # it fails either way, at 49,100 or at 49,050, and no limit closed anything
+    assert (r["decided"], r["status"], r["balance"]) == (True, "failed", 49_100) and "balance_if_forced_closes_filled_at_the_limit" not in r
+    r = simulate({"starting_balance": S, "daily_loss_limit": {"amount": 500, "on_breach": "stop_for_day"}}, [one("2024-01-02", -700)])
+    assert (r["balance"], r["balance_if_forced_closes_filled_at_the_limit"]) == (49_300, 49_500)
+
+
+def test_accounts_ended_by_their_own_payout_are_counted_and_the_opened_one_says_so(page):
+    """+1,500 lifts the level to 50,500; the whole profit is paid out, and 50,000 is under it. The second start makes 200 only, is paid nothing and goes on."""
+    rules = {"starting_balance": S, "drawdown": {"kind": "trailing_end_of_day", "amount": 1000}, "payout": {"profit_split_percent": 80, "threshold": 500}}
+    page.kept["f"] = stored([trade("2024-01-02 15:00", "2024-01-02 16:00", 1500, 0, 1500), trade("2024-01-03 15:00", "2024-01-03 16:00", 200, 0, 200)])
+    r = page.post("/api/account/pass-rate", json={"result_id": "f", "rules": rules}).json()
+    assert r["failed_by_rule"] == {"drawdown": 1} and r["ended_by_their_own_payout"] == 1
+    opened = page.post("/api/account/one", json={"result_id": "f", "rules": rules, "start_day": "2024-01-02"}).json()["ended"]
+    assert (opened["status"], opened["balance"], opened["ended_by_its_own_payout"]) == ("failed", 50_000, True)
+    kept = pass_rate({**rules, "payout": {**rules["payout"], "buffer": 1000}}, [one("2024-01-02", 1500), one("2024-01-03", 200)], n_boot=20)  # 51,000 stays, above 50,500
+    assert kept["failed_by_rule"] == {} and "ended_by_their_own_payout" not in kept
+
+
+def test_the_middle_case_of_the_failing_days_is_their_median():
+    """Six weeks, each with a small gain and then a loss of 5,000. An account opened on the gain is ended 1,000 below the start, so its last day costs 1,000 and the gain; one
+    opened on the loss 1,000. Twelve failures: the middle is half way between the sixth, -1,010, and the seventh, -1,000."""
+    trades = [t for i, x in enumerate((10, 20, 30, 50, 60, 90)) for t in (one(MONDAY + timedelta(days=7 * i), x), one(MONDAY + timedelta(days=7 * i + 1), -5000))]
+    r = pass_rate({"starting_balance": S, "profit_target": 5000, "drawdown": static(1000)}, trades, n_boot=20)["failing_day_result"]
+    assert r["median"] == -1005 and "came to -$1,005.00 in the middle case, from -$1,090.00 at the worst to -$1,000.00 at the best" in r["words"]
+
+
+def test_made_up_trades_of_another_size_pay_and_count_every_contract():
+    """Every trade wins $100 or loses $100 a contract with a commission of $10: two contracts win 180 or lose 220, and a limit of one contract refuses them all."""
+    seen = []
+    from strata.account import montecarlo as M
+    real = M._parametric_day
+
+    def day(*a):
+        out = real(*a)
+        seen.extend((t.pnl, t.contracts) for t in out)
+        return out
+    M._parametric_day = day
+    try:
+        m = monte_carlo({"starting_balance": S, "profit_target": 1000, "fees": {"commission_per_contract": 10}}, method="parametric", win_rate=0.5, avg_win=100, avg_loss=100, size=2, n_sims=5, horizon_days=20)
+        assert set(seen) == {(180, 2), (-220, 2)} and "(2 contracts each)" in " ".join(m["assumptions"])
+        r = monte_carlo({"starting_balance": S, "profit_target": 1000, "position_limit": {"contracts": 1}}, method="parametric", win_rate=0.5, avg_win=100, avg_loss=100, size=2, n_sims=5, horizon_days=20)
+        assert (r["conservative"]["passed"], r["conservative"]["failed"]) == (0, 0)
+    finally:
+        M._parametric_day = real
+
+
+def test_a_practised_account_ended_by_its_own_payout_says_so(use, tmp_path):
+    """One target of $795.50 on the first of two days in a row. Trailing drawdown of 500 from the highest close: the level stands at 50,295.50, and the payout leaves 50,000."""
+    c, sid, _ = practised(use, tmp_path, [(100, 0), (0, 0)], ["long", "skip"])
+    r = c.post(f"{API}/sets/{sid}/account", json={"rules": {"starting_balance": S, "drawdown": {"kind": "trailing_end_of_day", "amount": 500}, "payout": {"profit_split_percent": 80, "threshold": 100}}}).json()
+    assert (r["outcome"], r["rule"], r["balance"]) == ("failed", "drawdown", 50_000)
+    assert "its own payout left the balance at or under its drawdown limit, which a payout does not lower. It held $50,000." in r["lead"]

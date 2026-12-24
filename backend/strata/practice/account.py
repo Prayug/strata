@@ -92,13 +92,13 @@ def _in_a_row(k: sets.Kept, rules: Rules, size: float) -> dict:
     if outcome == "passed":
         lead = f"With these rules the account would have passed on {day(ended)}, at {money(got['balance'])}."
     elif outcome == "failed":
-        lead = f"With these rules the account would have ended on {day(ended)}: {ENDED[got['rule']]}. It held {money(got['balance'])}."
+        lead = f"With these rules the account would have ended on {day(ended)}: {_why(got)}. It held {money(got['balance'])}."
     elif outcome == "unresolved":
         lead = f"After {'this day' if len(decided) == 1 else f'these {few(len(decided))} days'} the account would still be open, at {money(got['balance'])}."
         lead += " It has not reached its target and has broken no rule." if rules.profit_target else " It has broken no rule."
     else:
-        ways = [{"outcome": w["status"], "rule": w["rule"], "day": w["day"] if w["status"] != "unresolved" else None, "balance": w["balance"]}
-                for w in (got["conservative"], got["optimistic"])]
+        ways = [{"outcome": w["status"], "rule": w["rule"], "day": w["day"] if w["status"] != "unresolved" else None, "balance": w["balance"],
+                 "ended_by_its_own_payout": bool(w.get("ended_by_its_own_payout"))} for w in (got["conservative"], got["optimistic"])]
         same = ways[0]["outcome"] == ways[1]["outcome"] != "unresolved"  # it ends either way: only the day, or the rule, depends on the order
         lead = "Whether this account would have lived cannot be told from these prices." if not same else \
             f"With these rules the account would have {'passed' if ways[0]['outcome'] == 'passed' else 'ended'} either way, but on which day cannot be told from these prices."
@@ -124,11 +124,16 @@ def _in_a_row(k: sets.Kept, rules: Rules, size: float) -> dict:
             "reading": got.get("reading"), "size": size}
 
 
+def _why(w: dict) -> str:
+    """What ended the account. A payout can: it takes money out and does not lower the level that ends the account."""
+    return "its own payout left the balance at or under its drawdown limit, which a payout does not lower" if w.get("ended_by_its_own_payout") else ENDED[w["rule"]]
+
+
 def _ending(w: dict) -> str:
     if w["outcome"] == "unresolved":
         return f"would still be open, at {money(w['balance'])}"
     on = day(date.fromisoformat(w["day"]))
-    return f"would have passed on {on}, at {money(w['balance'])}" if w["outcome"] == "passed" else f"would have ended on {on}, because {ENDED[w['rule']]}"
+    return f"would have passed on {on}, at {money(w['balance'])}" if w["outcome"] == "passed" else f"would have ended on {on}, because {_why(w)}"
 
 
 def _path(rules: Rules, daily: list[dict], paid: dict[str, float], days: list[date], ended: date | None) -> list[dict]:
