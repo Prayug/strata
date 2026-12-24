@@ -30,6 +30,8 @@ import threading
 import time
 from pathlib import Path
 
+from strata.core import machine
+
 MEMORY_EXIT, SERVER_GONE_EXIT = 86, 87
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 KEEP = frozenset({"STRATA_SECRET_STORE"})  # where credentials are KEPT (a word, not a credential): see scrub_environment
@@ -38,7 +40,8 @@ STOPPED = "Stopped. The calculation that was running was ended and nothing of it
 STOPPED_WAITING = "Stopped. This was waiting for the same calculation, which is already running and goes on."
 WAITING = "Waiting for the same calculation, which is already running"
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
-NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py"})  # read-time only
+NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py",
+                             "plan/sidebyside.py", "futures/words.py", "core/machine.py"})  # read-time only
 
 
 def calculation_code() -> str:
@@ -175,6 +178,10 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
     try:  # a worker's standard output is not the caller's: an MCP server speaks its protocol on that stream
         os.dup2(2, 1)
     except OSError:
+        pass
+    try:  # the pages and the person at the computer come first
+        os.nice(5)
+    except (AttributeError, OSError):
         pass
     scrub_environment()
     os.environ["STRATA_NO_DOTENV"] = "1"  # set before anything of Strata that reads settings is imported
@@ -356,6 +363,11 @@ class Pool:
         theirs.close()
         self._procs[slot] = (p, ours)
         return self._procs[slot]
+
+    def at_once(self) -> int:
+        """How many workers a batch that starts now may use: all of them, or two while the computer is short of memory."""
+        left = machine.memory_left() if self.workers > 2 else None
+        return 2 if left is not None and left < machine.SHORT_OF_MEMORY else self.workers
 
     def warm(self) -> threading.Thread:
         """Start a worker now and let it load what a backtest needs, so that the first question does not wait for it. A failure is met again, and said,

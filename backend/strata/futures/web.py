@@ -375,7 +375,7 @@ def commit_import(token: str, replace: bool = False) -> dict:
         raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0)
                        + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
     try:
-        got = importers.import_file(_fs(), str(files[0]), **meta["args"])
+        got = importers.import_file(_fs(), str(files[0]), **meta["args"], name=meta.get("filename"))
     except Exception as e:  # noqa: BLE001
         raise WebError(422, f"The file could not be stored: {e}")
     files[0].unlink(missing_ok=True)

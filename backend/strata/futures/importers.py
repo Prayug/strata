@@ -103,7 +103,7 @@ def _bars_only(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: bool
         if bad.height:
             counts[why] = bad.height
             at = bad["ts"][0]
-            found.append((why, bad.height, f"{bad.height} {'row was' if bad.height == 1 else 'rows were'} not stored: {words.format(tz=tz)} (the first is data row {bad['_row'][0]} of the file"
+            found.append((why, bad.height, f"{bad.height} {'row is' if bad.height == 1 else 'rows are'} left out: {words.format(tz=tz)} (the first is data row {bad['_row'][0]} of the file"
                                            + (f", {at:%Y-%m-%d %H:%M} UTC)" if at is not None else ")")))
     if counts and sum(counts.values()) == df.height:
         raise ValueError(f"none of the {df.height} rows is a bar: " + "; ".join(w.split(": ", 1)[1] for _, _, w in found))
@@ -179,8 +179,8 @@ def merge_words(ex: dict | None, series_id: str, res: str, bars: int) -> str:
 
 def import_file(store, path: str, root: str, kind: str, res: str | None = None, contract: str | None = None, tz: str = "UTC", stamp: str = "start",
                 columns: dict | None = None, adjustment: str = "unknown", rolls_path: str | None = None, label: str | None = None,
-                spec: T.InstrumentSpec | None = None) -> dict:
-    """Read one CSV (with a header: one timestamp column, or separate date and time columns in `tz`) or Parquet file and store it.
+                spec: T.InstrumentSpec | None = None, name: str | None = None) -> dict:
+    """`name`: the file's own name, when `path` is a copy of it. Read one CSV (with a header: one timestamp column, or separate date and time columns in `tz`) or Parquet file and store it.
     Returns {"dataset", "bars", "first", "last", "quality"}; the quality's first findings say which rows were not stored and why, and which times
     were given twice. Refuses, in words, a file whose kind it cannot honour or that holds no bar at all."""
     from zoneinfo import ZoneInfo
@@ -250,7 +250,7 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         # a daily bar's date is the trade date as the file wrote it (in `tz`; New York when the file gives UTC times)
         df = df.with_columns(pl.col("ts").dt.convert_time_zone(tz if tz != "UTC" else T.NY).dt.date().alias("date")).drop("ts")
     desc = {"series_kind": kind, "adjustment": "none" if kind in ("contract", "spot") and adjustment == "unknown" else adjustment,
-            "source_file": Path(path).name, "source_tz": tz, "source_stamp": stamp, "label": label or "", "duplicates_dropped": dups,
+            "source_file": Path(name or path).name, "source_tz": tz, "source_stamp": stamp, "label": label or "", "duplicates_dropped": dups,
             "rows_not_stored": {k: v for k, v in counts.items() if k in _NO_BAR}}
     if kind == "provider_continuous":
         desc["rolls"] = "declared" if rolls_path else "detected"

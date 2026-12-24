@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Blocks, Plus, Sigma } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
@@ -49,7 +49,6 @@ const nice = (x: number) => NICE.find((n) => n >= x - 1e-9) ?? x;
 
 function NewStudy() {
   const nav = useNavigate();
-  const [sp] = useSearchParams();
   const meta = useMeta().data;
   const b = useBuilder();
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: () => api.get<any[]>("/api/strategies") });

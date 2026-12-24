@@ -1477,7 +1477,8 @@ class Toolkit:
             return got
 
         runs = list(todo.values())
-        workers = max(1, min(len(runs), int(getattr(self.runner, "workers", 1) or 1))) if runs else 1
+        at_once = getattr(self.runner, "at_once", None)
+        workers = max(1, min(len(runs), int(at_once() if at_once else getattr(self.runner, "workers", 1) or 1))) if runs else 1
         done: dict[int, dict] = {}
         with self.working("batch", _text(question, 160) or f"{len(runs)} backtests", total=len(runs)) if runs else contextlib.nullcontext() as w:
             if workers == 1:

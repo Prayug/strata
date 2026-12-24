@@ -41,7 +41,6 @@ export function shortWording(label: string, max = 64): string {
   const sp = cut.lastIndexOf(" ");
   return `${(sp > 24 ? cut.slice(0, sp) : cut).replace(/[,;:]$/, "")}…`;
 }
-const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 /** A year or weekday holding fewer sessions than this: its share says little, and the page says how many it holds. */
 const THIN = 20;
@@ -467,11 +466,6 @@ export function MoreMeasure({ m, grouped = false }: { m: MeasureView; grouped?: 
 
 /* ------------------------------------------------------------------------------------------------ the sessions */
 
-const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const weekday = (d: string) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
-  return m ? WEEKDAY[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : "";
-};
 /** The times of day the plan names in New York time (minutes after midnight): "open + 5 minutes", "10:30". At most three.
     `prices`: the moments at which the plan reads a price ({"type": "price", "at": ...}), the close of the bar that ended then. */
 export function planMoments(plan: unknown, prices?: Set<number>): number[] {

@@ -117,3 +117,12 @@ def test_a_record_of_its_own_gets_no_list_of_work(tmp_path):
         w.step(done=1)
         assert not w.stopping()
     assert w.state["status"] == "finished" and not (tmp_path / "lab" / "work").exists()
+
+
+def test_a_batch_keeps_to_two_workers_while_the_computer_is_short_of_memory(monkeypatch):
+    from strata.core import machine
+    from strata.plan.worker import Pool
+    for left, expected in ((60.0, 4), (None, 4), (machine.SHORT_OF_MEMORY - 1.0, 2)):
+        monkeypatch.setattr(machine, "memory_left", lambda left=left: left)
+        assert Pool(None, workers=4).at_once() == expected
+        assert Pool(None, workers=2).at_once() == 2 and Pool(None, workers=1).at_once() == 1

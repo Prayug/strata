@@ -414,9 +414,16 @@ def test_a_tool_server_ends_the_program_that_started_it_once_its_owner_is_gone(s
                 p.wait()
 
 
-def test_the_server_runs_three_calculations_at_once_on_a_computer_with_16_gb_and_two_on_a_smaller_one():
-    assert M.default_workers(16 * M.GB) == 3 and M.default_workers(64 * M.GB) == 3 and M.default_workers(8 * M.GB) == 2
-    assert M._parse(["--workers", "5"]).workers == 5 and M._parse([]).workers == M.default_workers()
+def test_half_the_cores_calculate_at_once_with_16_gb_and_two_on_a_smaller_computer(monkeypatch):
+    from strata.ai import toolagent
+    from strata.core import machine as C
+    n = C.default_workers
+    assert [n(16 * C.GB, c) for c in (2, 4, 6, 8, 10, 32)] == [2, 2, 3, 4, 4, 4] and n(15.6 * C.GB, 10) == 4
+    assert n(8 * C.GB, 10) == 2 and n(15 * C.GB, 32) == 2
+    # the application, the assistant's server and the command line ask the same function
+    monkeypatch.setattr(C, "memory_bytes", lambda: 64 * C.GB)
+    monkeypatch.setattr(C.os, "cpu_count", lambda: 6)
+    assert M._parse([]).workers == 3 and toolagent.make_runner(None).workers == 3 and M._parse(["--workers", "5"]).workers == 5
     with pytest.raises(SystemExit):
         M._parse(["--workers", "9"])
 

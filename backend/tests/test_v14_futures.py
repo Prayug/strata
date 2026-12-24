@@ -818,7 +818,7 @@ def test_rows_that_are_no_bar_are_refused_by_reason_and_never_take_a_good_bars_p
     q = found(got["quality"])
     assert {k: n for k, (n, _) in q.items() if k in ("unreadable", "not_above_zero", "impossible", "future", "duplicates", "negative_volume")} == {
         "unreadable": 2, "not_above_zero": 2, "impossible": 1, "future": 1, "duplicates": 1, "negative_volume": 1}
-    assert q["unreadable"][1] == ("2 rows were not stored: a price is missing or is not a number (the first is data row 21 of the file, 2026-11-03 14:35 UTC)")
+    assert q["unreadable"][1] == ("2 rows are left out: a price is missing or is not a number (the first is data row 21 of the file, 2026-11-03 14:35 UTC)")
     assert "the high and the low do not hold the other prices (the first is data row 23" in q["impossible"][1] and "later than now" in q["future"][1]
     assert f.filter(pl.col("ts") == datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc))["volume"].to_list() == [None]  # the bar whose volume was -7
 
@@ -917,7 +917,7 @@ def test_the_preview_names_what_is_dropped_missing_and_doubted_and_exactly_what_
         "stored_bars": 60, "replaced_bars": 24, "same_prices": 20, "other_prices": 4, "added_bars": 10, "kept_bars": 36}
     assert ex["other_prices_examples"][0] == {"time": "2026-11-03T17:35:00+00:00", "stored": [100.0, 101.0, 99.0, 100.0], "file": [100.0, 101.0, 99.0, 99.5]}
     assert pre["will_store"] == (
-        "NQZ2026 (5m) is already stored from an earlier import: 60 bars, last from the file " + ex["source_file"] + "; storing this file would replace 24 of them with the file's bars "
+        "NQZ2026 (5m) is already stored from an earlier import: 60 bars, last from the file first.csv; storing this file would replace 24 of them with the file's bars "
         "at the same times (20 with the same prices and 4 at other prices), from 2026-11-03 17:30 to 2026-11-03 19:25 UTC, and add 10; 36 stored bars stay as they are. "
         "The series would then be described as coming from this file.")
     # and that is what the confirmed import then does

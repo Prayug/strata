@@ -11,9 +11,7 @@
      filter by kind of exit; a click opens the trade in TradeSheet). Times are New York time, said once above the table.
    Every figure comes from the server's ResultView / TradeRow; nothing here calculates a result, only sums the trades of one
    day for the hover note and filters and sorts the rows. */
-import {
-  BaselineSeries, createChart, LineStyle, type IChartApi, type ISeriesApi, type MouseEventParams, type Time,
-} from "lightweight-charts";
+import { BaselineSeries, createChart, LineStyle, type IChartApi, type ISeriesApi, type MouseEventParams, type Time } from "lightweight-charts";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useWidth } from "@/pages/v8/chartkit";
@@ -28,12 +26,6 @@ import "./backtest.css";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? null : x > 0 ? "gain" : "loss") as "gain" | "loss" | null;
-/** "made $12.40" / "lost $80.77" (a trade's amount in words). */
-const made = (x: number | null | undefined, trade = true) => {
-  if (!ok(x)) return "—";
-  const m = (v: number) => (trade ? moneyTrade(v) : money(v));
-  return x >= 0 ? `made ${m(x)}` : `lost ${m(-x)}`;
-};
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 /** "a, b and c" */
 const MON: Record<string, string> = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };

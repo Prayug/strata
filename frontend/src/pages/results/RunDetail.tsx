@@ -473,7 +473,7 @@ function TradesTab({ runId, trades }: { runId: string; trades?: Trade[] }) {
     { key: "vix", label: "VIX", align: "r", render: (t) => <span className="num text-fg-2">{num(t.entry_vix, 1)}</span>, sort: (t) => t.entry_vix },
     { key: "exit_reason", label: "Exit", render: (t) => <span className={cn(["stop_loss", "trailing_stop", "underlying_stop", "margin_call", "strike_breach"].includes(t.exit_reason) ? "text-down" : t.exit_reason === "profit_target" ? "text-up" : "text-fg-2")}>{REASON_LABEL[t.exit_reason] || t.exit_reason}</span>, sort: (t) => t.exit_reason },
     { key: "flags", label: "Flags", render: (t) => <span className="text-2xs text-warn" title={t.flags.join(", ")}>{t.flags.map(flagWords).join("; ")}</span> },
-    { key: "go", label: "", render: (t) => <PlayCircle className="size-3.5 text-faint" /> },
+    { key: "go", label: "", render: () => <PlayCircle className="size-3.5 text-faint" /> },
   ];
   return (
     <div className="flex h-full flex-col">

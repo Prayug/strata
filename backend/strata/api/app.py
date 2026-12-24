@@ -332,12 +332,20 @@ def health(request: Request, background_tasks: BackgroundTasks):
 
 
 def _warm_library() -> None:
-    """V13 fix9: start the library's warm-up (a daemon thread: it never delays the server's stop; strata.plan.library.warm)."""
+    """V13 fix9: start the library's warm-up (a daemon thread: it never delays the server's stop; strata.plan.library.warm). V14: and one
+    calculation worker, which takes most of a second to load, so that the first question does not wait for it."""
     try:
         from strata.plan import library as L
         L.start_warm()
     except Exception as e:  # noqa: BLE001  (a warm-up that cannot start changes nothing: the first request works it out)
         print(f"[strata] warming the research library did not start: {type(e).__name__}", flush=True)
+    try:
+        from strata.ai.toolagent import toolkit
+        ready = getattr(toolkit().runner, "warm", None)  # (a stand-in of a test has none)
+        if ready:
+            ready()
+    except Exception as e:  # noqa: BLE001  (as above)
+        print(f"[strata] no calculation worker was made ready: {type(e).__name__}", flush=True)
 
 
 @app.get("/api/meta")

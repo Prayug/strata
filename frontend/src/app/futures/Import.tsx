@@ -2,7 +2,7 @@
    are left out and why, and exactly what storing it does to bars that are already there. */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { date, int, plural } from "@/pages/v12/format";
+import { dateRange, int, plural } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { FieldBox } from "../Fields";
 import { commitImport, previewImport, type ImportPreview, type Overview } from "./api";
@@ -72,7 +72,7 @@ export function Import({ o }: { o: Overview }) {
 
       {found && q && (
         <section className="fut-found" data-testid="futures-import-report">
-          <h3>{int(found.bars)} bars of {q.series}, {date(q.first_trade_date)} to {date(q.last_trade_date)}</h3>
+          <h3>{int(found.bars)} bars of {q.series}, {dateRange(q.first_trade_date, q.last_trade_date)}</h3>
           <p>
             {plural(q.trade_dates, "trade date")}, {q.res} bars.
             {q.timezone_check?.ok ? ` The busiest New York hour is ${q.timezone_check.busiest_ny_hour}:00, as it should be: the file's clock is read rightly.` : ""}
