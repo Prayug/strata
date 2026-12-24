@@ -137,18 +137,6 @@ def test_the_same_futures_plan_on_the_same_bars_is_handed_back_whatever_its_kind
     assert len(list(futures.results.root.glob("*.head.json"))) == len(plans)
 
 
-def test_a_starting_balance_the_plan_names_is_not_said_to_be_the_default_that_an_earlier_one_used(futures):
-    """Both plans start with $50,000 and come out alike, but only one of them says so; the page says which."""
-    from strata.futures.run import account_state
-    named = {**BT, "account": {"equity": 50_000}}
-    for _ in range(2):
-        (first, was), (own, mine) = ask(futures, BT), ask(futures, named)
-        assert account_state(was)["start_words"] == "$50,000, Strata's default: the plan gave no starting balance"
-        assert account_state(mine)["start_words"] == "$50,000, the plan's own starting balance (the same figure as Strata's default)"
-        assert was["figures"] == mine["figures"] and first["result_id"] != own["result_id"]
-    assert "reused" in first and "reused" in own and len(list(futures.results.root.glob("*.head.json"))) == 2
-
-
 def test_bars_stored_while_a_futures_plan_is_calculated_are_part_of_its_answer(futures):
     run, wrote = futures.runner.run, []
 

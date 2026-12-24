@@ -391,8 +391,7 @@ def _not_saved(code: int | None, done: str = "The calculation finished, but") ->
                      hint="Tell the user this. Calling again gives the same answer until it is put right.")
 
 CALCULATED = ("status", "headline", "figures", "unconfirmed", "intervals", "period", "entries", "sessions", "selected", "not_evaluable", "conditions", "measure", "more", "groups",
-              "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved",
-              "account_start_given")
+              "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved")
 
 
 def _said_by(rec: dict) -> str:
@@ -1475,14 +1474,13 @@ class Toolkit:
         # what it reads is known only once the run has read it, so a futures plan is calculated each time (an identical one already
         # stored is returned in place of the new calculation when it says the same, never written over), but for a request that waited
         # for the same plan: it is told which result that made
-        payload = _fp.job_payload(node)
-        with self.working(node.kind, words.title(payload.get("plan"))) as w, self._turn(RS.plan_id(node, by), seconds) as mine:
+        with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w, self._turn(RS.plan_id(node, by), seconds) as mine:
             old = self._just_made(mine.before)
-            if old is not None and old.get("account_start_given") == payload.get("account_start_given"):
+            if old is not None:
                 rec = self._reused(old, question, uses, batch, again, changes)
             else:
                 for _ in range(DATA_CHANGE_TRIES):
-                    raw = self.runner.run(node.kind, payload, seconds)
+                    raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
                     marks = self._period_data(raw, node.symbol)
                     steady = _ft().still_stored(raw, self.store)  # read, and marked, as it is stored now (as `_run` does for the others: R2-1)
                     if steady:
