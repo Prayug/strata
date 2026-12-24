@@ -769,6 +769,21 @@ def test_the_independent_check_recognises_a_wrong_delta(tmp_path):
     assert not said_["ok"] and "0.30" in said_["examples"][0] and "0.24" in said_["examples"][0]
 
 
+@pytest.mark.parametrize("strike", [DELTA(.24), PRICE(.41)], ids=["delta", "price"])
+def test_a_traded_contract_the_index_does_not_list_is_a_gap_in_the_data_and_not_a_fault(tmp_path, strike):
+    """A download that was cut off after its prices were written leaves them without a row in the index: the contract does not count as
+    downloaded. The result is withheld and says what to fetch; nothing is wrong with the trade itself."""
+    assert by_value(tmp_path, strike, FULL)["status"] == "confirmed"
+    st = MarketStore(tmp_path / "market")
+    ip = st.dataset_dir(st.option_dataset("SPY", "trade")) / "index.parquet"
+    pl.read_parquet(ip).filter(pl.col("strike") != 548).write_parquet(ip)
+    p = fx.plan(period=one_day(), legs=[leg(strike, "put", "sell")], entry={"at": ["10:00"]}, exits={"time": "15:00"})
+    r = fx.run(MarketStore(tmp_path / "market"), p, real_audit=True)
+    assert r["status"] == "withheld" and taken(r) == [548.0] and r["coverage"]["pairs_missing"] == 1
+    assert {c["name"] for c in r["check"]["checks"] if not c["ok"]} == {"coverage"}
+    assert "This is a gap in the stored data, not a fault in the plan" in r["notes"][0]
+
+
 DOWNLOADED = {  # SPY at 500.20 with the calls from 495 to 504 trading; the 505 call is in the store: what is known of it
     "never traded": ([], [(D, 505.0, "C", D)]),
     "first traded at 10:30": ([(D, "10:30", 505.0, "C", D, .02), (D, "15:00", 505.0, "C", D, .01)], []),

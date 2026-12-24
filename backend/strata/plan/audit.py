@@ -1078,6 +1078,9 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                     continue
                 sets = [listed]
                 if isinstance(sk, S.PremiumStrike | S.DeltaStrike):
+                    if data.pair_status(d, exp, k, right) is None:  # the coverage check withholds the result for it, and says what to fetch
+                        unchecked.append(f"leg {pl_.id}: the {k:g} {pl_.right} is not among the contracts downloaded for that session")
+                        continue
                     why = _by_value(sk, l, data, d, m, exp, right, listed, every)
                     if why is None:
                         unchecked.append(f"leg {pl_.id}: its recorded price does not say how volatile the option was, so no delta follows from it")
