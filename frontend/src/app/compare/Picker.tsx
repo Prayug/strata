@@ -1,7 +1,7 @@
 /* Choosing backtests, or questions of how often, to set side by side: the nearest ones first, then the library, newest first. */
 import { useMemo, useState } from "react";
 import { refId, useEntries, type Entry } from "@/pages/v12/api";
-import { when } from "@/pages/v12/format";
+import { int, when } from "@/pages/v12/format";
 import { typedQuestion } from "../plan/edit";
 
 export interface Near { e: Entry; why: string }
@@ -23,17 +23,19 @@ export function Picker({ own, here, near = [], start, most = 12, go, label, futu
   /** questions of how often, held against each other by the days they counted; otherwise backtests */
   studies?: boolean;
 }) {
-  const q = useEntries({ kind: studies ? "study" : "backtest", limit: 80 }), one = studies ? "question of how often" : "backtest";
+  const [find, setFind] = useState("");
+  const words = find.trim().toLowerCase(), one = studies ? "question of how often" : "backtest";
+  // the library is searched where it is stored: a list of the newest would miss the older ones, and find nothing in what it did not bring
+  const q = useEntries({ kind: studies ? "study" : "backtest", limit: 80, q: words, beside: studies ? "days" : futures === undefined ? undefined : futures ? "futures" : "options" });
   const list = useMemo(() => offered(here ?? [], near, q.data?.entries ?? [], own, futures, studies), [here, near, q.data, own, futures, studies]);
   const [picked, setPicked] = useState<string[]>(start);
-  const [find, setFind] = useState("");
-  const words = find.trim().toLowerCase();
-  const shown = list.filter(({ e }) => !words || `${e.title} ${(e as any).question ?? ""} ${e.subtitle ?? ""} ${refId(e.ref)}`.toLowerCase().includes(words));
+  const found = new Set((q.data?.entries ?? []).map((e) => e.ref));
+  const shown = list.filter(({ e }) => !words || found.has(e.ref) || `${e.title} ${(e as any).question ?? ""} ${e.subtitle ?? ""} ${refId(e.ref)}`.toLowerCase().includes(words));
   const room = most - (own.length === 1 ? 1 : 0);
   return (
     <>
-      {list.length > 8 && <input className="find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={studies ? "Find a question" : "Find a backtest"} aria-label={studies ? "Find a question" : "Find a backtest"} />}
-      {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message}</p> : !list.length ? <p className="note">{q.isLoading ? "Reading the library…" : `There is no other ${one} yet. Change this one and run it again, then compare the two.`}</p> : (
+      {(list.length > 8 || find) && <input className="find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={studies ? "Find a question" : "Find a backtest"} aria-label={studies ? "Find a question" : "Find a backtest"} />}
+      {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message}</p> : !shown.length ? <p className="note" data-testid="compare-none">{q.isLoading ? "Reading the library…" : words ? `Nothing here matches “${find.trim()}”.` : `There is no other ${one} yet. Change this one and run it again, then compare the two.`}</p> : (
         <ul className="cmp-list">
           {shown.map(({ e, why }) => {
             const id = refId(e.ref), on = picked.includes(id);
@@ -50,6 +52,7 @@ export function Picker({ own, here, near = [], start, most = 12, go, label, futu
         </ul>
       )}
       {q.isLoading && list.length > 0 && <p className="note" aria-busy>Reading the rest of the library…</p>}
+      {!words && (q.data?.total ?? 0) > 80 && <p className="note" data-testid="compare-more">The newest 80 of {int(q.data!.total)} are listed. Find an older one by a word, a symbol, a figure or its id.</p>}
       <div className="chg-do"><button className="btn2 main" onClick={() => go(picked)} disabled={picked.length < (own.length === 1 ? 1 : 2)} data-testid="compare-go">{label(picked.length)}</button>
         {!studies && picked.length >= room && <span>Twelve is the most that fit side by side.</span>}</div>
     </>

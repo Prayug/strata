@@ -412,10 +412,12 @@ export const qs = (o: Record<string, string | number | null | undefined>) => {
 };
 
 /** `recent`: without what the page "Check the numbers" calculated: a short list of the last answers is for what was asked. */
-export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string; recent?: boolean }
+export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string; recent?: boolean;
+  /** only what can be compared with a question of how often ("days"), a test of options or shares, or a test of futures */
+  beside?: "days" | "options" | "futures" }
 /** The research library, newest first. Keeps the previous answer on screen while a new search loads. */
 export function useEntries(p: EntriesQuery = {}) {
-  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "", recent: p.recent ? "true" : "" };
+  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "", recent: p.recent ? "true" : "", beside: p.beside || "" };
   return useQuery({
     queryKey: ["v12", "entries", params],
     queryFn: () => api.get<EntriesResponse>(`/api/lib/entries${qs(params)}`),

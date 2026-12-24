@@ -9,6 +9,8 @@ export const sortFrom = (raw: string | null, fallback: string): Sort => {
   const s = raw || fallback;
   return s.startsWith("-") ? { key: s.slice(1), dir: "down" } : { key: s, dir: "up" };
 };
+/** A choice named in the address, if it is one of those that are offered. */
+export const among = (x: string | null, offered: readonly string[]) => (x !== null && offered.includes(x) ? x : null);
 export const sortTo = (s: Sort) => (s.dir === "down" ? `-${s.key}` : s.key);
 /** A click on a column: its own natural first order, then the other way round. */
 export const flip = (now: Sort, key: string, first: Dir): Sort => (now.key === key ? { key, dir: now.dir === "down" ? "up" : "down" } : { key, dir: first });

@@ -9,7 +9,7 @@ import { SESSION_WORD, unix, WEEKDAY_WORD, type FGroup, type FResult, type FTrad
 import { useMyZone, zoneClock, zoneWord } from "../zones";
 import { useChoice, useRested, type Change } from "../../choice";
 import { Fold } from "../../Fold";
-import { sortFrom, sortTo } from "../../result/desk";
+import { among, sortFrom, sortTo } from "../../result/desk";
 import { weekday } from "../../result/TradeDesk";
 import { List, Step, type Col } from "../../result/List";
 import { ShownCsv } from "../../result/ShownCsv";
@@ -32,7 +32,7 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
   const choose = (c: Change) => set({ trade: null, ...c });
   const all = r.trades ?? [], sessions = [...new Set(all.map((t) => t.session))], exits = [...new Set(all.map((t) => t.exit_reason ?? ""))].filter(Boolean);
   const show = ["won", "lost", "unclear"].includes(params.get("show") ?? "") ? params.get("show")! : "all";
-  const exit = params.get("exit"), session = params.get("session"), find = params.get("find") ?? "", sort = sortFrom(params.get("sort"), "-date");
+  const exit = among(params.get("exit"), exits), session = among(params.get("session"), sessions), find = params.get("find") ?? "", sort = sortFrom(params.get("sort"), "-date");
   const rows = useMemo(() => chooseTrades(all, { show, exit, session, find, sort }), [r, show, exit, session, find, sort.key, sort.dir]); // eslint-disable-line react-hooks/exhaustive-deps
   const asked = Number(params.get("trade")), open = all.find((t) => t.id === asked) ?? rows[0] ?? null, shown = useRested(open, resting);
   const go = (i: number) => rows[i] && later({ trade: String(rows[i].id) });

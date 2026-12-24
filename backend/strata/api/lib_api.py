@@ -96,10 +96,11 @@ def _cost(v: Optional[float], name: str) -> Optional[float]:
 
 @router.get("/api/lib/entries")
 def lib_entries(q: Optional[str] = None, kind: Optional[str] = None, limit: int = 200, offset: int = 0,
-                symbol: Optional[str] = None, by: Optional[str] = None, state: Optional[str] = None, recent: bool = False):
+                symbol: Optional[str] = None, by: Optional[str] = None, state: Optional[str] = None, recent: bool = False,
+                beside: Optional[str] = None):
     from strata.plan.toolkit import ResultStore
     ResultStore(L.results_dir()).heads(None)  # writes the listing entry of a result whose program ended before that, or whose entry is damaged (V14)
-    return _answer(lambda: L.entries(q, kind, limit, offset, symbol=symbol, by=by, state=state, recent=recent))
+    return _answer(lambda: L.entries(q, kind, limit, offset, symbol=symbol, by=by, state=state, recent=recent, beside=beside))
 
 
 @router.get("/api/lib/groups/{gid}")

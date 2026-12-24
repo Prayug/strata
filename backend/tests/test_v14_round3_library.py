@@ -194,6 +194,22 @@ def test_what_a_look_calculated_is_the_owners_answer_once_the_owner_asks_it(lib)
     assert ids("usual fees") == ["aaaaaaaaaaaa"] and {x["ref"][7:]: x for x in L.entries()["entries"]}["aaaaaaaaaaaa"]["question"] != "And with my usual fees?"
 
 
+def test_what_can_stand_beside_a_result_is_chosen_before_the_list_is_cut(lib):
+    """The page that picks a second question read the newest 80 studies and then left out those that count no days: "There is no other question of how often yet"."""
+    save(lib, study_record("aaaaaaaaaaaa", created="2026-12-01T10:00:00+00:00"))
+    for i in range(6):                                                                          # newer, and they measure something else
+        r = study_record(f"b0000000000{i}", created=f"2026-12-0{2 + i}T10:00:00+00:00")
+        r["_raw"]["first"]["measure"] = {"type": "statistics", "n": 3, "values": [["2024-03-01", 1.0]]}
+        save(lib, r)
+    save(lib, backtest_record("cccccccccccc", created="2026-12-08T10:00:00+00:00")), save(lib, {**backtest_record("dddddddddddd", created="2026-12-08T11:00:00+00:00"), "status": "withheld"})
+    only = lambda **kw: [e["ref"][7:] for e in L.entries(**kw)["entries"]]
+    assert "aaaaaaaaaaaa" not in only(kind="study", limit=4) and only(kind="study", limit=4, beside="days") == ["aaaaaaaaaaaa"]
+    assert only(beside="options") == ["cccccccccccc"] and only(beside="futures") == []
+    assert only(q="nothing of the sort", beside="days") == []
+    with pytest.raises(L.LibraryError):
+        L.entries(beside="weather")
+
+
 def test_three_runs_of_one_plan_say_so_and_a_part_told_on_another_clock_says_what_differs():
     f = lambda rid, at, **parts: {"id": rid, "kind": "study", "symbol": "NQ", "created": f"2026-12-0{at}T10:00:00+00:00", "parts": {"instrument": "NQ", "measure": "x", **parts}, "same": str(parts), "costs": {}, "size": {}, "random_seed": None, "tested": None}  # noqa: E731
     race = "from the open of the bar at {}, taken long: whether a target of 40 points is reached before a stop of 20 points, followed until {}:00 New York time"

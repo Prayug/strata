@@ -989,19 +989,26 @@ def _plain(x: Any) -> str:
     return " ".join(re.sub(r"(?<=\d)\.(\d*?)0+(?!\d)", lambda m: "." + m[1] if m[1] else "", t).split())
 
 
+BESIDE = ("days", "options", "futures")   # what a result can be set beside: questions of how often, tests of options and shares, tests of futures
+
+
 def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
-            state: str | None = None, recent: bool = False) -> dict:
+            state: str | None = None, recent: bool = False, beside: str | None = None) -> dict:
     """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
     both kinds of result); `q` is found in the title, the question, the sentence shown, the headline, the symbol, the id or the reading: the
     entries that hold it as one text first, then those that hold each of its words. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
-    with its full count. What earlier looks at a followed idea calculated is left out and counted (`earlier_looks`). `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
+    with its full count. What earlier looks at a followed idea calculated is left out and counted (`earlier_looks`). `beside` (one of
+    BESIDE) keeps what can be compared with a result of that sort. `recent` leaves out what the page Check the numbers and a followed idea
+    calculated: a short list of the last answers is for what was asked."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
     if not 1 <= int(limit) <= 10_000 or int(offset) < 0:
         raise LibraryError("invalid", "`limit` is 1 to 10,000 and `offset` is 0 or more.")
+    if beside and beside not in BESIDE:
+        raise LibraryError("invalid", f"`beside` is one of {', '.join(BESIDE)}; {beside!r} was given.")
     items, groups = _all()
     passed = _earlier_looks(items) - {(q or "").strip().lower()}   # an id that was typed is found whatever made it
     groups = _counted(groups, items, passed)
@@ -1012,6 +1019,9 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] in ("study", "backtest")]
     elif kind and kind != "all":
         items = [e for e in items if e["kind"] == kind]
+    if beside:
+        items = [e for e in items if e["status"] in ("confirmed", "empty") and (e.get("counts_days") if beside == "days" else
+                 e["kind"] == "backtest" and (e.get("asset_class") == "future") == (beside == "futures"))]
     needle = _plain((q or "")[:200])
     if needle:
         held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), *(e.get("_asked") or ()), e["headline"], e.get("figure"), e.get("_net"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]

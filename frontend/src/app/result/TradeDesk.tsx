@@ -8,7 +8,7 @@ import { date as fmtDate, int, moneySigned, moneyTrade, moneyWhole } from "@/pag
 import { closedSentence, countOf, EXIT_FILTER_WORDS, netPrice, optPrice, PRICE_TITLE, rowExitWords, ruleSentence, settledLeg, tradedWords, tradeSentence, type Row } from "./trade";
 import { DayChart } from "../charts/DayChart";
 import { useChoice, useRested, type Change } from "../choice";
-import { chooseTrades, sortFrom, sortTo, type TradeShow } from "./desk";
+import { among, chooseTrades, sortFrom, sortTo, type TradeShow } from "./desk";
 import { List, Step, type Col } from "./List";
 import { ShownCsv } from "./ShownCsv";
 import { contractPanes, marksOf, underlyingPane } from "./tradeChart";
@@ -32,7 +32,11 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
   const q = useTrades(v.id);
   const all = (q.data?.rows ?? []) as Row[];
   const show = (["won", "lost"].includes(params.get("show") ?? "") ? params.get("show") : "all") as TradeShow;
-  const exit = params.get("exit"), rule = params.get("rule"), position = params.get("position"), find = params.get("find") ?? "";
+  const kinds = (bt.exit_kinds ?? []).filter((k) => k.count > 0);
+  const reasons = exitReasons(bt);
+  const positions = (bt.positions ?? []).map((p) => p.label).filter(Boolean);
+  // a choice in the address that this test does not have is no choice: the boxes above the list would not show it
+  const exit = among(params.get("exit"), kinds.map((k) => k.kind)), rule = among(params.get("rule"), reasons.map((r) => r.reason)), position = among(params.get("position"), positions), find = params.get("find") ?? "";
   const sort = sortFrom(params.get("sort"), "-date");
   const full = params.get("view") === "table";
   const rows = useMemo(() => chooseTrades(all, { show, exit, rule, position, find, sort }), [q.data, show, exit, rule, position, find, sort.key, sort.dir]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -40,9 +44,6 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
   const open = Number.isInteger(asked) && asked > 0 && all.some((r) => r.n === asked) ? asked : rows[0]?.n ?? null;
   const at = rows.findIndex((r) => r.n === open);
   const recorded = exitsRecorded(v, all);
-  const kinds = (bt.exit_kinds ?? []).filter((k) => k.count > 0);
-  const reasons = exitReasons(bt);
-  const positions = (bt.positions ?? []).map((p) => p.label).filter(Boolean);
   const won = all.filter((r) => r.pnl > 0).length, lost = all.filter((r) => r.pnl < 0).length;
 
   const how = (r: Row) => (!recorded && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r));
