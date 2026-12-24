@@ -24,15 +24,17 @@ import time
 import traceback
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from itertools import takewhile
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from strata.config import ENGINE_VERSION, get_settings
 from strata.futures import plan as FP
+from strata.futures import sessions
 from strata.practice import bars, draw, keep, outcome, settings
 from strata.practice.settings import SESSIONS, moments
-from strata.practice.words import WEEKDAYS, capital, few, many, money, month
+from strata.practice.words import WEEKDAYS, capital, few, many, month
 
 log = logging.getLogger("strata.practice")
 ID, FILE = re.compile(r"p[0-9a-f]{12}"), re.compile(r"(shown|decision|outcome|note)-(\d{1,2})\.json")
@@ -180,7 +182,9 @@ def _pool(p: bars.Prices, s: dict, repeats: bool) -> Pool:
     waiting = {k.dates[n - 1] for k in sets if k.state == "in_progress" for n in k.open}
     failed = {k.dates[n - 1] for k in sets if k.meta["prices"]["price"] == p.price and k.meta["settings"]["session"] == s["session"]
               for n, o in k.outcomes.items() if n in k.decisions and o.get("why") == "not_calculated"}
-    dates = [(d, "not_calculated" if why is None and d in failed else why) for d, why in bars.dates(p, s)]
+    stored, clock = bars.dates(p, s), datetime.fromisoformat(now())
+    running = {d for d, _ in takewhile(lambda x: sessions.session_span(x[0])[1] > clock, reversed(stored))}  # its bars may still be arriving, and it is not a past session
+    dates = [(d, "not_calculated" if why is None and d in failed else "not_over" if d in running else why) for d, why in stored]
     eligible = [d for d, why in dates if why is None]
     marks = {d: marks[d] for d in eligible if d in marks}
     return Pool(dates, eligible, marks, waiting, draw.stretches(dates, {d for d in eligible if repeats or d not in marks}))
@@ -195,9 +199,9 @@ def _too_few(u: Pool, count: int, order: str, repeats: bool) -> str | None:
     free, new = sum(map(len, u.parts)), "" if repeats else " that you have not seen"
     ways = ["choose fewer days", *([] if repeats or not u.marks else ["allow days you have already seen"])]
     if order == "random":
-        words = f"This set needs {many(count, 'day')}{new}. {'Only ' if free else ''}{many(free, 'day') if free else 'None'} of the {len(u.eligible)} that fit these settings {'is' if free == 1 else 'are'} left."
-        if free >= count:
-            words = f"This set needs {many(count, 'day')}{new}, and {free} fit these settings."
+        left = f"Only {many(free, 'day')}" if free else "None"
+        words = f"This set needs {many(count, 'day')}{new}, and {free} fit these settings." if free >= count else \
+            f"This set needs {many(count, 'day')}{new}. {left} of the {len(u.eligible)} that fit these settings {'is' if free == 1 else 'are'} left."
     else:
         starts = sum(max(0, len(p) - count + 1) for p in u.parts)
         words = f"This set needs {count} days in a row{new}, and the stored history has no such stretch left."
@@ -218,7 +222,7 @@ def _asked(body: Any) -> tuple[dict, int, str, bool, str | None, list[dict], bar
     s, problems, prices, longest = settings.read(body.get("settings"), bars.find)
     count, order, repeats, seed = (body.get(k) for k in ("count", "order", "allow_repeats", "seed"))
     count, order, repeats = 5 if count is None else count, "random" if order is None else order, False if repeats is None else repeats
-    if isinstance(count, bool) or not isinstance(count, (int, float)) or count not in range(1, MOST_ROUNDS + 1):
+    if not settings.number(count) or count not in range(1, MOST_ROUNDS + 1):
         problems.append({"field": "count", "message": f"A set has from 1 to {MOST_ROUNDS} days."})
         count = 5
     if order not in ORDERS:
@@ -275,23 +279,24 @@ def check(body: Any) -> dict:
 def options(symbol: str | None = None) -> dict:
     rows, why = [], {}
     for name in bars.symbols():
+        found = []
         for size in settings.SIZES:
             try:
-                p = bars.find(name, size)
+                found.append(bars.find(name, size))
             except settings.NoPrices as e:
                 why.setdefault(name, str(e))
-                continue
-            rows.append({"symbol": name, "name": p.name, "point_value": p.point_value, "tick": p.tick, "bar_minutes": size, "series_words": p.words,
-                         "first_month": month(p.first), "last_month": month(p.last)})
-            break
+        if found:
+            p = found[0]
+            rows.append({"symbol": name, "name": p.name, "point_value": p.point_value, "tick": p.tick, "bar_minutes": p.bar_minutes, "bar_sizes": [x.bar_minutes for x in found],
+                         "series_words": p.words, "first_month": month(p.first), "last_month": month(p.last)})
     names = [r["symbol"] for r in rows]
     asked = (symbol or "").strip().upper()[:8] or ("NQ" if "NQ" in names or not names else names[0])
     s, _, _, _ = settings.read({"symbol": asked}, bars.find)
     if asked not in names:
         why.setdefault(asked, f"{asked} is not a futures contract Strata knows.")
     return {"available": asked in names, "why_not": None if asked in names else why[asked], "symbols": rows,
-            "sessions": [{"id": x.id, "name": x.name, "zone": x.zone, "zone_name": x.zone_name, "at": x.at, "warmup_minutes": x.warmup, "flat_at": x.flat_at, "from": x.opens, "until": x.closes}
-                         for x in SESSIONS.values()],
+            "sessions": [{"id": x.id, "name": x.name, "zone": x.zone, "zone_name": x.zone_name, "at": x.at, "warmup_minutes": x.warmup, "flat_at": x.flat_at,
+                          "from": x.opens, "until": x.closes} for x in SESSIONS.values()],
             "defaults": {"settings": s, "count": 5, "order": "random"}, "unfinished": [row(k) for k in all_sets() if k.state == "in_progress"]}
 
 
@@ -301,8 +306,8 @@ def _engine_takes(s: dict, prices: bars.Prices) -> None:
     try:
         FP.parse(outcome.engine_plan(s, json.loads(prices.series)), bars.state()[0])
     except FP.PlanError as e:
-        places = {"entry": "at", "exits.flat_at": "flat_at", "exits.stop": "stop_points", "exits.targets": "target_points", "size": "contracts", "costs.commission": "commission_per_side",
-                  "costs.slippage": "slippage_ticks", "bar_minutes": "bar_minutes"}
+        places = {"entry": "at", "exits.flat_at": "flat_at", "exits.stop": "stop_points", "exits.targets": "target_points", "size": "contracts",
+                  "costs.commission": "commission_per_side", "costs.slippage": "slippage_ticks", "bar_minutes": "bar_minutes"}
         fields = [next((f for start, f in places.items() if str(p.path).startswith(start)), "settings") for p in e.problems]
         raise Refusal(422, "bad_settings", "These settings cannot be used.",
                       problems=[{"field": f, "message": "The calculation cannot use this. Choose another value."} for f in dict.fromkeys(fields)]) from None
@@ -394,8 +399,8 @@ def row(k: Kept) -> dict:
     """One line of the journal: revealed rounds only."""
     done = facts(k)
     traded, s = [r for r in done if r["status"] != "no_result" and r["choice"] != "skip"], k.meta["settings"]
-    return {"id": k.id, "created": k.meta["created"], "title": k.meta["title"], "symbol": s["symbol"], "session": s["session"], "state": k.state, "count": k.meta["count"], "decided": len(done),
-            "traded": len(traded), "skipped": sum(r["status"] != "no_result" and r["choice"] == "skip" for r in done), "no_result": sum(r["status"] == "no_result" for r in done),
+    return {"id": k.id, "created": k.meta["created"], "title": k.meta["title"], "symbol": s["symbol"], "session": s["session"], "state": k.state, "count": k.meta["count"],
+            "decided": len(done), "traded": len(traded), "skipped": sum(r["status"] != "no_result" and r["choice"] == "skip" for r in done), "no_result": sum(r["status"] == "no_result" for r in done),
             "net": round(sum(r["net"] for r in traded), 2) if done else None, "coin_net": round(sum(r["long"] + r["short"] for r in traded) / 2, 2) if done else None,
             "order": k.meta["order"], "settings": s}
 
@@ -413,8 +418,8 @@ def _header(k: Kept) -> dict:
 def view(k: Kept) -> dict:
     m = k.meta
     out = {"id": k.id, "created": m["created"], "title": m["title"], **_header(k), "settings": m["settings"], "count": m["count"], "order": m["order"], "allow_repeats": m["allow_repeats"],
-           "state": k.state, "current": k.current, "rounds": [{"n": r["n"], "state": "decided", **{f: r[f] for f in ("choice", "date", "net", "exit_reason", "repeat", "status")}} for r in facts(k)],
-           "money": m["money"], "series_words": m["prices"]["words"]}
+           "state": k.state, "current": k.current, "money": m["money"], "series_words": m["prices"]["words"],
+           "rounds": [{"n": r["n"], "state": "decided", **{f: r[f] for f in ("choice", "date", "net", "exit_reason", "repeat", "status")}} for r in facts(k)]}
     if k.state != "in_progress":
         out["drawn"] = _drawn(k)
     return out
@@ -470,7 +475,8 @@ def _common(k: Kept, n: int) -> dict:
     s, p = k.meta["settings"], k.meta["prices"]
     at, flat = moments(s, k.dates[n - 1])
     return {"n": n, "of": k.meta["count"], **_header(k), "at": s["at"], "bar_minutes": s["bar_minutes"], "tick": p["tick"], "point_value": p["point_value"], "contracts": s["contracts"],
-            "stop_points": s["stop_points"], "target_points": s["target_points"], "flat_at": s["flat_at"], "minutes_to_flat": int((flat - at).total_seconds() // 60), "money": k.meta["money"]}
+            "stop_points": s["stop_points"], "target_points": s["target_points"], "flat_at": s["flat_at"], "minutes_to_flat": int((flat - at).total_seconds() // 60),
+            "money": k.meta["money"]}
 
 
 def _deciding(k: Kept, n: int) -> dict:
@@ -500,7 +506,7 @@ def _decided(k: Kept, n: int, already: bool | None = None) -> dict:
     except Exception as e:  # noqa: BLE001 - the decision and its result are told even when the chart cannot be drawn
         fault(e)
         day = None
-    changed, words = None, None
+    changed, words, before = None, None, {"seen": "You had already decided on this day in an earlier round.", "partly_seen": "You had already seen another part of this day."}
     if o.get("changed"):
         changed = "The stored prices of this day changed after the set was drawn. The result uses the prices as they were stored when it was calculated."
     if o.get("print") and (day is None or day.print != o["print"]):
@@ -511,19 +517,19 @@ def _decided(k: Kept, n: int, already: bool | None = None) -> dict:
         words = "Stop and target lie inside one bar, and no finer prices say which came first. The stop is counted here; the other order is shown beside it."
     note = (k.notes.get(n) or {}).get("notes") or [None]
     return {**_common(k, n), "state": "decided", "decision": _told(rec), "date": str(d), "weekday": WEEKDAYS[d.weekday()], "contract": o.get("contract"), "zone": place.zone,
-            "repeat": fact["repeat"], "repeat_words": {"seen": "You had already decided on this day in an earlier round.", "partly_seen": "You had already seen another part of this day."}.get(rec.get("repeat")),
-            "bars": day.rows(at, at - timedelta(minutes=s["warmup_minutes"]), flat + AFTER) if day else [], "price": rec.get("price"), "moment": at.astimezone(ZoneInfo(place.zone)).isoformat(),
+            "repeat": fact["repeat"], "repeat_words": before.get(rec.get("repeat")), "price": rec.get("price"), "moment": at.astimezone(ZoneInfo(place.zone)).isoformat(),
+            "bars": day.rows(at, at - timedelta(minutes=s["warmup_minutes"]), flat + AFTER) if day else [],
             "status": fact["status"], "words": words, "prices_changed": changed, "trade": o[rec["choice"]] if fact["status"] != "no_result" and rec["choice"] != "skip" else None,
             "long": o.get("long"), "short": o.get("short"), "note": note[-1], **({} if already is None else {"already": already})}
 
 
-def _body(body: Any, fields: tuple[str, ...], what: str) -> dict:
+def only(body: Any, fields: tuple[str, ...], what: str) -> None:
+    """Refuse a request that is no object or holds something unknown: a misspelt field would otherwise be lost without a word."""
     if not isinstance(body, dict):
         raise Refusal(422, "bad_request", "The request could not be read.")
     unknown = [str(f)[:40] for f in body if f not in fields]
     if unknown:
         raise Refusal(422, "bad_request", f"This is not a part of {what}.", problems=[{"field": f, "message": f"This is not a part of {what}."} for f in unknown])
-    return body
 
 
 def _text(body: dict, field: str, most: int, problems: list[dict]) -> str | None:
@@ -536,12 +542,12 @@ def _text(body: dict, field: str, most: int, problems: list[dict]) -> str | None
 
 def decide(id_: str, n: Any, body: Any) -> dict:
     """Record a decision and tell the day. The order is what matters here: checked, on the disk, and only then calculated and told."""
-    _body(body, ("choice", "thesis", "confidence", "request_id"), "a decision")
+    only(body, ("choice", "thesis", "confidence", "request_id"), "a decision")
     problems: list[dict] = []
     choice, confidence, request = body.get("choice"), body.get("confidence"), body.get("request_id")
     if choice not in CHOICES:
         problems.append({"field": "choice", "message": "Choose long, short or skip."})
-    if confidence is not None and (isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or confidence not in range(1, 6)):
+    if confidence is not None and (not settings.number(confidence) or confidence not in range(1, 6)):
         problems.append({"field": "confidence", "message": "Write how sure you are as a whole number from 1 to 5, or leave it out."})
     thesis = _text(body, "thesis", 2000, problems)
     if request is not None and not (isinstance(request, str) and 0 < len(request) <= 100):
@@ -554,10 +560,15 @@ def decide(id_: str, n: Any, body: Any) -> dict:
         if n != k.current:
             raise _not_yet()
         price = _deciding(k, n)["price"]
-        rec = {"choice": choice, "thesis": thesis, "confidence": None if confidence is None else int(confidence), "price": price, "request_id": request, "at": now(), "repeat": _repeat(k, n)}
-        if keep.once(k.folder / f"decision-{n}.json", rec):
-            return _decided(get(id_), n, already=False)
+        with keep.alone(root()):  # not while the set is being ended or another one drawn: the date of a set that has ended is free, and a new set could hold it by now
+            k = get(id_)
+            _which(k, n)
+            rec = {"choice": choice, "thesis": thesis, "confidence": None if confidence is None else int(confidence), "price": price, "request_id": request,
+                   "at": now(), "repeat": _repeat(k, n)}
+            mine = keep.once(k.folder / f"decision-{n}.json", rec)
         k = get(id_)
+        if mine:
+            return _decided(k, n, already=False)
     had = k.decisions[n]
     if had["choice"] != choice:
         raise Refusal(409, "already_decided", f"Round {n} is already decided: {had['choice']}. A decision cannot be changed." if had["choice"] else UNREADABLE, decision=_told(had))
@@ -572,7 +583,7 @@ def _repeat(k: Kept, n: int) -> str | None:
 
 def note(id_: str, n: Any, body: Any) -> dict:
     """A later note. Earlier ones stay in the file; the thesis is never touched."""
-    _body(body, ("note",), "a note")
+    only(body, ("note",), "a note")
     problems: list[dict] = []
     text = _text(body, "note", 4000, problems)
     if problems:
@@ -589,10 +600,8 @@ def note(id_: str, n: Any, body: Any) -> dict:
 
 
 def stop(id_: str) -> dict:
-    k = get(id_)
-    if k.state == "in_progress":
-        keep.once(k.folder / "stopped.json", {"at": now()})
+    with keep.alone(root()):
+        k = get(id_)
+        if k.state == "in_progress":
+            keep.once(k.folder / "stopped.json", {"at": now()})
     return view(get(id_))
-
-
-__all__ = ["Refusal", "check", "create", "decide", "facts", "journal", "money", "note", "options", "show", "stop", "view"]
