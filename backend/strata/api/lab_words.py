@@ -8,6 +8,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# said where the lab's record is closed (a merged one, never written): questions go into the owner's own record beside it (strata.own_lab)
+CLOSED = ("The ideas that came with this record stay as they are: it is closed. What you ask is kept in a record of your own beside it, and is judged "
+          "against everything tried in both.")
+
 # what each class means to a reader, best first; the class itself is shown beside it
 VERDICT = {
     "Awaiting prospective validation": ("held", "Held up on years it had not seen, now followed on new days"),

@@ -24,6 +24,10 @@ export interface Summary {
   read_only?: string | null;
   /** contract C-B: what the owner can do about a read-only record, in plain words, or null */
   read_only_help?: string | null;
+  /** questions can be asked: into this record, or into the owner's own beside a closed one */
+  can_ask?: boolean;
+  /** beside a closed record: what the owner's own holds (zeros before anything was asked); its rules and ideas are in the totals above */
+  own?: { findings: number; investigations: number; configurations: number };
 }
 
 /** contract C-A: the unit of a lab figure: basis points of the amount traded (a share rule) or dollars (an options plan) */
@@ -38,6 +42,8 @@ export interface Said {
 }
 
 export interface FindingRow extends Partial<Said> {
+  /** beside a closed record: asked by the owner (true) or part of the closed record (false) */
+  own?: boolean;
   /** every word it can be found by, the record's short codes written out */
   find?: string;
   id: string; class: LabClass; title: string; family: string; team: string | null; investigation: string | null; symbol?: string | null;
@@ -84,7 +90,7 @@ export interface FindingFull {
   holdout: { available: boolean; confirm: string | null; status: string | null; candidate?: string | null };
   /** the server's: validation's mean has the opposite sign of development's */
   reversed_in_validation?: boolean;
-  unit?: LabUnit; validation?: ValidationState; validation_reason?: string | null; read_only?: string | null;
+  unit?: LabUnit; validation?: ValidationState; validation_reason?: string | null; read_only?: string | null; own?: boolean;
   /** whether "Run it again" can run here, and why not ("read_only": nothing is run or recorded on a read-only record) */
   rerun?: { available: boolean; reason: "read_only" | "options" | "no_evaluation" | null; detail: string | null };
   /** how the list shows it: its own row, or merged into another finding's row */
@@ -98,6 +104,7 @@ export interface FindingFull {
 }
 
 export interface InvestigationRow {
+  own?: boolean;
   id: string; title: string; question: string; symbols: string[]; started: string; configurations_used: number; seconds_used: number; concluded: boolean;
   classes: Record<string, string> | null; synthetic: boolean; holdouts: number; families: number; candidates: number; findings: string[];
   /** from the registry: every recorded evaluation (what the budget counts) and the distinct configurations among them */

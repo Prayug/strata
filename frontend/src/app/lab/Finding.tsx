@@ -431,7 +431,7 @@ function Rerun({ f }: { f: FindingFull }) {
     : st.reason === "no_evaluation" ? "There is no recorded evaluation with figures to run again." : "";
   return (
     <Part q="Run it again" lede={st.available
-      ? "Evaluates the same rule again on the same stored history and compares every figure and every session's result. Each rerun is recorded in this research record as one more evaluation; a holdout is never run again."
+      ? `Evaluates the same rule again on the stored history and compares every figure and every session's result. ${f.read_only ? "This idea belongs to a closed record, so the new evaluation is written into your own record beside it" : "Each rerun is recorded in this research record as one more evaluation"}; a holdout is never run again.`
       : "A rerun evaluates the same rule again on the same stored history and compares every figure and every session's result."} testid="dv-rerun">
       <Prose>
         {!st.available && <p data-testid="dv-rerun-unavailable">{why}</p>}
@@ -441,14 +441,14 @@ function Rerun({ f }: { f: FindingFull }) {
         {run.data && (
           <div className="mt-3" data-testid="dv-rerun-result" role="status">
             <p>{rerunHead(ran, failed)}</p>
-            <ul className="dv-list">
+            {!sameRefusal(ran, failed) && <ul className="dv-list">
               {run.data.map((x: RerunOutcome) => (
                 <li key={x.id}>{x.error ? `${x.id}: could not be run again (${x.error}); nothing was compared.` : x.result && (
                   `${x.id} → ${x.result.new_id}: ${x.result.figures_identical ? "the same figures" : `figures differ (${Object.entries(x.result.figures).filter(([, v]) => v[0] !== v[1]).map(([k]) => k).join(", ")})`}, ` +
                   `${x.result.vectors_identical ? "the same result in every session" : "session results differ"}; ${x.result.same_data ? "same data" : "the data changed since"}; ` +
                   `${x.result.same_code ? "same lab code" : "the lab's code has changed since (its fingerprint covers every lab file)"}; ${num(x.result.seconds, 2)} s.`)}</li>
               ))}
-            </ul>
+            </ul>}
           </div>
         )}
       </Prose>
@@ -456,8 +456,13 @@ function Rerun({ f }: { f: FindingFull }) {
   );
 }
 
+/** Every step was refused for one and the same reason: it is said once. */
+const sameRefusal = (ran: RerunOutcome[], failed: RerunOutcome[]) => (!ran.length && new Set(failed.map((x) => x.error)).size === 1 ? failed[0].error ?? null : null);
+
 function rerunHead(ran: RerunOutcome[], failed: RerunOutcome[]): string {
   const repro = ran.filter((x) => x.result?.reproduced).length;
+  const once = sameRefusal(ran, failed);
+  if (once) return `It could not be run again, so nothing was compared. ${once}`;
   if (!ran.length) return "It could not be run again, so nothing was compared; see below.";
   const a = repro === ran.length ? `Ran again: every figure and every session's result reproduced (${plural(ran.length, "evaluation")}).`
     : `Ran again: ${repro} of ${plural(ran.length, "evaluation")} reproduced every figure and session; see below.`;

@@ -18,7 +18,8 @@ import "./lab.css";
 
 /** What the assistant is told before the question, so that it works in the lab's bounded discovery mode. */
 export const LAB_PREFIX =
-  "Investigate this with Strata's research lab, in its bounded discovery mode: read the lab's guide, start an investigation within its limits, " +
+  "Investigate this with Strata's research lab, in its bounded discovery mode: read the lab's guide, look in its findings whether this was tried before and say so " +
+  "if it was, start an investigation within its limits, " +
   "pre-register each hypothesis family (hypothesis, mechanism, what would refute it) before running it, validate only a configuration whose development " +
   "figures already pass, conclude, and report the conclusion as the lab returns it. Do not spend a holdout. The question: ";
 
@@ -76,7 +77,9 @@ function Overview() {
             <p className="lead">{labLead(s)}</p>
             {labSecond(s) && <p className="second">{labSecond(s)}</p>}
             {s.findings > 0 && <p className="note" data-testid="dv-units-note">All figures are simulated trades on past prices, after costs, given per trade: 1 bp is $1 for every $10,000 traded{rows.some((r) => r.unit === "usd") ? "; option ideas are in dollars per trade" : ""}.</p>}
-            {s.read_only && <p className="note" data-testid="dv-read-only-top">This record can be read, not added to.</p>}
+            {s.read_only && <p className="note" data-testid="dv-read-only-top">{!s.can_ask ? "This record can be read, not added to."
+              : s.own?.findings ? `${s.own.findings === 1 ? "One of these ideas is" : `${int(s.own.findings)} of these ideas are`} your own. The others are a closed record that stays as it is.`
+              : "This is a closed record that stays as it is. What you ask below is kept beside it."}</p>}
           </section>
         )}
       {findings.isError ? <Failed what="The list of ideas could not be read." error={findings.error} again={() => findings.refetch()} />
@@ -88,7 +91,7 @@ function Overview() {
 }
 
 const KINDS: [string, string, (r: FindingRow) => boolean][] = [
-  ["share", "Share rules", (r) => r.unit !== "usd"], ["option", "Option plans", (r) => r.unit === "usd"], ["old", "Older options engine", (r) => !!r.old_engine],
+  ["own", "Your own ideas", (r) => !!r.own], ["share", "Share rules", (r) => r.unit !== "usd"], ["option", "Option plans", (r) => r.unit === "usd"], ["old", "Older options engine", (r) => !!r.old_engine],
 ];
 
 function Ideas({ rows }: { rows: FindingRow[] }) {
@@ -147,7 +150,7 @@ function Row({ r }: { r: FindingRow }) {
       <Link to={`/discover?finding=${encodeURIComponent(r.id)}`}>
         <span className="what"><b>{r.name || r.title}</b>{r.name && r.title !== r.name && <em>{r.title}</em>}
           {(r.also_recorded_as?.length ?? 0) > 0 && <small data-testid="dv-also">Recorded {int(r.also_recorded_as!.length + 1)} times</small>}</span>
-        <span className="end" title={r.class}>{r.verdict_words ?? r.class}<small>{r.why?.[0]?.short}{r.synthetic_data ? " · made-up prices" : ""}</small></span>
+        <span className="end" title={r.class}>{r.verdict_words ?? r.class}<small>{[r.own ? "yours" : "", r.why?.[0]?.short, r.synthetic_data ? "made-up prices" : ""].filter(Boolean).join(" · ")}</small></span>
         <span className="made"><span className="lab-h">Chosen on</span>{fig(chosen, unit, 2)}<small>{[n != null ? plural(n, "trade") : "", r.one_leg ? "the pair" : ""].filter(Boolean).join(", ")}</small></span>
         <span className="made"><span className="lab-h">Later</span>{later != null ? <>{fig(later, unit, 2)}<small>{r.val_trades != null ? plural(r.val_trades, "trade") : ""}</small></>
           : <span className="mute">{r.one_leg ? "in its notes" : r.validation === "refused" ? "refused" : r.validation === "ok" ? "on its page" : "not tried"}</span>}</span>
@@ -200,12 +203,13 @@ function Investigate({ s }: { s: Summary }) {
   return (
     <section className="lab-ask" data-testid="dv-investigate">
       <h2>Have the lab look into something</h2>
-      {s.read_only ? (
+      {s.read_only && !s.can_ask ? (
         <div className="note" data-testid="dv-ask-read-only"><p>{s.read_only_help || "This record was put together from several teams’ records, so it can be read but nothing new can be added to it."}</p>
           <p>You can still ask Claude to test one idea as an ordinary study or backtest on <Link to="/">Home</Link>.</p></div>
       ) : <>
         <AskBox draft="lab" testid="dv-ask" placeholder="Do SPY’s opening-range breaks hold better after a quiet day?" onClaude={async (t, request) => { const r = await askClaudeCode(LAB_PREFIX + t, null, request); nav(`/c/${r.conversation}`); }} />
         <p className="note">Claude writes the idea down before testing it{lim ? <>, tries at most {int(lim.configurations)} settings</> : null} and records every one, the failures too. It cannot use the final test years; only you can, on an idea’s own page.</p>
+        {s.read_only && s.read_only_help && <p className="note" data-testid="dv-ask-own">{s.read_only_help}</p>}
       </>}
     </section>
   );

@@ -59,19 +59,12 @@ def test_the_rerun_route_takes_an_evaluation_id_that_carries_its_team(monkeypatc
     assert "A2-timeofday/e0001711" in r.json()["detail"]
 
 
-def test_a_rerun_on_a_read_only_record_is_refused_before_anything_is_evaluated_or_recorded(monkeypatch, lab, tmp_path):
+def test_a_rerun_into_a_read_only_record_is_refused_before_anything_is_evaluated_or_recorded(lab, tmp_path):
     ro = _read_only_copy(lab, tmp_path)
-    c = _client(monkeypatch, ro)
-    fid = f"{lab.inv}-gap-down"
-    f = c.get(f"/api/lab/findings/{fid}").json()
-    assert f["rerun"] == {"available": False, "reason": "read_only", "detail": ro.read_only()}
     before = ro.registry.count()
-    eid = next(s["evaluation"] for s in f["splits"] if s["split"] == "development")
-    r = c.post(f"/api/lab/rerun/{eid}")
-    assert r.status_code == 409 and "Not run again" in r.json()["detail"]
+    with pytest.raises(I.LabError, match="Not run again"):  # whoever calls it. V14: the page's rerun goes into the owner's own record beside it (test_v14_own_lab.py)
+        I.rerun(ro, next(r["id"] for r in ro.registry.rows(split="development") if r.get("status") == "ok"))
     assert I.Lab(ro.root, data=synthetic_data()).registry.count() == before
-    with pytest.raises(I.LabError, match="Not run again"):
-        I.rerun(ro, eid)  # the lab's own function refuses too, whoever calls it
 
 
 def test_a_writable_record_offers_the_rerun(monkeypatch, lab):
@@ -82,8 +75,8 @@ def test_a_writable_record_offers_the_rerun(monkeypatch, lab):
 def test_the_summary_says_what_the_owner_can_do_about_a_read_only_record(monkeypatch, lab, tmp_path):
     ro = _read_only_copy(lab, tmp_path)
     s = _client(monkeypatch, ro).get("/api/lab/summary").json()
-    assert s["read_only"] and "quit Strata" in s["read_only_help"] and str(ro.root) in s["read_only_help"]
-    assert "no longer shown" in s["read_only_help"]
+    # V14: questions go into a record of the owner's own beside it; before, the owner was told to move the folder away and lose the findings from the page
+    assert s["read_only"] and s["can_ask"] is True and "a record of your own beside it" in s["read_only_help"] and "quit Strata" not in s["read_only_help"]
     assert _client(monkeypatch, lab).get("/api/lab/summary").json()["read_only_help"] is None
 
 

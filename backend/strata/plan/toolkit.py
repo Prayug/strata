@@ -2093,14 +2093,23 @@ class Toolkit:
     # V13: the research lab (strata.lab.tools) as ONE tool with an `action`, so that its seven functions cost the tool list one
     # entry; each action's arguments are checked against that function's own schema (lab.tools.LAB_TOOLS). The holdout is not an action.
     def tool_lab(self, action: str, **kw) -> dict:
+        from strata import own_lab as OL
         from strata.lab import tools as LT
+        from strata.lab.investigate import LabError
         if action not in LAB_ACTIONS:
             raise ToolError("invalid_arguments", f"`action` is one of: {', '.join(LAB_ACTIONS)}.")
         what = LAB_WORK.get(action)  # V14 (A16): what calculates is in the list of what Strata is doing. It runs in this process, bounded by the
         # investigation's seconds, and nothing in it looks for a stop
         title = f"Lab {what}: {_text(kw.get('name') or kw.get('family'), 60)}"
         with self.working("lab", title, can_stop=False) if what else contextlib.nullcontext():
-            out = LT.call(LT.lab_for(self), f"lab_{action}", kw)
+            # where the lab's record is closed, new research goes into the owner's own beside it and is counted with it
+            lab = OL.for_action(LT.lab_for(self), action, kw)
+            if action in ("start", "run_family", "validate"):
+                try:
+                    OL.prices(lab)
+                except LabError as e:
+                    raise ToolError("no_data", e.message) from None
+            out = LT.call(lab, f"lab_{action}", kw)
             if isinstance(out, dict) and "error" in out:
                 e = out["error"]
                 said = str(e.get("message", "the lab refused")).replace(f"`lab_{action}`", f'`lab` (action "{action}")')

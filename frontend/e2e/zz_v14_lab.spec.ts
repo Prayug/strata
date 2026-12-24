@@ -195,6 +195,20 @@ test("a record that can only be read says so, says what can be done, and offers 
   await expect(page.getByTestId("dv-ask")).toHaveCount(0);
 });
 
+test("beside a closed record a question can be asked: it is said where the answer is kept, and the ideas of one's own can be told apart", async ({ page }) => {
+  const help = "The ideas that came with this record stay as they are: it is closed. What you ask is kept in a record of your own beside it, and is judged against everything tried in both.";
+  await stub(page, { read_only: "this copy's lab record is a merged program record", read_only_help: help, can_ask: true, own: { findings: 1, investigations: 1, configurations: 9 } },
+    [{ ...row("mine", "Inconclusive", "Synthetic: asked by the owner."), own: true }, { ...row("theirs", "Rejected", "Synthetic: of the closed record."), own: false }]);
+  await page.goto("/discover");
+  await expect(page.getByTestId("dv-read-only-top")).toHaveText("One of these ideas is your own. The others are a closed record that stays as it is.");
+  await expect(page.getByTestId("dv-ask")).toBeVisible();
+  await expect(page.getByTestId("dv-ask-own")).toHaveText(help);
+  await expect(page.getByTestId("dv-ask-read-only")).toHaveCount(0);
+  await page.getByTestId("dv-kind-filter").selectOption({ label: "Your own ideas" });
+  await expect(page.getByTestId("dv-finding-row")).toHaveCount(1);
+  await expect(page.getByTestId("dv-finding-row").first()).toContainText("yours");
+});
+
 test("an options idea is shown in dollars from its own backtest, and cannot be run again on a record that is only read", async ({ page }) => {
   await stub(page);
   await page.goto("/discover?finding=o-1");
@@ -227,7 +241,7 @@ test("a refused try says so with its reason, and a request that could not run is
   await page.getByTestId("dv-rerun-button").click();
   const res = page.getByTestId("dv-rerun-result");
   await expect(res).toContainText("It could not be run again, so nothing was compared");
-  await expect(res).toContainText("could not be run again (The engine that is running is older than these pages");
+  await expect(res).toContainText("nothing was compared. The engine that is running is older than these pages");
   await expect(res).not.toContainText("Not everything reproduced");
 });
 

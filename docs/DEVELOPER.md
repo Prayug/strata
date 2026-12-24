@@ -44,7 +44,7 @@ named after a version; `frontend/src/pages` holds the specialist tools and older
 | Futures | `frontend/src/app/futures` | `backend/strata/api/futures_api.py`, `backend/strata/futures/web.py` |
 | Practice | `frontend/src/app/practice` | `backend/strata/api/practice_api.py`, `backend/strata/practice` |
 | Account rules | `frontend/src/app/account` | `backend/strata/api/account_api.py`, `backend/strata/account` |
-| Lab findings | `frontend/src/app/lab` | `backend/strata/api/lab_api.py`, `backend/strata/lab` |
+| Lab findings | `frontend/src/app/lab` | `backend/strata/api/lab_api.py`, `backend/strata/lab`; `backend/strata/own_lab.py` (your own record beside a closed one) |
 | Settings | `frontend/src/app/settings` | `backend/strata/api/settings.py` |
 
 One place for each of these: numbers, dates and clocks as text `frontend/src/pages/v12/format.ts`; chart colours `frontend/src/pages/v12/theme.ts`; what is

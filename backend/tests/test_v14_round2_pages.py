@@ -70,6 +70,6 @@ def test_option_ideas_are_told_the_years_they_were_really_tried_on(monkeypatch, 
     assert before["option_ideas"] == 0
     assert before["option_years"] == {k: [str(a), str(b)] for k, (a, b) in P.SPLITS["options"].items()}
     assert before["option_years"]["development"] != before["years"]["development"]
-    real = lab_api.listing
-    monkeypatch.setattr(lab_api, "listing", lambda *a, **k: (lambda got: {**got, "findings": [{**f, "unit": "usd"} if i == 0 else f for i, f in enumerate(got["findings"])]})(real(*a, **k)))
+    real = lab_api._listing_of
+    monkeypatch.setattr(lab_api, "_listing_of", lambda *a, **k: (lambda got: {**got, "findings": [{**f, "unit": "usd"} if i == 0 else f for i, f in enumerate(got["findings"])]})(real(*a, **k)))
     assert lab_api.summary(lab)["option_ideas"] == 1
