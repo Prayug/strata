@@ -68,3 +68,10 @@
 .fut-found caption { padding-bottom: 4px; text-align: left; font-size: 12.5px; color: var(--mute); }
 .fut-tick { display: flex; gap: 9px; align-items: baseline; margin-top: 12px; color: var(--paper); cursor: pointer; }
 .fut-tick input { accent-color: var(--amber); }
+/* a futures result: what to know before the figures, and the same entries on the other side */
+.fut-cautions { margin: 18px 0 0; } .fut-cautions .note { margin: 0 0 6px; max-width: 760px; }
+.sides { margin: 34px 0 0; } .sides p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; color: var(--paper-2); }
+.sides-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px 44px; align-items: start; }
+.sides .tbl tr[data-own] :is(th, td) { font-weight: 600; }
+.sides .more .note { font-size: 13px; margin: 8px 0 0; }
+@media (max-width: 860px) { .sides-two { grid-template-columns: minmax(0, 1fr); } }

@@ -84,10 +84,6 @@
 .prac-again { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 18px 0 0 !important; } .prac-again .note { margin: 0; }
 .prac-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px 44px; }
 .prac-two .fold { margin-top: 14px; }
-.prac-coin { margin: 0; } .prac-coin figcaption { min-height: 20px; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.prac-coin svg { display: block; width: 100%; height: auto; } .prac-coin rect { fill: #59606e; } .prac-coin rect.on { fill: #868e9d; } .prac-coin rect.hit { fill: transparent; }
-.prac-coin .base { stroke: var(--rule-2); } .prac-coin text { font-size: 11.5px; fill: var(--mute); font-variant-numeric: tabular-nums; }
-.prac-coin .own line { stroke: var(--amber); stroke-width: 2; } .prac-coin .own text { fill: var(--paper); font-weight: 600; } .prac-coin .other line { stroke: var(--paper-2); stroke-dasharray: 3 3; }
 .prac-rules .set-do { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 14px 0 0; }
 .prac-size { font-size: 13px; color: var(--mute); } .prac-size input { width: 46px; height: 28px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13.5px; }
 .prac-acct { margin: 0 0 22px; } .prac-acct[data-old] table { opacity: 0.6; } .prac-acct table { max-width: 720px; margin: 12px 0 0; }

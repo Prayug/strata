@@ -1352,14 +1352,7 @@ def period_data(rec: dict, store) -> dict | None:
     with _sessions_lock:
         _sessions.clear()
     if rec.get("asset_class") == "future":
-        parts = []
-        for n, f in enumerate(_futures_facts(rec) or []):
-            keys = _futures_keys(store, f)
-            dates = _read_from(store, f, keys, first, last)
-            for what, k in [*(("futures", k) for k in keys), *(("finer bars", k) for k in (_finer_keys(store, rec, keys) if n == 0 else []))]:
-                if dates is None or k.symbol in dates:
-                    own = {} if dates is None else {"from": dates[k.symbol][0], "to": dates[k.symbol][1]}
-                    parts.append({"what": what, "symbol": k.symbol, "dataset": k.id, **own})
+        parts = _futures_parts(rec)
     else:
         plan, daily = _plan(rec), _daily_rows(store, symbol)
         days = daily[0] if daily else []
@@ -1497,7 +1490,7 @@ def _futures_facts(rec: dict) -> list[dict] | None:
     if isinstance(own.get("other"), dict):
         out.append({"symbol": measure.get("other"), "series": {"provider": measure.get("other_provider")}, "read": own["other"]})
     return [{"symbol": str(x["symbol"] or ""), "series": x["series"], "minutes": plan.get("bar_minutes"),
-             "started": bool((plan.get("period") or {}).get("start")), **{k: x["read"].get(k) for k in ("id", "provider", "kind", "fingerprint")}} for x in out]
+             "period": {k: v for k, v in (plan.get("period") or {}).items() if v}, **{k: x["read"].get(k) for k in ("id", "provider", "kind", "fingerprint")}} for x in out]
 
 
 def _trade_dates(store, k) -> list[str]:
@@ -1542,46 +1535,34 @@ def _plan_series(f: dict):
     return FT.Series.model_validate({k: v for k, v in f["series"].items() if v is not None})
 
 
-def _joined(store, f: dict, keys: list) -> list[tuple[str, str]]:
-    """(trade date, the contract it is read from) of a series joined from dated contracts, in order, over all that is stored; worked out
-    once for each version of their files. It can end before the last stored date: a contract that is missing ends it."""
+def _joined(store, f: dict) -> tuple[list[str], list]:
+    """(the trade dates of a series joined from dated contracts over all that is stored, the datasets it is read from), chosen for the plan's
+    own period, as the run chooses them; worked out once for each version of their files. It can end before the last stored date: a contract that is
+    missing ends it."""
     from strata.futures import types as FT
     from strata.futures.store import FuturesStore
+    fs, asked = FuturesStore(store), _plan_series(f)
 
-    def work() -> list[tuple[str, str]]:
-        frame = FuturesStore(store).load_plan(_root(store, f["symbol"]), _plan_series(f), int(f["minutes"]), FT.Period())[0]
-        return [(str(d), str(c)) for d, c in frame.select("trade_date", "contract").unique().sort("trade_date").iter_rows()]
-    subject = ("joined", str(store.root), f["symbol"], int(f["minutes"]), json.dumps(f["series"], sort_keys=True, default=str))
-    return _once(subject, tuple(store.head(k).get("version") for k in keys), work)
-
-
-def _read_from(store, f: dict, keys: list, first: str, last: str) -> dict[str, tuple[str, str]] | None:
-    """{contract: the first and the last trade date from `first` to `last` read from it} of a series joined by the calendar. None for any
-    other: a change of contract that goes by the volumes, and prices shifted at it, rest on bars of both contracts around it."""
-    from strata.futures import types as FT
-    series = _plan_series(f)
-    if f["kind"] != "built_continuous" or series.adjust != "none" or (series.roll or FT.RollRule()).type != "calendar":
-        return None
-    out: dict[str, tuple[str, str]] = {}
-    for d, contract in _joined(store, f, keys):
-        if first <= d <= last:
-            out[contract] = (out.get(contract, (d, d))[0], d)
-    return out
+    def work() -> tuple[list[str], list]:
+        got = fs.choose(_root(store, f["symbol"]), FT.Series(provider=f["provider"], roll=asked.roll or FT.RollRule(), adjust=asked.adjust),
+                        int(f["minutes"]), FT.Period.model_validate(f["period"]))
+        return [str(d) for d in got["stored_dates"]], got["parts"]
+    subject = ("joined", str(store.root), f["symbol"], f["provider"], int(f["minutes"]), json.dumps([f["series"], f["period"]], sort_keys=True, default=str))
+    return _once(subject, tuple((k.id, store.head(k).get("version")) for k in fs.keys(str(f["id"])[:-2])), work)
 
 
-def _finer_keys(store, rec: dict, read: list) -> list:
-    """The stored finer bars a futures test read beside its own (`read`), to say what came first inside one bar."""
-    fine = rec.get("finer") if isinstance(rec.get("finer"), dict) else {}
-    if not fine.get("used"):
-        return []
-    from strata.futures.store import FuturesStore
-    own = {(k.provider, k.symbol) for k in read}
-    return [k for k in FuturesStore(store).keys() if k.res == fine.get("res") and (k.provider, k.symbol) in own]
+def _futures_parts(rec: dict) -> list[dict]:
+    """The stored datasets a futures result read, as its engine recorded them (`bars_read`), each with the trade dates read from it. A change of
+    contract that goes by the volumes rests on bars of both contracts around it: those are marked over the whole period."""
+    from strata.data.store import DatasetKey
+    volumes = ((_plan(rec).get("series") or {}).get("roll") or {}).get("type") == "volume"
+    return [{"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
+             **({} if volumes and x["for"] != "finer" else {"from": min(x["days"]), "to": max(x["days"])})} for x in rec.get("bars_read") or [] if x.get("days")]
 
 
-def _futures_series(store, f: dict) -> tuple[list[str], str] | None:
-    """(the trade dates its plan would read were its period all of time, fingerprint) of one series of `_futures_facts` as stored now; None
-    when it is no longer stored. A dated contract is read from the day it becomes the front one, unless the plan asks for a start."""
+def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
+    """(the trade dates its plan would read were its period all of time, the fingerprints it can have) of one series of `_futures_facts` as
+    stored now; None when it is no longer stored. A dated contract is read from the day it becomes the front one, unless the plan asks for a start."""
     from strata.futures import specs
     from strata.futures.store import FuturesStore
     fs, keys = FuturesStore(store), _futures_keys(store, f)
@@ -1589,9 +1570,11 @@ def _futures_series(store, f: dict) -> tuple[list[str], str] | None:
         return None
     if f["kind"] != "built_continuous":
         info, dates = fs.info_of(keys[0]), _trade_dates(store, keys[0])
-        front = str(info.front_from) if info.kind == "contract" and info.front_from and not f["started"] else ""
-        return [d for d in dates if d >= front], info.fingerprint
-    return list(dict.fromkeys(d for d, _ in _joined(store, f, keys))), fs.fingerprint(keys, specs.get(_root(store, f["symbol"]), store), _plan_series(f))
+        front = str(info.front_from) if info.kind == "contract" and info.front_from and not f["period"].get("start") else ""
+        return [d for d in dates if d >= front], {info.fingerprint}
+    dates, read = _joined(store, f)
+    spec, series = specs.get(_root(store, f["symbol"]), store), _plan_series(f)
+    return dates, {fs.fingerprint(read, spec, series), fs.fingerprint(keys, spec, series)}  # of what it reads; before V14, of all contracts at one bar size
 
 
 def same_series(rec: dict, store) -> bool:
@@ -1601,7 +1584,7 @@ def same_series(rec: dict, store) -> bool:
         now = [_futures_series(store, f) for f in facts or []]
     except Exception:  # noqa: BLE001  (a series this code cannot read)
         return False
-    return bool(now) and all(x is not None and x[1] == f["fingerprint"] for x, f in zip(now, facts))
+    return bool(now) and all(x is not None and f["fingerprint"] in x[1] for x, f in zip(now, facts))
 
 
 def _futures_now(store, series: list[dict] | None) -> dict | None:
@@ -1609,14 +1592,14 @@ def _futures_now(store, series: list[dict] | None) -> dict | None:
     looked at again after SESSIONS_KEPT_SECONDS; None when it cannot be said."""
     if store is None or not series or not series[0].get("id"):
         return None
-    key = ("futures", str(store.root), *((f["id"], f["provider"], f["minutes"], f["fingerprint"]) for f in series))
+    key = ("futures", str(store.root), *((f["id"], f["provider"], f["minutes"], f["fingerprint"], str(f["period"])) for f in series))
     with _sessions_lock:
         hit = _sessions.get(key)
         if hit is not None and time.monotonic() - hit[0] < SESSIONS_KEPT_SECONDS:
             return hit[1]
     try:
         now = [_futures_series(store, f) for f in series]
-        got = None if now[0] is None else {"dates": now[0][0], "same": all(x is None or not f["fingerprint"] or x[1] == f["fingerprint"] for x, f in zip(now, series))}
+        got = None if now[0] is None else {"dates": now[0][0], "same": all(x is None or not f["fingerprint"] or f["fingerprint"] in x[1] for x, f in zip(now, series))}
     except Exception:  # noqa: BLE001  (a series this code cannot read: nothing can be said about bars stored since)
         got = None
     with _sessions_lock:

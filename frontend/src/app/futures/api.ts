@@ -63,7 +63,15 @@ export interface FResult {
   exchange_zone: string; spec: { root: string; name: string; point_value: number; tick_size: number; tick_value: number } | null;
   sample: { in_period: number | null; used: number | null; stored: number | null; short_history: boolean; short_history_dates?: number };
   quality?: { warnings: string[]; short_sessions: number; weekdays_without_bars: number } | null;
-  finer?: { used: boolean; res: string | null } | null;
+  finer?: { used: boolean; res: string | null; without?: string[]; words?: string } | null;
+  /** what the plan does otherwise than it reads, on some dates or for some entries, in sentences */
+  cautions?: string[];
+  /** the trade dates behind each reason in `entries.skipped` */
+  skipped_dates?: Record<string, string[]>;
+  /** are the stored bars still those it was calculated on; the dates on which they are not */
+  bars_since?: { same: boolean | null; dates: string[]; words: string[] } | null;
+  /** can its entries be taken again on the other side (`useSameEntries`), and why not */
+  same_entries?: { can: boolean; why: string | null } | null;
   sizing?: { contracts_min: number; contracts_max: number; multiplier: number; tick_value: number; risk_dollars_mean?: number } | null;
   unconfirmed_note?: string;
   /** each distance of the plan in dollars a contract, for the contract and its mini or micro (absent on older servers) */
@@ -98,6 +106,14 @@ export const commitImport = (token: string, replace = false) => api.post<ImportP
 
 export const useFuturesResult = (id: string | undefined) =>
   useQuery({ queryKey: ["futures", "result", id], queryFn: () => api.get<FResult>(`/api/futures/results/${id}`), enabled: !!id, retry: false, staleTime: 300_000 });
+
+export interface SameEntries {
+  given: boolean; why?: string; entries?: number; trade_dates?: number; lead?: string; words?: string[];
+  rows?: { key: "plan" | "long" | "short" | "average"; name: string; trades: number; net_pnl: number; average_trade: number | null; total_costs: number; win_rate_percent: number | null }[];
+  flips?: { seeds: [number, number]; count: number; as_good_or_better: number; lowest: number; low_5_percent: number; middle: number; high_5_percent: number; highest: number; net_pnl: number[] };
+}
+export const useSameEntries = (id: string, on: boolean) =>
+  useQuery({ queryKey: ["futures", "same-entries", id], queryFn: () => api.get<SameEntries>(`/api/futures/results/${id}/same-entries`), enabled: on, retry: false, staleTime: Infinity });
 
 export const useDayBars = (id: string | undefined, date: string | null) =>
   useQuery({ queryKey: ["futures", "bars", id, date], queryFn: () => api.get<DayBars>(`/api/futures/results/${id}/bars?date=${date}`),

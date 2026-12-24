@@ -5,10 +5,18 @@ import { dateMatches, type Sort } from "../../result/desk";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
+/** "4 Nov, 5 Nov and 3 more": the dates behind a count, the first few by name. */
+export function someDates(dates: string[] | undefined, say: (d: string) => string, most = 6): string {
+  const d = dates ?? [], more = d.length - most;
+  if (!d.length) return "";
+  if (more > 1) return `${d.slice(0, most).map(say).join(", ")} and ${more} more`;
+  return d.length === 1 ? say(d[0]) : `${d.slice(0, -1).map(say).join(", ")} and ${say(d[d.length - 1])}`;
+}
+
 /* ------------------------------------------------------------------------------------------------ trades */
 export const CLOSED: Record<string, string> = {
   stop: "Stop", target: "Target", flat_at: "Closed at the set time", session_end: "End of the day", max_minutes: "Time limit", roll: "Contract change", roll_flat: "Contract change", daily_loss_limit: "Daily loss limit",
-  end_of_data: "End of the data", trail: "Trailing stop", break_even: "Break-even stop",
+  end_of_data: "End of the data", data_end_early: "The day’s bars ended early", trail: "Trailing stop", break_even: "Break-even stop",
 };
 export interface TradeChoice { show: string; exit: string | null; session: string | null; find: string; sort: Sort }
 

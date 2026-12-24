@@ -1,0 +1,7 @@
+/* the picture of coin flips (CoinChart.tsx) */
+.coin { margin: 0; } .coin figcaption { min-height: 20px; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.coin svg { display: block; width: 100%; height: auto; } .coin rect { fill: #59606e; } .coin rect.on { fill: #868e9d; } .coin rect.hit { fill: transparent; }
+.coin .base { stroke: var(--rule-2); } .coin text { font-size: 11.5px; fill: var(--mute); font-variant-numeric: tabular-nums; }
+.coin .own line { stroke: var(--amber); stroke-width: 2; } .coin .own text { fill: var(--paper); font-weight: 600; } .coin .other line { stroke: var(--paper-2); stroke-dasharray: 3 3; } .coin .other text { fill: var(--paper-2); }
+.coin .sums { max-width: 380px; margin: 12px 0 0; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.coin .sums :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); font-weight: 400; text-align: left; color: var(--paper-2); } .coin .sums .r { text-align: right; padding-right: 0; }

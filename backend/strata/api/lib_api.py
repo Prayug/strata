@@ -193,8 +193,9 @@ def lib_compare(ids: str, commission: Optional[float] = None, slippage_percent: 
     costs = {"commission_per_contract": _cost(commission, "commission"), "slippage_percent": _cost(slippage_percent, "slippage_percent"),
              "slippage_dollars": _cost(slippage_dollars, "slippage_dollars")}
     given = {k: v for k, v in costs.items() if v is not None}
-    if any(_future(rid.strip()) is not None for rid in ids.split(",")):
-        raise HTTPException(422, "One of these is a futures backtest. This page compares option and share backtests; a futures result is opened on its own page.")
+    futures = [_future(rid.strip()) is not None for rid in ids.split(",")]
+    if any(futures) and not all(futures):
+        raise HTTPException(422, "A futures backtest and an options or shares backtest cannot be set side by side: compare futures backtests with futures backtests.")
     days = [d.strip() for d in (without or "").split(",") if d.strip()][:20]
     store = lambda sym: [str(d)[:10] for d in _kit().store.read_daily(sym)["date"].to_list()]  # noqa: E731
     return _answer(lambda: L.compare_view(ids.split(","), given or None, days, store, [i.strip() for i in (off or "").split(",") if i.strip()]))

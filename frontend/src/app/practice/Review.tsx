@@ -9,7 +9,7 @@ import { EMPTY, fromRules, keepLast, lastRules, readSize, toRules, type Form } f
 import { RulesForm } from "../account/RulesForm";
 import { Fold } from "../Fold";
 import { useAccountAnswer, usePracticeActions, useReview, useStart, type AccountAnswer, type PracticeSet, type Review, type RoundFact } from "./api";
-import { CoinChart } from "./CoinChart";
+import { CoinChart } from "../charts/CoinChart";
 import "../account/account.css";
 import "./practice.css";
 
@@ -53,7 +53,8 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
               <p className="note">All four on the same {int(d.n)} {d.n === 1 ? "day" : "days"}, with the same stop, target and costs.</p>
               {d.difference && <Fold q="How far luck alone goes" plain><p className="note">{d.difference.method}</p></Fold>}
             </div>
-            <CoinChart bins={d.coin.drawn.bins} sets={d.coin.drawn.sets} yours={d.totals.yours} long={d.totals.long} short={d.totals.short} />
+            <CoinChart bins={d.coin.drawn.bins} of={d.coin.drawn.sets} what="coin-flip sets" title={`Where ${int(d.coin.drawn.sets)} sets of coin flips on the same days end`}
+              marks={[["You", d.totals.yours], ["long", d.totals.long], ["short", d.totals.short]]} />
           </div>
         ) : null}
       </section>
