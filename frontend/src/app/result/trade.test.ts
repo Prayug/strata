@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closedSentence, countOf, netPrice, optPrice, rowExitWords, tradedWords, tradeSentence, type Row } from "./trade";
+import { closedHow, closedSentence, countOf, netPrice, optPrice, rowExitWords, tradedWords, tradeSentence, type Row } from "./trade";
 
 const row = (x: Partial<Row> & Record<string, unknown>): Row => ({ n: 1, date: "2024-02-01", position: "only", entry_time: "09:35", exit_time: "15:30", entry_price: 1.16, exit_price: 2.68, pnl: 150, exit_kind: "on_time", legs: [{ side: "buy", contracts: 1, strike: 484, right: "C", kind: "option" }], ...x }) as unknown as Row;
 
@@ -44,4 +44,10 @@ test("an exit that was not priced from a recorded trade does not say it was", ()
   assert.equal(closedSentence(v("model")), "Closed at 16:00, on time (at the minute its exit rule chose), at a modeled price: nobody is known to have traded there.");
   assert.equal(closedSentence(v("quote", { kind: "delayed", sessions_late: 1, filled_time: "16:00 on 2 Feb 2024" })), "Closed at 16:00 on 2 Feb 2024, the next session, later than planned, at that day's end-of-day quote.");
   assert.match(closedSentence(v("quote", { kind: "settlement" })), /^Settled at expiration/);
+});
+
+test("how the trades of a kind were closed reads as one sentence", () => {
+  assert.equal(`Show the 13 trades ${closedHow("settled", "settled at expiration")}`, "Show the 13 trades settled at expiration");
+  assert.equal(`Show the 2 trades ${closedHow("next_session", "on the next session")}`, "Show the 2 trades closed on the next session");
+  assert.equal(`Show the trade ${closedHow("unavailable", "no exit price")}`, "Show the trade with no exit price");
 });

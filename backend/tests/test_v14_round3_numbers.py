@@ -632,3 +632,10 @@ def test_both_calculations_turn_a_stored_quotient_back_into_the_price_that_was_p
         got = [None if x is None else round(x, 4) for x in store.read_minutes("TQQQ")["close"].to_list()]
         assert got == [100.0, 101.01, 7.05, 100.0038, None]
         assert store.read_daily("OTHER")["close"].to_list() == frame["close"].to_list()   # another symbol is left as it is
+
+
+# ----------------------------------------------------------------------------- 13: words
+def test_a_position_limit_of_one_contract_is_one_contract():
+    from strata.account import rules as R
+    said = lambda n: R.reading(R.Rules.model_validate({"starting_balance": 50000, "position_limit": {"contracts": n, "over_limit": "reject_trade"}}))  # noqa: E731
+    assert "more than 1 contract on at one time" in said(1) and "more than 3 contracts on at one time" in said(3)

@@ -59,6 +59,12 @@ export function exitKindWords(kind: string, label?: string | null): string {
   return kind === "on_time" ? EXIT_WORDS.on_time : label || EXIT_WORDS[kind] || String(kind || "");
 }
 
+/** The same after "the 13 trades": "closed on the next session", but "settled at expiration", which is a verb of its own. */
+export const closedHow = (kind: string, label?: string | null): string => {
+  const words = exitKindWords(kind, label);
+  return /^(settled|held|closed)\b/.test(words) ? words : /^no /.test(words) ? `with ${words}` : `closed ${words}`;
+};
+
 /** "40 seconds", "9 minutes", "1 minute 30 seconds", "2 hours 5 minutes". */
 export function span(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
