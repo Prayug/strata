@@ -1194,7 +1194,15 @@ class Toolkit:
             self._marked(out, self._stale(rec))  # the engine and the data are the present ones; a result its days come from may not be
         if rec.get("_not_linked"):
             out["not_linked"] = rec["_not_linked"]  # R2-7: the result it was to be run again from was not named
-        return out
+        return {**out, **self._changed(rec)}
+
+    def _changed(self, rec: dict, batch: str | None = None) -> dict:
+        """What this plan changed from the result before it in the same conversation (V14). The result stands also when that cannot be said."""
+        try:
+            from strata.plan import followup as FU
+            return FU.note(self.results, {**(self.origin or {}), "consulted": self._consulted}, rec, batch)
+        except Exception:  # noqa: BLE001
+            return {}
 
     def _stale(self, rec: dict) -> dict | None:
         """The staleness contract (plan/affected.py), worked out now; the stored record is not changed."""
@@ -1500,6 +1508,7 @@ class Toolkit:
             if first_of[key] == i:
                 recs.append(rec)
             items[i].update(_batch_item(rec))
+            items[i].update(self._changed(rec, batch_id))
             if rec.get("_reused"):
                 items[i]["reused"] = REUSED_NOTE.format(created=rec.get("created"))
             if first_of[key] != i:
@@ -1810,7 +1819,7 @@ class Toolkit:
             rows = have + [r for r in rows if raw0[r["date"]] is None]
         elif sort == "date_desc":
             rows = rows[::-1]
-        page = rows[offset:offset + limit]
+        page = _fits(rows[offset:offset + limit])
         read_now = self._still_says(rec, plan, group, [r["date"] for r in page])
         out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}),
                "columns": [{"label": c.label, "what": R.value(c.value), "unit": UNIT.get(k, "")} for c, k in zip(ev.measure.columns, kinds_)], "rows": page}
@@ -1818,9 +1827,7 @@ class Toolkit:
             out["group"] = group
         if label:
             out["outcome_means"] = R.condition(measure.outcome) if isinstance(measure, S.Frequency) else {"a_first": R.reaches(measure.a), "b_first": R.reaches(measure.b)} if isinstance(measure, S.Race) else None
-        if offset + limit < len(rows):
-            out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
-        return self._marked(out, stale)
+        return self._marked({**out, **_more(len(rows), offset, len(page))}, stale)
 
     def tool_get_bars(self, symbol: str, date: str, start: str | None = None, end: str | None = None, step_minutes: int | None = None) -> dict:
         import polars as pl
@@ -2022,13 +2029,13 @@ class Toolkit:
             sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
             out = _ft().trades(rec, which, {"best": "-pnl", "worst": "pnl"}.get(sort, "entry"), _int(offset, "offset", 0, 1_000_000, 0),
                                _int(limit, "limit", 1, self.limits.rows_per_call, 50))
-            if sort == "date_desc":
-                out = {**_ft().trades(rec, which, "entry", 0, 1_000_000)}
-                items = out["items"][::-1]
-                o, n = _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)
-                out.update(offset=o, items=items[o:o + n])
-            return self._marked({**out, "which": which, "sort": sort, "columns": "pnl, costs, mfe and mae are dollars for the whole position after costs; times are UTC."},
-                                self._stale(rec))
+            if sort == "date_desc":  # the same list from its end: a page of it holds at most 500 trades, so the last ones are asked for by their place
+                end = max(0, out["total"] - out["offset"])
+                n = min(end, _int(limit, "limit", 1, self.limits.rows_per_call, 50))
+                out["items"] = _ft().trades(rec, which, "entry", end - n, n)["items"][::-1] if n else []
+            out["items"] = _fits(out["items"])
+            return self._marked({**out, **_more(out["total"], out["offset"], len(out["items"])), "which": which, "sort": sort,
+                                 "columns": "pnl, costs, mfe and mae are dollars for the whole position after costs; times are UTC."}, self._stale(rec))
         which = _choice(which, "which", ("all", "winners", "losers"), "all")
         sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
         offset = _int(offset, "offset", 0, 1_000_000, 0)
@@ -2038,11 +2045,10 @@ class Toolkit:
             rows = sorted(rows, key=lambda t: (t.get("pnl") or 0), reverse=sort == "best")
         elif sort == "date_desc":
             rows = rows[::-1]
-        page = [_trade_row(t) for t in rows[offset:offset + limit]]
+        page = _fits([_trade_row(t) for t in rows[offset:offset + limit]])
         out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), "trades": page,
                "columns": "pnl and the cash figures are dollars for the whole position, after costs; prices are per share (x100 for one contract). " + exit_kinds_words(trades) + "."}
-        if offset + limit < len(rows):
-            out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
+        out.update(_more(len(rows), offset, len(page)))
         if rec.get("status") == "withheld":
             return _unconfirmed({"result_id": result_id, "which": which, "sort": sort, "offset": offset, "limit": limit},
                                 {k: v for k, v in out.items() if k not in ("result_id", "which", "offset")}, rec)
@@ -2349,6 +2355,24 @@ def exit_kinds_words(trades: list[dict]) -> str:
     from strata.plan import insight as IN
     recorded = any(t.get("exit_kind") in IN.EXIT_LABELS for t in trades)
     return EXIT_KINDS.format(on_time=ON_TIME_RECORDED if recorded or not trades else ON_TIME_OLDER_RECORD)
+
+
+PAGE_CHARS = 50_000  # a page of trades or sessions ends here too (V14): Claude Code cuts a longer answer of a tool short, in the middle of a trade
+
+
+def _fits(rows: list) -> list:
+    """The rows from the first on that one answer has room for: at least one."""
+    size = 0
+    for i, r in enumerate(rows):
+        size += len(json.dumps(r, default=str)) + 1
+        if i and size > PAGE_CHARS:
+            return rows[:i]
+    return rows
+
+
+def _more(total: int, offset: int, given: int) -> dict:
+    left = total - offset - given
+    return {"more": f"{left} more: call again with offset {offset + given}."} if given and left > 0 else {}
 
 
 def _trade_row(t: dict) -> dict:

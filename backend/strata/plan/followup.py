@@ -552,30 +552,31 @@ def turn_changes(before: list[str], now: list[str], get: Callable[[str], dict | 
 
 
 # ----------------------------------------------------------------------------- what the assistant is told
-def note(store: Any, origin: Any, rec: dict, but: tuple = ()) -> dict:
+def note(store: Any, origin: Any, rec: dict, batch: str | None = None) -> dict:
     """For a run's answer to the assistant: {"changed_from_previous": ...}, the differences from the last result of its kind in the same
     conversation of the website, so that a part of the plan that was changed without being asked for does not go unseen. A conversation
     that begins with a question about a stored result has none of its own yet: then the last one it read (`origin["consulted"]`). {} when
-    there is none. `but`: other results that are being answered together with this one."""
+    there is none. `batch`: the id of the batch this result is answered in: its results are compared with the one before the batch, not with
+    one another, and the advice is left out of each."""
     conversation = (origin or {}).get("conversation")
     new = facts(rec) if conversation else None
     if new is None:
         return {}
-    mine = []  # (when, order, id) of every result this conversation made or was given again
-    for h in store.heads(limit=None):
-        o = h.get("origin") if isinstance(h.get("origin"), dict) else {}
-        if o.get("conversation") == conversation and h.get("kind") == new["kind"]:
-            mine.append((str(h.get("created") or ""), o.get("seq") or 0, str(h.get("result_id"))))
+    def before(o: Any) -> bool:
+        return isinstance(o, dict) and o.get("conversation") == conversation and not (batch and (o.get("batch") or {}).get("id") == batch)
+
+    # (when, order, id) of every result this conversation made or was given again
+    mine = [(str(h.get("created") or ""), h["origin"].get("seq") or 0, str(h.get("result_id"))) for h in store.heads(limit=None) if h.get("kind") == new["kind"] and before(h.get("origin"))]
     for p in store.root.glob("*.asked.jsonl"):
         rid = p.name.split(".")[0]
-        mine += [(str(a.get("created") or ""), 0, rid) for a in store.asked_again(rid) if (a.get("origin") or {}).get("conversation") == conversation]
+        mine += [(str(a.get("created") or ""), 0, rid) for a in store.asked_again(rid) if before(a.get("origin"))]
     for rid in [*(rid for _, _, rid in sorted(mine, reverse=True)), *reversed((origin or {}).get("consulted") or [])]:
-        old = stored(store.root, rid) if rid != new["id"] and rid not in but else None
+        old = stored(store.root, rid) if rid != new["id"] else None
         if old and old["kind"] == new["kind"]:
             d = between(old, new)
             return {"changed_from_previous": {"previous_result": old["id"], "previous": old["title"], "changed": d["changes"] or ["nothing: the plan is the same"],
                                               **({"also_different": d["also"]} if d["also"] else {}),
-                                              "check": "This list is complete. If it names a part the user did not ask to change, correct the plan and run it again; then say what changed."}}
+                                              **({} if batch else {"check": "This list is complete. If it names a part the user did not ask to change, correct the plan and run it again; then say what changed."})}}
     return {}
 
 

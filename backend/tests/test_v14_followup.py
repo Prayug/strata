@@ -166,7 +166,9 @@ def test_a_run_tells_the_assistant_what_it_changed_from_the_conversations_result
     assert "If it names a part the user did not ask to change, correct the plan and run it again" in said["check"] and "also_different" not in said
     assert FU.note(store, here, C) == {}, "the first study of the conversation; the backtests are not its kind"
     assert FU.note(store, None, B) == {} and FU.note(store, {"via": "mcp", "conversation": None}, B) == {}, "no conversation of the website"
-    assert FU.note(store, here, B, but=(A["result_id"],)) == {}, "a batch is not compared with itself"
+    three = {"id": "b" * 12, "index": 0, "of": 2, "label": "one of two"}
+    store = _stored(tmp_path / "batch", {**A, "origin": {**here, "seq": 1, "batch": three}}, {**D, "origin": {**here, "seq": 2, "batch": three}})
+    assert FU.note(store, here, D, batch=three["id"]) == {} and FU.note(store, here, D)["changed_from_previous"]["changed"] == ["symbol SPY → QQQ"], "a batch is not compared with itself"
 
 
 def test_a_stored_result_given_again_counts_as_the_one_before(tmp_path):
@@ -182,3 +184,116 @@ def test_a_conversation_begun_about_a_stored_result_compares_with_that_one(tmp_p
     here = {"via": "mcp", "conversation": "c" * 12, "consulted": [A["result_id"], C["result_id"]]}
     store = _stored(tmp_path, {**A, "origin": {"via": "page", "conversation": None}}, {**C, "origin": {"via": "page", "conversation": None}})
     assert FU.note(store, here, D)["changed_from_previous"]["changed"] == ["symbol SPY → QQQ"]
+
+
+# ----------------------------------------------------------------------------- the tools say it in the answer to the run itself
+PLAN = {"kind": "backtest", "symbol": "SPY", "legs": [{"id": "c", "side": "buy", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 0}}], "entry": {"at": ["10:00"]},
+        "exits": {"time": "15:55"}, "costs": {"commission_per_contract": 0, "slippage_percent": 0}}
+COUNT = {"kind": "study", "symbol": "SPY", "measure": {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "close"}, "op": ">", "right": {"type": "open"}}}}
+
+
+def kit(tmp_path, conversation: str | None = "c" * 12) -> T.Toolkit:
+    from strata.data.store import MarketStore
+    from strata.plan.worker import Inline
+    from tests.test_v11_backtest import make_store
+    market = MarketStore(tmp_path / "market") if (tmp_path / "market").exists() else make_store(tmp_path / "market")
+    return T.Toolkit(store=market, results=tmp_path / "plan_results", runner=Inline(market.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results",
+                     origin={"via": "mcp", "conversation": conversation} if conversation else None)
+
+
+def test_the_answer_to_a_run_names_every_part_it_changed_from_the_result_before_it(tmp_path):
+    tk = kit(tmp_path)
+    first = tk.call("run_backtest", {"plan": PLAN})
+    assert first["status"] == "confirmed" and "changed_from_previous" not in first, "nothing was calculated before it"
+    study = tk.call("run_study", {"plan": COUNT})
+    assert study["status"] == "confirmed" and "changed_from_previous" not in study, "the first study; a backtest is not what it is compared with"
+    noon = tk.call("run_backtest", {"plan": {**PLAN, "exits": {"time": "12:00"}, "costs": {"commission_per_contract": 0.5, "slippage_percent": 0}}})
+    said = noon["changed_from_previous"]
+    assert said["previous_result"] == first["result_id"] and said["changed"] == ["close at 15:55 → 12:00", "commission $0.00 → $0.50 a contract"]
+    down = tk.call("run_study", {"plan": {**COUNT, "measure": {**COUNT["measure"], "outcome": {**COUNT["measure"]["outcome"], "op": "<"}}}})
+    assert down["changed_from_previous"]["previous_result"] == study["result_id"] and len(down["changed_from_previous"]["changed"]) == 1
+    assert "changed_from_previous" not in kit(tmp_path, "d" * 12).call("run_backtest", {"plan": {**PLAN, "exits": {"time": "11:30"}}}), "another conversation's results are not its own"
+    assert "changed_from_previous" not in kit(tmp_path, None).call("run_backtest", {"plan": {**PLAN, "exits": {"time": "11:30"}}}), "asked from outside a conversation"
+
+
+def test_each_backtest_of_a_batch_is_compared_with_the_result_before_the_batch_and_not_with_one_another(tmp_path):
+    tk = kit(tmp_path)
+    first = tk.call("run_backtest", {"plan": PLAN})["result_id"]
+    out = tk.call("run_backtests", {"plans": [{**PLAN, "exits": {"time": t}} for t in ("11:30", "12:00", "15:55")] + [{**PLAN, "symbol": "TSLA"}], "labels": ["half past", "noon", "as before", "elsewhere"]})
+    half, noon, same, bad = out["results"]
+    assert [x["changed_from_previous"]["changed"] for x in (half, noon)] == [["close at 15:55 → 11:30"], ["close at 15:55 → 12:00"]]
+    assert {x["changed_from_previous"]["previous_result"] for x in (half, noon)} == {first}
+    assert same["result_id"] == first and "changed_from_previous" not in same and "changed_from_previous" not in bad
+
+
+def test_a_run_is_answered_also_when_the_comparison_with_the_one_before_it_fails(tmp_path, monkeypatch):
+    tk = kit(tmp_path)
+    tk.call("run_backtest", {"plan": PLAN})
+
+    def broken(*a, **k):
+        raise RuntimeError("a stored plan this code cannot read")
+    monkeypatch.setattr(FU, "between", broken)
+    out = tk.call("run_backtest", {"plan": {**PLAN, "exits": {"time": "12:00"}}})
+    assert out["status"] == "confirmed" and out["figures"]["trades"] == 9 and "changed_from_previous" not in out
+
+
+# ----------------------------------------------------------------------------- long lists come in pages that arrive whole (C2)
+def pages(tk, tool: str, rid: str, **args) -> list[dict]:
+    """Every page of a list, each asked for as the one before it says."""
+    got, offset = [], 0
+    while True:
+        out = tk.call(tool, {"result_id": rid, "limit": 500, "offset": offset, **args})
+        assert "error" not in out, out
+        body = out.get("unconfirmed", out)
+        page = body.get("trades") or body.get("items") or body.get("rows")
+        got.append(out)
+        offset += len(page)
+        if "more" not in body:
+            assert offset == body["total"]
+            return got
+        assert page and body["more"] == f"{body['total'] - offset} more: call again with offset {offset}."
+
+
+def many(tk, rid: str, n: int, **more) -> list[dict]:
+    """The stored backtest with n trades: its own, again and again, each with a number of its own."""
+    p = tk.results.root / f"{rid}.json"
+    rec = json.loads(p.read_text())
+    rec["_trades"] = [{**rec["_trades"][i % len(rec["_trades"])], "id": i + 1} for i in range(n)]
+    p.write_text(json.dumps({**rec, **more}))
+    return rec["_trades"]
+
+
+def test_a_long_list_of_trades_comes_in_pages_of_a_size_that_arrives_whole(tmp_path):
+    tk = kit(tmp_path)
+    rid = tk.call("run_backtest", {"plan": PLAN})["result_id"]
+    few = tk.call("get_trades", {"result_id": rid, "limit": 500})
+    assert few["returned"] == few["total"] == 9 and "more" not in few
+    many(tk, rid, 1_100)
+    got = pages(tk, "get_trades", rid)
+    assert [t["trade"] for out in got for t in out["trades"]] == list(range(1, 1_101)), "every trade once, in order"
+    assert all(out["returned"] == len(out["trades"]) for out in got) and max(len(json.dumps(out)) for out in got) <= 52_000
+    assert len(tk.call("get_trades", {"result_id": rid, "limit": 40})["trades"]) == 40, "a short page is as long as it was asked for"
+    many(tk, rid, 1_100, status="withheld")
+    held = pages(tk, "get_trades", rid)
+    assert [t["trade"] for out in held for t in out["unconfirmed"]["trades"]] == list(range(1, 1_101)) and all("more" not in out and "trades" not in out for out in held)
+
+
+def test_a_long_list_of_futures_trades_comes_in_such_pages_too(tmp_path):
+    tk = kit(tmp_path)
+    trades = [{"id": i + 1, "side": "long", "entry_time": "2026-10-01T13:30:00+00:00", "exit_time": "2026-10-01T14:30:00+00:00", "entry_price": 20000.25, "exit_price": 20010.5, "exit_reason": "target",
+               "contracts": 1, "pnl": float(i % 7 - 3), "costs": 4.5, "note": "x" * 120} for i in range(700)]
+    rec = {"result_id": "7" * 12, "kind": "backtest", "asset_class": "future", "status": "confirmed", "plan": {"kind": "futures_backtest", "symbol": "NQ"}, "_trades": trades}
+    tk.results.save("7" * 12, rec, {k: rec[k] for k in ("result_id", "kind", "status")})
+    for sort, ids in (("date", list(range(1, 701))), ("date_desc", list(range(700, 0, -1)))):
+        got = pages(tk, "get_trades", "7" * 12, sort=sort)
+        assert [t["id"] for out in got for t in out["items"]] == ids and len(got) > 2 and max(len(json.dumps(out)) for out in got) <= 52_000
+
+
+def test_a_long_list_of_sessions_comes_in_such_pages_too(tmp_path, monkeypatch):
+    tk = kit(tmp_path)
+    rid = tk.call("run_study", {"plan": COUNT})["result_id"]
+    whole = tk.call("get_rows", {"result_id": rid, "limit": 500})
+    assert whole["returned"] == whole["total"] == 10 and "more" not in whole, "the nine sessions with options and the one before them"
+    monkeypatch.setattr(T, "PAGE_CHARS", 3 * len(json.dumps(whole["rows"][0])) + 20)
+    got = pages(tk, "get_rows", rid)
+    assert [r for out in got for r in out["rows"]] == whole["rows"] and [out["returned"] for out in got] == [3, 3, 3, 1]
