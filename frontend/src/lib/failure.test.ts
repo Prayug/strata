@@ -18,6 +18,7 @@ test("a failed run says why, without the places in the code", () => {
 test("after a full stop the reason is a sentence of its own", () => {
   assert.equal(failureSentence("ValueError: the file has no rows"), "The file has no rows.");
   assert.equal(failureSentence("interrupted: server restarted while the job was running"), "Strata was restarted while it was being calculated.");
+  assert.equal(failureSentence("Unreachable: data.example.com could not be reached, tried 4 times (timed out)"), "Data.example.com could not be reached, tried 4 times (timed out).");
   assert.equal(failureSentence("DataUnavailable: No option prices of SPY are stored. Import a file first."), "No option prices of SPY are stored. Import a file first.");
   assert.equal(failureSentence(null), "It stopped for a reason that was not recorded in words.");
 });

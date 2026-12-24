@@ -106,7 +106,9 @@ def http_get(client: httpx.Client, url: str, params: dict | None = None, headers
         except httpx.HTTPError as e:
             last = e
             time.sleep(1 + attempt)
-    raise (Unreachable if isinstance(last, httpx.TransportError) else SourceError)(f"request failed after {retries} attempts: {_redact(last)}")
+    if isinstance(last, httpx.TransportError):
+        raise Unreachable(f"{httpx.URL(url).host} could not be reached, tried {retries} times ({_redact(last)})")
+    raise SourceError(f"request failed after {retries} attempts: {_redact(last)}")
 
 
 def reachable(url: str) -> bool:
@@ -394,12 +396,12 @@ class Yahoo(Source):
                     raise Cancelled()
                 if progress:
                     progress(k / max(len(symbols), 1), f"Yahoo {dataset}: {sym}")
-                ensure_symbol(self.store, sym)
                 if dataset == "daily":
                     res = self._chart(client, sym, interval="1d", period1=0, period2=9999999999, events="div,splits")
                     daily, actions = self.parse_daily(res)
                     if daily.is_empty():
                         raise SourceError(f"Yahoo returned no daily bars for {sym}")
+                    ensure_symbol(self.store, sym)  # only now: a name that nobody knows is not a symbol of this library
                     today = datetime.now(cal.ET)
                     if today.date() in daily["date"] and today < cal.session_bounds(today.date())[1]:
                         daily = daily.filter(pl.col("date") < today.date())  # session still open
@@ -408,6 +410,7 @@ class Yahoo(Source):
                         self.store.write_corporate_actions(sym, actions)
                     out["symbols"][sym] = {"daily_bars": daily.height, "first": daily["date"][0].isoformat(), "last": daily["date"][-1].isoformat(), "corporate_actions": actions.height}
                 else:
+                    ensure_symbol(self.store, sym)
                     rep = {}
                     for res_name, rng in (("60m", "730d"), ("5m", "60d")):
                         try:
@@ -1689,15 +1692,44 @@ def option_bar_sources(store: MarketStore | None = None) -> list[OptionBarSource
 
 def quickstart(symbols: list[str] | None = None, store: MarketStore | None = None, progress=None, should_cancel=None, intraday: bool = True) -> dict:
     """First-run download: real daily history (+recent intraday) for a few symbols and VIX.
-    Small (a few MB), keyless, and enough to run market studies immediately."""
+    Small (a few MB), keyless, and enough to run market studies immediately.
+
+    What cannot be had never takes the rest with it: a source that does not answer is asked no more, a symbol it does not know is passed over, and `errors` names
+    them in words. (Cboe comes first and has only the VIX; while it did not answer, no price of SPY was fetched either.) Raises when nothing at all was stored."""
     store = store or MarketStore()
     symbols = symbols or ["SPY", "QQQ", "IWM"]
-    steps = [("cboe", "vix_daily", ["VIX"]), ("yahoo", "daily", symbols)] + ([("yahoo", "intraday", symbols + ["VIX"])] if intraday else [])
-    out = {"steps": []}
-    for i, (src, ds, syms) in enumerate(steps):
-        sub = (lambda f, m, i=i: progress((i + (f or 0)) / len(steps), m)) if progress else None
-        out["steps"].append(get_source(src, store).ingest(ds, syms, progress=sub, should_cancel=should_cancel))
-    return out
+    parts = [("cboe", "vix_daily", "VIX"), *(("yahoo", "daily", s) for s in symbols), *(("yahoo", "intraday", s) for s in ([*symbols, "VIX"] if intraday else []))]
+    steps: dict[tuple[str, str], dict] = {}
+    errors, silent, unknown = [], [], set()
+    for i, (src, ds, sym) in enumerate(parts):
+        source = get_source(src, store)
+        if source.label in silent or sym in unknown:
+            continue
+        sub = (lambda f, m, i=i: progress((i + (f or 0)) / len(parts), m)) if progress else None
+        try:
+            got = source.ingest(ds, [sym], progress=sub, should_cancel=should_cancel)
+        except Unreachable:
+            silent.append(source.label)
+            errors.append(f"{source.label} could not be reached{', so the VIX is missing' if src == 'cboe' else ''}")
+        except (SourceError, ValueError, KeyError, TypeError, IndexError) as e:  # the last four: an answer in another form than the one that is read here
+            unknown.add(sym)
+            errors.append(_not_had(source.label, sym, str(e) if isinstance(e, SourceError) else "it came in another form than before"))
+        else:
+            steps.setdefault((src, ds), {**got, "symbols": {}})["symbols"].update(got["symbols"])
+    if not steps:
+        if silent:
+            errors = [f"{' and '.join(silent)} could not be reached. Check the internet connection, then press Download again"]
+        raise SourceError(f"Nothing was stored. {'. '.join(errors)}.")
+    return {"steps": list(steps.values()), "errors": errors}
+
+
+def _not_had(label: str, sym: str, said: str) -> str:
+    """Why a source gave nothing for a symbol, for the person who asked for it."""
+    if re.search(r"HTTP 404|no daily bars|no data", said, re.I):
+        return f"{label} has no prices under the name {sym}"
+    if "HTTP 429" in said:
+        return f"{label} wants no more questions just now, so {sym} is missing. Try again in a few minutes"
+    return f"{label} gave no usable answer for {sym} ({said[:160]})"
 
 
 def verify_daily(store: MarketStore, sym: str = "SPY") -> dict:

@@ -142,8 +142,7 @@ def _s2(ctx: dict) -> str:
     from strata.data.providers.sources import quickstart
     from strata.data.store import MarketStore
     out = quickstart(["SPY"], store=ctx["store"], intraday=True)
-    errs = [s for s in out["steps"] if s.get("error")]
-    need(not errs, "download failed: " + "; ".join(str(e.get("error"))[:160] for e in errs))
+    need(not out["errors"], "download failed: " + "; ".join(str(e)[:160] for e in out["errors"]))
     st = ctx["store"] = MarketStore()
     daily = st.read_daily("SPY")
     need(daily.height > 5000, f"only {daily.height} daily bars were stored")

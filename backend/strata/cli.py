@@ -41,6 +41,8 @@ def cmd_fetch(a):
     print()
     for step in out["steps"]:
         print("  ", json.dumps(step, default=str)[:300])
+    for missing in out["errors"]:
+        print(f"   {missing}.")
     if a.options:
         src = get_source("github_eod")
         osyms = [x for x in syms if x in ("SPY", "QQQ", "IWM")]
