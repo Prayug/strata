@@ -778,6 +778,8 @@ class World:
         for sub in ("WebKit", "Caches", "HTTPStorages", "Saved Application State"):   # what the system kept for the test copies' web view
             for d in (HOME / "Library" / sub).glob(BUNDLE_ID + "*"):
                 shutil.rmtree(d, ignore_errors=True)
+        for f in (HOME / "Library" / "Preferences").glob(BUNDLE_ID + "*.plist"):   # `defaults delete` leaves an empty file behind
+            f.unlink(missing_ok=True)
 
 
 SCENARIOS: list = []
