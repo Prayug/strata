@@ -216,6 +216,16 @@ def test_what_cannot_be_told_is_said_to_be_not_checked_and_neither_found_nor_wro
         assert fc["not_found"] == [] and fc["not_checked"] == left and fc["checked"] == 0, (text, fc)
 
 
+def test_two_counts_that_are_not_of_one_group_are_not_confirmed_as_one_of_the_other():
+    """102 of 210 days closed higher, and 312 of the 599 others: "102 of 599" is made of two held numbers and is true of nothing."""
+    for text, left in (("SPY closed higher on 102 of 599 days.", "102 of 599 days"), ("SPY closed higher on 312 of 210 days.", "312 of 210 days"), ("It closed higher 210 times out of 599.", "210 times out of")):
+        fc = F.figures_check(text, pool(DAYS))
+        assert fc["not_checked"] == [left] and fc["not_found"] == [], (text, fc)
+    for text in ("SPY closed higher on 102 of 210 days, and on 312 of the 599 other days.", "It closed higher 102 times out of 210."):
+        assert said(text, "DAYS") == "found", text
+    assert said("It won 128 of its 474 trades: 224 calls and 250 puts, 346 of them lost.", "LOSS") == "found"
+
+
 def test_a_figure_behind_against_is_said_of_the_other_one():
     assert "opposite" not in F.figures_check("The long side was better: 30.0% against 22.2%.", pool(TARGETS))
     assert F.figures_check("The short side was better: 30.0% against 22.2%.", pool(TARGETS))["opposite"] == [{"figure": "30.0%", "held": "long"}]

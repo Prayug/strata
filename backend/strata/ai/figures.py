@@ -73,8 +73,8 @@ _SIDE = re.compile("|".join(f"(?P<{side}>{words})" for side, words in {
 # "Long, the target came first on 30.0%": what a sentence begins with is said of all that follows
 _LEAD = re.compile(r"^[\s*_#>-]*(?:(?:on|for|in|taken|going)\s+)?(?:the\s+)?(?:(?P<long>longs?)|(?P<short>shorts?)|(?P<call>calls?)|(?P<put>puts?)|(?P<high>highs?)|(?P<low>lows?))(?:\s+(?:side|trades|entries|only))?[\s*_]*[,:]", re.I)
 _WON_NOUN = re.compile(r"\b(?:(?P<won>winners?|winning (?:trades?|days?)|(?:average|typical|mean|median|largest|biggest) win)|(?P<lost>losers?|losing (?:trades?|days?)|(?:average|typical|mean|median|largest|biggest) loss))\b", re.I)
-_SIDE_KEY = {**dict.fromkeys(("won", "win", "wins", "winner", "winners", "winning"), "won"), **dict.fromkeys(("lost", "loser", "losers", "losing"), "lost"), **dict.fromkeys(("higher", "up", "above"), "up"),
-             **dict.fromkeys(("lower", "down", "below"), "down"), "continuation": "on", "reversal": "back", "call": "call", "calls": "call", "put": "put", "puts": "put", "long": "long", "longs": "long", "short": "short",
+_SIDE_KEY = {**dict.fromkeys(("won", "win", "wins", "winner", "winners", "winning"), "won"), **dict.fromkeys(("lost", "loser", "losers", "losing"), "lost"), **dict.fromkeys(("higher", "up", "above", "positive"), "up"),
+             **dict.fromkeys(("lower", "down", "below", "negative"), "down"), "continuation": "on", "reversal": "back", "call": "call", "calls": "call", "put": "put", "puts": "put", "long": "long", "longs": "long", "short": "short",
              "shorts": "short", "target": "target", "targets": "target", "stop": "stop", "stops": "stop", "high": "high", "low": "low", "broken": "broke", "break": "broke"}
 _ASIDE_KEY = frozenset({"baseline", "comparison", "others", "control", "benchmark", "intervals"})  # what the main figure is compared with, and how sure it is
 _COUNT_KEY = {**dict.fromkeys(("trades", "winners", "losers", "entries", "exits"), "trades"), **dict.fromkeys(("sessions", "days", "dates"), "days")}
@@ -165,6 +165,15 @@ def _keep(to: dict, kind: str, v: float, sides: Any) -> None:
         to["sides"].setdefault(side, {}).setdefault(kind, []).append(v)
 
 
+def _counts(x: dict, deep: int = 2) -> Iterator[int]:
+    """The counts that are parts of this group: its own, and those one or two names below it ("exits": {"stop": {"trades": 52}}), but none of what it is compared with."""
+    for k, v in x.items():
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0 and str(k) not in _NAMES:
+            yield v
+        elif isinstance(v, dict) and deep and "aside" not in _sides_of_key(str(k)) and not any(name in v or f"other_{name}" in v for name in ("k", "n", "of")):
+            yield from _counts(v, deep - 1)
+
+
 def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: bool = False) -> Any:
     """Every number of a tool's answer: its JSON numbers, and those written inside its strings (headlines, notes). Read breadth first, so that
     when a very long answer reaches the cap its figures and headline are already in.
@@ -213,6 +222,8 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                     to["bare"].append(float(per[1]))
         elif isinstance(x, str):
             to, setting = at(owner, single), setting or bool(_SETTING.search(key))
+            if not single and not withheld and not setting:
+                to["sides"].setdefault("of", {}).setdefault("pct", []).extend(share for m in _K_OF_N.finditer(x) if (share := _share_of(m)) is not None)
             for f in read(x):
                 left -= 1
                 if f.unit == "date":
@@ -256,6 +267,11 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                     pct = 100.0 * x[f"{side}_first"] / (x["target_first"] + x["stop_first"])
                     at(whose, single)["pct"].append(pct)
                     _keep(at(whose, single), "pct", pct, sides | {side})
+            if not withheld and not single and not setting:
+                wholes = [y for k, y in x.items() if (re.sub(r"^.*_(?=n$)", "", str(k)) in _WHOLES or k in ("entries", "decided")) and isinstance(y, int) and y > 0]
+                pairs = {100.0 * k / n for k in (_counts(x) if wholes else ()) for n in wholes if k < n}
+                if pairs:
+                    at(whose, single)["sides"].setdefault("of", {}).setdefault("pct", []).extend(pairs)
             for k, v in sorted(x.items(), key=lambda kv: str(kv[0]) not in ("all", "total", "overall")):
                 k = str(k)
                 if k in _NAMES and not isinstance(v, (dict, list)):
@@ -683,6 +699,14 @@ def _sides(s: _Said, f: Figure) -> tuple[frozenset, frozenset]:
 _SINGLE = re.compile(r"\b(?:trade|day|session|entry|entered|exit|exited|bought|sold|filled|strike|expired|worst|best|largest|smallest|biggest|single)\b", re.I)
 _ONE_EACH = re.compile(r"\b(?:trade|day|date|session)\b", re.I)  # the first line of a table with one day or trade in each row
 _OF_NUMBER = re.compile(r"\s*(?:out of|of|/)\s*(?:the\s+)?\d", re.I)
+_K_OF_N = re.compile(r"(?<![\w.,$/-])(\d{1,3}(?:,\d{3})+|\d+)(?:\s+" + _CASES + r")?\s*(?:\bout of\b|\bof\b|/)\s*(?:(?:the|its|all|these|those|my|your)\s+)*(\d{1,3}(?:,\d{3})+|\d+)(?![\w%]|[.,/-]\d)", re.I)
+
+
+def _share_of(m: re.Match) -> float | None:
+    k, n = (int(x.replace(",", "")) for x in m.groups())
+    return 100.0 * k / n if k > 0 and n >= 10 else None
+
+
 _FEW_OF_FEW = re.compile(r"\s*(?:out of|of|in)\s+\d\b(?![.,]?\d|\s?%)", re.I)  # "3 of 4 months": a result holds some 3, which says nothing
 _SURE = re.compile(r"\b(?:between|range|interval|confiden\w+|certain\w*|sure|likely)\b", re.I)
 _CHART = re.compile(r"[^.!?\n]*(?:\b(?:chart|graph|plot|curve|picture)s?\s+(?:above|below|shows?|makes?|reveals?|looks?|illustrates?|confirms?|tells?)\b"
@@ -713,7 +737,8 @@ class _Home:
     """The numbers of one result, ready to be looked in."""
 
     def __init__(self, rid: str, part: dict):
-        self.rid, self.dates, self.sides = rid, set(part.get("dates") or []), part.get("sides") or {}
+        self.rid, self.dates, self.sides = rid, set(part.get("dates") or []), dict(part.get("sides") or {})
+        self.pairs = sorted((self.sides.pop("of", None) or {}).get("pct") or [])  # the shares that two counts of one group make
         self.signed = {k: sorted(set(part.get(k) or [])) for k in KINDS}
         self.sizes = {k: sorted({abs(x) for x in part.get(k) or []}) for k in KINDS}
 
@@ -935,6 +960,11 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
         if small:
             if (f.unit or counts) and (_FEW_OF_FEW.match(after) or not any(h.has(f, f.sign, kinds) for h in places)):
                 unsure.append(_phrase(text, f))
+            continue
+        pair = _K_OF_N.match(text, f.at[0]) if f.whole and not f.bound else None
+        share = _share_of(pair) if pair else None
+        if share is not None and share != 100.0 and any(h.pairs for h in homes) and not any(_near(vs, share - 0.06, share + 0.06) for h in homes for vs in (h.pairs, h.signed["pct"])):
+            unsure.append(_phrase(text, f))  # both numbers may be held, and not of one group
             continue
         if f.bound == "most":
             if sides & (_OUTCOME | {"target", "stop"}):
