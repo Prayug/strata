@@ -362,13 +362,14 @@ def weekdays_in(first: date, last: date) -> int:
 
 def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[float] | None = None, sizes: list[float] | None = None,
               control: Any = None, block_days: int | None = None, n_boot: int = 2000, seed: int = 7, per_start: bool = False,
-              data_end: Any = None, control_data_end: Any = None) -> dict:
+              data_end: Any = None, control_data_end: Any = None, compare_with: Any = None) -> dict:
     """The historical pass rate of `rules` over the trade path `trades`, with its block-bootstrap interval, the days to pass,
     the failures by rule, how often the daily loss limit stopped trading, and optionally: the same at other commissions per
     contract (`commissions`, each REPLACING the rules' commission), at other sizes (`sizes`, multiplying every trade), and on a
     random-entry control path (`control`, a second trade path under the same rules). `data_end` (and `control_data_end`): the last day
     the data behind the trades cover, which can be after the last trade (a calendar limit runs out all the same). `per_start` adds `starts_by_day`: every start's
-    outcome, from the same computation as the counts (the page's strip and table read it; the assistant's tool leaves it out)."""
+    outcome, from the same computation as the counts (the page's strip and table read it; the assistant's tool leaves it out). `compare_with`, another setting
+    ({"rules", "size"}, either left out when it stays the same), adds `comparison`: the starts whose result it changes (strata.account.compare)."""
     r = parse_rules(rules)
     R = _R(r)
     path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract, data_end)
@@ -457,6 +458,9 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
             out["control"]["note"] = ("The two rates come from different paths, each with its own block-bootstrap interval; overlapping intervals mean the "
                                       "difference is within what these data can tell apart." if not survival else
                                       "The rules have no profit target: the two paths are compared by their failures and their starts still running, not by a rate.")
+    if compare_with is not None:
+        from strata.account.compare import compare  # it follows its second setting with this module's own starts
+        out["comparison"] = compare(r, trades, size, path, rows, compare_with, data_end)
     return out
 
 

@@ -659,3 +659,214 @@ def test_the_rules_are_read_back_saying_that_days_without_a_trade_are_not_counte
     # with no target nothing can pass, so the sentence does not speak of passing
     funded = reading(parse_rules({"starting_balance": S, "max_trading_days": 60, "max_calendar_days": 90, "payout": {"profit_split_percent": 80, "min_trading_days_between": 5}}))
     assert "60 days with a trade" in funded and "5 days with a trade" in funded and "not passed" not in funded
+
+
+# ----------------------------------------------------------------------------- the same starts under a second setting: which changed, and the first rule that made the difference
+def compared(rules: dict, trades: list[dict], other: dict, **more) -> dict:
+    return pass_rate(rules, trades, compare_with=other, n_boot=50, **more)["comparison"]
+
+
+def in_words(row: dict) -> tuple:
+    f = row["first_rule"]
+    return row["start"], tuple(row["before"].values()), tuple(row["after"].values()), (f["rule"], f["did"], f["day"], f["in"])
+
+
+def test_twice_the_size_turns_a_pass_into_a_failure_and_the_start_and_the_rule_are_named():
+    # Mon -600, then +600, +600, +600; target 1,000, fixed drawdown 1,000.
+    # Size 1: Monday's account goes -600, 0, 600, 1,200 and passes on Thursday; Tuesday's passes on Wednesday, Wednesday's on Thursday; Thursday's is still at 600.
+    # Size 2: Monday's is down 1,200 on the first day and fails; the others make 1,200 on their first day and pass.
+    trades = [day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 4), (-600, 600, 600, 600))]
+    c = compared({"starting_balance": S, "profit_target": 1000, "drawdown": static(1000)}, trades, {"size": 2})
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-04"), ("failed", "drawdown", "2024-01-01"),
+                                                     ("drawdown", "ended_the_account", "2024-01-01", "after"))]
+    assert c["counts"] == {"passed_to_failed": 1, "passed_to_passed": 2, "still_running_to_passed": 1}
+    assert (c["starts"], c["compared"], c["left_out"], c["reading"]) == (4, 3, 1, "conservative")
+    # without the change 3 of the 3 that finished passed; with it 3 of 4
+    assert "With the change, 3 of the 4 starts that finished passed, 75.0%; without it, 3 of the 3, 100.0%." in c["answer"]
+    assert "Of the 3 starts with a result both ways, 1 changed, from passed to failed. The first rule to make a difference was the drawdown limit." in c["answer"]
+    assert "The other 1 was still running when the data ended" in c["answer"]
+    same = compared({"starting_balance": S, "profit_target": 1000, "drawdown": static(1000)}, trades, {"size": 1})
+    assert same["switched"] == [] and "none changed its result" in same["answer"]
+
+
+def test_a_fixed_drawdown_instead_of_a_trailing_one_turns_a_failure_into_a_pass():
+    # +900, -1,000, +1,100. Trailing 1,000 below the highest close: after Monday the threshold is -100 and Tuesday touches it. Fixed at -1,000: -100 is alive, and Wednesday makes 1,000.
+    trades = [day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 3), (900, -1000, 1100))]
+    rules = {"starting_balance": S, "profit_target": 1000, "drawdown": {"kind": "trailing_end_of_day", "amount": 1000}}
+    c = compared(rules, trades, {"rules": {**rules, "drawdown": static(1000)}})
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("failed", "drawdown", "2024-01-02"), ("passed", None, "2024-01-03"),
+                                                     ("drawdown", "ended_the_account", "2024-01-02", "before"))]
+
+
+def test_the_first_rule_can_be_one_that_did_not_end_the_account():
+    target = {"starting_balance": S, "profit_target": 1000, "drawdown": static(1000)}
+    # a daily limit of 300: Monday loses 300 and stops, so its +1,300 is never taken; then -300 a day until Thursday reaches -1,000
+    path = [trade("2024-01-01 14:00", "2024-01-01 15:00", -300, -300, 0), trade("2024-01-01 16:00", "2024-01-01 17:00", 1300, 0, 1300)]
+    path += [day_trade(d, -300) for d in weekdays_from("2024-01-02", 3)]
+    c = compared(target, path, {"rules": {**target, "daily_loss_limit": {"amount": 300, "on_breach": "stop_for_day"}}})
+    assert in_words(c["switched"][0]) == ("2024-01-01", ("passed", None, "2024-01-01"), ("failed", "drawdown", "2024-01-04"),
+                                          ("daily_loss_limit", "stopped_the_day", "2024-01-01", "after"))
+    # a consistency rule: +1,000 on one day is the whole profit, so the target does not count; two days of -1,000 later the account is over
+    path = [day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 3), (1000, -1000, -1000))]
+    c = compared(target, path, {"rules": {**target, "consistency": {"max_day_percent": 50}}})
+    assert in_words(c["switched"][0]) == ("2024-01-01", ("passed", None, "2024-01-01"), ("failed", "drawdown", "2024-01-03"),
+                                          ("consistency", "held_back_the_target", "2024-01-01", "after"))
+    c = compared(target, path, {"rules": {**target, "min_trading_days": 2}})
+    assert in_words(c["switched"][0])[3] == ("min_trading_days", "held_back_the_target", "2024-01-01", "after")
+
+
+def test_with_no_target_accounts_fail_or_survive_and_a_refused_trade_is_named():
+    # one contract a trade and a limit of one: at size 2 every trade is refused, so nothing is lost and nothing was tested
+    funded = {"starting_balance": S, "drawdown": static(1000), "position_limit": {"contracts": 1}}
+    trades = [day_trade(d, -600) for d in weekdays_from("2024-01-01", 2)]
+    c = compared(funded, trades, {"size": 2})
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("failed", "drawdown", "2024-01-02"), ("survived", None, None),
+                                                     ("position_limit", "refused_a_trade", "2024-01-01", "after"))]
+    assert c["counts"] == {"failed_to_survived": 1, "survived_to_survived": 1} and c["left_out"] == 0
+    assert "%" not in c["answer"] and "pass" not in c["answer"] and "With the change, 0 of the 2 starts failed; without it, 1." in c["answer"]
+    # against a rule set with a target, an account that passed and one that went on to the end of the data differ by the target itself
+    path = [day_trade(d, 500) for d in weekdays_from("2024-01-01", 2)]
+    c = compared({"starting_balance": S, "profit_target": 1000}, path, {"rules": {"starting_balance": S}})
+    assert [in_words(x) for x in c["switched"]] == [("2024-01-01", ("passed", None, "2024-01-02"), ("survived", None, None), ("profit_target", "ended_the_account", "2024-01-02", "before"))]
+
+
+def sized(trades: list[dict], k: float) -> list[dict]:
+    scale = lambda t: {**t, **{f: t[f] * k for f in ("pnl", "contracts", "mae", "mfe") if f in t}}
+    return [{**scale(t), **({"marks": [{**m, **{f: m[f] * k for f in ("low", "high", "close")}} for m in t["marks"]]} if "marks" in t else {})} for t in trades]
+
+
+def test_a_comparison_gives_what_each_setting_gives_when_it_is_followed_alone():
+    # against `ref`, the account followed by separate code (test_v13_account_verify.py), and against the product run once for each setting
+    import random
+    from collections import Counter
+
+    from tests.test_v13_account_verify import entered_on, ref, rnd_held, rnd_path, rnd_rules
+    rng, kinds, checked = random.Random(14), Counter(), 0
+    for _ in range(420):
+        trades = rnd_path(rng, levels=("marks", "mae_mfe")) if rng.random() < 0.6 else rnd_held(rng)
+        for t in trades:
+            if "marks" not in t and "mae" not in t:
+                t["mae"], t["mfe"] = min(0.0, t["pnl"]), max(0.0, t["pnl"])
+        starts = sorted({entered_on(t) for t in trades})
+        if not starts:
+            continue
+        a, k, k2 = rnd_rules(rng), rng.choice([1, 1, 2]), rng.choice([0.5, 1, 2, 3])
+        b = rng.choice([a, {**a, "drawdown": {"kind": rng.choice(["static", "trailing_end_of_day", "trailing_intraday"]), "amount": rng.choice([300, 800])}}, rnd_rules(rng)])
+        c = compared(a, trades, {"rules": b, "size": k2}, size=k)
+        assert c["reading"] == "conservative"
+        alone = [pass_rate(r, trades, size=z, n_boot=50, per_start=True)["starts_by_day"] for r, z in ((a, k), (b, k2))]
+        want, counts = [], Counter()
+        for i, start in enumerate(starts):
+            side = []
+            for r, z, mine in ((a, k, alone[0][i]), (b, k2, alone[1][i])):
+                o = ref(r, sized(trades, z), "con", i)
+                assert (o["status"], o["rule"]) == (mine["status"], mine["rule"])
+                name = o["status"] if o["status"] != "unresolved" else "still_running" if "profit_target" in r else "survived"
+                side.append((name, o["rule"], o["day"] if name in ("passed", "failed") else None))
+            counts[f"{side[0][0]}_to_{side[1][0]}"] += 1
+            if side[0][0] != side[1][0] and "still_running" not in (side[0][0], side[1][0]):
+                want.append((start, *side))
+        assert [in_words(x)[:3] for x in c["switched"]] == want and c["counts"] == dict(counts)
+        assert c["compared"] == sum(n for pair, n in counts.items() if "still_running" not in pair) == c["starts"] - c["left_out"]
+        kinds.update(f"{x[1][0]}_to_{x[2][0]}" for x in want)
+        checked += len(starts)
+    assert checked > 3000 and all(kinds[x] > 20 for x in ("passed_to_failed", "failed_to_passed", "survived_to_failed", "failed_to_survived"))
+
+
+def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, list]:
+    """One account by hand, on one trade a day whose worst moment is its own result: how it ended, and everything a rule did to it on the way."""
+    balance = top = best = 0.0
+    traded, acts, dd, target = 0, [], rules["drawdown"], rules.get("profit_target")
+    for day, x, contracts in ((d, x * k, c * k) for d, x, c in days[i:]):
+        if contracts > rules.get("position_limit", {}).get("contracts", 1e9):
+            acts.append((day, "position_limit", "refused_a_trade"))
+            continue
+        traded, before, balance = traded + 1, balance, balance + x
+        if balance <= (top if dd["kind"] == "trailing_end_of_day" else 0.0) - dd["amount"]:
+            return "failed", acts + [(day, "drawdown", "ended_the_account")]
+        if before - balance >= rules.get("daily_loss_limit", {}).get("amount", 1e9):
+            acts.append((day, "daily_loss_limit", "stopped_the_day"))
+        if target and balance >= target:
+            if traded < rules.get("min_trading_days", 0):
+                acts.append((day, "min_trading_days", "held_back_the_target"))
+            elif "consistency" in rules and max(best, x) > rules["consistency"]["max_day_percent"] / 100 * balance:
+                acts.append((day, "consistency", "held_back_the_target"))
+            else:
+                return "passed", acts
+        best, top = max(best, x), max(top, balance)
+        if traded == rules.get("max_trading_days"):
+            return "failed", acts + [(day, "max_trading_days", "ended_the_account")]
+    return "still running" if target else "survived", acts
+
+
+def test_the_first_rule_is_the_first_thing_a_rule_did_to_only_one_of_the_two_accounts():
+    import random
+    rng, seen, checked = random.Random(41), set(), 0
+
+    def some_rules() -> dict:
+        r = {"starting_balance": S, "drawdown": {"kind": rng.choice(["static", "trailing_end_of_day"]), "amount": rng.choice([800, 1200, 2000])}}
+        for name, chance, value in (("profit_target", 0.8, rng.choice([1000, 2000])), ("daily_loss_limit", 0.5, {"amount": rng.choice([350, 500, 900]), "on_breach": "stop_for_day"}),
+                                    ("position_limit", 0.4, {"contracts": rng.choice([1, 2])}), ("max_trading_days", 0.2, rng.choice([8, 15]))):
+            if rng.random() < chance:
+                r[name] = value
+        if "profit_target" in r:
+            r |= rng.choice([{}, {"consistency": {"max_day_percent": rng.choice([30, 50])}}, {"min_trading_days": rng.choice([3, 6])}])
+        return r
+
+    for _ in range(300):
+        days = [(d, float(rng.choice([-600, -400, -300, 200, 300, 500, 700])), rng.choice([1, 1, 2])) for d in weekdays_from("2024-01-01", 25)]
+        a = some_rules()
+        b, k = (a, rng.choice([0.5, 2])) if rng.random() < 0.5 else (some_rules(), 1)
+        for row in compared(a, [day_trade(d, x, contracts=c) for d, x, c in days], {"rules": b, "size": k})["switched"]:
+            i = [d for d, _, _ in days].index(row["start"])
+            (was, acts), (now, acts2) = by_diary(a, days, i, 1), by_diary(b, days, i, k)
+            assert (row["before"]["result"], row["after"]["result"]) == (was, now)
+            if "failed" not in (was, now):
+                assert row["first_rule"]["rule"] == "profit_target"
+                continue
+            mine, other = (("after", acts2), ("before", acts)) if now == "failed" else (("before", acts), ("after", acts2))
+            only = [(day, name, rule, did) for name, own, others in ((*mine, other[1]), (*other, mine[1])) for day, rule, did in own if (day, rule, did) not in others]
+            first = next(x for x in only if x[0] == min(y[0] for y in only))
+            assert in_words(row)[3] == (first[2], first[3], first[0], first[1])
+            seen.add((first[2], first[3]))
+            checked += 1
+    assert checked > 700 and seen == {("drawdown", "ended_the_account"), ("daily_loss_limit", "stopped_the_day"), ("position_limit", "refused_a_trade"), ("consistency", "held_back_the_target"),
+                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account")}
+
+
+def test_a_change_that_the_record_cannot_settle_is_said_not_to_be_certain():
+    # +600 with a worst moment of -500: at size 2 that is -1,000, on the fixed drawdown, whatever came first: certain. Under an intraday trailing drawdown of 1,000 at size 1
+    # the threshold is at +600 - 1,000 = -400 if the best came first (over), and at -1,000 if the worst did (alive, and 600 is the target): not certain.
+    trades = [day_trade("2024-01-01", 600, worst=-500, best=600)]
+    rules = {"starting_balance": S, "profit_target": 600, "drawdown": static(1000)}
+    sure = compared(rules, trades, {"size": 2})
+    assert [x["certain"] for x in sure["switched"]] == [True] and sure["not_certain"] == 0 and "not certain" not in sure["answer"]
+    doubt = compared(rules, trades, {"rules": {**rules, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}})
+    assert [x["certain"] for x in doubt["switched"]] == [False] and doubt["not_certain"] == 1 and "1 of the changes is not certain" in doubt["answer"]
+
+
+def test_a_second_setting_that_cannot_be_read_is_refused_and_says_which_one(page):
+    rules = {"starting_balance": S, "profit_target": 1000, "drawdown": static(1000)}
+    page.kept["f"] = stored([day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 4), (-600, 600, 600, 600))])
+    ask = lambda other: page.post("/api/account/pass-rate", json={"result_id": "f", "rules": rules, "compare_with": other})
+    for other, said in (({"rules": {**rules, "drawdown": {"kind": "static", "amount": -5}}}, "the rules to compare with: drawdown amount: must be more than 0"),
+                        ({"size": 0}, "the size to compare with must be a number more than 0"), ({}, "another rule set, another size, or both"), ({"sizes": 2}, "another rule set, another size, or both")):
+        r = ask(other)
+        assert r.status_code == 422 and r.json()["detail"].startswith("Nothing was run.") and said in r.json()["detail"]
+    ok = ask({"size": 2}).json()
+    assert [x["start"] for x in ok["comparison"]["switched"]] == ["2024-01-01"] and ok["conservative"]["passed"] == 3
+    assert "comparison" not in page.post("/api/account/pass-rate", json={"result_id": "f", "rules": rules}).json()
+
+
+def test_the_assistants_tool_gives_the_same_comparison_and_says_when_its_list_is_cut():
+    from strata.account import tools as AT
+    from strata.plan.toolkit import ToolError
+    rules, trades = {"starting_balance": S, "drawdown": static(1000)}, [day_trade(d, -600) for d in weekdays_from("2024-01-01", 150)]
+    # size 1: the last account is down 600 when the data end, the 149 before it fail. Size 0.001: nobody ever loses 1,000, so all 149 survive
+    out = AT.account_pass_rate(None, rules, trades=trades, compare_with={"size": 0.001})
+    c = out["comparison"]
+    assert c["counts"] == {"failed_to_survived": 149, "survived_to_survived": 1} and len(c["switched"]) == 100 and "first 100 of 149" in c["switched_listed"]
+    assert list(out)[:3] == ["input", "headline", "comparison"]
+    with pytest.raises(ToolError) as e:
+        AT.account_pass_rate(None, rules, trades=trades, compare_with={"rules": {"starting_balance": -1}})
+    assert e.value.problems[0]["path"] == "compare_with.rules.starting_balance"

@@ -254,16 +254,20 @@ def _whole(v: Any, lo: int, hi: int) -> int | None:
     return int(x) if x is not None and x.is_integer() and lo <= x <= hi else None
 
 
-def _check_inputs(rules: Any, numbers: list[tuple[str, Any, Any]]) -> None:
-    """Every problem with the request at once, each named as the page names the field and saying what is allowed, before anything
-    is calculated (users r1 #8, #15, #20: one error at a time, in validator words, or none at all for 1e400). `numbers` are
-    (label, value, check) where check returns None for a value that is refused."""
+def _rule_problems(rules: Any) -> list[str]:
     from strata.account.rules import RulesError, parse_rules
-    problems: list[str] = []
     try:
         parse_rules(rules)
     except RulesError as e:
-        problems += [f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in e.problems]
+        return [f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in e.problems]
+    return []
+
+
+def _check_inputs(rules: Any, numbers: list[tuple[str, Any, Any]], more: list[str] | None = None) -> None:
+    """Every problem with the request at once, each named as the page names the field and saying what is allowed, before anything
+    is calculated (users r1 #8, #15, #20: one error at a time, in validator words, or none at all for 1e400). `numbers` are
+    (label, value, check) where check returns None for a value that is refused; `more` are problems already found."""
+    problems = _rule_problems(rules) + (more or [])
     for label, value, check in numbers:
         if check(value) is None:
             problems.append(label)
@@ -289,6 +293,21 @@ class PassRateBody(BaseModel):
     size: Any = 1.0
     commissions: Any = None
     sizes: Any = None
+    compare_with: Any = None  # a second setting on the same starts, {"rules", "size"}, either left out when it stays the same
+
+    def _second(self) -> list[str]:
+        """What is wrong with the second setting, each problem saying that it is the second one's."""
+        c = self.compare_with
+        if c is None:
+            return []
+        if not isinstance(c, dict) or not c or set(c) - {"rules", "size"}:
+            return ["what to compare with: give another rule set, another size, or both"]
+        said = [f"the rules to compare with: {p}" for p in _rule_problems(c["rules"])] if "rules" in c else []
+        return said + ([f"the size to compare with {SIZE_RULE}"] if "size" in c and _size_ok(c["size"]) is None else [])
+
+    def second(self) -> dict | None:
+        c = self.compare_with
+        return c if c is None or "size" not in c else {**c, "size": float(c["size"])}
 
     def check(self) -> None:
         _check_inputs(self.rules, [
@@ -296,7 +315,7 @@ class PassRateBody(BaseModel):
             ("commissions to compare: at most 6 numbers of dollars, each from 0 to 1,000,000", self.commissions,
              lambda v: _list_ok(v, lambda x: (y := _finite(x)) is not None and 0 <= y <= 1_000_000 or None)),
             (f"sizes to compare: at most 6 numbers, each {SIZE_RULE}", self.sizes, lambda v: _list_ok(v, _size_ok)),
-        ])
+        ], self._second())
 
 
 def _example_paths(rules: dict, trades: list[dict], size: float, data_end: str | None, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
@@ -343,7 +362,8 @@ def pass_rate(body: PassRateBody) -> dict:
     # year and the failure reasons are all read from ONE computation (users r1 #1: they once came from two and disagreed)
     size = float(body.size)
     data_end = src.get("data_end")
-    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end)}
+    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end,
+                                 compare_with=body.second())}
     if out.get("status") == "no_trades":
         return out
     picks = _call(_example_paths, body.rules, trades, size, data_end, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))

@@ -179,7 +179,7 @@ def account_simulate(tk, rules: Any, trades: Any = None, result_id: Any = None, 
 
 
 def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None, size: Any = 1.0, commissions: Any = None, sizes: Any = None,
-                      control_trades: Any = None, control_result_id: Any = None, block_days: Any = None, seed: Any = 7) -> dict:
+                      control_trades: Any = None, control_result_id: Any = None, block_days: Any = None, seed: Any = 7, compare_with: Any = None) -> dict:
     path, src = _path_of(tk, trades, result_id)
     control = None
     if control_trades is not None or control_result_id is not None:
@@ -193,7 +193,7 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
     k = _num(size, "size")
     out = _guard(pass_rate, rules, path, size=k, commissions=commissions, sizes=sizes, control=control, data_end=src.get("data_end"),
                  control_data_end=src.get("control", {}).get("data_end"),
-                 block_days=None if block_days is None else _num(block_days, "block_days", int), seed=_num(seed, "seed", int), per_start=True)
+                 block_days=None if block_days is None else _num(block_days, "block_days", int), seed=_num(seed, "seed", int), per_start=True, compare_with=compare_with)
     # pass_rate gives its own `headline` (every start less the named still-running ones) and the `answer` sentence; the tool puts
     # both first, with the rule for the model. The fallback below covers a pass_rate that gives no headline.
     # (pass_rate's name for it was `headline` and is now `pass_rate`; either is taken)
@@ -207,8 +207,15 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
                 "rule": SURVIVAL_RULE if head.get("answer_kind") == "survival" else SUBSET_RULE}
     if isinstance(out.get("control"), dict):
         _mark_subset(out["control"])
+    second = out.pop("comparison", None)
+    if second and len(second["switched"]) > LISTED_SWITCHES:
+        second["switched_listed"] = f"the first {LISTED_SWITCHES} of {len(second['switched'])}: `counts` and `first_rules` are over all of them"
+        second["switched"] = second["switched"][:LISTED_SWITCHES]
     page = account_page(result_id, rules, k)
-    return {"input": src, **({"headline": head} if head else {}), **_by_year(out), **({"page": page} if page else {})}
+    return {"input": src, **({"headline": head} if head else {}), **({"comparison": second} if second else {}), **_by_year(out), **({"page": page} if page else {})}
+
+
+LISTED_SWITCHES = 100  # one row per changed start is too long for a model on a long history; the page lists them all
 
 
 SUBSET_RULE = ("Lead with `say_first`: its rate is over every start less only the starts still running when the data ended, which it names. Never "
@@ -324,11 +331,13 @@ ACCOUNT_TOOLS: list[dict] = [
     {"name": "account_pass_rate",
      "description": "The historical pass rate: an account started on every day a trade was entered and followed over the later trades: passed, failed (rule, day) or "
                     "censored when the data ended (reported apart). Block-bootstrap interval over start days (overlapping starts share trades). Also days to pass, "
-                    "failures by rule, daily-limit stops, and optionally the rate at other commissions or sizes and on a random-entry control.",
+                    "failures by rule, daily-limit stops, and optionally the rate at other commissions or sizes and on a random-entry control, and with `compare_with` which starts "
+                    "change their result under another rule set or size (`comparison`: lead with its `answer`).",
      "parameters": {"type": "object", "properties": {"rules": _RULES, "trades": _TRADES, "result_id": _RESULT, "size": {"type": "number"},
                                                      "commissions": {"type": "array", "items": {"type": "number"}, "description": "Round-turn commissions per contract to compare."},
                                                      "sizes": {"type": "array", "items": {"type": "number"}, "description": "Size multiples to compare."},
-                                                     "control_trades": _TRADES, "control_result_id": _RESULT, "block_days": {"type": "integer"}, "seed": {"type": "integer"}}, "required": ["rules"]}},
+                                                     "control_trades": _TRADES, "control_result_id": _RESULT, "block_days": {"type": "integer"}, "seed": {"type": "integer"},
+                                                     "compare_with": {"type": "object", "description": "{rules, size}: the second setting; leave out what stays the same."}}, "required": ["rules"]}},
     {"name": "account_monte_carlo",
      "description": "Simulated accounts under the rules: block_days (whole historical days in blocks, the default), iid_trades (single trades drawn independently; run only "
                     "after the dependence of the history is measured, and refused when it is material), or parametric (win rate and payoffs). Each output states its assumptions. "

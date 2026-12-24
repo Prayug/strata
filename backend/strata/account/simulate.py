@@ -239,10 +239,10 @@ class _R:
 class _Entries:
     """Which trades an account takes, decided in the order they were ENTERED while `_run` books their results in the order they were
     CLOSED. Used only where the two orders can differ: trades open at the same time, or one held across days under a position limit."""
-    __slots__ = ("R", "trades", "k", "opened", "open", "left_out", "stop", "skipped", "rejected", "together", "to_zero")
+    __slots__ = ("R", "trades", "k", "opened", "acts", "open", "left_out", "stop", "skipped", "rejected", "together", "to_zero")
 
-    def __init__(self, R: _R, trades: tuple = (), k: int = 0, opened: date | None = None):
-        self.R, self.trades, self.k, self.opened = R, trades, k, opened
+    def __init__(self, R: _R, trades: tuple = (), k: int = 0, opened: date | None = None, acts: list | None = None):
+        self.R, self.trades, self.k, self.opened, self.acts = R, trades, k, opened, acts
         self.open: list = []               # taken, and not closed when the last of them was entered
         self.left_out: set = set()         # id() of the trades not taken
         self.stop: tuple | None = None     # the day the daily limit stopped last, and the close of the trade that stopped it
@@ -274,6 +274,8 @@ class _Entries:
                     return x
                 self.left_out.add(id(x))
                 self.rejected += 1
+                if self.acts is not None:
+                    self.acts.append((x.opened, "position_limit", "refused_a_trade"))
                 continue
             self.open.append(x)
             if len(self.open) > 1:
@@ -282,10 +284,10 @@ class _Entries:
         return None
 
 
-def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False) -> dict:
+def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily: list | None = None, overlap: bool = False, acts: list | None = None) -> dict:
     """Follow one account to its end. On a Path it is the account opened on start number `i0`; on a list of simulated days, the one opened on
     day `i0`. `worst` picks the conservative order inside a bar (see the module's text). `overlap`: a simulated day may hold trades that were
-    open at the same time (a Path knows it of itself)."""
+    open at the same time (a Path knows it of itself). `acts`, on a Path: filled with everything a rule did to the account, as (day, rule, what it did)."""
     real = isinstance(days, Path)
     entries = _Entries(R) if overlap else None
     held_over, opened, data_end = False, None, None
@@ -293,7 +295,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
         path, (opened, i0, k) = days, days.starts[i0]
         days, held_over, data_end = path.days, path.spanning_days > 0, path.data_end
         if path.overlapping or (held_over and R.pos is not None):
-            entries = _Entries(R, path.entries, k, opened)
+            entries = _Entries(R, path.entries, k, opened, acts)
     ord0 = opened.toordinal() if real else days[i0][1]
     last = math.inf if R.max_cal is None else ord0 + R.max_cal - 1  # the last calendar day on which the account can still pass
     start = R.start
@@ -356,6 +358,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
                     status, rule = "failed", "position_limit"
                     break
                 rejected += 1
+                if acts is not None:
+                    acts.append((t.opened, "position_limit", "refused_a_trade"))
                 continue
             unknown += t.level == "exit_only"
             spanned += t.spans
@@ -416,6 +420,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
                 stopper = t
                 if real:
                     stop_day = day
+                if acts is not None:
+                    acts.append((day, "daily_loss_limit", "stopped_the_day"))
                 if entries is not None:
                     entries.stop = (day, t.exit)
             if kind:
@@ -429,6 +435,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
                     status = "passed"
                     break
                 blocked += 1
+                if acts is not None:
+                    acts.append((day, "min_trading_days" if days_traded < R.min_days else "consistency", "held_back_the_target"))
         if status is None and real and entries is not None and entries.decide(bal, through=day) is not None:
             status, rule, still_open = "failed", "position_limit", entries.open  # entered after the day's last close
         if traded:
@@ -462,6 +470,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             break
     if status is None and last <= max(days[len(days) - 1][0], data_end or date.min).toordinal():  # its last day is in the data, traded or not
         status, rule, end_day = "failed", "max_calendar_days", date.fromordinal(last)
+    if acts is not None and status == "failed":
+        acts.append((end_day, rule, "ended_the_account"))
     # an account ended while a trade was open, and not by it, may have been ended or stopped before that by the trade's open loss (measured,
     # under an intraday trailing drawdown, from the highest equity the same trade can have made)
     top = R.ends_at(max(peak, bal + sum(o.hi for o in still_open)))[0] if kind == 3 else floor
