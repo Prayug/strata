@@ -362,3 +362,15 @@ def test_the_second_simulator_knows_a_session_s_strikes_from_the_moment_they_wer
     session = R.load_session(st, "SPY", MON, "trade")
     late = R.simulate_session(session, R.Spec(legs=[R.Leg("buy", "C")], entry="13:20", time_exit="15:00", observation="trade", signal_interval_min=1))
     assert late["trade"]["legs"][0]["strike"] == 480.0
+
+
+# ============================================================================ how many contracts a budget buys
+@pytest.mark.parametrize("kind, value, price, bought", [
+    ("premium_dollars", 1100, 1.10, 10), ("premium_dollars", 1099.99, 1.10, 9), ("premium_dollars", 700, 0.07, 100), ("premium_dollars", 1100, 0.55, 20), ("premium_dollars", 1150, 2.30, 5),
+    ("risk_dollars", 1100, 1.10, 10), ("risk_dollars", 1099.99, 1.10, 9), ("premium_percent", 1.1, 1.10, 10), ("risk_percent", 1.1, 1.10, 10)])
+def test_a_budget_that_pays_for_a_whole_number_of_contracts_exactly_buys_them_all(tmp_path, kind, value, price, bought):
+    """1,100 dollars at 1.10 a share, 110 a contract, are ten contracts, and 1,099.99 are nine. 1.1% of the 100,000 account is 1,100. No costs."""
+    st = fx.build(tmp_path, [MON], lambda d, i: 500.11, [(MON, fx.hm(m), k, "C", MON, price) for m in range(571, 961) for k in range(498, 503)])
+    rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg()], entry={"at": ["10:00"]}, exits={"time": "11:00"}, size={"type": kind, "value": value}),
+                 real_audit=True)
+    assert (rec["status"], [t["units"] for t in rec["_trades"]]) == ("confirmed", [bought]), [c for c in rec["check"]["checks"] if not c["ok"]]
