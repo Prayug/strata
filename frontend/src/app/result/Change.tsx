@@ -90,7 +90,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
           const was = periodOf(stored)[k], changed = period[k] !== was, words = k === "start" ? "the first stored day" : "the last stored day";
           const edge = plan.symbol === stored.symbol ? open[k] : "";      // a plan without dates runs over all that is stored: those days are shown
           return <FieldBox key={k} label={k === "start" ? "From" : "To"} type="date" value={period[k] || edge} placeholder={words.replace("the ", "")} onChange={(d) => edit(withPeriod(plan, { ...period, [k]: d === edge && d !== was ? "" : d }))} disabled={off} testid={k === "start" ? "run-again-from" : "run-again-to"}
-            problem={said?.about.has(`period.${k}`)} changed={changed} note={changed ? `was ${was ? date(was) : words}` : period[k] ? null : words} />;
+            problem={said?.about.has(`period.${k}`)} changed={changed} note={changed ? `was ${was ? date(was) : words}` : period[k] || !edge ? null : words} />;
         })}
         {fields.filter((f) => f.main).map(box)}
       </div>
