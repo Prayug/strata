@@ -509,6 +509,30 @@ def max_loss_per_unit(legs: list[tuple[bool, float, float, float]], shares: floa
     return max(0.0, -worst)
 
 
+def _priced_impossibly(t: dict) -> str:
+    """"" or why the recorded entry prices of a trade's options cannot have been one price: two or more options of one expiration, each at
+    its own last trade, that together leave the position nothing to lose wherever the underlying ends, or a loss wherever it ends. Worked
+    out from the record alone: what the position is worth at each strike and at zero, and which way it goes above the highest strike."""
+    opts = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
+    unit = _unit_legs(t, use_print=True)
+    if unit is None or len(opts) < 2 or not _single_expiration(t) or not any(l.get("price_source") == "trade_print" for l in opts):
+        return ""
+    legs, shares, cash = unit
+    ends = []
+    for s in {0.0, *(k for _c, k, _q, _m in legs)}:
+        ends.append(shares * s + sum(q * m * _intrinsic(c, k, s) for c, k, q, m in legs))
+    above = shares + sum(q * m for c, _k, q, m in legs if c)  # what one more dollar adds above the highest strike
+    half = CENT / 2
+    if above > -1e-9 and cash + min(ends) > -half:
+        what = "at which it could not lose"
+    elif above < 1e-9 and cash + max(ends) < -half:
+        what = "at which it could only lose"
+    else:
+        return ""
+    return (f"its options' recorded entry prices {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f} a unit, {what}, wherever the underlying ends: "
+            "a price no order could have had, so it is no trade")
+
+
 # ----------------------------------------------------------------------------- the audit
 def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str = "intraday", unresolved: list[dict] | None = None,
           coverage: dict | None = None) -> dict:
@@ -2388,11 +2412,18 @@ def _unit_risks(plan: S.Backtest, t: dict) -> tuple[float, float, str] | None:
     a, b = _unit_legs(t, use_print=True), _unit_legs(t, use_print=False)
     if a is None or b is None:
         return None
+    # a recorded price is known to a cent a share, so what a unit has at risk (or pays) is known to a cent on each share its contracts cover:
+    # a smaller amount is a rounding, and a budget divided by it is any number of units (V14, defect A3)
+    cents = CENT * sum(abs(q) * m for _c, _k, q, m in b[0])
+
+    def rounding(x: float) -> str:
+        return (f"one unit has only {x:,.2f} at risk, less than one cent on each share its contracts cover ({cents:,.2f}): no size follows from that"
+                if x < cents - CENT / 2 and _is_new(t) else "")
     if sz.type.startswith("premium"):
         debits = [-a[2], -b[2]]
         if max(debits) <= 0:
             return 0.0, 0.0, "a position that takes in a credit cannot be sized by premium spent"
-        return min(debits), max(debits) + comm / 2, ""
+        return min(debits), max(debits) + comm / 2, rounding(max(debits))
     if not _single_expiration(t):
         return None
     ml = [max_loss_per_unit(*a), max_loss_per_unit(*b)]
@@ -2408,12 +2439,12 @@ def _unit_risks(plan: S.Backtest, t: dict) -> tuple[float, float, str] | None:
             # engine 7.2.4 (review2 E2-1): the money one unit loses when the stop fires: its level at recorded prices plus the slippage
             # of the entry fills and of the closing fills at the stop's prices; that or the position's maximum loss, whichever is
             # smaller, plus the commissions at most. value% of the premium after slippage (the sizing until 7.2.4) is refused
-            return min(at_stop, lo), at_stop + comm, ""
+            return min(at_stop, lo), at_stop + comm, rounding(min(at_stop, max(ml)))
         credit = b[2] > 0
         stops = [_rule_level(x.stop_loss, abs(cash), "stop", credit)[0] for cash in (a[2], b[2])]
         # the loss at the stop, or that capped at the position's maximum loss: either reading of "the loss at the stop"
         lo, hi = min(min(stops), lo), max(stops) + comm
-    return lo, hi, ""
+    return lo, hi, rounding(hi - comm)
 
 
 def _loss_at_stop_unit(plan: S.Backtest, t: dict, fill_cash: float) -> float | None:
@@ -2521,7 +2552,8 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
             continue
         total = ml * units
         a["max_loss"] = round(total + cost, 6)
-        probs = []
+        no_price = _priced_impossibly(t)
+        probs = [no_price] if no_price else []
         rec = _num(t.get("max_loss"))
         if t.get("max_loss") is not None and (rec is None or abs(rec - total) > CENT):
             probs.append(f"the record's maximum loss {t.get('max_loss')} differs from {total:,.2f} recomputed at expiration")
@@ -2546,7 +2578,9 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
     return c.out("the most a trade can lose at expiration is recomputed from its legs' strikes and entry cash (the payoff at 0, at "
                  "every strike and above the highest; unbounded when sold calls or short shares are not covered; undefined with more "
                  f"than one expiration), plus the commissions the trade paid; {undefined} trade{'s' if undefined != 1 else ''} "
-                 "had no defined maximum. It must equal the record's figure, and no trade held to expiration may have lost more than it." + said)
+                 "had no defined maximum. It must equal the record's figure, and no trade held to expiration may have lost more than it. A position of "
+                 "several options of one expiration must be able to lose and to earn back its cost at its recorded entry prices: legs that "
+                 "traded at different moments can add up to a price nobody could have had." + said)
 
 
 # ----------------------------------------------------------------------------- 10. prices

@@ -18,7 +18,7 @@ from strata.data import fill as FILL, planner as P
 from strata.data.providers import sources as SRC
 from strata.data.store import TRADE_SCHEMA, MarketStore, SymbolMeta
 from strata.engine.engine import run_backtest
-from strata.plan import audit as AUDIT, backtest as B
+from strata.plan import audit as AUDIT, backtest as B, insight as INSIGHT
 from strata.plan.validate import PlanError
 from tests import fix_a_fixture as fx
 from tests.helpers import et_epoch, write_minutes
@@ -361,3 +361,141 @@ def test_the_note_counts_entries_not_days_or_contracts(tmp_path):
     r = fx.run(fx.build(tmp_path, [D, NEXT], spot, prints), p, real_audit=True)
     assert r["status"] == "confirmed" and len(r["_trades"]) == 4 and r["coverage"]["entries_moment_not_recorded"] == 2
     assert [n for n in r["notes"] if n.startswith("2 of the 4 entries use an option outside what is usually downloaded")]
+
+
+# ============================================================================ A3: prices no order could have had
+def fixed_leg(id_: str, side: str, strike: float, right: str = "P", quantity: int = 1, days: int = 0) -> dict:
+    return {**leg({"type": "fixed", "strike": strike}, "put" if right == "P" else "call", side, days, id_=id_), "quantity": quantity}
+
+
+def at_prices(root, legs: list[tuple], days=(D,), later: dict | None = None, **kw) -> dict:
+    """SPY stands at 550. Each leg is (side, strike, "P" or "C", its last recorded price at 10:00, quantity); the first one traded four
+    minutes before the entry, the others in the minute before it. At 15:00 each trades at a tenth of that. `later` gives other prices
+    to a session: {session: [price of each leg]}."""
+    prints = []
+    for d in days:
+        for i, (_, k, right, px, *_q) in enumerate(legs):
+            px = (later or {}).get(d, {i: px})[i]
+            prints += [(d, "09:56" if i == 0 else "10:00", k, right, d, px), (d, "15:00", k, right, d, round(px / 10, 2))]
+    st = fx.build(root, list(days), lambda d, i: 550.0, prints)
+    p = fx.plan(**{"period": {"start": days[0].isoformat(), "end": days[-1].isoformat()}, "entry": {"at": ["10:00"]}, "exits": {"time": "15:00"},
+                   "legs": [fixed_leg(f"l{i}", side, k, right, *(q or (1,))) for i, (side, k, right, _px, *q) in enumerate(legs)], **kw})
+    return fx.run(st, p, real_audit=True)
+
+
+NO_SUCH_PRICE = "the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, or could not earn back what it costs"
+IMPOSSIBLE = {  # what the legs' prices make, by hand
+    "a credit above the width": [("sell", 545, "P", 5.90), ("buy", 540, "P", 0.50)],  # 5.40 received, 5.00 the most it can owe
+    "a credit of the whole width": [("sell", 545, "P", 5.50), ("buy", 540, "P", 0.50)],  # 5.00 received, 5.00 the most it can owe
+    "a debit above the width": [("buy", 545, "P", 5.90), ("sell", 540, "P", 0.50)],  # 5.40 paid, 5.00 the most it can be worth
+    "a condor with a credit above both wings": [("sell", 545, "P", 3.10), ("buy", 540, "P", 0.50), ("sell", 555, "C", 3.00), ("buy", 560, "C", 0.50)],  # 5.10, 5.00 a side
+    "a long spread for nothing": [("buy", 545, "P", 0.50), ("sell", 540, "P", 0.50)],  # nothing paid, worth 0 to 5.00
+    "a ratio whose credit covers every ending": [("sell", 545, "P", 6.20), ("buy", 540, "P", 0.50, 2)],  # 5.20 received; it owes 5.00 at 540, less below it
+}
+POSSIBLE = {
+    "a credit just under the width": [("sell", 545, "P", 5.40), ("buy", 540, "P", 0.50)],  # 4.90 received, owes up to 5.00
+    "a debit of the whole width": [("buy", 545, "P", 5.50), ("sell", 540, "P", 0.50)],  # 5.00 paid, can be worth 5.00: earned back at most
+    "a condor with one wing wider than its credit": [("sell", 545, "P", 3.10), ("buy", 540, "P", 0.50), ("sell", 555, "C", 3.00), ("buy", 565, "C", 0.50)],  # 5.10; owes up to 10.00
+    "a ratio that can lose at one ending": [("sell", 545, "P", 5.90), ("buy", 540, "P", 0.50, 2)],  # 4.90 received; it owes 5.00 at 540
+    "one option alone": [("buy", 545, "P", 0.05)],
+}
+
+
+@pytest.mark.parametrize("size", [{"type": "contracts", "value": 1}, {"type": "risk_dollars", "value": 1000}], ids=["one unit", "sized by risk"])
+@pytest.mark.parametrize("name", IMPOSSIBLE)
+def test_prices_no_order_could_have_had_are_no_entry(tmp_path, name, size):
+    r = at_prices(tmp_path, IMPOSSIBLE[name], size=size)
+    assert said(r) == ("empty", [], [(NO_SUCH_PRICE, 1)])
+
+
+def test_slippage_does_not_turn_an_impossible_price_into_a_possible_one(tmp_path):
+    """5.50 less 5% and 0.50 plus 5% leave a credit of 4.70, which could lose 0.30; the recorded prices still say 5.00 on 5.00."""
+    r = at_prices(tmp_path, IMPOSSIBLE["a credit of the whole width"], costs={"commission_per_contract": 0, "slippage_percent": 5})
+    assert said(r) == ("empty", [], [(NO_SUCH_PRICE, 1)])
+
+
+@pytest.mark.parametrize("name", POSSIBLE)
+def test_a_poor_price_or_a_very_good_one_is_still_an_entry(tmp_path, name):
+    r = at_prices(tmp_path, POSSIBLE[name])
+    assert (r["status"], len(r["_trades"]), r["entries"]["skipped"]) == ("confirmed", 1, [])
+
+
+@pytest.mark.parametrize("name", ["a credit above the width", "a credit of the whole width", "a debit above the width", "a condor with a credit above both wings",
+                                  "a ratio whose credit covers every ending"])
+def test_the_independent_check_refuses_such_a_price_by_its_own_arithmetic(tmp_path, monkeypatch, name):
+    """The engine's own refusal is taken away: the check must still find the trade, and withhold the result."""
+    monkeypatch.setattr("strata.engine.engine.outside_its_value", lambda *a, **k: "")
+    r = at_prices(tmp_path, IMPOSSIBLE[name])
+    bad = [c for c in r["check"]["checks"] if not c["ok"]]
+    assert r["status"] == "withheld" and [c["name"] for c in bad] == ["maximum_loss"]
+    assert "no order could have had" in bad[0]["examples"][0]
+
+
+# --- a size worked out from almost nothing
+@pytest.mark.parametrize("credit,units", [(4.99, None), (4.98, 500), (4.95, 200), (0.50, 2)])
+def test_a_size_is_never_worked_out_from_a_risk_smaller_than_the_steps_of_the_prices(tmp_path, credit, units):
+    """On a 5.00-wide spread a credit of 4.99 leaves 0.01 a share, $1 a unit, at risk. The two prices it comes from are known to a cent
+    each, so that $1 is not known at all, and $1,000 of risk must not buy 1,000 units on it. From two cents on ($2 a unit) the size
+    is worked out: $1,000 / $2 = 500, $1,000 / $5 = 200, $1,000 / $450 = 2."""
+    r = at_prices(tmp_path, [("sell", 545, "P", round(credit + .5, 2)), ("buy", 540, "P", 0.50)], size={"type": "risk_dollars", "value": 1000})
+    if units is None:
+        assert said(r) == ("empty", [], [("one unit had almost nothing at risk at the entry's prices, so no number of units follows from the plan's budget", 1)])
+    else:
+        assert r["status"] == "confirmed" and [t["units"] for t in r["_trades"]] == [units]
+
+
+@pytest.mark.parametrize("size", [{"type": "risk_percent", "value": 1}, {"type": "risk_dollars", "value": 1000, "at_least_one": True}, {"type": "risk_dollars", "value": 1000, "basis": "stop_loss"},
+                                  {"type": "premium_dollars", "value": 1000}])
+def test_no_way_of_sizing_divides_by_almost_nothing(tmp_path, size):
+    """The same cent at risk (a credit of 4.99 on 5.00), or paid (0.51 for one option less 0.50 for the other)."""
+    legs = [("buy", 545, "P", 0.51), ("sell", 540, "P", 0.50)] if size["type"].startswith("premium") else [("sell", 545, "P", 5.49), ("buy", 540, "P", 0.50)]
+    r = at_prices(tmp_path, legs, size=size, exits={"time": "15:00", "stop_loss": {"percent": 100}} if size.get("basis") else {"time": "15:00"})
+    assert r["status"] == "empty" and [s["reason"] for s in r["entries"]["skipped"]] == ["one unit had almost nothing at risk at the entry's prices, so no number of units follows from the plan's budget"]
+
+
+@pytest.mark.parametrize("size", [{"type": "risk_dollars", "value": 1000}, {"type": "premium_dollars", "value": 1000}])
+def test_the_independent_check_refuses_a_size_worked_out_from_a_rounding(tmp_path, monkeypatch, size):
+    """The engine's own guard is taken away: 1,000 units on a cent must then fail the check."""
+    monkeypatch.setattr("strata.engine.rules.RuleStrategy._too_thin", staticmethod(lambda *a: ""))
+    legs = [("buy", 545, "P", 0.51), ("sell", 540, "P", 0.50)] if size["type"].startswith("premium") else [("sell", 545, "P", 5.49), ("buy", 540, "P", 0.50)]
+    r = at_prices(tmp_path, legs, size=size)
+    bad = [c for c in r["check"]["checks"] if not c["ok"]]
+    assert r["status"] == "withheld" and [c["name"] for c in bad] == ["size"] and "no size follows" in bad[0]["examples"][0]
+
+
+def test_one_cheap_option_is_still_bought_by_the_budget(tmp_path):
+    """One option at 0.01 costs $1 a contract: a price somebody paid, not a difference of two. $1,000 buys 1,000."""
+    r = at_prices(tmp_path, [("buy", 545, "P", 0.01)], size={"type": "premium_dollars", "value": 1000})
+    assert r["status"] == "confirmed" and [t["units"] for t in r["_trades"]] == [1000]
+
+
+# --- one trade far larger than the rest
+def finding(record: dict, id_: str) -> dict | None:
+    return next((f for f in INSIGHT.backtest(record)["findings"] if f["id"] == id_), None)
+
+
+def test_a_trade_far_larger_than_the_usual_size_is_named_with_what_it_made(tmp_path):
+    """Five sessions of the same 5.00-wide spread on $1,000 of risk. Four times it brings in 1.00 - 0.50 = 0.50: $450 at risk, 2 units, and
+    bought back at 0.10 - 0.05 it makes 0.45 x 100 x 2 = $90. On 20 November its two last trades, four minutes apart, make 5.50 - 0.60 =
+    4.90: $10 at risk, 100 units, and at 0.55 - 0.06 it makes 4.41 x 100 x 100 = $44,100."""
+    days = [date(2024, 11, 18 + i) for i in range(5)]
+    r = at_prices(tmp_path, [("sell", 545, "P", 1.00), ("buy", 540, "P", 0.50)], days, later={days[2]: [5.50, 0.60]}, size={"type": "risk_dollars", "value": 1000})
+    assert r["status"] == "confirmed" and [(t["units"], round(t["pnl"], 2)) for t in r["_trades"]] == [(2, 90.0), (2, 90.0), (100, 44100.0), (2, 90.0), (2, 90.0)]
+    f = finding(r, "outsized_trades")
+    assert f["tone"] == "caution" and f["text"] == (
+        "1 of the 5 trades was more than three times the usual size of this test (2 units, the median): the one entered 20 Nov 2024 had 100 units. "
+        "Its options last traded 4 minutes apart, so the price its size was worked out from may never have existed. "
+        "It made $44,100.00; without it the result would be $360.00.")
+    assert f["numbers"] == {"trades": 1, "of": 5, "median_units": 2, "largest_units": 100, "largest_entry_date": "2024-11-20", "largest_trades_apart_seconds": 240,
+                            "pnl": 44100.0, "without_them": 360.0}
+
+
+@pytest.mark.parametrize("units,named", [([2, 2, 2, 6], 0), ([2, 2, 2, 7], 1), ([1, 1, 1, 1], 0), ([2, 2, 7, 9, 2], 2), ([100, 2], 0)])
+def test_only_more_than_three_times_the_median_is_far_larger(units, named):
+    """The medians, by hand: 2, 2, 1, 2 and 51."""
+    trades = [{"id": i, "units": u, "pnl": 10.0 * u, "entry_date": f"2024-11-{18 + i}", "legs": []} for i, u in enumerate(units)]
+    f = INSIGHT.outsized_finding(trades)
+    assert (f["numbers"]["trades"] if f else 0) == named
+    if named == 2:
+        assert f["text"] == ("2 of the 5 trades were more than three times the usual size of this test (2 units, the median); the largest, entered 21 Nov 2024, had 9 units. "
+                             "Together they made $160.00; without them the result would be $60.00.")

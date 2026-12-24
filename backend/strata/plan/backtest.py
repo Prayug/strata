@@ -1144,6 +1144,9 @@ STRIKE_IN_GAP = ("the strike the plan asks for falls in a gap of the strikes sto
                  "usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken "
                  "rather than a different contract")
 STRIKE_SKIPS = (STRIKE_NOT_STORED, STRIKE_IN_GAP)  # both are counted as entries whose strike is not stored (coverage, headline, notes)
+NO_SUCH_PRICE = ("the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, "
+                 "or could not earn back what it costs")
+NOTHING_AT_RISK = "one unit had almost nothing at risk at the entry's prices, so no number of units follows from the plan's budget"
 
 
 def plain_reason(kind: str, why: str, max_open: int) -> str:
@@ -1153,6 +1156,10 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return f"a position was already open (the plan allows {max_open} at a time)"
     if "daily loss stop" in w:
         return "the daily loss limit was reached"
+    if "a price no order could have had" in w:
+        return NO_SUCH_PRICE
+    if "so no number of units follows" in w:
+        return NOTHING_AT_RISK
     if "takes in a credit" in w:
         return "the size is set by premium spent, and the position took in a credit"
     if "insufficient buying power" in w:

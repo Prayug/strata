@@ -636,6 +636,16 @@ class RuleStrategy(Strategy):
             exit_slip += pct * per * contracts  # execution.fill_price scales the per-share slippage by the percentage too
         return level + entry_slip + exit_slip
 
+    @staticmethod
+    def _too_thin(risk: float, contracts: float) -> str:
+        """"" or why no size follows from this much at risk (or paid) for one unit. A recorded price is known to a cent, so what a unit of
+        `contracts` option shares has at risk is known to a cent on each of them: less than that is a rounding, and a budget divided by
+        it is any number at all (V14, defect A3)."""
+        least = 0.01 * contracts
+        if not math.isfinite(risk) or risk >= least - 1e-9:
+            return ""
+        return f"sizing: one unit has {max(risk, 0.0):,.2f} at risk at these prices, less than one price step of its legs ({least:,.2f}), so no number of units follows from the budget"
+
     def _units(self, ctx: Context, sel) -> tuple[int, str]:
         s = self.cfg.sizing
         if s.daily_loss_stop:
@@ -672,6 +682,9 @@ class RuleStrategy(Strategy):
             if atr is None:
                 return 0, f"sizing: ATR({s.atr_period}) cannot be computed yet (not enough daily history)"
             risk = abs(dl) * atr * s.atr_multiple
+            thin = self._too_thin(risk, sum(x.leg.quantity * mult0 for x in sel if x.row >= 0))
+            if thin:
+                return 0, thin
             budget = s.pct / 100 * ctx.account.equity() * self.allocation
             n = min(int(budget // risk) if risk > 0 else 0, s.max_contracts)
             return (n, "") if n >= 1 else (0, f"sizing: {s.pct:g}% budget {budget:,.0f} < risk per unit {risk:,.0f} ({s.atr_multiple:g} x ATR {atr:.2f} x delta {abs(dl):.0f})")
@@ -704,6 +717,9 @@ class RuleStrategy(Strategy):
             debit = -cash  # premium paid for one unit (a credit position pays none)
             if debit <= 0:
                 return 0, "sizing by premium spent needs a position that is paid for (a debit); this one takes in a credit - size it by risk"
+            thin = self._too_thin(debit, contracts)
+            if thin:
+                return 0, thin
             budget = s.dollars if s.method == "premium_dollars" else s.pct / 100 * base
             units = min(int(budget // debit), s.max_contracts)
             if units < 1 and s.at_least_one:
@@ -723,6 +739,9 @@ class RuleStrategy(Strategy):
                     risk = min(at_stop, maxloss)
         else:
             risk = bpr
+        thin = self._too_thin(risk, contracts)
+        if thin:
+            return 0, thin
         budget = s.dollars if s.method == "risk_dollars" else s.pct / 100 * base
         units = int(budget // risk) if math.isfinite(risk) and risk > 0 else 0
         units = min(units, s.max_contracts)
@@ -814,7 +833,14 @@ class RuleStrategy(Strategy):
             else:
                 self._reject(ctx, pd, "no_contract", why)
             return
+        no_price = ctx.bt.impossible_price(sel, ctx, self.symbol)  # before the size, which is worked out from this price
+        if no_price and not waited_out:
+            pd["last_reason"] = no_price  # as for a contract that has not traded: its legs may trade again in the next minutes
+            return
         self.pending = None
+        if no_price:
+            self._reject(ctx, pd, "rejected", no_price, "entry_rejected")
+            return
         ue = self.cfg.exits.underlying
         entry_atr = self._atr(ctx, ue.atr_period) if ue.needs_atr() else None
         if ue.needs_atr() and entry_atr is None:

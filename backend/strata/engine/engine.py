@@ -30,7 +30,7 @@ from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
-from strata.engine.margin import MLeg, max_profit_loss, requirement, spot_independent
+from strata.engine.margin import MLeg, max_profit_loss, outside_its_value, requirement, spot_independent
 from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain,
                                   contract_key, day_num, expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
@@ -784,6 +784,29 @@ class Backtester:
             extra += ex.expiry_day_extra_pct
         return max(0.0, px * (1 + side * extra / 100.0)) if extra else px
 
+    def impossible_price(self, sel: list[Selected], ctx: Context, sym: str) -> str:
+        """"" or why these legs have no price together. Each leg is priced from its own last recorded trade, and those are up to five
+        minutes apart: two or more options of one expiration can add up to a price at which the position could not lose, or could not
+        gain, wherever the underlying ends. Nobody takes the other side of that, so it is no entry (V14, defect A3: a $5.40 credit on
+        a $5 spread was a trade, and a size worked out from its risk of nothing was a million units)."""
+        ch, _ = ctx.chain(sym)
+        opts = [s for s in sel if s.row >= 0]
+        if len(opts) < 2 or len({s.expiration for s in opts}) > 1 or not any(ch.trade_based[s.row] for s in opts):
+            return ""
+        legs, shares, cash = [], 0.0, 0.0
+        for s in sel:
+            n = s.leg.sign * s.leg.quantity
+            if s.row < 0:
+                shares, cash = shares + n, cash - n * ctx.price(sym)
+                continue
+            m = float(ch.multipliers.get(int(ch.key[s.row]), self.metas[sym].multiplier))
+            cash -= n * m * recorded_price(float(ch.bid[s.row]), float(ch.ask[s.row]), s.leg.sign, self.ex)
+            legs.append(MLeg(bool(ch.is_call[s.row]), float(ch.strike[s.row]), n, m, 0.0))
+        cannot = outside_its_value(legs, shares, cash)
+        ages = [ctx.t - int(ch.quote_ts[s.row]) for s in opts]
+        return (f"the legs' last recorded trades, made up to {max(ages) - min(ages):.0f} seconds apart, make one unit {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f}, "
+                f"at which it cannot {cannot} whatever happens: a price no order could have had") if cannot else ""
+
     def open_position(self, strat: Strategy, sel: list[Selected], units: int, ctx: Context, explain: list, tag: str, meta: dict):
         ex = self.ex
         ch, _ = ctx.chain(strat.symbol)  # the chain `sel` was chosen from: its rows are numbered in it
@@ -792,6 +815,9 @@ class Backtester:
             return None, "size below one unit"
         if len(self.account.positions) >= self.cfg.capital.max_concurrent_positions:
             return None, "portfolio max concurrent positions reached"
+        no_price = self.impossible_price(sel, ctx, strat.symbol)
+        if no_price:
+            return None, no_price
         spot = ctx.price(strat.symbol)
         # liquidity
         max_units = units

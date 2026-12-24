@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from collections import defaultdict
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -389,6 +390,36 @@ def beyond_max_loss_finding(trades: list[dict]) -> dict | None:
     return _finding("beyond_max_loss", "caution", "Closes priced past the maximum loss", text,
                     {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "beyond_width": wide,
                      "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
+
+
+FAR_LARGER = 3.0  # times the median number of units of a backtest's trades
+
+
+def outsized_finding(trades: list[dict]) -> dict | None:
+    """The trades whose size was more than FAR_LARGER times the usual one of this backtest (V14, defect A3), what they made, and the
+    result without them. A size worked out from the risk of one unit is as large as that risk is small, and the risk is the
+    difference of prices recorded at different moments: one such trade can carry the result."""
+    sized = [t for t in trades if int(t.get("units") or 0) > 0]
+    if len(sized) < 3:
+        return None
+    usual = statistics.median(int(t["units"]) for t in sized)
+    big = [t for t in sized if int(t["units"]) > FAR_LARGER * usual]
+    if not big:
+        return None
+    top = max(big, key=lambda t: int(t["units"]))
+    ages = [a for a in (_num(l.get("entry_print_age_seconds")) for l in top.get("legs") or [] if isinstance(l, dict)) if a is not None]
+    apart = int(max(ages) - min(ages)) if len(ages) > 1 else 0
+    made, k, n = sum(float(t.get("pnl") or 0) for t in big), len(big), len(trades)
+    left = sum(float(t.get("pnl") or 0) for t in trades) - made
+    head = f"{k:,} of the {n:,} trades {'was' if k == 1 else 'were'} more than three times the usual size of this test ({usual:g} unit{'' if usual == 1 else 's'}, the median)"
+    text = head + (f": the one entered {day_words(str(top.get('entry_date')))} had {int(top['units']):,} units." if k == 1 else
+                   f"; the largest, entered {day_words(str(top.get('entry_date')))}, had {int(top['units']):,} units.")
+    if apart >= 60:
+        text += (f" Its options last traded {_span(apart)} apart, so the price its size was worked out from may never have existed.")
+    text += f" {'It' if k == 1 else 'Together they'} {'made ' + money(made) if made >= 0 else 'lost ' + money(-made)}; without {'it' if k == 1 else 'them'} the result would be {money(left)}."
+    return _finding("outsized_trades", "caution", "One trade far larger than the rest" if k == 1 else "Some trades far larger than the rest", text,
+                    {"trades": k, "of": n, "median_units": usual, "largest_units": int(top["units"]), "largest_entry_date": str(top.get("entry_date"))[:10],
+                     "largest_trades_apart_seconds": apart, "pnl": round(made, 2), "without_them": round(left, 2)})
 
 
 def _never_words(record: dict, lp: dict, more: bool = True) -> str:
@@ -1040,6 +1071,9 @@ def backtest(record: dict) -> dict:
                             "One trade decides the result" if flips1 else
                             ("Three trades decide the result" if flips3 else "How much the largest trades matter"),
                             text, {"without_one": one, "without_three": three, "which": which, "shares": sh}))
+    large = outsized_finding(trades)
+    if large is not None:
+        out.append(large)
 
     # years
     if len(years) > 1:

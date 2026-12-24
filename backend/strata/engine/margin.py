@@ -150,3 +150,15 @@ def max_profit_loss(legs: list[MLeg], shares: float, entry_cash: float) -> tuple
     mp = math.inf if slope > 1e-9 else max(vals)
     ml = math.inf if slope < -1e-9 else -min(vals)
     return mp, max(ml, 0.0)
+
+
+def outside_its_value(legs: list[MLeg], shares: float, entry_cash: float, tol: float = 1e-6) -> str:
+    """What a single-expiration position opened for `entry_cash` (+ received, - paid) cannot do, wherever the underlying ends: "lose"
+    or "gain"; "" when it can do both. Exactly nothing to gain is a poor price but one that can be had (a spread bought for its whole
+    width can earn it back); exactly nothing to lose is not (a spread sold for its whole width)."""
+    strikes = sorted({l.strike for l in legs})
+    vals = [_value_at(legs, shares, S) + entry_cash for S in [0.0] + strikes + [strikes[-1] * 4 + 1.0]]
+    slope = shares + sum(l.qty * l.multiplier for l in legs if l.is_call)
+    if slope >= -1e-9 and min(vals) >= -tol:
+        return "lose"
+    return "gain" if slope <= 1e-9 and max(vals) < -tol else ""
