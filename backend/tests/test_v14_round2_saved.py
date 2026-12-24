@@ -487,10 +487,25 @@ def test_a_result_whose_listing_entry_was_never_written_is_listed(kit, futures, 
         assert record.read_bytes() == whole
 
 
+@pytest.mark.parametrize("left", [lambda was: was[:40], lambda was: "", lambda was: "[]"], ids=["cut off", "empty", "not an entry"])
+def test_a_listing_entry_that_a_power_cut_left_damaged_is_written_again_from_its_record(kit, monkeypatch, left):
+    from strata.api import lib_api
+    monkeypatch.setattr(L, "results_dir", lambda: kit.results.root)
+    rid = kit.call("run_study", {"plan": PLAN, "question": "is it kept?"})["result_id"]
+    record, entry = kit.results.root / f"{rid}.json", kit.results.root / f"{rid}.head.json"
+    whole, was = record.read_bytes(), entry.read_text()
+    entry.write_text(left(was))
+    assert rid in json.dumps(json.loads(lib_api.lib_entries().body)["entries"]) and json.loads(entry.read_text()) == json.loads(was)
+    entry.write_text(left(was))
+    assert [h["result_id"] for h in kit.results.heads()] == [rid] and record.read_bytes() == whole
+
+
 def test_a_record_that_cannot_be_read_gets_no_listing_entry_and_stops_no_list(kit):
     rid = kit.call("run_study", {"plan": PLAN})["result_id"]
     (kit.results.root / "0123456789ab.json").write_text('{"result_id": "0123456789ab", "kind": ')
     assert [h["result_id"] for h in kit.results.heads()] == [rid] and not (kit.results.root / "0123456789ab.head.json").exists()
+    (kit.results.root / "0123456789ab.head.json").write_text("{")
+    assert [h["result_id"] for h in kit.results.heads()] == [rid] and (kit.results.root / "0123456789ab.head.json").read_text() == "{"
 
 
 def test_a_damaged_record_is_said_to_be_damaged_and_its_plan_is_calculated_again(kit):
@@ -529,6 +544,7 @@ def test_a_disk_that_is_full_for_the_listing_entry_does_not_lose_the_result(kit,
     monkeypatch.setattr(T.ResultStore, "_write", full)
     got = kit.call("run_study", {"plan": PLAN})
     assert got["status"] == "confirmed" and not list(kit.results.root.glob("*.head.json"))
+    assert kit.results.heads() == [], "looked for while the disk is still full"
     monkeypatch.setattr(T.ResultStore, "_write", write)
     assert [h["result_id"] for h in kit.results.heads()] == [got["result_id"]]
 

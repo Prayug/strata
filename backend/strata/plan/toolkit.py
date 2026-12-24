@@ -256,24 +256,28 @@ class ResultStore:
             self._write(rid, ".head", head)
         return True
 
-    def complete(self, rid: str | None = None) -> None:
-        """Write the listing entry of every stored record that has none (or of this one), from the record itself. A program that ended between the
-        two files, or a disk that was full for the second, left a result that was handed back when asked for again and was never listed
-        (V14). Only entries that are missing are added; a record that cannot be read is left as it is."""
+    def complete(self, rid: str | None = None, damaged: bool = False) -> None:
+        """Write the listing entry of every stored record that has none (or of this one, also when it has one that is `damaged`), from the record
+        itself. A program that ended between the two files, or a disk that was full for the second, left a result that was handed back when
+        asked for again and was never listed (V14). A record that cannot be read is left as it is, and so is its entry."""
         try:
             names = {e.name for e in os.scandir(self.root)}
         except OSError:
             return
         for name in sorted(names) if rid is None else [f"{rid}.json"]:
             one = name.removesuffix(".json")
-            if name not in names or not RESULT_ID.match(one) or f"{one}.head.json" in names:
+            if name not in names or not RESULT_ID.match(one) or f"{one}.head.json" in names and not damaged:
                 continue
-            with contextlib.suppress(OSError, ValueError, AttributeError):
+            with contextlib.suppress(OSError):  # no room for the entry yet, or a record that cannot be reached now: tried again at the next list
                 at = (str(self.root / name), (self.root / name).stat().st_mtime_ns)
-                if at not in _UNREADABLE:
-                    _UNREADABLE.add(at)  # one that cannot be read is looked at once, not at every list
-                    self._write(one, ".head", _listing(json.loads((self.root / name).read_text())))
-                    _UNREADABLE.discard(at)
+                if at in _UNREADABLE:
+                    continue
+                try:
+                    entry = _listing(json.loads((self.root / name).read_text()))
+                except (ValueError, AttributeError):
+                    _UNREADABLE.add(at)  # a damaged record is looked at once, not at every list
+                    continue
+                self._write(one, ".head", entry)
 
     def note_asked_again(self, rid: str, entry: dict) -> None:
         """Record that a stored result was asked for again (a reference beside it, one JSON line per repeat; the record and its
@@ -338,6 +342,9 @@ class ResultStore:
         out = []
         for f in self.root.glob("*.head.json"):
             h = self._head(f)
+            if h is None:
+                self.complete(f.name.removesuffix(".head.json"), damaged=True)
+                h = self._head(f)
             if h is not None:
                 out.append(h)
         out.sort(key=lambda h: (str(h.get("created") or ""), str(h.get("result_id") or "")), reverse=True)

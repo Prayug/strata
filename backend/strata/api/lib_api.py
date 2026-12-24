@@ -97,7 +97,7 @@ def _cost(v: Optional[float], name: str) -> Optional[float]:
 @router.get("/api/lib/entries")
 def lib_entries(q: Optional[str] = None, kind: Optional[str] = None, limit: int = 200, offset: int = 0):
     from strata.plan.toolkit import ResultStore
-    ResultStore(L.results_dir()).complete()  # a result whose program ended before its listing entry was written is listed from here on (V14)
+    ResultStore(L.results_dir()).heads(None)  # writes the listing entry of a result whose program ended before that, or whose entry is damaged (V14)
     return _answer(lambda: L.entries(q, kind, limit, offset))
 
 
