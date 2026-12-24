@@ -2058,7 +2058,7 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
             r = by.get(it["id"]) or {}
             it["created"], it["engine_version"] = r.get("created"), r.get("engine_version")
             it["run_again_from"] = (r.get("origin") or {}).get("run_again_from") if isinstance(r.get("origin"), dict) else None
-            it["stale"] = stale_of(str(it["id"]), r)
+            it["title"], it["stale"] = W.title(r.get("plan")), stale_of(str(it["id"]), r)
     return out
 
 

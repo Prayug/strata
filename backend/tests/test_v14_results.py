@@ -378,7 +378,7 @@ def test_earlier_bars_stored_later_are_said_and_the_back_month_a_contract_leaves
     m = MarketStore(tmp_path / "market")
 
     def put(series: str, expires: str, starts: list[int]) -> None:
-        """Six evenings of bars (five trade dates and a Monday) from each of these days after Sunday 29 November 2026."""
+        """A week of bars (five trade dates, Monday to Friday) from each of these days after Sunday 29 November 2026."""
         df = pl.concat([_bars(6).with_columns(pl.col("ts") + pl.duration(days=d)) for d in starts]).sort("ts")
         FuturesStore(m).write_bars("synthetic", series, "5m", df, root=series[:2], asset_class="future", series_kind="contract", contract=series,
                                    expiration=expires, synthetic=True, adjustment="none")
@@ -390,16 +390,16 @@ def test_earlier_bars_stored_later_are_said_and_the_back_month_a_contract_leaves
     nq, es = (tk.call("run_study", {"plan": {**every, "symbol": x}})["result_id"] for x in ("NQ", "ES"))
     began = tk.call("run_study", {"plan": ST})["result_id"]
     kept = tk.results.load(es)
-    assert kept["period"]["first"] >= "2026-12-14" and kept["period_data"]["before"] == 5, "the first five trade dates are of the back month"
+    assert kept["period"]["first"] >= "2026-12-14", "the first five trade dates are of the back month"
     assert [stale_now(tk, r) for r in (nq, es, began)] == [None, None, None]
     put("NQZ2026", "2026-12-18", [-7, 0])
     first = tk.results.load(nq)["period"]["first"]
     assert stale_now(tk, nq)["reasons"] == [f"Its period has no first date, and 5 sessions were stored before its first one ({first})."]
     assert stale_now(tk, es) is None and stale_now(tk, began) is None
     without_marks(tk, es)
-    without_marks(tk, nq)
-    assert stale_now(tk, es) is None, "nobody can say of an older one how many were stored before it"
-    assert "may not be the same" in stale_now(tk, nq)["reasons"][0]
+    without_marks(tk, nq)  # older ones, stored without marks
+    assert stale_now(tk, es) is None
+    assert stale_now(tk, nq)["reasons"] == [f"Its period has no first date, and 5 sessions were stored before its first one ({first})."]
 
 
 def test_a_futures_result_on_a_series_built_from_two_contracts_is_judged_by_both(tmp_path):
@@ -419,13 +419,73 @@ def test_a_futures_result_on_a_series_built_from_two_contracts_is_judged_by_both
     assert tk.call("get_result", {"result_id": rid})["stale"] is None
     put_next(24, shift=1.0)  # the later contract only
     assert tk.call("get_result", {"result_id": rid})["stale"]["reasons"] == [
-        "The stored bars of NQH2027 in November and December 2026 are not what they were when this was calculated."]
+        "The stored bars of NQH2027 in December 2026 are not what they were when this was calculated."]
     without_marks(tk, rid)  # one stored before the marks: the series' own fingerprint still tells
     assert "stored again" in tk.call("get_result", {"result_id": rid})["stale"]["reasons"][0]
     put(25)
     put_next(25)
     assert tk.call("get_result", {"result_id": rid})["stale"]["reasons"] == [
         "Its period has no end date, and 1 session was stored after its last one (2026-12-23)."]
+
+
+def test_a_joined_series_that_ends_at_a_missing_contract_is_marked_when_that_one_is_stored_and_not_before(tmp_path):
+    """December 2026, March and September 2027 are stored and June is not: the series ends with the March contract."""
+    from strata.futures import specs, types as FT
+    from strata.futures.store import FuturesStore
+    from tests.test_v13_futures_plan_tools import ST, _bars
+    tk, _ = _futures_kit(tmp_path)
+    fs = FuturesStore(tk.store)
+
+    def put(series: str, expires: str, days: int, later: int = 0) -> None:
+        fs.write_bars("synthetic", series, "5m", _bars(days).with_columns(pl.col("ts") + pl.duration(days=later)), root="NQ", asset_class="future",
+                      series_kind="contract", contract=series, expiration=expires, synthetic=True, adjustment="none")
+        AF.clear()
+    put("NQZ2026", "2026-12-18", 24)
+    put("NQH2027", "2027-03-19", 24)
+    put("NQU2027", "2027-09-17", 12, 42)  # ten trade dates, from 11 January on
+    rid, older = (tk.call("run_study", {"plan": {**ST, "bar_minutes": m}})["result_id"] for m in (5, 15))
+    was = tk.results.load(rid)
+    assert (was["series"]["kind"], was["period"]["last"]) == ("built_continuous", "2026-12-23")
+    rec = without_marks(tk, older)  # one stored before results kept marks, when a joined series was named by every contract stored
+    rec["series"]["fingerprint"] = fs.fingerprint(fs.keys("NQ"), specs.get("NQ", tk.store), FT.Series.model_validate(rec["plan"]["series"]))
+    (tk.results.root / f"{older}.json").write_text(json.dumps(rec))
+    AF.clear()
+    assert [stale_now(tk, r) for r in (rid, older)] == [None, None], "calculated again now, each would be the same"
+    put("NQM2027", "2027-06-18", 5, 98)  # 8 to 12 March; the series goes over to it eight days before the March contract expires, on the 11th
+    for r in (rid, older):
+        assert stale_now(tk, r)["reasons"] == ["Its period has no end date, and 2 sessions were stored after its last one (2026-12-23)."]
+    assert tk.results.load(tk.call("run_study", {"plan": ST})["result_id"])["period"]["last"] == "2027-03-12"
+
+
+def test_a_contract_corrected_on_dates_that_were_read_from_another_one_marks_nothing(tmp_path):
+    """The December contract expires on Friday 18 December 2026 and the series goes over to the March one eight days before, on the 10th."""
+    from strata.futures.store import FuturesStore
+    from tests.test_v13_futures_plan_tools import ST, _bars
+    tk, _ = _futures_kit(tmp_path)
+
+    def put(series: str, expires: str, first: date | None = None, last: date | None = None) -> None:
+        """Both contracts over the same evenings; on the days from `first` to `last` seven points higher."""
+        on = pl.col("ts").dt.date().is_between(first, last) if first else pl.lit(False)
+        df = _bars(24).with_columns([pl.when(on).then(pl.col(c) + 7.0).otherwise(pl.col(c)).alias(c) for c in ("open", "high", "low", "close")])
+        FuturesStore(tk.store).write_bars("synthetic", series, "5m", df, root="NQ", asset_class="future", series_kind="contract", contract=series,
+                                          expiration=expires, synthetic=True, adjustment="none")
+        AF.clear()
+    old, new = ("NQZ2026", "2026-12-18"), ("NQH2027", "2027-03-19")
+    put(*old), put(*new)
+    rid = tk.call("run_study", {"plan": ST})["result_id"]
+    was = tk.results.load(rid)
+    assert was["series"]["kind"] == "built_continuous"
+    for contract, first, last in ((new, date(2026, 12, 1), date(2026, 12, 3)), (old, date(2026, 12, 14), date(2026, 12, 17))):
+        put(*contract, first, last)
+        assert stale_now(tk, rid) is None, (contract, "not read on these dates")
+        again = tk.results.load(tk.call("run_study", {"plan": ST})["result_id"])
+        assert again["result_id"] != rid and again["figures"] == was["figures"]
+        put(*contract)
+    for contract, first, last in ((old, date(2026, 12, 1), date(2026, 12, 3)), (new, date(2026, 12, 14), date(2026, 12, 17))):
+        put(*contract, first, last)
+        assert stale_now(tk, rid)["reasons"] == [f"The stored bars of {contract[0]} in December 2026 are not what they were when this was calculated."]
+        put(*contract)
+    assert stale_now(tk, rid) is None, "with the first prices stored again it is what it was"
 
 
 def test_a_futures_result_whose_bars_were_stored_again_with_other_prices_says_so(tmp_path):
@@ -629,6 +689,42 @@ def test_earlier_option_sessions_mark_a_backtest_that_asks_for_them(tmp_path, mo
     assert [x and x["reasons"] for x in (stale_now(tk, r) for r in ids)] == [[said[0]], [said[1]], None]
 
 
+def test_a_test_on_modeled_prices_is_judged_by_the_days_it_can_be_tested_on(tmp_path):
+    """With a time of day in it those are the days with minute prices; with everything at the close, all days with daily prices."""
+    from tests.test_v11_backtest import DAYS as MINUTES, PREV, make_store as option_store, spot, write_minutes
+    pytest.importorskip("strata.plan.audit")
+    store = option_store(tmp_path / "market")
+
+    def put_minutes(days: list[date]) -> None:
+        """One-minute prices on these days; the same daily prices on every day from February to April 2024."""
+        write_minutes(store, "SPY", days, spot)
+        every = cal.trading_days(date(2024, 2, 1), date(2024, 4, 30))
+        for sym, px in (("SPY", 500.0), ("VIX", 15.0)):
+            store.write_daily(sym, pl.DataFrame({"date": every, "open": px, "high": px + 1, "low": px - 1, "close": px, "volume": 1e6}), provider="import")
+            store.rebuild_manifest(sym)
+        AF.clear()
+    put_minutes([PREV, *MINUTES])
+    tk = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+
+    def ran(at: str, exits: dict, days: int, period: dict) -> str:
+        leg = {"id": "a", "right": "call", "side": "buy", "strike": {"type": "atm"}, "expiration": {"days": days}, "quantity": 1}
+        out = tk.call("run_backtest", {"plan": {"kind": "backtest", "symbol": "SPY", "prices": "modeled", "legs": [leg], "entry": {"at": [at], "max_open": 1}, "exits": exits, "period": period}})
+        assert "error" not in out, out
+        return out["result_id"]
+    timed = {str(p): ran("10:00", {"time": "15:55"}, 0, p) for p in ({}, {"start": "2024-02-01", "end": "2024-04-30"})}
+    closing = ran("close", {"time": "close", "sessions_later": 1}, 7, {})
+    tested = {k: tk.results.load(r)["period"]["tested"] for k, r in {**timed, "closing": closing}.items()}
+    assert {(t["start"], t["end"]) for k, t in tested.items() if k != "closing"} == {(PREV.isoformat(), MINUTES[-1].isoformat())}
+    assert (tested["closing"]["start"], tested["closing"]["end"]) == ("2024-02-01", "2024-04-30")
+    assert [stale_now(tk, r) for r in (*timed.values(), closing)] == [None] * 3, "calculated again now, each would be the same"
+    put_minutes([PREV, *MINUTES, date(2024, 4, 8)])
+    said = [stale_now(tk, r)["reasons"] for r in timed.values()]
+    assert said == [["Its period has no end date, and 1 session was stored after its last one (2024-04-05)."],
+                    ["Its period runs to 2024-04-30, and 1 session was stored after its last one (2024-04-05)."]]
+    assert stale_now(tk, closing)["reasons"] == ["The stored one-minute prices of SPY in April 2024 are not what they were when this was calculated."], (
+        "8 April lies inside its period, and a day's close is taken from its minutes when it has any")
+
+
 def test_a_backtest_stored_before_the_mark_existed_is_judged_by_the_store_s_own_history(tmp_path, monkeypatch):
     from strata.data import store as DS
     tk, store, rid, _ = _backtest_kit(tmp_path)
@@ -653,6 +749,33 @@ def test_a_futures_bar_corrected_inside_a_closed_period_marks_the_result_even_wh
     assert stale_now(tk, ended) is None
     put(12, shift=1.0)
     assert stale_now(tk, ended)["reasons"] == ["The stored bars of NQZ2026 in November and December 2026 are not what they were when this was calculated."]
+
+
+def test_the_finer_bars_a_futures_test_read_mark_it_when_they_are_corrected(tmp_path):
+    """They say what came first inside a bar that holds both the stop and the target, so its trades rest on them too."""
+    from strata.futures.store import FuturesStore
+    from tests.test_v13_futures_plan_tools import BT, ST, _bars
+    tk, _ = _futures_kit(tmp_path)
+
+    def put_minutes(change: float = 0.0) -> None:
+        """Five one-minute bars inside each five-minute one: at its open, up to its high, down to its low, back to its close, and there."""
+        five, legs = _bars(6), [("open", "open"), ("open", "high"), ("high", "low"), ("low", "close"), ("close", "close")]
+        df = pl.concat([five.select((pl.col("ts") + pl.duration(minutes=k)).alias("ts"), pl.col(a).alias("open"), pl.max_horizontal(a, b).alias("high"),
+                                    pl.min_horizontal(a, b).alias("low"), pl.col(b).alias("close"), pl.lit(20.0).alias("volume"), pl.col("open_interest"))
+                        for k, (a, b) in enumerate(legs)]).sort("ts")
+        at = pl.arange(0, df.height, eager=True) == df.height - 2  # one of the last minutes of the last trade date, 4 December
+        FuturesStore(tk.store).write_bars("synthetic", "NQZ2026", "1m", df.with_columns(pl.when(at).then(pl.col("high") + change).otherwise(pl.col("high")).alias("high")),
+                                          root="NQ", asset_class="future", series_kind="contract", contract="NQZ2026", expiration="2026-12-18", synthetic=True, adjustment="none")
+        AF.clear()
+    put_minutes()
+    read, without, study = (tk.call(tool, {"plan": plan})["result_id"] for tool, plan in (("run_backtest", BT), ("run_backtest", {**BT, "finer_bars": False}), ("run_study", ST)))
+    assert [(tk.results.load(r).get("finer") or {}).get("used") for r in (read, without)] == [True, False]
+    assert [stale_now(tk, r) for r in (read, without, study)] == [None] * 3
+    put_minutes(change=5.0)
+    got = stale_now(tk, read)
+    assert got["level"] == "data" and got["reasons"] == ["The stored 1-minute bars of NQZ2026 in December 2026 are not what they were when this was calculated."]
+    assert AF.same_data(tk.results.load(read), tk.store) is False
+    assert stale_now(tk, without) is None and stale_now(tk, study) is None, "they did not read them"
 
 
 def test_the_stored_data_is_looked_at_once_for_each_state_of_it_and_not_for_each_reading(kit, monkeypatch):
@@ -1103,7 +1226,7 @@ def test_a_plan_changed_twice_is_named_by_what_it_does_wherever_it_is_named(chan
         "entry": next(e for e in L.entries()["entries"] if e["ref"] == f"result:{three}")["title"],
         "page": L.result_view(three)["title"],
         "card": L.card_of(L.record(three))["title"],
-        "comparison": next(i for i in L.compare_view([one, three])["items"] if i["id"] == three)["label"],
+        "comparison": next(i for i in L.compare_view([one, three])["items"] if i["id"] == three)["title"],
         "list of research": next(i for i in tk.call("list_research", {"kind": "result"})["items"] if i["ref"] == f"result:{three}")["title"],
         "comparison given to the assistant": next(i for i in tk.call("compare_results", {"result_ids": [one, three]})["comparison"]["results"] if i["result_id"] == three)["label"],
         "a result given to the assistant": tk.call("get_result", {"result_id": three})["title"],
