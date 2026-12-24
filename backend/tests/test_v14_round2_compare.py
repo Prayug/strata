@@ -5,6 +5,7 @@ it out is a day on which it made $0, and the other's profit of that day counts; 
 ranked; counts of days always belong to the stretch they are given for; a name never says another trade than the one tested."""
 from __future__ import annotations
 
+import copy
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -12,8 +13,11 @@ import pytest
 
 from strata.core import calendar as cal
 from strata.plan import compare as CP
+from strata.plan import result as RS
 from strata.plan import sidebyside as S
 from strata.plan import whatif as WF
+from strata.plan import words as W
+from strata.plan.toolkit import PLAN
 from tests.test_v12_compare import _leg, _record, _trade
 
 DAYS = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08", "2024-01-09", "2024-01-10", "2024-01-11", "2024-01-12", "2024-01-16"]
@@ -373,3 +377,168 @@ def test_a_position_held_through_an_early_close_was_open_on_it():
     late = run_("a", {d: 1.0 for d in two if d not in six}, days=two, skipped=[why(EARLY, six)])
     v = S.page([late, run_("b", {d: 0.5 for d in two}, days=two)])
     assert [d for d, s in zip(v["days"]["dates"], v["days"]["state"]["a"]) if s == "x"] == six and v["pairs"][0]["every"]["left_out"] == 6
+
+
+# ------------------------------------------------------------------------------------------------ a name says the trade that was tested
+def L(side: str, right: str, strike: dict | None = None, n: int = 1, id: str = "a", **expires) -> dict:
+    return {"id": id, "side": side, "right": right, "strike": strike or {"type": "atm"}, "expiration": expires or {"days": 0}, "quantity": n}
+
+
+def otm(x: float) -> dict:
+    return {"type": "percent_otm", "percent": x}
+
+
+def off(points: float, leg: str = "a") -> dict:
+    return {"type": "from_leg", "leg": leg, "points": points}
+
+
+def delta(x: float) -> dict:
+    return {"type": "delta", "delta": x}
+
+
+def cond(left, op: str, right) -> dict:
+    return {"type": "compare", "left": left, "op": op, "right": right}
+
+
+GREEN, RED = (cond({"type": "price", "at": {"clock": "09:35"}}, op, "open") for op in (">", "<"))
+UP, DOWN = cond("open", ">", "prev_close"), cond("open", "<", "prev_close")
+MON, TUE = ({"type": "weekday", "days": [d]} for d in ("mon", "tue"))
+
+
+def bt(*legs: dict, **more) -> dict:
+    return {"kind": "backtest", "symbol": "SPY", **({"legs": list(legs)} if legs else {}), "entry": {"at": ["10:00"]}, "exits": {"time": "15:30"}, **more}
+
+
+def two(*positions: tuple, **more) -> dict:
+    """Several positions: (what it holds, its own conditions), what it holds being legs or a number of shares."""
+    made = []
+    for k, (what, when) in enumerate(positions):
+        legs = [x for x in what if isinstance(x, dict)]
+        made.append({"label": f"Position {'ABC'[k]}", "legs": legs, "shares": sum(x for x in what if isinstance(x, int)), "when": when})
+    return bt(positions=made, **more)
+
+
+C, P, SC, SP = L("buy", "call"), L("buy", "put"), L("sell", "call"), L("sell", "put")
+CONDOR = [L("sell", "call", delta(0.3), id="sc"), L("buy", "call", off(5, "sc"), id="lc"), L("sell", "put", delta(0.3), id="sp"), L("buy", "put", off(-5, "sp"), id="lp")]
+FLY = [L("buy", "call", off(-5, "m"), id="lo"), L("sell", "call", n=2, id="m"), L("buy", "call", off(5, "m"), id="hi")]
+
+NAMES = [
+    # one option, and what is held with it
+    (bt(C), "Same-day ATM call"), (bt(P), "Same-day ATM put"), (bt(SC), "Sold same-day ATM call"), (bt(L("sell", "put", otm(1))), "Sold same-day 1% OTM put"),
+    (bt(L("sell", "call", otm(1)), shares=100), "Same-day 1% OTM covered call"),
+    (bt(L("sell", "call", otm(1), 2), shares=100), "100 shares and 2 sold same-day 1% OTM calls"),
+    (bt(L("sell", "call", otm(1)), shares=50), "50 shares and a sold same-day 1% OTM call"),
+    (bt(L("sell", "call", otm(1)), shares=200), "200 shares and a sold same-day 1% OTM call"),
+    (bt(L("buy", "put", otm(1)), shares=100), "Same-day 1% OTM protective put"),
+    (bt(L("buy", "put", otm(1)), shares=300), "300 shares and a bought same-day 1% OTM put"),
+    (bt(C, shares=100), "100 shares and a bought same-day ATM call"), (bt(SP, shares=100), "100 shares and a sold same-day ATM put"),
+    (bt(SP, shares=-100), "100 shares short and a sold same-day ATM put"), (bt(C, shares=-100), "100 shares short and a bought same-day ATM call"),
+    (bt(SC, shares=-100), "100 shares short and a sold same-day ATM call"), (bt(P, shares=-100), "100 shares short and a bought same-day ATM put"),
+    (bt(L("buy", "put", otm(1)), L("sell", "call", otm(1), id="b"), shares=100), "Same-day 1% OTM collar"),
+    (bt(L("buy", "put", otm(2)), L("sell", "call", otm(1), id="b"), shares=100), "Same-day collar, 2% OTM put and 1% OTM call"),
+    (bt(L("sell", "put", otm(1)), L("sell", "call", otm(1), id="b"), shares=100), "100 shares and a sold same-day 1% OTM strangle"),
+    (bt(C, L("buy", "put", id="b"), shares=100), "100 shares and a bought same-day ATM straddle"),
+    (bt(L("buy", "call", n=2)), "2 same-day ATM calls"), (bt(L("sell", "put", delta(0.2), 3)), "Sold 3 same-day 20-delta puts"), (bt(L("sell", "put", delta(0.2), 3, days=7)), "Sold 3 \u00d7 7-day 20-delta puts"),
+    # two options
+    (bt(C, L("buy", "put", off(-5), id="b")), "Same-day strangle, ATM call and put $5 lower"), (bt(SP, L("sell", "call", off(5), id="b")), "Sold same-day strangle, ATM put and call $5 higher"),
+    (bt(C, L("buy", "put", id="b")), "Same-day ATM straddle"), (bt(SC, L("sell", "put", id="b")), "Sold same-day ATM straddle"),
+    (bt(L("buy", "call", n=2), L("buy", "put", id="b")), "Same-day ATM straddle of 2 calls and 1 put"),
+    (bt(L("sell", "call", otm(1)), L("sell", "put", otm(2), id="b")), "Sold same-day strangle, 1% OTM call and 2% OTM put"),
+    (bt(L("buy", "call", otm(1)), L("sell", "put", otm(1), id="b")), "Bought same-day 1% OTM call and sold 1% OTM put"),
+    (bt(SC, L("buy", "put", id="b")), "Sold same-day ATM call and bought ATM put"),
+    (bt(C, L("buy", "put", id="b", days=7)), "Same-day ATM call and 7-day ATM put"),
+    (bt(SC, L("sell", "put", id="b", days=7)), "Sold same-day ATM call and sold 7-day ATM put"),
+    (bt(C, L("buy", "call", otm(1), id="b")), "Same-day ATM call and 1% OTM call"),
+    (bt(C, L("sell", "call", off(5), id="b")), "Bought same-day ATM call spread $5 wide"), (bt(SC, L("buy", "call", off(5), id="b")), "Sold same-day ATM call spread $5 wide"),
+    (bt(C, L("sell", "call", off(5), 2, "b")), "Same-day ATM call ratio spread $5 wide, 1 bought to 2 sold"),
+    (bt(SC, L("buy", "call", off(5), 2, "b")), "Same-day ATM call ratio spread $5 wide, 1 sold to 2 bought"),
+    (bt(SC, L("buy", "call", off(0), id="b", days=7)), "ATM call calendar, sold same-day and bought 7-day"),
+    (bt(C, L("sell", "call", off(0), id="b", days=7)), "ATM call calendar, bought same-day and sold 7-day"),
+    (bt(SC, L("buy", "call", otm(1), id="b", days=7)), "Call diagonal, sold same-day ATM and bought 7-day 1% OTM"),
+    # three and more
+    (bt(*FLY), "Same-day ATM call butterfly $5 wide"), (bt(FLY[0], {**FLY[1], "quantity": 3}, FLY[2]), "Same-day ATM 1-3-1 call butterfly $5 wide"),
+    (bt(FLY[0], FLY[1], L("buy", "call", off(10, "m"), id="hi")), "Same-day ATM broken-wing call butterfly"),
+    (bt(C, L("sell", "call", off(5), id="b"), L("sell", "call", off(10), id="c")), "Bought same-day ATM call, sold call $5 higher and sold call $10 higher"),
+    (bt(L("buy", "call", off(-5, "b")), L("sell", "call", id="b"), L("sell", "put", id="c")), "Same-day 3-leg position, 1 bought and 2 sold"),   # two strikes of their own: "$5 lower" than which?
+    (bt(*CONDOR), "Same-day 30-delta iron condor $5 wide"),
+    (bt(*CONDOR[:2], *({**l, "quantity": 2} for l in CONDOR[2:])), "Same-day 30-delta iron condor $5 wide of 1 call spread and 2 put spreads"),
+    (bt(*CONDOR[:2], *({**l, "expiration": {"days": 7}} for l in CONDOR[2:])), "30-delta iron condor $5 wide, same-day calls and 7-day puts"),
+    (bt(*CONDOR, L("sell", "call", otm(3), id="x")), "Same-day 5-leg position, 2 bought and 3 sold"),
+    # when it ends: trading sessions are not calendar days
+    (bt(L("buy", "call", days=5)), "5-day ATM call"), (bt(L("buy", "call", sessions=5)), "5-session ATM call"), (bt(L("sell", "call", sessions=1)), "Sold next-session ATM call"),
+    # two positions: both opened at every entry, unless their conditions leave out each other
+    (two(([C], []), ([P], [])), "Same-day ATM call and ATM put, two positions"), (two(([SC], []), ([P], [])), "Sold same-day ATM call and bought ATM put, two positions"),
+    (two(([C], [GREEN]), ([P], [])), "Same-day ATM call after a green 5-minute candle and ATM put at every entry"),
+    (two(([C], [UP]), ([P], [UP])), "Same-day ATM call and ATM put, both after a gap up"),
+    (two(([C], [UP]), ([P], [DOWN])), "Same-day ATM call after a gap up or ATM put after a gap down"),
+    (two(([C], [UP]), ([P], [MON])), "Same-day ATM call after a gap up and ATM put on Mondays"),
+    (two(([C], [MON]), ([P], [TUE])), "Same-day ATM call on Mondays or ATM put on Tuesdays"),
+    (two(([SC], [UP]), ([SP], [DOWN])), "Sold same-day ATM call after a gap up or sold ATM put after a gap down"),
+    (two(([SC], [GREEN]), ([P], [RED])), "Sold calls after a green 5-minute candle or bought puts after a red 5-minute candle"),   # the full words are too long with "same-day ATM"
+    (two(([C], [GREEN]), ([P], [RED])), "Same-day ATM call after a green 5-minute candle, put after a red one"),
+    (two(([L("sell", "call", otm(1)), 100], []), ([P], [UP])), "Same-day 1% OTM covered call at every entry and ATM put after a gap up"),
+    (two(([C, 100], [UP]), ([P], [DOWN])), "100 shares and a bought same-day ATM call after a gap up, or bought ATM put after a gap down"),
+    (two(([C], [UP]), ([SP], [DOWN]), ([SC], [MON])), "3 positions (bought ATM call, sold ATM put, sold ATM call), each on its own condition"),
+    (two(([C], [UP]), ([SP], [DOWN]), ([SC], [])), "3 positions (bought ATM call, sold ATM put, sold ATM call), 2 of them on a condition"),
+    (two(([C], [UP]), ([SP], [UP]), ([SC], [UP])), "3 positions (bought ATM call, sold ATM put, sold ATM call), all after a gap up"),
+    (two(([C], []), ([SP], []), ([SC], [])), "3 positions (bought ATM call, sold ATM put, sold ATM call)"),
+]
+
+
+def named(p: dict) -> str:
+    return W.title(RS.plan_json(PLAN.validate_python(p)))
+
+
+@pytest.mark.parametrize("plan, name", NAMES, ids=[n for _, n in NAMES])
+def test_a_name_says_the_trade_that_was_tested(plan, name):
+    assert named(plan) == f"SPY: {name}, 10:00 to 15:30"
+
+
+def test_no_two_of_these_trades_share_a_name_and_none_leaves_out_what_was_sold_or_held():
+    names = [named(p) for p, _ in NAMES]
+    assert len(NAMES) >= 40 and len(set(names)) == len(names)
+    whole = ("covered call", "protective put", "collar")                         # words that say the shares themselves
+    known = (*whole, "spread", "condor", "butterfly", "calendar", "diagonal")   # words for a trade with a sold part of its own
+    for (p, _), name in zip(NAMES, names):
+        for x in p.get("positions") or [p]:
+            if n := abs(x.get("shares") or 0):
+                assert f"{n} shares" in name or any(w in name for w in whole), name
+                assert "short" in name.lower() if x["shares"] < 0 else "short" not in name.lower(), name
+            if any(l["side"] == "sell" for l in x.get("legs") or []):
+                assert "sold" in name.lower() or any(w in name for w in known), name
+            elif x.get("legs"):
+                assert "sold" not in name.lower() or "bought" in name.lower() or len(p.get("positions") or []) > 1, name
+
+
+def test_one_trade_written_in_two_ways_has_one_name():
+    first, second = L("sell", "call", off(5), id="b"), L("sell", "call", off(10), id="c")
+    assert named(bt(C, first, second)) == named(bt(C, first, {**second, "strike": off(5, "b")}))
+
+
+def test_a_name_changes_when_a_condition_a_position_or_the_shares_are_taken_away():
+    for p, _ in NAMES:
+        name = named(p)
+        for k, x in enumerate(p.get("positions") or []):
+            left = [y for j, y in enumerate(copy.deepcopy(p["positions"])) if j != k]
+            fewer = {**p, "positions": left} if len(left) > 1 else bt(*left[0]["legs"], shares=left[0]["shares"], entry={"at": ["10:00"], "where": left[0]["when"]})   # one position alone is written at the top of a plan
+            assert named(fewer) != name, name
+            if x["when"]:
+                loose = copy.deepcopy(p)
+                loose["positions"][k]["when"] = []
+                assert named(loose) != name, name
+        if p.get("shares") and p.get("legs"):
+            assert named({**p, "shares": 0}) != name and named({**p, "shares": -p["shares"]}) != name, name
+        for l in range(len(p.get("legs") or [])):
+            other = copy.deepcopy(p)
+            other["legs"][l]["side"] = "sell" if other["legs"][l]["side"] == "buy" else "buy"
+            assert named(other) != name, name
+        only = named({**p, "entry": {"at": ["10:00"], "where": [MON]}})
+        assert only != name and "Mondays" in only, only
+
+
+def test_a_label_never_leads_a_name_when_the_plan_can_be_read():
+    """Both positions carry the label of a plan they no longer are. The words are too long for the whole, and still come from the plan."""
+    p = two(([L("buy", "call", otm(0.4))], [GREEN, UP, cond({"type": "price", "at": {"clock": "09:50"}}, ">", "prev_close")]), ([L("sell", "put", otm(0.4))], [RED, DOWN]), exits={"time": "15:30", "profit_target": {"percent": 50}, "stop_loss": {"percent": 50}})
+    p["positions"][0]["label"], p["positions"][1]["label"] = "Put after a weak open", "Call after a strong open"
+    name = named(p)
+    assert "weak open" not in name and "strong open" not in name and "sold" in name and "bought" in name, name
