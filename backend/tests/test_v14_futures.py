@@ -1165,3 +1165,69 @@ def test_why_the_same_entries_cannot_be_compared_is_said_in_words(kept_results):
     put(fs, "import", "NQZ2026", DAYS[2:4])
     assert "Run it again" in why(good)
     assert ask.get("/api/futures/results/000000000000/same-entries").status_code == 404
+
+
+# ----------------------------------------------------------------------------- futures results side by side
+def test_two_futures_backtests_are_compared_by_trade_date_with_all_their_costs(kept_results):
+    """The dates of the case worked out by hand above. A is long on all four: 1592, -818, -28, 1172. B is short on the Monday and the Wednesday: -818, -28."""
+    from strata.plan import compare, sidebyside
+    m, _, save = kept_results
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", four_dates(), series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(size={"contracts": 2}, costs={"commission_per_side": 2.0, "slippage_ticks": 1})
+    a, b = save(plan, "long every day"), save({**plan, "direction": "short", "weekdays": ["mon", "wed"]}, "short on two days")
+    v = compare.view([a, b])
+    x, y = a["result_id"], b["result_id"]
+    full, both = v["scopes"]["full"], v["scopes"]["common"]
+    assert (full["sessions"], full["first"], full["last"]) == (4, "2026-11-02", "2026-11-05") and [i["sessions"] for i in v["items"]] == [4, 2]
+    assert (full["items"][x]["net"], full["items"][x]["costs"], full["items"][x]["before_costs"]) == (1918, 102, 2020)
+    assert (full["items"][y]["net"], full["items"][y]["costs"], full["items"][y]["before_costs"]) == (-846, 56, -790)
+    assert both["sessions"] == 2 and (both["items"][x]["net"], both["items"][y]["net"]) == (1592 - 28, -846)
+    assert v["pairs"][0]["n"] == 2 and v["pairs"][0]["mean_difference"] == ((1592 + 818) + (-28 + 28)) / 2
+    assert v["items"][0]["what"].startswith("Buy at 09:30") and v["items"][0]["costs_setting"]["commission_per_contract"] == 2.0 and v["items"][0]["costs_setting"]["slippage_ticks"] == 1
+    assert v["sets"]["strategies"][0]["what"] == "Different rules at the same costs ($2.00 a contract a side and 1 tick of slippage)." and v["cost_grid"] is None
+    assert v["items"][0]["recost"]["ok"] is False and "new run" in v["items"][0]["recost"]["why"]
+    assert any("begins at 18:00 New York time the evening before" in n for n in v["notes"])
+    # over every date both were tested on: nothing made on a date a plan chose to stay out
+    e = sidebyside.page([compare.as_compared(r) for r in (a, b)])["pairs"][0]["every"]
+    assert (e["days"], e["total_difference"], e["left_out"], e["both"], e["a_only"]) == (4, 1918 + 846, 0, 2, 2)
+    # the assumed commission is said as it was charged
+    assumed = save({**plan, "costs": {}})
+    assert compare.costs_setting(assumed)["commission_per_contract"] == NQ.commission_per_side
+    with pytest.raises(ValueError, match="cannot be set side by side"):
+        compare.view([a, {**b, "result_id": "ffffffffffff", "asset_class": None}])
+
+
+def test_a_date_on_which_a_futures_plan_could_not_trade_is_left_out_of_the_comparison_and_counted(kept_results):
+    from strata.plan import compare, sidebyside
+    m, _, save = kept_results
+    f = four_dates()
+    gone = datetime(2026, 11, 3, 10, 0, tzinfo=NY).astimezone(timezone.utc)  # no bars from 10:00 to 10:30 on the second date
+    f = f.filter(~pl.col("ts").is_between(gone, gone + timedelta(minutes=25)))
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", f, series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(size={"contracts": 2}, costs={"commission_per_side": 2.0, "slippage_ticks": 1})
+    a, b = save(plan, "at 09:30"), save({**plan, "entry": at("10:00")}, "at 10:00")
+    assert b["skipped_dates"] == {"no_bar": ["2026-11-03"]} and [t["trade_date"] for t in b["_trades"]] == ["2026-11-02", "2026-11-04", "2026-11-05"]
+    page = sidebyside.page([compare.as_compared(r) for r in (a, b)])
+    e = page["pairs"][0]["every"]
+    assert (e["days"], e["left_out"]) == (3, 1) and page["items"][1]["could_not"] == {"count": 1, "reasons": [{"words": "no bar near the time", "count": 1}]}
+    # at 10:00 the price is where it stays: each trade there costs two ticks, 20 dollars, and 8 of commission
+    assert e["total_difference"] == (1592 + 28) + (-28 + 28) + (1172 + 28)
+    # a record made before the dates were kept says how many, not when, so only the dates both traded are compared
+    old = {k: v for k, v in b.items() if k != "skipped_dates"}
+    assert sidebyside.page([compare.as_compared(r) for r in (a, old)])["pairs"][0]["every"] is None
+
+
+def test_a_futures_trade_held_overnight_counts_on_the_date_it_was_entered(kept_results):
+    from strata.plan import compare
+    m, _, save = kept_results
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", four_dates(), series_kind="contract", adjustment="none", source_stamp="start")
+    held = backtest(entry=at("16:00"), exits={"overnight": True, "max_minutes": 180}, weekdays=["mon", "tue"])  # out at 20:00 New York, on the next trade date
+    a, b = save(held, "held"), save({**held, "direction": "short"}, "held short")
+    assert [(t["entry_trade_date"], t["trade_date"]) for t in a["_trades"]] == [("2026-11-02", "2026-11-03"), ("2026-11-03", "2026-11-04")]
+    v = compare.view([a, b])
+    assert [d for d, _ in v["scopes"]["full"]["items"][a["result_id"]]["equity"]] == ["2026-11-02", "2026-11-03"]
+    assert v["pairs"][0]["lag"] == 0  # each was closed before the next one was opened
+    assert any("held past the session" in n for n in v["notes"])
+    longer = {**held, "entry": at("10:00"), "exits": {"overnight": True, "max_minutes": 1500}, "account": {"max_open_trades": 2}}  # to 11:00 the next day
+    v = compare.view([save(longer, "longer"), save({**longer, "direction": "short"}, "longer short")])
+    assert v["pairs"][0]["n"] == 2 and v["pairs"][0]["lag"] == 1  # the first was open when the second was opened, so the two dates share a move

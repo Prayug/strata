@@ -167,6 +167,10 @@ def _backtest(rec, node, frame, info, spec, fs, read) -> None:
     rec["status"] = "confirmed" if cons.get("trades") else "empty"
     rec["figures"] = figs
     rec["entries"] = {"due": cons.get("entries_due", 0), "traded": len(cons.get("trades") or []), "skipped": dict(cons.get("skipped_counts") or {})}
+    on: dict[str, set] = {}
+    for s in cons.get("skipped") or []:
+        on.setdefault(s["reason"], set()).add(s["trade_date"])
+    rec["skipped_dates"] = {k: sorted(v) for k, v in sorted(on.items())}  # a comparison leaves out the dates on which a plan could not trade
     rec["bounds"] = {"net_pnl_optimistic": figs.get("net_pnl_optimistic"), "win_rate_percent_optimistic": figs.get("win_rate_percent_optimistic")}
     rec["ambiguous"] = cons.get("ambiguous") or {}
     rec["_trades"] = cons.get("trades") or []
