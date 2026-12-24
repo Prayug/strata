@@ -27,6 +27,7 @@ IDEA = 300        # letters of the idea in the owner's words
 DRAWS = 4000      # what later trades like the past ones would come to: draws of the past trades
 LATE = 600        # seconds: the minute bars of a whole session begin and end no further than this from its open and its close
 SOON = 5          # a session whose prices are not all here is waited for while fewer than this many later ones are stored
+LATER = "whether it counts is only known"
 TRIES = 30        # calculations one look makes at most to find the sessions whose two calculations do not agree
 
 
@@ -43,6 +44,99 @@ def cannot(rec: dict) -> str | None:
     if c is None:
         return "Only a question answered with one share of days, or a strategy, can be followed."
     return None
+
+
+def _over(rec: dict, label: str | None) -> str | None:
+    """Why no later day can be among those a plan is about, or None: it names its days one by one, or years that are past."""
+    plan = rec.get("plan") or {}
+    group = next((g for g in plan.get("groups") or [] if g.get("label") == label), {})
+    if any(x.get("type") == "dates" for x in _parts(plan)):
+        return "It names its days one by one, and no later day is on that list. Ask the question with a rule that says which days count, and follow that answer."
+    where = [*(plan.get("where") or []), *(group.get("where") or []), *((plan.get("entry") or {}).get("where") or [])]
+    year = _first().year
+    if where and all(any(_in_year(c, y) is False for c in where) for y in range(year, year + 10)):
+        return "It is about years that are over, so no later day can count. Ask the question without the year, and follow that answer."
+    return None
+
+
+def _parts(x: Any):
+    """Every part of a plan that has a type, at any depth."""
+    if isinstance(x, dict):
+        if x.get("type"):
+            yield x
+        x = list(x.values())
+    for v in x if isinstance(x, list) else ():
+        yield from _parts(v)
+
+
+def _number(x: Any) -> float | None:
+    x = x.get("value") if isinstance(x, dict) and x.get("type") == "number" else x
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def _in_year(c: dict, year: int) -> bool | None:
+    """What a condition says of the days of a year where the year alone decides it; None where it does not."""
+    is_year = lambda v: isinstance(v, dict) and v.get("type") == "calendar" and v.get("field") == "year"  # noqa: E731
+    kind = c.get("type")
+    if kind in ("all", "any"):
+        said = [_in_year(x, year) for x in c.get("of") or []]
+        return False if False in said and kind == "all" else True if True in said and kind == "any" else said[0] if len(set(said)) == 1 else None
+    if kind == "not":
+        x = _in_year(c.get("of") or {}, year)
+        return None if x is None else not x
+    if kind == "between" and is_year(c.get("value")):
+        a, b = _number(c.get("low")), _number(c.get("high"))
+        return None if a is None or b is None else a <= year <= b
+    if kind == "compare" and (is_year(c.get("left")) or is_year(c.get("right"))):
+        a, b = (year if is_year(c.get(k)) else _number(c.get(k)) for k in ("left", "right"))
+        return None if a is None or b is None else {">": a > b, ">=": a >= b, "<": a < b, "<=": a <= b, "==": a == b, "!=": a != b}[c["op"]]
+    return None
+
+
+def _refused(rec: dict) -> dict | None:
+    """What an offer says where this answer cannot be followed: {"can": False, "why", "again"}; `again`: it has to be run again first."""
+    if why := cannot(rec) or _over(rec, (_asked(rec) or {}).get("group") if rec.get("kind") != "backtest" else None):
+        return {"can": False, "why": why, "again": False}
+    stale = L.stale_of(str(rec.get("result_id") or ""), rec) if rec.get("result_id") else None
+    if stale and stale.get("level") in ("affected", "data", "recheck"):
+        return {"can": False, "why": f"This answer is out of date, and it would be judged against its old figures. {stale['reasons'][0]} Run it again first, and follow the new answer.", "again": True}
+    if why := _unbeatable(past(rec)):
+        return {"can": False, "why": why, "again": False}
+    return None
+
+
+SURE = 99.0  # percent of the other days: from here on there is nothing left to beat
+
+
+def _unbeatable(p: dict) -> str | None:
+    if p["of"] != "days":
+        return None
+    x = p.get("against") or p.get("others") or {}
+    if x.get("percent") is None or x["percent"] < SURE:
+        return None
+    share = "every one" if x["k"] == x["n"] else f"{x['k']:,} of {x['n']:,} ({x['percent']:.1f}%)"
+    who = f"“{W._cap(x['label'])}” was right on {share} of the same days" if p.get("against") else f"It came out so on {share} of the other days too"
+    return f"{who}, so there is nothing to beat, and later days could not show that there is something in it."
+
+
+PRICES = ("open", "close", "price", "period_close")
+MIRROR = {">": "<", "<": ">", ">=": "<=", "<=": ">="}
+
+
+def _even(x: Any) -> bool:
+    """Whether an outcome is up against down: one price above or below another, or a guess of the direction together with its mirror image. Only
+    then is it right on half of the days if there is nothing in it."""
+    if not isinstance(x, dict):
+        return False
+    if x.get("type") == "compare":
+        a, b = x.get("left") or {}, x.get("right") or {}
+        moves = lambda v: isinstance(v, dict) and v.get("type") == "change" and all((v.get(k) or {}).get("type") in PRICES for k in ("from", "to"))  # noqa: E731
+        priced = lambda v: isinstance(v, dict) and v.get("type") in PRICES  # noqa: E731
+        return x.get("op") in MIRROR and ((priced(a) and priced(b)) or (moves(a) and _number(b) == 0) or (moves(b) and _number(a) == 0))
+    if x.get("type") == "any" and len(x.get("of") or []) == 2:
+        one, two = ((y.get("of") if y.get("type") == "all" else [y]) for y in x["of"])
+        return all(_even(c) and c.get("type") == "compare" for c in one) and [{**c, "op": MIRROR[c["op"]]} for c in one] == two
+    return False
 
 
 def _groups(rec: dict) -> dict[str, dict]:
@@ -97,16 +191,21 @@ def past(rec: dict) -> dict:
         o = ((rec.get("figures") or {}).get("measure") or {}).get("against_other_sessions") or {}
         if o.get("other_n"):
             out["others"] = {"k": o["other_k"], "n": o["other_n"], "percent": o["other_percent"]}
+    # the share of days on which it would be right if there were nothing in it, whatever it is asked to beat
+    plan = rec.get("plan") or {}
+    outcome = (next((g.get("measure") for g in plan.get("groups") or [] if g.get("label") == who["group"]), None) or plan.get("measure") or {}).get("outcome")
+    out["nothing"] = out["others"]["percent"] if out.get("others") else 50.0 if _even(outcome) else None
     return out
 
 
 def _bar(p: dict) -> dict:
-    """What it has to beat unless the owner says otherwise: the rule it was compared with on the same days; else what the other days did; else half."""
+    """What it has to beat unless the owner says otherwise: the rule it was compared with on the same days; else what the other days did. A question
+    about every day has no other days: half of them where it is up against down, and else a share the owner has to name (None)."""
     if p["of"] == "trades":
         return {"than": "level", "above": 0.0}
     if p.get("against"):
         return {"than": "other", "above": round(p["against"]["percent"], 1)}
-    return {"than": "level", "above": round((p.get("others") or {}).get("percent") or 50.0, 1)}
+    return {"than": "level", "above": None if p.get("nothing") is None else round(p["nothing"], 1)}
 
 
 # ------------------------------------------------------------------------------------------------ what so many days can show
@@ -144,37 +243,51 @@ def _ahead(n: int, first: float, second: float) -> float:
 
 def chance(rec: dict, judge: dict) -> dict:
     """How often it would hold up over that many later days or trades, if they are like the past ones (`as_before`), and if there is nothing in
-    it (`by_luck`: right as often as what it has to beat; trades that make exactly the level on average)."""
+    it (`by_luck`): right as often as the other days came out so, whatever share it is asked to beat; two rules that are right equally often;
+    trades that make $0 on average after costs. None where nothing says how often that would be."""
     n, p = int(judge["after"]), past(rec)
     if p["of"] == "trades":
         import numpy as np
         pnl = np.array([float(t.get("pnl") or 0) for t in I._trades(rec)])
         got = pnl[np.random.default_rng(1).integers(0, len(pnl), (DRAWS, n))].mean(axis=1)
-        return {"as_before": float((got > judge["above"] + 1e-9).mean()), "by_luck": float((got - pnl.mean() > 1e-9).mean())}
+        return {"as_before": float((got > judge["above"] + 1e-9).mean()), "by_luck": float((got - pnl.mean() > judge["above"] + 1e-9).mean())}
     if judge["than"] == "other":
         x = p["against"]
         a, b = x["only_first"] / x["same_days"], x["only_second"] / x["same_days"]
         return {"as_before": _ahead(n, a, b), "by_luck": _ahead(n, (a + b) / 2, (a + b) / 2)}
     k = _needs(n, judge["above"])
-    return {"as_before": _tail(n, k, p["percent"] / 100), "by_luck": _tail(n, k, judge["above"] / 100)}
+    return {"as_before": _tail(n, k, p["percent"] / 100), "by_luck": None if p.get("nothing") is None else _tail(n, k, p["nothing"] / 100)}
 
 
 def _judge(p: dict, after: Any, than: Any, above: Any) -> dict:
-    """What it is judged on, from what the owner chose; what was not chosen is the usual."""
+    """What it is judged on, from what the owner chose; what was not chosen is the usual. `above` stays None where there is no usual share and
+    none was named."""
     usual = _bar(p)
     than = than or usual["than"]
     if than not in ("other", "level") or (than == "other" and not p.get("against")):
         raise L.LibraryError("invalid", "It can be held against a level, or against the rule it was compared with where there is one.")
-    try:
-        n = AFTER[p["of"]] if after in (None, "") else int(after)
-        level = usual["above"] if above in (None, "") else float(above)
-    except (TypeError, ValueError):
-        raise L.LibraryError("invalid", "The number to judge it after and the level it has to beat are numbers.") from None
-    if not FEWEST <= n <= MOST:
-        raise L.LibraryError("invalid", f"It is judged after {FEWEST} to {MOST:,} {p['of']}.")
-    if not math.isfinite(level) or (p["of"] == "days" and not 0 <= level < 100) or abs(level) > 1e6:
+    n = _typed(after, f"How many {p['of']} it is judged after", AFTER[p["of"]])
+    level = _typed(above, "The share it has to beat" if p["of"] == "days" else "The average it has to beat", usual["above"])
+    if not FEWEST <= n <= MOST or n != int(n):
+        raise L.LibraryError("invalid", f"It is judged after {FEWEST} to {MOST:,} {p['of']}." if n == int(n) else f"It is judged after a whole number of {p['of']}, from {FEWEST} to {MOST:,}.")
+    if level is not None and ((p["of"] == "days" and not 0 <= level < 100) or abs(level) > 1e6):
         raise L.LibraryError("invalid", "The share it has to beat is 0% to under 100%." if p["of"] == "days" else "The average it has to beat is an amount of dollars a trade.")
-    return {"of": p["of"], "after": n, "than": than, "above": None if than == "other" else level}
+    return {"of": p["of"], "after": int(n), "than": than, "above": None if than == "other" else level}
+
+
+def _typed(x: Any, what: str, usual: float | None) -> float | None:
+    if x in (None, ""):
+        return usual
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        v = math.nan
+    if not math.isfinite(v):
+        raise L.LibraryError("invalid", f"{what} is a number, written with a point and without a comma: 2.5, not 2,5.")
+    return v
+
+
+NO_BAR = "It was asked about every day, so there are no other days it could be better than. Say what share of days it has to beat."
 
 
 def _record(rid: str) -> dict:
@@ -187,14 +300,16 @@ def _record(rid: str) -> dict:
 def offer(rid: str, after: Any = None, than: Any = None, above: Any = None) -> dict:
     """GET /api/follow/offer/{rid}: whether this answer can be followed and, for what it would be judged on, what that can show."""
     rec = _record(rid)
-    if why := cannot(rec):
-        return {"can": False, "why": why}
+    held = next((e["id"] for e in _all() if e["status"] == "active" and e["config"].get("source") == rid), None)
+    if no := _refused(rec):
+        return {**no, "held": held}
     p = past(rec)
     j = _judge(p, after, than, above)
     share = p["n"] / p["sessions"] if p.get("sessions") else None
-    held = next((e for e in _all() if e["status"] == "active" and e["config"].get("source") == rid), None)
-    return {"can": True, "why": None, "idea": _idea(rec), "past": p, "judge": j, "usual": _bar(p), "rule": rule(j, _asked(rec) if p["of"] == "days" else None),
-            "chance": chance(rec, j), "weeks": math.ceil(j["after"] / share / 5) if share else None, "costs": costs(rec), "first": _first().isoformat(), "held": held and held["id"]}
+    named = j["than"] == "other" or j["above"] is not None
+    return {"can": True, "why": None, "idea": _idea(rec), "past": p, "judge": j, "usual": _bar(p), "rule": rule(j, _asked(rec) if p["of"] == "days" else None) if named else None,
+            "chance": chance(rec, j) if named else None, "ask": None if named else NO_BAR, "weeks": math.ceil(j["after"] / share / 5) if share else None, "costs": costs(rec),
+            "first": _first().isoformat(), "held": held}
 
 
 def _idea(rec: dict) -> str:
@@ -241,11 +356,14 @@ def start(rid: str, idea: str | None = None, after: Any = None, than: Any = None
     """Freeze it. The same plan judged in the same way is not frozen a second time while the first is still followed."""
     from strata.research import forward as FW
     rec = _record(rid)
-    if why := cannot(rec):
-        raise L.LibraryError("invalid", why)
+    if no := _refused(rec):
+        raise L.LibraryError("invalid", no["why"])
     p = past(rec)
     who = _asked(rec) if p["of"] == "days" else None
-    config = {"plan": {k: v for k, v in rec["plan"].items() if k != "period"}, "source": rid, "judge": _judge(p, after, than, above), **(who or {})}
+    judge = _judge(p, after, than, above)
+    if judge["than"] == "level" and judge["above"] is None:
+        raise L.LibraryError("invalid", NO_BAR)
+    config = {"plan": {k: v for k, v in rec["plan"].items() if k != "period"}, "source": rid, "judge": judge, **(who or {})}
     mark, found = lambda c: FW._hash({k: v for k, v in c.items() if k != "source"}), []
 
     def same(rows: list[dict]) -> str | None:
@@ -361,7 +479,7 @@ def _ready(node, days: list[date], store, sealed: set[str], lacks: dict[date, st
     if wait:
         first = next((d for i, d in enumerate(ready) if i + wait >= len(ready) and d.isoformat() not in sealed), None)
         if first is not None:
-            held, ready = (first, f"whether it counts is only known {W._n(wait, 'session')} later"), [d for d in ready if d < first]
+            held, ready = (first, f"{LATER} {W._n(wait, 'session')} later"), [d for d in ready if d < first]
     return ready, held
 
 
@@ -482,7 +600,7 @@ def _write(ex: dict, rep: dict, days: list[date], store) -> None:
         put(have[bad:i], lost, None, replay=False)
         led = FW.ledger(eid)
         sealed = {e["session"] for e in led if e["kind"] == "session"}
-    rep["held"] = held and {"date": held[0].isoformat(), "why": held[1]}
+    rep["held"] = held and {"date": held[0].isoformat(), "why": held[1], "soon": held[1].startswith(LATER)}  # soon: only a later session is waited for
     rep["awaiting_data"] = [d.isoformat() for d in days if d.isoformat() not in sealed][-60:]
 
 
@@ -753,7 +871,7 @@ def stands(ex: dict) -> dict:
                  "missing": sorted({e["session"] for e in gone if e["key"].startswith("session|")}), "left_out": sorted(left, key=lambda x: x["date"]),
                  "late": sorted({r["session"] for r in revised if r["what"] == "appeared"} & absent),
                  "not_taken": [{"date": e["session"], "why": str(e["body"].get("reason") or "")} for e in led if e["kind"] == "signal" and not e["key"].startswith(FW.OPEN)],
-                 "revisions": revised[-100:], "updated": next((e["body"].get("now") for e in reversed(led) if e["kind"] == "engine_change"), None)}
+                 "revisions": revised[-100:], "updated": next((e["body"].get("from_session") for e in reversed(led) if e["kind"] == "engine_change"), None)}
     if j["of"] == "trades":
         pnl = [float(e["body"]["pnl"]) for e in first]
         avg = math.fsum(pnl) / n if n else None

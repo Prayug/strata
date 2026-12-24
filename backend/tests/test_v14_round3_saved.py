@@ -2,6 +2,7 @@
 without its trade, two looks at one moment write one record."""
 from __future__ import annotations
 
+import math
 import threading
 from datetime import date, datetime, timedelta, timezone
 
@@ -9,6 +10,7 @@ import polars as pl
 import pytest
 
 from strata.core import calendar as cal
+from strata.plan import affected as AF
 from strata.plan import follow as F
 from strata.plan import library as L
 from strata.research import forward as FW
@@ -196,7 +198,7 @@ def test_a_day_without_option_trades_is_waited_for_and_then_named(world):  # noq
     at(world, gone)
     _hide(world, AFTER[i + 1:14])
     one = F.look(made, world.store)
-    assert one["last"] == AFTER[i - 1].isoformat() and one["held_back"] == {"date": gone.isoformat(), "why": "no option trades were stored"} and one["missing"] == []
+    assert one["last"] == AFTER[i - 1].isoformat() and one["held_back"] == {"date": gone.isoformat(), "why": "no option trades were stored", "soon": False} and one["missing"] == []
     _show(world)
     at(world, AFTER[13])
     one = F.look(made, world.store)
@@ -281,7 +283,7 @@ def test_days_whose_two_calculations_disagree_are_named_and_the_record_goes_on(w
     lines = _disagree(monkeypatch, world, [AFTER[5]])
     world.later(AFTER[8])
     one = F.look(made, world.store)
-    assert one["last"] == AFTER[4].isoformat() and one["held_back"] == {"date": AFTER[5].isoformat(), "why": "its two calculations do not agree"}, "it may still be put right"
+    assert one["last"] == AFTER[4].isoformat() and one["held_back"] == {"date": AFTER[5].isoformat(), "why": "its two calculations do not agree", "soon": False}, "it may still be put right"
     world.later(AFTER[13])
     one = F.look(made, world.store)
     assert one["missing"] == [AFTER[5].isoformat()] and one["sessions"] == 14 and one["failed"] is None and one["state"] in ("passed", "failed")
@@ -299,3 +301,112 @@ def test_an_exit_is_matched_by_the_moment_of_its_entry_when_the_strike_moved(wor
     FW._reconcile(ex, [d], {d}, [{"session": d.isoformat(), "kind": "fill", "key": old, "body": {"time": f"{d}T09:35:00-04:00", "legs": []}}], {})
     trade = {"strategy": "the position", "signal_ts": F._stamp(d.isoformat(), 575), "entry_date": d.isoformat(), "exit_time": f"{AFTER[1]}T15:30:00-04:00", "exit_reason": "time_exit", "pnl": 5.0, "legs": [{"side": "buy", "right": "C", "strike": 501.0, "expiration": str(d)}]}
     assert F._trade_key(trade) == F._head(old), "the strike is not part of the key, and a record that names it is read all the same"
+
+
+# ------------------------------------------------------------------------------------------------ 4: what luck alone would do
+def _binomial(n: int, least: int, p: float) -> float:
+    return sum(math.comb(n, k) * p ** k * (1 - p) ** (n - k) for k in range(least, n + 1))
+
+
+def test_the_chance_of_luck_does_not_move_with_the_bar_the_owner_chooses(world):  # noqa: F811
+    """If there is nothing in it, the days that count come out as the other days do; a higher bar is reached by luck less often, not as often."""
+    rid = world.ask(SHARE)
+    o = F.offer(rid, 40)
+    others = o["past"]["others"]["percent"]
+    assert o["chance"]["by_luck"] == pytest.approx(_binomial(40, F._needs(40, o["judge"]["above"]), others / 100))
+    high = F.offer(rid, 40, "level", 75)
+    assert high["chance"]["by_luck"] == pytest.approx(_binomial(40, 31, others / 100)) and high["chance"]["by_luck"] < o["chance"]["by_luck"] / 5
+
+
+def test_a_strategy_with_nothing_in_it_makes_no_money(world):  # noqa: F811
+    """Trades that make $0 on average after costs make $30 each over ten trades less often than $0, and hardly ever $1,000."""
+    rid = _strategy(world)
+    luck = [F.offer(rid, 10, None, x)["chance"]["by_luck"] for x in (0, 30, 1000)]
+    assert luck[0] > luck[1] > luck[2] == 0
+
+
+def test_a_question_about_every_day_has_no_other_days(world):  # noqa: F811
+    """Half of the days is nothing only where up stands against down; else there is no chance figure, and the share to beat is the owner's."""
+    every = {**SHARE, "where": []}
+    assert F.offer(world.ask(every))["usual"]["above"] == 50 and F.offer(world.ask(every))["chance"]["by_luck"] == pytest.approx(_binomial(60, 31, 0.5))
+    wide = {**every, "measure": {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "change", "from": "low", "to": "high"}, "op": ">", "right": 0.9}}}
+    rid = world.ask(wide)
+    o = F.offer(rid)
+    assert o["can"] and o["judge"]["above"] is None and o["chance"] is None and o["rule"] is None and "every day" in o["ask"]
+    with pytest.raises(L.LibraryError, match="Say what share of days it has to beat"):
+        F.start(rid, "x")
+    named = F.offer(rid, 20, "level", 40)
+    assert named["chance"]["by_luck"] is None and named["chance"]["as_before"] is not None and "more than 40% of the first 20 days" in named["rule"]
+    assert F.start(rid, "x", 20, "level", 40)["id"]
+
+
+def test_where_there_is_nothing_to_beat_nothing_is_frozen(world):  # noqa: F811
+    sure = {**SHARE, "measure": {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "high"}, "op": ">", "right": {"type": "low"}}}}
+    rid = world.ask(sure)
+    o = F.offer(rid)
+    assert o["can"] is False and "nothing to beat" in o["why"] and "every one of the other days too" in o["why"]
+    with pytest.raises(L.LibraryError, match="nothing to beat"):
+        F.start(rid, "x", 20, "level", 50)
+
+
+# ------------------------------------------------------------------------------------------------ 5: what no later day can answer
+def test_days_named_one_by_one_and_years_that_are_over_cannot_be_followed(world):  # noqa: F811
+    listed = world.ask({**SHARE, "where": [{"type": "dates", "dates": [d.isoformat() for d in BEFORE[:20]]}]})
+    assert F.offer(listed)["can"] is False and "one by one" in F.offer(listed)["why"]
+    year = {"type": "compare", "left": {"type": "calendar", "field": "year"}, "op": "==", "right": 2023}
+    for where, can in (([{**year, "right": 2024}], True), ([{"type": "not", "of": year}], True), ([{**year, "op": "<="}], None), ([{"type": "between", "value": year["left"], "low": 2020, "high": 2023}], None)):
+        rec = {**L.record(listed), "result_id": None, "plan": {**SHARE, "where": where}}
+        assert (F._over(rec, None) is None) == bool(can), where
+    with pytest.raises(L.LibraryError, match="one by one"):
+        F.start(listed)
+
+
+def test_an_answer_that_is_out_of_date_is_run_again_first(world):  # noqa: F811
+    rid = world.ask({**SHARE, "period": {"start": BEFORE[5].isoformat()}})
+    assert F.offer(rid)["can"]
+    held = F.start(rid, "x")["id"]
+    world.later(AFTER[2])
+    AF.clear()  # what is stored is looked at again after a few seconds
+    o = F.offer(rid)
+    assert o["can"] is False and o["again"] and "Run it again first" in o["why"] and "3 sessions were stored after its last one" in o["why"] and o["held"] == held
+    F.stop(held)
+    with pytest.raises(L.LibraryError, match="Run it again first"):
+        F.start(rid, "x")
+
+
+def test_days_that_cannot_be_calculated_are_said_and_not_an_error(world, monkeypatch):  # noqa: F811
+    """What an idea frozen by an earlier version can hold: a plan that no later day fits."""
+    from strata.plan.toolkit import ToolError
+    made = F.start(world.ask(FOLLOW), "x")["id"]
+    world.later(AFTER[2])
+    real = type(world.kit).parse
+
+    def parse(self, plan, *a, **kw):
+        if "period" in plan and plan["period"].get("start", "") >= "2024-04-01":
+            raise ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": "where", "message": "none of these dates falls in the period"}])
+        return real(self, plan, *a, **kw)
+    monkeypatch.setattr(type(world.kit), "parse", parse)
+    one = F.look(made, world.store)
+    assert one["failed"] == "none of these dates falls in the period" and one["sessions"] == 0
+
+
+def test_a_field_that_holds_no_number_is_answered_in_words(world):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from strata.api.app import app
+    rid, c = world.ask(FOLLOW), TestClient(app)
+    for ask in ({"after": "2,5"}, {"than": "level", "above": "52,5"}, {"after": "many"}):
+        for r in (c.get(f"/api/follow/offer/{rid}", params=ask), c.post("/api/follow", json={"result": rid, **ask})):
+            assert r.status_code == 422 and "is a number, written with a point and without a comma" in r.text and "valid" not in r.text, r.text
+    assert "a whole number of days, from 10 to 1,000" in c.get(f"/api/follow/offer/{rid}", params={"after": "20.5"}).text
+    assert F.listing() == []
+    assert c.get(f"/api/follow/offer/{rid}", params={"after": "20", "than": "level", "above": "52.5"}).json()["judge"] == {"of": "days", "after": 20, "than": "level", "above": 52.5}
+
+
+def test_an_update_of_the_calculation_is_named_with_its_first_day(world, monkeypatch):  # noqa: F811
+    made = F.start(world.ask(FOLLOW), "x")["id"]
+    world.later(AFTER[2])
+    assert F.look(made, world.store)["updated"] is None
+    monkeypatch.setattr("strata.config.ENGINE_VERSION", "9.9.9")
+    world.later(AFTER[4])
+    assert F.look(made, world.store)["updated"] == AFTER[3].isoformat()
