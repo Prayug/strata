@@ -118,7 +118,7 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 
 Both versions on this Mac (M1, 8 GB, two calculations at once), on the same invented prices, with the same plans and settings, one after the other. Medians, and in
 brackets how often it was run with the shortest and the longest. The load average was 2.4 to 4.8, most of it the work itself. Compare the columns, not the
-seconds: your M5 is faster and holds more days.
+seconds: your M5 is faster and holds more days. Every single run is in [v14_evidence](v14_evidence/README.md).
 
 | Work | Strata 13 | Strata 14 | |
 |---|---|---|---|
@@ -259,7 +259,7 @@ Two rules of the brief were broken by helpers, both on 23 and 24 December, both 
 ## Tests
 
 Run on 24 December on copies of the finished code that nothing else touched: the engine on `245260b`, the pages on `d89030d`. Between the two only pages, tests and
-documents changed. What each kind of test is worth is said beside it.
+documents changed. What each kind of test is worth is said beside it; the reason of every skipped one is in [v14_evidence](v14_evidence/README.md).
 
 | What was run | What it is | Result |
 |---|---|---|

@@ -1,0 +1,173 @@
+{
+ "rows": [
+  {
+   "what": "engine answers",
+   "n": 5,
+   "median": 1599,
+   "least": 1586,
+   "most": 2286,
+   "all": [
+    2286,
+    1602,
+    1599,
+    1589,
+    1586
+   ]
+  },
+  {
+   "what": "first page after a start",
+   "n": 5,
+   "median": 2439,
+   "least": 2423,
+   "most": 3408,
+   "all": [
+    3408,
+    2452,
+    2439,
+    2428,
+    2423
+   ]
+  },
+  {
+   "what": "a saved answer, first time",
+   "n": 14,
+   "median": 72.5,
+   "least": 33,
+   "most": 729,
+   "all": [
+    139,
+    79,
+    33,
+    100,
+    90,
+    101,
+    99,
+    66,
+    62,
+    58,
+    729,
+    47,
+    57,
+    61
+   ]
+  },
+  {
+   "what": "a saved answer, again",
+   "n": 14,
+   "median": 84.5,
+   "least": 45,
+   "most": 721,
+   "all": [
+    67,
+    59,
+    63,
+    99,
+    98,
+    96,
+    103,
+    67,
+    45,
+    73,
+    112,
+    63,
+    708,
+    721
+   ]
+  },
+  {
+   "what": "the next trade",
+   "n": 25,
+   "median": 38,
+   "least": 36,
+   "most": 53,
+   "all": [
+    46,
+    37,
+    37,
+    37,
+    53,
+    52,
+    37,
+    38,
+    38,
+    53,
+    37,
+    36,
+    40,
+    39,
+    39,
+    38,
+    52,
+    37,
+    37,
+    37,
+    50,
+    37,
+    53,
+    53,
+    37
+   ]
+  },
+  {
+   "what": "a study of another period",
+   "n": 6,
+   "median": 398,
+   "least": 177,
+   "most": 969,
+   "all": [
+    969,
+    405,
+    436,
+    391,
+    367,
+    177
+   ]
+  },
+  {
+   "what": "an options test of another period",
+   "n": 5,
+   "median": 852,
+   "least": 752,
+   "most": 1189,
+   "all": [
+    1189,
+    752,
+    840,
+    854,
+    852
+   ]
+  },
+  {
+   "what": "Stop is acknowledged",
+   "n": 2,
+   "median": 5.5,
+   "least": 5,
+   "most": 6,
+   "all": [
+    6,
+    5
+   ]
+  },
+  {
+   "what": "nothing runs after Stop",
+   "n": 2,
+   "median": 109.5,
+   "least": 35,
+   "most": 184,
+   "all": [
+    184,
+    35
+   ]
+  }
+ ],
+ "load": [
+  3.9697265625,
+  4.14404296875,
+  3.64697265625
+ ],
+ "errors": [
+  "no Stop at 11:03",
+  "no Stop at 11:04",
+  "no Stop at 11:05"
+ ]
+}
