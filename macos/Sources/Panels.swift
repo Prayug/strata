@@ -290,7 +290,7 @@ final class UpdatesWindow: NSObject {
             box.spacing = 4
             box.addArrangedSubview(label(titles[key] ?? key, bold: true))
             box.addArrangedSubview(label(it["sentence"] as? String ?? "", secondary: true))
-            if !elsewhere, let action = it["action"] as? String, let title = labels[action] {
+            if !elsewhere, let action = it["action"] as? String, let title = it["state"] as? String == "unfinished" ? "Finish the Update" : labels[action] {
                 let b = NSButton(title: title, target: self, action: #selector(pressed(_:)))
                 b.bezelStyle = .rounded
                 b.identifier = NSUserInterfaceItemIdentifier(key)
@@ -360,7 +360,14 @@ final class UpdatesWindow: NSObject {
         }
     }
 
-    private func update(_ app: AppDelegate) {
+    /// From the view that says an update was cut off: it is finished without another question.
+    func finish() {
+        guard let app = NSApp.delegate as? AppDelegate, !busy, !acting, !Engine.shared.isUpdating, !app.closing else { NSSound.beep(); return }
+        if window == nil { build() }
+        update(app, ask: false)
+    }
+
+    private func update(_ app: AppDelegate, ask: Bool = true) {
         let s = Engine.shared.shown
         if s.phase == .running && !s.owned {
             Ask.tell("update_external", title: "Strata was started outside this application",
@@ -371,10 +378,9 @@ final class UpdatesWindow: NSObject {
             Ask.tell("update_busy", title: "Strata is still working", text: "\(a["sentence"] as? String ?? "") Update when it has finished.")
             return
         }
-        let go = Ask.choose("update", title: "Update Strata?",
-                            text: "Strata's engine is stopped, the new version is fetched from GitHub and put in place, and Strata starts again. This takes about a minute. Your data is not touched.",
-                            buttons: ["Update", "Cancel"])
-        if go != 0 { return }
+        if ask, Ask.choose("update", title: "Update Strata?",
+                           text: "Strata's engine is stopped, the new version is fetched from GitHub and put in place, and Strata starts again. This takes about a minute. Your data is not touched.",
+                           buttons: ["Update", "Cancel"]) != 0 { return }
         window?.orderOut(nil)
         app.main.show()
         app.main.blankPage()
@@ -416,7 +422,7 @@ final class UpdatesWindow: NSObject {
     }
 
     private func rebuild(_ app: AppDelegate, ask: Bool = true) {
-        if busy { return }
+        if busy || Config.carried != nil { return }  // the installed copy's sources would build another application than this one
         let script = Config.checkout + "/macos/build.sh"
         guard FileManager.default.fileExists(atPath: script) else {
             Ask.tell("rebuild_missing", title: "The application's sources were not found", text: "\(Config.tilde(script)) is not there.")

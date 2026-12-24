@@ -1,7 +1,8 @@
 // What this copy of the application was built for, and where it keeps its own few files.
 //
 // The application holds no market data, no research and no settings: those stay in Strata's data folder, which the engine
-// alone opens. Its own state is one record of the engine it started and its two log files.
+// alone opens. Its own state is one record of the engine it started, its two log files and the data folder chosen in its menu;
+// one that carries its own Strata keeps that code and its first copies of a library beside the record.
 import Foundation
 
 enum Config {
@@ -33,13 +34,26 @@ enum Config {
     /// How long the application waits for something, in seconds: a test copy may name a shorter time than the usual one.
     static func time(_ key: String, _ usual: Double) -> Double { (info["StrataTestTimes"] as? [String: NSNumber])?[key]?.doubleValue ?? usual }
     #else
-    static let supportName = "Strata"
+    static let supportName = carried == nil ? "Strata" : (string("StrataSupportName") ?? "Strata 14")
     static let ports: [Int] = usualPorts
     static let extraEnv: [String: String] = [:]
     static let testDir: String? = nil
     static let testHidden = false
     static func time(_ key: String, _ usual: Double) -> Double { usual }
     #endif
+
+    /// An application that carries its own copy of Strata's code and built pages (macos/build.sh --candidate): where they are inside
+    /// it. It uses the Python environment, the .env file and the data of the installed copy (`checkout`) and changes nothing
+    /// there. nil for the usual application, which runs the installed copy's code.
+    static let carried: String? = info["StrataCarried"] as? Bool == true ? Bundle.main.resourcePath.map { $0 + "/strata" } : nil
+    /// What it is called in its window and its menus.
+    static let appName = carried == nil ? "Strata" : (string("CFBundleName") ?? "Strata 14")
+    /// The folder whose code runs. Carried code is not run from inside the application but from a copy in its support folder:
+    /// macOS may open an application that came from another Mac from a place that is gone when it closes, and the engine may go
+    /// on collecting after that; and nothing is ever written into the application, which would break its signature.
+    static var codeRoot: String { carried == nil ? checkout : codeDir + "/" + (string("StrataCodeStamp") ?? "code") }
+    static let codeDir = supportDir + "/Code"
+    static let backupDir = supportDir + "/Backups"
 
     static let home = NSHomeDirectory()
     static let supportDir = home + "/Library/Application Support/" + supportName
@@ -56,7 +70,7 @@ enum Config {
     /// the copy of Strata it belongs to, so a later build knows its folder by itself.
     static var checkout: String {
         get {
-            let built = string("StrataCheckout") ?? ""
+            let built = ((string("StrataCheckout") ?? "") as NSString).expandingTildeInPath  // "~/Coding/strata" in one that is carried to another Mac
             let d = UserDefaults.standard
             if let chosen = d.string(forKey: "checkout"), !chosen.isEmpty {
                 if d.string(forKey: "checkoutFor") == chosenFor { return chosen }
@@ -71,24 +85,98 @@ enum Config {
         }
     }
 
-    private static var chosenFor: String { (string("StrataCheckout") ?? "") + "\n" + build }
+    // (One that carries its code is not built by that copy: what was chosen in it holds for its later builds too.)
+    private static var chosenFor: String { (string("StrataCheckout") ?? "") + (carried == nil ? "\n" + build : "") }
 
     static var python: String { checkout + "/backend/.venv/bin/python" }
 
-    /// Why this copy of Strata cannot be used, or nil. Checked before anything is started.
-    static func checkoutProblem() -> (title: String, detail: String)? {
+    /// The data folder its owner chose in the menu (Choose Data Folder…), or nil: then it is the usual one, which the installed
+    /// copy names (its .env file, or its folder data).
+    static var dataFolder: String? {
+        get { UserDefaults.standard.string(forKey: "dataFolder").flatMap { $0.isEmpty ? nil : $0 } }
+        set { UserDefaults.standard.set(newValue, forKey: "dataFolder") }
+    }
+
+    /// The data folders this application has shown a library from. One of these that is not there any more is never answered
+    /// with an empty library in its place.
+    static var opened: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "openedLibraries") ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(20)), forKey: "openedLibraries") }
+    }
+
+    /// The copies made before this application first opened each library: {data folder: the copy, "" when there was nothing to
+    /// copy}. Written by the helper (first-backup).
+    static var firstBackups: [String: String] {
+        guard let d = FileManager.default.contents(atPath: backupDir + "/first-backup.json") else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: d)) as? [String: String] ?? [:]
+    }
+
+    /// The one step that needs a terminal: it sets up what Strata runs on. `anew`: an environment that is there and cannot be used
+    /// is put aside first. Setting up over it would not repair it: the links to a Python that has gone stay as they are, and in a
+    /// folder that was copied the installer in it belongs to the folder it was copied from, and would change that one.
+    static func setupCommand(anew: Bool) -> String {
+        "cd '\(checkout.replacingOccurrences(of: "'", with: "'\\''"))' && "
+            + (anew ? "mv backend/.venv \"${TMPDIR:-/tmp}/strata-venv-$(date +%s)\" && " : "") + "STRATA_SKIP_FETCH=1 scripts/setup.sh"
+    }
+    static func setupAdvice(anew: Bool) -> String {
+        "Set It Up in Terminal opens Terminal with the command for it copied: paste it there, press Return and wait until it says Setup complete "
+            + "(a few minutes, with the internet). Then choose Try Again. " + (anew ? "What is there now is moved to a temporary folder first. " : "") + "Your data is not touched."
+    }
+
+    /// Why this copy of Strata cannot be used, and what to offer, or nil. Checked before anything is started.
+    static func checkoutProblem() -> (title: String, detail: String, offers: [Offer])? {
         let fm = FileManager.default
+        if let code = carried, !fm.fileExists(atPath: code + "/backend/strata/desktop.py") || !fm.fileExists(atPath: code + "/frontend/dist/index.html") {
+            return ("This copy of the application is not complete", "A part of what it carries is missing. Copy \(appName) to this Mac again.", [])
+        }
+        let place = tilde(checkout.isEmpty ? "(no folder recorded)" : checkout)
         if checkout.isEmpty || !fm.fileExists(atPath: checkout + "/backend/strata/desktop.py") {
-            return ("Strata's folder was not found",
-                    "This application starts the copy of Strata at \(tilde(checkout.isEmpty ? "(no folder recorded)" : checkout)), and it is not there. "
-                    + "If the folder was moved or renamed, choose Locate and point to it.")
+            return carried == nil
+                ? ("Strata's folder was not found", "This application starts the copy of Strata at \(place), and it is not there. "
+                   + "If the folder was moved or renamed, choose Locate and point to it.", [.locate])
+                : ("The installed Strata was not found", "\(appName) carries its own Strata but runs on the Python environment of the installed one, and there is none at "
+                   + "\(place). If it is in another folder, choose Locate and point to it.", [.locate])
         }
         if !fm.isExecutableFile(atPath: python) {
-            return ("Strata's Python environment was not found",
-                    "The folder \(tilde(checkout)) has no backend/.venv. It is created once by scripts/setup.sh in that folder "
-                    + "(the one step that needs a terminal: it installs what Strata runs on).")
+            return fm.fileExists(atPath: checkout + "/backend/.venv")
+                ? ("Strata's Python environment does not work any more", "The Python that \(place)/backend/.venv was made with is not on this Mac any more. "
+                   + "That happens when Python is updated or removed. " + setupAdvice(anew: true), [.setupAnew, .locate])
+                : ("Strata's Python environment was not found", "The folder \(place) has no backend/.venv, which Strata runs on. " + setupAdvice(anew: false), [.setup, .locate])
         }
         return nil
+    }
+
+    /// Put the carried code where it runs: copied beside its place first and then renamed, so it is there whole or not at all.
+    /// Returns what went wrong, or nil. Nothing to do when it is there already, or when no code is carried.
+    static func placeCode() -> String? {
+        guard let from = carried else { return nil }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: codeRoot + "/backend/strata/desktop.py") { return nil }
+        let half = codeRoot + ".new"
+        try? fm.removeItem(atPath: half)
+        do {
+            try fm.createDirectory(atPath: codeDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try fm.copyItem(atPath: from, toPath: half)
+            for name in [""] + (fm.subpaths(atPath: half) ?? []) {  // out of a place that is read-only: this copy is written beside (compiled functions) and removed one day
+                var st = stat()
+                if stat(half + "/" + name, &st) == 0 { chmod(half + "/" + name, st.st_mode | S_IWUSR) }
+            }
+            try fm.moveItem(atPath: half, toPath: codeRoot)
+        } catch {
+            try? fm.removeItem(atPath: half)
+            return error.localizedDescription
+        }
+        Log.say("the Strata this application carries is in place at \(codeRoot)")
+        return nil
+    }
+
+    /// Before a new engine starts, when none of this application's runs: the code that earlier builds of it had put in place.
+    static func clearOldCode() {
+        guard carried != nil else { return }
+        let keep = (codeRoot as NSString).lastPathComponent
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: codeDir)) ?? [] where name != keep {
+            try? FileManager.default.removeItem(atPath: codeDir + "/" + name)
+        }
     }
 
     /// The same text with the home folder written as ~ (what the application shows and logs never spells it out).
@@ -123,7 +211,17 @@ enum Config {
         env["STRATA_DESKTOP"] = "1"
         if let port = port { env["STRATA_PUBLIC_URL"] = "http://127.0.0.1:\(port)" }
         if ssh, let sock = mine["SSH_AUTH_SOCK"], !sock.isEmpty { env["SSH_AUTH_SOCK"] = sock }
+        if carried != nil {  // before the installed copy's code, and with its own pages, whatever its .env file says
+            env["PYTHONPATH"] = codeRoot + "/backend"
+            env["STRATA_HOME"] = checkout
+            env["STRATA_FRONTEND_DIST"] = codeRoot + "/frontend/dist"
+            env["PYTHONDONTWRITEBYTECODE"] = "1"  // the installed copy's environment stays as it is
+        }
         for (k, v) in extraEnv { env[k] = v }
+        if let chosen = dataFolder {
+            env["STRATA_DATA_DIR"] = chosen
+            env["STRATA_DATA_CHOSEN"] = "1"
+        }
         return env
     }
 
