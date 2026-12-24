@@ -27,10 +27,12 @@ import threading
 import re
 import statistics
 import time
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
+from itertools import accumulate
 from types import SimpleNamespace
 
 from strata.core import calendar as cal
@@ -2216,18 +2218,18 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
                    + why_beyond([t for _x, t in over], "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), "
                                                        "made worse by the slippage in the plan") + "." + risk)
     if trades and equity:
-        eq = {d: v for d, v in equity}
+        # the account at an entry is the starting amount and what the trades closed by then made, the same day's among them
+        ends = sorted((int(t["exit_ts"]), float(t["pnl"])) for t in trades)
+        after = list(accumulate((p for _x, p in ends), initial=float(plan.account.capital)))
         worst = None
         for t in trades:
-            prior = [v for d, v in equity if d < t["entry_date"]]
-            base = prior[-1] if prior else plan.account.capital
+            base = after[bisect_right(ends, (int(t["entry_ts"]), math.inf))]
             share = float(t.get("max_risk") or 0) / base * 100 if base > 0 else None
             if share is not None and (worst is None or share > worst[0]):
                 worst = (share, t)
         if worst is not None:
             out.append(f"The largest position tied up {worst[0]:.1f}% of the account at its entry ({worst[1]['entry_date']}, {worst[1]['units']} unit"
                        f"{'s' if worst[1]['units'] != 1 else ''}, buying power {money(float(worst[1].get('max_risk') or 0))}).")
-        del eq
     if trades:
         out.append(f"The largest size taken was {max(int(t['units']) for t in trades)} unit{'s' if max(int(t['units']) for t in trades) != 1 else ''}; no size was capped.")
     if not any("exit_kind" in t for t in trades):  # a record of an engine before 7.1.0: its flags (`_exit_note` reads the exit kinds)

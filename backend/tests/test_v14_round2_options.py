@@ -618,3 +618,15 @@ def test_no_position_is_opened_that_the_stored_prices_cannot_close(tmp_path):
     rec = ask_at_the_close(tmp_path, [date(2024, 7, 19), date(2024, 8, 16)], 14, {"hold_to_expiration": True})
     assert (rec["_trades"], rec.get("_unresolved") or []) == ([], [])
     assert [(x["count"], x["reason"]) for x in rec["entries"]["skipped"]] == [(14, "the position would still be open when the stored option prices end (2024-07-12)")]
+
+
+# ============================================================================ how much of the account a position tied up
+def test_the_largest_share_of_the_account_counts_what_the_day_lost_before(tmp_path):
+    """1,000 dollars. At 10:00 four calls at 1.00, sold at 10:40 for 0.10: -360. At 11:00 two at 2.00: 400 of the 640 that are left, 62.5%."""
+    def price(m):
+        return 1.00 if m < 630 else 0.10 if m < 660 else 2.00
+    st = fx.build(tmp_path, [MON], lambda d, i: 500.11, [(MON, fx.hm(m), k, "C", MON, price(m)) for m in range(571, 961) for k in range(498, 503)])
+    rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg()], entry={"at": ["10:00", "11:00"], "max_open": 1}, exits={"after_minutes": 40},
+                             size={"type": "premium_dollars", "value": 400}, account={"capital": 1000, "reinvest": True}), real_audit=True)
+    assert (rec["status"], [(t["units"], round(t["pnl"], 2)) for t in rec["_trades"]]) == ("confirmed", [(4, -360.0), (2, 0.0)])
+    assert [n for n in rec["notes"] if "tied up" in n] == ["The largest position tied up 62.5% of the account at its entry (2024-03-04, 2 units, buying power $400.00)."]
