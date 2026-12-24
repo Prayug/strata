@@ -9,6 +9,7 @@ import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Pnl, Stat, SyntheticBadge, Warnings, type Col } from "@/components/common";
 import { Button, Field, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
+import { plainFailure } from "@/lib/failure";
 import { api, queryClient, useJob, useRun } from "@/lib/api";
 import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL, tone } from "@/lib/format";
 import { useBuilder, useUi } from "@/lib/store";
@@ -53,7 +54,7 @@ export function RunDetail({ id }: { id: string }) {
         <div className="p-3 space-y-2">
           {/* recheck G: `message` is the last progress message ("session 2021-12-27 (501/1496)"), not the error: the error is the one stored.
               A run that failed with an exception stores the error as its message too: that is not said twice as where it stopped. */}
-          <ErrorBox error={`Run ${r.status}: ${(r.error || "no error was recorded").slice(0, 3000)}${r.message && !(r.error || "").startsWith(r.message) && r.message !== r.status ? `\n\nWhere it stopped: ${r.message}` : ""}`} />
+          <ErrorBox error={`${r.status === "error" ? "This run did not finish." : `This run is ${r.status}.`} ${plainFailure(r.error)}${r.message && !(r.error || "").startsWith(r.message) && r.message !== r.status ? `\n\nWhere it stopped: ${r.message}` : ""}`} />
           <div className="flex items-center gap-3"><RerunButton run={r} /><RawLink id={id} /></div>
         </div>
       </div>
@@ -119,7 +120,7 @@ function NoResult({ run }: { run: RunRow }) {
             </ul>
           </div>
         )}
-        {run.error && <p><span className="text-muted">The record also notes: </span>{String(run.error).slice(0, 600)}</p>}
+        {run.error && <p><span className="text-muted">The record also notes: </span>{plainFailure(String(run.error)).slice(0, 600)}</p>}
         <div className="flex items-center gap-3 pt-1">
           <RawLink id={run.id} />
           <a className="text-xs text-fg-2 underline" href="/results">Back to the list of runs</a>

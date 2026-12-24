@@ -267,6 +267,24 @@ export function planFields(plan: Plan | null | undefined): PlanField[] {
   return out.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section));
 }
 
+const flatOf = (path: PathKey) => path.map((k) => (typeof k === "number" ? `[${k}]` : `.${k}`)).join("").replace(/^\./, "");
+const BOXES: Record<string, string> = { symbol: "Symbol", "period.start": "From", "period.end": "To" };
+
+/** What a refused plan says, with the boxes it is about: "Contracts a trade: write a number above 0." A reason that names what is wrong itself
+    stands as it is; one that only says what to write is given the name of its box. */
+export function refusals(fields: PlanField[], problems: { path: string; message: string }[]): { lines: string[]; about: Set<string> } {
+  const about = new Set<string>(), lines: string[] = [];
+  for (const p of problems) {
+    const at = p.path.replace(/\.(\d+)(?=\.|$)/g, "[$1]");
+    const near = (f: PlanField) => f.paths.some((x) => { const flat = flatOf(x); return flat === at || flat.startsWith(`${at}.`) || flat.startsWith(`${at}[`) || at.startsWith(`${flat}.`); });
+    const found = at ? fields.filter(near) : [], f = /[.[]/.test(at) || found.length === 1 ? found[0] : undefined;
+    if (f) about.add(f.key); else if (BOXES[at]) about.add(at);
+    const name = f?.label ?? BOXES[at], line = name && /^(Write|Choose) /.test(p.message) ? `${name}: ${p.message[0].toLowerCase()}${p.message.slice(1)}` : p.message;
+    if (!lines.includes(line)) lines.push(line);
+  }
+  return { lines, about };
+}
+
 /** A field's present value in a plan; null when its rule is not there. */
 export const valueOf = (plan: Plan, f: PlanField): number | string | null => getAt(plan, f.paths[0]) ?? null;
 

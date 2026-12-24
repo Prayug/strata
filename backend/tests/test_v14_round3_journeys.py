@@ -1,12 +1,17 @@
 """V14, third round: the findings of the walk through the product as an owner uses it. Imports of the Data page first."""
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 import polars as pl
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from strata.core import calendar as cal
 from strata.data.importers import import_file, look
@@ -287,3 +292,94 @@ def test_a_folder_is_read_by_a_job_that_stores_nothing(client, tmp_path):
     (f.parent / "empty.csv").write_text("")
     r = client.post("/api/data/import/bulk", json={"path": str(f.parent / "empty.csv")})
     assert r.status_code == 422 and "the file is empty" in r.json()["detail"]
+
+
+# ----------------------------------------------------------------------------- 10: a refusal on a page is a sentence for the owner
+CANDLE = {"kind": "backtest", "symbol": "SPY",
+          "positions": [{"label": side, "legs": [{"id": "a", "side": "buy", "right": right, "strike": {"type": "atm"}, "expiration": {"days": 0}}],
+                         "when": [{"type": "compare", "left": {"type": "price", "at": "09:35"}, "op": op, "right": {"type": "open"}}]}
+                        for side, right, op in (("Call after a green candle", "call", ">"), ("Put after a red candle", "put", "<"))],
+          "entry": {"at": ["09:35"], "max_open": 1}, "exits": {"time": "15:30"}, "size": {"type": "contracts", "value": 1}, "costs": {"commission_per_contract": 0.7, "slippage_percent": 3}}
+
+
+def _refused(**change):
+    """What the check of a plan says of this change, in the assistant's words and in the page's."""
+    from strata.api import refusals as RF
+    from strata.plan import schema as S
+    from strata.plan import toolkit as TK
+    from strata.plan import validate as V
+    plan = json.loads(json.dumps(CANDLE))
+    for path, value in change.items():
+        cur, keys = plan, [int(k) if k.isdigit() else k for k in path.split("__")]
+        for k in keys[:-1]:
+            cur = cur[k]
+        cur[keys[-1]] = value
+    try:
+        said = [{"path": p.path, "message": p.message} for p in V.check(S.Backtest.model_validate(plan))]
+    except ValidationError as e:
+        said = TK.explain(e, plan)
+    assert said, change
+    return said, RF.page({"valid": False, "message": "The plan cannot be calculated as written.", "problems": said, "hint": "Nothing was run."})
+
+
+@pytest.mark.parametrize("change, page", [
+    ({"entry__at": ["09:30"]}, ["The price at 09:35 is not known yet when the trade is entered at 09:30. Enter later, or use an earlier price.",
+                                "At 09:30 no option has traded yet, so no trade can be entered then. The first minute with prices is 09:31."]),
+    ({"exits__time": "09:00"}, ["09:00 New York time is outside the trading day, which runs from 09:30 to 16:00 New York time. Prices before and after it are not stored. "
+                                "If you meant Pacific time, write 12:00."]),
+    ({"exits__time": "17:00"}, ["17:00 New York time is outside the trading day, which runs from 09:30 to 16:00 New York time. Prices before and after it are not stored."]),
+    ({"exits__time": "09:35"}, ["The trade would be closed at 09:35, the moment it is entered. Close it later, or enter it earlier."]),
+    ({"entry__at": ["15:45"]}, ["The trade would be closed at 15:30, before it is entered at 15:45. Close it later, or enter it earlier."]),
+    ({"size__value": 0}, ["Write a number above 0."]),
+    ({"size__value": 1.5}, ["A number of contracts is a whole number, at most 1000."]),
+    ({"costs__commission_per_contract": -1}, ["Write 0 or more."]),
+    ({"costs__slippage_percent": 500}, ["Write 25 or less."]),
+    ({"exits__time": "12:75"}, ["Write the time in hours and minutes, such as 09:45 or 15:30."]),
+    ({"exits__stop_loss": {"percent": 150}}, ["A bought option can lose at most what it cost, so a stop at more than 100% is never reached. Write a smaller percentage, or leave the stop empty."]),
+    ({"exits__stop_loss": {"multiple": 2}}, ["A bought option is stopped below what was paid, and 2 times that is not below it. Write less than 1."]),
+    ({"exits__sessions_later": 1}, ["The option expires before the trade would be closed, 1 trading day after it is entered. Choose a later expiration, or close it sooner."]),
+])
+def test_a_refused_change_is_said_in_the_owners_words(change, page):
+    said, out = _refused(**change)
+    assert [p["message"] for p in out["problems"]] == page
+    assert out["message"] == "This cannot be calculated as it is." and not out["hint"]
+
+
+FOR_THE_ASSISTANT = re.compile(r"`|\{|\}|the user|assumptions|describe_data|[a-z]_[a-z]|\"[a-z]+\"|guide|input should", re.I)
+
+
+@pytest.mark.parametrize("change", [
+    {"prices": "end_of_day"}, {"exits__profit_target": {"multiple": 0.5}}, {"exits__stop_loss": {"multiple": 2}}, {"size": {"type": "risk_percent", "value": 1, "basis": "stop_loss"}},
+    {"positions__0__legs__0__strike": {"type": "delta"}}, {"positions__0__legs__0__colour": "red"}, {"exits": {}}, {"entry__at": ["06:35"]}, {"entry__at": ["08:30"]}, {"entry__at": ["02:00"]},
+    {"entry__where": [{"type": "compare", "left": {"type": "close"}, "op": ">", "right": {"type": "open"}}]}, {"entry__where": [{"type": "compare", "left": {"type": "volume"}, "op": ">", "right": 5}]},
+    {"entry__where": [{"type": "compare", "left": {"type": "vix", "day": 0}, "op": ">", "right": 20}]}, {"entry__where": [{"type": "compare", "left": {"type": "open"}, "op": ">", "right": {"type": "volume", "day": -1}}]},
+    {"entry__where": [{"type": "moonphase"}]}, {"positions": []}, {"symbol": 5}, {"exits__time": {"clock": "15:30", "zone": "Mars/Base"}},
+])
+def test_no_refusal_reaches_a_page_in_words_meant_for_the_assistant(change):
+    said, out = _refused(**change)
+    for p in out["problems"]:
+        assert p["message"] and not FOR_THE_ASSISTANT.search(p["message"]), (p["message"], [x["message"] for x in said])
+        assert p["message"][0].isupper() or p["message"][0].isdigit(), p["message"]
+        assert p["message"][-1] in ".!?", p["message"]
+
+
+def test_the_routes_of_a_page_use_the_pages_words_and_the_tools_keep_theirs(monkeypatch):
+    from strata.api import plan_api
+    said, page = _refused(entry__at=["09:30"])
+
+    class Kit:
+        def call(self, name, args):
+            if name == "check_plan":
+                return {"valid": False, "message": "The plan cannot be calculated as written.", "problems": said}
+            return {"error": {"kind": "invalid_plan", "message": "The plan cannot be calculated as written.", "problems": said}}
+
+        def made_by(self, who):
+            return contextlib.nullcontext()
+    monkeypatch.setattr(plan_api, "_kit", lambda: Kit())
+    web = TestClient(FastAPI())
+    web.app.include_router(plan_api.router)
+    want = [p["message"] for p in page["problems"]]
+    assert [p["message"] for p in web.post("/api/plan/check", json={"plan": CANDLE}).json()["problems"]] == want
+    r = web.post("/api/plan/run", json={"plan": CANDLE})
+    assert r.status_code == 422 and [p["message"] for p in r.json()["error"]["problems"]] == want
+    assert "`" in said[0]["message"]                                                  # the assistant's own words are as they were

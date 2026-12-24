@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import PAIRS from "../../../../backend/tests/plan_changes.json";
-import { changesBetween, dropAt, followUpText, getAt, periodOf, periodWords, planFields, sayValue, setAt, symbolsFor, typedQuestion, withField, withPeriod, withSymbol, type PathKey, type PlanField } from "./edit";
+import { changesBetween, dropAt, followUpText, getAt, periodOf, periodWords, planFields, refusals, sayValue, setAt, symbolsFor, typedQuestion, withField, withPeriod, withSymbol, type PathKey, type PlanField } from "./edit";
 
 const NY = "America/New_York", LA = "America/Los_Angeles";
 const at935 = { type: "price", at: { clock: "09:35", zone: NY, minutes: 0 }, day: 0 }, open = { type: "open", day: 0 };
@@ -147,4 +147,20 @@ test("the question typed is kept apart from the notes added to it, and a withhel
   assert.equal(typedQuestion("Moves over 1% (either way)"), "Moves over 1% (either way)");
   assert.equal(followUpText({ id: "abc", question: "Q", status: "confirmed" }, " why? ", true), "About result abc: why?");
   assert.match(followUpText({ id: "abc", question: "", status: "withheld" }, "why?", false), /^About result abc \("no question was recorded"\) \(withheld:/);
+});
+
+test("a refusal names the box it is about, as the form calls it", () => {
+  const plan = { kind: "backtest", symbol: "SPY", legs: [{ side: "buy", right: "call" }], entry: { at: [{ clock: "09:30", zone: "America/New_York" }], where: [{ type: "compare", left: { type: "price", at: { clock: "09:35", zone: "America/New_York" } }, op: ">", right: { type: "open" } }] },
+    exits: { time: { clock: "15:30", zone: "America/New_York" }, stop_loss: { percent: 50 } }, size: { type: "contracts", value: 1 }, costs: { commission_per_contract: 0.7, slippage_percent: 3 } };
+  const f = planFields(plan), say = (path: string, message: string) => { const r = refusals(f, [{ path, message }]); return [r.lines[0], f.find((x) => r.about.has(x.key))?.label ?? [...r.about][0]]; };
+  assert.deepEqual(say("size.value", "Write a number above 0."), ["Contracts a trade: write a number above 0.", "Contracts a trade"]);
+  assert.deepEqual(say("size", "A number of contracts is a whole number, at most 1000."), ["A number of contracts is a whole number, at most 1000.", "Contracts a trade"]);
+  assert.deepEqual(say("exits.stop_loss.percent", "Write a number above 0."), ["Stop at: write a number above 0.", "Stop at"]);
+  assert.deepEqual(say("entry.at[0]", "At 09:30 no option has traded yet."), ["At 09:30 no option has traded yet.", "Enter at"]);
+  assert.deepEqual(say("entry.where[0].left", "The price at 09:35 is not known yet."), ["The price at 09:35 is not known yet.", "Price read at"]);
+  assert.deepEqual(say("period.start", "Choose a day."), ["From: choose a day.", "period.start"]);
+  assert.deepEqual(say("exits", "Say how it ends."), ["Say how it ends.", undefined]);     // several boxes: none is singled out
+  assert.equal(refusals(f, [{ path: "a", message: "Same." }, { path: "b", message: "Same." }]).lines.length, 1);
+  const fut = planFields({ kind: "futures_backtest", symbol: "NQ", exits: { stop: { points: 20 }, targets: [{ distance: { points: 40 } }] }, size: { contracts: 1 } });
+  assert.deepEqual(refusals(fut, [{ path: "exits.targets.0.distance.points", message: "Write a number above 0." }]).lines, ["Target: write a number above 0."]);
 });

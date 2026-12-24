@@ -1,3 +1,4 @@
+import { plainFailure } from "./failure";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Meta, RunRow } from "./types";
@@ -88,6 +89,7 @@ export function useJob(id: string | undefined | null, onDone?: (s: JobState) => 
     const es = new EventSource(`/api/jobs/${id}/stream`);
     es.onmessage = (ev) => {
       const s = JSON.parse(ev.data) as JobState;
+      if (s.status === "error") { if (s.error) s.error = plainFailure(s.error); if (s.message) s.message = plainFailure(s.message); }   // no page repeats the places in the code
       setState((prev) => ({ ...(prev || {}), ...s, id }));
       if (["done", "error", "cancelled"].includes(s.status)) {
         es.close();

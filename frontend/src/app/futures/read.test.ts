@@ -1,3 +1,4 @@
+import { futuresRow } from "../ready";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultsOf, FORMS, planOf, sentence, type FormId, type Values } from "./forms";
@@ -26,7 +27,7 @@ test("the questions of the brief, word for word", () => {
 test("the same thing said in other ways is the same plan", () => {
   const plan = (q: string) => { const r = readFutures(q, O); return r && planOf(r.form, r.values); };
   const first = planOf("first", defaultsOf("first", O));
-  for (const q of ["How often does NQ go up 40 points before it goes down 20 from 9:30 am to 4 pm?", "What are the odds NQ goes 40 points up before 20 down by the close?", "From the open, does NQ hit +40 before -20?",
+  for (const q of [futuresRow("NQ").question, "How often does NQ go up 40 points before it goes down 20 from 9:30 am to 4 pm?", "What are the odds NQ goes 40 points up before 20 down by the close?", "From the open, does NQ hit +40 before -20?",
     "Long NQ at 09:30: how often does it reach a 40 point target before a 20 point stop, flat by 16:00?", "nq +40 before -20", "How often does NQ go 40 points up before it falls down 20, from 06:30 to 13:00 Pacific?".replace("06:30 to 13:00 Pacific", "09:30 to 16:00")])
     assert.deepEqual(plan(q), first, q);
   assert.deepEqual(read("From 6:30 to 1 pm pacific does NQ go down 30 before up 15.5?"), ["first", { side: "short", at: "06:30", clock: LA, target: "30", stop: "15.5" }]);   // 1 pm there is 16:00

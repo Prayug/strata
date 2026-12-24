@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse  # noqa: F401  (the type of what J returns)
 from pydantic import BaseModel
 
+from strata.api import refusals as RF
 from strata.api.research_api import J
 
 router = APIRouter()
@@ -97,7 +98,7 @@ class RunReq(PlanReq):
 
 @router.post("/api/plan/check")
 def plan_check(req: PlanReq):
-    return _tool(_kit().call("check_plan", {"plan": req.plan}))
+    return _tool(RF.page(_kit().call("check_plan", {"plan": req.plan})))
 
 
 def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Optional[list[str]] = None, who: str = "page") -> Optional[dict]:
@@ -127,10 +128,11 @@ def _run_from(kit, plan: Any, question: Optional[str], source: str, changes: Opt
 
 def _page_answer(out: dict) -> dict:
     """The answer of a run asked from a page (contract C-E): `reused` is true when a stored identical record is returned in place
-    of a new calculation, with the toolkit's sentence (`reused_note`) and when that record was made (`reused_created`)."""
+    of a new calculation, with the toolkit's sentence (`reused_note`) and when that record was made (`reused_created`). A refusal is said in
+    the page's words (strata.api.refusals), not in those meant for the assistant."""
     if isinstance(out, dict) and out.get("reused") and out.get("reused") is not True:
         out = {**out, "reused": True, "reused_note": out["reused"]}
-    return out
+    return RF.page(out)
 
 
 @router.post("/api/plan/run")
@@ -217,7 +219,7 @@ def plan_batch(req: BatchReq):
     args: dict = {"plans": req.plans, **({"labels": req.labels} if req.labels else {}), **({"question": req.question} if req.question else {})}
     kit = _kit()
     with kit.made_by("page"):
-        return _tool(kit.call("run_backtests", args))
+        return _tool(RF.page(kit.call("run_backtests", args)))
 
 
 @router.get("/api/plan/guide")
