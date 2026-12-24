@@ -1443,3 +1443,59 @@ def test_a_result_whose_bars_were_replaced_says_so_in_the_library_and_to_the_ass
         assert got["level"] == "bars" and got["reasons"] == [words] and got["can_rerun"] is True and got["engine"] == got["current"]
     put(FuturesStore(m), "import", "NQZ2026", DAYS[2:4])  # the bars it read are stored again
     assert told() == (None, None, None)
+
+
+# ----------------------------------------------------------------------------- what a result stored before V14 is told
+LEVELS = {"type": "level_break", "of": "asia", "side": "high", "watch": {"start": "03:00", "end": "16:00"}, "continuation": {"points": 50.0}, "reversal_to": "opposite_extreme"}
+PATHS = {"type": "first_passage", "entries": {"type": "every", "minutes": 30, "window": "rth"}, "target": {"points": 50.0}, "stop": {"points": 25.0}, "side": "long"}
+
+
+def older(p: dict, engine: str = "7.2.4", **kw) -> dict:
+    """What the corrections are told from in a record as V13 stored it: ten trade dates of one contract, nothing out of the ordinary unless given."""
+    return {"kind": "study" if p["kind"] == "futures_study" else "backtest", "asset_class": "future", "engine_version": engine, "status": "confirmed", "symbol": p["symbol"], "plan": p,
+            "period": {"first": "2026-11-02", "last": "2026-11-13"}, "series": {"id": "NQZ2026", "kind": "contract"}, "quality": {"short_sessions": 0}, "intervals": {}, **kw}
+
+
+def entered(*times: str) -> dict:
+    return {"_trades": [{"entry_time": t, "trade_date": t[:10], "exit_reason": "stop"} for t in times]}
+
+
+REFUSED = "Strata now refuses this plan before it runs, because it cannot happen as written. "
+TOLD = {
+    # in November noon in New York is 17:00 UTC: the bar entered at 16:55 still ends by the flat time, the one entered at 17:00 does not
+    "nothing of it changed": (older(backtest(), **entered("2026-11-02T14:30:00Z")), None),
+    "an entry in the daily halt": (older(backtest(entry={"type": "at_time", "at": "17:30"}, exits={"stop": 20, "overnight": True})), REFUSED + "17:30 New York time is in the daily halt"),
+    "an entry at the flat time": (older(backtest(entry={"type": "at_time", "at": "16:00"})), REFUSED + "The entry at 16:00 New York time leaves no bar before 16:00 New York time."),
+    "two halves of one contract": (older(backtest(exits={"stop": 20, "targets": [{"distance": 10, "fraction": 0.5}, {"distance": 40, "fraction": 0.5}]})), REFUSED + "50% of 1 contract is less than"),
+    "entries closer than the bars": (older(study({**PATHS, "entries": {"type": "every", "minutes": 1, "window": "rth"}})), REFUSED + "The time between two entries, 1 minute, is shorter than one 5-minute bar"),
+    "a trade entered after its flat time": (older(backtest(entry={"type": "every", "minutes": 30, "window": "rth"}, exits={"stop": 20, "flat_at": "12:00"}), **entered("2026-11-02T14:30:00Z", "2026-11-03T17:00:00Z")),
+                                            "Some of its trades were entered at or after its own flat time"),
+    "every trade entered before it": (older(backtest(entry={"type": "every", "minutes": 5, "window": "rth"}, exits={"stop": 20, "flat_at": "12:00"}), **entered("2026-11-02T14:30:00Z", "2026-11-03T16:55:00Z")), None),
+    "a trade held overnight": (older(backtest(entry={"type": "at_time", "at": "15:00"}, exits={"stop": 20, "flat_at": "12:00", "overnight": True}), **entered("2026-11-02T20:00:00Z")), None),
+    "bars settled by finer ones": (older(backtest(), ambiguous={"bars": 1, "trades": 1, "resolved_with_finer_bars": 3}), "May be affected: finer bars now settle"),
+    "an entry on a break": (older(backtest(entry={"type": "on_break", "of": "asia", "side": "high", "watch": "rth"}), **entered("2026-11-02T14:35:00Z")), "May be affected: a signal is now filled only when"),
+    "an entry on a break that never came": (older(backtest(entry={"type": "on_break", "of": "asia", "side": "high", "watch": "rth"})), None),
+    "contracts added later": (older(backtest(adds=[{"after": 10, "contracts": 1}]), **entered("2026-11-02T14:30:00Z")), "May be affected: a signal is now filled only when"),
+    "a likely range": (older(backtest(), intervals={"net_pnl": [-900.0, 700.0]}), "Its likely range came from a rule that was too narrow"),
+    "a likely range of no trades": (older(backtest(), intervals={"net_pnl": [0.0, 0.0]}, status="empty"), None),
+    "no likely range": (older(study({"type": "relationship", "other": "ES", "window": "rth"}), intervals={"correlation": None}), None),
+    "an undecided bar of joined contracts": (older(backtest(), series={"id": "NQ.b", "kind": "built_continuous"}, ambiguous={"bars": 2, "trades": 2, "resolved_with_finer_bars": 0}),
+                                             "May be affected: bars of a series joined from contracts"),
+    "an undecided bar of one contract": (older(backtest(), ambiguous={"bars": 2, "trades": 2, "resolved_with_finer_bars": 0}), None),
+    "breaks left undecided": (older(study(LEVELS), figures={"all": {"broken": 9, "undecided_in_break_bar": 2, "both_in_one_bar": 0}}), "May be affected: a bar that broke a level"),
+    "breaks left undecided at one minute": (older(study(LEVELS, bar_minutes=1), figures={"all": {"broken": 9, "undecided_in_break_bar": 2, "both_in_one_bar": 0}}), None),
+    "every break decided": (older(study(LEVELS), figures={"all": {"broken": 9, "undecided_in_break_bar": 0, "both_in_one_bar": 0}}), None),
+    "paths on a date that ends early": (older(study(PATHS), quality={"short_sessions": 1}), "May be affected: a path on a trade date whose bars end before the path does"),
+    "ranges on a date that ends early": (older(study({"type": "sessions", "windows": ["rth"]}), quality={"short_sessions": 1}), None),
+}
+
+
+@pytest.mark.parametrize("case_", TOLD)
+def test_an_older_futures_result_is_told_which_corrections_can_change_it(case_, monkeypatch):
+    from strata.plan import affected
+    monkeypatch.setattr(affected, "current", lambda: "7.3.0")
+    rec, start = TOLD[case_]
+    said = affected.engine_reasons(rec)
+    assert said[0] == "It was calculated by engine 7.2.4; the current engine is 7.3.0."
+    assert len(said) == (1 if start is None else 2) and (start is None or said[1].startswith(start)), said
+    assert affected.engine_reasons({**rec, "engine_version": "7.3.0"}) == []
