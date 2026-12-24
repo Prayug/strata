@@ -719,10 +719,17 @@ def max_loss_per_unit(legs: list[tuple[bool, float, float, float]], shares: floa
     return max(0.0, -worst)
 
 
+TOP_RATE = 0.08  # interest a year on idle money: no short-term rate of the stored years came near it
+
+
 def _priced_impossibly(t: dict) -> str:
     """"" or why the recorded entry prices of a trade's options cannot have been one price: two or more options of one expiration, each at
     its own last trade, that together leave the position nothing to lose wherever the underlying ends, or a loss wherever it ends. Worked
-    out from the record alone: what the position is worth at each strike and at zero, and which way it goes above the highest strike."""
+    out from the record alone: what the position is worth at each strike and at zero, and which way it goes above the highest strike.
+
+    Between the entry and the expiration the money paid could have earned interest, and the money taken in does: that much is no gift
+    and no loss. Shares held overnight can pay a dividend that is in the price and not in the record, so a price is not called too high
+    for them."""
     opts = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
     unit = _unit_legs(t, use_print=True)
     if unit is None or len(opts) < 2 or not _single_expiration(t) or not any(l.get("price_source") == "trade_print" for l in opts):
@@ -733,9 +740,12 @@ def _priced_impossibly(t: dict) -> str:
         ends.append(shares * s + sum(q * m * _intrinsic(c, k, s) for c, k, q, m in legs))
     above = shares + sum(q * m for c, _k, q, m in legs if c)  # what one more dollar adds above the highest strike
     half = CENT / 2
-    if above > -1e-9 and cash + min(ends) > -half:
+    nights = (_d(opts[0].get("expiration")) - _ny(int(t["entry_ts"])).date()).days
+    interest = abs(cash) * TOP_RATE * nights / 365
+    # on the last day the amounts are whole cents, and exactly nothing to lose is too good; with interest in them only more than a cent's rounding tells
+    if above > -1e-9 and cash + min(ends) > (half + (interest if cash < 0 else 0) if nights else -half):
         what = "at which it could not lose"
-    elif above < 1e-9 and cash + max(ends) < -half:
+    elif above < 1e-9 and cash + max(ends) < -half - (interest if cash > 0 else 0) and not (shares and nights):
         what = "at which it could only lose"
     else:
         return ""

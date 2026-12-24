@@ -737,7 +737,7 @@ class RuleStrategy(Strategy):
         if s.method in ("risk_pct", "risk_dollars"):
             single = len({x.expiration for x in sel if x.row >= 0}) <= 1
             _, ml = max_profit_loss(legs, shares, cash) if single else (None, math.inf)
-            maxloss = ml if ml is not None and math.isfinite(ml) and ml > 0 else bpr
+            maxloss = ml if ml is not None and math.isfinite(ml) else bpr  # nothing to lose at expiration (a collar at its floor): no size follows from that
             risk = maxloss
             sl = self.cfg.exits.stop_loss
             if s.risk_basis == "stop" and sl.enabled:

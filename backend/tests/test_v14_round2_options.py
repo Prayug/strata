@@ -374,3 +374,83 @@ def test_a_budget_that_pays_for_a_whole_number_of_contracts_exactly_buys_them_al
     rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg()], entry={"at": ["10:00"]}, exits={"time": "11:00"}, size={"type": kind, "value": value}),
                  real_audit=True)
     assert (rec["status"], [t["units"] for t in rec["_trades"]]) == ("confirmed", [bought]), [c for c in rec["check"]["checks"] if not c["ok"]]
+
+
+# ============================================================================ prices that can exist only because money earns interest
+APRIL = date(2024, 4, 18)  # 45 days after MON
+
+
+def held_for_weeks(tmp_path: Path, prices: dict[tuple[float, str], float], expires: date = APRIL) -> MarketStore:
+    """The share stands at 500.11 for the week. Each option of `prices` {(strike, "C" or "P"): price} trades every minute at that price."""
+    return fx.build(tmp_path, FIVE, lambda d, i: 500.11, [(d, fx.hm(m), k, r, expires, px) for d in FIVE if d <= expires for m in range(571, 961) for (k, r), px in prices.items()])
+
+
+def ask_weeks(st: MarketStore, legs: list[dict], expires: date = APRIL, **kw) -> dict:
+    dated = [{**x, "expiration": {"date": expires.isoformat()}} for x in legs]
+    d = {"period": {"start": MON.isoformat(), "end": MON.isoformat()}, "legs": dated, "entry": {"at": ["10:00"]}, "exits": {"time": "15:00"}}
+    return fx.run(st, fx.plan(**{**d, **kw}), real_audit=True)
+
+
+COLLAR = [leg({"type": "atm"}, "put", "buy", id="put"), leg({"type": "from_leg", "leg": "put", "points": 2}, "call", "sell", id="call")]
+NO_ORDER = "a price no order could have had"
+
+
+def test_an_ordinary_collar_held_for_weeks_is_an_entry(tmp_path):
+    """100 shares at 500.11, the 500 put bought at 6.80 and the 502 call sold at 8.15: 498.76 a share for something worth at least 500 in 45 days. That is
+    1.24, or 2% a year, on the money tied up: an ordinary price, as nobody lends for nothing. Sold again at the same prices it makes 0.00."""
+    rec = ask_weeks(held_for_weeks(tmp_path, {(500, "P"): 6.80, (502, "C"): 8.15}), COLLAR, shares=100)
+    assert rec["status"] == "confirmed", (rec["headline"], [c for c in (rec.get("check") or {"checks": []})["checks"] if not c["ok"]])
+    assert [(t["units"], round(t["pnl"], 2)) for t in rec["_trades"]] == [(1, 0.0)]
+
+
+@pytest.mark.parametrize("put, call, expires, taken", [
+    (6.80, 11.70, APRIL, True),     # 495.21 for at least 500: 4.79 in 45 days are 7.8% a year
+    (6.80, 12.00, APRIL, False),    # 494.91: 5.09 are 8.3% a year, more than any rate of the stored years
+    (0.10, 0.60, MON, False),       # the same day: 499.61 for at least 500 at the close; no interest is earned by then
+    (0.60, 0.40, MON, True),        # 500.31 can lose 0.31
+    (0.30, 0.46, date(2024, 3, 5), True),   # overnight: 499.95 for at least 500: 0.05, and a day of 8% a year is 0.11
+    (0.10, 0.60, date(2024, 3, 5), False)])  # 499.61: 0.39 overnight is no interest
+def test_only_interest_makes_a_price_below_the_least_a_position_pays(tmp_path, put, call, expires, taken):
+    rec = ask_weeks(held_for_weeks(tmp_path, {(500, "P"): put, (502, "C"): call}, expires), COLLAR, expires, shares=100)
+    assert (len(rec["_trades"]) == 1) == taken, rec["headline"]
+    assert rec["status"] == ("confirmed" if taken else "empty") and (NO_ORDER in str(rec["entries"]["skipped"]) or "could not lose" in rec["headline"]) == (not taken)
+
+
+BOX = [leg({"type": "fixed", "strike": 500}, "call", "buy", id="a"), leg({"type": "fixed", "strike": 510}, "call", "sell", id="b"),
+       leg({"type": "fixed", "strike": 510}, "put", "buy", id="c"), leg({"type": "fixed", "strike": 500}, "put", "sell", id="d")]
+
+
+def test_money_lent_or_borrowed_through_a_box_of_options_is_an_ordinary_price(tmp_path):
+    """The 500 and 510 calls and puts together pay exactly 10.00 on 18 April. At 5% a year they cost 9.94 today: 10.10 - 5.30 + 12.04 - 6.90."""
+    st = held_for_weeks(tmp_path, {(500, "C"): 10.10, (510, "C"): 5.30, (510, "P"): 12.04, (500, "P"): 6.90})
+    other_way = [{**x, "side": {"buy": "sell", "sell": "buy"}[x["side"]]} for x in BOX]
+    assert [ask_weeks(st, x)["status"] for x in (BOX, other_way)] == ["confirmed", "confirmed"]
+
+
+def test_shares_bought_before_a_dividend_cost_more_than_they_pay_back_at_expiration(tmp_path):
+    """Shares at 500.11, the 500 put bought at 8.00, the 500 call sold at 6.50: 501.61 for exactly 500 on 18 April. The 1.61 is the dividend paid on the way, which the
+    options' prices know and the record does not. On the day of the expiration there is no dividend to come: 500.61 for 500 is refused."""
+    same = [COLLAR[0], leg({"type": "from_leg", "leg": "put", "points": 0}, "call", "sell", id="call")]
+    assert ask_weeks(held_for_weeks(tmp_path / "weeks", {(500, "P"): 8.00, (500, "C"): 6.50}), same, shares=100)["status"] == "confirmed"
+    assert "could not earn back what it costs" in ask_weeks(held_for_weeks(tmp_path / "day", {(500, "P"): 1.00, (500, "C"): 0.50}, MON), same, MON, shares=100)["headline"]
+
+
+def test_no_size_follows_from_a_risk_of_nothing(tmp_path):
+    """The collar that pays at least 500 for 498.76 can lose nothing at expiration: "at most $2,000 at risk" is no number of units. It is not opened, and the reason is said."""
+    rec = ask_weeks(held_for_weeks(tmp_path, {(500, "P"): 6.80, (502, "C"): 8.15}), COLLAR, shares=100, size={"type": "risk_dollars", "value": 2000})
+    assert (rec["status"], rec["_trades"]) == ("empty", []) and "no number of units follows" in str(rec["entries"]["skipped"]), rec["headline"]
+
+
+def test_no_interest_pays_for_a_credit_as_large_as_the_spread(tmp_path):
+    """The 495 put sold at 6.00 and the 490 put bought at 0.90 bring in 5.10 for at most 5.00: free money at any rate, 45 days before it ends or not."""
+    legs = [leg({"type": "fixed", "strike": 495}, "put", "sell", id="short"), leg({"type": "fixed", "strike": 490}, "put", "buy", id="long")]
+    rec = ask_weeks(held_for_weeks(tmp_path, {(495, "P"): 6.00, (490, "P"): 0.90}), legs)
+    assert rec["status"] == "empty" and "could not lose" in rec["headline"], rec["headline"]
+
+
+def test_the_check_calls_an_impossible_price_by_its_own_reading(tmp_path, monkeypatch):
+    """With the engine's own test switched off, the check withholds the collar at 494.91 and leaves the one at 495.21 alone."""
+    monkeypatch.setattr("strata.engine.engine.outside_its_value", lambda *a, **k: "")
+    for call, status in ((11.70, "confirmed"), (12.00, "withheld")):
+        rec = ask_weeks(held_for_weeks(tmp_path / str(call), {(500, "P"): 6.80, (502, "C"): call}), COLLAR, shares=100)
+        assert rec["status"] == status, (call, rec["headline"])

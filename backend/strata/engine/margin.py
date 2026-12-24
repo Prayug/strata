@@ -152,13 +152,22 @@ def max_profit_loss(legs: list[MLeg], shares: float, entry_cash: float) -> tuple
     return mp, max(ml, 0.0)
 
 
-def outside_its_value(legs: list[MLeg], shares: float, entry_cash: float, tol: float = 1e-6) -> str:
+MOST_INTEREST = 0.08  # a year: more than any short-term rate of the years for which option prices are stored
+
+
+def outside_its_value(legs: list[MLeg], shares: float, entry_cash: float, years: float = 0.0, tol: float = 1e-6) -> str:
     """What a single-expiration position opened for `entry_cash` (+ received, - paid) cannot do, wherever the underlying ends: "lose"
     or "gain"; "" when it can do both. Exactly nothing to gain is a poor price but one that can be had (a spread bought for its whole
-    width can earn it back); exactly nothing to lose is not (a spread sold for its whole width)."""
+    width can earn it back); exactly nothing to lose is not (a spread sold for its whole width).
+
+    `years` until the options expire. Money earns interest until then, so what is paid can be a little less than the least the position
+    pays, and what is taken in a little less than the least it owes: an ordinary collar held for weeks costs less than its floor (V14,
+    round 2: those were refused). The dividends that shares pay until then are not known here, and they are in the price too: with
+    shares held overnight no price is called too high."""
     strikes = sorted({l.strike for l in legs})
-    vals = [_value_at(legs, shares, S) + entry_cash for S in [0.0] + strikes + [strikes[-1] * 4 + 1.0]]
+    ends = [_value_at(legs, shares, S) for S in [0.0] + strikes + [strikes[-1] * 4 + 1.0]]
     slope = shares + sum(l.qty * l.multiplier for l in legs if l.is_call)
-    if slope >= -1e-9 and min(vals) >= -tol:
+    then = entry_cash * (1 + MOST_INTEREST * years)
+    if slope >= -1e-9 and min(ends) + min(entry_cash, then) >= -tol:
         return "lose"
-    return "gain" if slope <= 1e-9 and max(vals) < -tol else ""
+    return "gain" if slope <= 1e-9 and max(ends) + max(entry_cash, then) < -tol and not (shares and years > 0) else ""

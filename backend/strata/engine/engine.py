@@ -860,7 +860,7 @@ class Backtester:
             m = float(ch.multipliers.get(int(ch.key[s.row]), self.metas[sym].multiplier))
             cash -= n * m * recorded_price(float(ch.bid[s.row]), float(ch.ask[s.row]), s.leg.sign, self.ex)
             legs.append(MLeg(bool(ch.is_call[s.row]), float(ch.strike[s.row]), n, m, 0.0))
-        cannot = outside_its_value(legs, shares, cash)
+        cannot = outside_its_value(legs, shares, cash, opts[0].dte / 365)
         ages = [ctx.t - int(ch.quote_ts[s.row]) for s in opts]
         return (f"the legs' last recorded trades, made up to {max(ages) - min(ages):.0f} seconds apart, make one unit {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f}, "
                 f"at which it cannot {cannot} whatever happens: a price no order could have had") if cannot else ""
