@@ -23,6 +23,25 @@ test("a date is found as it is typed", () => {
   for (const q of ["10 apr", "2024", "may"]) assert.ok(!dateMatches("2025-04-09", q), q);
 });
 
+test("a date is found by its whole parts: the 9th is not the 19th or the 29th, and a year is not a day", () => {
+  const days = ["2025-04-07", "2025-04-09", "2025-04-19", "2025-04-29", "2025-09-04", "2024-04-09", "2019-05-02"];
+  const found = (q: string) => days.filter((d) => dateMatches(d, q));
+  for (const q of ["9 Apr 2025", "April 9, 2025", "Wed 9 April 2025", "4/9/2025", "04/09/25", "2025-04-09", "2025-4-9", "9-Apr-2025", "9th April 2025"]) assert.deepEqual(found(q), ["2025-04-09"], q);
+  assert.deepEqual(found("4/9"), ["2025-04-09", "2024-04-09"]);
+  assert.deepEqual(found("9"), ["2025-04-09", "2024-04-09"]);
+  assert.deepEqual(found("April"), ["2025-04-07", "2025-04-09", "2025-04-19", "2025-04-29", "2024-04-09"]);
+  assert.deepEqual(found("2025-04"), ["2025-04-07", "2025-04-09", "2025-04-19", "2025-04-29"]);
+  assert.deepEqual(found("4/2025"), found("2025-04"));
+  assert.deepEqual(found("Mon"), ["2025-04-07"]);          // no month begins with it
+  assert.deepEqual(found("Tuesday"), ["2025-04-29", "2024-04-09"]);
+});
+
+test("the list follows a date while it is being typed, and a text that is no date finds nothing", () => {
+  for (const q of ["2", "20", "202", "2025", "2025-", "2025-0", "2025-04", "2025-04-", "2025-04-0", "2025-04-09"].slice(2)) assert.ok(dateMatches("2025-04-09", q), q);
+  for (const q of ["9 a", "9 ap", "9 Apr 2", "9 Apr 20", "4/", "4/9/", "4/9/20"]) assert.ok(dateMatches("2025-04-09", q), q);
+  for (const q of ["xyz", "45", "13/40", "9 Apr May", "apr il"]) assert.ok(!dateMatches("2025-04-09", q), q);
+});
+
 test("an order survives the address, and a second click turns it round", () => {
   for (const s of ["-pnl", "pnl", "date"]) assert.equal(sortTo(sortFrom(s, "date")), s);
   assert.deepEqual(flip({ key: "date", dir: "up" }, "pnl", "down"), { key: "pnl", dir: "down" });
