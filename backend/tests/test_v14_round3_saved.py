@@ -8,6 +8,7 @@ import math
 import os
 import threading
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -605,3 +606,48 @@ def test_another_error_of_the_disk_is_still_an_error(monkeypatch, tmp_path):
     monkeypatch.setattr(os, "link", lambda *a, **kw: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
     with pytest.raises(OSError, match="full"):
         place.once(tmp_path / "whole", tmp_path / "r.json")
+
+
+# ------------------------------------------------------------------------------------------------ 11: a backup while research is written down
+def test_a_backup_made_while_research_is_written_holds_everything_its_lines_name(tmp_path, monkeypatch):
+    """A writer that adds an evaluation before and after every single file that is copied: the worst that can happen."""
+    import numpy as np
+
+    from strata import backup as B
+    from strata.lab.registry import Registry
+    data = tmp_path / "data"
+    reg = Registry(data / "lab-own")
+    row = {"status": "ok", "split": "development", "family": "f", "asset": "underlying", "data_fingerprint": "x"}
+    add_one = lambda: reg.record([{**row, "spec_hash": f"{reg._tail('registry.jsonl')[0]:016x}"}], np.random.default_rng(1).normal(size=(1, 2, 20)))  # noqa: E731
+    add_one()
+    copy2 = B.shutil.copy2
+
+    def copying(a, b, **kw):
+        if "lab-own" in str(a):
+            add_one()
+        out = copy2(a, b, **kw)
+        if "lab-own" in str(a):
+            add_one()
+        return out
+    monkeypatch.setattr(B.shutil, "copy2", copying)
+    out = B.backup(tmp_path / "disk", data_dir=data)
+    kept = Registry(Path(out["path"]) / "lab-own").verify()
+    assert kept["intact"] and kept["registry.jsonl"]["lines"] > 1 and kept["vectors"]["checked"] == kept["registry.jsonl"]["lines"], kept
+    assert B.verify(out["path"])["ok"]
+
+
+def test_a_backup_lists_the_files_after_the_database_that_names_them(tmp_path, monkeypatch):
+    """A result that is stored while the database is copied is in the backup: an idea's record in that copy may name it."""
+    import sqlite3
+
+    from strata import backup as B
+    data = tmp_path / "data"
+    (data / "plan_results").mkdir(parents=True)
+    sqlite3.connect(data / "app.db").close()
+    connect = B.sqlite3.connect
+
+    def meanwhile(name, *a, **kw):
+        (data / "plan_results" / ("b" * 12 + ".json")).write_text("{}")
+        return connect(name, *a, **kw)
+    monkeypatch.setattr(B.sqlite3, "connect", meanwhile)
+    assert (Path(B.backup(tmp_path / "disk", data_dir=data)["path"]) / "plan_results" / ("b" * 12 + ".json")).exists()
