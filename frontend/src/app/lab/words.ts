@@ -1,5 +1,5 @@
-// V13 /discover: how the lab's figures and specs are written. Figures are in basis points of the entry notional after costs
-// (1 bp of $10,000 traded = $1); every number comes from the API, these helpers only write it.
+/* How the lab's figures and rules are written. Figures are in basis points of the amount traded, after costs (1 bp of $10,000 = $1);
+   every number comes from the server, these helpers only write it. */
 import { clock, int, num } from "@/pages/v12/format";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -126,3 +126,9 @@ export function axisValue(path: string, v: unknown): string {
 
 export const SPLIT_WORD: Record<string, string> = { development: "Development", validation: "Validation", holdout: "Holdout" };
 export const trades = (n: number | null | undefined) => (ok(n) ? `${int(n)} trade${n === 1 ? "" : "s"}` : DASH);
+
+/** Every word of a search begins one of the words an idea can be found by (as the server's own search does: api/lab_words.py). */
+export function foundBy(query: string, r: { find?: string; id: string; title: string; family: string; team: string | null; symbol?: string | null }): boolean {
+  const hay = r.find ?? [r.id, r.title, r.family, r.team, r.symbol].join(" ").toLowerCase();
+  return query.toLowerCase().split(/[^a-z0-9.%:]+/).filter(Boolean).every((w) => ` ${hay}`.includes(` ${w}`));
+}

@@ -21,16 +21,16 @@ export function WhatIf({ w }: { w: WhatIfView }) {
 }
 
 /** Profit in several cases on one scale, zero marked; the case that was run is drawn strong. */
-export function CaseBars({ rows, testid }: { rows: { id: string; label: string; net: number; asked?: boolean; gap?: boolean; hint?: string }[]; testid: string }) {
+export function CaseBars({ rows, testid, say, what = "Profit after costs in other cases" }: { rows: { id: string; label: string; net: number; asked?: boolean; gap?: boolean; hint?: string }[]; testid: string; say?: (x: number) => string; what?: string }) {
   const lo = Math.min(0, ...rows.map((r) => r.net)), hi = Math.max(0, ...rows.map((r) => r.net)), wide = hi - lo || 1;
   const at = (x: number) => ((x - lo) / wide) * 100;
   return (
-    <div role="table" aria-label="Profit after costs in other cases">
+    <div role="table" aria-label={what}>
       {rows.map((r) => (
         <div role="row" className="wif-row" key={r.id} data-asked={r.asked || undefined} data-gap={r.gap || undefined} data-testid={`${testid}-${r.id}`} title={r.hint}>
           <span role="rowheader">{r.label}{r.asked && r.id !== "asked" ? <small> as run</small> : null}</span>
           <span className="bar" role="presentation"><i className={r.net < 0 ? "down" : "up"} style={{ left: `${at(Math.min(0, r.net))}%`, width: `${Math.max(0.4, at(Math.max(0, r.net)) - at(Math.min(0, r.net)))}%` }} /><i className="zero" style={{ left: `${at(0)}%` }} /></span>
-          <b role="cell" className={r.net < 0 ? "down" : r.net > 0 ? "up" : undefined}>{r.net < 0 ? "-" : r.net > 0 ? "+" : ""}${int(Math.abs(r.net))}</b>
+          <b role="cell" className={r.net < 0 ? "down" : r.net > 0 ? "up" : undefined}>{say ? say(r.net) : `${r.net < 0 ? "-" : r.net > 0 ? "+" : ""}$${int(Math.abs(r.net))}`}</b>
         </div>
       ))}
     </div>

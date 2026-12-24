@@ -1,19 +1,20 @@
-// V13 /discover?investigation=<id>: one bounded investigation as its own record says: the question, the budget used, the
-// conclusion as the lab wrote it, then each hypothesis family with its pre-registration, its grid and the finding it produced.
+/* One investigation asked from the app (/discover?investigation=<id>), as its own record says: the question, the conclusion as the lab
+   wrote it, then each idea with what was written down before the test, its settings and the finding it produced. */
 import { Link } from "react-router-dom";
-import { Page, Prose, Section, Problem, Loading, Empty } from "@/pages/v12/ui";
+import { Failed } from "@/components/common";
+import { Prose, Section, Empty } from "@/pages/v12/ui";
 import { int, plural, when, duration } from "@/pages/v12/format";
 import { useInvestigation, type InvestigationFull } from "./api";
+import { listAddress } from "./Finding";
 import { axisWords, axisValue, pval } from "./words";
 
-export function InvestigationView({ id }: { id: string }) {
+export function Investigation({ id }: { id: string }) {
   const q = useInvestigation(id);
   return (
-    <Page testid="discover-investigation">
-      <p className="dv-back"><Link to="/discover">← Everything the lab has tried</Link></p>
-      {q.isError ? <Problem error={q.error} what="Go back to the list and open another investigation." />
-        : <Loading loading={q.isLoading} text="Reading the investigation's record…">{q.data && <Body d={q.data} />}</Loading>}
-    </Page>
+    <div className="pg lab" data-testid="discover-investigation">
+      <p className="lab-back"><Link to={listAddress()}>All lab findings</Link></p>
+      {q.isError ? <Failed what="This investigation could not be read." error={q.error} again={() => q.refetch()} /> : !q.data ? <p className="find-none" role="status">Reading the investigation…</p> : <Body d={q.data} />}
+    </div>
   );
 }
 
@@ -23,21 +24,24 @@ function Body({ d }: { d: InvestigationFull }) {
   const findingOf = (name: string) => d.conclusion?.findings?.find((f) => f === `${d.id}-${name}`);
   return (
     <>
-      <Prose>
-        <div className="kicker mb-3">Investigation · {when(d.started)}{d.synthetic ? " · synthetic data" : ""}</div>
-        <h1 className="display dv-h1">{d.question || d.title}</h1>
-        {d.synthetic && <p className="dv-synth">This investigation ran on SYNTHETIC bars: none of its figures describe a market.</p>}
-        <p className="lede mt-4" data-testid="dv-inv-answer">
+      <header>
+        <h1 className="pg-h">{d.question || d.title}</h1>
+        <p className="pg-sub">Asked {when(d.started)}</p>
+        {d.synthetic && <p className="lab-synth">Tested on made-up prices: its figures describe no market.</p>}
+      </header>
+      <section className="lab-lead">
+        <p className="lead" data-testid="dv-inv-answer">
           {d.conclusion ? firstLines(d.conclusion.summary)
             : d.refused ? <span data-testid="dv-inv-refused">Refused: {d.refused.reason ?? "no reason was recorded"}.{d.refused.time ? ` Recorded ${when(d.refused.time)}.` : ""} Nothing was evaluated, so there are no figures.</span>
             : "Not concluded yet: its families are recorded below, but no finding has been written."}
         </p>
-        <p className="dv-small">
+        <p className="note">
           Used {plural(b.configurations_used ?? 0, "evaluation")} of the {int(d.limits?.configurations)} allowed{d.evaluated ? ` (${plural(d.evaluated.configurations, "distinct configuration")}: a configuration evaluated again, or on validation, counts once more)` : ""}, {plural(d.families.length, "family", "families")} of {int(d.limits?.families)},
           {" "}{duration(b.seconds_used)} of {duration(d.limits?.seconds)} of calculation. {plural(d.candidates.length, "candidate")} taken to validation; {plural(d.holdouts.length, "holdout")} spent.
           {" "}Its own record (append-only, hash-chained) {intact === true ? "checks intact" : intact === false ? "does NOT check intact" : "was not checked"}.
         </p>
-      </Prose>
+      </section>
+      <div className="v8 v12">
 
       <Section q="What did it try?" ruled testid="dv-inv-families">
         {d.refused?.families.length ? (
@@ -83,6 +87,7 @@ function Body({ d }: { d: InvestigationFull }) {
           <Prose><pre className="dv-pre" data-testid="dv-inv-summary">{d.conclusion.summary}</pre></Prose>
         </Section>
       )}
+      </div>
     </>
   );
 }

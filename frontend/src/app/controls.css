@@ -95,3 +95,15 @@ select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-rig
 .more .flds { margin-top: 12px; }
 .more textarea { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper-2); font: 12px/1.5 var(--font-mono); resize: vertical; }
 .more summary { cursor: pointer; color: var(--mute); }
+
+/* a list that can be searched and narrowed: the bar stays in sight while the list moves (the library, the lab) */
+.find-bar { position: sticky; top: 0; z-index: 3; margin: 14px 0 0; padding: 10px 0 10px; background: var(--ink-0); border-bottom: 1px solid var(--rule-2); }
+.find-in { width: 100%; box-sizing: border-box; height: 38px; padding: 0 13px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); color: var(--paper); font: inherit; font-size: 15px; outline: none; }
+.find-in:focus { border-color: var(--amber); }
+.find-in::placeholder { color: var(--faint); }
+.find-by { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 0; font-size: 12.5px; }
+.find-by select { height: 28px; box-sizing: border-box; max-width: 210px; border: 1px solid var(--rule-2); border-radius: 4px; background-color: var(--ink-0); color: var(--paper-2); font: inherit; font-size: 12.5px; padding: 0 8px; }
+.find-by select:focus-visible { border-color: var(--amber); outline: none; }
+.find-do { display: inline-flex; align-items: center; gap: 14px; min-height: 28px; margin-left: auto; color: var(--mute); }
+.find-none { margin: 22px 0 0; font-size: 14px; line-height: 1.55; color: var(--mute); }
+.find-none p { margin: 0; }

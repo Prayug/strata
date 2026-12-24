@@ -1,4 +1,4 @@
-// V13 /discover: the research lab's routes (backend/strata/api/lab_api.py). Every figure on the page is the server's (strata.lab).
+/* The research lab's routes (backend/strata/api/lab_api.py). Every figure on its pages is the server's (strata.lab). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -9,6 +9,8 @@ export interface Limits { families: number; configurations: number; seconds: num
 export interface Summary {
   families: number; configurations: number; candidates: number; validated: number; holdouts_spent: number; findings: number; investigations: number;
   by_class: Record<string, number>;
+  /** the years each step of the test uses, first and last day */
+  years?: { development: [string, string]; validation: [string, string]; holdout: [string, string] };
   /** every family name in the record, and the ones not counted as hypothesis families (a superseded copy, a smoke or probe check) */
   families_recorded?: number; families_not_counted?: { family: string; reason: "superseded" | "no_finding"; rows?: number }[];
   rows?: number; candidates_recorded?: number;
@@ -25,7 +27,16 @@ export interface Summary {
 export type LabUnit = "bp" | "usd";
 export type ValidationState = "ok" | "refused" | "none";
 
-export interface FindingRow {
+/** What the server says about a finding in plain words (api/lab_words.py): the name it goes by, its verdict, and each reason. */
+export interface Said {
+  name: string; verdict: "held" | "promising" | "lead" | "open" | "failed"; verdict_words: string; why: { key: string; short: string; text: string; written: string }[];
+  /** the version of the options engine its figures come from, when that engine was corrected afterwards */
+  old_engine: string | null;
+}
+
+export interface FindingRow extends Partial<Said> {
+  /** every word it can be found by, the record's short codes written out */
+  find?: string;
   id: string; class: LabClass; title: string; family: string; team: string | null; investigation: string | null; symbol?: string | null;
   trials_family: number | null; trials_program: number | null; synthetic_data: boolean; holdout: string; reasons?: string[];
   /** a market-neutral pair: the figures of the row are one leg's; the pair's own development figures where the record has them */
@@ -61,6 +72,7 @@ export interface Heatmap { x: string; y: string | null; x_values: unknown[]; y_v
 export interface Cumulative { split: string; evaluation: string; sessions: number; x: (string | number)[]; x_kind: "date" | "session_index"; y_bp: number[] | null; unit?: LabUnit; y?: number[] }
 export interface FindingFull {
   record: Record<string, any>;
+  said?: Said;
   splits: SplitFigures[];
   charts: { per_year: { year: string; split: string; trades: number | null; mean_bp: number | null }[]; cumulative: Cumulative[]; heatmap: Heatmap | null;
             heatmap_missing?: "options" | "single_configuration" | "custom_not_in_grid" | "not_in_grid" | "custom_layout" | "layout" | "no_rules" | null;

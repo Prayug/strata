@@ -65,7 +65,7 @@ function walk(e: KeyboardEvent<HTMLDivElement>) {
   if (t.tagName === "SELECT") return;
   const links = [...e.currentTarget.querySelectorAll<HTMLElement>(".lib-what")];
   const at = links.indexOf(t.closest(".lib-row")?.querySelector<HTMLElement>(".lib-what") ?? t);
-  const next = e.key === "ArrowDown" ? links[at + 1] : at > 0 ? links[at - 1] : e.currentTarget.querySelector<HTMLElement>(".lib-find");
+  const next = e.key === "ArrowDown" ? links[at + 1] : at > 0 ? links[at - 1] : e.currentTarget.querySelector<HTMLElement>(".find-in");
   if (!next) return;
   e.preventDefault();
   next.focus();
@@ -100,9 +100,9 @@ export default function Library() {
       <h1 className="pg-h">Library</h1>
       <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, in <Link to="/discover">Lab</Link>.</p>
 
-      <div className="lib-bar">
-        <input ref={find} className="lib-find" type="search" value={q} onChange={(e) => later({ q: e.target.value })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />
-        <div className="lib-by" data-testid="library-filters">
+      <div className="find-bar">
+        <input ref={find} className="find-in" type="search" value={q} onChange={(e) => later({ q: e.target.value })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />
+        <div className="find-by" data-testid="library-filters">
           <div className="opts" role="group" aria-label="What to show">
             {KINDS.map(([k, label, id]) => <button key={id} aria-pressed={kind === k} onClick={() => set({ kind: k })} data-testid={`filter-${id}`}>{label}</button>)}
           </div>
@@ -125,7 +125,7 @@ export default function Library() {
             </select>
           )}
           {(narrowed || kind || asked) && <button className="lnk quiet" onClick={() => set({ q: "", kind: "", symbol: "", by: "", state: "" })} data-testid="filter-clear">Show everything</button>}
-          <span className="lib-do">
+          <span className="find-do">
             {picked.length > 0 ? <>
               <button className="lnk quiet" onClick={() => pick([])}>Clear {plural(picked.length, "tick")}</button>
               <button className="btn2 main" disabled={picked.length < 2 || picked.length > MOST} onClick={() => nav(`/compare?ids=${picked.join(",")}`)} data-testid="compare-picked">{picked.length < 2 ? "Tick one more to compare" : `Compare ${picked.length}`}</button>
@@ -135,9 +135,9 @@ export default function Library() {
       </div>
 
       {entries.isError ? <Failed what="The library could not be read." error={entries.error} again={() => entries.refetch()} />
-        : entries.isLoading ? <p className="lib-none" role="status">Reading the library…</p>
+        : entries.isLoading ? <p className="find-none" role="status">Reading the library…</p>
         : !list.length ? (
-          <div className="lib-none" data-testid="library-empty">
+          <div className="find-none" data-testid="library-empty">
             {asked || kind || narrowed ? <p>Nothing here matches{asked ? <> “{asked}”</> : ""}. {kind === "conversation" && !asked && !narrowed ? "A question you ask Claude becomes a conversation." : "Try fewer words, or show everything."}</p>
               : <p>Nothing has been saved yet. Run a ready question or ask your own on <Link to="/">Home</Link>; every answer is kept here.</p>}
           </div>
@@ -155,7 +155,7 @@ export default function Library() {
             ))}
           </div>
         )}
-      {asked && entries.isSuccess && <p className="lib-none"><Link to={`/discover?q=${encodeURIComponent(asked)}`} data-testid="search-lab">Look for “{asked}” in what the lab tried</Link></p>}
+      {asked && entries.isSuccess && <p className="find-none"><Link to={`/discover?q=${encodeURIComponent(asked)}`} data-testid="search-lab">Look for “{asked}” in what the lab tried</Link></p>}
     </div>
   );
 }

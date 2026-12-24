@@ -7,7 +7,7 @@ import { int, makerWords, when } from "@/pages/v12/format";
 import MissingPrices from "@/pages/v12/MissingPrices";
 import { ResultBoundary } from "@/pages/results/ResultBoundary";
 import { FuturesBody } from "../futures/result/Body";
-import { useLabPageOf } from "@/pages/v13/discover/api";
+import { useLabPageOf } from "../lab/api";
 import { Fold } from "../Fold";
 import { Actions } from "./Actions";
 import { Answer, entryHref } from "./Answer";
