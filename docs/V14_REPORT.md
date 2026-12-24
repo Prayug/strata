@@ -186,6 +186,8 @@ something that could have misled you, so expect that a sixth would too; the cons
 - Dividends are not paid to share positions; what was left out is said. A position held across a split is withheld, and so is a question that looks across one whose
   stored prices were never adjusted, such as prices brought in from a file.
 - Where a trading day is missing from the stored prices, the day before it is still measured to the next stored day. The result now names the missing days.
+- Account rules with a daily limit that stops the day: where several trades of one day each ended inside a bar, the order of their prices can matter in more ways than
+  are tried. 3 of 19,954 invented accounts were still called decided although another end was possible.
 - One off-market IWM price (2 April 2018) is still in the stored data.
 - The check of the assistant's sentences leaves about one right sentence in eight as "not checked". It informs you; it never changes an answer.
 - The draft of an unsent question belongs to the window's address: if Strata has to start on another port, the draft stays behind.
