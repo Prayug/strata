@@ -71,6 +71,7 @@ def test_one_moment_in_two_zones_is_no_difference_and_a_long_part_says_where_it_
     side = lambda i, **p: {"id": i, "parts": p, "costs": {}, "created": f"2026-12-0{i}T10:00:00+00:00", "kind": "backtest", "symbol": "NQ"}  # noqa: E731
     a, b = side("1", entry="every trade date at 09:30 New York time", size="1 contract"), side("2", entry="every trade date at 06:30 Los Angeles time", size="1 contract")
     assert L.subtitle_between(b, a) == "the same plan as 1, run again"
+    assert L._sibling(b, [a, b]) is a and L._sibling(a, [a, b]) is None                          # only the later one says so
     assert L.subtitle_between(side("3", **{"entry.at[0]": "at 07:00 Los Angeles time (10:00 New York time)"}), side("4", **{"entry.at[0]": "at 09:35 New York time"})) == "entry 10:00"
     long = "whether the high or low of 09:30 to 10:00 New York time is traded beyond during 10:00 to 16:00 New York time, and from that bar which comes first: {} further beyond it, or the window's {}"
     c, d = side("5", measure=long.format("20 points", "opposite extreme")), side("6", measure=long.format("5 points", "midpoint"))

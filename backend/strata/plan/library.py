@@ -743,6 +743,13 @@ def _in_new_york(text: str | None) -> str | None:
     return US_TIME.sub(lambda m: f"{(int(m[1]) + BEHIND_NEW_YORK[m[3]]) % 24:02d}:{m[2]} New York time", BOTH_TIMES.sub(r"\1", text))
 
 
+def _said(f: dict) -> dict:
+    """The parts of a plan as they are compared (kept with its facts)."""
+    if "said" not in f:
+        f["said"] = {k: _in_new_york(v) for k, v in f["parts"].items()}
+    return f["said"]
+
+
 def _where_they_part(mine: str, theirs: str) -> str:
     """The clause in which two texts that begin alike first say something else."""
     at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
@@ -784,7 +791,7 @@ def subtitle_between(me: dict, other: dict | None) -> str:
     if not other:
         return ""
     paths = list(dict.fromkeys([*me["parts"], *other["parts"]]))
-    differ = [k for k in paths if _in_new_york(me["parts"].get(k)) != _in_new_york(other["parts"].get(k))]
+    differ = [k for k in paths if _said(me).get(k) != _said(other).get(k)]
     seeds = me.get("random_seed") != other.get("random_seed")
     if me.get("random_seed") is not None and (differ or seeds) and "direction" not in differ and "direction" in me["parts"]:
         differ.insert(0, "direction")   # two coin-flip runs differ in their seed alone: still said first, as a baseline
@@ -805,10 +812,10 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
     for o in pool:
         if o["id"] == me["id"] or o["kind"] != me["kind"] or o["symbol"] != me["symbol"] or o.get("asset_class") != me.get("asset_class"):
             continue
-        same = sum(1 for k, v in me["parts"].items() if o["parts"].get(k) == v)
+        same = sum(1 for k, v in _said(me).items() if _said(o).get(k) == v)
         if not same or 2 * same < len(me["parts"]):   # a plan sharing under half its parts is no sibling: its subtitle would list everything
             continue
-        differs = me["parts"] != o["parts"] or me.get("random_seed") != o.get("random_seed")
+        differs = _said(me) != _said(o) or me.get("random_seed") != o.get("random_seed")
         if not differs and (_seconds(o["created"]) or 0, o["id"]) >= mine:
             continue  # a later (or same-instant, higher id) identical run is not what this one was run again from
         k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
