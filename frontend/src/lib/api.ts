@@ -8,11 +8,20 @@ export const queryClient = new QueryClient({
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** the refusal as the route sent it, when it is more than a sentence (a question to ask, a list of fields) */
+  detail: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
+
+/** What the engine answers for an address it does not have: it is older than these pages (an update it was not restarted after). */
+export const engineIsOlder = (path: string, status: number, said: unknown) =>
+  path.startsWith("/api/") && ((status === 404 && (said === "no such endpoint" || said === "Not Found")) || (status === 405 && said === "Method Not Allowed"));
+export const ENGINE_OLDER = "The engine that is running is older than these pages and does not know this yet. In the menu bar choose Strata, Restart Strata; then try again.";
+export const UNREACHABLE = "Strata's engine is not answering. In the menu bar choose Strata, Restart Strata; then try again.";
 
 async function req<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
   const init: RequestInit = { method, headers: isForm ? undefined : { "content-type": "application/json" } };
@@ -21,7 +30,7 @@ async function req<T>(method: string, path: string, body?: unknown, isForm = fal
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Cannot reach Strata's engine. In the Mac application: Strata menu, Restart Strata. Started from a terminal: check that strata serve is still running.");
+    throw new ApiError(0, UNREACHABLE);
   }
   const text = await res.text();
   let data: any = null;
@@ -34,7 +43,10 @@ async function req<T>(method: string, path: string, body?: unknown, isForm = fal
     // a route's own words, wherever it puts them: {"detail"} (most), {"error": {"message"}} (the plan tools)
     let msg = typeof data === "object" && data ? data.detail ?? data.error?.message ?? res.statusText : typeof data === "string" && data ? data : res.statusText;
     if (Array.isArray(msg)) msg = msg.map((e: any) => `${(e.loc || []).slice(1).join(".")}: ${e.msg}`).join("; ");
-    throw new ApiError(res.status, String(msg).slice(0, 600));
+    const detail = msg;
+    if (msg && typeof msg === "object") msg = msg.message ?? msg.words ?? "The engine refused this without saying why.";
+    const older = engineIsOlder(path, res.status, msg);
+    throw new ApiError(older ? 426 : res.status, older ? ENGINE_OLDER : String(msg).slice(0, 600), detail);   // 426, so that no page reads it as "there is no such result"
   }
   return data as T;
 }

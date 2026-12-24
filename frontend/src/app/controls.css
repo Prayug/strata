@@ -26,6 +26,12 @@
 @keyframes pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 
+/* a menu: the Mac's own web view draws an unstyled one as a glossy button */
+select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-right: 26px !important; background-repeat: no-repeat !important; background-position: right 9px center !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23969085' stroke-width='1.3'/%3E%3C/svg%3E") !important; }
+/* a number with its sign stays on one line */
+.nb { white-space: nowrap; }
+
 .flds { display: flex; flex-wrap: wrap; gap: 14px 18px; }
 .fld { display: flex; flex-direction: column; gap: 4px; min-width: 104px; }
 .fld label { font-size: 12px; color: var(--mute); }
@@ -54,3 +60,63 @@
 .opts button[aria-pressed="true"] { background: var(--ink-3); color: var(--paper); }
 .opts button span { margin-left: 3px; color: var(--mute); }
 .opts button:focus-visible { outline-offset: -2px; }
+
+/* a part further down the page that opens in place */
+.folds { margin: 30px 0 0; }
+.fold { border-top: 1px solid var(--rule); }
+.fold > summary { padding: 10px 0; font-size: 14px; color: var(--paper-2); cursor: pointer; }
+.fold > summary:hover { color: var(--paper); }
+.fold > summary::marker { color: var(--mute); }
+.fold[open] > summary { color: var(--paper); font-weight: 600; }
+.fold > :not(summary) { margin: 0 0 18px 18px; }
+.fold > .fold-in .v12-section > h2 { display: none; }
+.fold > .fold-in .v12-section + .v12-section { margin-top: 26px; }
+.fold > .fold-in .v12-section + .v12-section > h2 { display: block; }
+
+/* what this page is calculating, with its Stop */
+.ready-run { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; margin: 8px 0 2px; font-size: 13px; color: var(--paper-2); }
+
+/* a heading inside a page, and a list of things to go on with */
+.goon { list-style: none; margin: 0; padding: 0; }
+.goon li { border-top: 1px solid var(--rule); }
+.goon a { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; padding: 9px 0 10px; color: inherit; text-decoration: none; }
+.goon b { font-weight: 400; font-size: 14.5px; color: var(--paper); }
+.goon a:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
+.goon time { font-size: 12.5px; color: var(--mute); }
+.goon span { grid-column: 1; font-size: 13px; line-height: 1.5; color: var(--mute); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-sec { display: flex; align-items: baseline; gap: 14px; margin: 34px 0 6px; font-size: 14px; font-weight: 600; color: var(--paper); }
+.home-sec span, .home-sec a { font-size: 12.5px; font-weight: 400; color: var(--mute); }
+.home-sec a { margin-left: auto; }
+
+/* a small part that opens in place, and a remark */
+.note { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--mute); }
+.note.warn { color: var(--amber-2); }
+.more { margin: 12px 0 0; font-size: 13px; color: var(--mute); }
+.more .flds { margin-top: 12px; }
+.more textarea { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper-2); font: 12px/1.5 var(--font-mono); resize: vertical; }
+.more summary { cursor: pointer; color: var(--mute); }
+
+/* a list that can be searched and narrowed: the bar stays in sight while the list moves (the library, the lab) */
+.find-bar { position: sticky; top: 0; z-index: 3; margin: 14px 0 0; padding: 10px 0 10px; background: var(--ink-0); border-bottom: 1px solid var(--rule-2); }
+.find-in { width: 100%; box-sizing: border-box; height: 38px; padding: 0 13px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); color: var(--paper); font: inherit; font-size: 15px; outline: none; }
+.find-in:focus { border-color: var(--amber); }
+.find-in::placeholder { color: var(--faint); }
+.find-by { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 0; font-size: 12.5px; }
+.find-by select { height: 28px; box-sizing: border-box; max-width: 210px; border: 1px solid var(--rule-2); border-radius: 4px; background-color: var(--ink-0); color: var(--paper-2); font: inherit; font-size: 12.5px; padding: 0 8px; }
+.find-by select:focus-visible { border-color: var(--amber); outline: none; }
+.find-do { display: inline-flex; align-items: center; gap: 14px; min-height: 28px; margin-left: auto; color: var(--mute); }
+.find-none { margin: 22px 0 0; font-size: 14px; line-height: 1.55; color: var(--mute); }
+.find-none p { margin: 0; }
+
+/* how many of each kind: one bar a kind, a press narrows the list (Tally.tsx) */
+.tally button { display: grid; grid-template-columns: minmax(140px, 190px) minmax(40px, 1fr) 42px; align-items: center; gap: 12px; width: 100%; height: 25px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--paper-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tally button:hover span, .tally button[aria-pressed="true"] span { color: var(--paper); }
+.tally button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+.tally span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tally i { display: block; height: 9px; }
+.tally i b { display: block; height: 100%; border-radius: 0 3px 3px 0; background: #6f7787; }
+.tally button:hover i b { background: #8a92a2; }
+.tally button[aria-pressed="true"] i b { background: var(--amber); }
+.tally em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.tally i b[data-tone="up"] { background: var(--up); } .tally i b[data-tone="down"] { background: var(--down); }
+.tally button[aria-pressed="true"] i b[data-tone] { background: var(--amber); }

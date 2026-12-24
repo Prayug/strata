@@ -11,24 +11,27 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom"
 import { Toaster } from "sonner";
 import { Loading } from "@/components/common";
 import { Frame } from "@/app/Frame";
+import { placeToRestore } from "@/app/place";
 import { TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib/api";
 
 const Tools = page(() => import("@/app/ToolsPage"));
 const Lab = page(() => import("@/pages/lab/Lab"));
 const Home = page(() => import("@/app/Home"));
-const Library = page(() => import("@/pages/v12/Library"));
+const Library = page(() => import("@/app/library/Library"));
 const Result = page(() => import("@/app/result/ResultPage"));
 const Conversation = page(() => import("@/pages/v12/Conversation"));
 const Investigation = page(() => import("@/pages/v12/Investigation"));
 const Compare = page(() => import("@/app/compare/ComparePage"));
 // V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
-const Discover = page(() => import("@/pages/v13/Discover"));
-const Futures = page(() => import("@/pages/v13/Futures"));
-const Account = page(() => import("@/pages/v13/Account"));
+const Discover = page(() => import("@/app/lab/LabPage"));
+const Futures = page(() => import("@/app/futures/FuturesPage"));
+const Account = page(() => import("@/app/account/AccountPage"));
 const Notebook = page(() => import("@/pages/v8/NotebookPage"));
 const Explorer = page(() => import("@/pages/Explorer"));
-const Settings = page(() => import("@/pages/Settings"));
+const Settings = page(() => import("@/app/settings/SettingsPage"));
+const Practice = page(() => import("@/app/practice/StartPage"));
+const PracticeSet = page(() => import("@/app/practice/RoundPage"));
 const Status = page(() => import("@/pages/Status"));
 const Builder = page(() => import("@/pages/builder/Builder"));
 const Results = page(() => import("@/pages/results/Results"));
@@ -113,12 +116,17 @@ function Lazy({ page: P }: { page: Page }) {
 }
 const S = (P: Page) => <Lazy page={P} />;
 
+// Strata opens where it was left. The address is changed before the router reads it, so that no page is drawn and left again
+const left = placeToRestore(location.pathname + location.search);
+if (left) history.replaceState(null, "", left);
+
+// a page that fails is replaced inside the frame (the inner errorElement): the sidebar stays, and with it every other page
 const router = createBrowserRouter([
   {
     path: "/",
     element: <Frame />,
-    errorElement: <PageError />,
-    children: [
+    errorElement: <PageError alone />,
+    children: [{ errorElement: <PageError />, children: [
       { index: true, element: S(Home) },
       { path: "library", element: S(Library) },
       { path: "r/:id", element: S(Result) },
@@ -128,6 +136,9 @@ const router = createBrowserRouter([
       { path: "discover", element: S(Discover) },
       { path: "futures", element: S(Futures) },
       { path: "account", element: S(Account) },
+      { path: "practice", element: S(Practice) },
+      { path: "practice/:id", element: S(PracticeSet) },
+      { path: "practice/:id/:n", element: S(PracticeSet) },
       { path: "ask/:sid", element: S(Notebook) },
       { path: "lab", element: S(Lab) },
       { path: "lab/:sid", element: S(Lab) },
@@ -159,7 +170,7 @@ const router = createBrowserRouter([
       { path: "status", element: S(Status) },
       { path: "tools", element: S(Tools) },
       { path: "*", element: <NotFound /> },
-    ],
+    ] }],
   },
 ]);
 
@@ -182,7 +193,7 @@ createRoot(document.getElementById("root")!).render(
       <TooltipProvider delayDuration={250}>
         <RouterProvider router={router} />
         <Booted />
-        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#1a202b", border: "1px solid #2b3442", color: "#d6dce5", fontSize: 12, borderRadius: 3 } }} />
+        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "var(--ink-3)", border: "1px solid var(--rule-2)", color: "var(--paper)", fontSize: 13, borderRadius: 3 } }} />
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

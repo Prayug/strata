@@ -1,17 +1,17 @@
 /* The frame around every page: the sidebar, the page beside it, ⌘K, the keyboard, and what to say when the engine is not there. */
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, queryClient } from "@/lib/api";
 import { useUi } from "@/lib/store";
 import { ALL_PLACES } from "./nav";
 import { Palette } from "./Palette";
-import { placeToRestore, usePlace } from "./place";
+import { usePlace } from "./place";
 import { Sidebar } from "./Sidebar";
 import { Standby } from "./Standby";
 
 /** The pages drawn with the older tools' own dense layout: each fills the page area and scrolls inside itself. */
-const DENSE = ["/lab", "/explore", "/builder", "/results", "/replay", "/optimize", "/portfolio", "/strategies", "/data", "/settings", "/status", "/sensitivity", "/encyclopedia",
+const DENSE = ["/lab", "/explore", "/builder", "/results", "/replay", "/optimize", "/portfolio", "/strategies", "/data", "/sensitivity", "/encyclopedia",
   "/patterns", "/findings", "/ml", "/ide", "/forward", "/registry"];
 export const isDense = (path: string) => DENSE.some((p) => path === p || path.startsWith(`${p}/`));
 
@@ -39,7 +39,6 @@ export function Frame() {
   const { navCollapsed, set } = useUi();
   const side = sideFor(useWidth(), navCollapsed);
   const page = useRef<HTMLDivElement>(null);
-  const [restore] = useState(() => placeToRestore(loc.pathname));
   const [palette, setPalette] = useState(false);
   const opener = useRef<HTMLElement | null>(null);  // gets the focus back when the palette is left with Escape
   usePlace(useCallback(() => page.current, []));
@@ -55,12 +54,13 @@ export function Frame() {
   // while another copy of Strata holds the data folder this one is on standby: ask often, and load everything once it is over
   const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<any>("/api/health"), refetchInterval: (q) => (q.state.data?.standby || q.state.status === "error" ? 2000 : 15_000), retry: false });
   const standby = health.data?.standby || null;
-  const away = health.isError && !health.isFetching;
+  const away = health.errorUpdatedAt > health.dataUpdatedAt;   // the last answer was none; asking again does not make the line blink
   const wasAway = useRef(false);
   useEffect(() => {
     if (standby || away) wasAway.current = true;
     else if (wasAway.current && health.isSuccess) { wasAway.current = false; void queryClient.invalidateQueries(); }
   }, [standby, away, health.isSuccess]);
+  const offline = !!health.data?.offline;
 
   useEffect(() => {
     let g = 0;
@@ -98,12 +98,11 @@ export function Frame() {
   }, [loc.pathname]);
 
   if (standby) return <Standby s={standby} />;
-  if (restore && loc.pathname === "/" && restore !== "/") return <RestoreTo path={restore} />;
   const dense = isDense(loc.pathname);
   return (
     <div className="app" data-side={side}>
       <a href="#main" className="skip-link" data-testid="skip-link" onClick={(e) => { e.preventDefault(); page.current?.focus(); }}>Skip to the page</a>
-      <Sidebar narrow={side === "top"} onSearch={openPalette} onExpand={() => set({ navCollapsed: false })} />
+      <Sidebar narrow={side === "top"} offline={offline} onSearch={openPalette} onExpand={() => set({ navCollapsed: false })} />
       <div className={dense ? "app-page" : "app-page v8"} data-tool={dense ? "" : undefined} ref={page} id="main" role="main" tabIndex={-1} data-testid="page-scroll">
         {away && <Away />}
         <Outlet />
@@ -111,14 +110,6 @@ export function Frame() {
       {palette && <Palette onClose={closePalette} />}
     </div>
   );
-}
-
-let restored = false;
-/** Once, at the start: open the place that was open when Strata was quit. The first page is then one step back, or one click. */
-function RestoreTo({ path }: { path: string }) {
-  if (restored) return <Navigate to="/" replace />;
-  restored = true;
-  return <Navigate to={path} replace />;
 }
 
 function Away() {

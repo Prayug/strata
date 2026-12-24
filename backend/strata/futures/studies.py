@@ -4,16 +4,17 @@ Each measure is calculated here from numpy arrays of the frame (one search per w
 again by `strata.futures.studies_ref` with plain loops and its own clock arithmetic. `run` returns figures only when the two
 agree row for row; otherwise the result is withheld and its values are kept under `unconfirmed`.
 
-    calculate(frame, info, spec, plan, other=None) -> dict        the envelope of section 6
-    compare(a, b) -> dict                                         {"agree", "differences", "differences_total"}
-    interval(rows, figure, plan) -> [low, high] | None            T.INTERVAL, from the agreed rows
-    run(frame, info, spec, plan, other=None) -> dict              both calculations, the check, intervals, timings
+    calculate(frame, info, spec, plan, other=None, finer=None) -> dict   the envelope of section 6
+    compare(a, b) -> dict                                                {"agree", "differences", "differences_total"}
+    interval(rows, figure, plan) -> [low, high] | None                   T.INTERVAL, from the agreed rows
+    run(frame, info, spec, plan, other=None, finer=None) -> dict         both calculations, the check, intervals, timings
 
 Definitions fixed here (and written the same way in the reference): an entry moment's price is the OPEN of the first bar
 starting in [moment, moment + max(5 minutes, one bar)); a level is reached when a bar's high >= it (low <= it); the entry
 bar counts; a level the bar's open is already past is reached first, at the open (that order is known); two levels reached
-inside one bar after its open are `both_in_one_bar`, counted apart and carried as bounds, never assigned. A path never leaves
-its trade date or its segment: one that would cross a segment is left out as `spans_roll`. No study includes costs.
+inside one bar after its open are `both_in_one_bar`, counted apart and carried as bounds, never assigned; a level break asks
+the stored finer bars (`finer`) first. A path never leaves its trade date or its segment: one that would cross a segment is
+left out as `spans_roll`, and one whose bars stop before its end as `path_incomplete`. No study includes costs.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import polars as pl
 
+from strata.futures import intervals
 from strata.futures import types as T
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -184,20 +186,66 @@ class Arrays:
         self.tr = np.where(same, np.maximum(hl, np.maximum(np.abs(self.h - pc), np.abs(self.l - pc))), hl)
 
 
+def _first(o, h, l, up: float, down: float):
+    """The first bar that reaches a level: ("up" | "down" | "both" | "neither", its row). A level its open is already past comes first."""
+    hit = np.flatnonzero((o >= up) | (o <= down) | (h >= up) | (l <= down))
+    if hit.size == 0:
+        return "neither", None
+    k = int(hit[0])
+    if o[k] >= up:
+        return "up", k
+    if o[k] <= down:
+        return "down", k
+    if h[k] >= up and l[k] <= down:
+        return "both", k
+    return ("up" if h[k] >= up else "down"), k
+
+
+class Finer:
+    """The stored finer bars of the same series, to put in order what happened inside one bar of the plan."""
+
+    def __init__(self, frame: pl.DataFrame):
+        f = frame.sort("ts")
+        self.ts = f["ts"].dt.epoch("us").to_numpy().astype(np.int64)
+        self.o, self.h, self.l = (f[k].cast(pl.Float64).to_numpy() for k in ("open", "high", "low"))
+        self.bar = int(f["bar_seconds"][0]) * US
+
+    def inside(self, start: int, bar: int):
+        """(open, high, low of the finer bars from the bar's start up to the first one missing, whether none is missing)."""
+        i, j = np.searchsorted(self.ts, [start, start + bar], "left")
+        there = np.flatnonzero(self.ts[i:j] != start + np.arange(j - i) * self.bar)
+        n = int(there[0]) if there.size else int(j - i)
+        return self.o[i:i + n], self.h[i:i + n], self.l[i:i + n], n == bar // self.bar
+
+
 class Calc:
-    def __init__(self, A: Arrays, spec, plan):
+    def __init__(self, A: Arrays, spec, plan, finer: pl.DataFrame | None = None):
         self.A, self.spec, self.plan = A, spec, plan
+        self.finer = Finer(finer) if finer is not None and finer.height else None
         self.edge = max(T.WINDOW_EDGE_MINUTES * 60 * US, A.bar)
         self.grace = max(T.ENTRY_GRACE_MINUTES * 60 * US, A.bar)
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}
         self.used: set = set()
+        self._usual: str | None = None
 
     def leave(self, reason: str, d: date, k: int = 1) -> None:
         self.left[reason] = self.left.get(reason, 0) + k
         ex = self.examples.setdefault(reason, [])
         if str(d) not in ex and len(ex) < 5:
             ex.append(str(d))
+
+    def usual_close(self, d: date) -> int | None:
+        """When this series' bars usually stop on a trade date (17:00 New York, 16:00 in a file of regular hours), on date d: the middle one
+        of its dates. A path to the end of the session is complete when the bars last until then."""
+        if self._usual is None:
+            ends = []
+            for _i0, i1 in self.A.range.values():
+                t = _dt(self.A.ts[i1 - 1] + self.A.bar).astimezone(NEW_YORK)
+                ends.append(min((t.hour * 60 + t.minute - 18 * 60) % 1440, 23 * 60))  # minutes after the 18:00 the trade date starts at
+            m = (sorted(ends)[len(ends) // 2] + 18 * 60) % 1440
+            self._usual = f"{m // 60:02d}:{m % 60:02d}"
+        return _resolve_us(self._usual, "America/New_York", d)
 
     def bounds(self, window: T.Window, d: date):
         sc, sz, ec, ez = _ends(window)
@@ -264,7 +312,11 @@ class Calc:
             r0, r1 = A.range[d]
             idx = np.searchsorted(A.ts, moments, "left")
             day_end = _span_us(d)[1]
+            close = _us(datetime(d.year, d.month, d.day, 17, tzinfo=NEW_YORK))  # trading stops at 17:00 New York, the trade date ends at 18:00
             for t, i in zip(moments.tolist(), idx.tolist()):
+                if t >= close:
+                    self.leave("market_closed", d)
+                    continue
                 if not (r0 <= i < r1) or A.ts[i] >= t + self.grace or (wend is not None and A.ts[i] + A.bar > wend):
                     self.leave("no_bar", d)
                     continue
@@ -277,14 +329,18 @@ class Calc:
                     end = day_end
                 j = min(int(np.searchsorted(A.ts, end - A.bar, "right")), r1)
                 if j <= i:
-                    self.leave("no_bar", d)
+                    self.leave("path_too_short", d)
                     continue
                 if np.any(A.seg[i:j] != A.seg[i]):
                     self.leave("spans_roll", d)
                     continue
-                due = min(end, _us(datetime(d.year, d.month, d.day, 17, tzinfo=NEW_YORK)))  # no later than the session's 17:00 close
-                if j == A.n and due - (int(A.ts[-1]) + A.bar) > A.bar:
-                    # the stored bars stop inside this path's horizon (an unfinished last session): its outcome is unknown (review F4)
+                # The bars stop inside this path: at the end of the data, on a date that ends early (an early close), or for a while. It is
+                # left out whether or not a level was reached before, or only the quick outcomes of such dates would count. Trading can pause
+                # for minutes without a bar missing, so inside the data up to five minutes are let by, but no more than a fifth of the path.
+                last, open_end = j == A.n, horizon.minutes is None and horizon.until is None
+                due = (self.usual_close(d) if open_end and not last else None) or min(end, close)
+                missing, path = due - (int(A.ts[j - 1]) + A.bar), due - int(A.ts[i])
+                if missing > (A.bar if last else max(A.bar, min(self.grace, path // 5))):
                     self.leave("path_incomplete", d)
                     continue
                 out.append((d, i, j, end))
@@ -293,19 +349,39 @@ class Calc:
     def race(self, i: int, j: int, up: float, down: float):
         """First row in [i, j) where a level is reached: (code, row). code 'up', 'down', 'both' or 'neither'."""
         A = self.A
-        o, h, l = A.o[i:j], A.h[i:j], A.l[i:j]
-        any_ = (o >= up) | (o <= down) | (h >= up) | (l <= down)
-        hit = np.flatnonzero(any_)
+        code, k = _first(A.o[i:j], A.h[i:j], A.l[i:j], up, down)
+        return code, None if k is None else i + k
+
+    def order(self, k: int, up: float, down: float) -> str | None:
+        """Which of two levels bar k reached first, by its finer bars; None when they do not say."""
+        if self.finer is None:
+            return None
+        o, h, l, _whole = self.finer.inside(int(self.A.ts[k]), self.A.bar)
+        code, _k = _first(o, h, l, up, down)
+        return code if code in ("up", "down") else None
+
+    def after_break(self, b: int, s: float, level: float, cont: float, rev: float) -> str | None:
+        """Bar b broke `level` after its open and also touched `rev`: what came after the break, by its finer bars. 'continuation', 'reversal',
+        'neither' (the touch came before the break, and nothing after it inside this bar), or None when they do not say. s = -1 for a low."""
+        if self.finer is None:
+            return None
+        o, h, l, whole = self.finer.inside(int(self.A.ts[b]), self.A.bar)
+        if s < 0:  # a break of a low is a break of a high with the prices turned over
+            o, h, l, level, cont, rev = -o, -l, -h, -level, -cont, -rev
+        hit = np.flatnonzero(h > level)
         if hit.size == 0:
-            return "neither", None
+            return None
         k = int(hit[0])
-        if o[k] >= up:
-            return "up", i + k
-        if o[k] <= down:
-            return "down", i + k
-        if h[k] >= up and l[k] <= down:
-            return "both", i + k
-        return ("up" if h[k] >= up else "down"), i + k
+        if o[k] <= level:  # this finer bar broke it after its own open: the same question again, one size smaller
+            if l[k] <= rev:
+                return None
+            if h[k] >= cont:
+                return "continuation"
+            k += 1
+        code, _k = _first(o[k:], h[k:], l[k:], cont, rev)
+        if code == "neither":  # only a full set says that nothing came, and only one that shows the touch the bar itself had
+            return "neither" if whole and bool((l[:k] <= rev).any()) else None
+        return {"up": "continuation", "down": "reversal"}.get(code)
 
     def minutes(self, i: int, k: int) -> float:
         return (int(self.A.ts[k]) + self.A.bar - int(self.A.ts[i])) / (60 * US)
@@ -536,7 +612,8 @@ def _level_break(C: Calc, m: T.LevelBreak):
             level = H if side == "high" else L
             hit = np.flatnonzero(A.h[w0:w1] > level) if side == "high" else np.flatnonzero(A.l[w0:w1] < level)
             row = {"trade_date": str(d), "side": side, "level": level, "other_level": None, "continuation_level": None, "broken": bool(hit.size),
-                   "break_time": None, "outcome": None, "minutes": None, "closed_back_inside": None, "driftless_continuation_percent": None}
+                   "break_time": None, "outcome": None, "minutes": None, "closed_back_inside": None, "driftless_continuation_percent": None,
+                   "ordered_with_finer_bars": False}
             if hit.size:
                 b = w0 + int(hit[0])
                 dc = C.points(m.continuation, level, b)
@@ -555,27 +632,40 @@ def _level_break(C: Calc, m: T.LevelBreak):
                 cont = level + dc if side == "high" else level - dc
                 s = 1.0 if side == "high" else -1.0
                 # Design section 6, the break bar: only what came after the break may decide. A bar that opens beyond the level broke it
-                # at its open, so the whole bar counts. Otherwise the bar's far extreme on the other side may have come before the break.
+                # at its open, so the whole bar counts. Otherwise the bar's far extreme on the other side may have come before the break:
+                # its finer bars say so, or it stays undecided.
                 gapped = (float(A.o[b]) - level) * s > 0
                 far = float(A.h[b]) if s > 0 else float(A.l[b])  # the bar's extreme in the direction of the break
                 back = float(A.l[b]) if s > 0 else float(A.h[b])  # its extreme the other way
-                if not gapped and (back - rev) * s <= 0:
-                    out, k = "undecided_in_break_bar", None
-                elif not gapped and (far - cont) * s >= 0:
+                out, k, fine, start = None, None, False, b + 1
+                from_level = abs(level - rev) / (dc + abs(level - rev))
+                if m.start == "after_break_bar":  # what the break bar itself did is no answer: the path starts at the next bar's open
+                    from_level = None if start >= w1 else min(1.0, max(0.0, (float(A.o[start]) - rev) / (cont - rev)))
+                elif gapped:
+                    start = b
+                elif (back - rev) * s <= 0:
+                    got = C.after_break(b, s, level, cont, rev)
+                    if got == "neither" and (far - cont) * s >= 0:
+                        got = None  # the bar went on that far and its finer bars do not show it: they are not this bar's
+                    fine = got is not None
+                    if got is None:
+                        out = "undecided_in_break_bar"
+                    elif got != "neither":
+                        out, k = got, b
+                elif (far - cont) * s >= 0:
                     out, k = "continuation", b
-                else:
-                    start = b if gapped else b + 1  # nothing was reached in the break bar after the break: race from the next bar
-                    if side == "high":
-                        code, k = C.race(start, w1, cont, rev)
-                        out = {"up": "continuation", "down": "reversal"}.get(code, code)
-                    else:
-                        code, k = C.race(start, w1, rev, cont)
-                        out = {"up": "reversal", "down": "continuation"}.get(code, code)
+                if out is None:  # nothing came in the break bar after the break: race on
+                    up, down, words = (cont, rev, {"up": "continuation", "down": "reversal"}) if side == "high" else (rev, cont, {"up": "reversal", "down": "continuation"})
+                    code, k = C.race(start, w1, up, down)
+                    if code == "both":
+                        code = C.order(k, up, down) or code
+                        fine = code != "both"
+                    out = words.get(code, code)
                 last = float(A.c[w1 - 1])
                 row.update({"other_level": rev, "continuation_level": cont, "break_time": _iso_us(A.ts[b]),
                             "outcome": "both_in_one_bar" if out == "both" else out, "minutes": C.minutes(b, k) if k is not None else None,
                             "closed_back_inside": (last < level) if side == "high" else (last > level),
-                            "driftless_continuation_percent": 100.0 * abs(level - rev) / (dc + abs(level - rev))})
+                            "driftless_continuation_percent": None if from_level is None else 100.0 * from_level, "ordered_with_finer_bars": fine})
             rows.append(row)
             C.used.add(d)
     figures = {}
@@ -587,6 +677,7 @@ def _level_break(C: Calc, m: T.LevelBreak):
         dec = co + rv + bo + ud  # an undecided break bar may be either outcome: it widens both bounds
         figures[g] = {"dates": len(rs), "broken": len(br), "broken_percent": _pct(len(br), len(rs)),
                       "continuation_first": co, "reversal_first": rv, "both_in_one_bar": bo, "undecided_in_break_bar": ud, "neither": cnt["neither"],
+                      "ordered_with_finer_bars": sum(r["ordered_with_finer_bars"] for r in br),
                       "continuation_percent": _pct(co, co + rv), "continuation_percent_low": _pct(co, dec), "continuation_percent_high": _pct(co + bo + ud, dec),
                       "reversal_percent": _pct(rv, co + rv), "reversal_percent_low": _pct(rv, dec), "reversal_percent_high": _pct(rv + bo + ud, dec),
                       "closed_back_inside_percent": _pct(sum(bool(r["closed_back_inside"]) for r in br), len(br)),
@@ -594,8 +685,9 @@ def _level_break(C: Calc, m: T.LevelBreak):
     allb = [r for r in rows if r["broken"]]
     neither_share = _pct(sum(r["outcome"] == "neither" for r in allb), len(allb))
     if neither_share is None or neither_share <= DRIFTLESS_MAX_NEITHER_PERCENT:
-        baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in allb]),
-                    "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"}
+        baseline = {"driftless_continuation_percent": _mean([r["driftless_continuation_percent"] for r in allb if r["driftless_continuation_percent"] is not None]),
+                    "words": "the share of decided breaks a path without drift would continue first: reversal distance / (both distances)"
+                             + (", from the open of the bar after the break bar" if m.start == "after_break_bar" else "")}
     else:
         baseline = {"driftless_continuation_percent": None,
                     "words": f"not given: reversal distance / (both distances) holds only when every break is decided, and more than "
@@ -793,11 +885,11 @@ MEASURES = {"first_passage": _first_passage, "excursion": _excursion, "time_to_m
             "session_conditional": _session_conditional, "level_break": _level_break, "opening_range": _opening_range, "time_profile": _time_profile}
 
 
-def calculate(frame, info, spec, plan, other=None) -> dict:
+def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
     A = Arrays(frame, plan.period, plan.weekdays)
     if A.bar_seconds >= 86400:
         raise ValueError("futures studies look inside the trade date: daily bars are refused")
-    C = Calc(A, spec, plan)
+    C = Calc(A, spec, plan, finer[0] if finer is not None else None)
     m = plan.measure
     rows, figures, baseline = _relationship(C, m, other) if m.type == "relationship" else MEASURES[m.type](C, m)
     return {"type": m.type, "trade_dates": {"in_period": len(A.in_period), "used": len(C.used)},
@@ -811,6 +903,10 @@ def notes(plan, info) -> list[str]:
     if m.type in ("first_passage", "level_break", "opening_range"):
         out.append("Where one bar reaches both levels after its open the order is not known: it is counted as both_in_one_bar and the percent "
                    "is given with bounds (counted as the one, then as the other); a level the bar opens beyond is reached first, at the open.")
+    if m.type == "level_break":
+        out.append("Counted only from the bar after the one that breaks the level: what that bar itself did is not looked at." if m.start == "after_break_bar"
+                   else "Counted from the break itself: the bar that breaks the level is ordered by the stored finer bars, or left undecided when it also touched "
+                        "the reversal level and they do not say which came first.")
     if m.type in ("first_passage", "excursion", "time_to_move"):
         out.append("An entry is the open of the first bar starting within max(5 minutes, one bar) of its moment; a path never leaves its trade date "
                    "or its contract segment.")
@@ -822,7 +918,7 @@ def notes(plan, info) -> list[str]:
     if m.type == "relationship":
         out.append("Bars present in only one series are counted and left out, never filled; changes are close to close of consecutive aligned "
                    "bars inside one trade date and one segment of each instrument.")
-    out.append(f"Intervals: {T.INTERVAL}.")
+    out.append(f"95% intervals: {T.INTERVAL}.")
     out.extend(getattr(info, "limitations", ()) or ())
     return out
 
@@ -891,31 +987,19 @@ def _stat(measure: str, figure: str):
 
 
 def interval(rows: list[dict], figure: str, plan) -> list[float] | None:
-    """T.INTERVAL: a moving-block bootstrap over trade dates (blocks of 5 neighbouring trade dates, 1,000 draws, seed 0), so that
-    dependence between neighbouring sessions widens the interval. None with fewer than 10 trade dates."""
+    """T.INTERVAL of a figure, from the rows of its trade dates. None with fewer than 15 of them, or when they are all alike."""
     f = _stat(plan.measure.type, figure)
     by: dict[str, list] = {}
     for r in rows:
         by.setdefault(r["trade_date"], []).append(r)
-    dates = sorted(by)
-    n = len(dates)
-    if n < 10:
-        return None
-    rng = np.random.default_rng(0)
-    block = 5
-    nblocks = math.ceil(n / block)
-    vals = []
-    for _ in range(1000):
-        starts = rng.integers(0, n - block + 1, size=nblocks)
-        pick = np.concatenate([np.arange(s, s + block) for s in starts])[:n]
-        v = f([r for k in pick.tolist() for r in by[dates[k]]])
-        if v is not None:
-            vals.append(v)
-    if len(vals) < 500:
-        return None
-    return [float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))]
+    days = [by[d] for d in sorted(by)]
+    name = figure.partition(":")[0]
+    low, high = (0.0, 100.0) if name.endswith("_percent") else (-1.0, 1.0) if name == "correlation" else (0.0, None) if name in _NEVER_BELOW_ZERO else (None, None)
+    return intervals.interval(len(days), lambda pick: f([r for k in pick.tolist() for r in days[k]]), low, high,
+                              deciding=sum(f(rs) is not None for rs in days) if high == 100.0 else None)
 
 
+_NEVER_BELOW_ZERO = ("up_mean", "down_mean", "mean_up_points", "mean_range_points")
 # a first-passage study of both sides gives each side its own interval (a long and a short are different questions; the pooled figure
 # mixes them), and a sessions study gives the range of each window its interval first (users r1, triage A17)
 HEADLINE_INTERVALS = {"first_passage": lambda m: ["target_first_percent"] + (["target_first_percent:long", "target_first_percent:short"] if m.side == "both" else []),
@@ -924,7 +1008,7 @@ HEADLINE_INTERVALS = {"first_passage": lambda m: ["target_first_percent"] + (["t
                       "sessions": lambda m: ([f"mean_range_points:{window_label(w)}" for w in m.windows] + [f"mean_up_points:{window_label(w)}" for w in m.windows]
                                              + [f"mean_change_points:{window_label(w)}" for w in m.windows]),
                       "session_conditional": lambda m: ["then_mean_change", "then_up_percent"],
-                      "level_break": lambda m: ["broken_percent", "reversal_percent"], "opening_range": lambda m: ["both_percent"],
+                      "level_break": lambda m: ["broken_percent", "continuation_percent", "reversal_percent"], "opening_range": lambda m: ["both_percent"],
                       "time_profile": lambda m: [], "relationship": lambda m: ["correlation"]}
 
 
@@ -938,24 +1022,22 @@ def _difference(result: dict) -> dict | None:
             "mean_change": stats.two_means([r["then_change_points"] for r in q], [r["then_change_points"] for r in o])}
 
 
-def run(frame, info, spec, plan, other=None) -> dict:
+def run(frame, info, spec, plan, other=None, finer=None) -> dict:
     """Both calculations; the figures only when they agree."""
     from strata.futures import studies_ref
     t0 = time.perf_counter()
-    a = calculate(frame, info, spec, plan, other)
+    a = calculate(frame, info, spec, plan, other, finer)
     t1 = time.perf_counter()
-    b = studies_ref.calculate(frame, info, spec, plan, other)
+    b = studies_ref.calculate(frame, info, spec, plan, other, finer)
     t2 = time.perf_counter()
     check = compare(a, b)
     check["method"] = "studies.py (numpy over the frame) and studies_ref.py (plain loops, own trade dates and clock arithmetic), row for row"
     seconds = {"calculation": round(t1 - t0, 4), "reference": round(t2 - t1, 4)}
     if not check["agree"]:
         return {"status": "withheld", "result": None, "unconfirmed": a, "intervals": {}, "check": check, "seconds": seconds}
-    intervals = {}
-    for fig in HEADLINE_INTERVALS[plan.measure.type](plan.measure):
-        intervals[fig] = interval(a["rows"], fig, plan)
+    found = {fig: interval(a["rows"], fig, plan) for fig in HEADLINE_INTERVALS[plan.measure.type](plan.measure)}
     if plan.measure.type == "session_conditional":
         a["difference"] = _difference(a)
     seconds["intervals"] = round(time.perf_counter() - t2, 4)
     status = "confirmed" if a["rows"] else "empty"
-    return {"status": status, "result": a, "intervals": intervals, "check": check, "seconds": seconds}
+    return {"status": status, "result": a, "intervals": found, "check": check, "seconds": seconds}

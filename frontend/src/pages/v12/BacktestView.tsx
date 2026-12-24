@@ -20,7 +20,7 @@ import { useWidth } from "@/pages/v8/chartkit";
 import { useTrades, type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
 import { MonthGrid } from "./charts/MonthGrid";
 import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
-import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pctLikeServer, plural } from "./format";
+import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
 import { Empty, Loading, Problem, Prose, Section, staleOf, Table } from "./ui";
@@ -225,7 +225,7 @@ export function EquityChart({ points, start, link, note, height: fixed, onPick }
     c.applyOptions({ timeScale: { tickMarkFormatter: tickMarkWithin(() => span) } });
     s.createPriceLine({
       price: start, color: T.faint, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, axisLabelColor: T.ink2,
-      axisLabelTextColor: T.paper2, title: "start",
+      axisLabelTextColor: T.paper2, title: "",
     });
     c.timeScale().fitContent();
     const host = el.current;
@@ -278,7 +278,7 @@ export function CalendarSection({ bt }: { bt: BV }) {
             { key: "trades", label: "Trades", right: true, render: (r) => int(r.trades) },
             { key: "pnl", label: "Profit after costs", right: true,
               render: (r) => <span className={tone(r.pnl) ?? undefined}>{moneySigned(r.pnl)}</span> },
-            { key: "win", label: "Made money", right: true, render: (r) => pctLikeServer(r.win_rate_percent) },
+            { key: "win", label: "Made money", right: true, render: (r) => pct(r.win_rate_percent) },
           ]} />
         </div>
       )}

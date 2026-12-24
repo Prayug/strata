@@ -1,13 +1,13 @@
 /* One session (or the few a position was held through): the underlying on top, the contract's own trades under it, on one time
    axis with one crosshair. Minutes without a trade stay empty. The entry and the exit are lines through both, labelled.
    Keyboard, with the chart focused: left and right read bar by bar, + and - zoom, 0 shows the whole day again. */
-import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, CrosshairMode, LineStyle, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, CrosshairMode, LineStyle, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { etChartTime } from "@/components/charts/LWChart";
 import { int, price as dollars, timeNY } from "@/pages/v12/format";
-import { tickMarkWithin, xLabel } from "@/pages/v12/charts/TimeSeries";
+import { xLabel } from "@/pages/v12/charts/TimeSeries";
 import { CHART, T } from "@/pages/v12/theme";
-import { grid, join, placeLabels, placeOf, slots, type Bar, type Placed } from "./day";
+import { axisLabel, grid, join, placeLabels, placeOf, slots, type Bar, type Placed } from "./day";
 import "./day.css";
 
 export interface DayPane {
@@ -37,7 +37,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
   const [zoomed, setZoomed] = useState(false);
   const [read, setRead] = useState<number | null>(null);         // the place on the grid under the crosshair
   const [flags, setFlags] = useState<Placed[]>([]);
-  const [levels, setLevels] = useState<{ y: number; text: string; tone?: "gain" | "loss" }[]>([]);  // the names of the level lines
+  const [levels, setLevels] = useState<{ y: number; right: number; text: string; tone?: "gain" | "loss" }[]>([]);  // the names of the level lines
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<"Candlestick">[]>([]);
@@ -68,7 +68,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
       top += tall + 1;
       return (p.lines ?? []).flatMap((l) => {
         const y = series.current[i]?.priceToCoordinate(l.price);
-        return y === null || y === undefined || y < 12 || y > tall - 2 ? [] : [{ y: from + y, text: `${l.label} ${(p.fmt ?? dollars)(l.price)}`, tone: l.tone }];
+        return y === null || y === undefined || y < 12 || y > tall - 2 ? [] : [{ y: from + y, right: el.clientWidth - w + 4, text: `${l.label} ${(p.fmt ?? dollars)(l.price)}`, tone: l.tone }];
       });
     }));
   }, []);
@@ -82,13 +82,13 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
   // the chart itself lives as long as its panes do; a new day only changes the data
   useEffect(() => {
     if (!host.current || !drawn.length) return;
-    let span = 1;
     const c = createChart(host.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: T.axis, fontSize: CHART.tickSize, fontFamily: CHART.font, attributionLogo: false, panes: { separatorColor: T.grid, enableResize: false } },
       grid: { vertLines: { visible: false }, horzLines: { color: "#1e2128", style: LineStyle.Solid } },
-      rightPriceScale: { borderVisible: false, minimumWidth: 58, scaleMargins: { top: 0.12, bottom: 0.06 } },
-      timeScale: { borderColor: T.grid, timeVisible: true, secondsVisible: false, tickMarkFormatter: tickMarkWithin(() => span), minBarSpacing: 0.3 },
+      rightPriceScale: { borderVisible: false, minimumWidth: 58, entireTextOnly: true, scaleMargins: { top: 0.12, bottom: 0.06 } },
+      timeScale: { borderColor: T.grid, timeVisible: true, secondsVisible: false, minBarSpacing: 0.3,
+        tickMarkFormatter: (t: Time, type: TickMarkType) => axisLabel(Number(t), now.current.data.times.length ? Number(etChartTime(now.current.data.times[0])) : 0, type < TickMarkType.Time, quietDay) },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: T.faint, width: 1, style: LineStyle.Solid, labelVisible: false }, horzLine: { color: T.faint, width: 1, style: LineStyle.Dotted, labelBackgroundColor: T.ink2 } },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
@@ -110,7 +110,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
     });
     const moved = () => {
       const r = c.timeScale().getVisibleLogicalRange(), n = now.current.data.times.length;
-      if (r) { setZoomed(r.from > 0.5 || r.to < n - 1.5); span = 1; }
+      if (r) setZoomed(r.from > 0.5 || r.to < n - 1.5);
       place();
     };
     c.timeScale().subscribeVisibleLogicalRangeChange(moved);
@@ -186,7 +186,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
           <div ref={host} style={{ height }} />
           <div className="day-over" aria-hidden>
             {flags.map((f) => <i key={`${f.text}${f.x}`} style={{ left: f.x }}><span data-side={f.side} style={{ top: 2 + f.row * 15 }}>{f.text}</span></i>)}
-            {levels.map((l) => <em key={l.text} data-tone={l.tone} style={{ top: l.y - 17 }}>{l.text}</em>)}
+            {levels.map((l) => <em key={l.text} data-tone={l.tone} style={{ top: l.y - 17, right: l.right }}>{l.text}</em>)}
             {drawn.length > 1 && drawn.map((p, i) => <b key={p.id} style={{ top: drawn.slice(0, i).reduce((s, q) => s + q.height, 0) + (i ? 6 : 18) }}>{p.name}</b>)}
           </div>
         </div>

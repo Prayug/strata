@@ -53,7 +53,7 @@ export function StudyCharts({ res }: { res: any }) {
       xAxis: { type: "category", data: y.map((r: any) => r.year) },
       yAxis: [{ type: "value", minInterval: 1 }, { type: "value", max: hasT ? 1 : undefined, axisLabel: { formatter: (v: number) => (hasT ? `${Math.round(v * 100)}%` : `${v.toFixed(1)}`) }, splitLine: { show: false } }],
       series: [
-        { name: "qualifying sessions", type: "bar", data: y.map((r: any) => r.n), itemStyle: { color: "#2b3442" }, barMaxWidth: 18 },
+        { name: "qualifying sessions", type: "bar", data: y.map((r: any) => r.n), itemStyle: { color: "#353a44" }, barMaxWidth: 18 },
         { name: hasT ? "frequency" : "avg end return", type: "line", yAxisIndex: 1, data: y.map((r: any) => (hasT ? r.probability : r.avg_end_return_pct)), symbolSize: 5, lineStyle: { width: 1.5, color: C.accent }, itemStyle: { color: C.accent }, connectNulls: false },
       ],
     };
@@ -96,8 +96,8 @@ export function StudyCharts({ res }: { res: any }) {
       tooltip: { formatter: (p: any) => `target ${s.direction === "up" ? "+" : "−"}${s.targets_pct[p.value[0]]}% before stop ${s.direction === "up" ? "−" : "+"}${s.stops_pct[p.value[1]]}%: ${p.value[2]}%<br/>ambiguous share ${(s.ambiguous_share[p.value[1]][p.value[0]] * 100).toFixed(0)}%` },
       xAxis: { type: "category", data: s.targets_pct.map((v: number) => `${v}%`), name: `target (${s.direction})`, nameLocation: "middle", nameGap: 24, nameTextStyle: { color: C.faint, fontSize: 10 }, splitArea: { show: false } },
       yAxis: { type: "category", data: s.stops_pct.map((v: number) => `${v}%`), name: "stop", nameTextStyle: { color: C.faint, fontSize: 10 } },
-      visualMap: { show: false, min: 0, max: 100, inRange: { color: ["#1a202b", "#5a4a22", "#e8a33d"] } },
-      series: [{ type: "heatmap", data, label: { show: true, fontSize: 9.5, color: "#d6dce5", fontFamily: "JetBrains Mono", formatter: (p: any) => (p.value[2] === "-" ? "" : `${p.value[2]}`) }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
+      visualMap: { show: false, min: 0, max: 100, inRange: { color: ["#191c22", "#5a4a22", "#e8a33d"] } },
+      series: [{ type: "heatmap", data, label: { show: true, fontSize: 9.5, color: "#ece8e0", fontFamily: "JetBrains Mono", formatter: (p: any) => (p.value[2] === "-" ? "" : `${p.value[2]}`) }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
     };
   }, [res]);
   return (
@@ -127,7 +127,7 @@ export function SessionsTable({ res, filter = "all", onPick, selected, height = 
   const rows = useMemo(() => (res.sessions || []).filter((r: any) => filter === "all" || (filter === "win" ? r.outcome === "target" : r.outcome !== "target")).slice().reverse(), [res, filter]);
   const cols: Col<any>[] = [
     { key: "date", label: "Session", render: (r) => <span className="num">{r.date}</span>, sort: (r) => r.date },
-    { key: "out", label: "Outcome", render: (r) => <span className={cn("text-2xs font-medium uppercase tracking-wide", OUTCOME[r.outcome]?.[1])}>{OUTCOME[r.outcome]?.[0] || r.outcome}</span>, sort: (r) => r.outcome },
+    { key: "out", label: "Outcome", render: (r) => <span className={cn("text-2xs font-medium", OUTCOME[r.outcome]?.[1])}>{OUTCOME[r.outcome]?.[0] || r.outcome}</span>, sort: (r) => r.outcome },
     { key: "prev", label: "Prev day", align: "r", render: (r) => <span className={cn("num", r.prev_return_pct > 0 ? "text-up" : "text-down")}>{sp(r.prev_return_pct)}</span>, sort: (r) => r.prev_return_pct },
     { key: "gap", label: "Gap", align: "r", render: (r) => <span className="num text-fg-2">{sp(r.gap_pct)}</span>, sort: (r) => r.gap_pct },
     { key: "entry", label: "Start px", align: "r", render: (r) => <span className="num">{num(r.entry_price)}</span> },
@@ -152,7 +152,7 @@ export function SessionReplay({ symbol, row, height = 260 }: { symbol: string; r
       ...(row.target_level ? [{ price: row.target_level, color: C.up, title: "target", style: "solid" as const }] : []),
       ...(row.stop_level ? [{ price: row.stop_level, color: C.down, title: "stop", style: "solid" as const }] : []),
       { price: row.entry_price, color: C.accent, title: "start" },
-      ...(d.prev_close ? [{ price: d.prev_close, color: "#7a8496", title: "prev close" }] : []),
+      ...(d.prev_close ? [{ price: d.prev_close, color: "#969085", title: "prev close" }] : []),
     ];
     return [{ type: "candles" as const, data: d.bars.map((b: number[]) => ({ time: daily ? dailyTime(b[0]) : etChartTime(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })), priceLines: lines,
       markers: daily ? [{ time: dayTime(row.date), position: "aboveBar" as const, color: C.accent, shape: "arrowDown" as const, text: row.date }] : [] }];
@@ -164,7 +164,7 @@ export function SessionReplay({ symbol, row, height = 260 }: { symbol: string; r
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line px-2.5 py-1 text-2xs text-muted">
         <span className="num text-fg">{symbol} {row.date}</span>
-        <span className={cn("font-medium uppercase", OUTCOME[row.outcome]?.[1])}>{OUTCOME[row.outcome]?.[0]}</span>
+        <span className={cn("font-medium ", OUTCOME[row.outcome]?.[1])}>{OUTCOME[row.outcome]?.[0]}</span>
         <span className="truncate" title={(row.why || []).join(" · ")}>{daily ? "daily bars only for this session - the touch is known from the day's range, its timing is not" : `${q.data.resolution} bars, New York time`}</span>
       </div>
       <LWChart height={height} timeVisible={!daily} series={series} />

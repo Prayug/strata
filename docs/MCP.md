@@ -132,7 +132,7 @@ return), and nineteen tools (the list `backend/strata/plan/toolkit.py` `TOOLS` h
 | `list_research`, `get_research` | what has already been researched in the application: saved strategies, finished backtests and studies, findings |
 | `get_trades`, `get_trade` | the trades of a backtest, and one trade in full with its independent recalculation |
 | `account_simulate` | one account followed under rules (balance, profit target, static / end-of-day / intraday trailing drawdown, daily loss limit) over a stored backtest's trades: a simulation |
-| `account_pass_rate` | the historical pass rate: an account started on every trading day and followed over the later trades; the rate over every start that ended within the data, with the bounds of the two readings |
+| `account_pass_rate` | the historical pass rate: an account started on every day a trade was entered and followed over the later trades; the rate over every start that ended within the data, with the bounds of the two readings |
 | `account_monte_carlo` | simulated accounts under the rules: whole historical days in blocks (the default) or single trades |
 | `lab` | the research laboratory, one tool with an `action` (guide, start, run_family, validate, conclude, findings, finding): bounded investigations on SPY, QQQ or IWM shares under a fixed protocol, and the record of findings. There is no holdout action: a holdout is spent only from the Discover page |
 

@@ -6,7 +6,7 @@ export function Standby({ s }: { s: any }) {
   return (
     <div className="flex h-full items-center justify-center bg-bg p-6" data-testid="standby">
       <div className="max-w-[560px] rounded-sm border border-warn/40 bg-bg-1 p-6">
-        <div className="text-2xs uppercase tracking-wider text-warn">Standby</div>
+        <div className="text-2xs text-warn">Standby</div>
         <h1 className="mt-1 text-lg text-fg">{s.starting ? "The other copy has gone. Starting…" : "This copy of Strata is not running the app"}</h1>
         {!s.starting && (
           <>

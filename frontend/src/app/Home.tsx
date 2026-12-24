@@ -11,16 +11,16 @@ import { date } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { startNotebook } from "@/pages/v8/data";
 import { AskBox, type AskBoxHandle } from "./AskBox";
+import { useOverview, type Overview } from "./futures/api";
 import { Fields, type Field } from "./Fields";
 import { useRun } from "./run";
-import { stopWork, useWork } from "./work";
+import { Running } from "./Running";
 import "./home.css";
 
 export interface Starter { id: string; question: string; fields: Field[]; plans: number; ready: boolean; why_not: string | null; from: string | null; to: string | null; sessions: number | null }
 type Span = [string, string, number | null];
 export interface Starters { groups: { id: string; label: string; items: Starter[] }[]; stored: Record<string, { daily?: Span; minutes?: Span; options?: Span }> }
 export interface BuiltStarter { id: string | null; question: string; plans: any[]; labels: string[] | null; values: Record<string, any> }
-interface FuturesOverview { loaded: boolean; sample?: { files?: number; available?: boolean } | null; instruments?: { root: string }[]; series?: { root?: string; kind?: string; first?: string; last?: string }[] }
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
@@ -36,7 +36,7 @@ export function storedLines(stored: Starters["stored"] | undefined, futures: str
   return out;
 }
 
-const roots = (o?: FuturesOverview) => {
+const roots = (o?: Overview) => {
   const held = new Set((o?.series ?? []).filter((x) => x.kind === "contract" && x.root).map((x) => x.root as string));
   return (o?.instruments ?? []).map((i) => i.root).filter((r) => held.has(r));
 };
@@ -45,10 +45,11 @@ export default function Home() {
   const nav = useNavigate();
   const box = useRef<AskBoxHandle>(null);
   const starters = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000 });
-  const futures = useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<FuturesOverview>("/api/futures/overview"), retry: false, staleTime: 60_000 });
+  const futures = useOverview();
   const entries = useEntries({ limit: 12 });
   const fresh = useLibraryLive();
   const run = useRun();
+  const [unread, setUnread] = useState<string | null>(null);
   const has = futures.data?.loaded ? roots(futures.data) : [];
   const lines = storedLines(starters.data?.stored, has);
   const none = starters.isSuccess && futures.isFetched && lines.length === 0;
@@ -56,11 +57,13 @@ export default function Home() {
   const last = (entries.data?.entries ?? []).find((e) => e.kind === "backtest" && e.status === "confirmed");
 
   const ask = async (text: string) => { const r = await askClaudeCode(text); nav(`/c/${r.conversation}`); };
-  // without an assistant: one of the ready questions in other words runs as a plan; anything else goes to the older reader
+  // without an assistant a question is read as one of the ready ones, or not at all: where else it could go is the owner's choice
   const read = async (text: string) => {
+    setUnread(null);
+    if (run.running) throw new Error("The question before this one is still being calculated. This one was not started.");
     const b = await api.post<BuiltStarter>("/api/plan/read", { question: text });
-    if (b.id) void run.start("typed", () => ({ plans: b.plans, labels: b.labels, question: text }));
-    else nav(await startNotebook(text));
+    if (!b.id) { setUnread(text); throw new Error("Strata can read its ready questions, also with other numbers in them, but not this one."); }
+    if (!(await run.start("typed", () => ({ plans: b.plans, labels: b.labels, question: text })))) throw new Error("It was not answered.");
   };
 
   return (
@@ -69,6 +72,7 @@ export default function Home() {
       <AskBox ref={box} big autoFocus draft="home" testid="home-ask" onClaude={ask} onOther={read}
         placeholder="How often did SPY's opening five-minute candle predict the rest of the day?" />
       {run.running === "typed" && <Running />}
+      {unread && <p className="who" data-testid="unread">Two others may: Claude Code, if you choose it above, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
       {run.error && <Problem testid="home-run-error">{run.error}</Problem>}
 
       {none ? <NoData sample={!!futures.data?.sample?.files} /> : lines.length > 0 && (
@@ -166,18 +170,6 @@ function Ready({ s, run }: { s: Starter; run: ReturnType<typeof useRun> }) {
   );
 }
 
-/** What is being calculated for this page right now, with its Stop. */
-function Running() {
-  const w = (useWork().data?.active ?? []).find((x) => x.by === "page");
-  return (
-    <p className="ready-run" role="status" data-testid="ready-running">
-      <i className="pulse" aria-hidden />
-      {w ? <>{w.total > 1 ? `${w.done} of ${w.total} done. ` : ""}{w.now || "Calculating"}</> : "Starting…"}
-      {w && <button className="lnk" onClick={() => void stopWork(w.id)} disabled={!w.can_stop}>Stop</button>}
-    </p>
-  );
-}
-
 function NoData({ sample }: { sample: boolean }) {
   return (
     <section className="nodata" data-testid="no-data">
@@ -185,7 +177,7 @@ function NoData({ sample }: { sample: boolean }) {
       <p>Strata answers only from prices stored here, so nothing can be calculated until some are. Choose one:</p>
       <ul>
         {sample && <li><Link className="btn2" to="/futures">Load the futures sample</Link><span>A few months of index futures by the minute, already in your data folder. Nothing is downloaded.</span></li>}
-        <li><Link className="btn2" to="/data?tab=bulk">Get free price history</Link><span>Daily prices, and recent minute bars, of SPY and others from a free source. You see what will be fetched first.</span></li>
+        <li><Link className="btn2" to="/data?tab=free">Get free price history</Link><span>Daily prices, and recent minute bars, of SPY and others from a free source. You see what will be fetched first.</span></li>
         <li><Link className="btn2" to="/data">Import your own files</Link><span>Files you already have. They stay on this Mac.</span></li>
       </ul>
     </section>

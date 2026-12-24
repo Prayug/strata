@@ -9,7 +9,10 @@ const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const MONTH_NAMES = MONTHS;
 
-const sep = (x: number, d: number) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sep = (x: number, d: number) => {
+  const [whole, part] = fixedLikeServer(x, d).split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? `.${part}` : "");
+};
 
 /** Money as a total: two decimals below $10,000, none above. -$2,351.90, $12,480. */
 export function money(x: number | null | undefined): string {
@@ -58,19 +61,22 @@ const trim = (x: number, d: number) => {
 /** A percentage given in percent (50.9 means 50.9%): one decimal by default. */
 export function pct(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
-  const s = Math.abs(x).toFixed(d);
-  return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}%`;
+  return `${fixedLikeServer(x, d)}%`;
 }
 
 /** A percentage with a sign either way: +2.4%, -6.9%. */
 export function pctSigned(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
   const s = pct(x, d);
-  return x > 0 && Number(Math.abs(x).toFixed(d)) !== 0 ? `+${s}` : s;
+  return x > 0 && Number(fixedLikeServer(x, d)) !== 0 ? `+${s}` : s;
 }
 
 /** A difference in percentage points: "3.1 points". */
-export const points = (x: number | null | undefined, d = 1) => (ok(x) ? `${Math.abs(x).toFixed(d)} point${Math.abs(x).toFixed(d) === (1).toFixed(d) ? "" : "s"}` : DASH);
+export const points = (x: number | null | undefined, d = 1) => {
+  if (!ok(x)) return DASH;
+  const s = fixedLikeServer(Math.abs(x), d);
+  return `${s} point${s === (1).toFixed(d) ? "" : "s"}`;
+};
 
 /** A percentage on an axis: at most one decimal, none when it is round. 12%, 2.5%. */
 export const pctAxis = (x: number) => (ok(x) ? `${trim(x, 1)}%` : "");
@@ -130,6 +136,19 @@ export function when(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return iso;
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hm}`;
+}
+
+/** The same moment as short as it can be read today: "14:02", "yesterday 14:02", "7 Dec, 14:02", "7 Dec 2025". */
+export function whenShort(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return DASH;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86_400_000;
+  const ago = day(now) - day(d);
+  if (ago === 0) return hm;
+  if (ago === 1) return `yesterday ${hm}`;
+  return d.getFullYear() === now.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hm}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** A span of two made-at times: "7 Dec 2026, 14:02 to 15:40" (the date once when both are the same day). */
@@ -214,15 +233,15 @@ export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
 export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);
 
 /** V13 round r2 (users r2 B9): who made an entry, in plain words, from the server's `source` (the server's own label is
-    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made on this website: the
-    server's source does not yet tell a button on a page from the website's assistant. */
+    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made in Strata: the server's
+    source does not tell a button on a page from the notebook's assistant. */
 export const MAKER_WORDS: Record<string, string> = {
-  claude_code: "made by the assistant",
-  website: "made on this website",
+  claude_code: "made by Claude",
+  website: "made in Strata",
   command_line: "made from the command line",
   older_notebook: "an older notebook",
-  older_run: "an older run of this application",
-  not_recorded: "who made it was not recorded",
+  older_run: "an older run",
+  not_recorded: "maker not recorded",
 };
 export const makerWords = (source: string | null | undefined): string => MAKER_WORDS[source ?? ""] ?? MAKER_WORDS.not_recorded;
 
@@ -243,12 +262,6 @@ export function fixedLikeServer(x: number, d = 1): string {
     s = d > 0 ? `${digits.slice(0, -d)}.${digits.slice(-d)}` : digits;
   }
   return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}`;
-}
-
-/** pct by the server's rounding (fixedLikeServer): "71.2%" where the server's sentence says 71.2%. */
-export function pctLikeServer(x: number | null | undefined, d = 1): string {
-  if (!ok(x)) return DASH;
-  return `${fixedLikeServer(x, d)}%`;
 }
 
 /** Final walk (contract C-C): `stale.level` has a third value, "data": no correction applies, but sessions were stored after the

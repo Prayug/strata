@@ -388,7 +388,7 @@ export function ChallengeView({ runId }: { runId: string }) {
                 <span className={cn("w-4 shrink-0 text-center text-[15px] font-semibold", s.tone)}>{s.glyph}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-xs dim">{f.name}</span><span className={cn("text-[11px] font-medium uppercase tracking-wide", s.tone)}>{s.word}</span>
+                    <span className="text-xs dim">{f.name}</span><span className={cn("text-[12px] font-medium", s.tone)}>{s.word}</span>
                     {f.test && <span className="chip !h-5 !text-[10.5px]">tested: {f.test}</span>}
                   </div>
                   <div className="mt-0.5 text-[14px] font-medium">{f.title}</div>

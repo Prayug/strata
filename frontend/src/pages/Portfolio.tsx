@@ -171,8 +171,8 @@ function PortfolioResult({ run }: { run: RunRow }) {
           {corr.labels.length > 1 ? <EChart height={300} option={{
             grid: { left: 100, right: 20, top: 10, bottom: 70 }, tooltip: { formatter: (p: any) => `${corr.labels[p.value[0]]} × ${corr.labels[p.value[1]]}: ${p.value[2]}` },
             xAxis: { type: "category", data: corr.labels, axisLabel: { rotate: 30, fontSize: 9 } }, yAxis: { type: "category", data: corr.labels, inverse: true, axisLabel: { fontSize: 9 } },
-            visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#4c8dff", "#141922", "#ef5350"] } },
-            series: [{ type: "heatmap", data: corr.matrix.flatMap((row: any[], i: number) => row.map((v, j) => [j, i, v === null ? "-" : +v.toFixed(2)])), label: { show: true, color: "#d6dce5", fontSize: 10, fontFamily: "JetBrains Mono" } }],
+            visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#4c8dff", "#141922", "#e8705b"] } },
+            series: [{ type: "heatmap", data: corr.matrix.flatMap((row: any[], i: number) => row.map((v, j) => [j, i, v === null ? "-" : +v.toFixed(2)])), label: { show: true, color: "#ece8e0", fontSize: 10, fontFamily: "JetBrains Mono" } }],
           } as any} /> : <Empty title="Need two or more strategies" />}
         </Panel>
         <Panel className="col-span-2 border-0" title="Cumulative P&L contribution by strategy (combined run)"><LWChart series={contrib} height={240} /></Panel>

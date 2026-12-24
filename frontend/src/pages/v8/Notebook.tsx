@@ -272,6 +272,13 @@ export function Notebook({ sid }: { sid: string }) {
         </nav>
         <main className="col min-w-0 flex-1" style={{ maxWidth: 820 }}>
           {nb.q.isLoading && <div className="small mute">Opening the notebook…</div>}
+          {nb.q.isError && !nb.q.data && (
+            <div role="alert" data-testid="notebook-problem">
+              <h1 className="display">{(nb.q.error as any)?.status === 404 ? "There is no notebook at this address." : "This notebook could not be read."}</h1>
+              <p className="lede mt-4">{(nb.q.error as any)?.status === 404 ? "It may have been deleted. Everything you saved is in the Library." : (nb.q.error as Error).message}</p>
+              <p className="mt-6">{(nb.q.error as any)?.status === 404 ? <a className="btn2" href="/library">Open the Library</a> : <button className="btn2" onClick={() => nb.q.refetch()}>Try again</button>}</p>
+            </div>
+          )}
           {ts.map((t, i) => {
             const latest = i === lastIdx;
             const user = t.q;
@@ -322,7 +329,7 @@ export function Notebook({ sid }: { sid: string }) {
           <div ref={end} />
         </main>
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-20" style={{ background: "linear-gradient(to top, var(--ink-0) 72%, transparent)" }}>
+      <div className="sticky bottom-0 z-20" style={{ background: "linear-gradient(to top, var(--ink-0) 72%, transparent)" }}>
         <div className="mx-auto w-full px-5 pb-5 pt-6 md:px-8" style={{ maxWidth: 820 + 230 + 40, paddingLeft: undefined }}>
           <div className="lg:ml-[270px]">
             {selection && (

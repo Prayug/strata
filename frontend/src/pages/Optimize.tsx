@@ -247,7 +247,7 @@ function StudyResult({ run }: { run: RunRow }) {
       tooltip: { formatter: (p: any) => `${short(xp)}=${xs[p.value[0]]}, ${short(yp)}=${ys[p.value[1]]}: ${p.value[2]}` },
       xAxis: { type: "category", data: xs.map(String), name: short(xp), nameLocation: "middle", nameGap: 26 },
       yAxis: { type: "category", data: ys.map(String), name: short(yp) },
-      visualMap: { min: Math.min(...vals), max: Math.max(...vals), calculable: true, orient: "vertical", right: 4, top: "middle", itemHeight: 120, textStyle: { color: C.muted, fontSize: 10 }, inRange: { color: ["#3a1f22", "#ef5350", "#e8a33d", "#26a69a", "#9fe3d9"] } },
+      visualMap: { min: Math.min(...vals), max: Math.max(...vals), calculable: true, orient: "vertical", right: 4, top: "middle", itemHeight: 120, textStyle: { color: C.muted, fontSize: 10 }, inRange: { color: ["#3a1f22", "#e8705b", "#e8a33d", "#45b58f", "#9fe3d9"] } },
       series: [{ type: "heatmap", data, label: { show: xs.length * ys.length <= 120, fontSize: 9, color: "#090b0f", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
     };
   }, [xp, yp, metric, configs, params]); // eslint-disable-line
@@ -259,7 +259,7 @@ function StudyResult({ run }: { run: RunRow }) {
       tooltip: { formatter: (p: any) => (p.seriesIndex === 0 ? `#${p.data[2]} · DD ${p.data[0].toFixed(1)}% · CAGR ${p.data[1].toFixed(2)}% · Sharpe ${p.data[3].toFixed(2)}` : "Pareto frontier") },
       xAxis: { type: "value", name: "max drawdown %", nameLocation: "middle", nameGap: 22 },
       yAxis: { type: "value", name: "CAGR %" },
-      visualMap: { show: false, dimension: 3, min: Math.min(...pts.map((p) => p[3])), max: Math.max(...pts.map((p) => p[3])), inRange: { color: ["#ef5350", "#e8a33d", "#26a69a"] } },
+      visualMap: { show: false, dimension: 3, min: Math.min(...pts.map((p) => p[3])), max: Math.max(...pts.map((p) => p[3])), inRange: { color: ["#e8705b", "#e8a33d", "#45b58f"] } },
       series: [{ type: "scatter", symbolSize: 6, data: pts }, { type: "line", data: front, lineStyle: { color: C.info, width: 1.2 }, symbol: "diamond", symbolSize: 7, itemStyle: { color: C.info } }],
     };
   }, [configs, o.pareto]);

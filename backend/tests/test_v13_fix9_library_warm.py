@@ -70,8 +70,8 @@ def _cold(fn) -> str:
 
 
 def _counting(monkeypatch, delay: float = 0.0, started: threading.Event | None = None) -> dict:
-    """AF.engine_reasons, counted per result (and slowed by `delay` seconds, `started` set at its first call)."""
-    real, n = AF.engine_reasons, {}
+    """AF.corrections (what a record's staleness facts are worked out with; engine_reasons until V14), counted per result (and slowed by `delay` seconds, `started` set at its first call)."""
+    real, n = AF.corrections, {}
 
     def slow(rec, store=None):
         n[rec.get("result_id")] = n.get(rec.get("result_id"), 0) + 1
@@ -79,7 +79,7 @@ def _counting(monkeypatch, delay: float = 0.0, started: threading.Event | None =
             started.set()
         time.sleep(delay)
         return real(rec, store)
-    monkeypatch.setattr(AF, "engine_reasons", slow)
+    monkeypatch.setattr(AF, "corrections", slow)
     return n
 
 
@@ -215,8 +215,8 @@ def test_importing_the_application_or_the_library_starts_no_thread_and_a_warm_up
     code = ("import threading, time\n"
             "import strata.api.app, strata.plan.library as L, strata.plan.affected as AF\n"
             "assert not [t for t in threading.enumerate() if t.name == 'strata-library-warm']\n"
-            "real = AF.engine_reasons\n"
-            "AF.engine_reasons = lambda rec, store=None: (time.sleep(30), real(rec, store))[1]\n"
+            "real = AF.corrections\n"
+            "AF.corrections = lambda rec, store=None: (time.sleep(30), real(rec, store))[1]\n"
             "import pathlib, json\n"
             f"root = pathlib.Path({str(tmp_path)!r})\n"
             "L.results_dir = lambda: root\n"

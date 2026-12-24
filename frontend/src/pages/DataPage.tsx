@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CircleAlert, Database, Download, Gauge, ExternalLink, FlaskConical, FolderInput, Loader2, PlugZap, Radio, RefreshCw, ShieldCheck, ShieldQuestion, Table2, Trash2, Upload } from "lucide-react";
+import { CircleAlert, Database, Download, ExternalLink, FlaskConical, Loader2, PlugZap, RefreshCw, ShieldCheck, Table2, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -9,7 +9,6 @@ import { Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, SyntheticBadge, Wa
 import { Button, Field, Input, NumInput, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
 import { bytes, cn, compact, etTime, num, pct } from "@/lib/format";
-import { useUi } from "@/lib/store";
 import { BulkImportPanel, CollectorPanel } from "./data/Collection";
 import { Marketplace } from "./data/Marketplace";
 import { Readiness } from "./data/Readiness";
@@ -26,7 +25,6 @@ export default function DataPage() {
   const [params] = useSearchParams();
   const [tab, setTab] = useState(params.get("tab") || "readiness");
   useEffect(() => { const t = params.get("tab"); if (t) setTab(t); }, [params]);
-  const advanced = useUi((u) => u.mode) === "advanced";
   const job = useJob(jobId, (s) => {
     if (s.status === "done") toast.success("Data job finished");
     if (s.status === "error") toast.error(`Data job failed: ${s.message}`);
@@ -60,20 +58,18 @@ export default function DataPage() {
       </PageHeader>
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
         <TabsList>
-          <TabsTrigger value="readiness" data-testid="tab-readiness"><Gauge className="size-3" /> Readiness</TabsTrigger>
-          <TabsTrigger value="coverage"><Database className="size-3" /> Coverage</TabsTrigger>
-          <TabsTrigger value="sources" data-testid="tab-sources"><ShieldQuestion className="size-3" /> Sources</TabsTrigger>
-          <TabsTrigger value="free"><Download className="size-3" /> Get free data</TabsTrigger>
-          <TabsTrigger value="collector"><Radio className="size-3" /> Collector</TabsTrigger>
-          <TabsTrigger value="chain"><Table2 className="size-3" /> Option chain</TabsTrigger>
-          {advanced && <>
-            <TabsTrigger value="datasets"><ShieldCheck className="size-3" /> Datasets &amp; provenance</TabsTrigger>
-            <TabsTrigger value="bulk"><FolderInput className="size-3" /> Bulk import</TabsTrigger>
-            <TabsTrigger value="import"><Upload className="size-3" /> Import one file</TabsTrigger>
-            <TabsTrigger value="providers"><PlugZap className="size-3" /> Provider ingestion</TabsTrigger>
-            <TabsTrigger value="sandbox"><FlaskConical className="size-3" /> Developer sandbox</TabsTrigger>
-          </>}
-          {!advanced && <button className="ml-2 text-2xs text-muted hover:text-fg" onClick={() => useUi.getState().set({ mode: "advanced" })} title="Datasets and provenance, bulk and single-file import, provider ingestion and the developer sandbox">+ 5 advanced tools</button>}
+          {/* what is here first, then what can be added, then the rarer tools: a tab is never hidden behind a mode */}
+          <TabsTrigger value="readiness" data-testid="tab-readiness">Readiness</TabsTrigger>
+          <TabsTrigger value="coverage">Coverage</TabsTrigger>
+          <TabsTrigger value="chain">Option chain</TabsTrigger>
+          <TabsTrigger value="free">Get free data</TabsTrigger>
+          <TabsTrigger value="collector">Collector</TabsTrigger>
+          <TabsTrigger value="sources" data-testid="tab-sources">Sources</TabsTrigger>
+          <TabsTrigger value="import">Import a file</TabsTrigger>
+          <TabsTrigger value="bulk">Bulk import</TabsTrigger>
+          <TabsTrigger value="providers">With a key</TabsTrigger>
+          <TabsTrigger value="datasets">Datasets</TabsTrigger>
+          <TabsTrigger value="sandbox">Simulated</TabsTrigger>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-auto">
           <TabsContent value="coverage">
@@ -232,7 +228,7 @@ function SymbolDetail({ sym }: { sym: string }) {
     const missing = new Set(o.missing_sessions);
     return {
       tooltip: { formatter: (p: any) => `${p.value[0]}: ${p.value[1] === 0 ? "MISSING" : `${p.value[1]} snapshots`}` },
-      visualMap: { show: false, min: 0, max: o.median_snapshots, inRange: { color: ["#ef5350", "#e2b93b", "#1f6f66", "#26a69a"] } },
+      visualMap: { show: false, min: 0, max: o.median_snapshots, inRange: { color: ["#e8705b", "#e2b93b", "#1f6f66", "#45b58f"] } },
       calendar: years.map((y, i) => ({ range: y, top: 24 + i * 120, left: 40, right: 10, cellSize: ["auto", 12], splitLine: { lineStyle: { color: "#090b0f" } }, itemStyle: { color: "#141922", borderColor: "#090b0f" }, yearLabel: { color: C.muted, fontSize: 11 }, monthLabel: { color: C.muted, fontSize: 10 }, dayLabel: { color: C.faint, fontSize: 9 } })),
       series: years.map((y, i) => ({ type: "heatmap", coordinateSystem: "calendar", calendarIndex: i, data: [...o.daily_snapshots.filter((x: any) => x.date.startsWith(y)).map((x: any) => [x.date, x.n]), ...[...missing].filter((m: any) => m.startsWith(y)).map((m) => [m, 0])] })),
       height: years.length * 120 + 20,

@@ -176,7 +176,7 @@ export function SpecChart({ spec, height = 260 }: { spec: ChartSpec; height?: nu
           const off = (si - (n - 1) / 2) * Math.min(22, bandW / (n + 1)) * 1.1;
           const x = api.coord([params.dataIndex, 0])[0] + off;
           const y0 = api.coord([0, ci[0]])[1], y1 = api.coord([0, ci[1]])[1];
-          return { type: "group", children: [{ type: "line", shape: { x1: x, y1: y0, x2: x, y2: y1 }, style: { stroke: "#d6dce5", lineWidth: 1 } }, { type: "line", shape: { x1: x - 3, y1: y0, x2: x + 3, y2: y0 }, style: { stroke: "#d6dce5" } }, { type: "line", shape: { x1: x - 3, y1: y1, x2: x + 3, y2: y1 }, style: { stroke: "#d6dce5" } }] };
+          return { type: "group", children: [{ type: "line", shape: { x1: x, y1: y0, x2: x, y2: y1 }, style: { stroke: "#ece8e0", lineWidth: 1 } }, { type: "line", shape: { x1: x - 3, y1: y0, x2: x + 3, y2: y0 }, style: { stroke: "#ece8e0" } }, { type: "line", shape: { x1: x - 3, y1: y1, x2: x + 3, y2: y1 }, style: { stroke: "#ece8e0" } }] };
         },
         data: s.data.map((_, i) => i), z: 10,
       }));

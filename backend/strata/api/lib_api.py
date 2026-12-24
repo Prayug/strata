@@ -8,6 +8,9 @@ return is built by `strata.plan.library` (CONTRACT C).
 A withheld result is shown only as the toolkit's withheld brief gives it; its trades, one trade, its sessions and a
 comparison that includes it are refused with 409 and a plain sentence.
 
+V14: a result's trades, its sessions and the one-minute bars of a day can be kept as tables (.csv), and `about.txt` beside them
+says what was calculated on which stored data and holds the exact plan (strata.api.csvout). A futures result has them too.
+
 V13: a futures result (`asset_class` "future") is listed with the rest, but `strata.plan.library` lays out only option and
 share results (hook P11 is not applied yet). So its view and card carry a `futures` block from strata.futures.tools and the
 address of its own page (/api/futures/results/<id>); its trades, sessions and comparisons are refused with 422 and that
@@ -21,6 +24,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from strata.api import csvout
 from strata.api.research_api import J
 from strata.plan import library as L
 
@@ -29,21 +33,25 @@ router = APIRouter()
 STATUS = {"not_found": 404, "withheld": 409, "invalid": 422}
 
 
-def _answer(fn):
+def _answer(fn, form=J):
     """The library's answer as JSON; a LibraryError becomes its status with {"detail": <its sentence>}."""
     try:
-        return J(fn())
+        return form(fn())
     except L.LibraryError as e:
         raise HTTPException(STATUS.get(e.kind, 400), e.message) from None
 
 
+def _file(fn):
+    """The same for a file to keep (strata.api.csvout)."""
+    return _answer(fn, lambda made: made)
+
+
 def _future(rid: str) -> Optional[dict]:
     """The stored record of a futures result, or None for any other id (V13). Reads the listing entry first: one small file."""
-    from strata.config import get_settings
     from strata.plan.toolkit import RESULT_ID
     if not isinstance(rid, str) or not RESULT_ID.match(rid):
         return None
-    folder = get_settings().data_dir / "plan_results"
+    folder = L.results_dir()
     try:
         if json.loads((folder / f"{rid}.head.json").read_text()).get("asset_class") != "future":
             return None
@@ -55,12 +63,13 @@ def _future(rid: str) -> Optional[dict]:
 def _futures_view(rid: str, rec: dict, fn):
     """The library's view of a futures result when it can make one, always with the futures block; else the futures block alone."""
     from strata.futures import tools as FT
+    from strata.plan.words import title
     # V13 staleness contract: every result view carries `stale`, the futures ones too (worked out now, never stored)
     extra = {"asset_class": "future", "futures": FT.library_view(rec), "futures_page": f"/api/futures/results/{rid}", "stale": L.stale_of(rid, rec)}
     try:
         base = fn()
     except Exception:  # noqa: BLE001  (the library has no layout for a futures record yet: hook P11)
-        base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question"), "created": rec.get("created"), "symbol": rec.get("symbol"),
+        base = {"id": rid, "kind": rec.get("kind"), "title": title(rec.get("plan")), "question": rec.get("question"), "created": rec.get("created"), "symbol": rec.get("symbol"),
                 "status": rec.get("status")}
     return J({**(base if isinstance(base, dict) else {}), **extra})
 
@@ -122,6 +131,30 @@ def lib_trades(rid: str):
     return _answer(lambda: L.trade_rows(rid))
 
 
+@router.get("/api/lib/results/{rid}/trades.csv")
+def lib_trades_table(rid: str):
+    rec = _future(rid)
+    return _file(lambda: csvout.trades(rid) if rec is None else csvout.futures_trades(rid, rec))
+
+
+@router.get("/api/lib/results/{rid}/sessions.csv")
+def lib_sessions_table(rid: str, measure: int = 0, outcome: str = "all", group: Optional[str] = None):
+    """The sessions the page lists: those of one measure, of one outcome (hit, miss, unknown) and of one group (its label)."""
+    rec = _future(rid)
+    if rec is None:
+        return _file(lambda: csvout.sessions(rid, measure, outcome, group))
+    if measure or group is not None:
+        raise HTTPException(422, "A futures study has one measure and no groups: only `outcome` chooses among its rows.")
+    return _file(lambda: csvout.futures_rows(rid, rec, outcome))
+
+
+@router.get("/api/lib/results/{rid}/about.txt")
+def lib_about(rid: str):
+    """The file beside a table: what was calculated in words, the version of the stored data, and the exact plan."""
+    rec = _future(rid)
+    return _file(lambda: csvout.about(rid, rec))
+
+
 @router.get("/api/lib/results/{rid}/trades/{n}")
 def lib_trade(rid: str, n: str):
     _no_futures(rid)
@@ -144,6 +177,11 @@ def lib_moves(rid: str):
 @router.get("/api/lib/bars")
 def lib_bars(symbol: str, date: str):
     return _answer(lambda: L.bars(symbol, date))
+
+
+@router.get("/api/lib/bars.csv")
+def lib_bars_table(symbol: str, date: str):
+    return _file(lambda: csvout.minutes(symbol, date))
 
 
 @router.get("/api/lib/compare")

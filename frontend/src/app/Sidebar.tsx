@@ -48,7 +48,7 @@ export function Work({ onExpand }: { onExpand: () => void }) {
   );
 }
 
-export function Sidebar({ onSearch, onExpand, narrow }: { onSearch: () => void; onExpand: () => void; narrow: boolean }) {
+export function Sidebar({ onSearch, onExpand, narrow, offline }: { onSearch: () => void; onExpand: () => void; narrow: boolean; offline: boolean }) {
   const { pathname } = useLocation();
   const entries = useEntries({ limit: 12 });
   useLibraryLive();
@@ -74,6 +74,7 @@ export function Sidebar({ onSearch, onExpand, narrow }: { onSearch: () => void; 
       <div className="side-fill" />
       <Work onExpand={onExpand} />
       <div className="side-foot">
+        {offline && <Link to="/settings" className="side-offline" title="The offline switch in Settings is on. Stored data and saved results work as always; nothing new is fetched and Claude is not asked." data-testid="offline">Offline: nothing leaves this Mac</Link>}
         {/* a specialist page that is open is always listed, so the sidebar never leaves you without a mark of where you are */}
         {tool && <Go p={tool} path={pathname} />}
         {SUPPORT.map((p) => <Go key={p.to} p={p} path={pathname} />)}

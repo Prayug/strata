@@ -305,16 +305,17 @@ def test_daily_bars_are_refused_by_both_calculations():
             mod.calculate(frame(rows, minutes=1440), info(), NQ, p)
 
 
-def test_the_interval_allows_for_neighbouring_dates_and_needs_ten_of_them():
+def test_the_interval_allows_for_neighbouring_dates_and_needs_fifteen_of_them():
+    # V14 (FU11): it needed ten, and at ten dates it held the true value 58 times in 100
     rows = []
-    for k in range(12):
+    for k in range(18):
         d = date(2026, 1, 5) + timedelta(days=k)
         rows += bars(datetime(d.year, d.month, d.day, 9, 30), [(100, 111 if k % 3 else 101, 94 if k % 3 == 0 else 99, 100)] + [100] * 5)
     p = plan({"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "target": 10, "stop": 5, "horizon": {"until": "10:00"}})
     out = studies.run(frame(rows), info(), NQ, p)
     lo, hi = out["intervals"]["target_first_percent"]
     assert 0.0 <= lo <= out["result"]["figures"]["all"]["target_first_percent"] <= hi <= 100.0
-    assert studies.interval(out["result"]["rows"][:9], "target_first_percent", p) is None
+    assert studies.interval(out["result"]["rows"][:14], "target_first_percent", p) is None
 
 
 # ----------------------------------------------------------------------------- the clock-change days themselves

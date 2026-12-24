@@ -35,7 +35,8 @@ WINDOW_EDGE_MINUTES = 5             # a window is complete when its first bar st
 WINDOW_MIN_COVERAGE = 0.8           # ... and it holds at least this share of the bars its length allows
 ROLL_WINDOW_DAYS = 12               # a provider-rolled series is searched for its roll in the trade dates this many calendar days before each expiration
 ROLL_CONFIDENCE = 5.0               # a gap is a located roll when it is at least this many times the median absolute daily-break gap of the 20 trade dates before
-INTERVAL = "95% interval from a moving-block bootstrap over trade dates (blocks of 5, 1,000 draws, seed 0)"
+INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; none is given under 15 "
+            "trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
 
 # What is stored (one file a UTC year for intraday bars; daily.parquet for daily bars).
 STORED_SCHEMA: dict[str, Any] = {"ts": pl.Datetime("us", "UTC"), "open": pl.Float64, "high": pl.Float64, "low": pl.Float64, "close": pl.Float64,
@@ -134,6 +135,10 @@ SPOT_SPECS: dict[str, InstrumentSpec] = {"BTC": InstrumentSpec(root="BTC", name=
                                                               asset_class="crypto", index="", expiration="none", last_trade_ny="", calendar="always")}
 
 
+class NoneFollow(LookupError):
+    """No two stored contracts of one source follow each other, so there is no series to join."""
+
+
 @dataclass(frozen=True)
 class SeriesRef:
     provider: str
@@ -162,6 +167,9 @@ class SeriesInfo:
     fingerprint: str = ""                # of every dataset the frame was read from, the specification and the roll rule
     synthetic: bool = False
     limitations: tuple[str, ...] = ()    # sentences a result on this frame must carry in its notes
+    contracts: tuple[str, ...] = ()      # a built series: the dated contracts joined, in order
+    left_out: tuple[str, ...] = ()       # sentences: what else is stored for the dates asked and is not read, and why (V14)
+    read: tuple[tuple[str, str, str, str], ...] = ()  # what the frame was read from: (dataset id, its version then, first and last trade date read)
 
 
 # ----------------------------------------------------------------------------- plan: moments, windows, distances
@@ -219,8 +227,8 @@ class Distance(Node):
     """A price distance, exactly one of: points, ticks, percent (of the entry price) or atr (a multiple of the average true
     range of the `atr_bars` bars before the entry, at the plan's bar size, or of daily bars with "atr_of": "day"). A bare
     number is points."""
-    points: Optional[float] = Field(None, gt=0)
-    ticks: Optional[int] = Field(None, gt=0)
+    points: Optional[float] = Field(None, gt=0, le=1_000_000)  # a larger one (or infinity) is a slip of the pen, and no price can hold it
+    ticks: Optional[int] = Field(None, gt=0, le=10_000_000)
     percent: Optional[float] = Field(None, gt=0, lt=50)
     atr: Optional[float] = Field(None, gt=0, le=20)
     atr_bars: int = Field(14, ge=2, le=200)
@@ -313,7 +321,7 @@ class Size(Node):
     """Exactly one of: a number of contracts; dollars risked a trade (needs a stop: the largest whole number of contracts whose
     loss at the stop, costs included, is within it); a percentage of the account's equity at the entry risked the same way."""
     contracts: Optional[int] = Field(None, ge=1, le=1000)
-    risk_dollars: Optional[float] = Field(None, gt=0)
+    risk_dollars: Optional[float] = Field(None, gt=0, le=1_000_000_000)
     risk_percent: Optional[float] = Field(None, gt=0, le=100)
 
     @model_validator(mode="after")
@@ -324,8 +332,8 @@ class Size(Node):
 
 
 class Account(Node):
-    equity: float = Field(50_000.0, gt=0)
-    daily_loss_limit: Optional[float] = Field(None, gt=0, description="Dollars. Checked at the end of every bar on the trade date's realised and open result; when reached, everything is closed at that bar's close and nothing is entered until the next trade date.")
+    equity: float = Field(50_000.0, gt=0, le=1_000_000_000_000)
+    daily_loss_limit: Optional[float] = Field(None, gt=0, le=1_000_000_000_000, description="Dollars. Checked at the end of every bar on the trade date's realised and open result; when reached, everything is closed at that bar's close and nothing is entered until the next trade date.")
     max_contracts: Optional[int] = Field(None, ge=1, le=10_000, description="The largest position, all open trades together.")
     max_open_trades: int = Field(1, ge=1, le=50)
     max_trades_per_day: Optional[int] = Field(None, ge=1, le=1000)
@@ -442,9 +450,10 @@ class SessionConditional(Node):
 
 
 class LevelBreak(Node):
-    """The high (or low) of the finished window `of` is first traded beyond inside `watch`: how often, and from that bar which
+    """The high (or low) of the finished window `of` is first traded beyond inside `watch`: how often, and from the break on which
     comes first: `continuation` further beyond the level, or the reversal (back to the window's other extreme, to its
-    midpoint, or `reversal` back through the level)."""
+    midpoint, or `reversal` back through the level). `start`: count from the break itself, inside the bar that makes it (break_bar, as
+    when it is not given), or only from the bar after that one (after_break_bar)."""
     type: Literal["level_break"] = "level_break"
     of: Window
     side: Literal["high", "low", "either"] = "either"
@@ -452,6 +461,7 @@ class LevelBreak(Node):
     continuation: Distance
     reversal_to: Literal["opposite_extreme", "midpoint", "distance"] = "opposite_extreme"
     reversal: Optional[Distance] = None
+    start: Optional[Literal["break_bar", "after_break_bar"]] = None  # None is left out of a stored plan, so ids given before it stay
 
 
 class OpeningRange(Node):
@@ -499,12 +509,14 @@ class FuturesStudy(Node):
 PLAN_KINDS = ("futures_study", "futures_backtest")
 
 # ----------------------------------------------------------------------------- what the engine returns
-EXIT_REASONS = ("stop", "target", "trail", "break_even", "max_minutes", "flat_at", "session_end", "daily_loss_limit", "roll", "end_of_data")
+# data_end_early: a flat time or a holding time was meant, and the bars stop more than a bar before it: an early close, or missing bars (V14)
+EXIT_REASONS = ("stop", "target", "trail", "break_even", "max_minutes", "flat_at", "session_end", "daily_loss_limit", "roll", "data_end_early", "end_of_data")
 ENTRY_REASONS = ("at_time", "every", "on_move", "on_break", "roll_reopen", "add")
-SKIP_REASONS = ("no_bar", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
+# market_closed: the moment is in the daily halt on that date; after_flat: the trade could not be closed at its flat time any more (V14)
+SKIP_REASONS = ("no_bar", "market_closed", "after_flat", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
                 "distance_unavailable", "segment_end", "end_of_data")
-LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar",
-            "distance_unavailable", "path_incomplete")  # path_incomplete: the stored bars do not finish the path (review F4)
+LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar", "market_closed",
+            "distance_unavailable", "path_incomplete", "path_too_short")  # path_incomplete: the stored bars do not finish the path (review F4)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",
             "max_contracts", "max_open_trades", "max_trades_per_day", "on_move", "on_break", "roll_flat", "roll_reopen", "adds", "finer_bars")

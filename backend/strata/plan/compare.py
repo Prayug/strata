@@ -13,6 +13,7 @@ file. Every figure comes from the records' own trades.
   view(records, costs) the comparison page (CONTRACT C CompareView): every session each traded, and the sessions all traded
   plan_line(record)    what a strategy does, in a few plain words built from its plan's positions (their own labels) or legs
   common_limit(...)    which strategy limits the sessions all of them traded, and how many the others share without it
+  as_compared(record)  a futures backtest under the names this module and the comparison page read; any other record as it is
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import math
 import re
 import statistics
 from bisect import bisect_right
+from datetime import datetime
 from itertools import combinations
 
 from strata.plan import stats
@@ -47,7 +49,55 @@ def _trades(record: dict) -> list[dict]:
     return [t for t in record.get("_trades") or [] if isinstance(t, dict)]
 
 
+def _is_future(record: dict) -> bool:
+    return record.get("asset_class") == "future"
+
+
+# an entry a futures plan asked for and could not have, by the engine's reason; the other reasons are limits the plan itself set
+COULD_NOT = {"no_bar": "no bar near the time", "market_closed": "the market was closed at that time", "after_flat": "the flat time had come", "incomplete_window": "too few bars in the window",
+             "segment_end": "the contract's bars end there", "distance_unavailable": "too few bars before it to work out the distance", "max_open_trades": "an earlier trade was still open"}
+
+
+def _seconds(ts) -> float | None:
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def as_compared(record: dict) -> dict:
+    """A futures backtest with each trade on the trade date it was entered on, its commission, the stretch it was tested on and the entries that
+    could not be made under the names the comparison reads. Its record names them in another way: read as it is, all its trades fell on one session
+    called None and their commission was left out (FU9)."""
+    period = record.get("period") or {}
+    if not _is_future(record) or period.get("tested"):
+        return record
+    trades = [{**t, "entry_date": t.get("entry_trade_date") or t.get("trade_date"), "exit_date": t.get("trade_date"), "exit_time": None, "entry_ts": _seconds(t.get("entry_time")),
+               "exit_ts": _seconds(t.get("exit_time")), "commissions": t.get("commission")} for t in _trades(record)]
+    entries, days, overnight = record.get("entries") or {}, record.get("skipped_dates"), ((record.get("plan") or {}).get("exits") or {}).get("overnight")
+    skipped = []
+    for why, n in (entries.get("skipped") or {}).items():
+        if why not in COULD_NOT or (why == "max_open_trades" and not overnight):  # without a trade held overnight, the one still open was opened that date
+            continue
+        on = (days or {}).get(why) or []
+        skipped.append({"reason": COULD_NOT[why], "count": len(on) if on else n, "examples": on})  # an older record has no dates: how many, not when
+    return {**record, "_trades": trades, "entries": {**entries, "skipped": skipped},
+            "period": {**period, "tested": {"start": period.get("first"), "end": period.get("last"), "sessions": len(record.get("equity") or [])}}}
+
+
+def _future_costs(record: dict) -> dict:
+    """What a contract pays on each side, as its trades were charged when the plan leaves it to the assumption, and the slippage in ticks."""
+    c = (record.get("plan") or {}).get("costs") or {}
+    paid = _num(c.get("commission_per_side"))
+    if paid is None:
+        paid = next((round(float(t.get("commission") or 0) / n, 4) for t in _trades(record) if (n := sum(abs(f.get("contracts") or 0) for f in t.get("fills") or []))), None)
+    return {"commission_per_contract": paid, "slippage_percent": None, "slippage_dollars": None, "slippage_ticks": _num(c.get("slippage_ticks", 1)),
+            "slippage_ticks_target": _num(c.get("slippage_ticks_target", 0))}
+
+
 def costs_setting(record: dict) -> dict:
+    if _is_future(record):
+        return _future_costs(record)
     c = (record.get("plan") or {}).get("costs") or {}
     return {"commission_per_contract": _num(c.get("commission_per_contract")), "slippage_percent": _num(c.get("slippage_percent")),
             "slippage_dollars": _num(c.get("slippage_dollars"))}
@@ -60,6 +110,8 @@ def recostable(record: dict) -> tuple[bool, str]:
         return False, "The result is withheld, so its trades are not used."
     if record.get("kind") != "backtest":
         return False, "Only a backtest has trades whose costs can be recalculated."
+    if _is_future(record):
+        return False, "The stop and the target of a futures trade are placed from its filled price, which holds the slippage, so other costs need a new run."
     plan = record.get("plan") or {}
     size = (plan.get("size") or {}).get("type", "contracts")
     if size != "contracts":
@@ -461,6 +513,9 @@ def plan_line(record: dict) -> str:
     shows for each position, comparison signs in words), or, for a plan without positions, its legs and when it trades
     ("a call every session")."""
     plan = record.get("plan") or {}
+    if _is_future(record):
+        from strata.plan import words
+        return words.title(plan).split(": ", 1)[-1]
     where = ((plan.get("entry") or {}).get("where") or plan.get("where") or [])
     positions = [p for p in plan.get("positions") or [] if isinstance(p, dict)]
     if positions:
@@ -575,6 +630,9 @@ def _strategy_key(record: dict) -> str:
 
 
 def _cost_words(c: dict) -> str:
+    if c.get("slippage_ticks") is not None:
+        n = c["slippage_ticks"]
+        return f"${(c.get('commission_per_contract') or 0):.2f} a contract a side and {n:g} tick{'' if n == 1 else 's'} of slippage"
     return (f"${(c.get('commission_per_contract') or 0):.2f} a contract and {(c.get('slippage_percent') or 0):g}% slippage"
             + (f" plus ${c['slippage_dollars']:.2f} a share" if c.get("slippage_dollars") else ""))
 
@@ -647,9 +705,12 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
     """CompareView (CONTRACT C) of 2 to 12 confirmed backtests. `costs` = {commission_per_contract, slippage_percent,
     slippage_dollars} (any may be left out: the test's own value is kept) recalculates every test that allows it. `called`: a
     name for each id, when the caller has better ones than the labels and questions (strata.plan.sidebyside)."""
-    recs = [r for r in records if isinstance(r, dict)]
+    recs = [as_compared(r) for r in records if isinstance(r, dict)]
     if not 2 <= len(recs) <= 12:
         raise ValueError("A comparison takes 2 to 12 backtests.")
+    futures = sum(_is_future(r) for r in recs)
+    if futures and futures != len(recs):
+        raise ValueError("A futures backtest and an options or shares backtest cannot be set side by side: compare futures backtests with futures backtests.")
     bad = [r.get("result_id") for r in recs if r.get("kind") != "backtest" or not confirmed(r)]
     if bad:
         raise ValueError(f"Only confirmed backtests can be compared; not: {', '.join(str(b) for b in bad)}.")
@@ -686,7 +747,7 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
     for r, it in zip(recs, items):
         own = _num((r.get("figures") or {}).get("max_drawdown_dollars"))
         f = full["items"][it["id"]]
-        held = held or any(str(t.get("exit_time") or "")[:10] > str(t.get("entry_date") or "") for t in _trades(r))
+        held = held or any(str(t.get("exit_time") or t.get("exit_date") or "")[:10] > str(t.get("entry_date") or "") for t in _trades(r))
         if own is not None and not it["recosted"]:
             f["max_drawdown_dollars"], f["drawdown_basis"] = own, "account"
         else:
@@ -711,6 +772,8 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
             p["p_adjusted"] = p["p_value"]
     if any(s != sets_of[0] for s in sets_of[1:]):
         notes.append(f"The tests did not trade on the same sessions; on the {len(common):,} sessions all of them traded the comparison is like for like.")
+    if futures:
+        notes.append("A futures trade counts on the trade date it was entered on, which begins at 18:00 New York time the evening before.")
     if len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) > 1:
         notes.append("The tests are on different instruments.")
     if not costs and len({json.dumps(costs_setting(r), sort_keys=True) for r in recs}) > 1:

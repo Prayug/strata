@@ -12,7 +12,7 @@ PLAN.json may be `-` for standard input. Exit status: 0 done, 1 the plan was ref
 is withheld as unconfirmed, 3 the calculation could not be run (time, memory, a defect).
 
 Like the MCP server this holds no credential, stays offline, reads the market store and the application's database without
-writing to them, and writes only its own results folder.
+writing to them, and writes only the folder of results and the list of what is running.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import json
 import sys
 
 from strata import mcp_server as M
+from strata.plan.affected import in_words
 
 
 def _emit(obj, as_json: bool) -> None:
@@ -45,10 +46,11 @@ def _lines(out: dict) -> list[str]:
         lines.append(f"  {out['reading']}")
     for a in out.get("assumptions") or []:
         lines.append(f"  assumed: {a}")
+    old = [f"  {in_words(out['stale'])}"] if out.get("stale") else []
     if out.get("headline") and out.get("status") == "withheld":
-        return lines + _withheld_lines(out)
+        return lines + _withheld_lines(out) + old
     if out.get("headline"):
-        lines += ["", f"{str(out.get('status', '')).upper()}  (result {out.get('result_id')})", f"  {out['headline']}"]
+        lines += ["", f"{str(out.get('status', '')).upper()}  (result {out.get('result_id')})", f"  {out['headline']}", *old]
         if out.get("sample"):  # a futures brief's short-sample note
             lines.append(f"  sample: {out['sample']}")
         for n in out.get("notes") or []:

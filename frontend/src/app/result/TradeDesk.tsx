@@ -2,13 +2,13 @@
    trade was, both price series on one clock, why it was opened, how it was closed and where the money went. What is open and how
    the list is filtered live in the address. */
 import { useMemo, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
 import { useTrade, useTrades, type BacktestView as BV, type ResultView, type TradeView } from "@/pages/v12/api";
 import { EXIT_NOT_RECORDED_NOTE, exitDay, exitReasons, exitsRecorded, reasonWords, rowExitNotRecorded, TradesSection } from "@/pages/v12/BacktestView";
 import { date as fmtDate, int, moneySigned, moneyTrade } from "@/pages/v12/format";
 import { closedSentence, countOf, EXIT_FILTER_WORDS, optPrice, rowExitWords, ruleSentence, settledLeg, tradedWords, tradeSentence, type Row } from "@/pages/v12/TradeSheet";
 import { DayChart } from "../charts/DayChart";
-import { chooseTrades, patch, sortFrom, sortTo, type TradeShow } from "./desk";
+import { useChoice, useRested, type Change } from "../choice";
+import { chooseTrades, sortFrom, sortTo, type TradeShow } from "./desk";
 import { List, Step, type Col } from "./List";
 import { contractPanes, marksOf, underlyingPane } from "./tradeChart";
 
@@ -26,9 +26,8 @@ function closedAt(r: Row): string {
 }
 
 export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
-  const [params, setParams] = useSearchParams();
-  const set = (c: Record<string, string | null | undefined>) => setParams(patch(params, c), { replace: true, state: history.state?.usr });
-  const choose = (c: Record<string, string | null | undefined>) => set({ trade: null, ...c });   // another order or filter opens its first row
+  const { params, set, later, resting } = useChoice();
+  const choose = (c: Change) => set({ trade: null, ...c });   // another order or filter opens its first row
   const q = useTrades(v.id);
   const all = (q.data?.rows ?? []) as Row[];
   const show = (["won", "lost"].includes(params.get("show") ?? "") ? params.get("show") : "all") as TradeShow;
@@ -52,7 +51,8 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
       title: (r) => (!recorded && r.exit_kind === "on_time" ? rowExitNotRecorded(r) : rowExitWords(r)), hint: "New York time. White: not closed at its planned minute; point at it to see why." },
     { key: "pnl", label: "After costs", width: "80px", right: true, sort: { key: "pnl", first: show === "lost" ? "up" : "down" }, cell: (r) => <span className={tone(r.pnl)}>{moneySigned(r.pnl, true)}</span> },
   ];
-  const go = (i: number) => rows[i] && set({ trade: String(rows[i].n) });
+  const go = (i: number) => rows[i] && later({ trade: String(rows[i].n) });
+  const shown = useRested(open, resting);   // the prices of a trade are read when the list comes to rest on it
 
   return (
     <section className="desk" id="trades" data-testid="bt-trades" aria-label="Every trade">
@@ -81,7 +81,7 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
             {reasons.map((r) => <option key={r.reason} value={r.reason}>{reasonWords(r)} ({int(r.count)})</option>)}
           </select>
         )}
-        <input type="search" value={find} onChange={(e) => choose({ find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="trades-search" />
+        <input type="search" value={find} onChange={(e) => later({ trade: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="trades-search" />
         <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
         <button className="lnk quiet" onClick={() => set({ view: full ? null : "table" })} aria-pressed={full} data-testid="trades-full">{full ? "Back to the chart" : "Full table"}</button>
       </div>
@@ -94,11 +94,11 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
           </div>
         ) : (
           <div className="desk-two">
-            <List rows={rows} cols={cols} id={(r) => String(r.n)} open={open === null ? null : String(open)} onOpen={(r) => set({ trade: String(r.n) })}
+            <List rows={rows} cols={cols} id={(r) => String(r.n)} open={open === null ? null : String(open)} onOpen={(r) => later({ trade: String(r.n) })}
               sort={sort} onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })} label="Trades. Up and down open the next one." testid="trades-list" rowTestid="trade-row" height={560}
               empty={<>No trade matches. <button className="lnk" onClick={() => set({ show: null, exit: null, rule: null, position: null, find: null })}>Show every trade</button></>} />
             <div className="desk-open">
-              {open !== null && <OpenTrade id={v.id} n={open} at={at} of={rows.length} go={go} recorded={recorded} />}
+              {shown !== null && <OpenTrade id={v.id} n={shown} moving={shown !== open} at={at} of={rows.length} go={go} recorded={recorded} />}
             </div>
           </div>
         )}
@@ -106,7 +106,7 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
   );
 }
 
-function OpenTrade({ id, n, at, of, go, recorded }: { id: string; n: number; at: number; of: number; go: (i: number) => void; recorded: boolean }) {
+function OpenTrade({ id, n, moving, at, of, go, recorded }: { id: string; n: number; moving: boolean; at: number; of: number; go: (i: number) => void; recorded: boolean }) {
   const q = useTrade(id, n);
   // while the next one loads, the one before stays on screen, dimmed
   const last = useRef<TradeView | null>(null);
@@ -115,7 +115,7 @@ function OpenTrade({ id, n, at, of, go, recorded }: { id: string; n: number; at:
   if (q.isError) return <p className="note warn" role="alert">{(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>;
   if (!v) return <p className="note" aria-busy>Reading the trade…</p>;
   return (
-    <article className="open" data-testid="open-trade" data-trade={v.row.n} aria-busy={!q.data || undefined}>
+    <article className="open" data-testid="open-trade" data-trade={v.row.n} aria-busy={!q.data || moving || undefined}>
       <header>
         <h3>{weekday(v.row.date)} {fmtDate(v.row.date)} <span>trade {v.row.n}, {tradedWords(v.row as Row)}</span></h3>
         <b className={tone(v.row.pnl)} data-testid="open-pnl">{moneySigned(v.row.pnl, true)}</b>

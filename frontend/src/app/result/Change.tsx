@@ -3,7 +3,9 @@
    says is checked while it is edited; Run saves a new result beside this one and opens it. */
 import { useEffect, useMemo, useState } from "react";
 import type { ResultView } from "@/pages/v12/api";
+import { useOverview } from "@/app/futures/api";
 import { FieldBox, pacific } from "../Fields";
+import { symbolsOf } from "../futures/forms";
 import { changesBetween, groupsWithOwnPeriod, isFutures, periodOf, planFields, sayValue, symbolsFor, typedQuestion, valueOf, withField, withPeriod, withSymbol, type PlanField } from "../plan/edit";
 import { checkPlan, type CheckAnswer, type Plan } from "../plan/send";
 import { useRun } from "../run";
@@ -35,7 +37,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   const [json, setJson] = useState<string | null>(null);             // the plan as text while it is edited as text
   const [bad, setBad] = useState<string | null>(null);
   const [check, setCheck] = useState<{ of: string; answer: CheckAnswer } | null>(null);
-  const run = useRun();
+  const run = useRun(), overview = useOverview(isFutures(v)).data;
   const fields = useMemo(() => planFields(stored), [stored]);
   const changes = useMemo(() => (stored ? changesBetween(stored, plan) : []), [stored, plan]);
   const now = canon(plan), running = run.running !== null;
@@ -56,7 +58,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
     if (x !== undefined) edit(withField(plan, f, x));
   };
   const unread = fields.filter((f) => typed[f.key] !== undefined && read(f, typed[f.key]) === undefined);
-  const symbols = symbolsFor(isFutures(v), String(plan.symbol ?? stored.symbol ?? ""));
+  const symbols = symbolsFor(isFutures(v), String(plan.symbol ?? stored.symbol ?? ""), overview && symbolsOf(overview).map((s) => s.root));
   const period = periodOf(plan), own = groupsWithOwnPeriod(plan);
   const start = () => void run.start("change", () => ({ plans: [plan], question: typedQuestion(v.question) || v.title || "", from: v.id, changes }));
   const blocked = !!bad || unread.length > 0 || answer?.valid === false;

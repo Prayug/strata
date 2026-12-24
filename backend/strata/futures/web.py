@@ -8,15 +8,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from strata.data.store import DatasetKey
-from strata.futures import specs
+from strata.futures import changed, sides, specs
 from strata.futures import types as T
 from strata.futures.run import SHORT_HISTORY_DATES
 
@@ -131,29 +129,64 @@ def series_with_quality(fs) -> list[dict]:
     return rows
 
 
+_reads: dict[str, tuple] = {}  # store -> (its mark, the instruments known, what plans read): choosing for every contract and bar size takes a tenth of a second
+
+
+def plans_read(fs) -> list[dict]:
+    """For every futures contract that a study or backtest can be asked about, the series it reads when the plan names none, with the bar sizes
+    it reads it for and its trade dates: what the page offers is then what a plan gets. More than one row where another bar size reads another series.
+    `start_needed`: every bar is from before its contract became the front month, so a plan reads them only when it names its first trade date."""
+    from strata.futures.plan import BAR_MINUTES
+    from strata.futures.tools import mark
+    now, hit = (mark(fs), specs.all_specs(fs.m)), _reads.get(str(fs.m.root))
+    if hit is not None and hit[:2] == now:
+        return hit[2]
+    held: dict[str, set[int]] = {}
+    for k in fs.keys():
+        p = specs.parse_series(k.symbol)
+        if k.res != "1d" and p["kind"] in ("contract", "provider_continuous"):
+            held.setdefault(p["root"], set()).add(T.BAR_SIZES[k.res] // 60)
+    out = []
+    for root, s in sorted(now[1].items()):
+        sizes = held.get(root) or held.get(s.mini) if s.asset_class == "future" else None
+        found: dict[tuple, dict] = {}
+        for n in BAR_MINUTES if sizes else ():
+            if any(n % size == 0 for size in sizes):
+                got = fs.choose(root, None, n)
+                dates = got["dates"] or got["stored_dates"]
+                row = found.setdefault((got["provider"], got["id"], got["res"]), {
+                    "root": root, "series_id": got["id"], "provider": got["provider"], "res": got["res"], "kind": got["kind"], "priced_from": got["priced_from"], "contracts": got["contracts"],
+                    "bar_minutes": [], "trade_dates": len(dates), "first": str(dates[0]), "last": str(dates[-1]), "start_needed": not got["dates"], "why": got["why"], "left_out": got["left_out"]})
+                row["bar_minutes"].append(n)
+        out += found.values()
+    _reads[str(fs.m.root)] = (*now, out)
+    return out
+
+
 def overview() -> dict:
     fs = _fs()
     # intraday dated contracts first (what a plan uses), then the daily series, then spot; by root and bar size inside each
     order = {"contract": 0, "provider_continuous": 1, "spot": 3}
     rows = sorted(series_with_quality(fs), key=lambda r: (r["res"] == "1d" and r["kind"] != "spot", order.get(r["kind"], 2), r["root"] or "",
                                                          T.BAR_SIZES.get(r["res"], 0), r["series_id"], r["provider"]))
-    intraday = [r for r in rows if r["res"] != "1d" and r["kind"] == "contract"]
+    intraday = [r for r in rows if r["res"] != "1d" and r["kind"] in ("contract", "provider_continuous")]
     for r in rows:
         r["usable"] = _usable_words(r)
-    can, cannot = [], []
-    longest = max((r.get("front_trade_dates") or r["trade_dates"] or 0 for r in intraday), default=0)
-    if intraday:
-        # trade dates from the front-month date on are what a plan uses by default (strata.futures.tools.describe_plan)
-        best = max(intraday, key=lambda r: (r.get("front_trade_dates") or 0, r["trade_dates"]))
-        span = (f"{best['front_trade_dates']} trade dates from {best['front_from']} to {best['last_trade_date']}" if best.get("front_trade_dates")
-                else f"{best['trade_dates']} trade dates, {best['first_trade_date']} to {best['last_trade_date']}")
-        can.append(f"intraday studies and bar-based backtests of {', '.join(sorted({r['root'] for r in intraday}))} over the front-month trade "
-                   f"dates of their stored contracts (the longest: {best['series_id']}, {span})")
-        if longest < SHORT_HISTORY:
+    can, cannot, reads = [], [], plans_read(fs)
+    front = [r for r in reads if not r["start_needed"]]
+    longest = max((r["trade_dates"] for r in front), default=0)
+    if reads:
+        best = max(front or reads, key=lambda r: (r["trade_dates"], r["priced_from"] is None))
+        joined = f" joined from {' and '.join(best['contracts'])}," if best["kind"] == "built_continuous" else ""
+        over = ("over the trade dates of their stored intraday bars, a dated contract from the date it becomes the front month" if front else
+                "when the question names its first trade date, because every stored bar is from before its contract became the front month")
+        can.append(f"intraday studies and bar-based backtests of {', '.join(sorted({r['root'] for r in intraday}))} {over} "
+                   f"(the longest: {best['series_id']},{joined} {best['trade_dates']} trade dates from {best['first']} to {best['last']})")
+        if front and longest < SHORT_HISTORY:
             can.append(f"a first look only: the longest stored front-month history is {longest} trade dates, and a result over fewer than "
                        f"{SHORT_HISTORY} trade dates (about a year) is marked short history")
     if not intraday:
-        cannot.append("multi-year intraday history, or any intraday question yet: no intraday bars of a dated contract are stored "
+        cannot.append("multi-year intraday history, or any intraday question yet: no intraday bars of a futures contract are stored "
                       "(load the sample or import bars below)")
     elif longest < SHORT_HISTORY:
         # computed from the store: an import of years of bars removes this line by itself
@@ -173,7 +206,7 @@ def overview() -> dict:
     insts = [{**i, "priced_from": i["mini"] if i["mini"] and i["root"] not in own else None, "own_bars_stored": i["root"] in own}
              for i in instruments()]
     return {"instruments": insts, "sessions": session_defs(), "series": rows, "sample": sample_state(), "loaded": bool(rows),
-            "can": can, "cannot": cannot, "short_history_dates": SHORT_HISTORY, "longest_front_trade_dates": longest,
+            "can": can, "cannot": cannot, "plans_read": reads, "short_history_dates": SHORT_HISTORY, "longest_front_trade_dates": longest,
             "now_utc": datetime.now(timezone.utc).strftime(T.ISO_FORMAT)}
 
 
@@ -187,7 +220,7 @@ def _usable_words(r: dict) -> str:
         return (f"Yes: {r['front_trade_dates']} front-month trade dates." if r.get("front_trade_dates") is not None
                 else "Yes, as a dated contract.")
     if r["kind"] == "spot":
-        return "Yes, intraday bars."
+        return "Only beside a futures contract, in a study of how the two move together."
     # store.choose: two or more stored dated contracts of the root are read (rolled by the plan's rule) before any other series
     return "Yes, intraday bars; a plan reads two or more stored dated contracts of the same root first, when they exist."
 
@@ -292,8 +325,8 @@ def _import_args(a: dict) -> dict:
 
 
 def preview_import(filename: str, data: bytes, args: dict) -> dict:
-    """Read the file into a throwaway store and return its quality report; the user's store is not touched. The file is kept under
-    imports/pending with a token so that `commit_import` stores exactly what was previewed."""
+    """Read the file into a throwaway store and return what was found in it and exactly what storing it would do; the user's store is not
+    touched. The file is kept under imports/pending with a token so that `commit_import` stores exactly what was previewed."""
     suffix = Path(filename or "").suffix.lower()
     if suffix not in IMPORT_SUFFIXES:
         raise WebError(422, f"Strata reads CSV or Parquet files; {filename!r} is neither.")
@@ -304,59 +337,21 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
     path = _pending() / f"{token}{suffix}"
     path.write_bytes(data)
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a}))
-    tmp = Path(tempfile.mkdtemp(prefix="strata-import-preview-"))
+    from strata.futures import importers
     try:
-        from strata.data.store import MarketStore
-        from strata.futures import importers
-        from strata.futures.store import FuturesStore
-        scratch = FuturesStore(MarketStore(tmp / "market"))
-        try:
-            got = importers.import_file(scratch, str(path), **a)
-            incoming = scratch._read_stored(DatasetKey.parse(got["dataset"]))
-        except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
-            path.unlink(missing_ok=True)
-            (path.parent / f"{token}.json").unlink(missing_ok=True)
-            raise WebError(422, f"The file could not be read: {e}")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    existing = _already_stored(got["dataset"], incoming)
+        got, incoming = importers.tried(str(path), **a)
+    except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
+        path.unlink(missing_ok=True)
+        (path.parent / f"{token}.json").unlink(missing_ok=True)
+        raise WebError(422, f"The file could not be read: {e}")
+    existing = importers.merge(_fs(), got["dataset"], incoming)
+    key = DatasetKey.parse(got["dataset"])
     # S2-3: the dataset id and the file's own row count go with the token, so that the commit can refuse to merge into a dataset stored
     # under that id without the user's confirmation (also one stored after this preview) and can count what it replaced
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a, "dataset": got["dataset"], "file_bars": incoming.height}))
     return {"token": token, "filename": filename, "args": a, "bars": got["bars"], "first": got["first"], "last": got["last"],
-            "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "committed": False}
-
-
-def _already_stored(dataset: str, incoming=None) -> dict | None:
-    """What the user's store already holds under the dataset id an import writes to, or None when nothing is stored there. An import
-    MERGES into such a dataset (FuturesStore.write_bars: the last copy of a timestamp wins, and the descriptor becomes the new file's),
-    so the preview says so and counts the stored bars the file's would replace (S2-3: it said nothing, and a second file of NQZ2025
-    silently overwrote the first one's bars at every shared time)."""
-    key = DatasetKey.parse(dataset)
-    fs = _fs()
-    if not (fs.m.dataset_dir(key) / "dataset.json").exists():
-        return None
-    stored = fs._read_stored(key)
-    col = "date" if key.res == "1d" else "ts"
-    replaced = None
-    if incoming is not None:
-        replaced = int(stored[col].is_in(incoming[col].implode()).sum()) if stored.height and incoming.height else 0
-    d = fs.m.descriptor(key)
-    first, last = (stored[col].min(), stored[col].max()) if stored.height else (None, None)
-    return {"dataset": dataset, "series_id": key.symbol, "res": key.res, "stored_bars": stored.height, "replaced_bars": replaced,
-            "added_bars": (incoming.height - replaced) if replaced is not None else None,
-            "first": first.isoformat() if first is not None else None, "last": last.isoformat() if last is not None else None,
-            "source_file": d.get("source_file")}
-
-
-def _merge_words(ex: dict) -> str:
-    rep = ex.get("replaced_bars")
-    head = f"{ex['series_id']} ({ex['res']}) is already stored from an earlier import: {ex['stored_bars']:,} bars"
-    if ex.get("source_file"):
-        head += f", last from the file {ex['source_file']}"
-    tail = (f"; storing this file would replace {rep:,} of them with the file's bars at the same times and add {ex.get('added_bars') or 0:,}"
-            if rep is not None else "; storing this file would replace the stored bars at every time the file also has")
-    return head + tail + ", and the series would then be described as coming from this file."
+            "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "will_store": importers.merge_words(existing, key.symbol, key.res, got["bars"]),
+            "committed": False}
 
 
 def commit_import(token: str, replace: bool = False) -> dict:
@@ -374,11 +369,11 @@ def commit_import(token: str, replace: bool = False) -> dict:
     if not meta.get("dataset"):
         # a preview made before S2-3 does not know where it would store: read it again so that what it would replace is said first
         raise WebError(409, "That preview was made before Strata checked what an import replaces: read the file again.")
-    ex = _already_stored(meta["dataset"])
-    if ex is not None and not replace:
-        raise WebError(409, "Nothing was stored. " + _merge_words({**ex, "replaced_bars": None})
-                       + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
     from strata.futures import importers
+    ex = importers.merge(_fs(), meta["dataset"])
+    if ex is not None and not replace:
+        raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0)
+                       + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
     try:
         got = importers.import_file(_fs(), str(files[0]), **meta["args"])
     except Exception as e:  # noqa: BLE001
@@ -397,11 +392,15 @@ def commit_import(token: str, replace: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------ one stored futures result, for its page
-def _record(rid: str) -> dict:
+def _file(rid: str) -> Path:
     from strata.plan.library import results_dir
+    return results_dir() / f"{rid}.json"
+
+
+def _record(rid: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{12}", rid or ""):
         raise WebError(404, f"{rid!r} is not a result id.")
-    p = results_dir() / f"{rid}.json"
+    p = _file(rid)
     if not p.exists():
         raise WebError(404, f"There is no stored result {rid}.")
     rec = json.loads(p.read_text())
@@ -462,6 +461,7 @@ def _trade_row(t: dict, spec, ex: ZoneInfo) -> dict:
     # rows before costs - commission - slippage = after costs add up (the page subtracted the slippage a second time).
     gross, slip = t.get("gross"), t.get("slippage") or 0.0
     before = round(gross + slip, 2) if gross is not None else None
+    entered = t.get("entry_trade_date") or t["trade_date"]  # trade_date is the exit's: a trade held overnight was entered on another weekday (FU21)
     return {"id": t["id"], "trade_date": t["trade_date"], "before_costs": before, "contract": t.get("contract") or t.get("series"), "side": t.get("side"),
             "contracts": t.get("contracts"), "entry_exchange": _clock(t.get("entry_time"), ex), "exit_exchange": _clock(t.get("exit_time"), ex),
             "entry_ny": _clock(t.get("entry_time"), NYZ), "exit_ny": _clock(t.get("exit_time"), NYZ),
@@ -471,8 +471,8 @@ def _trade_row(t: dict, spec, ex: ZoneInfo) -> dict:
             "ticks": round(pts / tick, 4) if pts is not None and tick else None, "pnl": t["pnl"], "gross": t.get("gross"), "costs": t.get("costs"),
             "commission": t.get("commission"), "slippage": t.get("slippage"), "mfe": t.get("mfe"), "mae": t.get("mae"),
             "exit_reason": t.get("exit_reason"), "entry_reason": t.get("entry_reason"), "ambiguous": bool(t.get("ambiguous")),
-            "linked_to": t.get("linked_to"), "minutes": t.get("minutes"), "session": session_of(t.get("entry_time")),
-            "weekday": WEEKDAYS[datetime.fromisoformat(t["trade_date"]).weekday()]}
+            "linked_to": t.get("linked_to"), "minutes": t.get("minutes"), "session": session_of(t.get("entry_time")), "entry_trade_date": entered,
+            "weekday": WEEKDAYS[datetime.fromisoformat(entered).weekday()]}
 
 
 def _flat_due(t: dict, flat_at: dict, end: datetime, bar_s: int) -> datetime:
@@ -578,7 +578,9 @@ def result_page(rid: str) -> dict:
     rec = _record(rid)
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
+    head["intervals"] = (rec.get("intervals") or {}) if rec.get("status") != "withheld" else {}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
+    head.update(bars_since=changed.of_file(_file(rid), _fs().m, rec), cautions=rec.get("cautions") or [], skipped_dates=rec.get("skipped_dates") or {})
     try:
         spec = specs.get(rec.get("symbol") or "")
     except KeyError:
@@ -612,6 +614,9 @@ def result_page(rid: str) -> dict:
         # nothing qualified and every check passed: a confirmed "none", not a withheld result (users r1 #211, #212). The page leads
         # with `empty_lead` when `empty` is set; `status` stays the record's own
         head["empty"], head["empty_lead"] = True, tools.empty_lead(rec)
+    if rec.get("kind") == "backtest":
+        why = sides.cannot(rec)
+        head["same_entries"] = {"can": why is None, "why": why}
     if rec.get("status") == "withheld":
         head["unconfirmed_note"] = "its two calculations did not agree, so it has no figures."
         head["notes"] = [n for n in head.get("notes") or [] if not any(c.isdigit() for c in n) or n.startswith("Data:")]
@@ -619,7 +624,7 @@ def result_page(rid: str) -> dict:
     if rec.get("kind") == "backtest":
         ex = ZoneInfo(ex_name)
         trades = [_trade_row(t, spec, ex) for t in rec.get("_trades") or []]
-        cut = _cut_by_data_end(rec.get("_trades") or [], rec.get("plan") or {})
+        cut = tools.cut_by_data_end(rec)
         for t in trades:
             if t["id"] in cut:
                 t["exit_reason_stored"], t["exit_reason"] = t["exit_reason"], "end_of_data"
@@ -664,16 +669,36 @@ def result_page(rid: str) -> dict:
     return head
 
 
+_compared: dict[str, tuple] = {}  # result id -> (the state of its file, the store's mark, the comparison): some seconds of work for a long one
+
+
+def same_entries(rid: str) -> dict:
+    """The result's own entries held always long, always short, by their average and by seeded coin flips; or why that cannot be given. Asked for
+    apart from the page, because every trade is made again."""
+    from strata.futures.tools import mark
+    rec, st, fs = _record(rid), _file(rid).stat(), _fs()
+    now = (str(_file(rid)), st.st_size, st.st_mtime_ns, mark(fs))
+    hit = _compared.get(rid)
+    if hit is None or hit[0] != now:
+        if len(_compared) > 32:
+            _compared.clear()
+        hit = _compared[rid] = (now, sides.of(rec, fs))
+    return hit[1]
+
+
 def bars(rid: str, date: str, minutes: int | None = None) -> dict:
     """The bars of one trade date of the series a result used (its own bar size unless `minutes` is given), for a candle chart."""
     from strata.futures import tools
     rec = _record(rid)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or ""):
         raise WebError(422, "date is a trade date written YYYY-MM-DD.")
-    s = rec.get("series") or {}
+    s, plan = rec.get("series") or {}, rec.get("plan") or {}
     sid = s.get("id") or rec.get("symbol")
-    step = int(minutes or (rec.get("plan") or {}).get("bar_minutes") or 5)
-    got = tools.bars(_fs(), sid, date, step_minutes=step)
+    step = int(minutes or plan.get("bar_minutes") or 5)
+    # the result's own series: of its source, and for a joined one by its roll rule, or the chart could show another contract (FU20)
+    joined = s.get("kind") == "built_continuous"
+    own = T.Series(id=sid, provider=s.get("provider"), roll=T.RollRule.model_validate((plan.get("series") or {}).get("roll") or {}) if joined else None) if s.get("id") else None
+    got = tools.bars(_fs(), sid, date, step_minutes=step, series=own)
     if "error" in got:
         raise WebError(404, got["error"]["message"])
     got["bars"] = [[int(_parse(b["ts"]).timestamp()), b["open"], b["high"], b["low"], b["close"], b["volume"]] for b in got["bars"]]

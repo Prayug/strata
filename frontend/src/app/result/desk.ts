@@ -1,5 +1,4 @@
-/* What the list of a result shows and which row is open, kept in the address: a filter, an order and an open trade survive
-   Back, a reload and quitting, and a link to "the worst loss, on its chart" is just the address. */
+/* What the list of a result shows: which rows, in which order. The choices themselves live in the address (../choice). */
 import type { TradeRow } from "@/pages/v12/api";
 
 export type Dir = "up" | "down";
@@ -13,13 +12,6 @@ export const sortFrom = (raw: string | null, fallback: string): Sort => {
 export const sortTo = (s: Sort) => (s.dir === "down" ? `-${s.key}` : s.key);
 /** A click on a column: its own natural first order, then the other way round. */
 export const flip = (now: Sort, key: string, first: Dir): Sort => (now.key === key ? { key, dir: now.dir === "down" ? "up" : "down" } : { key, dir: first });
-
-/** The address with these choices changed; a choice at its default leaves the address. */
-export function patch(params: URLSearchParams, change: Record<string, string | null | undefined>): URLSearchParams {
-  const next = new URLSearchParams(params);
-  for (const [k, v] of Object.entries(change)) { if (v === null || v === undefined || v === "") next.delete(k); else next.set(k, v); }
-  return next;
-}
 
 export type TradeShow = "all" | "won" | "lost";
 export interface TradeChoice { show: TradeShow; position: string | null; exit: string | null; rule: string | null; find: string; sort: Sort }

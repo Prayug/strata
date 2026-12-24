@@ -1,0 +1,287 @@
+"""What a futures result says, in the sentences a trader would use: the count and what it is out of, what it is compared with, and
+how far the bars can be trusted to know. Read from the stored record; nothing is calculated again here.
+
+`conclusion(record)` has the shape of strata.plan.words.conclusion: {"lead", "second", "why", "asked", "benchmark", "gap_points"},
+or None for a record without confirmed figures and for a study whose own headline says it as well as a sentence could."""
+from __future__ import annotations
+
+from typing import Any
+
+SESSION = {"asia": "Asia", "london": "London", "ny_morning": "the New York morning", "ny_afternoon": "the New York afternoon", "rth": "regular hours", "eth": "the full trading day"}
+
+
+def _money(x: float) -> str:
+    return ("\u2212" if x < 0 else "") + f"${abs(x):,.0f}"
+
+
+def _pct(x: float) -> str:
+    return f"{x:.1f}%"
+
+
+def _n(n: int, one: str, many: str | None = None) -> str:
+    return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
+def _num(x: float) -> str:
+    return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
+def _pair(iv: Any) -> tuple[float, float] | None:
+    return (float(iv[0]), float(iv[1])) if isinstance(iv, (list, tuple)) and len(iv) == 2 and None not in iv else None
+
+
+def _against(value: float, iv: tuple[float, float] | None, base: float) -> str:
+    """"more often than", "less often than" or "about as often as": what the 95% range allows to be said."""
+    if iv and iv[0] <= base <= iv[1]:
+        return "about as often as"
+    return "more often than" if value > base else "less often than"
+
+
+def _distance(d: Any) -> str:
+    d = d if isinstance(d, dict) else {"points": d} if isinstance(d, (int, float)) else {}
+    for key, unit in (("points", "point"), ("ticks", "tick"), ("percent", "%"), ("atr", " average range")):
+        if d.get(key):
+            x = float(d[key])
+            return f"{_num(x)}{unit}" if unit.startswith(("%", " ")) else f"{_num(x)} {unit}{'' if x == 1 else 's'}"
+    return ""
+
+
+def _session(w: Any) -> str:
+    w = w if isinstance(w, dict) else {"session": w}
+    if w.get("session"):
+        return SESSION.get(w["session"], str(w["session"]))
+    a, b = ((w.get(k) or {}).get("clock") if isinstance(w.get(k), dict) else w.get(k) for k in ("start", "end"))
+    return f"{a} to {b}" if a and b else "that window"
+
+
+# ----------------------------------------------------------------------------- the kinds of study
+def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
+    side = m.get("side") or "long"
+    g = f.get("all") or f.get(side) or {}
+    if side == "both" and isinstance(f.get("long"), dict) and isinstance(f.get("short"), dict):
+        lo, sh = f["long"], f["short"]
+        base = (r.get("baseline") or {}).get("break_even_percent")
+        if lo.get("target_first_percent") is None or sh.get("target_first_percent") is None:
+            return None
+        lead = f"The target came first {_pct(lo['target_first_percent'])} of the time for a long and {_pct(sh['target_first_percent'])} for a short."
+        second = f"A price without drift would reach it first {_pct(base)} of the time." if base is not None else None
+        return _said(lead, second, _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None), None, base)
+    p, k, stopped = g.get("target_first_percent"), g.get("target_first"), g.get("stop_first")
+    if p is None or k is None:
+        return None
+    base = (r.get("baseline") or {}).get("break_even_percent")
+    iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
+    n = k + (stopped or 0)
+    lead = f"The target came first {k:,} times in {n:,} ({_pct(p)})"
+    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None else "."
+    second = (f"Without drift it would be {_pct(base)}. " if base is not None else "") + (f"The 95% range of what was measured is {_pct(iv[0])} to {_pct(iv[1])}." if iv else "")
+    neither = g.get("neither") or 0
+    why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, g.get("target_first_percent_low"), g.get("target_first_percent_high"))
+    if neither:
+        why = " ".join(x for x in (why, f"{_n(neither, 'entry', 'entries')} reached neither level in time.") if x)
+    return _said(lead, second.strip() or None, why, p, base)
+
+
+def _unknown(both: int, entries: int, low: float | None, high: float | None) -> str | None:
+    if not both:
+        return None
+    out = f"In {both:,} of {entries:,} entries one bar held both levels, and the bars do not say which came first, so {'it is' if both == 1 else 'they are'} left out of that share."
+    if low is not None and high is not None:
+        out += f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
+    return out
+
+
+def _sessions(r: dict, f: dict, m: dict) -> dict | None:
+    rows = sorted(((k, v) for k, v in f.items() if isinstance(v, dict) and v.get("mean_range_points") is not None), key=lambda kv: -kv[1]["mean_range_points"])
+    if not rows:
+        return None
+    sym = r.get("symbol") or "It"
+    top, v = rows[0]
+    lead = f"{sym} moves most in {SESSION.get(top, top)}: {v['mean_range_points']:,.0f} points from high to low on an average day"
+    low = rows[-1]
+    lead += f", against {low[1]['mean_range_points']:,.0f} in {SESSION.get(low[0], low[0])}." if len(rows) > 1 else "."
+    ups = [(k, x["up_days_percent"], x.get("dates") or 0) for k, x in rows if x.get("up_days_percent") is not None]
+    second = None
+    if ups:
+        second = "It ended higher than it began on " + ", ".join(f"{_pct(p)} of days in {SESSION.get(k, k)}" for k, p, _ in ups) + "."
+    iv = r.get("intervals") or {}
+    flat = [k for k, _, _ in ups if (p := _pair(iv.get(f"mean_change_points:{k}"))) and p[0] <= 0 <= p[1]]
+    why = None
+    if ups and len(flat) == len(ups):
+        why = "None of these sessions leans up or down by more than chance: the size of the move differs, not its direction." if len(ups) > 1 else "It leans neither up nor down by more than chance."
+    return _said(lead, second, why, None, None)
+
+
+def _level_break(r: dict, f: dict, m: dict) -> dict | None:
+    g = f.get("all") or f.get("high") or f.get("low") or {}
+    p, broken = g.get("continuation_percent"), g.get("broken")
+    if p is None or not broken:
+        return None
+    k, n = g.get("continuation_first") or 0, (g.get("continuation_first") or 0) + (g.get("reversal_first") or 0)
+    base = (r.get("baseline") or {}).get("driftless_continuation_percent")
+    iv = _pair((r.get("intervals") or {}).get("continuation_percent"))
+    if not iv and (rv := _pair((r.get("intervals") or {}).get("reversal_percent"))):
+        iv = (100 - rv[1], 100 - rv[0])
+    ran = _distance(m.get("continuation"))
+    lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {k:,} times in {n:,} ({_pct(p)})"
+    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None else "."
+    second = f"The range of {_session(m.get('of'))} was broken on {_pct(g['broken_percent'])} of the days it could be." if g.get("broken_percent") is not None and m.get("of") else None
+    if base is not None:
+        second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
+    lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
+    why = f"{_n(lost, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
+    return _said(lead, second, why, p, base)
+
+
+def _opening_range(r: dict, f: dict, m: dict) -> dict | None:
+    days, both, any_ = f.get("dates"), f.get("both"), f.get("any_break_percent")
+    if not days or both is None or any_ is None:
+        return None
+    lead = f"{r.get('symbol') or 'It'} left the range of its first {m.get('minutes', 30)} minutes on {_pct(any_)} of {_n(int(days), 'day')}, and passed both ends of it on {_pct(100 * both / days)}."
+    second = f"Only the high on {_n(f.get('only_high') or 0, 'day')}, only the low on {f.get('only_low') or 0:,}, both on {both:,}, neither on {f.get('neither') or 0:,}."
+    mid = f.get("median_minutes_between")
+    why = f"When both were passed, the second came {_num(mid)} minutes after the first in the middle case." if mid else None
+    return _said(lead, second, why, None, None)
+
+
+def _excursion(r: dict, f: dict, m: dict) -> dict | None:
+    g = f.get("all") or {}
+    if g.get("up_mean") is None or g.get("down_mean") is None:
+        return None
+    lead = f"{r.get('symbol') or 'It'} went {g['up_mean']:,.0f} points above the entry and {g['down_mean']:,.0f} below it before the end, on average."
+    second = None
+    if g.get("up_median") is not None and g.get("ending_above_percent") is not None:
+        second = f"In the middle case {g['up_median']:,.0f} above and {g['down_median']:,.0f} below. It ended higher on {_pct(g['ending_above_percent'])} of {_n(int(g['entries']), 'entry', 'entries')}."
+    return _said(lead, second, None, g.get("ending_above_percent"), None)
+
+
+def _time_to_move(r: dict, f: dict, m: dict) -> dict | None:
+    rows = sorted(((float(k), v) for k, v in f.items() if isinstance(v, dict) and v.get("median_minutes") is not None), key=lambda kv: kv[0])
+    if not rows:
+        return None
+    ways = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
+    lead = f"{r.get('symbol') or 'It'} moved {_num(rows[0][0])} points{ways} within {_minutes(rows[0][1]['median_minutes'])} in the middle case"
+    lead += "".join(f"{' and' if i == len(rows) - 2 else ','} {_num(x)} within {_minutes(v['median_minutes'])}" for i, (x, v) in enumerate(rows[1:])) + "."
+    n = rows[0][1].get("entries") or 0
+    if all(v.get("reached") == v.get("entries") for _, v in rows):
+        second = f"All {_n(int(n), 'entry', 'entries')} got that far." if len(rows) == 1 else f"All {_n(int(n), 'entry', 'entries')} got as far as each of these."
+    else:
+        second = "It got " + ", ".join(f"{_num(x)} points on {_pct(v['reached_percent'])}" for x, v in rows if v.get("reached_percent") is not None) + f" of {_n(int(n), 'entry', 'entries')}."
+    return _said(lead, second, "The middle case is of the entries that got there." if any(v.get("reached") != v.get("entries") for _, v in rows) else None, None, None)
+
+
+def _minutes(x: float) -> str:
+    return f"{_num(x)} minute{'' if x == 1 else 's'}" if x < 120 else f"{x / 60:.1f} hours"
+
+
+def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
+    rows = [b for b in f.get("buckets") or [] if b.get("mean_range") is not None]
+    if not rows:
+        return None
+    top, low = max(rows, key=lambda b: b["mean_range"]), min(rows, key=lambda b: b["mean_range"])
+    size = m.get("bucket_minutes") or 60
+    part = "hour" if size == 60 else f"{size} minutes"
+    lead = f"{r.get('symbol') or 'It'} moves most in the {part} from {top['start_new_york']} New York: {top['mean_range']:,.0f} points from high to low on an average day."
+    second = f"The quietest {'is' if size == 60 else 'are'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top else None
+    return _said(lead, second, None, None, None)
+
+
+def _relationship(r: dict, f: dict, m: dict) -> dict | None:
+    c = f.get("correlation")
+    if c is None:
+        return None
+    a, b = r.get("symbol") or "It", (m.get("other") or {}).get("symbol") if isinstance(m.get("other"), dict) else m.get("other") or "the other"
+    how = "almost exactly" if abs(c) >= 0.98 else "closely" if abs(c) >= 0.8 else "to some degree" if abs(c) >= 0.4 else "only loosely"
+    lead = f"{a} and {b} move {'together' if c >= 0 else 'against each other'} {how}: a correlation of {c:.2f}, where {'1 is exactly together' if c >= 0 else '−1 is exactly opposite'} and 0 is not at all."
+    second = f"For each 1% {b} moved, {a} moved {f['beta']:.2f}%." if f.get("beta") is not None else None
+    lags = {k: v.get("correlation") for k, v in (f.get("lags") or {}).items() if isinstance(v, dict) and v.get("correlation") is not None}
+    why = None
+    if lags:
+        k, x = max(lags.items(), key=lambda kv: abs(kv[1]))
+        why = "Neither moves ahead of the other: a bar or more apart there is next to no connection." if abs(x) < 0.1 else \
+              f"The strongest link with a delay is {x:.2f}, {a if k.startswith('first') else b} first by {_n(int(k.rsplit('_', 1)[1]), 'bar')}."
+    return _said(lead, second, why, None, None)
+
+
+def _moved(w: dict) -> str:
+    """"rose 0.5% or more", "fell by its usual day's move or more"."""
+    kind, x = next(((k, float(w[k])) for k in ("points", "percent", "sigma") if w.get(k) is not None), ("points", 0.0))
+    up = w.get("op") == ">="
+    size = {"points": f"{_num(abs(x))} points", "percent": f"{_num(abs(x))}%", "sigma": f"{_num(abs(x))} times its usual move"}[kind]
+    if kind == "sigma" and abs(x) == 1:
+        size = "by its usual move"
+    if (x >= 0) == up:
+        return f"{'rose' if up else 'fell'} {size} or more"
+    return f"did not {'fall' if up else 'rise'} more than {size}"
+
+
+def _session_conditional(r: dict, f: dict, m: dict) -> dict | None:
+    days, up = f.get("dates"), f.get("then_up_percent")
+    if not days or up is None:
+        return None
+    rest = r.get("baseline") or {}   # every day that could be judged, the qualifying ones among them
+    then, given = _session(m.get("then")), _session(m.get("given"))
+    lead = f"On the {_n(int(days), 'day')} {given} {_moved(m.get('move') or {})}, {then} ended higher {_pct(up)} of the time"
+    lead += f", against {_pct(rest['then_up_percent'])} on all {rest['dates']:,} days." if rest.get("then_up_percent") is not None and rest.get("dates") else "."
+    a, b = f.get("then_mean_change"), rest.get("then_mean_change")
+    second = f"Its average change was {a:+,.0f} points on those days" + (f", {b:+,.0f} over all of them." if b is not None else ".") if a is not None else None
+    p = ((r.get("difference") or {}).get("up_percent") or {}).get("p_value")
+    why = None if p is None else ("The gap to the days that did not qualify is no more than chance gives on so few days." if p > 0.05 else "The gap to the days that did not qualify is more than chance usually gives; it is still one test of one period.")
+    return _said(lead, second and second.replace("-", "\u2212"), why, up, rest.get("then_up_percent"))
+
+
+STUDIES = {"first_passage": _first_passage, "sessions": _sessions, "level_break": _level_break, "opening_range": _opening_range, "session_conditional": _session_conditional,
+           "excursion": _excursion, "time_to_move": _time_to_move, "time_profile": _time_profile, "relationship": _relationship}
+
+
+def _said(lead: str, second: str | None, why: str | None, asked: float | None, base: float | None) -> dict:
+    return {"lead": lead, "second": second, "why": why, "asked": asked, "benchmark": base, "gap_points": None if asked is None or base is None else asked - base}
+
+
+# ----------------------------------------------------------------------------- a backtest
+def _backtest(r: dict, f: dict) -> dict | None:
+    n, net = f.get("trades"), f.get("net_pnl")
+    if not n or net is None:
+        return None
+    did = "broke even" if abs(net) < 0.5 else f"{'made' if net > 0 else 'lost'} {_money(abs(net))}"
+    lead = f"It {did} after costs on {_n(int(n), 'trade')}."
+    if (r.get("plan") or {}).get("direction") == "random":
+        lead = f"A coin flip {did} after costs on {_n(int(n), 'trade')}."
+    before, costs = f.get("before_costs", f.get("gross_pnl_before_slippage")), f.get("total_costs")
+    second = None
+    if before is not None and costs:
+        if net < 0 <= before:
+            second = f"Before costs it was ahead by {_money(before)}: {_money(costs)} of commissions and slippage took more than all of it."
+        elif net < 0:
+            second = f"It was already losing {_money(abs(before))} before any cost; costs added {_money(costs)}."
+        else:
+            second = f"Before costs it made {_money(before)}; costs took {_money(costs)}."
+    other, both = f.get("net_pnl_optimistic"), f.get("ambiguous_trades") or 0
+    why = None
+    if both and other is not None and abs(other - net) >= 0.5:
+        flips = (other > 0) != (net > 0)
+        why = (f"In {_n(both, 'trade')} one bar held both the stop and the target. {'It counts' if both == 1 else 'They count'} here as "
+               f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {_money(other)}"
+               + (", so these bars cannot say whether it makes or loses money." if flips else "."))
+    else:
+        iv = _pair((r.get("intervals") or {}).get("average_trade"))
+        if iv:
+            why = ("The average trade is too close to zero, for how much the trades vary, to tell this from luck." if iv[0] <= 0 <= iv[1]
+                   else "The average trade is above zero by more than chance usually gives, in one short stretch of one market." if net > 0
+                   else f"The average trade lost {_money(abs(net) / n)}, further below zero than chance usually gives.")
+    return _said(lead, second, why, None, None)
+
+
+def conclusion(record: Any) -> dict | None:
+    r = record if isinstance(record, dict) else {}
+    if r.get("status") != "confirmed":
+        return None
+    f = r.get("figures") if isinstance(r.get("figures"), dict) else {}
+    try:
+        if r.get("kind") == "backtest":
+            return _backtest(r, f)
+        m = (r.get("plan") or {}).get("measure") or {}
+        make = STUDIES.get(str(m.get("type")))
+        return make(r, f, m) if make else None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None   # a record of another version: its page shows the headline it was stored with

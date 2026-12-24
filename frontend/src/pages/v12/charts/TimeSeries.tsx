@@ -101,7 +101,7 @@ export function baseOptions(o: { axis: (v: number) => string; intraday: boolean;
     autoSize: true,
     layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: T.axis, fontSize: CHART.tickSize, fontFamily: CHART.font, attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: T.grid, style: LineStyle.Solid } },
-    leftPriceScale: { visible: true, borderVisible: false, minimumWidth: o.axisWidth ?? 68, scaleMargins: { top: 0.1, bottom: 0.08 } },
+    leftPriceScale: { visible: true, borderVisible: false, entireTextOnly: true, minimumWidth: o.axisWidth ?? 68, scaleMargins: { top: 0.1, bottom: 0.08 } },
     rightPriceScale: { visible: false },
     timeScale: {
       borderVisible: true, borderColor: T.grid, timeVisible: o.intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true,

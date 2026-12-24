@@ -1,12 +1,12 @@
 /* What can be done with a result, in one row; what is chosen opens right under it, and the choice is in the address. */
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { askClaudeCode, refId, type Entry, type ResultView } from "@/pages/v12/api";
 import { followUpText } from "../plan/edit";
 import { AskBox } from "../AskBox";
 import { Picker } from "../compare/Picker";
 import { Change } from "./Change";
-import { patch } from "./desk";
+import { patch } from "../choice";
 
 type Do = "change" | "ask" | "compare";
 
@@ -63,17 +63,5 @@ function Compare({ v }: { v: ResultView }) {
       {v.batch?.compare && v.batch.stored > 1 && <p className="note first"><Link className="lnk" to={v.batch.compare} data-testid="compare-batch">Compare all {v.batch.stored} that were run together</Link></p>}
       <Picker own={[v.id]} near={near} start={near.slice(0, 1).map(({ e }) => refId(e.ref))} label={(n) => (n > 1 ? `Compare the ${n + 1}` : "Compare the two")} go={(ids) => nav(`/compare?ids=${[v.id, ...ids].join(",")}`)} />
     </>
-  );
-}
-
-/** A part further down that opens in place. It is drawn when first opened: charts measure themselves then. */
-export function Fold({ q, children, testid, open: initial = false }: { q: ReactNode; children: ReactNode; testid?: string; open?: boolean }) {
-  const [open, setOpen] = useState(initial);
-  const [seen, setSeen] = useState(initial);
-  return (
-    <details className="fold" open={open} data-testid={testid} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setOpen(o); if (o) setSeen(true); }}>
-      <summary>{q}</summary>
-      {seen && <div className="v8 v12 fold-in">{children}</div>}
-    </details>
   );
 }

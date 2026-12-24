@@ -38,13 +38,18 @@ def _run(root, rid: str, result: dict) -> None:
 
 def test_an_older_run_whose_page_says_it_may_be_out_of_date_carries_stale_in_the_library_and_a_current_one_does_not(data):
     from strata.api.results import load_result
-    # SYNTHETIC: a buy-and-hold figure of an engine before 7.2.1 (its page has a notice), and one of 7.2.1 (no notice)
+    from strata.plan.affected import current
+    # SYNTHETIC: a buy-and-hold figure of an engine before 7.2.1 (its page has a notice), one of the current engine (no notice), and one of
+    # 7.2.1, which no correction touches: V14 (A13) names its engine in one line, with the weakest level
     _run(data, "aaaaaaaaaaaa", {"meta": {"engine_version": "7.1.0"}, "metrics": {"benchmark_return": 0.05}})
-    _run(data, "bbbbbbbbbbbb", {"meta": {"engine_version": "7.2.1"}, "metrics": {"benchmark_return": 0.05}})
+    _run(data, "bbbbbbbbbbbb", {"meta": {"engine_version": current()}, "metrics": {"benchmark_return": 0.05}})
+    _run(data, "dddddddddddd", {"meta": {"engine_version": "7.2.1"}, "metrics": {"benchmark_return": 0.05}})
     got = {e["_id"]: e for e in L._db_entries() if e["kind"] == "run"}
     page = load_result("aaaaaaaaaaaa")["notices"]
     assert page and got["aaaaaaaaaaaa"]["stale"]["level"] == "affected" and got["aaaaaaaaaaaa"]["stale"]["reasons"] == page
     assert load_result("bbbbbbbbbbbb")["notices"] == [] and got["bbbbbbbbbbbb"]["stale"] is None
+    assert got["dddddddddddd"]["stale"]["level"] == "older" and got["dddddddddddd"]["stale"]["reasons"] == load_result("dddddddddddd")["notices"]
+    assert len(load_result("dddddddddddd")["notices"]) == 1
     listed = {e["ref"]: e for e in L.entries(kind="run")["entries"]}
     assert listed["run:aaaaaaaaaaaa"]["stale"]["reasons"] == page and listed["run:bbbbbbbbbbbb"]["stale"] is None
 

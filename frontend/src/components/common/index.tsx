@@ -9,7 +9,7 @@ export function Panel({ title, right, children, className, bodyClass, dense }: {
   return (
     <section className={cn("panel flex flex-col min-h-0 min-w-0", className)}>
       {(title || right) && (
-        <header className={cn("flex items-center justify-between gap-2 px-2.5 border-b border-line shrink-0", dense ? "h-7" : "h-8")}>
+        <header className={cn("flex items-center justify-between gap-2 px-3 border-b border-line shrink-0", dense ? "h-8" : "h-9")}>
           <h3 className="label text-fg-2 truncate">{title}</h3>
           <div className="flex items-center gap-1.5">{right}</div>
         </header>
@@ -47,6 +47,16 @@ export function ErrorBox({ error, className }: { error: unknown; className?: str
     <div className={cn("flex gap-2 rounded-sm border border-down/40 bg-down/[0.06] px-2.5 py-2 text-xs text-fg", className)}>
       <AlertTriangle className="size-3.5 text-down shrink-0 mt-px" />
       <pre className="whitespace-pre-wrap font-sans">{msg}</pre>
+    </div>
+  );
+}
+
+/** A list or a page that could not be read, which is not the same as an empty one: the reason, and one way to try again. */
+export function Failed({ what, error, again }: { what: string; error: unknown; again: () => void }) {
+  return (
+    <div className="flex h-full min-h-24 flex-col items-center justify-center gap-3 px-6 text-center" role="alert" data-testid="failed">
+      <p className="max-w-[56ch] text-sm text-fg">{what} {error instanceof Error ? error.message : String(error)}</p>
+      <button className="btn2" onClick={again}>Try again</button>
     </div>
   );
 }
@@ -154,9 +164,9 @@ export function DataTable<T>({ rows, cols, rowKey, onRowClick, height = "100%", 
 
 export function PageHeader({ title, children, sub }: { title: React.ReactNode; children?: React.ReactNode; sub?: React.ReactNode }) {
   return (
-    <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-line bg-bg-1 px-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <h1 className="text-sm font-semibold text-fg truncate">{title}</h1>
+    <div className="tool-top">
+      <div className="flex items-baseline gap-3 min-w-0">
+        <h1>{title}</h1>
         {sub}
       </div>
       <div className="flex items-center gap-1.5">{children}</div>

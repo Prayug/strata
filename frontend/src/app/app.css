@@ -30,6 +30,8 @@
 .side-recent a:hover, .side-recent a[aria-current="page"] { color: var(--paper); }
 .side-fill { flex: 1 1 0; min-height: 8px; }
 .side-foot { border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 8px; }
+.side-offline { display: block; padding: 5px 14px 6px 18px; font-size: 12px; color: var(--amber-2); text-decoration: none; }
+.app[data-side="rail"] .side-offline, .app[data-side="top"] .side-offline { display: none; }
 .side kbd { font: 11px var(--font-mono); color: var(--faint); }
 
 /* what is running: one row each, with its own Stop */
@@ -74,3 +76,8 @@
 .tools-group li a b { color: var(--paper); font-weight: 500; }
 .tools-group li a:hover b { color: var(--amber-2); }
 @media (prefers-reduced-motion: reduce) { .work-bar i { transition: none; } }
+
+/* the head of an older tool: its name in the type every page's name has, and its own buttons */
+.tool-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 50px; box-sizing: border-box; padding: 6px 18px; border-bottom: 1px solid var(--rule); }
+.tool-top h1 { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-top > div:last-child { display: flex; align-items: center; gap: 6px; }

@@ -243,7 +243,7 @@ function Quotes({ onJob }: { onJob: (id: string) => void }) {
   return (
     <div className="flex flex-col gap-3" data-testid="databento-access">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <span className={cn("inline-flex h-6 items-center border px-2 text-[11.5px] font-medium uppercase tracking-wide", blocked ? "border-warn/50 text-warn" : d.verified ? "border-up/50 text-up" : "border-line-2 text-fg-2")}>{blocked ? "blocked: no key" : d.verified ? "verified with your key" : d.status === "not_run" ? "key stored, not checked" : String(d.status).replace(/_/g, " ")}</span>
+        <span className={cn("inline-flex h-6 items-center border px-2 text-[11.5px] font-medium", blocked ? "border-warn/50 text-warn" : d.verified ? "border-up/50 text-up" : "border-line-2 text-fg-2")}>{blocked ? "blocked: no key" : d.verified ? "verified with your key" : d.status === "not_run" ? "key stored, not checked" : String(d.status).replace(/_/g, " ")}</span>
         <span className="soft">Databento, OPRA consolidated quotes sampled each minute ({d.documented?.schema || "cbbo-1m"}).</span>
         {d.spent_usd > 0 && <span className="num dim">spent so far through Strata: ${Number(d.spent_usd).toFixed(2)}</span>}
       </div>

@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from strata.api import lab_words as W
 from strata.lab import investigate as I
 from strata.lab import leaderboard as LB
 from strata.lab import protocol as P
@@ -423,7 +424,7 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     vm = (d.get("validation") or {}).get("metrics") or {}
     rev = reversed_in_validation(options_mean(dm), options_mean(vm)) if unit == "usd" else reversed_in_validation(dm.get("mean_bp"), vm.get("mean_bp"))
     vstate, vreason = validation_state(reg, d)
-    return {"record": d, "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
+    return {"record": d, "said": W.said(d), "charts": charts, "splits": splits, "pair": _pair(d), "search": search, "reversed_in_validation": rev, "holdout": {"available": can_spend, "confirm": I.CONFIRM if can_spend else None,
                                                        "status": d.get("holdout_status"), "candidate": cand},
             "unit": unit, "validation": vstate, "validation_reason": vreason, "read_only": lab.read_only(), "rerun": rerun_state(lab, rows),
             "listed": listed_as(lab, fid)}
@@ -502,6 +503,8 @@ def summary(lab: I.Lab) -> dict:
     out = {"families": 0, "configurations": 0, "candidates": 0, "validated": 0, "holdouts_spent": 0, "findings": 0, "by_class": {c: 0 for c in P.CLASSES}, "investigations": 0,
            # what an investigation may use when the assistant starts one (the page states them before a question is sent)
            "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID},
+           # the years each step of the test uses: an idea is chosen on the first, tried once on the second; the third is kept for one final test
+           "years": {name: [str(a), str(b)] for name, (a, b) in P.SPLITS["underlying"].items() if name in ("development", "validation", "holdout")},
            # why nothing can be added to this record (the page disables the question box and says so), or None
            "read_only": lab.read_only(),
            # contract C-B: what the owner can do about it, in plain words (None when the record can be added to)
@@ -578,6 +581,9 @@ def investigation(lab: I.Lab, inv: str) -> dict:
     st = I.state(lab, inv)
     fams = [{k: f.get(k) for k in ("name", "family", "hypothesis", "mechanism", "refutation", "base", "axes", "configurations", "valid", "invalid", "positive_after_costs",
                                    "family_p", "regions", "stable_configurations", "centre", "seconds", "time")} for f in st["families"].values()]
+    ended = (st["conclusion"] or {}).get("classes") or {}
+    for f in fams:
+        f["verdict"], f["verdict_words"] = W.verdict(ended.get(f["name"]))
     return {"id": inv, "question": st["question"], "title": st["title"], "symbols": st["symbols"], "limits": st["limits"], "started": st["started"],
             "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "evaluated": _evaluated(lab, inv), "families": fams,
             "candidates": [{k: c.get(k) for k in ("name", "candidate", "spec_hash", "development_id", "validation_id", "stable", "time")} for c in st["candidates"]],
@@ -612,7 +618,7 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
     - duplicates: findings of the same family that record the same configuration on each split with the same class and the same
       figures (a candidate's finding and its family's finding) are one row; the other ids are in `also_recorded_as`."""
     from strata.lab.tools import findings_list
-    out = findings_list(lab, cls, search, 1_000_000)
+    out = findings_list(lab, cls, None, 1_000_000)
     if not out["total"]:
         return out
     reg = lab.registry
@@ -625,6 +631,10 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
             d = json.loads((lab.root / "findings" / f"{f['id']}.json").read_text())
         except (OSError, ValueError):
             d = {}
+        f["find"] = W.haystack(d)  # everything it can be found by, the record's short codes written out ("relvol": relative volume)
+        if search and not W.found(search, f["find"]):
+            continue
+        f.update(W.said(d))
         f["title"] = short_title(d.get("hypothesis")) or f.get("title")
         f["reasons"] = d.get("classification_reasons") or []
         f["symbol"] = (d.get("rules") or {}).get("symbol")

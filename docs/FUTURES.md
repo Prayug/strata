@@ -27,9 +27,20 @@ reference) and gives figures only when the two agree. The language is in `plan_g
 - A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
-  replace and how many it would add, and the page stores it only after you tick that those bars may be replaced (the server
-  refuses the commit otherwise, also when the series was stored after the preview). `strata futures import` on the command line
-  merges the same way without asking: it is an explicit command.
+  replace, how many of those have other prices (with examples), and how many it would add, and the page stores it only after you
+  tick that those bars may be replaced (the server refuses the commit otherwise, also when the series was stored after the preview).
+  `strata futures import` on the command line stores a file that only adds bars; one that would change a stored bar is refused with
+  the same counts until you add `--replace`.
+- A row that is no bar is refused, by reason, before anything is compared or replaced: a time that cannot be read, that the clocks
+  skipped or that lies in the future, a price that is missing, or is zero or below (an instrument you added yourself may trade there,
+  as crude oil has), a high under the low or under the open or close. So a broken row never takes a good bar's place. Prices that look
+  wrong but could be real are stored and named: a jump of more than 10% that comes straight back leads the list. The preview also
+  names double times, minutes missing inside the sessions and bars in the daily halt, and says in one sentence what would be stored.
+- Which bars a plan reads is decided once, the same way for the check and for the run. Two or more dated contracts of ONE source that
+  follow each other are joined at the roll (`NQ.b`); contracts of two sources are never joined; else the series with the most trade
+  dates in the period is read. A contract that is missing ends the joined series there. What else is stored for the dates asked, and
+  why it is not read, is said in the reading. Intraday questions can use dated contracts, an imported or provider's continuous
+  intraday series and the joined series; the page lists for each instrument which of them a plan reads (`plans_read`).
 - Every statement on the Futures page about how much history is stored (the headline, "what this data can and cannot support",
   each series' "Can a question use it?") is computed from the store when the page is read; the short-history threshold (250 trade
   dates) is the server's (`strata.futures.run.SHORT_HISTORY_DATES`).
@@ -37,8 +48,9 @@ reference) and gives figures only when the two agree. The language is in `plan_g
 - On a backtest's page, "before costs" is at the market's prices: the fill prices hold the slippage, so it is added back once and
   before costs - commissions - slippage = after costs (per trade and in total).
 - Every result's `notes` say this (the series, the dates, "Short history" under 250 trade dates (about a year), "Only N trades"
-  under 30). A backtest's headline carries a 95% interval of its net result (a moving-block bootstrap over its trade dates), and
-  the notes say when that interval includes zero and when the sides were drawn at random. A run whose direction (or side) is a
+  under 30). A backtest's headline carries a 95% interval of its net result (its trade dates redrawn in runs of five, widened for
+  how few runs there are; none is given under 15 trade dates, and the notes say so), and the notes say when that interval includes
+  zero and when the sides were drawn at random. A run whose direction (or side) is a
   seeded draw starts its headline "Random direction (seed N), a baseline, not a rule:" (also on the page of an older record).
 - A `first_passage` study of `side: "both"` gives each side its own headline figure and 95% interval
   (`target_first_percent:long`, `target_first_percent:short`), then the pooled figure; a long and a short are two questions.
@@ -50,6 +62,25 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   (both change their clocks on the same dates). A trade's chart opens on the hour before its entry to the hour after its exit,
   with a link to the whole trade date.
 
+## What is refused before it runs
+One check answers the form, a saved plan and the assistant, with a sentence that says what to write instead. It refuses a time in
+the daily halt (17:00 to 18:00 New York, also when it is written in another zone, judged on the plan's own dates, because London and
+New York change their clocks in different weeks), an entry at or after its flat time unless the trade is held overnight, targets
+or limits that a fixed number of contracts cannot reach, a distance below one tick, times that are no whole number of bars, and a
+period without any trade date. What is true only on some of the dates is not refused: the reading says it, and those dates are named.
+
+## Reading a backtest further
+- **The same entries, both sides.** Two backtests of one rule, one long and one short, do not trade at the same moments when one
+  trade is open at a time. A backtest's page can therefore make the result's own entries again, with the same contracts, exits and
+  costs, always long and always short. Half of the two together is exactly what a coin flip makes on average, and 200 flips
+  (seeds 1 to 200) show how often luck alone did as well. It is not given for a plan with a daily loss limit, where a trade is
+  closed because of what the others lost, nor when the stored bars have changed since; the page says which.
+- **Side by side.** Futures backtests are compared by the trade date a trade was entered on, with commission and slippage in their
+  costs. Other costs need a new run, because stop and target are placed from the filled price. Futures beside options is refused.
+- **When the stored bars change.** A result keeps a short hash of the bars of each trade date it read. When an import replaces some
+  of them, the result says on which of its dates; bars added outside its period change nothing. An older result can only say that
+  its series has changed.
+
 ## Sessions
 Times are in their own zone; a trade date runs 18:00 New York the evening before to 17:00. `asia` 09:00-15:00 Tokyo (the evening
 before in New York), `london` 08:00-13:00 London, `ny_morning` 09:30-12:00, `ny_afternoon` 12:00-16:00, `rth` 09:30-16:00,
@@ -57,6 +88,9 @@ before in New York), `london` 08:00-13:00 London, `ny_morning` 09:30-12:00, `ny_
 the others are counted in `left_out`.
 
 ## Demonstration on the stored bars (run 2026-12-11, re-run after the review's corrections)
+The figures below stand as they were stored then. Run again today, the intervals come out wider (the older rule was too narrow on so
+few dates), paths on a date whose bars end early are left out, and a level break reads the 1-minute bars. An older result names the
+corrections that can change it.
 Run in an isolated copy of the data (sandbox `futures-f4`, re-run in `fx3-futures`), through `strata.futures.tools.run`, which checks the plan, runs
 it, and stores the result in the plan result store so that it appears in the library. All results are confirmed: the
 two calculations agreed. Backtests use 1 tick of slippage and $2.25 a contract a side (Strata's assumption; set your own).
@@ -121,10 +155,15 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
   (67 because the condition's window and the window measured overlap ...)"); the result page reads `empty` / `empty_lead`.
 - `mfe` counts only prices known to come while the trade was open; `mfe_upper` also counts the exit bar's best price.
 - `level_break`: the break bar cannot decide a reversal with an extreme that may have come before the break (`undecided_in_break_bar`,
-  carried in the bounds). `time_profile` groups a window's stretches by their place in the window, named on the window's own clock.
+  carried in the bounds of both shares), unless finer bars are stored for all of it: they then say what came first
+  (`ordered_with_finer_bars`). `start: after_break_bar` counts only from the bar after the break. `time_profile` groups a window's
+  stretches by their place in the window, named on the window's own clock.
 - `first_passage`: the percent is of the entries decided by one level first, and the driftless baseline is given only when at most 2%
   of the entries reached neither level. A path of `first_passage`, `excursion` or `time_to_move` whose horizon the stored bars do not
-  reach (the unfinished last date) is left out as `path_incomplete`.
+  reach is left out as `path_incomplete`, on the unfinished last date and on any date whose bars stop early (an early close, or
+  missing bars: told from the bars, no calendar is assumed). A backtest closes a trade there as `data_end_early` and names the dates.
+- Finer bars settle which of two levels came first only when none of them is missing up to that moment; a joined series uses each
+  contract's own. A signal is filled at the next bar only when that begins within five minutes (or one bar); later it is skipped.
 - The account (users r2 A2, V13 fix 7): a backtest's page carries `account`, worked out from the stored record each time it is read
   (`strata.futures.run.account_state`; the record is never rewritten, so results stored earlier read the same way). It says the
   starting balance and whether it was Strata's default of $50,000 (`start_is_default`; `start_known` is false on a record stored
@@ -146,5 +185,5 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
   dates and say nothing about regimes that are not in the data.
 - CNBC's bars are delayed by an unknown amount and may be revised; the source is fragile.
 - Fills are bar-based: no order book, queue, partial fills or market impact. A bar holding both stop and target is counted as the
-  stop, with the other order shown beside it, unless finer bars settle it.
+  stop, with the other order shown beside it, unless finer bars settle it; the result says whether finer bars were read.
 - Not built: indicators (VWAP, moving averages), combined conditions, margin (every trade is placed at its full size whatever the account holds; each backtest page says so), options on futures.

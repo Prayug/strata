@@ -8,7 +8,7 @@ export interface Odd { key: string; label: string; k: number; n: number; percent
 
 const STEPS = [1, 2, 5, 10, 20, 25];
 /** A scale with round ends around these values: never narrower than ten points, never past 0 or 100, with 50% on it when near. */
-export function scaleFor(values: number[], most = 6): { from: number; to: number; ticks: number[] } {
+export function scaleFor(values: number[], most = 5): { from: number; to: number; ticks: number[] } {
   let lo = Math.min(...values), hi = Math.max(...values);
   if (lo - 8 < 50 && hi + 8 > 50) { lo = Math.min(lo, 50); hi = Math.max(hi, 50); }
   if (hi - lo < 10) { const mid = (hi + lo) / 2; lo = mid - 5; hi = mid + 5; }
@@ -19,9 +19,13 @@ export function scaleFor(values: number[], most = 6): { from: number; to: number
   return { from, to, ticks };
 }
 
-export function Odds({ rows, note, testid }: { rows: Odd[]; note?: string; testid?: string }) {
+export function Odds({ rows, note, testid, against }: {
+  rows: Odd[]; note?: string; testid?: string;
+  /** a share worked out rather than counted (a coin, a price without drift): a dashed line through every row */
+  against?: { label: string; percent: number };
+}) {
   if (!rows.length) return null;
-  const { from, to, ticks } = scaleFor(rows.flatMap((r) => [r.percent, ...(r.range ?? [])]));
+  const { from, to, ticks } = scaleFor([...rows.flatMap((r) => [r.percent, ...(r.range ?? [])]), ...(against ? [against.percent] : [])]);
   const at = (x: number) => ((Math.min(to, Math.max(from, x)) - from) / (to - from)) * 100;
   return (
     <div className="odds" data-testid={testid ?? "odds"} role="table" aria-label="How often, with the 95% range">
@@ -31,6 +35,7 @@ export function Odds({ rows, note, testid }: { rows: Odd[]; note?: string; testi
           <span className="lab" role="rowheader">{r.label}</span>
           <span className="plot" role="presentation" style={{ "--n": ticks.length - 1 } as CSSProperties}>
             {ticks.map((t) => <i key={t} className={t === 50 ? "grid half" : "grid"} style={{ left: `${at(t)}%` }} />)}
+            {against && <i className="against" style={{ left: `${at(against.percent)}%` }} />}
             {r.range && <i className="range" style={{ left: `${at(r.range[0])}%`, width: `${at(r.range[1]) - at(r.range[0])}%` }} />}
             <i className="dot" style={{ left: `${at(r.percent)}%` }} />
           </span>
@@ -43,6 +48,7 @@ export function Odds({ rows, note, testid }: { rows: Odd[]; note?: string; testi
         <span className="plot">{ticks.map((t) => <i key={t} className="tick" style={{ left: `${at(t)}%` }}>{t}%</i>)}</span>
         <b /><small />
       </div>
+      {against && <p className="cap odds-ag"><i aria-hidden />{against.label[0].toUpperCase() + against.label.slice(1)}: {pct(against.percent)}</p>}
       {note && <p className="cap">{note}</p>}
     </div>
   );
