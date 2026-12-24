@@ -95,9 +95,9 @@ export function RulesForm({ form, set }: { form: Form; set: (f: Form) => void })
         <legend>The account</legend>
         <Field label="Starting balance ($)">{text("starting_balance", "50,000")}</Field>
         <Field label="Profit target ($)" hint="Leave empty for a funded account with payouts instead of a target.">{text("profit_target", "3,000")}</Field>
-        <Field label="Minimum trading days" hint="Days with at least one trade before the target counts.">{text("min_days")}</Field>
-        <Field label="Maximum trading days" hint="It fails if it has not passed by then.">{text("max_days")}</Field>
-        <Field label="Maximum calendar days">{text("max_calendar")}</Field>
+        <Field label="Minimum trading days" hint="The target counts only after this many days with a trade.">{text("min_days")}</Field>
+        <Field label="Maximum trading days" hint="The account fails if it is still running after this many days with a trade. Days without a trade are not counted.">{text("max_days")}</Field>
+        <Field label="Maximum calendar days" hint="The account fails if it is still running after this many days. Every day counts, weekends too.">{text("max_calendar")}</Field>
       </fieldset>
       <fieldset>
         <legend>How much it may lose</legend>
@@ -164,7 +164,7 @@ export function RulesForm({ form, set }: { form: Form; set: (f: Form) => void })
         <legend>Payouts (a funded account, no profit target)</legend>
         <Field label="Your share of a payout (%)">{text("payout_split")}</Field>
         <Field label="Least that can be withdrawn ($)">{text("payout_threshold")}</Field>
-        <Field label="Trading days between payouts">{text("payout_between")}</Field>
+        <Field label="Trading days between payouts" hint="Days with a trade.">{text("payout_between")}</Field>
         <Field label="Buffer kept above the start ($)">{text("payout_buffer")}</Field>
       </fieldset>
       <fieldset>

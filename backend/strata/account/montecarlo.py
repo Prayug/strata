@@ -309,7 +309,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         out["assumptions"].append(f"max_calendar_days is simulated on the assumption above that there are trades on every weekday; a strategy that trades "
                                   "less often reaches the target later in calendar time than this says")
     out["assumptions"].append(f"each simulated account is followed for at most {horizon_days} "
-                              + (("calendar days" if every_day else "weekdays, traded or not") if calendar_rule and method != "parametric" else "trading days")
+                              + (("calendar days" if every_day else "weekdays, traded or not") if calendar_rule and method != "parametric" else "days with a trade")
                               + "; one still running then is reported as still open (counted apart, never as a pass or a failure)")
     cons, opts, differ, why_not = [], [], 0, dict.fromkeys(WHY, 0)
     calendar = weekdays(horizon_days)

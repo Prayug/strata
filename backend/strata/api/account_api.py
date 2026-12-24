@@ -326,7 +326,7 @@ def _example_paths(rules: dict, trades: list[dict], size: float, data_end: str |
         if s is None or any(p["start_day"] == s["start"] for p in picks):
             continue
         sim = AT._guard(simulate, rules, trades, start_day=s["start"], size=size, data_end=data_end)
-        picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "status": sim.get("status"), "rule": sim.get("rule"),
+        picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "calendar_days": s["calendar_days"], "status": sim.get("status"), "rule": sim.get("rule"),
                       "decided": sim.get("decided"), "daily": sim.get("daily", []), "daily_is_of": sim.get("daily_is_of"),
                       "why_not_decided": sim.get("why_not_decided")})
     return picks

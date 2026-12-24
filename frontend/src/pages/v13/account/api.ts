@@ -13,11 +13,12 @@ export interface RuleSetsResponse { saved: RuleSet[]; examples: RuleSet[]; store
 // with no profit target (answer_kind "survival") the server gives no rate at all: both keys are then absent (users r2 A4)
 export interface Rate { passed: number; failed: number; unresolved_censored: number; pass_rate_percent?: number | null; pass_rate_range_over_censored_percent?: [number, number] | null }
 export interface Interval { low_percent: number; high_percent: number; block_days: number; effective_blocks: number; resamples: number; seed: number; method: string }
-export interface Quantiles { median: number; p10: number; p25: number; p75: number; p90: number; min: number; max: number; counts: Record<string, number> }
+export interface Quantiles { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> }
+export type CalendarDays = Omit<Quantiles, "counts">;
 // decided: nothing about this start is in doubt; ends_differently: the stricter and the kinder reading end it differently (a start can be not decided although they agree)
-export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; optimistic_status: string }
+export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; calendar_days: number; optimistic_status: string }
 export interface DailyRow { day: string; trades_taken: number; day_result: number; closing_balance: number; threshold: number | null; stopped_by_daily_limit: boolean }
-export interface ExampleAccount { label: string; start_day: string; trading_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
+export interface ExampleAccount { label: string; start_day: string; trading_days: number; calendar_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
 
 export interface Survival {
   answer_kind: "survival"; reading: "conservative" | "optimistic"; starts: number; failed: number; survived_to_end_of_data: number; still_running: number;
@@ -31,7 +32,8 @@ export interface PassRate {
   input: { source: string; trades?: number; level_of_detail?: string; backtest_reading?: string };
   reading: string;
   what_this_is: string;
-  path: { first_day: string; last_day: string; trading_days: number; trades: number; level_of_detail: string; trades_open_together: number;
+  // trading_days are days with a trade; weekdays_in_span is how long the history is, traded on or not
+  path: { first_day: string; last_day: string; trading_days: number; weekdays_in_span: number; trades: number; level_of_detail: string; trades_open_together: number;
           trades_spanning_days?: number; contracts_per_trade_before_size?: { min: number; median: number; max: number } | null };
   size: number;
   starts: number;
@@ -49,7 +51,9 @@ export interface PassRate {
   optimistic: Rate;
   figures_below_are_of: string;
   trading_days_to_pass?: Quantiles;
-  trading_days_to_fail?: { median: number; p25: number; p75: number; min: number; max: number; counts: Record<string, number> };
+  trading_days_to_fail?: Quantiles;
+  calendar_days_to_pass?: CalendarDays;
+  calendar_days_to_fail?: CalendarDays;
   failed_by_rule: Record<string, number>;
   // the trading result of the day each failed attempt ended (the drawdown or the daily loss limit), in dollars (users r1 #12)
   // users r2 A6: `words` lists the values with their starts (each start is its own account) and says when every failure fell on one day

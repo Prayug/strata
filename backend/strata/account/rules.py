@@ -10,7 +10,8 @@ Vocabulary
   equity     the balance plus the unrealised profit or loss of the open trade
   threshold  the level the drawdown rule sets: equity at or below it ends the account (and so does equity at or below $0, whatever
              the rules say: there is no money left to trade with)
-  trading day  a day on which the account took at least one trade (the trade's `trade_date`)
+  trading day  a day on which the account took at least one trade (the trade's `trade_date`). A day without a trade is not one, so a
+             minimum or a maximum of trading days is reached later on the calendar the less often the strategy trades
 """
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ class Payout(Node):
     threshold ends the account that day (a `buffer` of at least the drawdown distance keeps it above)."""
     profit_split_percent: float = Field(gt=0, le=100)
     threshold: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="The least that can be withdrawn at one time, in dollars.")
-    min_trading_days_between: int = Field(0, ge=0, le=MAX_DAYS, description="Trading days that must pass between two payouts (and before the first).")
+    min_trading_days_between: int = Field(0, ge=0, le=MAX_DAYS, description="Days with a trade that must pass between two payouts (and before the first).")
     buffer: float = Field(0.0, ge=0, le=MAX_DOLLARS, description="Dollars above the starting balance that must stay in the account.")
 
 
@@ -105,8 +106,8 @@ class Rules(Node):
     daily_loss_limit: Optional[DailyLossLimit] = None
     position_limit: Optional[PositionLimit] = None
     consistency: Optional[Consistency] = None
-    min_trading_days: int = Field(0, ge=0, le=MAX_DAYS, description="Trading days the account must have before the target counts.")
-    max_trading_days: Optional[int] = Field(None, ge=1, le=MAX_DAYS, description="The account fails if it has not passed by the end of this many trading days.")
+    min_trading_days: int = Field(0, ge=0, le=MAX_DAYS, description="Days with a trade the account must have before the target counts.")
+    max_trading_days: Optional[int] = Field(None, ge=1, le=MAX_DAYS, description="The account fails if it has not passed by the end of this many days with a trade (days without one are not counted).")
     max_calendar_days: Optional[int] = Field(None, ge=1, le=MAX_DAYS, description="The account fails if it has not passed within this many calendar days, the start day being day 1.")
     fees: Fees = Field(default_factory=Fees)
     payout: Optional[Payout] = None
@@ -168,6 +169,10 @@ def plain_message(err: dict) -> str:
     return str(err.get("msg", "")).removeprefix("Value error, ")
 
 
+def _count(n: int) -> str:
+    return f"{n} day{'' if n == 1 else 's'}"
+
+
 def _money(x: float) -> str:
     return f"{'-' if x < 0 else ''}${abs(x):,.2f}".removesuffix(".00")
 
@@ -203,10 +208,11 @@ def reading(r: Rules) -> str:
     if r.position_limit is not None:
         what = "is not taken" if r.position_limit.over_limit == "reject_trade" else "ends the account"
         s.append(f"Position limit: a trade that would put more than {r.position_limit.contracts:g} contracts on at one time {what}.")
+    over = "It fails if it has not passed after" if r.profit_target is not None else "It ends, as a failure, after"  # with no target nothing passes
     if r.max_trading_days is not None:
-        s.append(f"It fails if it has not passed by the end of trading day {r.max_trading_days}.")
+        s.append(f"{over} {_count(r.max_trading_days)} with a trade; days without a trade are not counted.")
     if r.max_calendar_days is not None:
-        s.append(f"It fails if it has not passed within {r.max_calendar_days} calendar days of its start.")
+        s.append(f"{over} {r.max_calendar_days} calendar day{'s' if r.max_calendar_days != 1 else ''}, weekends and the day it starts included.")
     f = r.fees
     fees = []
     if f.commission_per_contract:
@@ -221,8 +227,8 @@ def reading(r: Rules) -> str:
         s.append("Fees (paid outside the account, never taken off its balance, except the commission): " + "; ".join(fees) + ".")
     p = r.payout
     if p is not None:
-        s.append(f"Payouts: at the end of a trading day, when the balance is at least {_money(p.threshold)} above {_money(r.starting_balance + p.buffer)}"
-                 + (f" and {p.min_trading_days_between} trading days have passed since the last payout (or the start)" if p.min_trading_days_between else "")
+        s.append(f"Payouts: at the end of a day with a trade, when the balance is at least {_money(p.threshold)} above {_money(r.starting_balance + p.buffer)}"
+                 + (f" and there have been {_count(p.min_trading_days_between)} with a trade since the last payout (or the start)" if p.min_trading_days_between else "")
                  + f", everything above {_money(r.starting_balance + p.buffer)} is withdrawn and the trader keeps {p.profit_split_percent:g}% of it. A trailing threshold is not lowered by a withdrawal"
                  + (", so a payout that leaves the balance at or under the drawdown threshold ends the account." if r.drawdown is not None else "."))
     s.append("These rules are as entered" + (f" (source: {r.source})" if r.source else "") +

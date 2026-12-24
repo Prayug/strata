@@ -1,6 +1,6 @@
 // The sentences of the Account rules page: text only, no markup. Every count is the server's.
-import { dateRange, int, num, pct, staleLevel3 } from "@/pages/v12/format";
-import type { PassRate, Rate, Survival } from "./api";
+import { dateRange, int, num, pct, plural, staleLevel3 } from "@/pages/v12/format";
+import type { CalendarDays, PassRate, Quantiles, Rate, Rules, Survival } from "./api";
 
 // users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
 // pass rate, no interval on one, no "if every one had passed" and no time to pass; it leads with the server's own survival sentence
@@ -48,7 +48,8 @@ export function staleText(d: PassRate): string {
 }
 
 /** The first and the last day an account was started. */
-const startDays = (d: PassRate): string => dateRange(d.starts_by_day[0]?.start ?? d.path.first_day, d.starts_by_day[d.starts_by_day.length - 1]?.start ?? d.path.last_day);
+export const startSpan = (d: PassRate): [string, string] => [d.starts_by_day[0]?.start ?? d.path.first_day, d.starts_by_day[d.starts_by_day.length - 1]?.start ?? d.path.last_day];
+const startDays = (d: PassRate): string => dateRange(...startSpan(d));
 
 export function lead(d: PassRate): string {
   const survival = survivalOf(d);
@@ -73,6 +74,41 @@ export function intervalText(d: PassRate): string {
     : `The 95% interval for ${whose} is ${ends}.`;
   // every finished start ended the same way: the server gives a one-sided bound instead (review L1)
   return iv.resamples !== 0 ? said : `${said} Every start that finished ${main.passed ? "passed" : "failed"}: a true rate as ${main.passed ? `low as ${limit(iv.low_percent)}` : `high as ${limit(iv.high_percent)}`} would still give that 1 time in 20.`;
+}
+
+/** Trading days, as the rules count them: days on which the account took a trade. */
+export const tradeDays = (n: number): string => `${plural(n, "day")} with a trade`;
+
+/** One warning when the history is short, or has few trades, or "". Short in time: a strategy that trades on Fridays has few days with a trade in any history. */
+export function shortHistory(d: PassRate): string {
+  const on = `${tradeDays(d.path.trading_days)} (${dateRange(d.path.first_day, d.path.last_day)})`;
+  if (d.path.weekdays_in_span < 250) return `Short history: these figures rest on ${on}, less than a year and one period of the market. Treat them as a rough reading of that period, not as what to expect.`;
+  return d.path.trading_days < 30 ? `Few trades: these figures rest on only ${on}. A few different trades would change them.` : "";
+}
+
+/** How long accounts took: days with a trade, then the same on the calendar (19 days with a trade are four months for a strategy that trades on Fridays).
+    users r1 #10, #32: with a handful of starts, quartiles in fractional days say less than the list of whole days itself. */
+export function daysText(q: Quantiles, cal: CalendarDays | undefined, who: string, verb: string): string {
+  const n = Object.values(q.counts).reduce((a, b) => a + b, 0);
+  const these = n === 1 ? `The one ${who.replace(/s$/, "")}` : `The ${int(n)} ${who}`;
+  const span = !cal ? "" : `, ${cal.min === cal.max ? "" : `${int(cal.min)} to `}${plural(cal.max, "day")} on the calendar`;
+  if (q.min === q.max) return `${these}${n > 1 ? " each" : ""} ${verb} ${tradeDays(q.min)}${span}.`;
+  if (n <= 15) {
+    const list = Object.entries(q.counts).sort((a, b) => Number(a[0]) - Number(b[0])).flatMap(([k, c]) => Array<string>(c).fill(k));
+    return `${these} ${verb} ${list.join(", ")} days with a trade${span}.`;
+  }
+  // V13 final walk: a count of days is said in whole days (the server's quartiles fall between two starts)
+  return `Half the ${who} ${verb} ${tradeDays(Math.round(q.median))} or fewer; the middle half ${verb} ${wholeDays(q.p25, q.p75)}, the quickest ${int(q.min)} and the slowest ${int(q.max)}.`
+    + (cal ? ` On the calendar half ${verb} ${plural(Math.round(cal.median), "day")} or fewer, and the slowest ${verb} ${int(cal.max)}.` : "");
+}
+/** Two counts of days as "15 to 27", or one when they are the same. */
+export const wholeDays = (a: number, b: number): string => (Math.round(a) === Math.round(b) ? int(a) : `${num(a, 0)} to ${num(b, 0)}`);
+
+/** What a maximum number of trading days counted, or "": a firm may count every day its market is open, which runs out sooner. */
+export function maxDaysText(d: PassRate, rules: Rules): string {
+  const longest = Math.max(d.calendar_days_to_pass?.max ?? 0, d.calendar_days_to_fail?.max ?? 0);
+  return rules.max_trading_days == null || !longest ? "" :
+    `The maximum of ${String(rules.max_trading_days)} trading days counts only days with a trade, so an account ran for up to ${plural(longest, "day")} on the calendar. If your firm counts every day the market is open, its limit runs out sooner.`;
 }
 
 /** Overlapping starts are not independent tries: one plain sentence, beside the rate. */

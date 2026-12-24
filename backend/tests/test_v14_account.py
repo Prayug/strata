@@ -589,3 +589,73 @@ def test_a_damaged_file_of_rule_sets_is_still_refused_in_one_sentence_even_when_
     page.file.write_text("{ not json")
     r = page.put("/api/account/rule-sets/My 50K", json={"rules": {"starting_balance": 50000}, "replace": True})
     assert r.status_code == 409 and isinstance(r.json()["detail"], str) and page.file.read_text() == "{ not json"
+
+
+# ----------------------------------------------------------------------------- A3: "trading days" are days with a trade, and the calendar is said beside them
+def every_friday() -> list[dict]:
+    """One trade every Friday from 3 Jan 2020 to 22 Dec 2023, 208 of them: +400, +400 or -350."""
+    import random
+    rng = random.Random(2)
+    fridays = [d for d in weekdays_from("2020-01-01", 1040) if date.fromisoformat(d).weekday() == 4]
+    return [day_trade(d, x := rng.choice([400, 400, -350]), min(x, 0) - 20, max(x, 0) + 20) for d in fridays]
+
+
+def test_a_strategy_that_trades_on_fridays_is_not_said_to_pass_in_a_fifth_of_the_time(page):
+    path, rules = every_friday(), {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000}, "max_trading_days": 60}
+
+    def followed(i: int) -> tuple[str, int, int] | None:
+        """One account by hand, from Friday number i: how it ended, after how many trades and how many calendar days."""
+        balance = top = 0.0
+        for n, t in enumerate(path[i:], start=1):
+            days = (date.fromisoformat(t["trade_date"]) - date.fromisoformat(path[i]["trade_date"])).days + 1
+            if balance + t["mae"] <= top - 2000:
+                return "failed", n, days
+            balance += t["pnl"]
+            top = max(top, balance)
+            if balance >= 3000:
+                return "passed", n, days
+            if n == 60:
+                return "failed", n, days
+        return None
+
+    mine = [followed(i) for i in range(len(path))]
+    took = sorted(x[2] for x in mine if x and x[0] == "passed")
+    assert len(took) == 160 and took[80] == 127 and took[-1] == 337  # 160 passed; the middle one took 127 calendar days for its 19 trades
+    page.kept["f"] = stored(path)
+    r = page.post("/api/account/pass-rate", json={"result_id": "f", "rules": rules}).json()
+    assert (r["conservative"]["passed"], r["trading_days_to_pass"]["median"]) == (160, 19)
+    assert (r["calendar_days_to_pass"]["median"], r["calendar_days_to_pass"]["max"]) == ((took[79] + took[80]) / 2, 337)
+    lasted = sorted(x[2] for x in mine if x and x[0] == "failed")
+    assert (r["calendar_days_to_fail"]["min"], r["calendar_days_to_fail"]["max"]) == (lasted[0], lasted[-1])
+    assert [x["calendar_days"] for x in r["starts_by_day"] if x["status"] != "unresolved"] == [x[2] for x in mine if x]
+    # four years of Fridays: 207 weeks and a day, 1,036 weekdays. 208 days with a trade are not a short history
+    assert (r["path"]["trading_days"], r["path"]["weekdays_in_span"]) == (208, 1036)
+    assert {x["calendar_days"] for x in r["example_accounts"]} <= set(took + lasted)
+
+
+def test_a_short_sample_is_short_in_time_not_in_days_with_a_trade():
+    from strata.account.tools import _path_of
+    fridays = every_friday()
+
+    def sample(trades: list[dict]) -> str | None:
+        rec = {"kind": "backtest", "status": "confirmed", "asset_class": "future", "_trades": trades}
+        tk = type("Tk", (), {"_trades": lambda self, ref: (trades, rec)})()
+        return _path_of(tk, None, "x")[1].get("sample")
+
+    import strata.futures.tools as FT
+    keep, FT.account_path = FT.account_path, lambda rec: [dict(t) for t in rec["_trades"]]
+    try:
+        assert sample(fridays) is None  # 208 trade dates over four years
+        short = sample(fridays[:49])    # 49 Fridays: 48 weeks and a day, 241 weekdays, under a year
+        assert short.startswith("A short sample") and "49 trade dates" in short
+        assert sample(fridays[:51]) is None  # 50 weeks and a day, 251 weekdays
+    finally:
+        FT.account_path = keep
+
+
+def test_the_rules_are_read_back_saying_that_days_without_a_trade_are_not_counted():
+    said = reading(parse_rules({"starting_balance": S, "profit_target": 3000, "max_trading_days": 60}))
+    assert "60 days with a trade" in said and "days without a trade are not counted" in said
+    # with no target nothing can pass, so the sentence does not speak of passing
+    funded = reading(parse_rules({"starting_balance": S, "max_trading_days": 60, "max_calendar_days": 90, "payout": {"profit_split_percent": 80, "min_trading_days_between": 5}}))
+    assert "60 days with a trade" in funded and "5 days with a trade" in funded and "not passed" not in funded

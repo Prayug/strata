@@ -1,7 +1,7 @@
 """The historical pass rate: an account started on every historical start day of a trade path, each followed to its end.
 
 Every day on which a trade was entered is a start. From it the account is followed (both readings, see strata.account.simulate) to
-one of: passed (with the trading days it took), failed (the rule and the day), or unresolved: the data ended first. An
+one of: passed (with the days it took, those with a trade and those on the calendar), failed (the rule and the day), or unresolved: the data ended first. An
 unresolved start is censored: it is reported apart and counted neither as a pass nor as a failure. Leaving it out is not
 neutral either (the starts near the end of the data can only resolve if they resolve quickly), which is why its count is
 always given, its start days are named, and the rate if every one of them had failed or passed is given beside it.
@@ -30,7 +30,7 @@ settings. With few blocks it can still be too narrow: `effective_blocks` says ho
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -53,8 +53,8 @@ def _starts(path: Path, R: _R) -> list[dict]:
     for n, (opened, _, _) in enumerate(path.starts):
         con, opt, why = judge(path, n, R)
         rows.append({"start": opened.isoformat(), "decided": not why, "why": [c for c, _ in why], "differs": con is not None and ending(con) != ending(opt),
-                     "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"]),
-                     "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"])})
+                     "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"], con["calendar_days"]),
+                     "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"], opt["calendar_days"])})
     return rows
 
 
@@ -309,6 +309,12 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
         q = np.quantile(fdays, [0.25, 0.5, 0.75])
         out["trading_days_to_fail"] = {"median": float(q[1]), "p25": float(q[0]), "p75": float(q[2]), "min": fdays[0], "max": fdays[-1],
                                        "counts": {str(d): fdays.count(d) for d in sorted(set(fdays))}}
+    # the same on the calendar: 19 days with a trade are 127 days for a strategy that trades on Fridays (V14 A3)
+    for name, status in (("calendar_days_to_pass", "passed"), ("calendar_days_to_fail", "failed")):
+        cal = sorted(o[6] for o in main if o[0] == status)
+        if cal:
+            q = np.quantile(cal, [0.25, 0.5, 0.75])
+            out[name] = {"median": float(q[1]), "p25": float(q[0]), "p75": float(q[2]), "min": cal[0], "max": cal[-1]}
     # users r1 #12: "one big day or a slow bleed?": the trading result of the day each failed attempt ended (drawdown and daily limit only)
     fday = sorted(o[5] for o in main if o[0] == "failed" and o[5] is not None)
     if fday:
@@ -349,6 +355,11 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
     return out
 
 
+def weekdays_in(first: date, last: date) -> int:
+    """How many weekdays there are from one day to another, both included: how long a history is, whatever the number of days it traded on."""
+    return int(np.busday_count(first, last + timedelta(days=1)))
+
+
 def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[float] | None = None, sizes: list[float] | None = None,
               control: Any = None, block_days: int | None = None, n_boot: int = 2000, seed: int = 7, per_start: bool = False,
               data_end: Any = None, control_data_end: Any = None) -> dict:
@@ -367,12 +378,14 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     survival = r.profit_target is None  # users r2 A4: no target, no pass: the answer is survival, and the page follows `answer_kind`
     out = {"reading": reading(r), "answer_kind": "survival" if survival else "pass_rate", "what_this_is": "Historical: an account started on every day a trade was entered and followed over the trades that really came after it. "
            "Not a Monte Carlo simulation and not a forecast.",
-           "path": {"first_day": path.days[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days), "trades": path.trades,
+           "path": {"first_day": path.starts[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days),
+                    "weekdays_in_span": weekdays_in(path.starts[0][0], path.days[-1][0]), "trades": path.trades,
                     "level_of_detail": path.level(), "trades_by_level": {k: v for k, v in path.levels.items() if v}, "trades_open_together": path.overlapping,
                     # trades entered on an earlier trading day than their trade_date, or held over 24 hours (review M4): the page says so
                     "trades_spanning_days": path.spanning_days,
                     # users r1 #17: what one trade holds, so the size multiple can be chosen knowing it (the backtest's own contracts, before `size`)
                     "contracts_per_trade_before_size": _spread([t.contracts / (1.0 if isinstance(trades, Path) else size) for d in path.days for t in d[2]])},
+           "days_are": "trading_days count only days on which the account took a trade, and so do the minimum and the maximum trading days of the rules; calendar_days count every day.",
            "size": size, **_summary(rows, block_days, n_boot, seed, survival)}
     # every start's outcome, from the SAME rows the counts above come from (the page's strip and table by year read these, and a
     # second computation of them once disagreed with the headline: users r1 #1)
@@ -381,6 +394,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
         out["starts_by_day"] = [{"start": x["start"], "decided": x["decided"], "why": x["why"], "ends_differently": x["differs"],
                                  "status": (x["con"] if con_ok else x["opt"])[0],
                                  "rule": (x["con"] if con_ok else x["opt"])[1], "trading_days": (x["con"] if con_ok else x["opt"])[3],
+                                 "calendar_days": (x["con"] if con_ok else x["opt"])[6],
                                  "optimistic_status": x["opt"][0]} for x in rows]
     # the figures the account page leads with, in one sentence, so the assistant quotes the same numbers the page shows (users r1 #9:
     # the answer led with the rate over decided starts only, 144 passed / 522 failed = 21.62%, above both readings' 20.28% and 20.42%)
@@ -434,7 +448,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
         cp = control if isinstance(control, Path) else compile_path(control, size, r.fees.commission_per_contract, control_data_end)
         if cp.days:
             cs = _summary(_starts(cp, R), block_days, n_boot, seed, survival)
-            out["control"] = {"path": {"first_day": cp.days[0][0].isoformat(), "last_day": cp.days[-1][0].isoformat(), "trades": cp.trades},
+            out["control"] = {"path": {"first_day": cp.starts[0][0].isoformat(), "last_day": cp.days[-1][0].isoformat(), "trades": cp.trades},
                               **{k: cs[k] for k in ("starts", "pass_rate", "decided", "conservative", "optimistic", "interval_95", "failed_by_rule")},
                               "trading_days_to_pass": cs.get("trading_days_to_pass")}
             a = (out["conservative"] or out["optimistic"]).get("pass_rate_percent")

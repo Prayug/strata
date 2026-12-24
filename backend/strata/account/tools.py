@@ -22,7 +22,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from strata.account.montecarlo import METHODS, monte_carlo
-from strata.account.passrate import KINDER_ONLY, pass_rate, share
+from strata.account.passrate import KINDER_ONLY, pass_rate, share, weekdays_in
 from strata.account.rules import RulesError
 from strata.account.simulate import PathError, simulate
 
@@ -116,11 +116,13 @@ def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[lis
             if t.get("entry_trade_date") is None and src.get("entry_trade_date") is not None:
                 t["entry_trade_date"] = src["entry_trade_date"]
         path = [t for t in full if t.get("entry_time") and t.get("exit_time") and t.get("pnl") is not None]
-        days = len({t.get("trade_date") for t in path})
+        days = sorted({date.fromisoformat(str(t.get("trade_date"))) for t in path})
         src = {"source": f"stored futures backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec), "level_of_detail": DETAIL_OF_FUTURES,
                **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
-        if days < 250:  # the stored futures sample is about three months: every account figure on it rests on few days
-            src["sample"] = (f"A short sample: these trades fall on {days} trade dates. Every figure below rests on that one short period; "
+        # the stored futures sample is about three months: every account figure on it rests on one short period. Short in time, that is: a
+        # strategy that trades once a week has few trade dates in any history
+        if not days or weekdays_in(days[0], days[-1]) < 250:
+            src["sample"] = (f"A short sample: these trades fall on {len(days)} trade dates in less than a year. Every figure below rests on that one short period; "
                              "report it as a short sample.")
         return path, src
     path = trades_from_stored(stored)

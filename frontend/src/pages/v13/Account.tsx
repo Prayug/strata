@@ -186,8 +186,8 @@ export default function Account() {
         <h1 className="v12r-lead">Would this strategy have survived my account's rules?</h1>
         <p className="acc-sub">
           This page is for an evaluation or funded account with rules such as a profit target, a drawdown limit and a daily loss limit; an ordinary brokerage
-          account has none of these. Pick a stored backtest and write the account's rules in your own numbers. Strata starts an account on every trading day of the backtest's history and
-          follows the trades that really came after it, so you see how often it passed, what ended the failures, and how long passing took.
+          account has none of these. Pick a stored backtest and write the account's rules in your own numbers. Strata starts an account on every day the backtest
+          entered a trade and follows the trades that really came after it, so you see how often it passed, what ended the failures, and how long passing took.
         </p>
       </Prose>
 
