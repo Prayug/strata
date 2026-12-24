@@ -410,9 +410,9 @@ class RuleStrategy(Strategy):
             directional = mv * (1 if d0 > 0 else -1)
             if ue.move_against_pct is not None:
                 against = abs(mv) if neutral else -directional
-                if against >= ue.move_against_pct:
+                if reached(against, ue.move_against_pct):
                     hits.append(("underlying_stop", f"underlying {spot:.2f} moved {mv:+.2f}% from entry {pos.entry_spot:.2f} ({'abs' if neutral else 'against'} {against:.2f}% >= {ue.move_against_pct:g}%)"))
-            if ue.move_for_pct is not None and not neutral and directional >= ue.move_for_pct:
+            if ue.move_for_pct is not None and not neutral and reached(directional, ue.move_for_pct):
                 hits.append(("underlying_target", f"underlying {spot:.2f} moved {mv:+.2f}% from entry {pos.entry_spot:.2f} in favour >= {ue.move_for_pct:g}%"))
             atr = pos.meta.get("entry_atr")
             if atr and not neutral:
@@ -531,7 +531,7 @@ class RuleStrategy(Strategy):
             elif st.underlying_for_pct is not None:
                 d0 = sum(l.ratio * (l.entry_greeks[0] if math.isfinite(l.entry_greeks[0]) else 0) * (l.multiplier if l.kind == "option" else 1) for l in pos.legs)
                 mv = (spot / pos.entry_spot - 1) * 100 * (1 if d0 > 0 else -1) if math.isfinite(spot) and abs(d0) >= 5 else float("nan")
-                if math.isfinite(mv) and mv >= st.underlying_for_pct:
+                if math.isfinite(mv) and reached(mv, st.underlying_for_pct):
                     why = f"underlying moved {mv:+.2f}% in favour >= {st.underlying_for_pct:g}%"
             else:
                 res, text = X.explain(st.when, X.Evaluator(ctx, pos))

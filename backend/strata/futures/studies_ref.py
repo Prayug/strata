@@ -302,8 +302,9 @@ class Ctx:
                 out.append(b)
         return out
 
-    def entry_items(self, entries, horizon):
-        """Every usable (trade date, entry bar, path, horizon end); left-out moments counted by reason."""
+    def entry_items(self, entries, horizon, also_cut_short=False):
+        """Every usable (trade date, entry bar, path, horizon end); left-out moments counted by reason. A path whose bars stop too soon is left
+        out, or, when asked for and not on the last date of the data, given with None for its horizon end."""
         items = []
         for d in self.data.in_period:
             ms = self.moments(entries, d)
@@ -337,7 +338,10 @@ class Ctx:
                         should_end = self.clock.find(self.data.usual_end, "America/New_York", d) or should_end
                     let_by = max(let_by, min(self.grace, (should_end - b["ts"]) / 5))
                 if should_end - (p[-1]["ts"] + self.bar) > let_by:
-                    self.leave("path_incomplete", d)  # the bars stop before this path's horizon, so how it ended is not known
+                    if also_cut_short and p[-1]["ts"] != self.data.last_ts:
+                        items.append((d, b, p, None))
+                    else:
+                        self.leave("path_incomplete", d)  # the bars stop before this path's horizon, so how it ended is not known
                     continue
                 items.append((d, b, p, end))
         return items
@@ -416,7 +420,7 @@ def _minutes(a: datetime, b: datetime) -> float:
 # ============================================================================ the measures
 def _first_passage(c: Ctx, m: T.FirstPassage):
     rows = []
-    for d, b, path, _end in c.entry_items(m.entries, m.horizon):
+    for d, b, path, whole in c.entry_items(m.entries, m.horizon, also_cut_short=True):
         entry = b["open"]
         tp = c.points(m.target, entry, b)
         sp = c.points(m.stop, entry, b)
@@ -432,6 +436,9 @@ def _first_passage(c: Ctx, m: T.FirstPassage):
             else:
                 tgt, stp = entry - tp, entry + sp
                 out, hit = _race(path, stp, tgt, "stop", "target")
+            if hit is None and whole is None:  # neither level by the time the bars stopped, and the time asked was not over
+                c.leave("path_incomplete", d)
+                continue
             rows.append({"time": when, "trade_date": str(d), "side": side, "entry": entry, "target_price": tgt, "stop_price": stp,
                          "target_points": tp, "stop_points": sp, "outcome": out,
                          "minutes": _minutes(b["ts"], hit["ts"] + c.bar) if hit is not None else None})

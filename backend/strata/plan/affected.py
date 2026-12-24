@@ -513,7 +513,12 @@ def _futures_undecided_break(rec: dict) -> bool | None:
 
 
 def _futures_cut_paths(rec: dict) -> bool | None:
-    return None if (_plan(rec).get("measure") or {}).get("type") in ("first_passage", "excursion", "time_to_move") and (rec.get("quality") or {}).get("short_sessions") else False
+    return None if (_plan(rec).get("measure") or {}).get("type") in ("excursion", "time_to_move") and (rec.get("quality") or {}).get("short_sessions") else False
+
+
+def _futures_cut_undecided(rec: dict) -> bool | None:
+    neither = ((rec.get("figures") or {}).get("all") or {}).get("neither")
+    return None if (_plan(rec).get("measure") or {}).get("type") == "first_passage" and neither and (rec.get("quality") or {}).get("short_sessions") else False
 
 
 # ----------------------------------------------------------------------------- review E1: a trade taken inside a hole of the ladder
@@ -972,6 +977,9 @@ FIXES: tuple[Fix, ...] = (
         "reversed and continued can differ."),
     Fix("v14-futures-cut-paths", "7.3.0", ("future",), _futures_cut_paths,
         "A path on a trade date whose bars end before the path does is now left out by name; before, only those of the last date were, so its shares and averages can differ."),
+    Fix("v14-futures-cut-undecided", "7.3.0", ("future",), _futures_cut_undecided,
+        "An entry that had reached neither level when its trade date's bars ended early is now left out by name; before, it was counted as neither. The share that reached the "
+        "target first is of the decided entries only and stays the same."),
     Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: rec.get("status") != "empty" and any(isinstance(x, list) for x in (rec.get("intervals") or {}).values()),
         "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
         "changes by that."),

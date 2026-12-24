@@ -291,7 +291,7 @@ class Calc:
             p = dist.atr * (sum(self.A.tr[k - n:k].tolist()) / n)
         return _to_tick(p, self.spec.tick_size)
 
-    def entry_items(self, entries, horizon):
+    def entry_items(self, entries, horizon, cut: bool = False):
         """[(trade date, entry row, path end row (exclusive), horizon end)]; left-out moments counted by reason."""
         A = self.A
         out = []
@@ -334,16 +334,18 @@ class Calc:
                 if np.any(A.seg[i:j] != A.seg[i]):
                     self.leave("spans_roll", d)
                     continue
-                # The bars stop inside this path: at the end of the data, on a date that ends early (an early close), or for a while. It is
-                # left out whether or not a level was reached before, or only the quick outcomes of such dates would count. Trading can pause
+                # The bars stop inside this path: at the end of the data, on a date that ends early (an early close), or for a while. What it
+                # would have measured in its whole time is not known, so it is left out. A measure whose answer can be known before the bars
+                # stop asks for such paths too (`cut`) and is given them marked; those of the unfinished last date never. Trading can pause
                 # for minutes without a bar missing, so inside the data up to five minutes are let by, but no more than a fifth of the path.
                 last, open_end = j == A.n, horizon.minutes is None and horizon.until is None
                 due = (self.usual_close(d) if open_end and not last else None) or min(end, close)
                 missing, path = due - (int(A.ts[j - 1]) + A.bar), due - int(A.ts[i])
-                if missing > (A.bar if last else max(A.bar, min(self.grace, path // 5))):
+                stops = missing > (A.bar if last else max(A.bar, min(self.grace, path // 5)))
+                if stops and (last or not cut):
                     self.leave("path_incomplete", d)
                     continue
-                out.append((d, i, j, end))
+                out.append((d, i, j, end, stops))
         return out
 
     def race(self, i: int, j: int, up: float, down: float):
@@ -393,7 +395,7 @@ def _first_passage(C: Calc, m: T.FirstPassage):
     rows = []
     names = {"long": {"up": "target", "down": "stop", "both": "both_in_one_bar", "neither": "neither"},
              "short": {"up": "stop", "down": "target", "both": "both_in_one_bar", "neither": "neither"}}
-    for d, i, j, _end in C.entry_items(m.entries, m.horizon):
+    for d, i, j, _end, stops in C.entry_items(m.entries, m.horizon, cut=True):
         entry = float(A.o[i])
         tp, sp = C.points(m.target, entry, i), C.points(m.stop, entry, i)
         if tp is None or sp is None:
@@ -404,6 +406,9 @@ def _first_passage(C: Calc, m: T.FirstPassage):
         for side in sides:
             tgt, stp = (entry + tp, entry - sp) if side == "long" else (entry - tp, entry + sp)
             code, k = C.race(i, j, tgt, stp) if side == "long" else C.race(i, j, stp, tgt)
+            if stops and code == "neither":  # it had not been decided when that date's bars stopped: not known, which is not "neither"
+                C.leave("path_incomplete", d)
+                continue
             rows.append({"time": when, "trade_date": str(d), "side": side, "entry": entry, "target_price": tgt, "stop_price": stp,
                          "target_points": tp, "stop_points": sp, "outcome": names[side][code], "minutes": C.minutes(i, k) if k is not None else None})
             C.used.add(d)
@@ -435,7 +440,7 @@ def _first_passage(C: Calc, m: T.FirstPassage):
 def _excursion(C: Calc, m: T.Excursion):
     A = C.A
     rows = []
-    for d, i, j, _end in C.entry_items(m.entries, m.horizon):
+    for d, i, j, _end, _stops in C.entry_items(m.entries, m.horizon):
         entry = float(A.o[i])
         rows.append({"time": _iso_us(A.ts[i]), "trade_date": str(d), "entry_clock": _dt(A.ts[i]).astimezone(NEW_YORK).strftime("%H:%M"), "entry": entry,
                      "up_points": max(0.0, float(A.h[i:j].max()) - entry), "down_points": max(0.0, entry - float(A.l[i:j].min())),
@@ -456,7 +461,7 @@ def _time_to_move(C: Calc, m: T.TimeToMove):
     A = C.A
     rows = []
     bounded = m.horizon.minutes is not None or m.horizon.until is not None
-    for d, i, j, end in C.entry_items(m.entries, m.horizon):
+    for d, i, j, end, _stops in C.entry_items(m.entries, m.horizon):
         entry = float(A.o[i])
         up_run = A.h[i:j] - entry
         dn_run = entry - A.l[i:j]

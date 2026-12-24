@@ -176,7 +176,7 @@ def test_option_trades_on_the_sessions_of_a_study_with_costs_skips_and_export(tm
     assert md.startswith("# ") and "## Data sources and coverage" in md and "## Robustness" in md and "## Limitations" in md
     rep = c.get(ex["links"][2]["href"]).json()
     assert rep["data"]["executable"] == {"signals": 1, "of": 2, "window": [DAYS[2].isoformat(), DAYS[2].isoformat()]} and rep["interpretation"]["items"] and rep["reproduce"]["config"]["pricing"]["mode"] == "trades"
-    assert c.get(ex["links"][3]["href"]).text.splitlines()[0].startswith("id,date,entry_time") and "no_option_data" in c.get(ex["links"][4]["href"]).text
+    assert c.get(ex["links"][3]["href"]).text.splitlines()[0].startswith("\ufeffid,date,entry_time (New York)") and "no_option_data" in c.get(ex["links"][4]["href"]).text
     cal_ = c.get(f"/api/runs/{rep['reproduce']['run_id']}/calendar").json()
     assert cal_["days"][DAYS[2].isoformat()]["s"] in ("win", "loss") and cal_["days"][DAYS[5].isoformat()]["s"] == "skipped"
     day = c.get(f"/api/runs/{rep['reproduce']['run_id']}/day", params={"day": DAYS[5].isoformat()}).json()

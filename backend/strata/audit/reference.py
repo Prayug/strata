@@ -43,6 +43,7 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 PRIORITY = ["stop_loss", "underlying_stop", "time_exit", "underlying_target", "profit_target"]  # which rule names the exit when several fire at once
+HAIR = 1e-9  # a rule met exactly is met: 0.65 paid and 0.26 now is a loss of 60%, which floats make 59.99999999999999%
 
 
 @dataclass
@@ -239,9 +240,9 @@ def simulate_session(s: Session, spec: Spec) -> dict:
                 pnl = pos["entry_cash"] + value
                 basis = abs(pos["entry_cash"])
                 pct = pnl / basis * 100 if basis > 1e-9 else math.nan
-                if spec.profit_target_pct is not None and pct >= spec.profit_target_pct:
+                if spec.profit_target_pct is not None and pct >= spec.profit_target_pct * (1 - HAIR):
                     hits.append("profit_target")
-                if spec.stop_loss_pct is not None and pct <= -spec.stop_loss_pct:
+                if spec.stop_loss_pct is not None and pct <= -spec.stop_loss_pct * (1 - HAIR):
                     hits.append("stop_loss")
             if exit_t is not None and t >= exit_t:
                 hits.append("time_exit")
@@ -249,9 +250,9 @@ def simulate_session(s: Session, spec: Spec) -> dict:
             sign = sum((1 if x["side"] == "buy" else -1) * (1 if x["right"] == "C" else -1) * x["qty"] for x in pos["legs"])
             if sign != 0 and math.isfinite(spot):
                 mv = (spot / pos["entry_spot"] - 1) * 100 * (1 if sign > 0 else -1)
-                if spec.underlying_for_pct is not None and mv >= spec.underlying_for_pct:
+                if spec.underlying_for_pct is not None and mv >= spec.underlying_for_pct - HAIR:
                     hits.append("underlying_target")
-                if spec.underlying_against_pct is not None and -mv >= spec.underlying_against_pct:
+                if spec.underlying_against_pct is not None and -mv >= spec.underlying_against_pct - HAIR:
                     hits.append("underlying_stop")
         if hits:
             reason = min(hits, key=lambda h: PRIORITY.index(h))

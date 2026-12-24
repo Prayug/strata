@@ -415,7 +415,9 @@ level the outcome is `undecided_in_break_bar`, else if its extreme beyond the le
 when at most 2% of the paths (entries, or broken dates) reached neither level, and is otherwise null with the reason in its words
 (review F3). An entry path (`first_passage`, `excursion`, `time_to_move`) that holds the frame's last bar, when its horizon end, at
 the latest 17:00 New York on its trade date, is more than one bar after that bar's end, is left out as `path_incomplete`: the stored
-bars stop before its horizon (an unfinished last session), so how it ended is not known (review F4). `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
+bars stop before its horizon (an unfinished last session), so how it ended is not known (review F4). Since V14 a path on an earlier
+date whose bars stop early (no last bar within five minutes of its end, or a fifth of it) is left out in the same way, except a
+`first_passage` that had reached a level by then, whose outcome is known. `session_conditional`: `given` must end at or before `then` starts on every date (else that date is
 `windows_overlap`); `sigma`: the given window's change over the standard deviation of its change on the 60 trade dates before
 (fewer than 20: `not_enough_history`). `opening_range`: breaks counted from the range's end until `until`. `relationship`: both
 frames at the same bar size, joined on `ts`; changes are close-to-close of consecutive ALIGNED bars inside one segment and one

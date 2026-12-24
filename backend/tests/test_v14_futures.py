@@ -453,10 +453,22 @@ def test_a_trade_date_whose_bars_end_early_is_left_out_by_name():
         assert (r["figures"]["all"]["entries"], r["figures"]["all"]["neither"]) == (3, 3)
         assert r["left_out"] == {"path_incomplete": 1} and r["left_out_examples"] == {"path_incomplete": ["2026-03-05"]}
     assert measured(f, {**fp, "horizon": {"until": "13:00"}})["left_out"] == {}  # the bars of the short date last until then
-    # a path that had reached its target at once is left out too: keeping only the quick ones of such dates would tilt the share
+    # a path that had reached a level before the bars stopped is known, whatever came after: it counts, as it did in V13 (the owner's NQ study keeps
+    # its 66 entries over Thanksgiving and the Friday after it)
     g = pl.concat([f.filter(pl.col("trade_date") != date(2026, 3, 5)), bars([(100, 111, 99, 110)] + [(110, 111, 109, 110)] * 41, d=date(2026, 3, 5))])
-    r = measured(g, {**fp, "horizon": {"until": "16:00"}})
-    assert r["left_out"] == {"path_incomplete": 1} and r["figures"]["all"]["target_first"] == 0
+    for horizon in ({"until": "16:00"}, {"minutes": 300}, {}):
+        r = measured(g, {**fp, "horizon": horizon})
+        assert (r["left_out"], r["figures"]["all"]["entries"], r["figures"]["all"]["target_first"], r["figures"]["all"]["neither"]) == ({}, 4, 1, 3)
+    # each side for itself: bought, the target 10 up is reached; sold, 10 down and 15 up are not, so that side is not known
+    r = measured(g, {**fp, "stop": 15, "side": "both", "horizon": {"until": "16:00"}})
+    assert (r["figures"]["long"]["entries"], r["figures"]["long"]["target_first"], r["figures"]["short"]["entries"], r["left_out"]) == (4, 1, 3, {"path_incomplete": 1})
+    # how far a price goes, and how long it takes, are asked of the whole time: such a date is left out of both whatever it did
+    for m in ({"type": "excursion"}, {"type": "time_to_move", "moves": [5]}):
+        r = measured(g, {**m, "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"until": "16:00"}})
+        assert r["left_out"] == {"path_incomplete": 1} and r["left_out_examples"] == {"path_incomplete": ["2026-03-05"]}
+    # on the last date of the data the rest is still to come: a path there waits for it, decided or not (as in V13)
+    r = measured(g.filter(pl.col("trade_date") <= date(2026, 3, 5)), {**fp, "horizon": {"until": "16:00"}})
+    assert r["left_out"] == {"path_incomplete": 1} and r["figures"]["all"]["entries"] == 2
     for m in ({"type": "excursion"}, {"type": "time_to_move", "moves": [20]}):
         r = measured(f, {**m, "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"until": "16:00"}})
         assert r["left_out"] == {"path_incomplete": 1} and r["trade_dates"] == {"in_period": 4, "used": 3}
@@ -1495,7 +1507,11 @@ TOLD = {
     "breaks left undecided": (older(study(LEVELS), figures={"all": {"broken": 9, "undecided_in_break_bar": 2, "both_in_one_bar": 0}}), "May be affected: a bar that broke a level"),
     "breaks left undecided at one minute": (older(study(LEVELS, bar_minutes=1), figures={"all": {"broken": 9, "undecided_in_break_bar": 2, "both_in_one_bar": 0}}), None),
     "every break decided": (older(study(LEVELS), figures={"all": {"broken": 9, "undecided_in_break_bar": 0, "both_in_one_bar": 0}}), None),
-    "paths on a date that ends early": (older(study(PATHS), quality={"short_sessions": 1}), "May be affected: a path on a trade date whose bars end before the path does"),
+    "paths undecided on a date that ends early": (older(study(PATHS), quality={"short_sessions": 1}, figures={"all": {"neither": 2}}),
+                                                  "May be affected: an entry that had reached neither level when its trade date's bars ended early"),
+    "paths all decided on a date that ends early": (older(study(PATHS), quality={"short_sessions": 1}, figures={"all": {"neither": 0}}), None),
+    "how far it goes on a date that ends early": (older(study({"type": "excursion", "entries": PATHS["entries"]}), quality={"short_sessions": 1}),
+                                                  "May be affected: a path on a trade date whose bars end before the path does"),
     "ranges on a date that ends early": (older(study({"type": "sessions", "windows": ["rth"]}), quality={"short_sessions": 1}), None),
 }
 
