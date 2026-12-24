@@ -5,10 +5,11 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useOffer, useResult, type Card, type ResultView, type Turn } from "@/pages/v12/api";
-import { int, isSimulatedSymbol, moneySigned, moneyTrade, pct, plural, staleLevel3, staleLine3 } from "@/pages/v12/format";
+import { int, isSimulatedSymbol, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { changesFrom } from "../result/words";
+import { levelOf, staleLine } from "../stale";
 
 /** More results than this are one table, not a list. */
 const LISTED = 4;
@@ -63,11 +64,11 @@ function CompareTwo({ a, b }: { a: string; b: string }) {
 
 /** One line on a stored result that is not current: the reasons are on its own page. */
 function Age({ v }: { v: { stale?: unknown; symbol: string | null } }) {
-  const st = staleOf(v.stale), level = staleLevel3(v.stale);
+  const st = staleOf(v.stale), level = levelOf(v.stale);
   return (
     <>
       {isSimulatedSymbol(v.symbol) && <span className="cv-old" data-testid="card-simulated">A simulated market ({v.symbol}), not history.</span>}
-      {st && <span className="cv-old" data-testid="card-stale" data-level={level ?? ""} title={staleWords(st)}>{staleLine3(v.stale)}.</span>}
+      {st && <span className="cv-old" data-testid="card-stale" data-level={level ?? ""} title={staleWords(st)}>{staleLine(v.stale)}.</span>}
     </>
   );
 }
