@@ -241,6 +241,7 @@ def build_toolkit(a):
 
 # Tools that only read; the `run_` tools also store their results (in the results folder, by id) and nothing else.
 _STORES_A_RESULT = ("run_study", "run_backtest", "run_backtests", "lab")  # lab: its actions start, run_family, validate and conclude write the lab registry
+ONE_COPY = 20_000  # characters: a longer answer (a page of trades, five results compared) is sent once, as text, without the structured copy of it (V14)
 _TEXT_TOOLS = {"plan_guide": "guide", "lab": "guide"}  # long prose is returned as plain text, not as a JSON string full of \n (lab: its action "guide")
 
 
@@ -274,7 +275,8 @@ def make_server(toolkit):
         if not failed and name in _TEXT_TOOLS and isinstance(out.get(_TEXT_TOOLS[name]), str):
             return types.CallToolResult(content=[types.TextContent(type="text", text=out[_TEXT_TOOLS[name]])])
         text = json.dumps(out, default=str, separators=(",", ":"), ensure_ascii=False)
-        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], structured_content=out if isinstance(out, dict) else None, is_error=failed)
+        copy = out if isinstance(out, dict) and len(text) <= ONE_COPY else None
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], structured_content=copy, is_error=failed)
 
     try:
         from importlib.metadata import version as _v

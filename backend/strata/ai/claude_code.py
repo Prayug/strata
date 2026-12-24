@@ -22,7 +22,6 @@ program's own configuration folder are never read; `claude auth status` is read 
 from __future__ import annotations
 
 import atexit
-import bisect
 import json
 import os
 import re
@@ -38,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from strata.ai.figures import ROW_TOOLS, RULE, as_pool, compact_pool, figures_check, merge_pools, new_pool, numbers_in, pool_size
 from strata.api import db
 from strata.config import get_settings
 
@@ -51,19 +51,26 @@ STOP_STORE_WAIT_SECONDS = 5.0    # how long the server's stop waits for a turn's
 ANSWERED_EXIT_SECONDS = 10.0     # how long a program that has given its complete answer may take to end by itself
 VERSION_SECONDS, AUTH_SECONDS, AUTH_TTL = 10.0, 15.0, 60.0
 QUESTION_CHARS = 20_000
-TOOL_NUMBERS_PER_TURN = 50_000
 RUN_TOOLS = ("run_study", "run_backtest", "run_backtests")
 
 RESEARCH_PROMPT = (
     "You are answering inside Strata, a research application for historical market questions, and you work only through "
-    "Strata's own tools. The person asking reads your answer in the application, above interactive charts and tables that the "
-    "application draws by itself from every result your tool calls store.\n"
+    "Strata's own tools. The person asking reads your answer in the application. Under it the application lists, by itself, every result your "
+    "tool calls stored, each with a page of its own that has its charts and tables.\n"
     "- Do the research with the tools. Every number you state must come from a tool result of this conversation. When you "
     "work a figure out yourself from tool results (a difference, a ratio), say that you did.\n"
     "- Start with the answer: one or two plain sentences, with the figures that matter, that someone who is not a statistician "
     "understands. Then what supports it. Then what to be careful about: costs, the size of the sample, single trades that "
     "decide the result, the market's own drift, missing data. Use the `analysis` the tools return for this.\n"
-    "- Keep it short. Do not reproduce long tables, lists of trades or equity curves: the application shows them under your answer.\n"
+    "- Keep it short. Do not reproduce long tables, lists of trades or equity curves: the results' own pages show them.\n"
+    "- You have seen no chart, only numbers: never say what a chart shows or looks like, and never point to a chart above or below.\n"
+    "- A follow-up is about the results of this conversation. Before a later question Strata lists them, oldest first, each with its id and what "
+    "changed in it; the user's own words come after the line \"The user now asks:\". \"Why?\", \"which days did that?\" and \"compare this with my "
+    "first run\" need no new run: read those results (`get_result`, `get_rows`, `get_trades`, `compare_results`). \"Undo that change\" is the result "
+    "before the change: say what it was, do not run it again. Run only a plan that is not in the list.\n"
+    "- \"The same, but ...\" is the plan of the latest result with that one part changed; `get_result` gives its plan when you do not have it. The "
+    "answer to a run names under `changed_from_previous` every part in which the new plan differs from the result before it. If it names a part you "
+    "were not asked to change, correct the plan and run it again. Say what you changed, and that the rest is the same.\n"
     "- Never call a profitable historical backtest an edge, or proof that a strategy works. Say what happened in the tested "
     "period.\n"
     "- When the question needs several backtests (strategies to compare, or one strategy under several assumptions), run them "
@@ -160,9 +167,13 @@ def find_program() -> str | None:
 _SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 
 
+TOOL_ANSWER_TOKENS = "60000"  # the longest answer the tools give is a page of about 50,000 characters
+
+
 def child_env(base: dict | None = None, program: str | None = None) -> dict:
     """The child's environment (contract G2): the server's without ANTHROPIC_*, CLAUDE_*, CLAUDECODE and every name that looks
-    like a credential, then the two switches that keep the owner's memory and CLAUDE.md files out of the conversation.
+    like a credential, then the two switches that keep the owner's memory and CLAUDE.md files out of the conversation, and how long an
+    answer of Strata's tools may be (V14: set here, because the filter takes the owner's own setting for a credential by its name).
 
     V12.1: HOME, USER and LOGNAME are always there. The program finds the login its owner made through them (measured with
     2.1.339: without USER, `claude auth status` answers "not logged in" for an account that is), and a server started
@@ -188,6 +199,7 @@ def child_env(base: dict | None = None, program: str | None = None) -> dict:
             env["PATH"] = os.pathsep.join(parts + [folder])
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
+    env["MAX_MCP_OUTPUT_TOKENS"] = TOOL_ANSWER_TOKENS
     return env
 
 
@@ -501,7 +513,7 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
     if kind == "tools_not_ready":
         return {"kind": "tools_unavailable",
                 "message": "Strata's research tools were still starting when Claude Code began, and nothing was calculated in this turn. "
-                           "The answer stated figures that no earlier result of this conversation holds, so it is not kept.",
+                           "The answer stated figures that no calculation holds, so it is not kept.",
                 "what_to_do": "Ask again."}
     if kind == "stopped":
         return {"kind": kind, "message": "You stopped this answer before it was finished.", "what_to_do": "Ask again when you are ready."}
@@ -577,194 +589,6 @@ def usage_event(info: Any) -> dict | None:
     return {"type": "usage", "windows": windows, "status": status, "extra_usage": info.get("isUsingOverage") is True}
 
 
-# ----------------------------------------------------------------------------- the figures check
-_HEX_ID = re.compile(r"\b[0-9a-f]{12}\b")
-_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
-_CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\.?)?")
-_MONTH_DAY = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\b")
-# A date written day first ("10 December 2026", "17-24 Dec", "the 3rd of March"): its day is no figure. Without this an answer that
-# named the data's last day was told "1 figure in this answer is not in a calculated result: 10" (V13, two real turns on the final
-# build). Only a day from 1 to 31 standing alone before a month's name; "15 trades in December" and "$10" are still checked.
-_MONTH_NAME = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
-               r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)")
-_DAY = r"(?:[12]?\d|3[01])(?:st|nd|rd|th)?"
-_DAY_MONTH = re.compile(r"(?<![\w.,$%\-−])(?:" + _DAY + r"\s?[-–—]\s?)?" + _DAY + r"(?:\s+of)?\s+(?=" + _MONTH_NAME + r"\b)")
-_NUMBER = re.compile(r"(?<![\w.])([-−])?(\$)?([-−])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%|[kK]\b|M\b|[xX×](?![\w]))?(?![\w])")
-# A sign said in words just before an amount ("lost $5,256", "down 310", "made $310"): without it a figure is unsigned.
-_HEDGE = r"(?:(?:about|around|roughly|nearly|almost|approximately|over|under|some|another|a further|only|just)\s+)?"
-_MINUS_WORDS = re.compile(r"\b(?:lost|lose|loses|losing|a\s+loss\s+of|loss\s+of|down(?:\s+by)?|fell(?:\s+by)?|dropped(?:\s+by)?|declined(?:\s+by)?)\s+"
-                          + _HEDGE + r"$", re.IGNORECASE)
-_PLUS_WORDS = re.compile(r"\b(?:made|make|makes|gained|gains|earned|earns|won|a\s+profit\s+of|profit\s+of|up(?:\s+by)?|rose(?:\s+by)?)\s+"
-                         + _HEDGE + r"$", re.IGNORECASE)
-_SCALE = {"k": 1e3, "m": 1e6}
-# JSON keys whose number names something, not a figure of a result (ids, the order of a trade or row, a session counter)
-_NOT_FIGURE_KEYS = frozenset({"result_id", "id", "ids", "batch", "seq", "session", "trade", "row", "index", "uses", "consulted"})
-# JSON keys whose number is a percentage (the toolkit's figures say so in their names: win_rate_percent, return_percent, ...)
-_PCT_KEY = re.compile(r"percent|pct|points|interval|_rate\b|^rate$", re.IGNORECASE)
-_FRAC_KEY = re.compile(r"fraction|share|probability", re.IGNORECASE)
-# JSON keys of a study's statistics, whose unit is the measured value's (a percentage when it is a change in percent)
-_STAT_KEY = re.compile(r"^(?:mean|median|std|min|max|low|high|p\d+|percentiles|mean_interval_95)$", re.IGNORECASE)
-
-
-def numbers_in_text(text: str) -> list[tuple[str, float, int, bool, bool]]:
-    """(as written, absolute value, decimals written, is a percentage, is a whole number) for each number in `text`, without ids,
-    dates and clock times."""
-    return [(raw, v, d, pct, whole) for raw, v, d, pct, whole, _ in _figures_in_text(text)]
-
-
-def _figures_in_text(text: str) -> list[tuple[str, float, int, bool, bool, int]]:
-    """numbers_in_text with the sign the text gives each number (-1 by a minus sign, or, for a number that is not a percentage,
-    a word of loss just before it; +1 by a word of gain; 0 when it says none), and 15k / $1.2M read as 15,000 / 1,200,000
-    (2.4x as 2.4; a lower-case m is left alone, since 15m is a bar size)."""
-    t = _HEX_ID.sub(" ", str(text or ""))
-    t = _DATE.sub(" ", t)
-    t = _CLOCK.sub(" ", t)
-    t = _MONTH_DAY.sub(" ", t)
-    t = _DAY_MONTH.sub(" ", t)
-    out = []
-    for m in _NUMBER.finditer(t):
-        whole, frac, unit = m.group(4), m.group(5) or "", m.group(6) or ""
-        decimals = len(frac) - 1 if frac else 0
-        v = float(whole.replace(",", "") + frac)
-        scale = _SCALE.get(unit.lower(), 1.0)
-        if scale != 1.0:  # 15k is 15,000 written to the nearest thousand: its precision is that of the thousands
-            v, decimals = v * scale, decimals - (3 if unit.lower() == "k" else 6)
-        before = t[max(0, m.start() - 40):m.start()]
-        sign = -1 if m.group(1) or m.group(3) else 0
-        if not sign and unit != "%":  # "lost 36% of its trades" is no negative percentage: words sign amounts only
-            sign = -1 if _MINUS_WORDS.search(before) else 1 if _PLUS_WORDS.search(before) else 0
-        out.append((m.group(0).strip(), v, decimals, unit == "%", not frac and scale == 1.0, sign))
-    return out
-
-
-def new_pool() -> dict[str, list[float]]:
-    """The numbers a figures check compares an answer with, by kind: `pct` percentages (JSON keys named so, and numbers written
-    with %), `frac` fractions (keys named so), `stat` a study's statistics (mean, median, percentiles...: in the unit of the
-    value measured, a percentage or not), `num` every other number, `withheld` the values of withheld results (what is
-    under `unconfirmed`: two calculations disagreed or a check failed, so they are not an answer), and `any` numbers of turns
-    stored before kinds were kept (absolute values, matched as before). Signed: a number a string writes without a sign or a
-    word of loss is positive."""
-    return {"pct": [], "frac": [], "stat": [], "num": [], "withheld": [], "any": []}
-
-
-def as_pool(numbers: Any) -> dict[str, list[float]]:
-    """A pool from what a turn stored: a pool, or the flat list of absolute values of a turn stored before kinds were kept."""
-    pool = new_pool()
-    if isinstance(numbers, dict):
-        for k in pool:
-            pool[k] = [float(x) for x in numbers.get(k) or [] if isinstance(x, (int, float)) and not isinstance(x, bool)]
-    elif isinstance(numbers, (list, tuple)):
-        pool["any"] = [abs(float(x)) for x in numbers if isinstance(x, (int, float)) and not isinstance(x, bool)]
-    return pool
-
-
-def merge_pools(*pools: Any) -> dict[str, list[float]]:
-    out = new_pool()
-    for p in pools:
-        for k, v in as_pool(p).items():
-            out[k].extend(v)
-    return out
-
-
-def compact_pool(pool: dict[str, list[float]], cap: int = TOOL_NUMBERS_PER_TURN) -> dict[str, list[float]]:
-    """A pool as it is stored with its turn: each kind sorted without repeats, at most `cap` numbers in all."""
-    out, left = new_pool(), cap
-    for k in out:
-        vals = sorted(set(pool.get(k) or []))[:max(0, left)]
-        out[k], left = vals, left - len(vals)
-    return out
-
-
-def _pool_size(pool: dict[str, list[float]]) -> int:
-    return sum(len(v) for v in pool.values())
-
-
-def numbers_in(obj: Any, out: Any = None, cap: int = TOOL_NUMBERS_PER_TURN) -> Any:
-    """Every number in a tool result: its JSON numbers, and the numbers written inside its strings (headlines, notes). Read
-    breadth first, so that when a very long result reaches the cap its top-level figures and headline are already in.
-
-    With a pool (new_pool) as `out`, each number goes in by kind, and with its sign; numbers that name something (ids, trade
-    and row numbers) are left out, and everything under `unconfirmed` goes to `withheld` only. With a list, or none, the flat
-    list of absolute values (the form of turns stored before kinds were kept)."""
-    if not isinstance(out, dict):
-        flat = [] if out is None else out
-        pool = new_pool()
-        numbers_in(obj, pool, cap)
-        for k in pool:
-            flat.extend(abs(x) for x in pool[k])
-        return list(dict.fromkeys(flat))[:cap] if out is None else flat
-    pool = out
-    stack: deque = deque([(obj, "", False)])
-    while stack and _pool_size(pool) < cap:
-        x, key, withheld = stack.popleft()
-        if isinstance(x, bool) or x is None:
-            continue
-        if isinstance(x, (int, float)):
-            if x == x and abs(x) != float("inf"):
-                kind = ("withheld" if withheld else "pct" if _PCT_KEY.search(key) else "frac" if _FRAC_KEY.search(key)
-                        else "stat" if _STAT_KEY.match(key) else "num")
-                pool[kind].append(abs(float(x)) if withheld else float(x))
-        elif isinstance(x, str):
-            for _, v, _, pct, _, sign in _figures_in_text(x):
-                kind = "withheld" if withheld else "pct" if pct else "num"
-                pool[kind].append(v if withheld else -v if sign < 0 else v)  # written without a sign, an amount is read as positive
-        elif isinstance(x, dict):
-            for k, v in x.items():
-                k = str(k)
-                if k in _NOT_FIGURE_KEYS:
-                    continue
-                stack.append((v, k, withheld or k == "unconfirmed"))
-        elif isinstance(x, (list, tuple)):
-            stack.extend((v, key, withheld) for v in x)
-    return pool
-
-
-def _has(pool: list[float], x: float, tol: float) -> bool:
-    i = bisect.bisect_left(pool, x - tol)
-    return i < len(pool) and pool[i] <= x + tol
-
-
-def figures_check(text: str, tool_numbers: Any) -> dict:
-    """Which numbers of the answer appear among the numbers of the conversation's tool results, allowing for rounding to the
-    precision the answer writes. Whole numbers below 10, years 1990-2100, clock times and result ids are not checked. It
-    informs the reader; it never changes the answer.
-
-    A percentage is looked for among percentages (and fractions, as v/100), not among every number; a figure the answer gives
-    a sign (a minus, or "lost", "down", "made" just before it) must have that sign; 15k and 2.4x are read. A figure found only
-    among the values of a withheld result is listed under `withheld` (and counts as not found): those values failed a check
-    and are not a result. `tool_numbers` is a pool (new_pool) or the flat list of a turn stored before kinds were kept. What
-    the check cannot tell is which result or which quantity a figure belongs to: it says a figure occurs, not that it is
-    stated of the right thing."""
-    pool = as_pool(tool_numbers)
-    signed = {k: sorted(set(pool[k])) for k in ("pct", "frac", "stat", "num")}
-    absolute = {k: sorted({abs(x) for x in pool[k]}) for k in ("pct", "frac", "stat", "num", "withheld", "any")}
-    checked, missing, withheld = 0, [], []
-    for raw, v, decimals, pct, whole, sign in _figures_in_text(text):
-        if whole and v < 10:
-            continue
-        if whole and 1990 <= v <= 2100 and not pct and "$" not in raw and "," not in raw:
-            continue
-        checked += 1
-        tol = 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, v)
-        lists, x = (absolute, v) if sign == 0 else (signed, sign * v)
-        if pct:
-            ok = _has(lists["pct"], x, tol) or _has(lists["stat"], x, tol) or _has(lists["frac"], x / 100.0, tol / 100.0)
-        else:
-            ok = any(_has(lists[k], x, tol) for k in ("num", "pct", "frac", "stat"))
-        ok = ok or _has(absolute["any"], v, tol) or (pct and _has(absolute["any"], v / 100.0, tol / 100.0))
-        if ok:
-            continue
-        if _has(absolute["withheld"], v, tol) or (pct and _has(absolute["withheld"], v / 100.0, tol / 100.0)):
-            if raw not in withheld:
-                withheld.append(raw)
-        if raw not in missing:
-            missing.append(raw)
-    out = {"checked": checked, "not_found": missing[:12]}
-    if withheld:
-        out["withheld"] = withheld[:12]
-    return out
-
-
 # ----------------------------------------------------------------------------- conversations in the database
 def _is_conversation(s: dict | None) -> bool:
     return bool(s) and isinstance(s.get("state"), dict) and s["state"].get("engine") == ENGINE
@@ -783,7 +607,7 @@ def _public(turn: dict) -> dict:
 
 def _new_turn(n: int, question: str, model: str) -> dict:
     return {"n": n, "question": question, "status": "running", "text": "", "steps": [], "results": [], "error": None,
-            "figures_check": None, "seconds": None, "started": db.now(), "model": model or None, "usage": None}
+            "figures_check": None, "figures_rule": RULE, "rests_on": [], "changes": [], "seconds": None, "started": db.now(), "model": model or None, "usage": None}
 
 
 # ----------------------------------------------------------------------------- turns that are running (this process)
@@ -840,18 +664,40 @@ def run_events(run: dict, index: int) -> tuple[list[dict], bool]:
         return list(run["events"][index:]), run["finished"]
 
 
-def start(text: str, conversation: str | None = None) -> dict:
+_REQUEST = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _asked_already(request: str, text: str) -> dict | None:
+    """The turn of the question that came with this request id before. A page whose reply was lost sends the same question with
+    the same id once more; it is told of the turn it already has. Looked up in the stored questions, so that it also holds after
+    Strata was quit in between. The same id with other words is another question."""
+    with db.connect() as c:
+        rows = c.execute("SELECT session_id, content FROM messages WHERE kind = 'question' AND content LIKE ? ORDER BY id DESC", (f'%"{request}"%',)).fetchall()
+    for r in rows:
+        q = json.loads(r["content"] or "{}")
+        if q.get("request") == request and q.get("text") == text:
+            return {"conversation": r["session_id"], "turn": q.get("turn")}
+    return None
+
+
+def start(text: str, conversation: str | None = None, request: str | None = None) -> dict:
     """POST /api/ask: start a turn and return at once {"conversation", "turn"}. LookupError: no such conversation; ValueError:
-    nothing asked; Busy: a turn is already running here, or too many in the application."""
+    nothing asked; Busy: a turn is already running here, or too many in the application. `request` is the page's own id of this
+    question: sent again with the same id, it is the same turn (see _asked_already), never a second one."""
     text = (text or "").strip()
     if not text:
         raise ValueError("Write a question first.")
     if len(text) > QUESTION_CHARS:
         raise ValueError(f"The question is longer than {QUESTION_CHARS:,} characters. Shorten it and ask again.")
+    if request is not None and not _REQUEST.match(request):
+        raise ValueError("The page sent this question in a form Strata does not know. Reload the page and ask again.")
     data_dir = Path(get_settings().data_dir)
     if _server_stopping():
         raise Busy("Strata is restarting. Ask again in a moment.")
     with _LOCK:
+        had = _asked_already(request, text) if request else None
+        if had is not None:
+            return had
         if conversation:
             s = db.get_session(conversation)
             if not _is_conversation(s):
@@ -869,7 +715,7 @@ def start(text: str, conversation: str | None = None) -> dict:
             model = _arg_setting("claude_code.model", "opus")
         except ValueError:
             model = ""
-        db.add_message(sid, "user", "question", {"text": text, "turn": n})
+        db.add_message(sid, "user", "question", {"text": text, "turn": n, **({"request": request} if request else {})})
         turn = _new_turn(n, text, model)
         msg = db.add_message(sid, "assistant", "turn", turn)
         run = {"sid": sid, "msg_id": msg["id"], "turn": turn, "events": [], "lock": threading.Lock(), "finished": False,
@@ -1081,8 +927,75 @@ def _signed_in_unless_stopped(run: dict, program: str) -> bool | None | str:
     return box.get("said")
 
 
+ASKS = "The user now asks:"  # what stands before it in a message is from Strata; the user's own words follow it
+RECORD_TURNS, RECORD_QUESTION, RECORD_ANSWER = 12, 600, 1_500  # what a session that has not seen the conversation is told of it
+
+
+def _session_of(sid: str, fresh: bool = False) -> tuple[str, bool]:
+    """(the session of the program this turn is asked in, whether it is gone on with). A session is gone on with only when a
+    turn of it was answered and kept (_goes_on). An id that was given to the program and never came to an answer is not used again: the
+    program may have it or not, and either way refuses one of the two ways to ask (before V14 such a conversation failed the
+    same way for ever)."""
+    state = dict((db.get_session(sid) or {}).get("state") or {})
+    session = state.get("claude_session")
+    if session and state.get("claude_started") and not fresh:
+        return session, True
+    if not session or state.get("claude_tried") or fresh:
+        session = str(uuid.uuid4())
+    db.update_session(sid, state={**state, "claude_session": session, "claude_tried": True, "claude_started": False})
+    return session, False
+
+
+def _goes_on(sid: str) -> None:
+    """A turn was answered and kept: the next question goes on in the same session of the program."""
+    try:
+        state = dict((db.get_session(sid) or {}).get("state") or {})
+        if state.get("claude_session") and not state.get("claude_started"):
+            db.update_session(sid, state={**state, "claude_started": True})
+    except Exception:  # noqa: BLE001  (a busy database: the next question begins a new session, told what was said in this one)
+        pass
+
+
+def _cut(text: Any, most: int) -> str:
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= most else t[:most].rsplit(" ", 1)[0] + " ..."
+
+
+def _record(turns: list[dict]) -> str:
+    """What was said in this conversation before, from Strata's own database, for a session that has not seen it."""
+    lines = ["[From Strata, not from the user] This conversation began earlier, in a session you cannot see. What was said, oldest first:"]
+    if len(turns) > RECORD_TURNS:
+        lines.append(f"({len(turns) - RECORD_TURNS} earlier questions are left out.)")
+    for t in turns[-RECORD_TURNS:]:
+        lines.append(f'{t.get("n")}. The user asked: "{_cut(t.get("question"), RECORD_QUESTION)}"')
+        if t.get("status") == "done":
+            lines.append(f'   You answered: "{_cut(t.get("text"), RECORD_ANSWER)}"')
+        elif t.get("status") == "stopped":
+            lines.append("   It was stopped before an answer was complete.")
+        else:
+            lines.append("   It was not answered. " + _cut((t.get("error") or {}).get("message"), 300))
+    return "\n".join(lines)
+
+
+def _asked(run: dict, question: str, goes_on: bool) -> str:
+    """What the program is given to read: the question as it was typed. Before it, the results of the conversation so far, each with its id, its
+    headline and what differs from the one before it: "why?", "undo that change", "compare this with my first run" and "same but QQQ" are
+    answered from them without a search and without a run. In a session that has not seen the earlier turns, a short record of them too."""
+    from strata.plan import followup as FU
+    earlier = _conversation_so_far(run)
+    notes = [_record(earlier)] if earlier and not goes_on else []
+    try:
+        get = _results(run)
+        listed = FU.listing([(t.get("n"), _asked_about(t, get)) for t in earlier], get)
+    except Exception:  # noqa: BLE001  (the question is asked all the same)
+        listed = ""
+    if listed:
+        notes.append(listed)
+    return "\n\n".join([*notes, f"{ASKS}\n{question}"]) if notes else question
+
+
 def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
-    turn, sid, data_dir = run["turn"], run["sid"], run["data_dir"]
+    sid, data_dir = run["sid"], run["data_dir"]
     if _offline():
         return {"kind": "failed",
                 "message": "The assistant is switched off in this copy of Strata: it was started in offline mode, so this question was not answered.",
@@ -1102,25 +1015,35 @@ def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
         return _error(reason, minutes=_max_seconds() / 60), new_pool()
     if said is False:
         return _error("not_signed_in"), new_pool()
-    s = db.get_session(sid) or {}
-    state = dict(s.get("state") or {})
-    claude_session = state.get("claude_session") or str(uuid.uuid4())
-    first = not state.get("claude_started")
-    if state.get("claude_session") != claude_session:
-        state["claude_session"] = claude_session
-        db.update_session(sid, state=state)
     mcp_file = write_mcp_config(data_dir, sid)
-    cmd = command(program, mcp_file, claude_session, first, model, effort)
-    with run["lock"]:
-        if run["stop_reason"]:
-            return _error(run["stop_reason"], minutes=_max_seconds() / 60), []
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(_work_dir(data_dir)),
-                                env=child_env(program=program), start_new_session=True, text=True, encoding="utf-8", errors="replace", bufsize=1)
-        run["proc"] = proc
-    limit = _max_seconds()
-    timer = threading.Timer(limit, _terminate, args=(run, "timeout"))
+    timer = threading.Timer(_max_seconds(), _terminate, args=(run, "timeout"))
     timer.daemon = True
     timer.start()
+    try:
+        session, goes_on = _session_of(sid)
+        ended = _one_start(run, program, command(program, mcp_file, session, not goes_on, model, effort), _asked(run, question, goes_on))
+        if ended is not None and not ended[0]["started_session"] and not run["stop_reason"] and (goes_on or run["turn"]["n"] > 1):
+            # it ended before its first line: the session to go on with is not there any more (another Mac, or Claude Code cleaned up
+            # after itself), or its id is in use. Once, a new session is begun and told what was said before
+            session, goes_on = _session_of(sid, fresh=True)
+            ended = _one_start(run, program, command(program, mcp_file, session, True, model, effort), _asked(run, question, False))
+    finally:
+        timer.cancel()
+    if ended is None:
+        return _error(run["stop_reason"], minutes=_max_seconds() / 60), []
+    return _outcome(run, program, *ended)
+
+
+def _one_start(run: dict, program: str, cmd: list[str], text: str) -> tuple[dict, int | None, list[str]] | None:
+    """The program started once and read to its end: (what its lines said, its exit code, the last lines of its error output). None when
+    the turn was stopped before it could start."""
+    sid = run["sid"]
+    with run["lock"]:
+        if run["stop_reason"]:
+            return None
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(_work_dir(run["data_dir"])),
+                                env=child_env(program=program), start_new_session=True, text=True, encoding="utf-8", errors="replace", bufsize=1)
+        run["proc"], run["proc_done"] = proc, False
     watcher = threading.Thread(target=_watch, args=(run,), name=f"claude-code-watch-{sid}", daemon=True)
     watcher.start()
     stderr_tail: deque[str] = deque(maxlen=20)
@@ -1132,24 +1055,23 @@ def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
     t_err = threading.Thread(target=read_stderr, daemon=True)
     t_err.start()
     try:
-        proc.stdin.write(question)
+        proc.stdin.write(text)
         proc.stdin.close()
     except (BrokenPipeError, OSError):
         pass
     st = {"saw_partial": False, "result": None, "limit": None, "auth_failed": False, "diagnostics": deque(maxlen=20),
-          "tools_down": False, "tools_pending": False, "steps": {}, "numbers": new_pool(), "text": [], "started_session": False}
+          "tools_down": False, "tools_pending": False, "steps": {}, "reads": {}, "numbers": new_pool(), "text": [], "started_session": False}
     with run["lock"]:
         run["st"] = st  # read when the turn is judged, here or by the server's stop
     try:
         for line in proc.stdout:
-            _line(run, st, line, sid, state)
+            _line(run, st, line)
     finally:
         try:
             proc.wait(timeout=STOP_GRACE_SECONDS + 5)
         except subprocess.TimeoutExpired:
             _end_all(run, STOP_GRACE_SECONDS)
             proc.wait()
-        timer.cancel()
         with run["lock"]:
             run["proc_done"] = True
         # nothing the program started may outlive the turn (its MCP server, that server's workers), however the turn ended
@@ -1160,6 +1082,12 @@ def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
             _scan(run)  # a result saved in the last second before the end
         except Exception:  # noqa: BLE001
             pass
+    return st, proc.returncode, list(stderr_tail)
+
+
+def _outcome(run: dict, program: str, st: dict, code: int | None, stderr_tail: list[str]) -> tuple[dict | None, Any]:
+    """(error or None, the numbers of the turn's tool results) from what the program said and how it ended."""
+    turn, limit = run["turn"], _max_seconds()
     # what the turn says: the result line's final text when there is one; otherwise what was streamed, kept with the status
     res = st["result"]
     with run["lock"]:
@@ -1193,11 +1121,11 @@ def _execute(run: dict, question: str) -> tuple[dict | None, Any]:
         last = f"the run ended with {res.get('subtype') or 'an error'}"
     if not last:
         tail = [x for x in list(stderr_tail) + list(st["diagnostics"]) if x.strip()]
-        last = tail[-1] if tail else f"the program ended with exit code {proc.returncode} and no answer"
+        last = tail[-1] if tail else f"the program ended with exit code {code} and no answer"
     return _error("failed", last), st["numbers"]
 
 
-def _line(run: dict, st: dict, line: str, sid: str, state: dict) -> None:
+def _line(run: dict, st: dict, line: str) -> None:
     """One line of the program's output stream."""
     line = line.strip()
     if not line:
@@ -1215,13 +1143,7 @@ def _line(run: dict, st: dict, line: str, sid: str, state: dict) -> None:
         if isinstance(o.get("model"), str):
             with run["lock"]:
                 turn["model"] = o["model"]
-        if not st["started_session"]:
-            st["started_session"] = True
-            s = db.get_session(sid) or {}
-            stt = dict(s.get("state") or state)
-            if not stt.get("claude_started"):
-                stt["claude_started"] = True
-                db.update_session(sid, state=stt)
+        st["started_session"] = True
         servers = o.get("mcp_servers") if isinstance(o.get("mcp_servers"), list) else []
         strata = [x for x in servers if isinstance(x, dict) and x.get("name") == "strata"]
         status = strata[0].get("status") if strata else None
@@ -1271,6 +1193,7 @@ def _line(run: dict, st: dict, line: str, sid: str, state: dict) -> None:
                         "label": step_label(tool, block.get("input")),
                         "status": "running", "seconds": None, "result_id": None}
                 args = block.get("input") if isinstance(block.get("input"), dict) else {}
+                st["reads"][step["id"]] = _reads(tool, args)
                 total = len(args["plans"]) if tool == "run_backtests" and isinstance(args.get("plans"), list) else 0
                 if total:
                     step["done"], step["total"] = 0, total
@@ -1306,6 +1229,15 @@ def _text(run: dict, st: dict, delta: str) -> None:
     _emit(run, {"type": "text", "delta": delta})
 
 
+def _reads(tool: str, args: dict) -> list[str]:
+    """The stored results a tool call names: what an answer rests on, besides the results it calculated itself."""
+    from strata.plan.toolkit import RESULT_ID
+    if tool in RUN_TOOLS:
+        return []
+    ids = args.get("result_ids") if tool == "compare_results" else [str(args.get("ref") or "").removeprefix("result:")] if tool == "get_research" else [args.get("result_id"), args.get("control_result_id")]
+    return [i for i in ids if isinstance(i, str) and RESULT_ID.match(i)] if isinstance(ids, list) else []
+
+
 def _tool_result(run: dict, st: dict, block: dict) -> None:
     hit = st["steps"].get(str(block.get("tool_use_id") or ""))
     c = block.get("content")
@@ -1323,7 +1255,7 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
                                              and not out.get("result_id") and not out.get("results"))
     # the guide's text is not a result: its examples are not figures an answer may be checked against
     if not failed and not (hit is not None and hit[0]["tool"] == "plan_guide"):
-        numbers_in(out, st["numbers"])
+        numbers_in(out, st["numbers"], rows=hit is not None and hit[0]["tool"] in ROW_TOOLS)
     if hit is None:
         return
     step, t0 = hit
@@ -1343,6 +1275,11 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
         batch = run["batches"].pop(step["id"], None)
         if batch is not None and "total" in step:
             step["done"] = min(step["total"], max(step.get("done") or 0, len(set(ids))))
+        if not failed:
+            run["turn"]["rests_on"] = list(dict.fromkeys([*(run["turn"].get("rests_on") or []), *st.get("reads", {}).get(step["id"], [])]))
+        # the watcher finds the results of a batch as they are stored; they stand in the order in which they were asked for
+        had, asked = run["turn"]["results"], iter([i for i in dict.fromkeys(ids) if i in run["turn"]["results"]])
+        run["turn"]["results"] = [next(asked) if i in ids else i for i in had]
     _emit(run, {"type": "step", "step": dict(step)})
     if batch is not None and "total" in step:
         _emit(run, _progress(step))
@@ -1479,10 +1416,10 @@ def _watch(run: dict) -> None:
         time.sleep(0.2)
 
 
-def _earlier_numbers(run: dict) -> dict[str, list[float]]:
-    """The numbers stored with the conversation's other turns (the tool results of its earlier turns), as one pool."""
+def _earlier_numbers(run: dict) -> dict:
+    """The numbers stored with the conversation's other turns (the tool results of its earlier turns), the latest turn's first."""
     try:
-        return merge_pools(*[m["content"].get("_numbers") for m in _turn_messages(run["sid"]) if m["id"] != run["msg_id"]])
+        return merge_pools(*[t.get("_numbers") for t in reversed(_conversation_so_far(run))])
     except Exception:  # noqa: BLE001
         return new_pool()
 
@@ -1494,13 +1431,57 @@ def _no_tool_while_pending(st: dict | None) -> bool:
 
 
 def _judged(run: dict, text: str, err: dict | None, tool_numbers: Any, earlier: Any) -> tuple[dict | None, dict | None]:
-    """(error, figures check) a finished turn is kept with. An answer written while the tools were still starting, with no
-    tool used in this turn, is kept only when every figure it states is among the earlier turns' results (a follow-up that
-    rewords or reasons about them, or an answer that states no figure); otherwise it is refused as "tools_not_ready"."""
-    if err is None and _no_tool_while_pending(run.get("st")) and figures_check(text, earlier)["not_found"]:
+    """(error, figures check) a finished turn is kept with. An answer written while the tools were still starting, in a conversation in which
+    nothing has been calculated yet, that states a figure all the same, is refused as "tools_not_ready": the figure comes from nowhere. With
+    earlier results in the conversation it is kept like any other answer, and the figures none of them holds are named under it (before V14
+    a right follow-up such as "2,720 less 1,385 is 1,335" was refused)."""
+    if err is None and _no_tool_while_pending(run.get("st")) and not pool_size(earlier) and figures_check(text, earlier)["not_found"]:
         err = _error("tools_not_ready")
-    fc = figures_check(text, merge_pools(earlier, tool_numbers)) if err is None and text.strip() else None
+    fc = figures_check(text, merge_pools(tool_numbers, earlier)) if err is None and text.strip() else None  # this turn's results are looked in first
     return err, fc
+
+
+def _conversation_so_far(run: dict) -> list[dict]:
+    """The conversation's other turns as they are stored, oldest first."""
+    return [m["content"] for m in _turn_messages(run["sid"]) if m["id"] != run["msg_id"]]
+
+
+def _results(run: dict) -> Any:
+    """What is needed of a stored result to compare and to list it, by its id."""
+    from strata.plan import followup as FU
+    return lambda rid: FU.stored(Path(run["data_dir"]) / "plan_results", rid)
+
+
+def _asked_about(turn: dict, get: Any) -> list[str]:
+    """The results of a turn, after the stored ones its question names ("About result 9ec6b925c0e1 ...": a result's page writes so)."""
+    from strata.plan.followup import RESULT_ID
+    return list(dict.fromkeys([*filter(get, RESULT_ID.findall(str(turn.get("question") or ""))), *(turn.get("results") or [])]))
+
+
+def _what_changed(run: dict, turn: dict) -> list[dict]:
+    """For each result of this turn, what differs from the result of its kind before it in the conversation (plan/followup.py)."""
+    from strata.plan import followup as FU
+    now, get = turn.get("results") or [], _results(run)
+    if not now:
+        return []
+    before = [rid for t in _conversation_so_far(run) for rid in _asked_about(t, get)] + [rid for rid in _asked_about(turn, get) if rid not in now]
+    return FU.turn_changes(before, now, get)
+
+
+def _rests_on(turn: dict, fc: dict | None) -> list[str]:
+    """The earlier results an answer rests on: those it read, and those that hold a figure it states."""
+    ids = [*(turn.get("rests_on") or []), *(x["id"] for x in (fc or {}).get("in") or [])]
+    return [i for i in dict.fromkeys(ids) if i not in (turn.get("results") or [])]
+
+
+def _notes_on(run: dict, turn: dict, fc: dict | None) -> dict:
+    """What is stored beside an answer for its reader. None of it may cost the answer: what cannot be worked out is left out."""
+    out = {"rests_on": _rests_on(turn, fc)}
+    try:
+        out["changes"] = _what_changed(run, turn)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def _status(err: dict | None) -> str:
@@ -1572,6 +1553,10 @@ def _finish_turn(run: dict, err: dict | None, tool_numbers: Any) -> None:
                 step["status"] = "failed"
         if fc is not None:
             turn["figures_check"] = fc
+        seen = {**turn, "results": list(turn["results"])}
+    notes = _notes_on(run, seen, fc)
+    with run["lock"]:
+        turn.update(notes)
     stored = {**turn, "_numbers": compact_pool(as_pool(tool_numbers))}
     # the write and its mark are one step for the server's stop (stop_all): it never writes over a turn stored here
     with run["store_lock"]:
@@ -1581,7 +1566,9 @@ def _finish_turn(run: dict, err: dict | None, tool_numbers: Any) -> None:
                 run["stored"] = True
             else:
                 run["unsaved"] = stored  # written at the next read of the conversation (see _reconcile), or at the server's stop
-    if err is not None:
+    if err is None:
+        _goes_on(run["sid"])
+    else:
         _emit(run, {"type": "error", "error": err})
         if err.get("kind") in ("failed", "tools_unavailable", "not_signed_in", "usage_limit", "timeout"):
             try:  # the server's output may be a pipe whose reader has gone: the turn is stored, and ends all the same
@@ -1697,6 +1684,9 @@ def _store_at_stop(run: dict, was_running: bool, deadline: float) -> None:
             stored = {**turn, "status": _status(err), "error": err, "_numbers": compact_pool(numbers)}
             if fc is not None:
                 stored["figures_check"] = fc
+            stored.update(_notes_on(run, turn, fc))
+            if err is None:
+                _goes_on(run["sid"])
         else:
             stored = _stopped_by_server(turn)
         _store_turn(run, stored)

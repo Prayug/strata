@@ -86,7 +86,7 @@ def test_the_guide_and_ids_and_trade_numbers_are_not_figures():
 def test_abbreviated_figures_are_read():
     run, st = _run_with_steps()
     _feed(run, st, "run_backtest", BACKTEST)
-    assert CC.figures_check("It made about 5k.", st["numbers"]) == {"checked": 1, "not_found": []}
+    assert CC.figures_check("It made about 5k.", st["numbers"]) == {"checked": 1, "not_found": [], "in": [{"id": "bbbbbbbbbbbb", "figures": ["5k"]}]}  # V14: and where
     assert CC.figures_check("It made about 15k.", st["numbers"]) == {"checked": 1, "not_found": ["15k"]}
     assert CC.figures_check("On 15m bars.", st["numbers"])["checked"] == 0, "15m is a bar size, not 15 million"
 
@@ -105,4 +105,4 @@ def test_a_percentage_stated_from_a_studys_statistics_is_found():
              "median": 0.31, "percentiles": {"p90": 1.83}, "share_positive": 0.556}}}
     _feed(run, st, "run_study", study)
     fc = CC.figures_check("It averaged 0.42% (median 0.31%), the 90th percentile was 1.83%, and it rose on 55.6% of sessions.", st["numbers"])
-    assert fc == {"checked": 4, "not_found": []}
+    assert fc == {"checked": 4, "not_found": [], "in": [{"id": "ffffffffffff", "figures": ["0.42%", "0.31%", "1.83%", "55.6%"]}]}  # V14: and where

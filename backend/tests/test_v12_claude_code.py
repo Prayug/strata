@@ -238,7 +238,8 @@ def test_the_childs_environment_holds_no_credential_and_switches_memory_off():
     base = {"PATH": "/bin", "HOME": "/h", "USER": "u", "LOGNAME": "u", "ANTHROPIC_API_KEY": "x", "ANTHROPIC_BASE_URL": "y", "CLAUDE_CODE_OAUTH_TOKEN": "z", "CLAUDECODE": "1",
             "CLAUDE_CONFIG_DIR": "/c", "MY_SECRET_TOKEN": "s", "ALPACA_API_KEY": "a", "db_password": "p", "GH_AUTH": "g", "LANG": "C"}
     env = CC.child_env(base)
-    assert env == {"PATH": "/bin", "HOME": "/h", "USER": "u", "LOGNAME": "u", "LANG": "C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+    assert env == {"PATH": "/bin", "HOME": "/h", "USER": "u", "LOGNAME": "u", "LANG": "C", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                   "MAX_MCP_OUTPUT_TOKENS": "60000"}  # V14: a page of trades is longer than what is taken for granted
 
 
 def test_the_command_is_the_documented_print_mode_with_only_strata_tools(tmp_path):
@@ -280,7 +281,7 @@ def test_tool_calls_get_plain_labels():
 def test_the_figures_check_allows_rounding_and_ignores_years_times_ids_and_small_counts():
     pool = CC.numbers_in({"percent": 50.91911764705882, "net_pnl": -2351.900000006, "n": 2720, "headline": "1,385 of 2,720"})
     fc = CC.figures_check(FINAL, pool)
-    assert fc == {"checked": 5, "not_found": ["77.7%"]}
+    assert fc == {"checked": 5, "not_found": ["77.7%"], "not_checked": ["2024-01-18", "3 positions"]}, "V14: what was not decided is named"
     assert CC.figures_check("It made 51% and 50.95%.", pool) == {"checked": 2, "not_found": ["50.95%"]}
     assert CC.figures_check("A rate of 0.5 and of 0.7.", [0.509])["not_found"] == ["0.7"]
     assert CC.figures_check("Win rate 41.2%.", [0.412])["not_found"] == [], "a fraction stored for a percentage written"
@@ -341,7 +342,9 @@ def test_a_turn_becomes_steps_results_text_and_a_figures_check(cc):
         ("run_study", "done", RID_STUDY), ("run_backtests", "done", RID_B1), ("get_result", "failed", None)]
     assert all(isinstance(s["seconds"], float) for s in t["steps"]) and t["steps"][1]["label"] == "Running 2 backtests"
     assert t["results"] == [RID_STUDY, RID_B1, RID_B2]
-    assert t["figures_check"] == {"checked": 5, "not_found": ["77.7%"]}, "a failed tool's numbers (99.99) are not counted"
+    # V14: also in which result each figure stands, and what was not decided (no result here holds a day)
+    assert t["figures_check"] == {"checked": 5, "not_found": ["77.7%"], "not_checked": ["2024-01-18", "3 positions"],
+                                  "in": [{"id": RID_STUDY, "figures": ["50.9%", "1,385", "2,720"]}, {"id": RID_B2, "figures": ["$2,351.90"]}]}, "a failed tool's numbers (99.99) are not counted"
     evs, finished, run = CC.events_since(sid, 0)
     kinds = [e["type"] for e in evs]
     assert finished and kinds[0] == "start" and kinds[-1] == "done" and "error" not in kinds
@@ -466,7 +469,8 @@ def test_the_figures_check_uses_the_tool_results_of_earlier_turns(cc):
     configure(cc, mode="plain", final="As before, 50.9% and 1,385 sessions; 88.8 is new.")
     CC.start("second", sid)
     t = wait(sid)["turns"][1]
-    assert t["figures_check"] == {"checked": 3, "not_found": ["88.8"]}
+    assert t["figures_check"] == {"checked": 3, "not_found": ["88.8"], "in": [{"id": RID_STUDY, "figures": ["50.9%", "1,385"]}]}
+    assert t["rests_on"] == [RID_STUDY], "V14: an answer that only repeats an earlier result names it"
 
 
 def test_the_bridge_never_runs_the_real_program_in_these_tests(cc):
@@ -677,7 +681,7 @@ def test_stop_pressed_after_the_answer_is_complete_does_not_undo_it(cc):
 def test_a_stop_that_came_before_the_answer_was_complete_stands(cc):
     """The other order: Stop first, and the program still prints a result line while it ends. The turn stays stopped."""
     run = {"lock": __import__("threading").Lock(), "stop_reason": "stopped", "answered": False, "proc": None, "turn": {}, "outside": set()}
-    CC._line(run, {"result": None}, json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "x"}), "sid", {})
+    CC._line(run, {"result": None}, json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "x"}))
     assert run["answered"] is False and run["stop_reason"] == "stopped"
 
 
@@ -748,17 +752,20 @@ def test_while_the_tools_start_a_first_answer_with_no_tool_and_no_figure_is_kept
 
 
 def test_while_the_tools_start_a_follow_up_that_only_uses_earlier_results_is_kept(cc):
-    """The first turn used tools; the follow-up rewords their results without a tool and is kept, with its figures check.
-    A follow-up that brings a figure no earlier result holds is still refused."""
+    """The first turn used tools; the follow-up rewords their results without a tool and is kept, with its figures check. V14, changed on purpose: a
+    follow-up that brings a figure no earlier result holds is kept too, and the figure is named (a right "that leaves 1,335 of them" was
+    refused before); only a first answer, with nothing calculated at all, is refused."""
     sid = CC.start("first")["conversation"]
     assert wait(sid)["turns"][0]["status"] == "done"
     configure(cc, mode="pending", pending_text="In simpler words: 50.9% of the time, and the backtest lost $2,351.90.")
     CC.start("say that in simpler words", sid)
     t = wait(sid)["turns"][1]
-    assert t["status"] == "done" and t["error"] is None and t["figures_check"] == {"checked": 2, "not_found": []}
+    assert t["status"] == "done" and t["error"] is None
+    assert t["figures_check"] == {"checked": 2, "not_found": [], "in": [{"id": RID_STUDY, "figures": ["50.9%"]}, {"id": RID_B2, "figures": ["$2,351.90"]}]}
     configure(cc, mode="pending", pending_text="Roughly 88.8% would be my guess.")
     CC.start("and the other one?", sid)
-    assert _refused_as_not_ready(wait(sid)["turns"][2])
+    t = wait(sid)["turns"][2]
+    assert t["status"] == "done" and t["error"] is None and t["figures_check"] == {"checked": 1, "not_found": ["88.8%"]}
 
 
 def test_while_the_tools_start_a_failed_tool_call_does_not_count_as_using_a_tool(cc):

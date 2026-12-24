@@ -4,13 +4,17 @@ First part: a typed question is read as one of the ready questions only when it 
 from __future__ import annotations
 
 import importlib.util
+import json
 import random
 import sqlite3
+import sys
+from pathlib import Path
 
 import pytest
 
 from strata.ai import claude_code as CC
 from strata.plan import starters as ST
+from tests.test_v12_claude_code import wait, wait_for
 from tests.test_v2_research import tmp_settings  # noqa: F401  (fixture)
 
 # ------------------------------------------------------------------------------------------------ typed ready questions (A10)
@@ -318,3 +322,331 @@ def test_before_there_is_a_database_the_usual_settings_hold(tmp_settings, tmp_pa
     override_settings(data_dir=tmp_path / "nothing-here-yet")
     s = CC.status()
     assert s["engine"] == "auto" and s["chosen"] is False
+
+
+# ------------------------------------------------------------------------------------------------ a conversation goes on (C1, C4, F1)
+PROGRAM = r'''#!{python}
+"""A stand-in for the claude program that keeps its sessions as the real one is taken to: a new id may not exist yet, and one that is
+gone on with must. What it is sent is written down; what it says is the next entry of script.json. Never the real program."""
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+if args[:1] == ["--version"]:
+    print("9.9.9 (Claude Code)"); sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": True})); sys.exit(0)
+said, log = sys.stdin.read(), os.path.join(here, "asked.jsonl")
+n = sum(1 for _ in open(log)) if os.path.exists(log) else 0
+script = json.load(open(os.path.join(here, "script.json")))
+do = script[min(n, len(script) - 1)]
+new = "--session-id" in args
+sess = args[args.index("--session-id" if new else "--resume") + 1]
+with open(log, "a") as f:
+    f.write(json.dumps({"said": said, "new": new, "session": sess, "prompt": args[args.index("--append-system-prompt") + 1], "env": sorted(os.environ)}) + "\n")
+def out(o):
+    print(json.dumps(o), flush=True)
+kept = os.path.join(here, "session-" + sess)
+if new == os.path.exists(kept) or do.get("dies_first"):
+    sys.stderr.write((f"Error: Session ID {sess} is already in use." if new else f"No conversation found with session ID: {sess}") + "\n"); sys.exit(1)
+out({"type": "system", "subtype": "init", "session_id": sess, "model": "claude-stand-in", "mcp_servers": [{"name": "strata", "status": do.get("tools", "connected")}]})
+open(kept, "w").close()
+if do.get("hangs"):
+    time.sleep(60)
+for i, (tool, given, answer) in enumerate(do.get("calls", [])):
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{i}", "name": "mcp__strata__" + tool, "input": given}]}})
+    out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": answer if isinstance(answer, str) else json.dumps(answer), "is_error": isinstance(answer, str)}]}})
+out({"type": "result", "subtype": "success", "is_error": False, "result": do.get("say", "Written words."), "session_id": sess})
+'''
+
+
+@pytest.fixture
+def talk(tmp_settings, monkeypatch):  # noqa: F811
+    """talk(entry, entry, ...) writes what the stand-in does from now on, one entry per start; talk.asked() is what it was sent."""
+    from strata.api.settings import set_setting
+    monkeypatch.delenv("STRATA_OFFLINE", raising=False)
+    folder = tmp_settings / "program"
+    folder.mkdir()
+    prog = folder / "claude"
+    prog.write_text(PROGRAM.replace("{python}", sys.executable))
+    prog.chmod(0o755)
+    set_setting("claude_code.path", str(prog))
+    (tmp_settings / "plan_results").mkdir()
+    monkeypatch.setattr(CC, "STOP_GRACE_SECONDS", 0.5)
+    CC.forget_status()
+
+    def say(*entries):
+        (folder / "script.json").write_text(json.dumps([{}] * len(say.asked()) + list(entries)))
+    say.asked = lambda: [json.loads(x) for x in (folder / "asked.jsonl").read_text().splitlines()] if (folder / "asked.jsonl").exists() else []
+    say.folder = folder
+    yield say
+    for sid in list(CC._RUNS):
+        CC.stop(sid)
+        wait(sid)
+    CC._RUNS.clear()
+    CC.forget_status()
+
+
+def _stopped_first_turn(talk) -> str:
+    talk({"hangs": True})
+    sid = CC.start("How often does SPY close above its open?")["conversation"]
+    wait_for(lambda: talk.asked() and CC._RUNS[sid].get("st", {}).get("started_session"))
+    CC.stop(sid)
+    assert wait(sid)["turns"][0]["status"] == "stopped"
+    return sid
+
+
+def test_after_a_stopped_first_question_the_next_one_is_answered(talk):
+    sid = _stopped_first_turn(talk)
+    talk({"say": "It closed higher about half the time."}, {"say": "Because it drifts."})
+    CC.start("And QQQ?", sid)
+    t = wait(sid)["turns"][1]
+    assert t["status"] == "done" and t["error"] is None, "before, every later question went to a session that does not exist, for good"
+    first, second = talk.asked()
+    assert second["new"] and second["session"] != first["session"], "neither gone on with (it never finished) nor begun again under a number in use"
+    assert second["said"].endswith("The user now asks:\nAnd QQQ?") and '"How often does SPY close above its open?"' in second["said"] and "stopped before an answer" in second["said"]
+    CC.start("Why?", sid)
+    wait(sid)
+    third = talk.asked()[2]
+    assert not third["new"] and third["session"] == second["session"] and third["said"] == "Why?", "the session that did answer is gone on with"
+
+
+def test_after_a_first_question_whose_tools_did_not_start_the_next_one_is_answered(talk):
+    talk({"tools": "failed", "hangs": True}, {"say": "Here it is."})
+    sid = CC.start("one")["conversation"]
+    assert wait(sid)["turns"][0]["error"]["kind"] == "tools_unavailable"
+    CC.start("two", sid)
+    assert wait(sid)["turns"][1]["status"] == "done"
+
+
+def test_a_conversation_whose_session_is_gone_starts_a_new_one_by_itself_and_only_once(talk):
+    rid = "48f1880a8146"
+    talk({"calls": [["run_study", {}, {"result_id": rid, "status": "confirmed", "figures": {"percent": 50.92}}]], "say": "It closed higher 50.9% of the time."},
+         {}, {"say": "The market drifts up."})
+    sid = CC.start("How often does SPY close above its open?")["conversation"]
+    wait(sid)
+    for f in talk.folder.glob("session-*"):
+        f.unlink()  # another Mac, or Claude Code cleaned up after itself
+    CC.start("Why?", sid)
+    t = wait(sid)["turns"][1]
+    assert t["status"] == "done" and t["text"] == "The market drifts up." and t["error"] is None
+    one, two, three = talk.asked()
+    assert not two["new"] and two["session"] == one["session"] and three["new"] and three["session"] != one["session"]
+    for told in ('"How often does SPY close above its open?"', "It closed higher 50.9% of the time.", rid, "The user now asks:\nWhy?"):
+        assert told in three["said"], told
+    assert t["figures_check"]["not_found"] == [] and len(talk.asked()) == 3
+    talk({"dies_first": True}, {"dies_first": True}, {"dies_first": True})
+    CC.start("And then?", sid)
+    t = wait(sid)["turns"][2]
+    assert t["status"] == "failed" and len(talk.asked()) == 5, "a program that cannot start at all is not started over and over"
+
+
+def test_a_turn_that_was_answered_from_an_older_strata_still_goes_on(talk):
+    """Before V14 a session counted as started at the program's first line. Such a conversation, interrupted then, is healed too."""
+    from strata.api import db
+    sid = _stopped_first_turn(talk)
+    db.update_session(sid, state={**db.get_session(sid)["state"], "claude_started": True})
+    for f in talk.folder.glob("session-*"):
+        f.unlink()
+    talk({}, {"say": "Half of the time."})
+    CC.start("And now?", sid)
+    assert wait(sid)["turns"][1]["text"] == "Half of the time."
+
+
+def test_the_same_request_sent_twice_is_one_question(talk):
+    from fastapi.testclient import TestClient
+
+    from strata.api.app import app
+    talk({"say": "Once."})
+    c = TestClient(app)
+    ask = lambda **k: c.post("/api/ask", json={"text": "How often does SPY close above its open?", **k})  # noqa: E731
+    first = ask(request="req-0001-abcdef").json()
+    assert first == {"conversation": first["conversation"], "turn": 1}
+    assert ask(request="req-0001-abcdef").json() == first, "also while the first is being answered, when another question here would be refused"
+    wait(first["conversation"])
+    CC._RUNS.clear()  # Strata was quit in between
+    assert ask(request="req-0001-abcdef").json() == first and len(talk.asked()) == 1
+    # another question under the same number is another question, and so is the same words with another number, or with none
+    assert c.post("/api/ask", json={"text": "And QQQ?", "request": "req-0001-abcdef"}).json()["conversation"] != first["conversation"]
+    assert ask(request="req-0002-abcdef").json()["conversation"] != first["conversation"]
+    wait_for(lambda: CC.running_count() == 0)
+    assert ask().json()["conversation"] != first["conversation"]
+    wait_for(lambda: CC.running_count() == 0)
+    follow = {"text": "Why?", "conversation": first["conversation"], "request": "req-0003-abcdef"}
+    assert c.post("/api/ask", json=follow).json() == c.post("/api/ask", json=follow).json() == {"conversation": first["conversation"], "turn": 2}
+    wait(first["conversation"])
+    assert [t["question"] for t in CC.conversation(first["conversation"])["turns"]] == ["How often does SPY close above its open?", "Why?"]
+
+
+def test_a_follow_up_written_while_the_tools_start_is_kept_with_the_ordinary_notice(talk):
+    study = {"result_id": "48f1880a8146", "status": "confirmed", "figures": {"k": 1385, "n": 2720, "percent": 50.919}}
+    talk({"calls": [["run_study", {}, study]], "say": "It closed higher on 1,385 of 2,720 sessions."}, {"tools": "pending", "say": "It did not on 1,335 sessions."},
+         {"tools": "pending", "say": "Roughly 88.8% would be my guess."})
+    sid = CC.start("How often does SPY close above its open?")["conversation"]
+    wait(sid)
+    CC.start("And how often not?", sid)
+    CC._RUNS and wait(sid)
+    CC.start("And in the rain?", sid)
+    _, right, guess = wait(sid)["turns"]
+    assert right["status"] == "done" and right["text"] == "It did not on 1,335 sessions."  # 2,720 - 1,385: right, and refused before
+    assert guess["status"] == "done" and guess["figures_check"]["not_found"] == ["88.8%"], "kept, and the page names the figure no calculation holds"
+
+
+def test_a_first_answer_with_a_figure_and_nothing_calculated_is_refused_also_after_a_question_that_calculated_nothing(talk):
+    talk({"tools": "pending", "say": "You can ask about SPY."}, {"tools": "pending", "say": "About 61.3% of the time."})
+    sid = CC.start("What can I ask?")["conversation"]
+    assert wait(sid)["turns"][0]["status"] == "done"
+    CC.start("How often does it close higher?", sid)
+    t = wait(sid)["turns"][1]
+    assert t["status"] == "failed" and t["error"]["kind"] == "tools_unavailable" and t["figures_check"] is None
+
+
+# ------------------------------------------------------------------------------------------------ follow-ups about the conversation's results
+PLANS = json.loads((Path(__file__).parent / "plan_changes.json").read_text())["plans"]
+FIRST, AT_ELEVEN, QQQ, CLOSES = "1a" * 6, "2b" * 6, "3c" * 6, "4d" * 6
+
+
+def _keep(folder, rid: str, plan: dict, headline: str, **figures) -> dict:
+    """A stored result as the tools leave it, and what the run tool answers for it."""
+    kind = "study" if plan["kind"] == "study" else "backtest"
+    rec = {"result_id": rid, "kind": kind, "status": "confirmed", "headline": headline, "plan": plan, "parts": [], "created": "2026-12-24T07:00:00+00:00", "figures": figures, "question": "q", "reading": "r"}
+    (folder / f"{rid}.json").write_text(json.dumps(rec))
+    (folder / f"{rid}.head.json").write_text(json.dumps({k: rec[k] for k in ("result_id", "kind", "status", "headline", "created", "question", "reading")}))
+    return {"result_id": rid, "status": "confirmed", "headline": headline, "figures": figures}
+
+
+@pytest.fixture
+def two_runs(talk, tmp_settings):  # noqa: F811
+    """A conversation as the owner has them: a backtest, then "Same trade, but exit at 11:00", in which the commission was changed too."""
+    folder = tmp_settings / "plan_results"
+    later = json.loads(json.dumps(PLANS["call"]))
+    later["exits"]["time"]["clock"], later["costs"]["commission_per_contract"] = "11:00", 0.35
+    a = _keep(folder, FIRST, PLANS["call"], "SPY, 250 trades, net loss of $9,835.44.", net_pnl=-9835.44, trades=250)
+    b = _keep(folder, AT_ELEVEN, later, "SPY, 250 trades, net loss of $3,909.04.", net_pnl=-3909.04, trades=250)
+    talk({"calls": [["run_backtest", {"plan": {}}, a]], "say": "It lost $9,835.44 over 250 trades."}, {"calls": [["run_backtest", {"plan": {}}, b]], "say": "Closing at 11:00 it lost $3,909.04."})
+    sid = CC.start("Buy a same-day SPY call at the money at 10:00 and sell it at 15:30")["conversation"]
+    wait(sid)
+    CC.start("Same trade, but exit at 11:00", sid)
+    wait(sid)
+    return sid
+
+
+def test_a_turn_keeps_what_its_result_changed_also_what_nobody_asked_for(two_runs):
+    one, two = CC.conversation(two_runs)["turns"]
+    assert one["changes"] == [] and one["rests_on"] == [] and one["figures_rule"] == 2
+    assert two["changes"] == [{"id": AT_ELEVEN, "from": FIRST, "changes": ["close at 15:30 → 11:00", "commission $0.70 → $0.35 a contract"], "also": []}]
+
+
+@pytest.mark.parametrize("words,needs", [
+    ("Why?", (f"2. {AT_ELEVEN}, question 2", "net loss of $3,909.04")),
+    ("Same but QQQ", (AT_ELEVEN, "`get_result` reads one again, with its plan")),
+    ("Undo that change", (f"1. {FIRST}, question 1", "Changed from result 1: close at 15:30 → 11:00; commission $0.70 → $0.35 a contract; nothing else.", "net loss of $9,835.44")),
+    ("Compare this with my first run", (f"1. {FIRST}, question 1", f"2. {AT_ELEVEN}, question 2", "nothing listed here needs to be run again")),
+    ("Which days did that?", (AT_ELEVEN,)),
+])
+def test_every_follow_up_is_sent_with_what_it_is_about(talk, two_runs, words, needs):
+    """The assistant has the ids, the headlines and what changed in front of it, so none of these needs a search or a new run. The
+    question itself is passed on as it was typed."""
+    CC.start(words, two_runs)
+    assert wait(two_runs)["turns"][2]["status"] == "done"
+    said = talk.asked()[2]["said"]
+    for fact in needs:
+        assert fact in said, fact
+    assert said.endswith(f"The user now asks:\n{words}") and len(said) < 1_500
+
+
+def test_the_assistant_is_told_which_follow_ups_need_no_new_run():
+    told = CC.RESEARCH_PROMPT
+    for part in ('the user\'s own words come after the line "The user now asks:"', '"Why?", "which days did that?" and "compare this with my first run" need no new run',
+                 '"Undo that change" is the result before the change', "do not run it again", "`changed_from_previous`", "If it names a part you were not asked to change, correct the plan and run it again",
+                 "You have seen no chart, only numbers"):
+        assert part in told, part
+    assert "charts and tables that the application draws" not in told and "under your answer" not in told, "the page no longer draws charts above or below an answer"
+
+
+def test_the_first_question_of_a_conversation_is_sent_as_it_was_typed(talk):
+    talk({"say": "Yes."})
+    sid = CC.start("Does the first candle predict the day?")["conversation"]
+    wait(sid)
+    CC.start("And on Fridays?", sid)
+    wait(sid)
+    assert [a["said"] for a in talk.asked()] == ["Does the first candle predict the day?", "And on Fridays?"], "with no result there is nothing to add"
+
+
+def test_an_answer_that_only_read_earlier_results_names_them(talk, two_runs):
+    """"Which days did that?" and "compare this with my first run" calculate nothing: before, such a turn named no result at all."""
+    trades = {"result_id": AT_ELEVEN, "total": 250, "trades": [{"date": "2025-04-09", "net_pnl": -512.4}, {"date": "2025-06-12", "net_pnl": -498.1}]}
+    both = {"results": [{"result_id": FIRST}, {"result_id": AT_ELEVEN}], "figures": {"net_pnl": [-9835.44, -3909.04]}}
+    talk({"calls": [["get_trades", {"result_id": AT_ELEVEN, "which": "worst"}, trades]], "say": "The worst day was 9 April 2025, -$512.40."},
+         {"calls": [["compare_results", {"result_ids": [FIRST, AT_ELEVEN]}, both], ["get_result", {"result_id": "f" * 12}, "There is no stored result."]], "say": "It lost $3,909.04 instead of $9,835.44."},
+         {"say": "In short: 250 trades and a loss of $9,835.44 when it was held to 15:30."})
+    CC.start("Which days did that?", two_runs)
+    t = wait(two_runs)["turns"][2]
+    assert t["results"] == [] and t["rests_on"] == [AT_ELEVEN] and t["changes"] == []
+    assert t["figures_check"] == {"checked": 2, "not_found": [], "in": [{"id": AT_ELEVEN, "figures": ["9 April 2025", "-$512.40"]}]}
+    CC.start("Compare this with my first run", two_runs)
+    t = wait(two_runs)["turns"][3]
+    assert t["rests_on"] == [FIRST, AT_ELEVEN], "a read that failed is not named"
+    CC.start("Say that shorter", two_runs)
+    t = wait(two_runs)["turns"][4]
+    assert t["steps"] == [] and t["rests_on"] == [FIRST], "nothing was read: the result that holds its figures"
+
+
+def test_a_question_asked_from_a_results_page_is_compared_with_that_result(talk, tmp_settings):  # noqa: F811
+    folder = tmp_settings / "plan_results"
+    _keep(folder, FIRST, PLANS["call"], "SPY, net loss of $9,835.44.", net_pnl=-9835.44)
+    other = json.loads(json.dumps(PLANS["call"]))
+    other["symbol"] = "QQQ"
+    talk({"calls": [["get_result", {"result_id": FIRST}, {"result_id": FIRST, "figures": {"net_pnl": -9835.44}}], ["run_backtest", {}, _keep(folder, QQQ, other, "QQQ, net profit of $12.", net_pnl=12.0)]],
+          "say": "On QQQ it made $12, where SPY lost $9,835.44."}, {})
+    sid = CC.start(f'About result {FIRST} ("Buy a same-day SPY call"): same but QQQ')["conversation"]
+    t = wait(sid)["turns"][0]
+    assert t["results"] == [QQQ] and t["rests_on"] == [FIRST] and t["changes"] == [{"id": QQQ, "from": FIRST, "changes": ["symbol SPY → QQQ"], "also": []}]
+    CC.start("Undo that change", sid)
+    wait(sid)
+    said = talk.asked()[1]["said"]
+    assert f"1. {FIRST}, question 1" in said and f"2. {QQQ}, question 1" in said and "Changed from result 1: symbol SPY → QQQ; nothing else." in said
+
+
+def test_several_backtests_of_one_answer_stand_in_the_order_they_were_asked_for(talk, tmp_settings):  # noqa: F811
+    """The page finds them as they are stored, which is the order in which they were finished."""
+    folder = tmp_settings / "plan_results"
+    runs = [_keep(folder, rid, PLANS["call"], "h", net_pnl=float(i)) for i, rid in enumerate((QQQ, FIRST, AT_ELEVEN))]
+    talk({"calls": [["run_study", {}, _keep(folder, CLOSES, PLANS["study"], "h", percent=50.0)], ["run_backtests", {"plans": [{}, {}, {}]}, {"results": runs}]], "say": "Three."})
+    sid = CC.start("Three exits side by side")["conversation"]
+    assert wait(sid)["turns"][0]["results"] == [CLOSES, QQQ, FIRST, AT_ELEVEN]
+
+
+def test_what_cannot_be_worked_out_about_a_turn_never_costs_the_answer(talk, two_runs, monkeypatch):
+    from strata.plan import followup as FU
+
+    def broken(*a, **k):
+        raise RuntimeError("no")
+    for name in ("listing", "turn_changes", "stored"):
+        monkeypatch.setattr(FU, name, broken)
+    talk({"calls": [["get_result", {"result_id": FIRST}, {"result_id": FIRST, "figures": {"net_pnl": -9835.44}}]], "say": "It lost $9,835.44."})
+    CC.start("Why?", two_runs)
+    t = wait(two_runs)["turns"][2]
+    assert t["status"] == "done" and t["error"] is None and t["rests_on"] == [FIRST] and talk.asked()[2]["said"] == "Why?"
+
+
+# ------------------------------------------------------------------------------------------------ long answers of the tools (C2)
+def test_a_long_answer_of_a_tool_is_sent_once_and_read_whole(talk):
+    pytest.importorskip("mcp")
+    import anyio
+    from mcp import Client
+
+    from strata import mcp_server as M
+
+    class Kit:
+        def call(self, name, args):
+            return {"result_id": FIRST, "trades": [{"date": "2025-01-02", "net_pnl": i + 0.25} for i in range(args["limit"])]}
+
+    async def go():
+        async with Client(M.make_server(Kit())) as c:
+            return [await c.call_tool("get_trades", {"result_id": FIRST, "limit": n}) for n in (5, 1_000)]
+    short, long = anyio.run(go)
+    assert short.structured_content == json.loads(short.content[0].text) and not short.is_error
+    assert long.structured_content is None and len(json.loads(long.content[0].text)["trades"]) == 1_000, "once, and complete"
+    talk({})
+    wait(CC.start("How often does SPY close above its open?")["conversation"])
+    assert "MAX_MCP_OUTPUT_TOKENS" in talk.asked()[0]["env"]

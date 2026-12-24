@@ -205,7 +205,8 @@ def test_who_the_user_is_is_always_in_the_childs_environment_even_when_the_base_
     env = CC.child_env({"PATH": "/bin", "LANG": "C", **CREDENTIALS})
     assert env["HOME"] == me.pw_dir and env["USER"] == me.pw_name and env["LOGNAME"] == me.pw_name
     assert env == {"PATH": "/bin", "LANG": "C", "HOME": me.pw_dir, "USER": me.pw_name, "LOGNAME": me.pw_name,
-                   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}, "every credential is still removed"
+                   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                   "MAX_MCP_OUTPUT_TOKENS": "60000"}, "every credential is still removed"  # V14: and a long page of trades is read whole
 
 
 def test_values_already_in_the_base_environment_are_kept():
