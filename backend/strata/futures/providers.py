@@ -8,7 +8,6 @@ history comes in as a file (`strata futures import`). STRATA_OFFLINE=1 stops the
 """
 from __future__ import annotations
 
-import os
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -16,6 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
+from strata.core import offline as offline_mode
 from strata.futures import specs
 from strata.futures import types as T
 
@@ -34,7 +34,7 @@ class ProviderError(Exception):
 
 
 def offline() -> bool:
-    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+    return offline_mode.offline()
 
 
 def _outside_globex(df: pl.DataFrame) -> pl.Expr:
@@ -67,7 +67,7 @@ class _Http:
 
     def get(self, url: str, params: dict | None = None):
         if offline():
-            raise ProviderError("STRATA_OFFLINE is set: no request is made")
+            raise ProviderError(offline_mode.sentence("the download"))
         import httpx
         if self._client is None:
             self._client = httpx.Client(timeout=30, headers={"User-Agent": "strata-research/1.0"})

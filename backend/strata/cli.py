@@ -244,13 +244,13 @@ def cmd_collect(a):
                 if cfg["enabled"] and nd is not None and nd <= _dt.now(cal.ET) and not failed_recently:
                     rep = CS.run_once(progress=lambda f, m: beat.write_text(_dt.now(cal.ET).isoformat()), trigger="daemon")
                     print(f"{rep['started_at'][:19]}  {rep['status']}  {rep['bars']:,} bars  {rep['requests']} requests" + (f"  recovered {len(rep['recovered'])}" if rep.get("recovered") else "")
-                          + (f"  unrecoverable {len(rep['unrecoverable'])}" if rep.get("unrecoverable") else "") + ("  " + "; ".join(rep["errors"][:1])[:120] if rep.get("errors") else ""), flush=True)
+                          + (f"  unrecoverable {len(rep['unrecoverable'])}" if rep.get("unrecoverable") else "") + ("  " + "; ".join((rep["notes"] if rep["status"] in ("skipped", "error") else [])[:1] + rep["errors"][:1])[:300]), flush=True)
             except Exception as e:  # noqa: BLE001
                 print(f"{_dt.now(cal.ET).isoformat()[:19]}  cycle not run: {type(e).__name__}: {e}"[:300], flush=True)
             _t.sleep(60)
     rep = CS.run_once(progress=lambda f, m: print(f"\r  {f:5.1%} {m[:70]:70s}", end="", flush=True), trigger="cli")
     print(f"\n{rep['status']}: {rep['bars']:,} option bars, {rep['requests']} requests, {rep['seconds']}s")
-    for e in rep["errors"][:8]:
+    for e in (rep["notes"] if rep["status"] in ("skipped", "error") else [])[:1] + rep["errors"][:8]:
         print("  " + e)
 
 
@@ -575,6 +575,22 @@ def cmd_futures(a):
         sys.exit(code)
 
 
+def _asks_elsewhere(a) -> str | None:
+    """What this command would ask another computer for (words for the offline refusal), or None when it works on this computer.
+    `fill-result` and `futures fetch` are not here: they say what is missing first and refuse the download themselves."""
+    from strata.core import offline
+    if a.cmd == "collect":
+        return None if a.status or a.health else offline.JOBS["collector"]
+    if a.cmd == "eval-nl":
+        return offline.MODEL_EVALUATION if a.llm else None
+    if a.cmd == "options-audit":
+        return "the comparison with the provider's own trades" if a.verify else None
+    if (a.cmd == "init" and not a.fetch) or (a.cmd == "usecase" and not a.acquire):
+        return None
+    return {"fetch": "the download", "download": "the download", "ingest": "the download", "init": "the download", "usecase": "the download", "providers": "the live check",
+            "access": "the check of what the key can retrieve", "hires": "the execution check", "validate": "the validation, which downloads its data,"}.get(a.cmd)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("mcp", "plan"):
@@ -748,6 +764,11 @@ def main(argv=None):
         if missing:
             print(missing, file=sys.stderr, flush=True)  # not "NOT STARTED.": the application reads that as another server
             sys.exit(3)
+    from strata.core import offline
+    what = _asks_elsewhere(a)
+    if what and offline.refused():  # before the data folder is touched or a key is looked up
+        print(f"NOT RUN. {offline.sentence(what)}", file=sys.stderr)
+        sys.exit(3)
     from strata.core import instance
     if a.cmd != "serve":
         # a command waits out a lease whose holder may have gone; the server goes on standby instead

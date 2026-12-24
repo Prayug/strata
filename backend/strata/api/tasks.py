@@ -24,6 +24,9 @@ def _remove_upload(path: str | None) -> None:
 
 
 def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict:
+    from strata.core import offline as OFF
+    if kind in OFF.JOBS or (kind == "nl_eval" and payload.get("llm")):
+        OFF.refuse(OFF.JOBS.get(kind, OFF.MODEL_EVALUATION))  # offline mode: before anything is read, least of all a key
     if kind == "backtest":
         from strata.engine.engine import run_backtest
         from strata.engine.models import BacktestConfig

@@ -25,6 +25,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from strata.core import offline
+
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -310,6 +312,8 @@ def tool_env(*first: Path, ssh: bool = False) -> dict:
     env["PATH"] = os.pathsep.join(p for p in parts if not (p in seen or seen.add(p)))
     if ssh and os.environ.get("SSH_AUTH_SOCK"):
         env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
+    if offline.refused():
+        env.update(offline.PROGRAMS)
     return env
 
 
@@ -534,6 +538,8 @@ def interface(build: bool = True, retry: bool = False) -> dict:
             pass
         return kept(why)
 
+    if install and offline.refused():
+        return kept(offline.sentence("installing what the interface is built with"))
     if install:
         code, said = _run([str(tool), "install", "--frozen-lockfile"] if pnpm else [str(tool), "ci"], frontend, env, 900)
         if code != 0:  # usually the network: not remembered, so the next start tries again
@@ -684,8 +690,9 @@ def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
                 "sentence": f"This copy ({head}) does not follow a branch on GitHub, so there is nothing to compare it with."}
     remote = upstream.split("/", 1)[0]
     _, url = _git("remote", "get-url", remote)
-    reached = True
-    if fetch:
+    off = fetch and offline.refused()
+    reached = not off
+    if fetch and not off:
         code, _ = _git("fetch", "--quiet", remote, seconds=45)
         reached = code == 0
     code, counts = _git("rev-list", "--left-right", "--count", f"HEAD...{upstream}")
@@ -701,7 +708,8 @@ def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
         incoming = [_tidy(ln)[:140] for ln in log.splitlines() if ln.strip()]
     d = {"key": "copy", "local": head, "branch": branch, "upstream": upstream, "ahead": ahead, "behind": behind, "changed_files": dirty,
          "incoming": incoming, "reached": reached, "action": None}
-    asked = "" if reached else " GitHub could not be reached just now, so this is as of the last time it was."
+    asked = ("" if reached else " Strata is in offline mode, so GitHub was not asked: this is as of the last time it was." if off
+             else " GitHub could not be reached just now, so this is as of the last time it was.")
     newer = f"A newer Strata is on GitHub: {_plural(behind, 'change')} this copy does not have."
     if behind and expect_remote and not _same_remote(expect_remote, url):
         d.update(state="other_remote",
@@ -724,7 +732,7 @@ def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
     else:
         d.update(state="current" if reached else "unknown",
                  sentence=(f"This copy ({head}) is the same as GitHub's." if reached
-                           else f"GitHub could not be reached. This copy ({head}) matched it the last time it was."))
+                           else f"GitHub {'was not asked (Strata is in offline mode)' if off else 'could not be reached'}. This copy ({head}) matched it the last time it was."))
     if dirty and not behind:
         d["sentence"] += f" {_plural(dirty, 'file')} of this copy {'has' if dirty == 1 else 'have'} been edited and not committed."
     return d
@@ -796,6 +804,8 @@ def tools_state() -> dict | None:
 
 def install_tools() -> dict:
     """Install the extras the application needs (mcp for Claude Code's research tools, ml), keeping what is installed."""
+    if offline.refused():
+        return {"ok": False, "sentence": offline.sentence("installing the research tools")}
     cmd, env = _python_installer("backend[mcp,ml]")
     if cmd is None:
         return {"ok": False, "sentence": "No installer was found for this Python environment (neither pip nor uv), so nothing was installed."}
@@ -895,6 +905,8 @@ def _python_installer(target: str) -> tuple[list[str] | None, dict]:
 
 
 def _update(expect_remote: str | None) -> dict:
+    if offline.refused():
+        return {"ok": False, "steps": [], "changed": False, "rebuild_app": False, "sentence": offline.sentence("the update")}
     st = git_state(fetch=True, expect_remote=expect_remote)
     steps: list[dict] = []
     if st.get("action") != "update":
@@ -1154,7 +1166,7 @@ def diagnostics(launcher_log: str | None = None, engine_log: str | None = None, 
         p = CC.find_program()
         if p is None:
             return ["Claude Code: not found"]
-        if CC._offline():  # offline, the program is not started at all: not even to ask its version
+        if offline.offline():  # offline, the program is not started at all: not even to ask its version
             return [f"Claude Code: {p} (Strata is running offline, so the program was not asked for its version or sign-in)"]
         s = CC.signed_in(p)
         return [f"Claude Code: {p}, {CC.version(p) or 'version unknown'}, " + {True: "signed in", False: "NOT signed in", None: "sign-in state unknown"}[s]]

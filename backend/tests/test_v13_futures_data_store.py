@@ -223,7 +223,7 @@ def test_providers_make_no_request_when_offline(monkeypatch):
     # V13 integration: CNBC is never fetched, offline or not (its terms forbid automated collection); see the test below
     with pytest.raises(providers.ProviderError, match="terms forbid automated collection"):
         providers.CnbcFutures().fetch("NQ", "5m", date(2026, 12, 1), date(2026, 12, 2))
-    with pytest.raises(providers.ProviderError, match="OFFLINE"):
+    with pytest.raises(providers.ProviderError, match="offline mode"):  # V14: a sentence, not the name of a variable
         providers.CoinbaseSpot().fetch("BTC", "1m", date(2026, 12, 1), date(2026, 12, 1))
 
 

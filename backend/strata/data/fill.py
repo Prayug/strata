@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Any, Callable, Iterable
@@ -24,11 +23,12 @@ from typing import Any, Callable, Iterable
 import polars as pl
 
 from strata.core import calendar as cal
+from strata.core import offline as offline_mode
 
 JOB_KIND = "result_fill"
 # a leg's exit_basis when it was settled at expiration (engine/positions); its pairs run through its last session
 SETTLED = ("expiration_value", "partly_expiration_value", "assignment_value", "partly_assignment_value")
-OFFLINE_SENTENCE = "Strata is in offline mode (STRATA_OFFLINE is set), so nothing is downloaded: start it without offline mode to fetch them."
+OFFLINE_SENTENCE = "Strata is in offline mode, so nothing is downloaded: start it without offline mode to fetch them."
 
 Pair = tuple[date, str]
 
@@ -44,7 +44,7 @@ class FillRefused(ValueError):
 
 # ----------------------------------------------------------------------------- small helpers
 def offline() -> bool:
-    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+    return offline_mode.offline()
 
 
 def _day(x: Any) -> date | None:
