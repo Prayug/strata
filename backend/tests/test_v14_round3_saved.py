@@ -710,6 +710,9 @@ def test_a_source_run_again_with_the_same_days_no_longer_marks_what_was_built_on
     ("The exit is at another moment every day. Either tell the user it cannot be tested as asked, or test each stretch.", "The exit is at another moment every day."),
     ("Monthly expirations are no weekly ones (where there are none, this cannot be tested as asked: tell the user).",
      "Monthly expirations are no weekly ones (where there are none, this cannot be tested as asked)."),
+    ("09:00 is inside the session in several US zones: do not guess: ask the user which zone they meant.", "09:00 is inside the session in several US zones."),
+    ("No option prices of it are stored. So this cannot be tested as asked: tell the user. describe_data lists which instruments have which.",
+     "No option prices of it are stored. So this cannot be tested as asked."),
     ("The stored SPY history ends on 2026-12-04; this period starts after it.", "The stored SPY history ends on 2026-12-04; this period starts after it."),
     ('Do not guess: ask the user which zone they meant and write it as {"clock": "09:00", "zone": "<that zone>"}.', C.OTHERWISE),
     ("use a moment at or before the entry (`entry` is the moment of entry itself)", C.OTHERWISE), ("", C.OTHERWISE)])

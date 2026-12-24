@@ -287,17 +287,16 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
 
 
 def owners(text: str) -> str:
-    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan: what it tells the assistant to do is left
-    out, what stands in the way stays."""
+    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan: what it tells the assistant to do, and what
+    only the assistant can look up, is left out; what stands in the way stays."""
     kept = []
     for said in re.split(r"(?<=[.!?])\s+", text.strip()):
-        to_assistant = re.search(r"\b(?:tell|ask) the user\b", said, re.I)
-        if to_assistant:
-            head, colon, _ = said[:to_assistant.start()].rpartition(":")
-            said = f"{head}{')' * (head.count('(') - head.count(')'))}." if colon and not re.match(r"do not\b", head.strip(), re.I) else ""
-        kept.append(said)
-    out = " ".join(x for x in kept if x)
-    return OTHERWISE if not out or re.search(r'`|\{"|\bthe user\b', out) else out
+        if to_assistant := re.search(r"\b(?:tell|ask) the user\b", said, re.I):
+            head = re.sub(r"(?:[:;,]\s*)?\bdo not guess\s*$", "", said[:to_assistant.start()].rpartition(":")[0], flags=re.I)
+            said = f"{head}{')' * (head.count('(') - head.count(')'))}." if head.strip() else ""
+        if said and not re.search(r'`|\{"|\b[a-z]+_[a-z_]+\b|\bthe user\b', said):
+            kept.append(said)
+    return " ".join(kept) or OTHERWISE
 
 
 def _why(error: dict) -> str:
