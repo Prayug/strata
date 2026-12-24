@@ -20,6 +20,7 @@ from strata.futures import changed, importers, quality, sides, studies, tools
 from strata.futures import run as R
 from strata.futures import types as T
 from strata.futures.store import FuturesStore
+from tests.test_v11_plan_api import api  # noqa: F401  (the application over a small made-up store)
 from tests.test_v13_futures_engine_agree import case, check
 from tests.test_v13_futures_engine_cases import NQ, bars, confirmed, info, only_trade, plan
 
@@ -1358,3 +1359,56 @@ def test_a_trade_held_overnight_belongs_to_the_weekday_it_was_entered_on(page_of
     assert {date.fromisoformat(t["trade_date"]).strftime("%a") for t in rec["_trades"]} == {"Tue"}  # out at 12:00 the next day
     shown = web.result_page(rec["result_id"])
     assert [(g["group"], g["trades"]) for g in shown["by_weekday"]] == [("mon", 3)] and shown["trades"][0]["entry_trade_date"] == "2026-11-02"
+
+
+# ----------------------------------------------------------------------------- a run changed from a result keeps its link (the shared toolkit)
+def leaves(x, at: str = "") -> dict:
+    """Every number, word and date of a plan by its place in it."""
+    if isinstance(x, dict):
+        return {k: v for key, y in x.items() for k, v in leaves(y, f"{at}.{key}".strip(".")).items()}
+    return {k: v for i, y in enumerate(x) for k, v in leaves(y, f"{at}.{i}").items()} if isinstance(x, list) else {at: x}
+
+
+@pytest.fixture
+def pages(api):  # noqa: F811
+    """The application over a store of its own, with the futures bars of DAYS: (run a plan as a page does, a result as its page reads it)."""
+    put(FuturesStore(MarketStore()), "import", "NQZ2026", DAYS)
+
+    def run(plan: dict, **extra) -> dict:
+        r = api.post("/api/plan/run", json={"plan": plan, "question": "Synthetic question", **extra})
+        assert r.status_code == 200, r.text
+        return r.json()
+    return run, lambda rid: api.get(f"/api/lib/results/{rid}").json()
+
+
+def test_a_futures_result_changed_and_run_again_keeps_the_link_and_only_the_change(pages):
+    run, page = pages
+    first = run(backtest())["result_id"]
+    plan = page(first)["plan"]
+    plan["exits"]["stop"]["points"] = 30.0  # the stored plan with one number changed, as "Change and run again" sends it
+    second = run(plan, run_again_from=first)
+    assert second["result_id"] != first and "reused" not in second and "not_linked" not in second
+    assert page(second["result_id"])["neighbours"]["run_again_from"]["ref"] == f"result:{first}"
+    assert [e["ref"] for e in page(first)["neighbours"]["run_again_as"]] == [f"result:{second['result_id']}"]
+    # what was changed is read from the two stored plans, as for an options plan: the stop, and nothing the run filled in by itself
+    was, now = leaves(page(first)["plan"]), leaves(page(second["result_id"])["plan"])
+    assert {k: (was.get(k), now.get(k)) for k in was.keys() | now.keys() if was.get(k) != now.get(k)} == {"exits.stop.points": (20.0, 30.0)}
+    # asked once more: the stored result, no copy beside it; and the plan run unchanged is the first result itself
+    assert run(plan, run_again_from=first)["result_id"] == second["result_id"]
+    assert run(page(first)["plan"], run_again_from=first)["result_id"] == first
+    assert [e["ref"] for e in page(first)["neighbours"]["run_again_as"]] == [f"result:{second['result_id']}"]
+
+
+def test_a_futures_study_keeps_its_link_and_a_result_of_another_kind_is_not_named(pages):
+    from tests.test_v11_plan_api import PLAN
+    run, page = pages
+    opening = {"type": "opening_range", "start": "09:30", "minutes": 30, "until": "16:00"}
+    first = run(study(opening))["result_id"]
+    second = run(study({**opening, "minutes": 60}), run_again_from=first)
+    assert page(second["result_id"])["neighbours"]["run_again_from"]["ref"] == f"result:{first}"
+    # a link is stored for good: a futures plan is never said to come from a result of another kind, nor an options plan from a futures result
+    options = run(PLAN)["result_id"]
+    for p, source, words in ((backtest(), first, "is a futures study, not a futures backtest"), (study({**opening, "minutes": 90}), options, "is a study, not a futures study"),
+                                ({**PLAN, "where": []}, first, "is a futures study, not a study")):
+        got = run(p, run_again_from=source)
+        assert words in got["not_linked"] and page(got["result_id"])["neighbours"]["run_again_from"] is None

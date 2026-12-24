@@ -1247,7 +1247,7 @@ class Toolkit:
         return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse)
 
     def _again_source(self, source: str, kind: str) -> tuple[str | None, str]:
-        """(source, "") when `source` names a stored result of this kind ("study" or "backtest") with a plan, the only thing a
+        """(source, "") when `source` names a stored result of this kind ("study", "futures backtest", ...) with a plan, the only thing a
         run may name as the result it was changed from; (None, the sentence saying why it is not named) otherwise (R2-7: a link
         is stored for good, so it must lead to the result it says)."""
         why = ""
@@ -1264,8 +1264,8 @@ class Toolkit:
                 old = None
             if not isinstance(old, dict) or not isinstance(old.get("plan"), dict):
                 why = "the stored result of that id could not be read as a plan's result"
-            elif old.get("kind") != kind:
-                why = f"that stored result is a {str(old.get('kind') or 'result').replace('_', ' ')}, not a {kind}"
+            elif (was := ("futures " if _is_future(old) else "") + str(old.get("kind") or "result").replace("_", " ")) != kind:
+                why = f"that stored result is a {was}, not a {kind}"
         if not why:
             return source, ""
         return None, (f"This was not stored as run again from {str(source)[:40]!s}: {why}. It was run as an ordinary request, so its page does not "
@@ -1276,11 +1276,15 @@ class Toolkit:
         """The record as returned, with the sentence of `_again_source` when the result it was to be run again from was not named."""
         return {**rec, "_not_linked": not_linked} if not_linked else rec
 
-    def _run_futures(self, node, question: Any, uses: list[str], batch: dict | None = None) -> dict:
+    def _run_futures(self, node, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None) -> dict:
         """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is
-        the plan's (the series choice included), the bars' fingerprint and the engine version."""
+        the plan's (the series choice included), the bars' fingerprint and the engine version. `again`: the futures result of the
+        same kind its page changed it from (V14), named in its origin as `_run` does."""
         from strata.config import ENGINE_VERSION
         from strata.futures import plan as _fp
+        not_linked = ""
+        if again is not None:
+            again, not_linked = self._again_source(again, node.kind.replace("_", " "))
         self._room_for_a_result()
         seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
@@ -1292,9 +1296,9 @@ class Toolkit:
             # one already stored is returned in place of the new calculation (never written over)
             rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                    "code_fingerprint": code}
-            rec = self._store(rec, uses, batch, node=node, key=key, question=question)
+            rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True)
             w.step(add=0 if batch else 1, result=rec["result_id"])
-        return rec
+        return self._linked(rec, not_linked)
 
     def run_again(self, record: dict) -> dict:
         """Run a stored backtest's plan again with its stored question, as run_backtest would (used after the prices it was

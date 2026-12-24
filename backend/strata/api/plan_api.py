@@ -99,22 +99,24 @@ def plan_check(req: PlanReq):
 
 
 def _run_from(kit, plan: Any, question: Optional[str], source: str) -> Optional[dict]:
-    """Run a study's or an options backtest's plan that was changed from the stored result `source`, so that the new result
+    """Run a plan that was changed from the stored result `source`, so that the new result
     names it in its origin (`run_again_from`), as the toolkit's own run_again does after missing prices are fetched. A new
     result is stored beside any other, never over it. V13 fix9 (contract C-E): when an identical current record is stored (the
     same plan on the same data by the same engine version and code), that record is returned (`reused`) instead of
     calculating for seconds and storing a copy at a new address (the final walk: /r/f33b51e694ad, then /r/923a6edf7263, equal but
     for id and time); its own link is not rewritten, and a record made on data that changed during its run is never reused.
-    None when this cannot be done here (a futures plan, a plan that is not an object, a toolkit without the hook): the caller
+    None when this cannot be done here (a plan of no known kind, one that is not an object, a toolkit without the hook): the caller
     then runs the plan the ordinary way, without the link."""
     from strata.plan import schema as S
     from strata.plan import toolkit as TK
     run, safely = getattr(kit, "_run", None), getattr(kit, "_safely", None)
-    if run is None or safely is None or not isinstance(plan, dict) or plan.get("kind") not in ("study", "backtest"):
+    if run is None or safely is None or not isinstance(plan, dict) or plan.get("kind") not in ("study", "backtest", *TK.FUTURES_KINDS):
         return None
 
     def go():
         node = kit.parse(plan)
+        if node.kind in TK.FUTURES_KINDS:
+            return kit._run_futures(node, question, TK._uses_of(plan), again=source)
         kind = "backtest" if isinstance(node, S.Backtest) else "study" if isinstance(node, S.Study) else None
         if kind is None:
             raise TK.ToolError("invalid_arguments", "Only a study or an options backtest is run again this way.")
