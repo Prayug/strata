@@ -888,21 +888,21 @@ class MarketStore:
 
     def note_asked(self, key: DatasetKey | None, asked: dict[tuple[date, str], int | None]) -> int:
         """Record that these (session, contract) pairs were asked for (again) at this moment: {(session, contract): `asked_ts`}. Only
-        pairs already in the index are touched, and only to an earlier moment; returns how many changed (only then is the file rewritten,
-        and the dataset gets a new version). A download skips the pairs it holds, so without this the moment of a pair would depend on
-        which request came first."""
+        pairs already in the index are touched, and only to an earlier moment (first_asked: a request that does not say its moment takes
+        away the later second it finds); returns how many changed (only then is the file rewritten, and the dataset gets a new version).
+        A download skips the pairs it holds, so without this the moment of a pair would depend on which request came first."""
         ip = self.dataset_dir(key) / "index.parquet" if key is not None else None
-        known = {k: int(t) for k, t in asked.items() if t is not None}
-        if ip is None or not known or not ip.exists():
+        if ip is None or not asked or not ip.exists():
             return 0
         with self._lock:
             idx = self._read_index(ip)
-            new = pl.DataFrame({"date": [d for d, _ in known], "occ": [o for _, o in known], "_t": list(known.values())}, schema={"date": pl.Date, "occ": pl.String, "_t": pl.Int64})
+            new = pl.DataFrame({"date": [d for d, _ in asked], "occ": [o for _, o in asked], "_t": [UNRECORDED if t is None else int(t) for t in asked.values()]},
+                               schema={"date": pl.Date, "occ": pl.String, "_t": pl.Int64})
             idx = idx.join(new, on=["date", "occ"], how="left", maintain_order="left")
             earlier = pl.col("_t") < pl.col("asked_ts").fill_null(UNRECORDED)
             n = idx.filter(earlier).height
             if n:
-                idx = idx.with_columns(pl.when(earlier).then("_t").otherwise("asked_ts").alias("asked_ts")).drop("_t")
+                idx = idx.with_columns(pl.when(earlier).then(pl.col("_t").replace(UNRECORDED, None)).otherwise("asked_ts").alias("asked_ts")).drop("_t")
                 _atomic_parquet(idx, ip, compression="zstd")
                 self._dirty(key)
                 self.commit(key)  # here, because often nothing is downloaded after it that would

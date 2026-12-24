@@ -145,6 +145,27 @@ def test_the_order_of_downloads_and_questions_never_changes_a_decision(tmp_path,
         assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], pnl)], []), order
 
 
+COLLECTED = {"options": {"max_strikes_each_side": 40, "strike_pct": 4.0, "dte": [0], "rights": ["P", "C"]}}
+
+
+@pytest.mark.parametrize("who", ["the collector", "a request without a moment"])
+def test_a_download_that_does_not_say_its_moment_decides_the_same_in_any_order(tmp_path, monkeypatch, who):
+    """The collector asks for the strikes within 4% of the previous close (560: 538 to 582). It chose them before the open, so a 10:00 entry at 545
+    may use them, whether a question of 13:15 had asked for some of them before it ran or only afterwards."""
+    from strata.collector.service import wanted_contracts
+    collected = lambda w: wanted_contracts(w.store, "SPY", [D], COLLECTED, today=D)[0]  # noqa: E731
+    undated = lambda w: {D: [SRC.contract_from_occ(SRC.occ_symbol("SPY", D, "P", float(k))) for k in rng(538, 582)]}  # noqa: E731
+    steps = {"it": lambda w: w.source.acquire("SPY", (collected if who == "the collector" else undated)(w)), "13:15": lambda w: w.question("13:15", 543.0)}
+    seen = []
+    for order in (("it", "13:15"), ("13:15", "it")):
+        w = World(tmp_path / order[0].replace(":", ""), monkeypatch, 543.0)
+        for name in order:
+            steps[name](w)
+        seen.append(w.asked())
+        assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
+    assert seen[0] == seen[1] and {k for _, k in seen[0]} == set(rng(538, 582)) and not [t for t in seen[0].values() if t]
+
+
 @pytest.mark.parametrize("how", ["a question with nothing to download", "a download that finds every contract stored"])
 def test_a_moment_noted_without_a_download_is_a_new_version_of_the_store_at_once(tmp_path, monkeypatch, how):
     """The strikes around 545 asked for at 13:15, then at 09:45: no price is downloaded, and yet a 10:00 entry has strikes now that it did
