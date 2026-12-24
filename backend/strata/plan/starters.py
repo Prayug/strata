@@ -3,8 +3,9 @@
 Each one is an ordinary plan with a few fields that can be changed before it runs (instrument, times, size of a move,
 costs, dates). `listing` says which can be answered from what is stored on this computer and, for the others, what is
 missing; `build` turns one and its fields into the plan (or plans) and the question they answer; `read` recognises the same
-few questions when somebody types them, and nothing else: a number or a condition it does not know makes it answer "not
-mine", never a guess. Nothing here calculates anything: the plans run the way every other plan does.
+few questions when somebody types them, and nothing else: one word or number it does not know makes it answer "not mine",
+never a guess. The question shown for a plan says every field that was changed, so that typing it again is the same plan.
+Nothing here calculates anything: the plans run the way every other plan does.
 """
 from __future__ import annotations
 
@@ -62,7 +63,7 @@ def _period(v: dict) -> dict:
 
 
 def _g(x: float) -> str:
-    return f"{x:g}"
+    return f"{x:.10g}"
 
 
 def _candle_study(v: dict) -> list[dict]:
@@ -137,7 +138,34 @@ def _timed_option(v: dict) -> list[dict]:
 
 
 def _cost_words(v: dict) -> str:
-    return f"${v['commission']:.2f} a contract each way and {_g(v['slippage'])}% slippage"
+    c = v["commission"]
+    return f"${f'{c:.2f}' if round(c, 2) == c else _g(c)} a contract each way and {_g(v['slippage'])}% slippage"
+
+
+def _day_words(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
+
+
+def _span_words(v: dict) -> str:
+    a, b = v.get("start"), v.get("end")
+    return f", from {_day_words(a)} to {_day_words(b)}" if a and b else f", since {_day_words(a)}" if a else f", until {_day_words(b)}" if b else ""
+
+
+def _size_words(v: dict) -> str:
+    return f", {v['contracts']} contracts each time" if v["contracts"] != 1 else ""
+
+
+def _five_words(v: dict) -> str:
+    times = f", in at {v['enter']} and out at {v['leave']}" if (v["enter"], v["leave"]) != ("09:35", "15:30") else ""
+    big = "big candles" if v["min_move"] == 0.25 else f"candles of at least {_g(v['min_move'])}%"
+    after = f" after {_cost_words(v)}" if (v["commission"], v["slippage"]) != (0.70, 3.0) else ""
+    return (f"Same-day {v['symbol']} options{_size_words(v)}{times}{_span_words(v)}: follow the {_candle_words(v)}, always calls, always puts, the opposite, or only {big}. "
+            f"Which kept the most{after}?")
+
+
+def _candle_words(v: dict) -> str:
+    return "opening candle" if v["minutes"] == 5 else f"{MINUTES[v['minutes']]} opening candle"
 
 
 # ------------------------------------------------------------------------------------------------ the fields
@@ -155,26 +183,26 @@ STARTERS: list[dict] = [
     {"id": "opening-candle", "task": "odds", "needs": "minutes", "build": _candle_study,
      "fields": [_CANDLE, _f("min_move", "Only candles of at least", "percent", 0.0, min=0, max=10, hint="0 takes every candle."), *_DATES],
      "ask": lambda v: f"How often did {v['symbol']}'s opening {MINUTES[v['minutes']]} candle predict the rest of the day"
-                      + (f", when it moved at least {_g(v['min_move'])}%" if v["min_move"] else "") + "? Compare with always guessing up."},
+                      + (f", when it moved at least {_g(v['min_move'])}%" if v["min_move"] else "") + _span_words(v) + "? Compare with always guessing up."},
     {"id": "gap", "task": "odds", "needs": "daily", "build": _gap_study,
      "fields": [_SIDE("Gap"), _f("percent", "Of at least", "percent", 0.5, min=0.01, max=20), *_DATES],
-     "ask": lambda v: f"How often does {v['symbol']} close above its open after a gap {v['side']} of {_g(v['percent'])}% or more?"},
+     "ask": lambda v: f"How often does {v['symbol']} close above its open after a gap {v['side']} of {_g(v['percent'])}% or more{_span_words(v)}?"},
     {"id": "day-after", "task": "odds", "needs": "daily", "build": _after_study,
      "fields": [_SIDE("Day before"), _f("percent", "By at least", "percent", 1.0, min=0.01, max=20), *_DATES],
-     "ask": lambda v: f"After {v['symbol']} {'falls' if v['side'] == 'down' else 'rises'} {_g(v['percent'])}% or more in a day, how often is the next day up?"},
+     "ask": lambda v: f"After {v['symbol']} {'falls' if v['side'] == 'down' else 'rises'} {_g(v['percent'])}% or more in a day, how often is the next day up{_span_words(v)}?"},
     {"id": "candle-options", "task": "strategy", "needs": "options", "build": _candle_options,
      "fields": [_CANDLE, _f("min_move", "Only candles of at least", "percent", 0.0, min=0, max=10, hint="0 takes every candle."), _f("enter", "In at", "time", "09:35"),
                 _f("leave", "Out at", "time", "15:30"), *_COSTS, *_DATES],
-     "ask": lambda v: f"Buy a same-day {v['symbol']} call after a green opening candle and a put after a red one, in at {v['enter']} and out at {v['leave']}"
-                      + (f", only when the candle moved at least {_g(v['min_move'])}%" if v["min_move"] else "") + f". What was left after {_cost_words(v)}?"},
+     "ask": lambda v: f"Buy a same-day {v['symbol']} call after a green {_candle_words(v)} and a put after a red one, in at {v['enter']} and out at {v['leave']}"
+                      + (f", only when the candle moved at least {_g(v['min_move'])}%" if v["min_move"] else "") + f"{_size_words(v)}{_span_words(v)}. What was left after {_cost_words(v)}?"},
     {"id": "five-ways", "task": "strategy", "needs": "options", "build": _five_ways, "labels": ["Follow the candle", "Always calls", "Always puts", "Opposite of the candle", "Only big candles"],
      "fields": [_CANDLE, _f("min_move", "A big candle moved at least", "percent", 0.25, min=0.01, max=10), _f("enter", "In at", "time", "09:35"), _f("leave", "Out at", "time", "15:30"),
                 *_COSTS, *_DATES],
-     "ask": lambda v: f"Same-day {v['symbol']} options: follow the opening candle, always calls, always puts, the opposite, or only big candles. Which kept the most?"},
+     "ask": _five_words},
     {"id": "timed-option", "task": "strategy", "needs": "options", "build": _timed_option,
      "fields": [_f("right", "Buy a", "choice", "call", choices=[["call", "call"], ["put", "put"]]), _f("enter", "In at", "time", "10:00"), _f("leave", "Out at", "time", "15:30"),
                 *_COSTS, *_DATES],
-     "ask": lambda v: f"Buy a same-day {v['symbol']} {v['right']} at the money at {v['enter']} and sell it at {v['leave']}. What was left after {_cost_words(v)}?"},
+     "ask": lambda v: f"Buy a same-day {v['symbol']} {v['right']} at the money at {v['enter']} and sell it at {v['leave']}{_size_words(v)}{_span_words(v)}. What was left after {_cost_words(v)}?"},
 ]
 _BY_ID = {s["id"]: s for s in STARTERS}
 TASKS = [("odds", "Historical odds"), ("strategy", "Test a strategy")]
@@ -267,122 +295,160 @@ def build(starter: str, values: dict | None, have: dict) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ the same questions, typed
-_WORD_N = {"five": 5, "ten": 10, "fifteen": 15, "thirty": 30, "sixty": 60}
-# a word that changes what is asked and that these few plans cannot express: with one of them the question is not ours
-_BEYOND = re.compile(r"\b(stop|target|trail\w*|hedg\w*|spread|condor|strangle|straddle|vix|vwap|average|(?:mon|tues|wednes|thurs|fri)days?|weekdays?|month\w*|week\w*|quarter\w*|year\w*|"
-                     r"fomc|cpi|earnings|except|unless|without|volume|range|high|low|both|versus|vs|if|account|delta|otm|itm|out of the money|in the money|short|sell a|worst|best|why|days in a row|straight|streak)\b", re.I)
+# A typed text is a ready question only when it is made of the phrases below and of nothing else, each word in its place. A list
+# of forbidden words let everything through that nobody had thought of ("in August", "not", "two calls"); a list of allowed words
+# cannot tell "how often is the next day up after a fall" from "how often does it fall the day after an up day".
+# In the text the instrument is written §, the opening candle ¤ and the two times @1 and @2.
+_WORDS = {"five": 5, "ten": 10, "fifteen": 15, "thirty": 30, "sixty": 60}
+_LENGTH = r"(?:(?P<{0}>five|ten|fifteen|thirty|sixty|5|10|15|30|60) min(?:ute)?s?|(?P<{0}h>(?:one |1 )?hour))"
+_BAR = re.compile(rf"\b(?:(?:opening|first) {_LENGTH.format('a')}(?: (?:candle|bar)s?)?|{_LENGTH.format('b')} (?:opening|first) (?:candle|bar)s?|opening (?:candle|bar)s?)(?: of the (?:day|session))?\b")
+_ZONE = r"pacific|pt|pst|pdt|la|los angeles|new york|ny|eastern|et|est|edt|central|ct|cst|cdt|chicago"
+_CLOCK = re.compile(rf"\b(\d{{1,2}})(?::(\d\d)(?: ?(am|pm)\b)?| ?(am|pm)\b)(?: ({_ZONE})\b(?: time\b)?)?")
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_DAY = rf"\d{{4}}-\d\d-\d\d|\d{{1,2}} (?:{'|'.join(_MONTHS)})[a-z]* \d{{4}}"
+_SPAN = re.compile(rf"\b(?:(?:from|between) ({_DAY}) (?:to|and|until) ({_DAY})|since ({_DAY})|(?:up to|until) ({_DAY}))\b")
+
+_N = r"(?:\d+(?:\.\d+)?|\.\d+)"
+_SIZE = rf"(?:at least |more than |over )?(?P<n>{_N})%(?: or (?:more|greater|bigger|larger))?"
+_HOW = (r"(?:how often|how frequently|what (?:percent|percentage|share) of (?:the time|days|sessions)|(?:what (?:is|are|was|were) the )?(?:odds|chances?|probability)(?: that)?)"
+        r"(?: (?:does|did|do|is|was|has|will|would))?")
+_WHEN, _ANY, _IN_A_DAY = r"(?:after|when|whenever|if|on days when)", r"(?:a|an|any|each|every)", r"(?: (?:in|on) (?:a|one|1) day| today)?"
+_CLOSES = r"(?:close|finish|end)(?:e?s|e?d)?"
+
+_GAP = [rf"(?:after|on|following|with) {_ANY} gap (?P<side>up|down) (?:of |by )?{_SIZE}", rf"(?:after|on|following|with) {_ANY} {_SIZE} gap (?P<side>up|down)",
+        rf"{_WHEN} (?:§|it) (?:gaps?|gapped|has gapped|opens?|opened) (?P<side>up|down) (?:by )?{_SIZE}", rf"after gapping (?P<side>up|down) (?:by )?{_SIZE}"]
+_ABOVE_OPEN = [rf"{_HOW} (?:§|it) {_CLOSES}(?: the day)? (?:above|higher than) (?:(?:its|the|its own) open(?:ing price)?|where it opened)"]
+
+_FALLS = r"falls?|fell|fallen|falling|drops?|dropped|dropping|loses?|lost|losing|loss|declines?|declined|declining|down day"
+_RISES = r"rises?|rose|risen|rising|gains?|gained|gaining|climbs?|climbed|climbing|jumps?|jumped|jumping|up day"
+_MOVED = [rf"{_WHEN} (?:§|it) (?:has )?(?P<side>{_FALLS}|{_RISES}) (?:by )?{_SIZE}{_IN_A_DAY}", rf"after (?P<side>{_FALLS}|{_RISES}) {_SIZE}{_IN_A_DAY}",
+          rf"(?:after|following) {_ANY} (?P<side>{_FALLS}|{_RISES}) of {_SIZE}{_IN_A_DAY}(?: (?:in|for|on) §)?", rf"(?:after|following) {_ANY} {_SIZE} (?P<side>{_FALLS}|{_RISES}){_IN_A_DAY}(?: (?:in|for|on) §)?"]
+_NEXT = r"(?:(?:on )?(?:the )?(?:next|following) (?:trading )?(?:day|session)|(?:the )?day after|tomorrow|the day(?= after ))"
+_NEXT_UP = [rf"{_HOW} (?:the )?(?:§ )?(?:next|following) (?:trading )?(?:day|session)(?: (?:is|was|{_CLOSES}))? (?:up|higher)",
+            rf"(?:{_HOW}|is|was|does|did|will) (?:§|it) (?:(?:is|was|{_CLOSES}) )?(?:up|higher|rise|rises|risen) {_NEXT}"]
+
+_CANDLE_OF = r"(?:the )?(?:direction of (?:the )?)?(?:§ ¤|¤ (?:of|in|on|for) §|¤)"
+_REST = r"(?:the )?(?:direction of )?(?:the )?(?:rest|remainder) of the (?:day|session)(?:'s direction)?"
+_SAME_WAY = r"(?:predict(?:s|ed)?|tells?|match(?:es|ed)?|gives?|shows?|(?:points?|pointed|goes|go|went|moves?|moved) the same way as|(?:has|have|had) the same direction as)"
+_CANDLE = [rf"(?:{_HOW}|how (?:well|reliably) (?:does|did|do)|does|did|do|can|will) {_CANDLE_OF} {_SAME_WAY} {_REST}", rf"{_HOW} {_REST} (?:follows?|followed|{_SAME_WAY}) {_CANDLE_OF}"]
+_BIG = rf"(?:only )?(?:(?:when|if|on days when) (?:it|¤|the candle|that candle) (?:moves|moved|has moved)|(?:for|with|taking) (?:only )?candles of) {_SIZE}(?: (?:either way|in either direction))?"
+_AGAINST_UP = r"(?:compared?|versus|vs|against)(?: it)?(?: with| to)? always guessing up"
+
+_KIND = r"(?:(?:same day|0 ?dte|zero dte|zero day|§|atm|at the money|options?) )*"
+_CALL, _PUT = (rf"(?:(?:an?|one|1|the) )?{_KIND}{x}(?: (?:options?|at the money|atm|on §|in §))*" for x in ("calls?", "puts?"))
+_GREEN, _RED = (rf"(?:(?:after|on|with) (?:an? |the )?(?:{x})(?: ¤| candle| bar| one)?|(?:when|if) (?:the )?(?:¤|it|one) (?:is|was|{_CLOSES}) (?:{x}))" for x in ("green|up", "red|down"))
+_BUY = r"(?:(?:i |if i |what if i )?(?:buy|buying|bought) )?"
+_BOTH_SIDES = [rf"{_BUY}{a} (?:and |but )?(?:buy )?{b}" for a, b in ((f"{_CALL} {_GREEN}", f"{_PUT} {_RED}"), (f"{_PUT} {_RED}", f"{_CALL} {_GREEN}"),
+                                                                  (f"{_GREEN} (?:buy )?{_CALL}", f"{_RED} (?:buy )?{_PUT}"), (f"{_RED} (?:buy )?{_PUT}", f"{_GREEN} (?:buy )?{_CALL}"))]
+_COMMISSION, _SLIPPAGE = rf"\$ ?(?P<commission>{_N}) (?:per|a) contract(?: (?:each way|per side|each side))?", rf"(?P<slippage>{_N})% (?:adverse )?slippage"
+# what a sentence about an option trade is made of, in any order, each at most once; "sell" has a place only at the second time
+_TRADE = {
+    "start": [r"(?:please )?(?:backtest|test|try|simulate)(?: of)?"],
+    "both": _BOTH_SIDES, "one": [rf"{_BUY}(?:(?P<call>{_CALL})|{_PUT})"],
+    "in": [r"(?:and )?(?:(?:in|enter|entering|entry|starting|buy|buying|bought)(?: it| them)?(?: at)?|at|from) @1"],
+    "out": [r"(?:and |then |and then )?(?:to|until|till|(?:out|sell|selling|sold|exit|exiting|close|closing|closed)(?: it| them)? at|hold(?:ing)?(?: it| them)? (?:to|until|till)) @2"],
+    "costs": [rf"(?:(?:and|with|after|less) )?{_COMMISSION}(?: (?:and |with |plus )?{_SLIPPAGE})?"], "slippage": [rf"(?:(?:and|with|after|less) )?{_SLIPPAGE}"],
+    "contracts": [r"(?P<contracts>\d+) contracts each time"], "big": [_BIG.replace("<n>", "<min_move>")], "flat": [r"skip flat(?: days| candles)?"], "daily": [r"every (?:trading )?day|each day"],
+    "recorded": [r"(?:use |using )?(?:only )?recorded (?:option )?trades(?: only)?"],
+    "asked": [r"(?:what (?:was|is|would be) left|how much was left|(?:what|how much) would i have (?:left|kept|made)|(?:what|how much) (?:did|would) (?:i|it|that) (?:actually |really )?(?:keep|make))(?: after costs)?"],
+}
+_FIVE = (rf"same day § options(?: (?P<contracts>\d+) contracts each time)?(?: in at @1 and out at @2)? follow the ¤ always calls always puts the opposite "
+         rf"or only (?:big candles|candles of at least (?P<min_move>{_N})%) which kept the most(?: after {_COMMISSION} and {_SLIPPAGE})?")
 
 
-def _take(text: str, pattern: str) -> tuple[re.Match | None, str]:
-    m = re.search(pattern, text, re.I)
-    return m, (text[:m.start()] + " " + text[m.end():]) if m else text
+def _plain(question: str, have: dict) -> tuple[str, str] | None:
+    """The instrument, and the text in small letters without punctuation. None when it names two instruments, or none that is stored."""
+    t = " ".join((question or "").replace("\u2019", "'").split())
+    if not t or len(t) > 400:
+        return None
+    names = [s for s in have["symbols"] if re.search(rf"\b{re.escape(s)}\b", t)]
+    names = names or [s for s in have["symbols"] if len(s) > 2 and re.search(rf"\b{re.escape(s)}\b", t, re.I)]  # in small letters "on" and "a" are words
+    if len(names) > 1 or not (names or "SPY" in have["symbols"]):
+        return None
+    if names:
+        t = re.sub(rf"\b{re.escape(names[0])}\b(?:'s)?", "§", t, flags=re.I)
+    t = re.sub(r"(?<=\d) ?(?:%|per ?cent\b)", "%", re.sub(r"\b([ap])\.m\b\.?", r"\1m", t.lower()))
+    t = re.sub(r"(?<=[a-z§])[-\u2013]|[-\u2013](?=[a-z§])|[?!;,\"\u201c\u201d()]|:(?!\d)|\.(?!\d)", " ", t)
+    return names[0] if names else "SPY", " ".join(t.split())
 
 
-def _symbol(text: str, have: dict) -> tuple[str | None, str]:
-    found = {m.upper() for m in re.findall(r"\b([A-Z]{2,5})\b", text) if m in have["symbols"]} | {s for s in have["symbols"] if re.search(rf"\b{re.escape(s)}\b", text, re.I)}
-    if len(found) > 1:
-        return None, text
-    other = re.search(r"\b(QQQ|IWM|SPY|SPX|NDX|DIA|NQ|ES|RTY|YM|TSLA|AAPL|NVDA)\b", text)
-    if other and other[1] not in found:
-        return None, text
-    sym = next(iter(found), "SPY" if "SPY" in have["symbols"] else None)
-    return sym, re.sub(rf"\b{sym}\b('s)?", " ", text, flags=re.I) if sym else text
+def _iso(day: str | None) -> str | None:
+    if day and (m := re.fullmatch(r"(\d{1,2}) ([a-z]{3})[a-z]* (\d{4})", day)):
+        day = f"{m[3]}-{_MONTHS.index(m[2]) + 1:02d}-{int(m[1]):02d}"
+    return date.fromisoformat(day).isoformat() if day else None
 
 
-def _candle_minutes(text: str) -> tuple[int | None, str]:
-    m, rest = _take(text, r"\b(?:opening|first)\s+(five|ten|fifteen|thirty|5|10|15|30)[\s-]*min(?:ute)?s?\s*(?:candle|bar)?|\b(5|10|15|30|five|ten|fifteen|thirty)[\s-]*min(?:ute)?s?\s+opening\s+(?:candle|bar)")
-    if m:
-        w = (m[1] or m[2]).lower()
-        return _WORD_N.get(w) or int(w), rest
-    m, rest = _take(text, r"\bopening candle\b")
-    return (5 if m else None), rest
-
-
-def _no_numbers(text: str) -> bool:
-    return not re.search(r"\d", text)
-
-
-def _ny_time(h: str, m: str, half: str | None, zone: str | None) -> str | None:
-    hour = int(h) + (12 if half and half.lower().startswith("p") and int(h) < 12 else 0)
-    if zone and re.match(r"p|la|los|west", zone, re.I):
-        hour += 3
-    elif zone and re.match(r"c(entral|t|st|dt)|chicago", zone, re.I):
-        hour += 1
-    if 1 <= hour < 9 and not half and not zone:
+def _ny_time(hour: int, minute: str, half: str | None, zone: str) -> str | None:
+    if half:
+        hour = hour % 12 + (12 if half == "pm" else 0)
+    elif not zone and 1 <= hour < 9:
         return None  # "3:30" alone: morning or afternoon is not ours to guess
-    t = f"{hour:02d}:{m}"
+    hour += 3 if re.match(r"p|la|los", zone) else 1 if zone.startswith("c") else 0
+    t = f"{hour:02d}:{minute}"
     return t if "09:30" <= t <= "16:00" else None
 
 
-_CLOCK = r"(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)?\s*(pacific|pt|pst|pdt|la time|los angeles|new york|ny|eastern|et|est|edt|central|ct|chicago)?(?:\s+time)?"
+def _in_either_order(text: str, first: list[str], then: list[str]) -> re.Match | None:
+    return next((m for a in first for b in then for m in (re.fullmatch(f"{a} {b}", text), re.fullmatch(f"{b} {a}", text)) if m), None)
 
 
 def read(question: str, have: dict) -> dict | None:
-    """The ready question this text is, with its fields, or None. Every number in the text must have been used, and no word
-    that changes the question beyond these fields may be in it."""
-    text = " ".join((question or "").split())
-    if not text or len(text) > 400:
+    """The ready question this text is, with its fields, or None: then not every word and number of it was understood."""
+    plain = _plain(question, have)
+    if plain is None:
         return None
-    sym, rest = _symbol(text, have)
-    if not sym:
+    v: dict[str, Any] = {"symbol": plain[0]}
+    text = plain[1]
+    if m := _SPAN.search(text):
+        try:
+            v["start"], v["end"] = _iso(m[1] or m[3]), _iso(m[2] or m[4])
+        except ValueError:
+            return None  # a day that does not exist
+        text = " ".join((text[:m.start()] + text[m.end():]).split())
+    lengths = {60 if m["ah"] or m["bh"] else _WORDS.get(w) or int(w) if (w := m["a"] or m["b"]) else 5 for m in _BAR.finditer(text)}
+    if len(lengths) > 1:
         return None
-    v: dict[str, Any] = {"symbol": sym}
-    trade = re.search(r"\b(buy|bought|call|put|calls|puts|option|options|backtest)\b", text, re.I)
-    if trade:
-        return _read_trade(text, rest, v, have)
-    if _BEYOND.search(re.sub(r"rest of the day|close[sd]? higher|close[sd]? lower", " ", rest)):
-        return None
-    minutes, after = _candle_minutes(rest)
-    if minutes and re.search(r"\b(predict\w*|rest of the day|same (way|direction)|follow\w*|direction|tell\w*)\b", rest, re.I):
-        m, after = _take(after, r"(?:at least|minimum of|more than|bigger than)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)(?:\s+or more)?(?:\s+either way)?|(\d+(?:\.\d+)?)\s*(?:%|percent)\s+or more")
-        if m:
-            v["min_move"] = float(m[1] or m[2])
-        return _done("opening-candle", {**v, "minutes": minutes}, have) if _no_numbers(after) else None
-    m, after = _take(rest, r"\bgap(?:s|ped|ping)?\s+(up|down)\s+(?:of\s+|by\s+)?(?:at least\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)(?:\s+or\s+more)?")
-    if m and re.search(r"\babove (?:its|the) open\b|\bclose[sd]? (?:green|up)\b", after, re.I) and _no_numbers(after):
-        return _done("gap", {**v, "side": m[1].lower(), "percent": float(m[2])}, have)
-    m, after = _take(rest, r"\b(fall|drop|lose|decline|rise|gain|climb|jump)(?:s|es|ped|d|ing)?\s+(?:of\s+|by\s+)?(?:at least\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)(?:\s+or\s+more)?(?:\s+in (?:a|one) day)?"
-                          r"|\b(\d+(?:\.\d+)?)\s*(?:%|percent)(?:\s+or\s+more)?\s+(down|up)\s+day")
-    if m and re.search(r"\b(next day|day after|tomorrow)\b", after, re.I) and re.search(r"\b(up|higher|green|rise)\b", after, re.I) and _no_numbers(after):
-        down = (m[4] or "").lower() == "down" or bool(re.match(r"fall|drop|lose|decline", m[1] or "", re.I))
-        return _done("day-after", {**v, "side": "down" if down else "up", "percent": float(m[2] or m[3])}, have)
-    return None
+    text = _BAR.sub("¤", text)
+    if m := _in_either_order(text, _GAP, _ABOVE_OPEN):
+        return _done("gap", {**v, "side": m["side"], "percent": float(m["n"])}, have)
+    if m := _in_either_order(text, _MOVED, _NEXT_UP):
+        return _done("day-after", {**v, "side": "down" if re.fullmatch(_FALLS, m["side"]) else "up", "percent": float(m["n"])}, have)
+    if lengths:
+        v["minutes"] = lengths.pop()
+    if m := next((m for q in _CANDLE if (m := re.fullmatch(rf"{q}(?: {_BIG})?(?: {_AGAINST_UP})?", text))), None):
+        return _done("opening-candle", {**v, **({"min_move": float(m["n"])} if m["n"] else {})}, have)
+    return _read_trade(text, v, have)
 
 
-def _read_trade(text: str, rest: str, v: dict, have: dict) -> dict | None:
-    if not re.search(r"\b(same[- ]day|0\s?dte|zero[- ]day)\b", text, re.I) or _BEYOND.search(rest):
+def _read_trade(text: str, v: dict, have: dict) -> dict | None:
+    clocks = list(_CLOCK.finditer(text))
+    zones = {m[5] for m in clocks if m[5]}
+    if len(clocks) not in (0, 2) or len(zones) > 1:
         return None
-    rest = re.sub(r"\b0\s?dte\b", " ", rest, flags=re.I)
-    times = []
-    while True:
-        m, cut = _take(rest, _CLOCK)
-        if not m:
-            break
-        times.append(_ny_time(m[1], m[2], m[3], m[4]))
-        rest = cut
-    if len(times) != 2 or None in times or times[0] >= times[1]:
-        return None
-    v["enter"], v["leave"] = times
-    m, rest = _take(rest, r"\$\s*(\d+(?:\.\d+)?)\s*(?:per|a)\s+contract(?:\s+(?:per side|each way|each side))?")
-    if m:
-        v["commission"] = float(m[1])
-    m, rest = _take(rest, r"(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:adverse\s+)?slippage")
-    if m:
-        v["slippage"] = float(m[1])
-    call, put = re.search(r"\bcalls?\b", rest, re.I), re.search(r"\bputs?\b", rest, re.I)
-    if call and put:
-        green = re.search(r"\bcalls?\b(?:(?!\bputs?\b).){0,40}\b(green|up)\b|\b(green|up)\b(?:(?!\bputs?\b).){0,40}\bcalls?\b", rest, re.I)
-        red = re.search(r"\bputs?\b(?:(?!\bcalls?\b).){0,40}\b(red|down)\b|\b(red|down)\b(?:(?!\bcalls?\b).){0,40}\bputs?\b", rest, re.I)
-        minutes, rest = _candle_minutes(rest)
-        if not (green and red and minutes):
+    if clocks:
+        a, b = clocks
+        v["enter"], v["leave"] = (_ny_time(int(m[1]), m[2] or "00", m[3] or m[4], next(iter(zones), "")) for m in clocks)  # a zone said once is meant for both
+        if None in (v["enter"], v["leave"]):
             return None
-        m, rest = _take(rest, r"(?:at least|minimum of)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)")
-        if m:
-            v["min_move"] = float(m[1])
-        return _done("candle-options", {**v, "minutes": minutes}, have) if _no_numbers(rest) else None
-    if bool(call) == bool(put) or re.search(r"\b(candle|bar|when|after|only)\b", rest, re.I) or not _no_numbers(rest):
+        text = " ".join(f"{text[:a.start()]} @1 {text[a.end():b.start()]} @2 {text[b.end():]}".split())
+
+    def numbers(m: re.Match) -> dict:
+        return {k: float(x) for k, x in m.groupdict().items() if x is not None and k != "call"}
+    if "minutes" in v and (m := re.fullmatch(_FIVE, text)):
+        return _done("five-ways", {**v, **numbers(m)}, have)
+    if not re.search(r"\b(?:same day|0 ?dte|zero dte|zero day)\b", text):
         return None
-    return _done("timed-option", {**v, "right": "call" if call else "put"}, have)
+    said: dict[str, re.Match] = {}
+    while text:
+        part = max(((m.end(), k, m) for k, ways in _TRADE.items() if k not in said for w in ways if (m := re.match(rf"{w}(?= |$)", text))), key=lambda x: x[0], default=None)
+        if part is None:
+            return None
+        said[part[1]] = part[2]
+        v.update(numbers(part[2]))
+        text = text[part[0]:].strip()
+    if not {"in", "out"} <= set(said) or ("both" in said) == ("one" in said) or ("both" in said) != ("minutes" in v) or ("one" in said and {"big", "flat"} & set(said)):
+        return None
+    return _done("candle-options", v, have) if "both" in said else _done("timed-option", {**v, "right": "call" if said["one"]["call"] else "put"}, have)
 
 
 def _done(starter: str, values: dict, have: dict) -> dict | None:

@@ -3,6 +3,7 @@
    can be answered, which runs when clicked; "what would you investigate next" comes from the result; a strategy is sized in
    a trader's terms in its sentence, and the change is said before it runs. */
 import { expect, test, type Page } from "@playwright/test";
+import { openNotebook } from "./notebook";
 
 const ask = async (page: Page, text: string) => {
   const box = page.getByTestId("composer");
@@ -16,10 +17,7 @@ test.describe.configure({ mode: "serial" });
 let notebook = "";
 
 test("an answer says whether its numbers were recalculated independently", async ({ page }) => {
-  await page.goto("/");
-  const box = page.getByTestId("home-ask");
-  await box.fill("How often does TST close above its open?");
-  await box.press("Enter");
+  await openNotebook(page, "How often does TST close above its open?");
   await expect(page).toHaveURL(/\/ask\/[0-9a-f]+/);
   notebook = page.url();
   await expect(page.getByTestId("headline").last()).toBeVisible({ timeout: 60_000 });

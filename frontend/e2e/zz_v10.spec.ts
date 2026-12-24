@@ -5,6 +5,7 @@
    and waits; a part of the reading can be changed with a click; a go-ahead typed in a person's own words runs it; what the
    stored data cannot answer is declined with the reason. */
 import { expect, test, type Page } from "@playwright/test";
+import { openNotebook } from "./notebook";
 
 const ask = async (page: Page, text: string) => {
   const box = page.getByTestId("composer");
@@ -15,10 +16,7 @@ const ask = async (page: Page, text: string) => {
 };
 
 const start = async (page: Page, text: string) => {
-  await page.goto("/");
-  const box = page.getByTestId("home-ask");
-  await box.fill(text);
-  await box.press("Enter");
+  await openNotebook(page, text);
   await expect(page).toHaveURL(/\/ask\/[0-9a-f]+/);
 };
 

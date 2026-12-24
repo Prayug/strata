@@ -196,7 +196,7 @@ function Investigate({ s }: { s: Summary }) {
         <div className="note" data-testid="dv-ask-read-only"><p>{s.read_only_help || "This record was put together from several teams’ records, so it can be read but nothing new can be added to it."}</p>
           <p>You can still ask Claude to test one idea as an ordinary study or backtest on <Link to="/">Home</Link>.</p></div>
       ) : <>
-        <AskBox draft="lab" testid="dv-ask" placeholder="Do SPY’s opening-range breaks hold better after a quiet day?" onClaude={async (t) => { const r = await askClaudeCode(LAB_PREFIX + t); nav(`/c/${r.conversation}`); }} />
+        <AskBox draft="lab" testid="dv-ask" placeholder="Do SPY’s opening-range breaks hold better after a quiet day?" onClaude={async (t, request) => { const r = await askClaudeCode(LAB_PREFIX + t, null, request); nav(`/c/${r.conversation}`); }} />
         <p className="note">Claude writes the idea down before testing it{lim ? <>, tries at most {int(lim.configurations)} settings</> : null} and records every one, the failures too. It cannot use the final test years; only you can, on an idea’s own page.</p>
       </>}
     </section>

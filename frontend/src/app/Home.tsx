@@ -55,7 +55,7 @@ export default function Home() {
   const recent = (entries.data?.entries ?? []).slice(0, 3);
   const last = (entries.data?.entries ?? []).find((e) => e.kind === "backtest" && e.status === "confirmed");
 
-  const ask = async (text: string) => { const r = await askClaudeCode(text); nav(`/c/${r.conversation}`); };
+  const ask = async (text: string, request: string) => { const r = await askClaudeCode(text, null, request); nav(`/c/${r.conversation}`); };
   // without an assistant a question is read as one of the ready ones, or not at all: where else it could go is the owner's choice
   const read = async (text: string) => {
     setUnread(null);

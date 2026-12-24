@@ -299,32 +299,50 @@ export function sayValue(f: PlanField, x: number | string | null | undefined): s
   if (f.kind === "clock") return `${x}${f.zone && f.zone !== "America/New_York" ? ` ${ZONE(f.zone)}` : ""}`;
   return `${bare(f, x)}${f.after ? `${f.after.startsWith("%") ? f.after.slice(1) : ` ${f.after}`}` : ""}`;
 }
-/** The number with only its sign of kind: "$0.70", "3%". */
+/** The number with only its sign of kind: "$0.70", "3%". Money has two decimals, and more when two would not be the number. */
 const bare = (f: PlanField, x: number | string): string =>
-  `${f.before ?? ""}${typeof x !== "number" ? x : f.before === "$" && Math.abs(x) < 1000 ? x.toFixed(2) : x.toLocaleString("en-US", { maximumFractionDigits: 6 })}${f.after?.startsWith("%") ? "%" : ""}`;
+  `${f.before ?? ""}${typeof x !== "number" ? x : f.before === "$" && Math.abs(x) < 1000 && Number(x.toFixed(2)) === Number(x.toFixed(6)) ? x.toFixed(2) : x.toLocaleString("en-US", { maximumFractionDigits: 6 })}${f.after?.startsWith("%") ? "%" : ""}`;
 /** "$0.70 → $1.00 a contract": the unit is said once. */
 const sayChange = (f: PlanField, a: number | string | null, b: number | string | null): string =>
   f.kind === "number" && a !== null && b !== null ? `${bare(f, a)} → ${sayValue(f, b)}` : `${sayValue(f, a)} → ${sayValue(f, b)}`;
 
-/** What differs between two plans, in words, worked out from the plans themselves: it is also the proof that nothing else does. */
+/** Where it stands which kind of value a field is (contracts or dollars, a fixed strike or a distance, which study): another kind is not a new value. */
+const kindOf = (f: PlanField): PathKey | null => {
+  const path = f.paths[0], i = path.lastIndexOf("strike");
+  return f.key === "size.value" ? ["size", "type"] : i >= 0 ? [...path.slice(0, i + 1), "type"] : f.drop?.[0] === "measure" ? ["measure", "type"] : null;
+};
+
+/** What differs between two plans, in words, worked out from the plans themselves: it is also the proof that nothing else does. The engine
+    says the same of the same two plans (plan/followup.py); backend/tests/plan_changes.json holds the pairs both are tested with. */
 export function changesBetween(before: Plan, after: Plan): string[] {
   const out: string[] = [];
   const s0 = String(before?.symbol ?? ""), s1 = String(after?.symbol ?? "");
   if (s0 !== s1) out.push(`symbol ${s0 || "none"} → ${s1 || "none"}`);
   const p0 = periodOf(before), p1 = periodOf(after);
   if (p0.start !== p1.start || p0.end !== p1.end) out.push(`dates ${periodWords(p0)} → ${periodWords(p1)}`);
-  const fields = planFields(before);
-  const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-  for (const f of fields) {
-    const now = valueOf(after, f);
-    if (canon(now) !== canon(f.value)) out.push(`${low(f.label)} ${sayChange(f, f.value, now)}`);
+  const its = planFields(after), fields: PlanField[] = [];      // the fields that were compared by themselves
+  for (const f of planFields(before)) {
+    const label = f.label.charAt(0).toLowerCase() + f.label.slice(1), kind = kindOf(f);
+    if (kind && getAt(before, kind) !== getAt(after, kind)) continue;      // a value of another kind now: found in what is left
+    if (f.drop) {     // a plan may do without it. A target or stop is one number, in percent, as a multiple or in dollars: said by the kind it has in each plan
+      const own = its.filter((x) => canon(x.drop) === canon(f.drop)), g = own.find((x) => x.value !== null) ?? own[0];
+      const was = sayValue(f, f.value), is = g ? sayValue(g, g.value) : "none";
+      fields.push(f);
+      if (canon([f.key, f.value]) !== canon([g?.key ?? f.key, g?.value ?? null]) && !(f.kind === "choice" && was === is))
+        out.push(`${label} ${f.kind === "number" && g?.key === f.key ? sayChange(f, f.value, g.value) : `${was} → ${is}`}`);
+      continue;
+    }
+    const now = f.paths.map((path) => getAt(after, path));
+    if (now[0] == null || now.some((x) => canon(x) !== canon(now[0]))) continue;      // not there any more, or changed in one of several places: the same
+    fields.push(f);
+    if (canon(now[0]) !== canon(f.value)) out.push(`${label} ${sayChange(f, f.value, now[0])}`);
   }
   // whatever is not one of the fields: compared with every field set aside
   const rest = (p: Plan) => {
     let q: Plan = p ?? {};
     for (const f of fields) { if (f.drop) q = dropAt(q, f.drop); else for (const path of f.paths) if (getAt(q, path) !== undefined) q = setAt(q, path, null); }
-    const { symbol: _s, period: _p, series: _f, assumptions, ...r } = q;
-    return { ...r, assumptions: (assumptions ?? []).filter((a: any) => !(typeof a === "string" && PERIOD_ASSUMPTION.test(a))) };
+    const { symbol: _s, period: _p, series: _f, assumptions: _a, ...r } = q;    // what was assumed is a note in words: nothing is calculated from it
+    return r;
   };
   if (canon(before?.series) !== canon(after?.series) && s0 === s1) out.push("the futures series");
   if (canon(rest(before)) !== canon(rest(after))) out.push("other parts of the plan's text");

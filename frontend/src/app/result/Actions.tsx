@@ -45,7 +45,7 @@ function Ask({ v }: { v: ResultView }) {
   return (
     <>
       <AskBox draft={`about.${v.id}`} rows={2} autoFocus testid="ask-about-input" placeholder={v.kind === "backtest" ? "Why did it lose? Which days did that? The same with a 50% stop?" : "Which days did that? The same on QQQ? Is this only drift?"}
-        onClaude={async (t) => { const r = await askClaudeCode(followUpText(v, t, !!conversation), conversation); nav(`/c/${r.conversation}`); }} />
+        onClaude={async (t, request) => { const r = await askClaudeCode(followUpText(v, t, !!conversation), conversation, request); nav(`/c/${r.conversation}`); }} />
       <p className="note">{conversation ? <>It goes on in <Link to={`/c/${conversation}`}>the conversation this came from</Link>.</> : "It starts a conversation about this result."}{" "}
         {v.status === "confirmed" ? "For another symbol, date, time or cost no assistant is needed: use Change and run again." : "The assistant is told that this result is withheld."}</p>
     </>

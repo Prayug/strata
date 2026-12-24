@@ -6,7 +6,8 @@ tool. This module never reads, stores or forwards a credential. The work is done
 
   GET  /api/ask/status          whether the program is found, signed in and ready, and whether it is the chosen engine
                                 (?fresh=1: ask the program again instead of using the answer remembered for a minute)
-  POST /api/ask                 {"text", "conversation": id | null} -> {"conversation", "turn"}: starts a turn, returns at once
+  POST /api/ask                 {"text", "conversation": id | null, "request": id | null} -> {"conversation", "turn"}: starts a turn,
+                                returns at once; the same request sent twice is one turn
   GET  /api/ask/{sid}           the conversation and its turns
   GET  /api/ask/{sid}/stream    server-sent events of the running turn (replayed from its start), ending after its "done"
   POST /api/ask/{sid}/stop      stop the running turn
@@ -33,6 +34,7 @@ POLL_SECONDS = 0.1
 class AskReq(BaseModel):
     text: str = ""
     conversation: Optional[str] = None
+    request: Optional[str] = None  # the page's id of this question: sent again after a lost reply, it is the same turn
 
 
 def _hook() -> None:
@@ -46,10 +48,14 @@ def _hook() -> None:
 async def ask_status(fresh: bool = False) -> JSONResponse:
     """`fresh=1` forgets the remembered sign-in answer (and version) first, for a page that was told to sign in and has."""
     from strata.ai import claude_code as CC
+    from strata.ai.toolagent import SettingsUnread
     _hook()
     if fresh:
         CC.forget_status()
-    return J(await asyncio.to_thread(CC.status))
+    try:
+        return J(await asyncio.to_thread(CC.status))
+    except SettingsUnread as e:
+        raise HTTPException(503, str(e))  # not known is not "not chosen": the page sends nothing
 
 
 @router.post("/api/ask/sign-in")
@@ -88,7 +94,7 @@ async def ask_start(req: AskReq) -> JSONResponse:
     from strata.ai import claude_code as CC
     _hook()  # a running turn's program is ended when the server stops, so the server must know when it does
     try:
-        return J(await asyncio.to_thread(CC.start, req.text, req.conversation))
+        return J(await asyncio.to_thread(CC.start, req.text, req.conversation, req.request))
     except CC.Busy as e:
         raise HTTPException(409, str(e))
     except LookupError as e:

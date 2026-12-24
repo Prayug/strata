@@ -28,7 +28,9 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from strata.ai import llm as L
 from strata.ai import toolchat as TC
 from strata.api import db
+from strata.api import settings as S
 from strata.api.settings import get_setting
+from strata.core import offline
 
 ENGINE = "tools"
 # the tools that calculate and store a result (V12: and the batch tool, so that it is never run past the confirmation rule
@@ -124,16 +126,61 @@ def _tools_of(kit) -> tuple[list[dict], str]:
     return tools, _without_points_about(str(getattr(kit, "INSTRUCTIONS", None) or TK.INSTRUCTIONS), NOT_OFFERED)
 
 
-# ----------------------------------------------------------------------------- which engine reads a message
+# ----------------------------------------------------------------------------- who reads a typed question
+class SettingsUnread(ValueError):
+    """Strata's settings could not be read, so it is not known who answers. Never taken for "nobody was chosen". The text is for the page."""
+
+
+def chosen() -> str:
+    """The setting ai.engine as it is stored: auto | tools | rules | claude_code. Unlike `get_setting` it does not fall back to
+    "auto" when the database cannot be read: the owner's question would then go to somebody the owner did not choose."""
+    try:
+        r = S._row("ai.engine")
+    except Exception as e:  # noqa: BLE001
+        if "no such table" not in str(e):
+            raise SettingsUnread("Strata could not read its own settings just now, so it is not known who answers questions.") from None
+        r = None  # no database yet: nothing was chosen
+    try:
+        v = json.loads(r["value"]) if r is not None else None
+    except (TypeError, ValueError):
+        v = r["value"]
+    return str(v or S.DEFAULTS["ai.engine"]).strip().lower()
+
+
+def asked_of(factory):
+    """(model or None, why there is none): what a model factory gives, its error in words."""
+    try:
+        return factory(), None
+    except L.LLMError as e:
+        return None, str(e)
+
+
+def who_reads(llm_getter) -> tuple[str, object, str | None]:
+    """Who reads a question typed anywhere but in a conversation with Claude Code: ("tools" or "rules", the model that may be
+    asked or None, why none). The one place that decides it. The line under the question box (claude_code.otherwise), the older
+    notebook and every model it asks, and the tool agent all come here, so that the answerer named is the one that is asked.
+
+    With Claude Code chosen, Strata's own reader and never another model: the owner chose who may be asked. With the built-in
+    readers chosen the same, unless Settings name a part for a model too (llm.mode, llm.proposer). Offline, no model on another
+    computer. `llm_getter()` returns (model or None, error or None)."""
+    choice, mode = chosen(), str(get_setting("llm.mode") or "auto")
+    if choice == "claude_code":
+        return "rules", None, None
+    helps = mode in ("model_first", "rules_first") or str(get_setting("llm.proposer") or "off") != "off"
+    if choice == "rules" and not helps:
+        return "rules", None, None
+    m, why = llm_getter()
+    if m is not None and getattr(m, "provider", "") in L.HOSTED and offline.refused():
+        m, why = None, offline.sentence(L.PROVIDERS[m.provider]["label"], "was not asked").rstrip(".")
+    tools = choice == "tools" or (choice != "rules" and m is not None and TC.supports_tools(m))
+    if not tools and mode == "rules" and not helps:
+        m = why = None  # the built-in readers alone
+    return ("tools" if tools else "rules"), m, why
+
+
 def engine(llm_getter) -> str:
-    """"tools" or "rules", from the setting ai.engine. `llm_getter()` returns (model or None, error or None)."""
-    choice = str(get_setting("ai.engine") or "auto").strip().lower()
-    if choice == "rules":
-        return "rules"
-    if choice == "tools":
-        return "tools"
-    m, _ = llm_getter()
-    return "tools" if m is not None and TC.supports_tools(m) else "rules"
+    """"tools" or "rules": which of the two reads a message of the older notebook."""
+    return who_reads(llm_getter)[0]
 
 
 def _limit(key: str, default: int) -> int:
@@ -1107,12 +1154,9 @@ class ToolAgent:
         return db.add_message(sid, "assistant", kind, {"engine": ENGINE, "text": text, **extra})
 
     def _llm(self):
-        try:
-            m = self._llm_factory()
-        except L.LLMError as e:
-            return None, str(e)
+        _, m, why = who_reads(lambda: asked_of(self._llm_factory))
         if m is None:
-            return None, None
+            return None, why
         if not TC.supports_tools(m):
             return None, f"the model chosen under Settings ({getattr(m, 'name', 'unknown')}) cannot use tools"
         m.purpose = "agent"
@@ -1129,6 +1173,10 @@ class ToolAgent:
         edited = self._edited(sid, plan_edit) if plan_edit else None
         out = [db.add_message(sid, "user", "text", {"text": text, **({"plan_edit": plan_edit} if plan_edit else {})})]
         m, err = self._llm()
+        if m is None and chosen() == "claude_code":  # a rewritten part of a plan of an older notebook: its reader was a model, and none may be asked now
+            out.append(self._say(sid, "Claude Code is chosen to answer questions, and it does not read older notebooks, so this change was not made. Nothing was sent and nothing ran. On the "
+                                      "result's own page every part of the plan can be changed by hand. Or ask Claude Code on the first page.", "error"))
+            return out
         if m is None:
             why = f" ({err})" if err else ""
             out.append(self._say(sid, "No language model that can use the research tools is set up, so this message was not read" + why + ". Choose one under "

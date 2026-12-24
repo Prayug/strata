@@ -11,6 +11,7 @@
    Screenshots of each state go to $V11_SHOTS (default test-results/v11-shots). The file is named to run last: it switches the
    application to the research agent and back. */
 import { expect, test, type Page } from "@playwright/test";
+import { openNotebook } from "./notebook";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -60,10 +61,7 @@ const SCRIPT = {
 };
 
 const start = async (page: Page, text: string) => {
-  await page.goto("/");
-  const box = page.getByTestId("home-ask");
-  await box.fill(text);
-  await box.press("Enter");
+  await openNotebook(page, text);
   await expect(page).toHaveURL(/\/ask\/[0-9a-f]+/);
 };
 

@@ -78,6 +78,22 @@ test("a stop can be added and taken out again", () => {
   assert.equal(withField(with50, field(with50, "exits.stop_loss.percent"), null).exits.stop_loss, undefined);
 });
 
+test("nothing is said to be the same that is not: a rule of another kind, one of two times of day, half a cent", () => {
+  const stop = (rule: any) => setAt(OPTIONS, ["exits", "stop_loss"], rule);
+  assert.deepEqual(changesBetween(OPTIONS, stop({ multiple: 2 })), ["stop at none → 2 × the entry price"]);
+  assert.deepEqual(changesBetween(stop({ percent: 100 }), stop({ multiple: 3 })), ["stop at 100% loss → 3 × the entry price"]);
+  assert.deepEqual(changesBetween(stop({ dollars: 50 }), stop({ dollars: 75 })), ["stop at $50.00 → $75.00 loss"]);
+  assert.deepEqual(changesBetween(stop({ multiple: 3 }), OPTIONS), ["stop at 3 × the entry price → none"]);
+  assert.deepEqual(changesBetween(OPTIONS, setAt(OPTIONS, ["positions", 1, "when", 0, "left", "at", "clock"], "09:45")), ["other parts of the plan's text"]);
+  assert.deepEqual(changesBetween(OPTIONS, setAt(OPTIONS, ["costs", "commission_per_contract"], 0.705)), ["commission $0.70 → $0.705 a contract"]);
+  assert.deepEqual(changesBetween(OPTIONS, setAt(OPTIONS, ["size"], { type: "risk_percent", value: 2, basis: "max_loss" })), ["other parts of the plan's text"]);
+  assert.deepEqual(changesBetween(OPTIONS, setAt(OPTIONS, ["assumptions"], ["No symbol was named: SPY."])), []);
+  const from = (start: string) => setAt(BREAK, ["measure", "start"], start);
+  assert.deepEqual([changesBetween(BREAK, from("break_bar")), changesBetween(from("break_bar"), BREAK)], [[], []]);
+  assert.deepEqual(changesBetween(from("after_break_bar"), BREAK), ["counting from the bar after it → the bar that breaks it"]);
+  assert.deepEqual(changesBetween(from("after_break_bar"), setAt(BREAK, ["measure"], { type: "opening_range", start: { clock: "09:30", zone: NY }, minutes: 30 })), ["other parts of the plan's text"]);
+});
+
 test("a futures series is chosen again for another symbol, and kept for the same one", () => {
   assert.deepEqual(withSymbol(FUTURES, "ES").series, { adjust: "none" });
   assert.deepEqual(withSymbol(FUTURES, "NQ").series, FUTURES.series);

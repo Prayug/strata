@@ -13,12 +13,24 @@ export interface AskBoxHandle { fill: (text: string) => void }
 const saved = (key: string) => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
 const keep = (key: string, text: string) => { try { if (text.trim()) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* private mode: the text lives as long as the page */ } };
 
+/** A question's own name, given when it is sent. The engine takes the same question under the same name for one question. */
+export const newRequest = (): string => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** The name these words were sent under before, if they were never accepted: the reply may have been lost on the way, so sending them
+    again (also after Strata was quit) must not ask twice. Other words are another question. */
+function requestFor(key: string, text: string): string {
+  try { const was = JSON.parse(saved(`${key}.sent`) || "null"); if (was?.text === text && typeof was.id === "string") return was.id; } catch { /* not readable: a new name */ }
+  const id = newRequest();
+  keep(`${key}.sent`, JSON.stringify({ id, text }));
+  return id;
+}
+
 export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = false, autoFocus = false, testid, ref }: {
   /** the name the unsent text is kept under */
   draft: string;
   placeholder: string;
-  /** sends the question to the chosen assistant; the promise ends when it has been accepted */
-  onClaude: (text: string) => Promise<void>;
+  /** sends the question to the chosen assistant; the promise ends when it has been accepted. `request` is the question's own name (askClaudeCode) */
+  onClaude: (text: string, request: string) => Promise<void>;
   /** gives it to whoever reads questions when no assistant is chosen; left out: such a question cannot be asked here */
   onOther?: (text: string) => Promise<void>;
   rows?: number; big?: boolean; autoFocus?: boolean; testid: string; ref?: Ref<AskBoxHandle>;
@@ -30,19 +42,22 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false);
   const { who, again } = useWho();
+  // saved with every key: an answer that is ready opens its own page, also between two keys of the next question
+  const write = (t: string) => { keep(key, t); if (!t.trim()) keep(`${key}.sent`, ""); setText(t); setNote(null); };
   useImperativeHandle(ref, () => ({
-    fill: (t) => { setText(t); setNote(null); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
-  }), []);
-  useEffect(() => { const t = setTimeout(() => keep(key, text), 200); return () => clearTimeout(t); }, [key, text]);
+    fill: (t) => { write(t); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
+  }), [key]);
 
   const send = async (to: "claude" | "other") => {
     if (busy.current) return;      // Enter twice asks once
     busy.current = true;
+    const sent = text.trim();
     setState("sending"); setNote(null);
     try {
-      await (to === "claude" ? onClaude : onOther!)(text.trim());
-      keep(key, "");
-      setText("");
+      if (to === "claude") { await onClaude(sent, requestFor(key, sent)); keep(`${key}.sent`, ""); } else await onOther!(sent);
+      // being accepted can take as long as a calculation, and the next question may have been typed meanwhile: only what was sent is cleared
+      if (saved(key).trim() === sent) keep(key, "");
+      setText((now) => (now.trim() === sent ? "" : now));
     } catch (e) {
       setNote(`${(e as Error)?.message || e} Your question is still here.`);
     } finally {
@@ -69,7 +84,7 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
     <div className={big ? "askbox big" : "askbox"}>
       <div className="askbox-in">
         <textarea ref={box} autoFocus={autoFocus} rows={rows} value={text} placeholder={placeholder} aria-label="Your question" data-testid={testid}
-          onChange={(e) => { setText(e.target.value); setNote(null); }}
+          onChange={(e) => write(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         <button className="askbox-go" onClick={submit} disabled={!text.trim() || state !== "idle" || !can} aria-label="Ask">
           {state === "idle" ? <ArrowUp size={16} aria-hidden /> : <Loader2 size={16} className="animate-spin" aria-hidden />}

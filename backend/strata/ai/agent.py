@@ -632,10 +632,9 @@ class Agent(ResearchV8, ResearchV5):
 
     # ---- helpers
     def llm(self) -> tuple[LLM | None, str | None]:
-        try:
-            return self._llm_factory(), None
-        except LLMError as e:
-            return None, str(e)
+        """The model that may be asked, or why there is none: decided in one place for every page (toolagent.who_reads)."""
+        from strata.ai import toolagent as TA
+        return TA.who_reads(lambda: TA.asked_of(self._llm_factory))[1:]
 
     def _spot(self, sym: str) -> float | None:
         try:
@@ -2137,7 +2136,7 @@ class Agent(ResearchV8, ResearchV5):
         # rewrite of one part of a plan it showed is always its own. Otherwise the path below, unchanged.
         from strata.ai import toolagent as TA
         tools_agent = TA.ToolAgent(self.store, llm_factory=self._llm_factory)
-        if plan_edit is not None or TA.engine(self.llm) == "tools":
+        if plan_edit is not None or TA.engine(lambda: TA.asked_of(self._llm_factory)) == "tools":
             return tools_agent.post(sid, text, plan_edit)
         held = tools_agent.waiting(sid)
         if held is not None:

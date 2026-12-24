@@ -219,7 +219,7 @@ function OwnWords({ o }: { o: Overview }) {
     <section className="fut-words" data-testid="futures-ask">
       <h2 className="home-sec">Or ask in your own words</h2>
       <AskBox ref={box} draft="futures" testid="futures-ask-input" rows={2} placeholder="Try NQ from 06:30 Pacific with a 20-point stop. Does the side matter?"
-        onClaude={async (t) => { const r = await askClaudeCode(t); nav(`/c/${r.conversation}`); }} />
+        onClaude={async (t, request) => { const r = await askClaudeCode(t, null, request); nav(`/c/${r.conversation}`); }} />
       <ul className="fut-try" data-testid="futures-examples" aria-label="Examples">{examples(o).map((e) => <li key={e}><button className="lnk quiet" onClick={() => box.current?.fill(e)} data-testid="futures-example">{e}</button></li>)}</ul>
     </section>
   );
