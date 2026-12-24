@@ -495,7 +495,7 @@ firm without the numbers, ask for them (balance, target, drawdown and its kind, 
 
 READING THE ANSWER: stored options trades carry only their worst and best unrealised values (mae/mfe), so rules on unrealised
 equity are given as a conservative and an optimistic reading; an account is decided only when both agree and nothing unrecorded
-could change it (with trades open together or held overnight the truth can be worse than both: say `not_decided`); futures trades
+could change it (with trades open together or held overnight the truth can lie outside both, worse or better: say `not_decided`); futures trades
 carry per-bar marks.
 Lead with account_pass_rate's `headline.say_first` (every start less the named still-running ones; the figures the Account rules
 page shows); never quote `decided_subset` as the pass rate. Give the tool's `page` as the link to the Account rules page.
