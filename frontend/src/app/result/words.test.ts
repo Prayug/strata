@@ -9,6 +9,8 @@ const SINCE = { since: "2016-01-04", days: 2747, selected: 2739, unjudged: 0 };
 
 test("a study that needs prices by the minute is headed with the days it could count, not with every day that has a daily price", () => {
   assert.deepEqual(basis(study({ ...CANDLE, by_minute: SINCE })), ["4 Jan 2016 to 4 Dec 2026, 2,747 trading days with prices by the minute"]);
+  assert.ok(restsOn(study({ ...CANDLE, not_stored: 1 }), null, false).includes("No price is stored for 1 exchange day in between; the day before it is followed by the next one stored."));
+  assert.ok(restsOn(study({ ...CANDLE, not_stored: 5 }), null, false).includes("No price is stored for 5 exchange days in between; the day before one is followed by the next one stored."));
   assert.deepEqual(restsOn(study({ ...CANDLE, by_minute: SINCE }), { no_outcome: 0, not_yet: 0 }, true), [
     "Counts 2,739 of the 2,747 trading days with prices by the minute: those on which the price at 09:35 differs from the open.",
     "Prices by the minute are stored since 4 Jan 2016, so no day before that is counted.",

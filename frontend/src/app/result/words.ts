@@ -59,6 +59,7 @@ export function restsOn(v: ResultView, figure: { no_outcome?: number; not_yet?: 
     else out.push(chosen === all ? `Counts every one of the ${int(all)} ${days}.` : `Counts ${int(chosen)} of the ${int(all)} ${days}.`);
   }
   if (m) out.push(`Prices by the minute are stored since ${date(m.since)}, so no day before that is counted.`);
+  else if (ok(s.not_stored) && s.not_stored > 0) out.push(`No price is stored for ${plural(s.not_stored, "exchange day")} in between; the day before ${s.not_stored === 1 ? "it" : "one"} is followed by the next one stored.`);
   if (ok(unjudged) && unjudged > 0) out.push(`${plural(unjudged, "day")} could not be judged for want of a price.`);
   if (gone > 0) out.push(`${plural(gone, "day")} ${gone === 1 ? "has" : "have"} no outcome: a price it needs is missing, as after an early close.`);
   if (yet > 0) out.push(`On ${plural(yet, "day")} the outcome is not known yet.`);

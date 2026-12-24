@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import date
 from typing import Callable
 
 from strata.plan import agree, render, schema as S, stats, validate as V
@@ -468,6 +469,22 @@ def run_study(plan: S.Study, store=None, calculators: tuple[Callable, Callable] 
     return out
 
 
+def _not_stored_note(plan: S.Study, sessions: dict | None, store) -> list[str]:
+    """Which exchange days inside the period have no prices, by name: they are not counted, and the day before one is followed by the day after it (V14: this was not said)."""
+    from strata.core import calendar as cal
+    from strata.plan import insight as I
+    if not I.not_stored(sessions):
+        return []
+    from strata.data.store import MarketStore
+    have = {str(d)[:10] for d in (store or MarketStore()).read_daily(plan.symbol)["date"].to_list()}
+    gone = [d.isoformat() for d in cal.trading_days(*(date.fromisoformat(str(sessions[k])) for k in ("first", "last"))) if d.isoformat() not in have]
+    if not gone:
+        return []
+    named, one = ", ".join(I.day_words(d) for d in gone[:5]), len(gone) == 1
+    return [f"No price of {plan.symbol} is stored for {len(gone):,} exchange {'day' if one else 'days'} in between ({named}{'' if len(gone) <= 5 else ' and others'}). {'It is' if one else 'They are'} "
+            "not counted, and where the question looks at the day before or the day after, the nearest stored day was taken."]
+
+
 def _run_one(plan: S.Study, store=None, calculators: tuple[Callable, Callable] | None = None) -> dict:
     first, second = calculators or _calculators()
     t0 = time.time()
@@ -501,7 +518,7 @@ def _run_one(plan: S.Study, store=None, calculators: tuple[Callable, Callable] |
     out["status"] = "confirmed" if (a.get("selected") or (a.get("measure") or {}).get("type") == "count" or plan.groups) else "empty"
     out["headline"] = headline(plan, a)
     out["figures"] = _all_figures(plan, a)
-    out["notes"] = notes(plan, a) + render.ex_dividend_note(plan, a.get("selected") or [], store)
+    out["notes"] = notes(plan, a) + _not_stored_note(plan, a.get("sessions"), store) + render.ex_dividend_note(plan, a.get("selected") or [], store)
     out["_raw"] = {"first": a}
     return out
 

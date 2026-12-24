@@ -198,7 +198,7 @@ def test_a_settlement_after_a_decided_exit_and_a_position_with_no_exit_price():
     settled = _trade(1, "2024-08-01", -1.0, legs=[_leg(exit_basis="expiration_value", exit_print_age_seconds=None)], exit_kind="settlement",
                      exit_requested_ts=1722886200, exit_ts=1722974400, exit_sessions_late=1)
     d = I.exit_detail(settled)
-    assert d["kind"] == "settlement" and "did not trade again before it expired" in d["note"] and "official close" in d["note"]
+    assert d["kind"] == "settlement" and "did not trade again before the last minute of its session" in d["note"] and "official close" in d["note"]
     open_ = _trade(2, "2026-12-04", 0.0, legs=[_leg()], exit_kind="unavailable", exit_requested_ts=1796416200)
     open_["exit_ts"] = None
     d = I.exit_detail(open_)
@@ -588,7 +588,7 @@ def test_in_an_older_record_a_deferred_exit_that_ended_in_settlement_is_not_call
     assert f is not None and "1 was settled at expiration as the plan says" in f["text"]
     assert "1 was settled at expiration because the contract did not trade again after the planned time" in f["text"]
     assert "1 were" not in f["text"]
-    assert "did not trade again after the planned time" in I.exit_detail(deferred)["note"]
+    assert "did not trade again between the planned time and the last minute before it expired" in I.exit_detail(deferred)["note"]
 
 
 def test_a_note_never_holds_the_word_none_when_a_trade_has_no_times():

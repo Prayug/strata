@@ -134,6 +134,17 @@ def test_what_a_coin_does_is_said_right_and_a_disagreement_is_a_fault(use, tmp_p
     assert (r.status_code, r.json()["detail"]["kind"]) == (500, "fault") and "do not agree" in r.json()["detail"]["message"]
 
 
+def test_of_trades_that_ended_alike_none_is_the_best_one(use, tmp_path):
+    """Five decisions that each lost $409.50: one of them was marked "Best" (V14)."""
+    c, sid, _ = scripted_set(use, tmp_path, ["both", "both", "up"])
+    decide(c, sid, 1, "long"), decide(c, sid, 2, "long")
+    r = c.get(f"{API}/sets/{sid}/review").json()
+    assert (r["traded"], r["best"], r["worst"]) == (2, None, None)
+    decide(c, sid, 3, "long")
+    r = c.get(f"{API}/sets/{sid}/review").json()
+    assert (r["best"], r["worst"]) == (3, 1)
+
+
 def test_what_was_missed_is_only_what_would_have_made_money(use, tmp_path):
     c, sid, _ = scripted_set(use, tmp_path, ["both", "up", "drift"])
     decide(c, sid, 1, "skip")
@@ -142,7 +153,7 @@ def test_what_was_missed_is_only_what_would_have_made_money(use, tmp_path):
     assert r["skipping"]["lead"] == "Skipping saved you $409.50: the day you passed on would have made \u2212$409.50 on average by coin flip."
     decide(c, sid, 2, "skip"), decide(c, sid, 3, "short")
     r = c.get(f"{API}/sets/{sid}/review").json()
-    assert (r["biggest_missed"], r["best"], r["worst"], r["direction"]["won"]) == (2, 3, 3, 0)
+    assert (r["biggest_missed"], r["best"], r["worst"], r["direction"]["won"]) == (2, None, None, 0)      # one trade is neither the best nor the worst
     assert r["direction"]["lead"] == "Your direction lost $214.50 over 1 trade after costs. A coin flip on the same date averages \u2212$14.50."
     assert r["direction"]["second"] == "None of the 2 possible coin-flip sets did worse than you. Your side did worse than the other one."
 

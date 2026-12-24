@@ -296,13 +296,16 @@ def run_study(cfg: StudyConfig | dict, store: MarketStore | None = None, max_ses
                 ib = min(i0 + it, i1 - 1)  # the closing print appended above belongs to the session's last bar
                 gap_t = ((o[it] > tgt) if up else (o[it] < tgt)) if thru else ((o[it] >= tgt) if up else (o[it] <= tgt))
                 t_tgt = (int(ser.end[ib]) - t_e) / 60.0 if not gap_t else (int(ser.ts[ib]) - t_e) / 60.0
-            sign = 1.0 if up else -1.0
+            # between two levels "for" is from the stop towards the target, also on a day that opens beyond the target already (V14: on such a day best and worst were
+            # swapped: yesterday's high before yesterday's low, opened above that high)
+            gains = up if cfg.direction or tgt is None or stp is None else tgt >= stp
+            sign = 1.0 if gains else -1.0
             # A study with no target that names a reference ("from that session's close to the close 5 sessions later") is
             # measured FROM that reference. Until the V10 held-out audit it was always measured from the entry price (the
             # next session's open), which is not what its own description said.
             base_px = ref if (cfg.target is None and cfg.stop is None and cfg.reference != "entry") else entry_px
-            mfe = float(((h.max() if up else -l.min()) - sign * base_px) / base_px * 100)
-            mae = float(((l.min() if up else -h.max()) - sign * base_px) / base_px * 100)
+            mfe = float(((h.max() if gains else -l.min()) - sign * base_px) / base_px * 100)
+            mae = float(((l.min() if gains else -h.max()) - sign * base_px) / base_px * 100)
             end_ret = float((c[-1] / base_px - 1) * 100)
             if count_base:
                 base_first.append(first_)

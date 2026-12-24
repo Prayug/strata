@@ -76,6 +76,14 @@ def launch_study(jobs, cfg, name: str = "", force: bool = False) -> dict:
     return {"id": rid, "cached": False}
 
 
+def research_request(config: dict, name: str = "") -> dict:
+    """The request a stored options run of the older notebook was made with, put together again from its record (`launch_research` keeps it there in these parts).
+    Its dates are part of the request and not of the rules, so the rules alone are no backtest that could be run (V14: "Re-run" said "3 validation errors")."""
+    rules, asked = {k: v for k, v in config.items() if k != "_research"}, config["_research"]
+    return {"kind": "options", "mode": asked.get("mode"), "study": None, "backtest": rules, "requested": asked.get("requested"), "approvals": asked.get("approvals"),
+            "provider": asked.get("provider"), "symbol": rules["strategies"][0]["symbol"], "label": name, "interpretation": {"detail": "the rules of a stored run, run again"}}
+
+
 def launch_research(jobs, spec: dict, name: str = "", force: bool = False) -> dict:
     """Submit a research pipeline run (coverage -> free acquisition -> signals -> selective
     option data -> simulation -> report). The run is stored under the kind of its result

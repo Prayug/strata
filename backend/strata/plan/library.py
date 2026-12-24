@@ -405,7 +405,8 @@ def _db_entries() -> list[dict]:
             if not claude and not r["n"]:
                 continue
             sid = str(r["id"])
-            out.append({"ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
+            stale = None if claude else notebook_stale(m["content"] for m in con.execute("SELECT content FROM messages WHERE session_id = ? AND content LIKE '%\"run_id\"%'", (r["id"],)))
+            out.append({**({"stale": stale} if stale else {}), "ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
                         "title": _whole(r["title"]), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
                         "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
                         "href": f"/c/{sid}" if claude else f"/ask/{sid}", "group": "", "seq": None, "uses": [], "consulted": [],
@@ -426,6 +427,19 @@ def _db_entries() -> list[dict]:
     finally:
         con.close()
     return out
+
+
+_RUN_NAMED = re.compile(r'"run_id": ?"([0-9A-Za-z_-]+)"')
+
+
+def notebook_stale(contents) -> dict | None:
+    """`stale` of an older notebook: the strongest of what stands against the runs its answers show. V14: a notebook was listed "Up to date" beside its own run, which was
+    listed with a mistake corrected since."""
+    from strata.plan import affected as AF
+    runs = dict.fromkeys(rid for c in contents for rid in _RUN_NAMED.findall(c or ""))
+    said = [s for s in (_run_stale(rid) for rid in runs) if s]
+    level = AF.strongest([s["level"] for s in said])
+    return next((s for s in said if s["level"] == level), None)
 
 
 _run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns, engine in the list of runs), `stale` of that older run)
@@ -1156,7 +1170,7 @@ def _base_view(rec: dict) -> dict:
            "parts": rec.get("parts") or [], "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [],
            "notes": rec.get("notes") or [], "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
     if rec.get("kind") == "study":
-        out["study"] = {"sessions": rec.get("sessions") or {}, "by_minute": I.by_minute(rec), "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
+        out["study"] = {"sessions": rec.get("sessions") or {}, "not_stored": I.not_stored(rec.get("sessions")), "by_minute": I.by_minute(rec), "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
                         "not_evaluable": rec.get("not_evaluable"), "measures": I.study_measures(rec), "insight": I.study(rec)}
     else:
         s = I.series(rec) or {}

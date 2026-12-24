@@ -177,6 +177,8 @@ export interface MeasureView {
 }
 export interface StudyView {
   sessions: Record<string, any>;
+  /** on how many exchange days between its first and its last day no price is stored */
+  not_stored?: number;
   /** where the study needs prices by the minute and these begin later than its period: from when, and how many days it could count since */
   by_minute?: { since: string; days: number; selected: number; unjudged: number } | null;
   conditions: { text: string; true: number; false: number; unknown: number; cumulative_true?: number }[];

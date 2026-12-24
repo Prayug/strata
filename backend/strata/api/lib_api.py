@@ -208,6 +208,8 @@ def lib_compare(ids: str, commission: Optional[float] = None, slippage_percent: 
     given = {k: v for k, v in costs.items() if v is not None}
     futures = [_future(rid.strip()) is not None for rid in ids.split(",")]
     if any(futures) and not all(futures):
+        for rid in (r.strip() for r, yes in zip(ids.split(","), futures) if not yes):
+            _answer(lambda: {"stored": bool(L.record(L.check_id(rid)))})  # one that is not stored is said to be that, not to be of another kind
         raise HTTPException(422, "A futures backtest and an options or shares backtest cannot be set side by side: compare futures backtests with futures backtests.")
     days = [d.strip() for d in (without or "").split(",") if d.strip()][:20]
     store = lambda sym: [str(d)[:10] for d in _kit().store.read_daily(sym)["date"].to_list()]  # noqa: E731

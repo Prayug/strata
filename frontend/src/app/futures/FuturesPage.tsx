@@ -155,7 +155,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
   const worth = (k: string, dollars: number | null | undefined) => {
     if (dollars == null || !i) return form === "test" ? "none" : null;
     const typed = num(v[k])!, had = inSteps(typed, i.tick_size);
-    return `${moneyEach(dollars)}${form === "test" ? "" : " a contract"}${had === typed ? "" : `, taken as ${had}: ${v.symbol} moves in steps of ${i.tick_size}`}`;
+    return `${moneyEach(dollars)}${form === "test" ? "" : " a contract"}${had === typed ? "" : typed < i.tick_size ? `, less than one step of ${v.symbol}, ${i.tick_size}` : `, taken as ${had}: ${v.symbol} moves in steps of ${i.tick_size}`}`;
   };
   const levels = [
     field("target", "Target", "number", { after: "points", placeholder: "none", note: worth("target", d?.target) }),

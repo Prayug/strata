@@ -747,14 +747,14 @@ def exit_detail(trade: dict) -> dict:
                     "with a recent trade.")
     elif kind == "settlement":
         if asked is not None and recorded and trade.get("exit_requested_ts") is not None and delay > 0:
-            note = (f"The plan asked to close at {asked_at}, but the contract did not trade again before it expired, so it was settled "
+            note = (f"The plan asked to close at {asked_at}, but the contract did not trade again before the last minute of its session, so it was settled "
                     "at expiration at its value against the underlying's official close.")
         elif asked is not None and recorded and trade.get("exit_requested_ts") is not None:
             # the exit is due at the close of the contract's last session: that IS its settlement, never a trade
             note = (f"The exit was due at {asked_at}, the moment this contract expired, so it was settled at expiration at its value "
                     "against the underlying's official close, not at a recorded trade.")
         elif not recorded and not settled_as_planned(trade):
-            note = ("The contract did not trade again after the planned time and before it expired, so it was settled at expiration at "
+            note = ("The contract did not trade again between the planned time and the last minute before it expired, so it was settled at expiration at "
                     "the option's value against the underlying's official close, not at a recorded trade.")
         else:
             note = "Settled at expiration at the option's value against the underlying's official close, not at a recorded trade."
@@ -1541,6 +1541,16 @@ def _measure_parts(record: dict) -> list[dict]:
 
 # the words of render.period, in records of every version since Strata 11
 _MINUTES_BEGIN = re.compile(r"one-minute prices (?:\(from|start (?:only )?on) (\d{4}-\d\d-\d\d)")
+
+
+def not_stored(sessions: dict | None) -> int:
+    """On how many exchange days between the first and the last day of a study no price is stored. They are in none of its counts, and "the next day" steps over them."""
+    from strata.core import calendar as cal
+    s = sessions or {}
+    try:
+        return max(0, len(cal.trading_days(date.fromisoformat(str(s["first"])), date.fromisoformat(str(s["last"])))) - int(s["in_period"]))
+    except (KeyError, TypeError, ValueError):
+        return 0
 
 
 def by_minute(record: dict) -> dict | None:

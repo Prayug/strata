@@ -1005,7 +1005,16 @@ def ai_session_create(title: str = Body("New research", embed=True)):
 
 @app.get("/api/ai/sessions/{sid}")
 def ai_session_get(sid: str):
-    return _ai(lambda: _agent().payload(sid))
+    from strata.plan.library import notebook_stale
+
+    def shown():
+        out = _agent().payload(sid)
+        for m in out["messages"]:  # an answer says itself what stands against the run it shows, as the run's own page and the Library do
+            rid = m["content"].get("run_id") if isinstance(m.get("content"), dict) else None
+            if rid and (stale := notebook_stale([f'"run_id": "{rid}"'])):
+                m["stale"] = stale
+        return out
+    return _ai(shown)
 
 
 @app.patch("/api/ai/sessions/{sid}")
@@ -1206,6 +1215,13 @@ class BacktestReq(BaseModel):
 
 @app.post("/api/backtests")
 def backtest_create(req: BacktestReq):
+    if isinstance(req.config.get("_research"), dict):  # one the older notebook started: the same request again
+        from strata.api.launch import launch_research, research_request
+        try:
+            again = research_request(req.config, req.name)
+        except (KeyError, IndexError, TypeError):
+            raise HTTPException(422, "This run's record is not complete enough to run it again. Ask its question again in the Notebook.") from None
+        return launch_research(jobs, again, req.name, req.force)
     try:
         cfg = BacktestConfig.model_validate(req.config)
     except Exception as e:  # noqa: BLE001

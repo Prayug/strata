@@ -7,7 +7,7 @@ export type Mode = "study" | "historical" | "trades" | "modeled" | "auto";
 export interface PlanItem { label: string; value: string; status: "stated" | "assumed" | "missing" | "unsupported"; field?: string | null }
 export interface RunRef { run_id: string; mode: Mode; label: string; cached?: boolean; draft?: any; approvals?: any }
 export interface Question { id: string; text: string; options: { label: string; patch: any; detail?: string }[]; default: number | null; answered?: number | null; hint?: string; assumed?: string }
-export interface AiMessage { id: number; session_id: string; role: "user" | "assistant"; kind: string; content: any; created_at: string }
+export interface AiMessage { id: number; session_id: string; role: "user" | "assistant"; kind: string; content: any; created_at: string; stale?: unknown }
 export interface AiVersion { id: number; parent_id: number | null; label: string; draft: any; runs: RunRef[]; created_at: string }
 export interface AiSession { id: string; title: string; state: any; created_at: string; updated_at: string }
 export interface AiPayload { session: AiSession; messages: AiMessage[]; versions: AiVersion[]; current_version: number | null; exec_mode: "quick" | "review"; trials: number; pinned: string[] }

@@ -30,12 +30,13 @@ def review(id_: str) -> dict:
         r["most"] = _most(r, k.meta["settings"])
     traded, skipped = [r for r in good if r["choice"] != "skip"], [r for r in good if r["choice"] == "skip"]
     missed = max(skipped, key=lambda r: max(r["l"], r["s"]), default=None)
+    apart_by = len({r["net"] for r in traded}) > 1  # five decisions that lost the same: none of them is the best one
     none, repeats = len(rows) - len(good), sum(r["repeat"] for r in rows)
     apart = [f"{capital(few(none))} {'day has' if none == 1 else 'days have'} no result and {'is' if none == 1 else 'are'} left out of every figure here."] if none else []
     again = [f"{capital(few(repeats))} of these days {'was' if repeats == 1 else 'were'} not new to you, so {'it says' if repeats == 1 else 'they say'} less."] if repeats else []
     return {"complete": k.state == "finished", "decided": len(rows), "traded": len(traded), "skipped": len(skipped), "no_result": none, "repeats": repeats,
             "direction": _direction(traded, k.meta["coin_seed"], [*again, *apart]), "skipping": _skipping(good, traded, skipped, apart),
-            "best": max(traded, key=lambda r: r["net"])["n"] if traded else None, "worst": min(traded, key=lambda r: r["net"])["n"] if traded else None,
+            "best": max(traded, key=lambda r: r["net"])["n"] if apart_by else None, "worst": min(traded, key=lambda r: r["net"])["n"] if apart_by else None,
             "biggest_missed": missed["n"] if missed and max(missed["l"], missed["s"]) > 0 else None}
 
 
