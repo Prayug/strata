@@ -1429,18 +1429,18 @@ def test_the_comparison_page_reads_futures_results_by_their_trade_dates(kept_res
 
 
 def test_a_result_whose_bars_were_replaced_says_so_in_the_library_and_to_the_assistant(kept_results):
-    from strata.plan import library
+    from strata.plan import affected, library
     from strata.plan.toolkit import Toolkit
-    m, folder, save = kept_results
+    m, folder, _ = kept_results
     put(FuturesStore(m), "import", "NQZ2026", DAYS)
-    rid = save(backtest())["result_id"]
     kit = Toolkit(store=m, results=folder, db_path=folder / "none.db", runs_dir=folder / "runs")
-    told = lambda: (library.stale_of(rid), kit.call("get_result", {"result_id": rid})["stale"], kit.call("list_research", {"kind": "result"})["items"][0]["stale"])  # noqa: E731
+    rid = kit.call("run_backtest", {"plan": backtest()})["result_id"]
+    told = lambda: (affected.clear(), library.stale_of(rid), kit.call("get_result", {"result_id": rid})["stale"], kit.call("list_research", {"kind": "result"})["items"][0]["stale"])[1:]  # noqa: E731
     assert told() == (None, None, None)
     put(FuturesStore(m), "import", "NQZ2026", DAYS[2:4], price=20500.0)
-    words = ("The stored bars it was calculated from have changed since, on 2 of its 10 trade dates (2026-11-04, 2026-11-05): calculated again, its figures can differ.")
+    words = "The stored bars of NQZ2026 in November 2026 are not what they were when this was calculated."  # its page names the trade dates (`bars_since`)
     for got in told():
-        assert got["level"] == "bars" and got["reasons"] == [words] and got["can_rerun"] is True and got["engine"] == got["current"]
+        assert got["level"] == "data" and got["reasons"] == [words] and got["can_rerun"] is True and got["engine"] == got["current"]
     put(FuturesStore(m), "import", "NQZ2026", DAYS[2:4])  # the bars it read are stored again
     assert told() == (None, None, None)
 

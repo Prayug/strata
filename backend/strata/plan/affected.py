@@ -990,7 +990,7 @@ FIXES: tuple[Fix, ...] = (
         "same day; its trades and every figure can change.", uses_store=True),
     Fix("options-A1-not-dated", "7.3.0", ("backtest",), _not_dated,
         "An entry on an option outside what is usually downloaded for a session, of which the store does not say when it was asked for, is now "
-        "counted and said; no figure changes.", uses_store=True),
+        "counted and said; no figure changes.", uses_store=True, changes="report"),
     Fix("options-A2-A5", "7.3.0", ("backtest",), lambda rec: None if _strike_types(rec) & {"delta", "premium"} and _opened(rec) else False,
         "A leg set by its delta or its price took the nearest strike that had a recent price, also when a nearer one had not traded for five minutes "
         "or was not stored. Such an entry is now skipped: its trades and every figure can change."),
@@ -1000,15 +1000,15 @@ FIXES: tuple[Fix, ...] = (
         "Near the price of SPY, QQQ and IWM every whole dollar now counts as listed in the expirations of the coming week. Beside half dollar strikes "
         "one is taken only where the stored strikes show that it is the nearest, so an entry can be taken or skipped that was not before.", uses_store=True),
     Fix("options-A6", "7.3.0", ("backtest",), _absent_or_not_stored,
-        "A strike or an expiration that the store does not hold is now counted as not stored, however the plan asks for it. No figure changes."),
+        "A strike or an expiration that the store does not hold is now counted as not stored, however the plan asks for it. No figure changes.", changes="report"),
     Fix("options-A7", "7.3.0", ("backtest",), _open_unsaid,
-        "A position that was opened and has no exit price is now said in the headline. No figure changes."),
+        "A position that was opened and has no exit price is now said in the headline. No figure changes.", changes="report"),
     Fix("options-A8", "7.3.0", ("backtest",), _sold_after_the_first_end,
         "It was withheld because the later option of a position was sold after the day its earlier one ended, which the check did not allow. That is right "
-        "when the later option did not trade that day, so running it again can confirm it."),
+        "when the later option did not trade that day, so running it again can confirm it.", changes="recheck"),
     Fix("options-A11", "7.3.0", ("backtest",), _dividends_unsaid,
         "It held shares overnight, and the store does not hold the dividends of those days. It does not say that a dividend may be missing from its "
-        "profit; a result made now does. No figure changes.", uses_store=True),
+        "profit; a result made now does. No figure changes.", uses_store=True, changes="report"),
 )
 
 
