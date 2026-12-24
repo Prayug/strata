@@ -196,7 +196,8 @@ other instrument has no bars. An MNQ plan ran on NQ bars and said "priced from N
   own high and low, to the tick. Bars of other prices (another contract month, or adjusted ones) or without the minute that made one of
   the two settle nothing: the answer says on how many bars, and both orders are given. A joined series uses each
   contract's own. An entry at a time waits five minutes for its bar, whatever the bar size, and a signal as long for the next one;
-  later it is skipped (V14; before, one whole bar, so "at 10:00" on hourly bars from 09:30 was entered at 10:30).
+  later it is skipped (V14; before, one whole bar, so "at 10:00" on hourly bars from 09:30 was entered at 10:30). The same holds for
+  bars Strata makes from smaller ones: an hour whose first price comes at 09:30 is no bar of 09:00 for an entry.
 - Bars that do not start on the clock (hourly bars of the day session: 09:30, 10:30 …; V14). The import says so and what it means. A
   time is taken when a stored bar starts or ends then, so 09:30 is and 10:00 is not. On a date whose bars lie across a window's start
   or end, the window is left out by name (`window_between_bars`; a backtest: `incomplete_window`), never measured shorter.

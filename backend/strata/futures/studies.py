@@ -162,6 +162,7 @@ class Arrays:
         f = frame.sort("ts")
         self.n = f.height
         self.ts = f["ts"].dt.epoch("us").to_numpy().astype(np.int64)
+        self.first = f["opens"].dt.epoch("us").to_numpy().astype(np.int64) if "opens" in f.columns else self.ts  # when the open of each bar was a price (store.resample)
         self.o, self.h, self.l, self.c = (f[k].cast(pl.Float64).to_numpy() for k in ("open", "high", "low", "close"))
         self.vol_null = f["volume"].is_null().to_numpy()
         self.v = f["volume"].fill_null(0.0).cast(pl.Float64).to_numpy()
@@ -325,7 +326,7 @@ class Calc:
                 if t >= close:
                     self.leave("market_closed", d)
                     continue
-                if not (r0 <= i < r1) or A.ts[i] >= t + self.wait or (wend is not None and A.ts[i] + A.bar > wend):
+                if not (r0 <= i < r1) or A.first[i] >= t + self.wait or (wend is not None and A.ts[i] + A.bar > wend):
                     self.leave("no_bar", d)
                     continue
                 if horizon.minutes is not None:

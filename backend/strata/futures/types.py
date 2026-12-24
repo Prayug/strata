@@ -57,7 +57,7 @@ FRAME_SCHEMA: dict[str, Any] = {
     "segment": pl.Int32,          # prices are comparable only inside one segment: it changes at every roll, known, declared or detected
     "adj": pl.Float64,            # back-adjustment for research signals only: 0.0 (difference) or 1.0 (ratio) when there is none
     "bar_seconds": pl.Int32,      # the bar size (the same in every row); 86400 for a daily bar
-}
+}  # and, only in bars made here from smaller ones of which the first comes five minutes late or more (store.resample): "opens", when each bar's first price came
 PRICE_COLUMNS = ("open", "high", "low", "close")
 ROLL_SCHEMA: dict[str, Any] = {
     "ts": pl.Datetime("us", "UTC"),  # the START of the first bar on the new contract

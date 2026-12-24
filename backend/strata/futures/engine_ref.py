@@ -231,6 +231,12 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     def in_window(i: int, w) -> bool:
         return rows[i]["ts"] >= w[0] and rows[i]["ts"] + bar <= w[1]
 
+    def in_time(i: int, m: datetime) -> bool:
+        """Whether bar i had a price within five minutes of the moment m. One made here from smaller bars can start on the hour and hold nothing
+        before twenty to: its row says when its first price came."""
+        began = rows[i].get("opens")
+        return rows[i]["ts"] - m < five and (began is None or began - m < five)
+
     def signal_fill(k: int, d: date, side_hint: int) -> None:
         """A signal seen at the close of bar k: filled at the next bar's open, same trade date and segment, else segment_end. That bar must
         begin within the same five minutes a timed entry waits, else no_bar: later is another price."""
@@ -238,7 +244,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         follows = rows[k + 1] if k + 1 < n and rows[k + 1]["trade_date"] == d and rows[k + 1]["segment"] == rows[k]["segment"] else None
         if follows is None:
             skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "segment_end", "detail": "no next bar on the same trade date and contract"})
-        elif follows["ts"] - m < five:
+        elif in_time(k + 1, m):
             due.setdefault(k + 1, []).append((m, side_hint))
         else:
             skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "no_bar", "detail": "the next bar comes too late after the signal"})
@@ -323,7 +329,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
             for i in range(i0, i1 + 1):
                 ts = rows[i]["ts"]
                 if m <= ts < m + five and (wend is None or ts < wend):
-                    hit = i
+                    hit = i if in_time(i, m) else None
                     break
             if hit is None and time(17, 0) <= m.astimezone(NYZ).time() < time(18, 0):
                 skipped.append({"time": _iso(m), "trade_date": d.isoformat(), "reason": "market_closed", "detail": "the moment is in the daily halt"})
@@ -572,7 +578,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         for p in open_pos:
             for sig_i, q_add in p.pending:
                 if rows[sig_i]["trade_date"] == d and rows[sig_i]["segment"] == r["segment"]:
-                    if ts - (rows[sig_i]["ts"] + bar) >= five:
+                    if not in_time(i, rows[sig_i]["ts"] + bar):
                         adds_too_late += 1
                         continue
                     price = _tick(o + p.side * slip * tick, tick)

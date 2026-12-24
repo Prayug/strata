@@ -268,6 +268,84 @@ def test_a_stored_result_that_entered_late_on_such_bars_is_marked(tmp_path):
     assert [x[:16] for x in told(s, "v14-futures-off-clock", m)] == ["May be affected:"]
 
 
+def clocks(df: pl.DataFrame, *gone: tuple[str, str], on=None) -> pl.DataFrame:
+    """The bars without those that start from one clock time up to another, on every date or on these."""
+    ny = pl.col("ts").dt.convert_time_zone("America/New_York")
+    out = pl.any_horizontal([(ny.dt.strftime("%H:%M") >= a) & (ny.dt.strftime("%H:%M") < b) for a, b in gone])
+    return df.filter(~(out & (ny.dt.date().is_in(on) if on else pl.lit(True))))
+
+
+NINE = {str(d): {"09:30": (21050.0, 21051.0, 21049.0, 21050.0), "10:40": (21200.0, 21201.0, 21199.0, 21200.0)} for d in HALF}  # 21,050 from 09:30, 21,200 from 10:40
+
+
+def test_an_hourly_bar_made_here_is_no_bar_of_its_hour_when_its_first_price_comes_half_an_hour_later(tmp_path):
+    # five-minute bars of the day session alone, asked in hours: the bar of 09:00 holds only what was traded from 09:30
+    m = of_bars(tmp_path, (5, clocks(drawn(HALF, NINE), ("00:00", "09:30"), ("16:00", "24:00"))))
+    at = lambda clock: backtest(bar_minutes=60, entry={"type": "at_time", "at": clock}, exits={"flat_at": "15:00"}, **FREE)  # noqa: E731
+    r = ran(at("09:00"), m)
+    assert r["_trades"] == [] and r["entries"]["skipped"] == {"no_bar": len(HALF)}
+    assert {(t["entry_price"], t["exit_price"]) for t in ran(at("10:00"), m)["_trades"]} == {(21050.0, 21200.0)}
+    touch = lambda clock: study({"type": "first_passage", "entries": {"type": "at_time", "at": clock}, "target": 5, "stop": 50, "horizon": {"until": "15:00"}, "side": "long"}, bar_minutes=60)  # noqa: E731
+    s = ran(touch("09:00"), m)
+    assert s["left_out"] == {"no_bar": len(HALF)} and not s["_rows"]
+    assert ran(touch("10:00"), m)["figures"]["all"]["entries"] == len(HALF)
+
+
+def test_a_hole_at_the_start_of_an_hour_leaves_out_the_entry_of_that_hour_on_that_day_alone(tmp_path):
+    odd = [date(2026, 10, 28), date(2026, 11, 4)]
+    df = drawn(HALF, NINE, minutes=1)
+    m = of_bars(tmp_path, (1, clocks(df, ("10:00", "10:40"), on=odd)))
+    every = backtest(bar_minutes=60, entry={"type": "every", "minutes": 60, "window": {"start": "09:00", "end": "12:00"}}, exits={"max_minutes": 60}, **FREE)
+    r = ran(every, m)
+    assert r["entries"]["skipped"] == {"no_bar": 2} and len(r["_trades"]) == 3 * len(HALF) - 2
+    assert not [t for t in r["_trades"] if t["trade_date"] in map(str, odd) and t["entry_price"] == 21200.0 and t["entry_time"][11:16] in ("14:00", "15:00") and t["exit_price"] != 21200.0]
+    s = ran(study({"type": "excursion", "entries": {"type": "at_time", "at": "10:00"}, "horizon": {"until": "15:00"}}, bar_minutes=60), m)
+    assert s["status"] == "confirmed" and s["left_out"] == {"no_bar": 2} and s["left_out_examples"]["no_bar"] == [str(d) for d in odd]
+    # four minutes without a trade are waited for, five are not, as with bars of one minute
+    for until, left in (("10:04", {}), ("10:05", {"no_bar": 2})):
+        few = of_bars(tmp_path / until.replace(":", ""), (1, clocks(df, ("10:00", until), on=odd)))
+        for minutes in (1, 60):
+            p = backtest(bar_minutes=minutes, entry={"type": "at_time", "at": "10:00"}, exits={"flat_at": "15:00"}, **FREE)
+            assert ran(p, few)["entries"]["skipped"] == left, (until, minutes)
+
+
+def test_a_signal_is_not_filled_in_an_hour_whose_first_price_comes_late(tmp_path):
+    # the hour from 09:00 closes 50 points higher; on one day the minutes of the next hour begin at 10:40, at another price
+    odd = [date(2026, 10, 28)]
+    df = drawn(HALF, NINE, minutes=1)
+    m = of_bars(tmp_path, (1, clocks(df, ("10:00", "10:40"), on=odd)))
+    broke = {"entry": {"type": "on_break", "of": {"start": "08:00", "end": "09:00"}, "watch": {"start": "09:00", "end": "10:00"}, "side": "high"}, "direction": "follow", "exits": {"flat_at": "15:00"}}
+    r = ran(backtest(bar_minutes=60, **broke, **FREE), m)
+    assert r["entries"]["skipped"] == {"no_bar": 1} and {t["entry_price"] for t in r["_trades"]} == {21050.0} and len(r["_trades"]) == len(HALF) - 1
+    # contracts added after a move of 40 points: seen at 10:00, and on that day no bar follows in time
+    r = ran(backtest(bar_minutes=60, entry={"type": "at_time", "at": "09:00"}, exits={"flat_at": "15:00"}, adds=[{"after": 40, "contracts": 1}], **FREE), m)
+    assert {t["trade_date"]: t["contracts"] for t in r["_trades"]} == {str(d): 1 if d in odd else 2 for d in HALF}
+
+
+def test_joined_contracts_keep_when_the_first_price_of_an_hour_came(tmp_path):
+    old, new = days("2026-09-01", "2026-09-11"), days("2026-09-01", "2026-09-30")
+    m = MarketStore(tmp_path / "m")
+    for name, ds, size in (("NQU2026", old, 10.0), ("NQZ2026", new, 5.0)):
+        df = drawn(ds, minutes=5).with_columns(pl.lit(size).alias("volume"))
+        FuturesStore(m).write_bars("import", name, "5m", clocks(df, ("10:00", "10:30"), on=[date(2026, 9, 22)]), series_kind="contract", adjustment="none", source_stamp="start")
+    r = ran(backtest(bar_minutes=60, series={"id": "NQ.b"}, entry={"type": "at_time", "at": "10:00"}, exits={"flat_at": "15:00"}, **FREE), m)
+    assert r["series"]["id"] == "NQ.b" and r["entries"]["skipped"] == {"no_bar": 1} and "2026-09-22" not in {t["trade_date"] for t in r["_trades"]}
+
+
+def test_a_stored_result_that_entered_such_an_hour_late_is_marked(tmp_path):
+    odd = [date(2026, 10, 28)]
+    m = of_bars(tmp_path, (1, clocks(drawn(HALF, NINE, minutes=1), ("10:00", "10:40"), on=odd)))
+    at = lambda clock: backtest(bar_minutes=60, entry={"type": "at_time", "at": clock}, exits={"flat_at": "15:00"}, **FREE)  # noqa: E731
+    r = ran(at("10:00"), m)
+    assert not told(r, "v14-futures-off-clock", m)  # none of its entries was made in such an hour
+    r["_trades"].append({**r["_trades"][0], "trade_date": "2026-10-28", "entry_time": "2026-10-28T14:00:00Z", "entry_price": 21200.0})  # what Strata 13 did
+    assert [x[:16] for x in told(r, "v14-futures-off-clock", m)] == ["May be affected:"]
+    s = ran(study({"type": "excursion", "entries": {"type": "at_time", "at": "10:00"}, "horizon": {"until": "15:00"}}, bar_minutes=60), m)
+    assert not told(s, "v14-futures-off-clock", m)
+    s["_rows"].append({**s["_rows"][0], "trade_date": "2026-10-28", "time": "2026-10-28T14:00:00Z"})
+    assert [x[:16] for x in told(s, "v14-futures-off-clock", m)] == ["May be affected:"]
+
+
 # ----------------------------------------------------------------------------- a joined history: the days on which it changes to the next contract
 def joined(*parts) -> pl.DataFrame:
     """A joined history: quiet 30-minute bars, each part (first, last, price) at its own price, as one contract month trades above the last."""

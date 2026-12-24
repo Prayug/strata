@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import polars as pl
 
@@ -22,6 +22,7 @@ PROVIDER_ORDER = ("import", "cnbc", "coinbase", "bitstamp", "yahoo", "synthetic"
 _FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the state of its files, what it holds)
 _DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
 _ROLLS: dict[str, tuple] = {}  # FuturesStore.rolls, the same way
+_LATE: dict[str, tuple] = {}   # FuturesStore.late, the same way, by dataset folder and bar size
 
 
 def _dtype_of(series_id: str) -> str:
@@ -53,7 +54,8 @@ def to_frame(stored: pl.DataFrame, info: T.SeriesInfo) -> pl.DataFrame:
 
 def resample(frame: pl.DataFrame, info: T.SeriesInfo, bar_seconds: int) -> tuple[pl.DataFrame, T.SeriesInfo]:
     """Bars of `bar_seconds`, a whole multiple of the frame's, in buckets aligned to the UTC hour grid (a trade date for 86400),
-    never across a trade date or a segment. A bucket without a bar is absent: nothing is filled."""
+    never across a trade date or a segment. A bucket without a bar is absent: nothing is filled. Where the first bar of a bucket starts
+    five minutes after it or more, the frame has one more column, `opens`: when the first bar of each bucket starts, which is when its open was a price."""
     if bar_seconds == info.bar_seconds:
         return frame, info
     if bar_seconds % info.bar_seconds or bar_seconds < info.bar_seconds:
@@ -72,7 +74,8 @@ def resample(frame: pl.DataFrame, info: T.SeriesInfo, bar_seconds: int) -> tuple
     else:
         out = out.with_columns(pl.col("_b").alias("ts"))
     out = out.with_columns(pl.lit(bar_seconds).cast(pl.Int32).alias("bar_seconds"))
-    out = out.select([pl.col(c).cast(t) for c, t in T.FRAME_SCHEMA.items()]).sort("ts")
+    late = bar_seconds != 86400 and (out["_first"] - out["ts"] >= timedelta(minutes=T.ENTRY_GRACE_MINUTES)).any()
+    out = out.select([pl.col(c).cast(t) for c, t in T.FRAME_SCHEMA.items()] + ([pl.col("_first").alias("opens")] if late else [])).sort("ts")
     name = next((k for k, v in T.BAR_SIZES.items() if v == bar_seconds), f"{bar_seconds}s")
     lim = info.limitations + (f"resampled from {info.res} bars",)
     return out, T.SeriesInfo(**{**asdict(info), "res": name, "bar_seconds": bar_seconds, "limitations": lim})
@@ -210,6 +213,20 @@ class FuturesStore:
         for k in ch["parts"]:
             for m, n in self.facts(k)["begins"].items():
                 out[m] = out.get(m, 0) + n
+        return out
+
+    def late(self, key: DatasetKey, minutes: int) -> set[datetime]:
+        """The starts of the bars of `minutes` that, made here from this dataset's smaller ones, have no price in their first five minutes. Worked out
+        once for each state of its files."""
+        base = self.m.dataset_dir(key) / "data"
+        state = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(base.glob("*.parquet")))
+        hit = _LATE.get(f"{base}|{minutes}")
+        if hit is not None and hit[0] == state:
+            return hit[1]
+        ts = self._read_stored(key).select("ts").sort("ts")
+        first = ts.group_by(pl.col("ts").dt.truncate(f"{minutes}m").alias("start")).agg(pl.col("ts").min().alias("first"))
+        out = set(first.filter(pl.col("first") - pl.col("start") >= timedelta(minutes=T.ENTRY_GRACE_MINUTES))["start"].to_list())
+        _LATE[f"{base}|{minutes}"] = (state, out)
         return out
 
     def days(self, key: DatasetKey) -> dict[str, str]:

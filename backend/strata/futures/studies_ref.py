@@ -162,6 +162,8 @@ class Data:
                 ts = ts.replace(tzinfo=UTC)
             b = {"i": i, "ts": ts, "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"], "volume": r["volume"],
                  "segment": r["segment"], "td": _trade_date(ts), "sec": int(r["bar_seconds"])}
+            traded = r.get("opens") or ts  # a bar made here from smaller ones: when the first of them starts
+            b["late"] = traded - ts >= timedelta(minutes=T.ENTRY_GRACE_MINUTES)
             self.bars.append(b)
         self.bar_seconds = self.bars[0]["sec"] if self.bars else 0
         self.days: dict[date, Day] = {}
@@ -289,7 +291,7 @@ class Ctx:
         day = self.data.days.get(d)
         for b in (day.bars if day else []):
             if t <= b["ts"] < t + self.five and (wend is None or b["ts"] + self.bar <= wend):
-                return b
+                return None if b["late"] else b  # its first price is not one of the moment asked
         return None
 
     def horizon_end(self, horizon: T.Horizon, entry: dict, d: date):

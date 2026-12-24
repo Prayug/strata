@@ -313,7 +313,8 @@ costs, gross, commission, slippage, mfe, mae, risk` to 0.005; marks equal in num
 
 Conventions (both implementations follow these words; they are the specification):
 1. Time. A decision uses only bars that have ENDED. `at_time` and `every` are known beforehand: the fill is the OPEN of the first bar
-   starting in [moment, moment + 5 minutes); none: skipped `no_bar`. `on_move` and `on_break` are seen at a bar's
+   starting in [moment, moment + 5 minutes); none: skipped `no_bar`. A bar made here from smaller ones counts by the start of the first of
+   them (the frame's column `opens`, there only when one of its bars begins 5 minutes late or more), also for the fill of a signal and for adds. `on_move` and `on_break` are seen at a bar's
    close and filled at the NEXT bar's open (same trade date, same segment; else skipped `segment_end`). `on_move`: |close - close
    `within_minutes` earlier| >= move, both bars in the window; once filled, the next signal needs a bar where the condition was false.
 2. Side. long, short as written; `alternate`: long first, then the opposite of the last entry; `follow`/`fade`: with or against the

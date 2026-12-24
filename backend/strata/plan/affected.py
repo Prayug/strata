@@ -36,7 +36,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -506,12 +506,24 @@ def _futures_after_flat(rec: dict) -> bool:
 
 def _futures_off_clock(rec: dict, store=None) -> bool | None:
     """Bars of 10 minutes or more that do not begin on the clock (hourly from 09:30): told from the times the result itself names, which are starts of
-    its bars, else from the bars stored now under the name it read."""
+    its bars, else from the bars stored now under the name it read. Bars made from smaller ones do begin on the clock, but an entry can have been made
+    in one whose first price came five minutes into it or later: told from the smaller bars stored now."""
     from strata.futures import types as T
     p, s = _plan(rec), rec.get("series") or {}
     bar = p.get("bar_minutes") or 0
     if bar <= T.ENTRY_GRACE_MINUTES or (p.get("measure") or {}).get("type") == "relationship":  # two instruments bar by bar: no time of day is asked
         return False
+    names, made = s.get("contracts") or [s.get("id")], next((m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))), None)
+    if made:
+        asks = "entries" in (p.get("measure") or {})
+        due = [x["time"] for x in rec.get("_rows") or [] if asks and x.get("time")] + [t for x in _trades(rec) for t in (x.get("entry_time"), *(f.get("time") for f in x.get("fills") or [] if f.get("reason") == "add")) if t]
+        if not due or store is None:
+            return None if due else False
+        from strata.futures.store import FuturesStore
+        fs = FuturesStore(store)
+        held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == made]
+        late = set().union(*(fs.late(k, bar) for k in held))
+        return None if not held or any(datetime.fromisoformat(t) in late for t in due) else False
     named = [t for x in (_trades(rec) or rec.get("_rows") or []) for t in (x.get("entry_time"), x.get("time"), x.get("break_time"), x.get("up_break_time"), x.get("down_break_time")) if t]
     if named:
         return None if any((int(t[11:13]) * 60 + int(t[14:16])) % bar for t in named) else False
@@ -519,11 +531,8 @@ def _futures_off_clock(rec: dict, store=None) -> bool | None:
         return None
     from strata.futures.store import FuturesStore
     fs = FuturesStore(store)
-    names = s.get("contracts") or [s.get("id")]
     held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == s.get("res")]
-    if not held or s.get("res") != next((r for r, x in T.BAR_SIZES.items() if x == bar * 60), None):
-        return None if not held else False  # made from smaller bars, on the clock
-    return None if any(m % bar for k in held for m in fs.facts(k)["begins"]) else False
+    return None if not held or any(m % bar for k in held for m in fs.facts(k)["begins"]) else False
 
 
 def _futures_signal(rec: dict) -> bool | None:
@@ -1214,8 +1223,8 @@ FIXES: tuple[Fix, ...] = (
     Fix("v14-futures-late-signal", "7.3.0", ("future",), _futures_signal,
         "A signal is now filled only when the next bar begins within five minutes of it; before, a gap in the stored bars could put the fill hours later at another price."),
     Fix("v14-futures-off-clock", "7.3.0", ("future",), _futures_off_clock,
-        "Its bars do not start on the clock (hourly bars from 09:30, 10:30 …). A time inside a bar was taken as the next bar's start, up to a bar later than asked, and a window from or "
-        "to such a time was measured shorter than asked. Such a time is refused now, and a day on which that happens is left out by name.", uses_store=True),
+        "Where no bar began at the time asked (hourly bars from 09:30, 10:30 …, or an hour whose own smaller bars begin later), an entry was made up to a bar late, and a window from or "
+        "to a time inside a bar was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),

@@ -230,7 +230,7 @@ def build(contracts: list[tuple[pl.DataFrame, T.SeriesInfo]], spec: T.Instrument
             fp, tp = (float(common["a"][-1]), float(common["b"][-1])) if common.height else (None, None)
             rolls.append({"ts": first_ts, "trade_date": lo, "from_contract": pi.series_id, "to_contract": i.series_id, "from_price": fp, "to_price": tp,
                           "gap": (tp - fp) if fp is not None else None, "ratio": (tp / fp) if fp else None, "how": "known", "confidence": None})
-    frame = pl.concat(parts).sort("ts")
+    frame = pl.concat(parts, how="diagonal").sort("ts")
     n = len(froms)
     gaps = [r["gap"] or 0.0 for r in rolls]
     ratios = [r["ratio"] or 1.0 for r in rolls]
@@ -242,7 +242,8 @@ def build(contracts: list[tuple[pl.DataFrame, T.SeriesInfo]], spec: T.Instrument
         per_seg = [0.0] * n
     frame = frame.with_columns(pl.col("segment").replace_strict(list(range(n)), per_seg, return_dtype=pl.Float64).alias("adj"),
                                pl.lit(f"{spec.root}.b").alias("series"))
-    frame = frame.select([pl.col(c).cast(t) for c, t in T.FRAME_SCHEMA.items()])
+    opens = [pl.col("opens").fill_null(pl.col("ts"))] if "opens" in frame.columns else []  # when the first price of a bar made here came (store.resample)
+    frame = frame.select([pl.col(c).cast(t) for c, t in T.FRAME_SCHEMA.items()] + opens)
     i0 = kept[0][1]
     info = T.SeriesInfo(provider=i0.provider, series_id=f"{spec.root}.b", root=spec.root, kind="built_continuous", res=i0.res, bar_seconds=i0.bar_seconds,
                         adjustment="none", signal_adjust=adjust, rolls="known", roll_rule={**rule.model_dump(), "adjust": adjust},

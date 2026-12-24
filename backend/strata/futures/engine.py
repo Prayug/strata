@@ -70,6 +70,8 @@ class _Bars:
         self.ts = frame["ts"].dt.epoch("us").to_numpy().astype(np.int64)
         self.bar = bar_seconds * 1_000_000
         self.end = self.ts + self.bar
+        # when each bar's open was a price: its start, but the start of the first smaller bar in a bar made here from smaller ones that begin late
+        self.first = frame["opens"].dt.epoch("us").to_numpy().astype(np.int64) if "opens" in frame.columns else self.ts
         self.o, self.h, self.l, self.c = (frame[k].to_numpy().astype(np.float64) for k in ("open", "high", "low", "close"))
         self.seg = frame["segment"].to_numpy()
         td = frame["trade_date"].to_numpy()
@@ -252,7 +254,7 @@ def _path(b: _Bars, t: _Trade, ctx: dict, forced: int | None = None) -> dict:
                     marks.append({"time": _iso_us(b.end[i + j]), "low": float(lo_v[j]), "high": float(hi_v[j]), "close": float(cl_v[j])})
                 i += k
         for sig, q_add in pending:  # adds seen at the last close, filled at this open when still the same trade date and contract, and in time
-            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.ts[i] >= b.end[sig] + ctx["wait"]:
+            if b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i] and b.first[i] >= b.end[sig] + ctx["wait"]:
                 late_adds += 1
             elif b.td_days[sig] == b.td_days[i] and b.seg[sig] == b.seg[i]:
                 price = round_to_tick(b.o[i] + s * slip * tick, tick)
@@ -423,7 +425,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     def next_bar(di: int, d: date, k: int, hint: int) -> None:
         if k + 1 > b.day_end[di] or b.seg[k + 1] != b.seg[k]:
             skip_due(b.end[k], d, "segment_end", "no next bar on the same trade date and contract")
-        elif b.ts[k + 1] >= b.end[k] + wait:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
+        elif b.first[k + 1] >= b.end[k] + wait:  # the price has moved on: a signal is not filled when the bars come back, as a timed entry is not
             skip_due(b.end[k], d, "no_bar", "no bar follows the signal within five minutes")
         else:
             due_by_day.setdefault(di, []).append((k + 1, int(b.end[k]), hint))
@@ -500,7 +502,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
         used: set[int] = set()
         for m, p in zip(ms, pos):
             j = a + int(p)
-            ok = p < day_ts.size and b.ts[j] < m + wait and (wend is None or b.ts[j] < wend)
+            ok = p < day_ts.size and b.first[j] < m + wait and (wend is None or b.ts[j] < wend)
             if not ok and m >= _resolve(T.BREAK_NY[0], T.NY, d):
                 skip_due(m, d, "market_closed", "the daily halt: nothing trades from 17:00 to 18:00 New York time")
             elif not ok or j in used:
