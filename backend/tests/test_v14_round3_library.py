@@ -33,8 +33,9 @@ def test_a_figure_is_found_the_way_it_is_shown_and_the_way_it_is_typed(lib, monk
     shown = {"aaaaaaaaaaaa": "It lost $13,975 after costs on 474 trades.", "bbbbbbbbbbbb": "It lost $1,397 after costs on 12 trades."}
     monkeypatch.setattr(L, "_figure_of", shown.get)
     a["figures"]["net_pnl"] = -13974.92
-    assert L._net_of(a) == "\u2212$13,974.92" and L._net_of(study_record("cccccccccccc")) == ""
-    for q in ("13,975", "$13,975", "13975", "lost $13,975", "13,974.92", "$4,776.92"):
+    assert L._net_of(a) == "\u2212$13,974.92 \u2212$13,975" and L._net_of(study_record("cccccccccccc")) == ""
+    save(lib, a)
+    for q in ("13,975", "$13,975", "13975", "lost $13,975", "13,974.92", "$4,776.92", "-$13,975", "\u2212$13,974.92", "$13,975.00"):
         assert ids(q) == ["aaaaaaaaaaaa"], q
     assert ids("-$1,397.40") == ids("−1,397.40") == ["bbbbbbbbbbbb"]
     assert ids("999,999") == []
@@ -45,6 +46,8 @@ def test_words_that_do_not_stand_together_are_looked_for_one_by_one(lib, monkeyp
     assert ids("candle first follow") == ["aaaaaaaaaaaa"]                       # apart
     assert ids("the first candle") == ["aaaaaaaaaaaa"]                          # together
     assert ids("candle nonsense") == []
+    save(lib, backtest_record("bbbbbbbbbbbb", question="The first candle to follow", created="2026-12-09T10:00:00+00:00"))
+    assert ids("follow the first candle") == ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]   # one exact hit no longer hides the others; it only comes first
 
 
 def test_a_second_line_stands_beside_another_result_of_the_same_name_only(lib):
@@ -156,3 +159,45 @@ def test_only_the_latest_look_at_a_followed_idea_is_listed_and_the_earlier_ones_
     assert listed(L.entries(recent=True)) == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
     # its own page still finds its way: the result before it in the group is the one it was made from
     assert L._neighbours("c00000000001")["group"]["count"] == 3 and L._neighbours("c00000000001")["run_again_from"]["ref"] == "result:aaaaaaaaaaaa"
+
+
+def _look(**more) -> dict:
+    return {"via": "website", "conversation": None, "session": None, "seq": None, "consulted": [], "uses": [], "batch": None, **more}
+
+
+def test_two_ideas_frozen_from_one_result_each_keep_their_latest_look_in_the_list(lib, monkeypatch):
+    from strata.plan import follow
+    save(lib, backtest_record("aaaaaaaaaaaa", created="2026-12-01T10:00:00+00:00", origin=_look(by="page")))
+    for i, rid in enumerate(["c00000000001", "d00000000001", "c00000000002", "c00000000003"]):
+        save(lib, backtest_record(rid, created=f"2026-12-0{3 + i}T10:00:00+00:00", origin=_look(by="follow", run_again_from="aaaaaaaaaaaa")))
+    monkeypatch.setattr(follow, "_all", lambda: [{"latest": {"result": "c00000000003"}}, {"latest": {"result": "d00000000001"}}, {"latest": None}])
+    assert ids(None) == ["c00000000003", "d00000000001", "aaaaaaaaaaaa"]
+    monkeypatch.setattr(follow, "_all", lambda: 1 / 0)                                          # a database that cannot be read hides no source's newest look
+    assert ids(None) == ["c00000000003", "aaaaaaaaaaaa"]
+
+
+def test_what_a_look_calculated_is_the_owners_answer_once_the_owner_asks_it(lib):
+    from strata.plan.toolkit import ResultStore
+    save(lib, backtest_record("aaaaaaaaaaaa", created="2026-12-01T10:00:00+00:00", origin=_look(by="page")))
+    for i, rid in enumerate(["c00000000001", "c00000000002"]):
+        save(lib, backtest_record(rid, created=f"2026-12-0{3 + i}T10:00:00+00:00", question="The same as aaaaaaaaaaaa, to 3 Dec", origin=_look(by="follow", run_again_from="aaaaaaaaaaaa")))
+    assert ids(None) == ["c00000000002", "aaaaaaaaaaaa"]
+    store = ResultStore(lib)
+    store.note_asked_again("c00000000001", {"created": "2026-12-04T09:00:00+00:00", "question": "a look again", "origin": _look(by="follow")})
+    assert ids(None) == ["c00000000002", "aaaaaaaaaaaa"], "another look at the idea is not the owner's question"
+    store.note_asked_again("c00000000001", {"created": "2026-12-05T09:00:00+00:00", "question": "What did my candle trade make until the third?", "origin": _look(by="page")})
+    e = {x["ref"][7:]: x for x in L.entries()["entries"]}["c00000000001"]
+    assert e["question"] == "What did my candle trade make until the third?" and not e["check"] and e["made_by"] == "page"
+    assert ids("until the third") == ["c00000000001"] and "c00000000001" in [x["ref"][7:] for x in L.entries(recent=True)["entries"]]
+    # another result asked for again is found by those words too, and keeps its own
+    store.note_asked_again("aaaaaaaaaaaa", {"created": "2026-12-05T09:00:00+00:00", "question": "And with my usual fees?", "origin": _look(by="page")})
+    assert ids("usual fees") == ["aaaaaaaaaaaa"] and {x["ref"][7:]: x for x in L.entries()["entries"]}["aaaaaaaaaaaa"]["question"] != "And with my usual fees?"
+
+
+def test_three_runs_of_one_plan_say_so_and_a_part_told_on_another_clock_says_what_differs():
+    f = lambda rid, at, **parts: {"id": rid, "kind": "study", "symbol": "NQ", "created": f"2026-12-0{at}T10:00:00+00:00", "parts": {"instrument": "NQ", "measure": "x", **parts}, "same": str(parts), "costs": {}, "size": {}, "random_seed": None, "tested": None}  # noqa: E731
+    race = "from the open of the bar at {}, taken long: whether a target of 40 points is reached before a stop of 20 points, followed until {}:00 New York time"
+    a, b, c, d = f("a", 1, measure=race.format("09:30 New York time", 13)), *(f(x, i, measure=race.format("06:30 Los Angeles time", 16)) for x, i in (("b", 2), ("c", 3), ("d", 4)))
+    pool = [a, b, c, d]
+    said = [L.subtitle_between(x, L._sibling(x, pool)) for x in pool]
+    assert said == ["followed until 13:00 New York time", "followed until 16:00 New York time", "the same plan as b, run again", "the same plan as c, run again"]

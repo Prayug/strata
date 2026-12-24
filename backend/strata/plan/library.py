@@ -286,8 +286,32 @@ def asked_and_changed(question: Any, origin: Any) -> tuple[str, list[str]]:
     return (m[1], [x.strip() for x in _ONE_CHANGE.findall(m[2])[-1].split("; ") if x.strip()]) if m else (q, [])
 
 
-def _result_entry(h: dict) -> dict:
+_asks_of_file: dict = {}    # path -> (size, mtime, [who asked for that stored result again, in what words])
+BY_ITSELF = ("check", "follow")   # pages that calculate of Strata's own accord: Check the numbers, a look at a followed idea
+
+
+def _asked_since() -> dict[str, list[dict]]:
+    """{result id: the times it was asked for again by somebody}: a stored answer handed back for the same question keeps the words beside it."""
+    from strata.plan.toolkit import ResultStore
+    out, root = {}, results_dir()
+    for p in root.glob("*.asked.jsonl"):
+        sig, rid = _stat(p), p.name.split(".")[0]
+        if sig is None:
+            continue
+        held = _asks_of_file.get(str(p))
+        if held is None or held[:2] != sig:
+            asks = [a for a in ResultStore(root).asked_again(rid) if isinstance(a, dict)]
+            held = _asks_of_file[str(p)] = (*sig, [a for a in asks if (a["origin"] if isinstance(a.get("origin"), dict) else {}).get("by") not in BY_ITSELF])
+        if held[2]:
+            out[rid] = held[2]
+    return out
+
+
+def _result_entry(h: dict, asked_since: list[dict] | None = None) -> dict:
     rid = str(h["result_id"])
+    if asked_since and (h.get("origin") if isinstance(h.get("origin"), dict) else {}).get("by") in BY_ITSELF:
+        # what a look at a followed idea had calculated is an answer to the owner's question from the moment it is asked, in the owner's words
+        h = {**h, "question": asked_since[0].get("question"), "origin": asked_since[0].get("origin")}
     origin = h.get("origin") if isinstance(h.get("origin"), dict) else None
     asked, changes = asked_and_changed(h.get("question"), origin)
     source, label = _source_of(origin)
@@ -301,8 +325,8 @@ def _result_entry(h: dict) -> dict:
             "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid), "counts_days": bool(_fact_of(rid, "counts")),
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label, "made_by": (origin or {}).get("by") if source == "website" else None,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
-            "check": (origin or {}).get("by") in ("check", "follow"),  # made by a page of Strata's own accord, not asked: left out of the short lists
-            "_reading": str(h.get("reading") or ""), "_net": _fact_of(rid, "net"), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
+            "check": (origin or {}).get("by") in BY_ITSELF,  # made by a page of Strata's own accord, not asked: left out of the short lists
+            "_asked": [str(a["question"]) for a in asked_since or [] if a.get("question")], "_reading": str(h.get("reading") or ""), "_net": _fact_of(rid, "net"), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
             "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
 
@@ -602,8 +626,21 @@ def _earlier_looks(items: list[dict]) -> set[str]:
     """The results that looks at a followed idea calculated, all but the latest look's: each look calculates the plan up to its day, so a month of
     looks would be twenty results of one name among what was asked. They stay saved, are found by their id, and the idea's own page has their days."""
     looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), e["_id"]))
-    last = {e.get("_again") or e["_id"]: e["_id"] for e in looks}
-    return {e["_id"] for e in looks} - set(last.values())
+    if not looks:
+        return set()
+    ids, now = {e["_id"] for e in looks}, _latest_looks()
+    stand = {e.get("_again") or e["_id"] for e in looks if e["_id"] in now}      # two ideas from one result each keep their own latest look
+    last = {of: e["_id"] for e in looks if (of := e.get("_again") or e["_id"]) not in stand}
+    return ids - now - set(last.values())
+
+
+def _latest_looks() -> set[str]:
+    """The result that each followed idea stands on now."""
+    from strata.plan import follow
+    try:
+        return {str(r) for e in follow._all() if (r := (e.get("latest") or {}).get("result"))}
+    except Exception:  # noqa: BLE001  (a database that is locked or older: the newest look of each source is kept then)
+        return set()
 
 
 def _counted(groups: list[dict], items: list[dict], passed: set[str]) -> list[dict]:
@@ -683,9 +720,9 @@ def _lead_of(rec: dict) -> str:
 
 
 def _net_of(rec: dict) -> str:
-    """What a test kept, to the cent, so that a search finds the figure its page shows; "" for anything else."""
+    """What a test kept, to the cent and to the dollar, so that a search finds the figure its page shows; "" for anything else."""
     x = _num((rec.get("figures") or {}).get("net_pnl")) if rec.get("kind") == "backtest" and isinstance(rec.get("figures"), dict) else None
-    return W.money(x, cents=True) if x is not None else ""
+    return f"{W.money(x, cents=True)} {W.money(x)}" if x is not None else ""
 
 
 def _counts_days(rec: dict) -> bool:
@@ -817,7 +854,8 @@ def _phrase(path: str, me: dict, other: dict) -> list[str]:
     if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
         v = float(sz["value"])
         return [f"{v:g} contract{'s' if v != 1 else ''}"]
-    said_ = _where_they_part(_in_new_york(text), _in_new_york(theirs)) if theirs and _short(text) == _short(theirs) else ""
+    a, b = _in_new_york(text), _in_new_york(theirs)
+    said_ = _where_they_part(a, b) if b and _short(a) == _short(b) else ""
     return [ISO_DAY.sub(lambda m: I.day_words(m.group()), said_ or _short(text))]
 
 
@@ -839,8 +877,8 @@ def subtitle_between(me: dict, other: dict | None) -> str:
 
 
 def _sibling(me: dict, pool: list[dict]) -> dict | None:
-    """The other stored result of the same kind and symbol with the most plan parts in common (a plan that differs in at least
-    one part preferred to an identical run; then the nearest in time). An identical plan is a sibling only when it was stored EARLIER:
+    """The other stored result of the same kind and symbol with the most plan parts in common: an identical one before any other (three runs of one
+    plan said three different things of themselves, V14); then the nearest in time. An identical plan is a sibling only when it was stored EARLIER:
     "the same plan as X, run again" is said of the later run alone, never of both (users r2 A9: two results each claimed to be a
     re-run of the other)."""
     best, key = None, None
@@ -854,7 +892,7 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
         differs = _said(me) != _said(o) or me.get("random_seed") != o.get("random_seed")
         if not differs and (_seconds(o["created"]) or 0, o["id"]) >= mine:
             continue  # a later (or same-instant, higher id) identical run is not what this one was run again from
-        k = (differs, same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
+        k = (not differs, not differs and o.get("same") == me.get("same"), same, -abs((_seconds(o["created"]) or 0) - (_seconds(me["created"]) or 0)), o["id"])
         if key is None or k > key:
             best, key = o, k
     return best
@@ -918,7 +956,8 @@ def _practice_entries() -> list[dict]:
 
 def _all() -> tuple[list[dict], list[dict]]:
     _await_warm()  # V13 fix9: while the start-up's warm-up fills the memos, wait for it rather than do the same work beside it
-    items = [_result_entry(h) for h in heads()] + _db_entries() + _practice_entries()
+    asked = _asked_since()
+    items = [_result_entry(h, asked.get(str(h["result_id"]))) for h in heads()] + _db_entries() + _practice_entries()
     subs, newer = _beside_others()
     for e in items:
         result = e["kind"] in ("study", "backtest")
@@ -945,15 +984,16 @@ def _state(e: dict) -> str:
 
 
 def _plain(x: Any) -> str:
-    """A text as the search compares it: a figure is found as it is shown and as it is typed ("$13,975", "13,975", "13975"), with either minus sign."""
-    return " ".join(re.sub(r"(?<=\d),(?=\d{3})|\$", "", str(x or "").lower().replace("\u2212", "-")).split())
+    """A text as the search compares it: a figure is found as it is shown and as it is typed ("$13,975", "13,975", "13975"; "0.50%", "0.5%"), with either minus sign."""
+    t = re.sub(r"(?<=\d),(?=\d{3})|\$", "", str(x or "").lower().replace("\u2212", "-"))
+    return " ".join(re.sub(r"(?<=\d)\.(\d*?)0+(?!\d)", lambda m: "." + m[1] if m[1] else "", t).split())
 
 
 def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
             state: str | None = None, recent: bool = False) -> dict:
     """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
-    both kinds of result); `q` is found in the title, the question, the sentence shown, the headline, the symbol, the id or the reading, as
-    one text or, where no entry holds it so, word by word. `symbol`, `by` (who made
+    both kinds of result); `q` is found in the title, the question, the sentence shown, the headline, the symbol, the id or the reading: the
+    entries that hold it as one text first, then those that hold each of its words. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
     with its full count. What earlier looks at a followed idea calculated is left out and counted (`earlier_looks`). `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
@@ -974,9 +1014,10 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] == kind]
     needle = _plain((q or "")[:200])
     if needle:
-        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e.get("figure"), e.get("_net"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
-        whole, words = [e for e, xs in held if any(needle in x for x in xs)], needle.split()
-        items = whole or [e for e, xs in held if all(any(w in x for x in xs) for w in words)]   # the words apart, when nothing holds them together
+        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), *(e.get("_asked") or ()), e["headline"], e.get("figure"), e.get("_net"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
+        words, whole = needle.split(), {id(e) for e, xs in held if any(needle in x for x in xs)}
+        # the entry of that id, then those that hold the words together, then those that hold each of them somewhere
+        items = sorted((e for e, xs in held if id(e) in whole or all(any(w in x for x in xs) for w in words)), key=lambda e: (e["_id"] != needle, id(e) not in whole))
     offers = {"symbols": _held(items, lambda e: e["symbol"]), "makers": _held(items, lambda e: e["source"]), "states": _held(items, _state)}
     found = len(items)
     items = [e for e in items if (not symbol or e["symbol"] == symbol) and (not by or e["source"] == by) and (not state or _state(e) == state)]
