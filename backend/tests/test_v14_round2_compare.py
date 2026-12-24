@@ -292,7 +292,7 @@ def test_a_strategy_without_a_trade_is_named_and_never_ranked():
     a, b, c = run_("a", {DAYS[0]: 10.0}), run_("b", {d: -5.0 for d in DAYS}), run_("c", {d: -2.0 for d in DAYS})
     v = S.page([a, b, c], without=[DAYS[0]], calendar=CALENDAR)
     said = v["conclusion"]
-    assert said["lead"].startswith("C") and "lost less: -$18.00, against -$45.00." in said["lead"]
+    assert said["lead"].startswith("C") and "lost less: $18.00, against $45.00." in said["lead"]
     assert said["why"].startswith("A made no trade: all its trades were on the days left out.")
     assert [(p["a"], p["b"]) for p in v["pairs"]] == [("b", "c")] and v["scopes"]["common"]["sessions"] == 9       # the days both of the others traded
     four = S.page([a, b, c, run_("d", {d: -1.0 for d in DAYS})], without=[DAYS[0]], calendar=CALENDAR)["conclusion"]
@@ -655,3 +655,18 @@ def test_a_time_profile_of_a_part_of_the_day_says_which():
     assert study(start={"clock": "09:30"}) == "NQ: Movement by time of day from 09:30"
     assert study(end={"clock": "12:00"}) == "NQ: Movement by time of day until 12:00"
     assert study(start={"clock": "09:30"}, end={"clock": "12:00"}) == "NQ: Movement by time of day from 09:30 to 12:00"
+
+
+def test_the_headline_of_two_writes_both_amounts_alike_and_says_a_loss_once():
+    def lead(a: float, b: float) -> str:
+        items = [{"id": x, "letter": x, "name": "a name too long to be repeated in a headline", "net": net, "trades": 9, "sessions": 9, "inside": 9, "costs": 6.0}
+                 for x, net in (("A", a), ("B", b))]
+        both = {"sessions": 9, "items": {"A": {"net": a}, "B": {"net": b}}}
+        return S.conclusion(items, [], both, 9)["lead"]
+    assert lead(-13974.92, 959.24) == "B made $959 after costs; A lost $13,975."
+    assert lead(-13974.92, -14255.10) == "A lost less: $13,975 after costs, against $14,255."
+    assert lead(-13974.92, -13975.10) == "A lost less: $13,974.92 after costs, against $13,975.10."   # in whole dollars they would read the same
+    assert lead(195, 510) == "B made more: $510.00 after costs, against $195.00."
+    assert lead(-45, -45) == "Both lost the same: $45.00 after costs."
+    assert lead(0, -45) == "A came out at exactly nothing after costs; B lost $45.00."
+    assert lead(45, 0) == "A made $45.00 after costs; B came out at exactly nothing."

@@ -41,8 +41,9 @@ def money(x: float, cents: bool | None = None) -> str:
 
 def alike(*amounts: float | None):
     """One way of writing the amounts of a sentence, so that they can be added up as they are read: with cents when all of them are below $1,000,
-    in whole dollars when any is above."""
-    small = all(abs(x) < 1000 for x in amounts if x is not None)
+    in whole dollars when any is above, unless two different ones would then read the same."""
+    xs = {round(x, 2) for x in amounts if x is not None}
+    small = all(abs(x) < 1000 for x in xs) or len({money(x, False) for x in xs}) < len(xs)
     return lambda x: money(x, small)
 
 

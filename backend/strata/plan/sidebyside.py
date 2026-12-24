@@ -503,12 +503,15 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
         lead = f"Only {full(best)} traded{' on these days' if dropped else ''}: it {made}{after} on {trades(best)}."
     elif n == 2:
         a, b = ranked[0], ranked[-1]
+        usd = lambda i: W.alike(a["net"], b["net"])(abs(i["net"]))  # noqa: E731
         if abs(a["net"] - b["net"]) < 0.005:
-            lead = f"{'Both' if len(items) == 2 else _list([i['letter'] for i in acting])} made the same: {_money(a['net'])}{after}."
+            lead = f"{'Both' if len(items) == 2 else _list([i['letter'] for i in acting])} {'made' if a['net'] >= 0 else 'lost'} the same: {usd(a)}{after}."
         elif len(won) == 1:
-            lead = f"{full(a)} made {_money(a['net'])}{after}; {full(b)} lost {_money(abs(b['net']))}."
+            lead = f"{full(a)} made {usd(a)}{after}; {full(b)} " + (f"lost {usd(b)}." if round(b["net"], 2) else "came out at exactly nothing.")
+        elif not won and not round(a["net"], 2):
+            lead = f"{full(a)} came out at exactly nothing{after}; {full(b)} lost {usd(b)}."
         else:
-            lead = f"{full(a)} {'made more' if won else 'lost less'}: {_money(a['net'])}{after}, against {_money(b['net'])}."
+            lead = f"{full(a)} {'made more' if won else 'lost less'}: {usd(a)}{after}, against {usd(b)}."
     elif not won:
         lead = f"All {of} lost money{after}. {full(best)} lost least: {_money(abs(best['net']))} on {trades(best)}."
     elif len(won) == 1:
@@ -560,9 +563,10 @@ def _totals(acting: list[dict], ranked: list[dict], name: dict[str, str], common
     if common["sessions"] and max(i["sessions"] for i in acting) > common["sessions"]:
         nets = {k: v["net"] for k, v in common["items"].items() if k in {i["id"] for i in acting}}
         up = [k for k, x in nets.items() if x > 0]
-        first = max(nets, key=lambda k: nets[k])
+        first, write = max(nets, key=lambda k: nets[k]), W.alike(*nets.values())
+        usd = lambda x: write(x + 0.0).replace("\u2212", "-")  # noqa: E731
         tail = (f"all {_count(n)} made money" if len(up) == n else f"all {_count(n)} lost money" if not up else f"{_list([name[k] for k in up])} made money" if len(up) <= 2 else f"{_count(len(up))} of the {_count(n)} made money") if n > 2 else (
-            f"{name[first]} is ahead, {_money(nets[first])} against {_money(min(nets.values()))}" if abs(max(nets.values()) - min(nets.values())) >= 0.005 else f"both made {_money(nets[first])}")
+            f"{name[first]} is ahead, {usd(nets[first])} against {usd(min(nets.values()))}" if abs(max(nets.values()) - min(nets.values())) >= 0.005 else f"both {'made' if nets[first] >= 0 else 'lost'} {usd(abs(nets[first]))}")
         few, more = min(acting, key=lambda i: i["inside"]), max(acting, key=lambda i: i["inside"])
         extra = more["inside"] - common["sessions"]
         if days and few["inside"] < 0.6 * more["inside"]:
