@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { date, duration, int, whenShort } from "@/pages/v12/format";
 import { Fold } from "../Fold";
-import { against, staleLine } from "../stale";
+import { against, bySource, staleLine } from "../stale";
 import { stopWork } from "../work";
 import { knownLead, olderLead, startCheck, useCheckup, type Checkup, type KnownRow, type Older, type OlderRow } from "./api";
 import { Difference } from "./Difference";
@@ -100,7 +100,7 @@ function Why({ r }: { r: OlderRow }) {
   return (
     <>
       {r.failed && <b className="chk-bad">It could not be calculated again: {r.failed}</b>}
-      {r.can_rerun === false && "It cannot be calculated again here, so it is kept as it was. "}
+      {r.can_rerun === false && !bySource(r.stale) && "It cannot be calculated again here, so it is kept as it was. "}
       {!r.failed && (why[0] ?? `${staleLine(r.stale)}.`)}{" "}
       {!r.failed && why.length > 1 && <details><summary>{int(why.length - 1)} more</summary><ul>{why.slice(1).map((w) => <li key={w}>{w}</li>)}</ul></details>}
     </>

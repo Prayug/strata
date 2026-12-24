@@ -15,6 +15,12 @@ test("where the saved answers stand is said in counts that add up", () => {
   assert.equal(olderLead(older({ saved: 3, open: 1, can_change: 0 })), "1 of your 3 saved answers was made by an earlier version. No known mistake reaches it.");
 });
 
+test("an answer out of date only by another's days is not promised a new one, and is not called up to date", () => {
+  assert.equal(olderLead(older({ saved: 3, kept: 1 })), "1 is out of date and would say the same if run again as it stands: what helps is beside it.");
+  assert.equal(olderLead(older({ saved: 9, open: 1, can_change: 1, kept: 2 })),
+    "1 of your 9 saved answers can change: a correction applies to it, or the stored prices have grown or changed since. 2 more are out of date and would say the same if run again as they stand: what helps is beside them.");
+});
+
 test("after a check the differing ones are said first, and an answer that could not be compared is not called the same", () => {
   const done = (differs: boolean | null) => row({ state: "done", differs, now: row({}), words: "" });
   assert.equal(olderLead(older({ saved: 20, rows: [done(true), done(false), done(false)] })), "3 earlier answers were calculated again: 1 came out differently, 2 the same. Nothing else is out of date.");

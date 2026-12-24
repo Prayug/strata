@@ -475,7 +475,7 @@ class _DayChains(dict):
         return sym in self._pending or super().__contains__(sym)
 
 
-SERIES: dict = {}  # V14: (store, symbol, dates, content version of its data) -> UnderlyingSeries, the three used last: read-only once loaded
+SERIES: dict = {}  # V14: (store, symbol, dates, content version of its data, how its prices are declared) -> UnderlyingSeries, the three used last: read-only once loaded
 _SERIES_LOCK = threading.Lock()  # older-style runs share a process, in threads
 
 
@@ -600,7 +600,7 @@ class Backtester:
             key, ver = None, None
             if type(self.store) is MarketStore and not self.plain:  # V14: the same prices of the same data are read once in a process
                 ver = self.store.dataset_version(sym)
-                key = (str(self.store.root), sym, warm, cfg.start, cfg.end, ver)
+                key = (str(self.store.root), sym, warm, cfg.start, cfg.end, ver, self.store.price_adjustment(sym))
                 with _SERIES_LOCK:
                     ser = SERIES.pop(key, None)
                     if ser is not None:

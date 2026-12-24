@@ -116,9 +116,9 @@ def older(until: float | None = None) -> dict:
             rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words")})
     rows.sort(key=lambda r: str(r["created"]), reverse=True)
     rows.sort(key=lambda r: LEVELS.index(r["level"]))
-    todo = [r for r in rows if r["state"] == "open"]
+    todo = [r for r in rows if r["state"] == "open" and r["can_rerun"]]  # one that is out of date only by the days another result gave it would say the same
     return {"rows": rows, "saved": count, "can_change": sum(r["level"] in CAN_CHANGE for r in todo), "open": len(todo),
-            "seconds": round(sum(_took(r["id"]) for r in todo), 1)}
+            "kept": sum(r["state"] == "open" for r in rows) - len(todo), "seconds": round(sum(_took(r["id"]) for r in todo), 1)}
 
 
 def _took(rid: str) -> float:

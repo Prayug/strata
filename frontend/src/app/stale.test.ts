@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { against, AGE, levelOf, LEVELS, staleBecause, staleLine, staleNotice, undecided } from "./stale";
+import { against, AGE, bySource, levelOf, LEVELS, staleBecause, staleLine, staleNotice, undecided } from "./stale";
 
 test("every level the server sends has words of its own in each place", () => {
   for (const words of [staleLine, staleNotice, staleBecause]) {
@@ -35,6 +35,21 @@ test("a correction that may not reach the result is not said to apply to it", ()
     assert.match(words(may), /may apply to it/);
     assert.doesNotMatch(words(both), /may apply/);
   }
+});
+
+test("what is set otherwise for an instrument is not called a change of the stored prices", () => {
+  const set = "The ES contract is set otherwise now than when this was calculated: a point is worth $25.00, not $50.00.", prices = "4 sessions were stored after its last one.";
+  for (const words of [staleLine, staleNotice, staleBecause]) {
+    assert.match(words({ level: "data", reasons: [set] }), /what is set for its instrument has changed since/i);
+    for (const reasons of [[prices], [set, prices], []]) assert.match(words({ level: "data", reasons }), /stored prices have grown or changed since/);
+  }
+});
+
+test("a result that is out of date only by another's days is told apart: run again it would say the same", () => {
+  const days = "Its days come from result 0123456789ab, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days.";
+  assert.equal(bySource({ level: "affected", reasons: [days] }), true);
+  assert.equal(staleNotice({ level: "data", reasons: [days] }), "The result its days come from is out of date.");
+  for (const reasons of [[], [ENGINE], [days, "4 sessions were stored after its last one."]]) assert.equal(bySource({ level: "data", reasons }), false);
 });
 
 test("the reasons are given without the line about versions, each as a sentence", () => {

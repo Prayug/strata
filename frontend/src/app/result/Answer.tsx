@@ -7,7 +7,7 @@ import { date, when } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
-import { against, levelOf, staleNotice } from "../stale";
+import { against, bySource, levelOf, staleNotice } from "../stale";
 import { Difference } from "../recheck/Difference";
 import { basis, changesFrom, mainFigure } from "./words";
 
@@ -53,7 +53,7 @@ function OutOfDate({ v }: { v: ResultView }) {
           : st.can_rerun && plan
           ? <><span className="q">A new calculation is saved beside this one.</span> <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
               onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button></>
-          : "It cannot be calculated again here, so it is kept as it was."}
+          : bySource(v.stale) ? "Run again as it stands, it would say the same." : "It cannot be calculated again here, so it is kept as it was."}
       </p>
       {run.error && <p role="alert">{run.error} Nothing was saved.</p>}
       {why.length === 1 ? <p className="old-why" data-testid="stale-why">{why[0]}</p>

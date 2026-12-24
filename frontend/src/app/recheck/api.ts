@@ -12,7 +12,7 @@ export type OlderRow = Answer & {
 };
 export type KnownRow = { id: string; group: "odds" | "options" | "futures"; question: string; should: string; is: string | null; state: "same" | "differs" | "withheld" | "open" | "lacking"; lacks: string | null; failed: string | null;
   result: { id: string; href: string; created: string } | null };
-export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; seconds: number };
+export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; /** out of date, and the same again if run as they stand */ kept?: number; seconds: number };
 export type Known = { recorded: string; rows: KnownRow[]; same: number; differs: number; withheld: number; open: number; lacking: number };
 export type Checkup = { running: { id: string; title: string; done: number; total: number; now: string; started: number; stopping: boolean } | null; older: Older; known: Known };
 
@@ -47,12 +47,14 @@ export function olderLead(o: Older): string {
   const done = o.rows.filter((r) => r.state === "done"), differs = done.filter((r) => r.differs).length, same = done.filter((r) => r.differs === false).length;
   const out: string[] = [];
   if (done.length) out.push(`${plural(done.length, "earlier answer")} ${done.length === 1 ? "was" : "were"} calculated again: ${differs ? `${int(differs)} came out differently` : "none came out differently"}${same && differs ? `, ${int(same)} the same` : ""}.`);
+  const kept = o.kept ? [`${int(o.kept)} ${o.open || done.length ? "more " : ""}${o.kept === 1 ? "is" : "are"} out of date and would say the same if run again as ${o.kept === 1 ? "it stands: what helps is beside it" : "they stand: what helps is beside them"}.`] : [];
+  if (!o.open && o.kept) return [...out, ...kept].join(" ");
   if (!o.open) return [...out, done.length ? "Nothing else is out of date." : `${o.saved === 1 ? "The one saved answer is" : `All ${int(o.saved)} saved answers are`} up to date: calculated by this version, on the prices stored now.`].join(" ");
   const more = done.length ? "more " : "";
   if (o.can_change) out.push(`${int(o.can_change)} ${more}of your ${plural(o.saved, "saved answer")} can change: a correction applies to ${o.can_change === 1 ? "it" : "them"}, or the stored prices have grown or changed since.`);
   const old = o.open - o.can_change;
   if (old) out.push(`${o.can_change ? `Another ${int(old)}` : `${int(old)} ${more}of your ${plural(o.saved, "saved answer")}`} ${old === 1 ? "was" : "were"} made by an earlier version. No known mistake reaches ${old === 1 ? "it" : "them"}.`);
-  return out.join(" ");
+  return [...out, ...kept].join(" ");
 }
 
 /** What the questions with a known answer show here. */

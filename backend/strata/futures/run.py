@@ -303,7 +303,7 @@ def account_state(rec: dict) -> dict | None:
     known = isinstance(given, bool)
     is_default = (not given) if known else start == DEFAULT_START
     if known and is_default:
-        start_words = f"{_usd(start)}, Strata's default: the plan gave no starting balance"
+        start_words = f"{_usd(start)}, Strata's default starting balance"  # not "the plan gave none": one that writes the same figure is handed this result
     elif known:
         same = f" (the same figure as Strata's default)" if start == DEFAULT_START else ""
         start_words = f"{_usd(start)}, the plan's own starting balance{same}"
