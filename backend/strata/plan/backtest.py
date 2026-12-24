@@ -1216,6 +1216,7 @@ STRIKE_IN_GAP = ("the strike the plan asks for falls in a gap of the strikes sto
 SIDE_NOT_STORED = {"c": "no calls with that expiration are stored for this session (never downloaded)",
                    "p": "no puts with that expiration are stored for this session (never downloaded)"}
 NEVER_DOWNLOADED = (STRIKE_NOT_STORED, *SIDE_NOT_STORED.values())
+NO_SUCH_STRIKE = "the strike the plan asks for is further out than any strike in this session's prices"  # of a whole chain, where nothing was left out (V14)
 STRIKE_SKIPS = (*NEVER_DOWNLOADED, STRIKE_IN_GAP)  # all are counted as entries whose strike is not stored (coverage, headline, notes)
 NO_SUCH_PRICE = ("the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, "
                  "or could not earn back what it costs")
@@ -1254,6 +1255,8 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return "no contract with that expiration"
     if "lies in a gap of the stored strike range" in w or "stored strike range has a gap" in w:
         return STRIKE_IN_GAP
+    if "further out than any strike" in w:
+        return NO_SUCH_STRIKE
     if "stored strike range" in w:
         # the strike asked for lies beyond the strikes downloaded for that session: a gap in the store, not a fact of the market
         # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix. What is left below is an

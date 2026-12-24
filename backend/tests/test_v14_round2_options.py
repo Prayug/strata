@@ -692,4 +692,4 @@ def test_a_count_of_strikes_past_the_last_one_quoted_is_no_trade(tmp_path, legs,
                  entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1}), real_audit=True)
     assert rec["status"] == ("empty" if bought is None else "confirmed"), [c for c in (rec.get("check") or {"checks": []})["checks"] if not c["ok"]]
     assert [[l["strike"] for l in t["legs"]] for t in rec["_trades"]] == ([] if bought is None else [bought])
-    assert [x["reason"] for x in rec["entries"]["skipped"]] == ([B.STRIKE_NOT_STORED] if bought is None else [])
+    assert [x["reason"] for x in rec["entries"]["skipped"]] == (["the strike the plan asks for is further out than any strike in this session's prices"] if bought is None else [])

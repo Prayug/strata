@@ -532,6 +532,8 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         half = (float(np.median(np.diff(all_k))) if all_k.size > 1 else 1.0) / 2 + 1e-9
         k_lo, k_hi = float(all_k.min()), float(all_k.max())
         beyond = lambda what: (None, f"leg {leg.id}: {what} lies beyond the stored strike range {k_lo:g}-{k_hi:g} for this session", details)  # noqa: E731
+        # of a whole chain nothing was left out: there is no such strike (V14: the outermost one was taken for it)
+        past = lambda what: beyond(what) if selective else (None, f"leg {leg.id}: {what} is further out than any strike in this session's prices ({k_lo:g} to {k_hi:g})", details)  # noqa: E731
         if sm.method in ("delta", "premium"):
             if sm.method == "delta":
                 target = abs(sm.value) if abs(sm.value) <= 1 else abs(sm.value) / 100.0
@@ -601,8 +603,8 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                                   f"more than half the usual spacing ({_ladder_step(all_k):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
                                   "contract is taken in its place"), details
             atm = all_k[np.argmin(np.abs(all_k - spot))]
-            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):  # in a whole chain too (V14): never the outermost
-                return beyond(f"the strike {sm.value:+g} strikes from the money")
+            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
+                return past(f"the strike {sm.value:+g} strikes from the money")
             target = _offset(atm, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]
             if sm.unit == "points" and abs(ch.strike[j] - target) > _tol(sm.value):
@@ -620,7 +622,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             if ref is None or ref.row < 0:
                 return None, f"leg {leg.id}: reference leg {sm.ref_leg} unresolved", details
             if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
-                return beyond(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
+                return past(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
             target = _offset(ref.strike, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]
             if sm.value != 0 and np.sign(ch.strike[j] - ref.strike) != np.sign(sm.value):
