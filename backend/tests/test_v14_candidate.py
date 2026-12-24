@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import shutil
 import signal
 import sqlite3
@@ -494,3 +495,31 @@ def test_an_application_is_not_built_with_pages_that_are_missing_or_older_than_t
     os.utime(source, (time.time() + 10, time.time() + 10))
     assert "are older than their sources" in build()
     assert "there are no built pages in" in build("--pages", str(tmp_path / "nowhere"))
+
+
+def test_an_application_is_never_built_over_something_else(tmp_path):
+    """What is at the named place is replaced, so it may only be an earlier build of the same application: not a folder that was
+    named by mistake, and not the installed Strata."""
+    script = tmp_path / "macos" / "build.sh"
+    script.parent.mkdir()
+    shutil.copy(BACKEND.parent / "macos" / "build.sh", script)
+    desktop, installed = tmp_path / "Desktop", tmp_path / "Applications" / "Strata.app"
+    desktop.mkdir()
+    (desktop / "letter.txt").write_text("mine")
+    (installed / "Contents").mkdir(parents=True)
+    with open(installed / "Contents" / "Info.plist", "wb") as f:
+        plistlib.dump({"CFBundleIdentifier": "local.strata-research.Strata"}, f)
+
+    def build(place: Path) -> subprocess.CompletedProcess:  # (without built pages it could go no further than the next refusal)
+        return subprocess.run(["/bin/bash", str(script), "--candidate", str(place)], capture_output=True, text=True, timeout=60,
+                              env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(tmp_path)})
+    r = build(desktop)
+    assert r.returncode == 2 and "does not end in .app" in r.stderr
+    r = build(installed)
+    assert r.returncode == 1 and "is not an earlier build of Strata 14" in r.stderr
+    assert (desktop / "letter.txt").read_text() == "mine" and (installed / "Contents" / "Info.plist").is_file()
+    mine = tmp_path / "Strata 14.app"
+    (mine / "Contents").mkdir(parents=True)
+    with open(mine / "Contents" / "Info.plist", "wb") as f:
+        plistlib.dump({"CFBundleIdentifier": "local.strata-research.Strata14"}, f)
+    assert "there are no built pages in" in build(mine).stderr, "an earlier build of the same application is in the way of nothing"
