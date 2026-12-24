@@ -255,6 +255,25 @@ def test_when_another_server_took_the_folder_meanwhile_this_one_waits_for_it(ser
     assert _until(lambda: server.get("/api/backtests").status_code == 200, 10), "and goes on when that one has stopped"
 
 
+@pytest.mark.parametrize("command", [["init"], ["sandbox"], ["collect", "--status"], ["migrate"], ["futures", "list"], ["bars-audit"], ["backup", "a-copy"]], ids=lambda c: c[0])
+def test_no_command_makes_a_library_where_the_named_folder_is_away(command, tmp_path):
+    """The set-up of a Python environment ends with `strata init`, which used to make an empty library in the place of the owner's
+    when its disk was not connected; so did every other command."""
+    away = tmp_path / "disk" / "strata-data"
+    env = {**os.environ, "STRATA_DATA_DIR": str(away), "PYTHONPATH": str(BACKEND)}
+    r = subprocess.run([sys.executable, "-m", "strata.cli", *command], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 3 and "NOT RUN. Strata's data folder" in r.stderr and "is not there" in r.stderr and "run this again" in r.stderr, r.stderr[-800:]
+    assert "Try Again" not in r.stderr and list(tmp_path.iterdir()) == []
+
+
+def test_a_new_library_is_prepared_in_a_folder_its_owner_made(tmp_path):
+    made = tmp_path / "strata-data"
+    made.mkdir()
+    env = {**os.environ, "STRATA_DATA_DIR": str(made), "PYTHONPATH": str(BACKEND)}
+    r = subprocess.run([sys.executable, "-m", "strata.cli", "init"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and (made / "app.db").is_file(), r.stderr[-800:]
+
+
 # ----------------------------------------------------------------------------- a folder that another computer holds
 def _lease(root: Path, machine: str, container: bool, holder: dict) -> None:
     (root / "instance.json").write_text(json.dumps({"kernel": "darwin:another", "machine": machine, "container": container, "seq": 7, "beat": time.time(), "released": False, "holder": holder}))

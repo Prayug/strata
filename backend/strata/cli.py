@@ -766,12 +766,16 @@ def main(argv=None):
     if a.data_dir:
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
-    elif a.cmd == "serve":  # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected
+    elif a.cmd not in ("validate", "bench", "restore") and not getattr(a, "health", False):
+        # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected. V14: no command makes it in that place,
+        # not only the server (`restore` does: to make a library is what it is for)
         from strata.config import HOME_ROOT, get_settings
         from strata.desktop import data_missing
         missing = data_missing(get_settings().data_dir, HOME_ROOT)
         if missing:
-            print(missing, file=sys.stderr, flush=True)  # not "NOT STARTED.": the application reads that as another server
+            if a.cmd != "serve":
+                missing = "NOT RUN. " + missing.replace("choose Try Again", "run this again") + (" To start a new library there, make the folder first." if a.cmd == "init" else "")
+            print(missing, file=sys.stderr, flush=True)  # from the server not "NOT STARTED.": the application reads that as another server
             sys.exit(3)
     from strata.core import offline
     what = _asks_elsewhere(a)

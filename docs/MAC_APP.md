@@ -130,7 +130,8 @@ The application shows it once at its next opening and removes it.
 `desktop where` refuses a data folder named in `STRATA_DATA_DIR` that does not exist: the window says "Strata's data folder is
 not there", names the disk when the folder is under /Volumes, and starts no engine, so nothing empty is created in its place.
 Since V14 the default `<checkout>/data` is created by a first start only when no library was ever opened from this copy; a
-running engine whose folder goes away makes nothing in its place either. (`strata serve` in a terminal still creates the default folder.)
+running engine whose folder goes away makes nothing in its place either. In a terminal, commands still create the default folder; none of them
+creates a folder that `.env` names and that is not there, except `strata restore`.
 
 ## Claude Code's research tools (macos-app-5)
 
