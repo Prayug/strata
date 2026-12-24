@@ -17,7 +17,7 @@ import type { WhatIfView } from "../result/WhatIf";
 import { useRun } from "../run";
 import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
-import { colourOf, isStudies, running, testedOn, useSideBySide, type Item, type SideBySide } from "./api";
+import { colourOf, isStudies, running, shareDays, testedOn, useSideBySide, type Item, type SideBySide } from "./api";
 import { PairDesk } from "./PairDesk";
 import { Picker } from "./Picker";
 import { Studies } from "./Studies";
@@ -76,7 +76,7 @@ export default function ComparePage() {
   if (!v) return <div className="pg res" data-testid="compare"><p className="note" aria-busy>Setting the backtests side by side…</p></div>;
   const toggle = (id: string) => { const next = off.includes(id) ? off.filter((i) => i !== id) : [...off, id]; set({ off: next.join(",") }); };
   const enough = v.items.length >= 2, traded = v.items.filter((i) => i.trades > 0), own = traded.filter((i) => !i.recosted), dollars = traded.filter((i) => i.recosted).flatMap(perShare);
-  const same = params.get("days") === "same" && traded.length >= 2;   // days "all" of them traded are only there when at least two did
+  const share = shareDays(v), same = params.get("days") === "same" && share;   // days "all" of them traded are only there when at least two did, and on one day at least
   return (
     <div className="pg res" data-testid="compare" aria-busy={q.isFetching || undefined}>
       <Head v={v} strats={strats} slippage={at} />
@@ -84,8 +84,8 @@ export default function ComparePage() {
       <div className="acts">
         <div className="acts-row">
           <button className="btn2" aria-expanded={choosing} onClick={() => set({ do: choosing ? null : "choose" })} data-testid="add-or-remove">Add or remove</button>
-          <Choice label="Which days" testid="scope" value={same ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={traded.length < 2}
-            options={[["all", "Every day each one traded"], ["same", traded.length >= 2 ? `Only ${sameDays(v, "all")}` : "Only the days all traded"]]} />
+          <Choice label="Which days" testid="scope" value={same ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={!share}
+            options={[["all", "Every day each one traded"], ["same", share ? `Only ${sameDays(v, "all")}` : "Only the days all traded"]]} />
           {v.items.some((i) => i.recost.ok) && <Choice label="Slippage" testid="slippage" value={slippage === null ? "run" : String(slippage)} onPick={(k) => set({ slippage: k === "run" ? null : k })} disabled={!enough}
             options={[["run", "Costs as run"], ...SLIP.map((s): [string, string] => [String(s), `${s}%`])]} />}
         </div>

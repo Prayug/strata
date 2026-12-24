@@ -118,6 +118,9 @@ export function atChosen(it: Pick<Item, "recosted" | "costs_setting"> | undefine
   return `That is as it was run. At ${slippage}% slippage ${trades > 1 ? `the ${trades} trades of that day` : "it"} ${made < 0 ? "lost" : "made"} ${moneyTrade(Math.abs(made))}${trades > 1 ? " together" : ""}.`;
 }
 
+/** Whether at least two traded and there is a day on which all of these did: without one there is nothing to show for "only the days all traded". */
+export const shareDays = (v: SideBySide): boolean => v.items.filter((i) => i.trades > 0).length > 1 && v.scopes.common.sessions > 0;
+
 /** The futures trades opened on a trade date: the day a comparison counts them on, also when they were held for days (`trade_date` is the exit's). */
 export const openedOn = <T extends { trade_date: string; entry_trade_date?: string | null }>(trades: T[], date: string) => trades.filter((t) => (t.entry_trade_date ?? t.trade_date) === date);
 

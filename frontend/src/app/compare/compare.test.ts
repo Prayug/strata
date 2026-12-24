@@ -4,7 +4,7 @@ import { refId } from "@/pages/v12/api";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { offered } from "./Picker";
-import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, testedOn, type Days, studyRows, type StudyShow, type Together } from "./api";
+import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, shareDays, testedOn, type Days, type SideBySide, studyRows, type StudyShow, type Together } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -18,6 +18,11 @@ test("a day a strategy's own limits kept it out counts as $0, a day left out for
   const held: Days = { dates: D.dates, pnl: { a: [10, null, null, null], e: [null, 5, 7, null] }, state: { a: "tlln", e: "ltxl" } };
   assert.deepEqual(pairDays(held, "a", "e").map((r) => [r.date, r.sx, r.sy, r.gap]), [["2025-04-07", "t", "l", 10], ["2025-04-08", "l", "t", -5], ["2025-04-09", "l", "x", null]]);   // on the fourth neither had anything open to compare
   assert.deepEqual(pairDays(held, "a", "e", ["2025-04-08"]).map((r) => r.gap), [10, null, null]);
+});
+
+test("only the days all of them traded can be asked for when there is one", () => {
+  const v = (trades: number[], sessions: number) => ({ items: trades.map((n) => ({ trades: n })), scopes: { common: { sessions } } }) as unknown as SideBySide;
+  assert.deepEqual([v([3, 4], 2), v([3, 4], 0), v([3, 0], 2), v([3, 4, 0], 2)].map(shareDays), [true, false, false, true]);
 });
 
 test("a day whose state was not stored is not taken for a day without a trade", () => assert.equal(pairDays({ ...D, state: { a: "tntx" } }, "a", "e")[0].gap, null));
