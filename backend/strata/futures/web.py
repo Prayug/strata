@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -292,8 +290,8 @@ def _import_args(a: dict) -> dict:
 
 
 def preview_import(filename: str, data: bytes, args: dict) -> dict:
-    """Read the file into a throwaway store and return its quality report; the user's store is not touched. The file is kept under
-    imports/pending with a token so that `commit_import` stores exactly what was previewed."""
+    """Read the file into a throwaway store and return what was found in it and exactly what storing it would do; the user's store is not
+    touched. The file is kept under imports/pending with a token so that `commit_import` stores exactly what was previewed."""
     suffix = Path(filename or "").suffix.lower()
     if suffix not in IMPORT_SUFFIXES:
         raise WebError(422, f"Strata reads CSV or Parquet files; {filename!r} is neither.")
@@ -304,59 +302,21 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
     path = _pending() / f"{token}{suffix}"
     path.write_bytes(data)
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a}))
-    tmp = Path(tempfile.mkdtemp(prefix="strata-import-preview-"))
+    from strata.futures import importers
     try:
-        from strata.data.store import MarketStore
-        from strata.futures import importers
-        from strata.futures.store import FuturesStore
-        scratch = FuturesStore(MarketStore(tmp / "market"))
-        try:
-            got = importers.import_file(scratch, str(path), **a)
-            incoming = scratch._read_stored(DatasetKey.parse(got["dataset"]))
-        except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
-            path.unlink(missing_ok=True)
-            (path.parent / f"{token}.json").unlink(missing_ok=True)
-            raise WebError(422, f"The file could not be read: {e}")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    existing = _already_stored(got["dataset"], incoming)
+        got, incoming = importers.tried(str(path), **a)
+    except Exception as e:  # noqa: BLE001 - every refusal of the reader is said in its own words
+        path.unlink(missing_ok=True)
+        (path.parent / f"{token}.json").unlink(missing_ok=True)
+        raise WebError(422, f"The file could not be read: {e}")
+    existing = importers.merge(_fs(), got["dataset"], incoming)
+    key = DatasetKey.parse(got["dataset"])
     # S2-3: the dataset id and the file's own row count go with the token, so that the commit can refuse to merge into a dataset stored
     # under that id without the user's confirmation (also one stored after this preview) and can count what it replaced
     (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a, "dataset": got["dataset"], "file_bars": incoming.height}))
     return {"token": token, "filename": filename, "args": a, "bars": got["bars"], "first": got["first"], "last": got["last"],
-            "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "committed": False}
-
-
-def _already_stored(dataset: str, incoming=None) -> dict | None:
-    """What the user's store already holds under the dataset id an import writes to, or None when nothing is stored there. An import
-    MERGES into such a dataset (FuturesStore.write_bars: the last copy of a timestamp wins, and the descriptor becomes the new file's),
-    so the preview says so and counts the stored bars the file's would replace (S2-3: it said nothing, and a second file of NQZ2025
-    silently overwrote the first one's bars at every shared time)."""
-    key = DatasetKey.parse(dataset)
-    fs = _fs()
-    if not (fs.m.dataset_dir(key) / "dataset.json").exists():
-        return None
-    stored = fs._read_stored(key)
-    col = "date" if key.res == "1d" else "ts"
-    replaced = None
-    if incoming is not None:
-        replaced = int(stored[col].is_in(incoming[col].implode()).sum()) if stored.height and incoming.height else 0
-    d = fs.m.descriptor(key)
-    first, last = (stored[col].min(), stored[col].max()) if stored.height else (None, None)
-    return {"dataset": dataset, "series_id": key.symbol, "res": key.res, "stored_bars": stored.height, "replaced_bars": replaced,
-            "added_bars": (incoming.height - replaced) if replaced is not None else None,
-            "first": first.isoformat() if first is not None else None, "last": last.isoformat() if last is not None else None,
-            "source_file": d.get("source_file")}
-
-
-def _merge_words(ex: dict) -> str:
-    rep = ex.get("replaced_bars")
-    head = f"{ex['series_id']} ({ex['res']}) is already stored from an earlier import: {ex['stored_bars']:,} bars"
-    if ex.get("source_file"):
-        head += f", last from the file {ex['source_file']}"
-    tail = (f"; storing this file would replace {rep:,} of them with the file's bars at the same times and add {ex.get('added_bars') or 0:,}"
-            if rep is not None else "; storing this file would replace the stored bars at every time the file also has")
-    return head + tail + ", and the series would then be described as coming from this file."
+            "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "will_store": importers.merge_words(existing, key.symbol, key.res, got["bars"]),
+            "committed": False}
 
 
 def commit_import(token: str, replace: bool = False) -> dict:
@@ -374,11 +334,11 @@ def commit_import(token: str, replace: bool = False) -> dict:
     if not meta.get("dataset"):
         # a preview made before S2-3 does not know where it would store: read it again so that what it would replace is said first
         raise WebError(409, "That preview was made before Strata checked what an import replaces: read the file again.")
-    ex = _already_stored(meta["dataset"])
-    if ex is not None and not replace:
-        raise WebError(409, "Nothing was stored. " + _merge_words({**ex, "replaced_bars": None})
-                       + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
     from strata.futures import importers
+    ex = importers.merge(_fs(), meta["dataset"])
+    if ex is not None and not replace:
+        raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0)
+                       + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
     try:
         got = importers.import_file(_fs(), str(files[0]), **meta["args"])
     except Exception as e:  # noqa: BLE001

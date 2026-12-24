@@ -1,7 +1,7 @@
 """The data-quality report of one futures dataset (design section 2.3). It counts; it never repairs."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import polars as pl
@@ -11,6 +11,7 @@ from strata.futures import types as T
 
 
 TZ_CHECK_MIN_BARS = 300  # about one regular-hours day of 1-minute bars; fewer cannot show which hour is the busiest
+JUMP = 1.10  # one intraday bar against its neighbours: an index future is halted before it moves 10% in that time, so such a price is doubted
 
 
 def _ny_minutes(frame: pl.DataFrame) -> pl.DataFrame:
@@ -22,16 +23,55 @@ def _bars(k: int) -> str:
     return "bar" if k == 1 else "bars"
 
 
+def _g(x: float) -> str:
+    return f"{x:,.10g}"
+
+
+def _jumps(frame: pl.DataFrame) -> list[tuple[str, int, str]]:
+    """Prices more than 10% away from the bars beside them, as findings: a bar (or its high or low) that stands alone, and a step the prices
+    keep. Bars more than four days apart are not neighbours; prices at or below 0 have no percent and are not compared."""
+    if frame.height < 2:
+        return []
+    ts = frame["ts"]
+    o, h, l, c = (np.where((v := frame[k].to_numpy()) > 0, v, np.nan) for k in T.PRICE_COLUMNS)
+    near = np.diff(ts.dt.epoch("s").to_numpy()) <= 4 * 86400
+    before, after = np.r_[np.nan, np.where(near, c[:-1], np.nan)], np.r_[np.where(near, c[1:], np.nan), np.nan]
+    up, down = np.fmax(before, after), np.fmin(before, after)
+    with np.errstate(invalid="ignore"):  # a comparison with a missing neighbour is False
+        alone = ~np.isnan(before + after) & ((c > up * JUMP) | (c * JUMP < down))
+        reach = ~alone & ((h > np.fmax(np.fmax(o, c), up) * JUMP) | (l * JUMP < np.fmin(np.fmin(o, c), down)))
+        step = (np.fmax(before, c) > np.fmin(before, c) * JUMP) & ~np.isnan(before) & ~alone & ~np.r_[False, alone[:-1]]
+    out = []
+    if (odd := alone | reach).any():
+        k, m = int(np.argmax(odd)), int(odd.sum())
+        what = (f"close {_g(c[k])}" if alone[k] else f"high {_g(h[k])}, low {_g(l[k])}") + f" beside {' and '.join(_g(x) for x in (before[k], after[k]) if x == x) or _g(c[k])}"
+        out.append(("price_jumps", m, f"{m} {_bars(m)} with a price more than 10% away from the bars beside {'it' if m == 1 else 'them'} (the first at {ts[k]:%Y-%m-%d %H:%M} UTC: "
+                                      f"{what}): a wrong price makes trades that never were, so look at {'it' if m == 1 else 'them'} before using these bars"))
+    if step.any():
+        k, m = int(np.argmax(step)), int(step.sum())
+        out.append(("price_steps", m, f"{'one place' if m == 1 else f'{m} places'} where the price steps more than 10% from one bar to the next and stays there (the first at "
+                                      f"{ts[k]:%Y-%m-%d %H:%M} UTC: from {_g(before[k])} to {_g(c[k])}): the bars may be of two instruments, or adjusted in part"))
+    return out
+
+
 def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, duplicates_dropped: int | None = None,
-           rolls: pl.DataFrame | None = None) -> dict:
+           rolls: pl.DataFrame | None = None, first: list[tuple[str, int, str]] = ()) -> dict:
+    """`findings`: what was found, each with its kind, count and words, the ones that can make a figure wrong before the others; `warnings` are
+    the same words alone. `first`: findings of the reader of a file, which come right after the doubted prices."""
     n = frame.height
     out: dict = {"series": info.series_id, "provider": info.provider, "res": info.res, "kind": info.kind, "bars": n,
-                 "first": None, "last": None, "trade_dates": 0, "warnings": [], "usable_for": []}
-    if n == 0:
-        out["warnings"].append("no bars")
-        return out
+                 "first": None, "last": None, "trade_dates": 0, "warnings": [], "findings": [], "usable_for": []}
+
+    def say(kind: str, count: int, words: str) -> None:
+        out["findings"].append({"kind": kind, "count": count, "words": words})
+        out["warnings"].append(words)
     bs = info.bar_seconds
     daily = bs >= 86400
+    for finding in (*(() if daily else _jumps(frame)), *first):
+        say(*finding)
+    if n == 0:
+        say("no_bars", 0, "no bars")
+        return out
     out["first"], out["last"] = frame["ts"].min().isoformat(), frame["ts"].max().isoformat()
     per = frame.group_by("trade_date").len()
     out["trade_dates"] = per.height
@@ -39,19 +79,26 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
     out["bars_per_trade_date"] = {"median": float(per["len"].median()), "min": int(per["len"].min()), "max": int(per["len"].max())}
     out["duplicates_dropped"] = duplicates_dropped
     out["null_prices"] = int(frame.select(pl.any_horizontal([pl.col(c).is_null() for c in T.PRICE_COLUMNS]).sum()).item())
+    above_zero = spec.root in T.BUILTIN_SPECS  # an instrument the user added may have traded below 0, as crude oil has
     bad = frame.filter((pl.col("high") < pl.col("low")) | (pl.col("open") > pl.col("high")) | (pl.col("open") < pl.col("low"))
                        | (pl.col("close") > pl.col("high")) | (pl.col("close") < pl.col("low"))
-                       | pl.any_horizontal([pl.col(c) <= 0 for c in T.PRICE_COLUMNS]))
+                       | (pl.lit(above_zero) & pl.any_horizontal([pl.col(c) <= 0 for c in T.PRICE_COLUMNS])))
     out["bad_bars"] = {"count": bad.height, "examples": [r.isoformat() for r in bad["ts"].head(5).to_list()]}
+    if out["bad_bars"]["count"]:
+        say("bad_bars", out["bad_bars"]["count"], f"{out['bad_bars']['count']} {_bars(out['bad_bars']['count'])} with high below low, open or close outside the range"
+            + (", or a price at or below 0" if above_zero else ""))
     tick = spec.tick_size
     offs = frame.select(pl.any_horizontal([((pl.col(c) / tick) - (pl.col(c) / tick).round(0)).abs() > 1e-6 for c in T.PRICE_COLUMNS]).sum()).item()
     out["off_tick"] = {"count": int(offs), "share": round(offs / n, 6)}
     vol = frame["volume"]
     out["volume_null"] = int(vol.is_null().sum())
     out["negative_volume"] = int((vol < 0).sum()) if vol.null_count() < n else 0
-    # F-150: a bar dated after today cannot be a recorded price
-    today = date.today()
-    out["future_dated"] = int(frame.filter(pl.col("trade_date") > today).height)
+    # F-150: a bar dated after today cannot be a recorded price. An intraday bar is asked by its own time (this evening's bars belong to
+    # tomorrow's trade date and are no future ones), a daily bar by its trade date.
+    today, now = date.today(), datetime.now(timezone.utc)
+    out["future_dated"] = int(frame.filter(pl.col("trade_date") > sessions.trade_date_of(now) if daily else pl.col("ts") > now).height)
+    if out["future_dated"]:
+        say("future", out["future_dated"], f"{out['future_dated']} {_bars(out['future_dated'])} dated after today ({today}) or later than now: not a recorded price; check the file's dates")
     out["zero_volume_share"] = round(float((vol == 0).sum()) / n, 6) if vol.null_count() < n else None
     if not daily:
         f = _ny_minutes(frame)
@@ -64,13 +111,13 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         judged = top is not None and n >= TZ_CHECK_MIN_BARS
         out["timezone_check"] = {"busiest_ny_hour": top, "ok": (top in (9, 10, 15)) if judged else None, "bars_needed": TZ_CHECK_MIN_BARS}
         if judged and top not in (9, 10, 15) and spec.calendar != "always":
-            out["warnings"].append(f"the busiest New York hour is {top}:00, not 09:00-10:00 or 15:00-16:00: the time zone may be read wrongly")
+            say("time_zone", 1, f"the busiest New York hour is {top}:00, not 09:00-10:00 or 15:00-16:00: the time zone may be read wrongly")
         # users r2 A14: a file of regular hours only made every trade date look cut short ("early closes") while the check said nothing
         outside = int(f.filter((pl.col("_m") < 9 * 60 + 30) | (pl.col("_m") >= 16 * 60)).height)
         out["bars_outside_regular_hours"] = outside if spec.calendar != "always" else None
         if spec.calendar != "always" and outside == 0 and n >= TZ_CHECK_MIN_BARS:
-            out["warnings"].append("no bars outside 09:30-16:00 New York: the file holds regular hours only, no overnight session, so every trade "
-                                   "date's bars stop at 16:00 (read as short sessions, not early closes) and the Asia and London sessions have no bars")
+            say("regular_hours_only", n, "no bars outside 09:30-16:00 New York: the file holds regular hours only, no overnight session, so every trade "
+                "date's bars stop at 16:00 (read as short sessions, not early closes) and the Asia and London sessions have no bars")
     st = sessions.session_table(frame)
     closed = st.filter(pl.col("status") == "closed")
     out["weekdays_without_bars"] = [{"date": str(d), "label": "nyse_holiday" if h else "unexplained"}
@@ -101,32 +148,33 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         out["back_month_share"] = round(back.height / n, 4)
         out["front_from"] = str(info.front_from)
         if back.height:
-            out["warnings"].append(f"{back.height} of {n} bars ({back.height / n:.0%}) are from before {info.front_from}, when {info.series_id} was not "
-                                   "the front contract: thin back-month trading, not front-month history")
+            say("back_month", back.height, f"{back.height} of {n} bars ({back.height / n:.0%}) are from before {info.front_from}, when {info.series_id} was not "
+                "the front contract: thin back-month trading, not front-month history")
     if rolls is not None and rolls.height:
         out["rolls"] = [{k: (str(v) if isinstance(v, date) else v) for k, v in r.items()} for r in rolls.iter_rows(named=True)]
         un = rolls.filter(pl.col("how") == "unlocated").height
         n_w = rolls.height
-        out["warnings"].append(f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
-                               f"{n_w - un} located by the size of the price jump, {un} not located (each day of "
-                               f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)")
-    if out["bad_bars"]["count"]:
-        out["warnings"].append(f"{out['bad_bars']['count']} bars with high below low, open or close outside the range, or a price at or below 0")
-    if out["future_dated"]:
-        out["warnings"].append(f"{out['future_dated']} {_bars(out['future_dated'])} dated after today ({today}): not a recorded price; check the file's dates")
+        say("rolls", n_w, f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
+            f"{n_w - un} located by the size of the price jump, {un} not located (each day of "
+            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)")
     if out["negative_volume"]:
-        out["warnings"].append(f"{out['negative_volume']} {_bars(out['negative_volume'])} with a negative volume")
+        say("negative_volume", out["negative_volume"], f"{out['negative_volume']} {_bars(out['negative_volume'])} with a negative volume")
     if out["off_tick"]["count"]:
-        out["warnings"].append(f"{out['off_tick']['count']} bars ({out['off_tick']['share']:.2%}) have a price off the {tick} tick grid"
-                               + (f": {spec.root} trades in steps of {tick}, so the file may hold another instrument or prices adjusted by its provider"
-                                  if out["off_tick"]["share"] > 0.5 else ""))
+        say("off_tick", out["off_tick"]["count"], f"{out['off_tick']['count']} bars ({out['off_tick']['share']:.2%}) have a price off the {tick} tick grid"
+            + (f": {spec.root} trades in steps of {tick}, so the file may hold another instrument or prices adjusted by its provider"
+               if out["off_tick"]["share"] > 0.5 else ""))
     if not daily and out.get("in_break"):
-        out["warnings"].append(f"{out['in_break']} bars start in the 17:00-18:00 New York break")
+        say("in_break", out["in_break"], f"{out['in_break']} bars start in the 17:00-18:00 New York break")
     if not daily and out.get("outside_week"):
-        out["warnings"].append(f"{out['outside_week']} bars fall outside the trading week (Friday 17:00 to Sunday 18:00 New York)")
+        say("outside_week", out["outside_week"], f"{out['outside_week']} bars fall outside the trading week (Friday 17:00 to Sunday 18:00 New York)")
+    if not daily and out["missing_bars_inside_sessions"]:
+        k, g = out["missing_bars_inside_sessions"], out["gaps_inside_sessions"]
+        say("missing_bars", k, f"{k} {_bars(k)} missing inside trade dates"
+            + (f", in {g['count']} {'gap' if g['count'] == 1 else 'gaps'} of more than five bars and shorter ones; the longest, {g['largest_bars']} bars, begins after "
+               f"{g['largest_at'][:16].replace('T', ' ')} UTC" if g["count"] else ", never more than five in a row: minutes without a trade have no bar"))
     unexplained = sum(1 for w in out["weekdays_without_bars"] if w["label"] == "unexplained")
     if unexplained:
-        out["warnings"].append(f"{unexplained} {'weekday' if unexplained == 1 else 'weekdays'} without bars that {'is not an NYSE holiday' if unexplained == 1 else 'are not NYSE holidays'}")
+        say("weekdays_without_bars", unexplained, f"{unexplained} {'weekday' if unexplained == 1 else 'weekdays'} without bars that {'is not an NYSE holiday' if unexplained == 1 else 'are not NYSE holidays'}")
     if daily:
         # F-146/F-152: futures studies and backtests look inside a trade date and refuse daily bars; a daily series is stored and listed only
         out["usable_for"].append(f"nothing yet: futures studies and backtests refuse daily bars (they look inside a trade date); the "

@@ -15,8 +15,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from strata.data.store import MarketStore
+from strata.futures import importers, quality, studies, tools
 from strata.futures import run as R
-from strata.futures import studies, tools
 from strata.futures import types as T
 from strata.futures.store import FuturesStore
 from tests.test_v13_futures_engine_agree import case, check
@@ -761,3 +761,170 @@ def test_why_no_trade_was_made_is_said_in_words(store):
     assert lead == ("No trade was made: every entry was skipped (80 because they come at or after the flat time; 3 because no bar starts within five minutes of them; "
                     "1 because the market is closed at that time (17:00 to 18:00 New York time)).")
     assert set(tools.SKIP_WORDS) == set(T.SKIP_REASONS) and set(tools.EXIT_WORDS) == set(T.EXIT_REASONS) and set(tools.LEFT_OUT_WORDS) == set(T.LEFT_OUT)
+
+
+# ----------------------------------------------------------------------------- importing a file
+def csv(tmp_path, rows, name="f.csv") -> str:
+    p = tmp_path / name
+    p.write_text("time,open,high,low,close,volume\n" + "\n".join(rows) + "\n")
+    return str(p)
+
+
+def minutes_of(day="2026-11-03", n=60, price=100.0, first="09:30", every=5) -> list[str]:
+    """`n` good bars from 09:30, each open and close at `price`, one point up and one down."""
+    t = datetime.fromisoformat(f"{day} {first}")
+    return [f"{t + timedelta(minutes=every * k):%Y-%m-%d %H:%M},{price},{price + 1},{price - 1},{price},5" for k in range(n)]
+
+
+def found(q: dict) -> dict:
+    assert q["warnings"] == [f["words"] for f in q["findings"]]
+    return {f["kind"]: (f["count"], f["words"]) for f in q["findings"]}
+
+
+def test_rows_that_are_no_bar_are_refused_by_reason_and_never_take_a_good_bars_place(tmp_path):
+    fs, good = FuturesStore(MarketStore(tmp_path / "m")), minutes_of(n=20)
+    junk = ["2026-11-03 09:35,100,101,99,,5", "2026-11-03 09:40,0,0,0,0,5", "2026-11-03 09:45,100,102,99,98,5", "2026-11-03 09:50,100,inf,99,100,5",
+            "2026-11-03 09:55,-5,101,-6,100,5", "2036-11-03 09:30,100,101,99,100,5", "2026-11-03 10:00,100,101,99,100,-7"]
+    got = importers.import_file(fs, csv(tmp_path, good + junk), "NQ", "contract", res="5m", contract="NQZ26", tz="America/New_York")
+    assert got["dataset"].startswith("import/NQZ2026/")  # the row of 2036 did not make it a contract of 2036
+    f = fs.load(T.SeriesRef("import", "NQZ2026"), "5m")[0]
+    # every good bar is still there, at its own prices, although a later row of the same time was no bar
+    assert f.height == 20 and f["close"].unique().to_list() == [100.0] and f["high"].unique().to_list() == [101.0] and got["bars"] == 20
+    q = found(got["quality"])
+    assert {k: n for k, (n, _) in q.items() if k in ("unreadable", "not_above_zero", "impossible", "future", "duplicates", "negative_volume")} == {
+        "unreadable": 2, "not_above_zero": 2, "impossible": 1, "future": 1, "duplicates": 1, "negative_volume": 1}
+    assert q["unreadable"][1] == ("2 rows were not stored: a price is missing or is not a number (the first is data row 21 of the file, 2026-11-03 14:35 UTC)")
+    assert "the high and the low do not hold the other prices (the first is data row 23" in q["impossible"][1] and "later than now" in q["future"][1]
+    assert f.filter(pl.col("ts") == datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc))["volume"].to_list() == [None]  # the bar whose volume was -7
+
+
+def test_a_file_without_one_bar_is_refused_with_the_reasons(tmp_path):
+    rows = ["2026-11-03 09:35,100,101,99,,5", "2026-11-03 09:40,0,0,0,0,5", "2026-11-03 09:45,100,101,99,x,5"]
+    with pytest.raises(ValueError, match="none of the 3 rows is a bar: a price is missing or is not a number .*; a price is at or below 0"):
+        importers.import_file(FuturesStore(MarketStore(tmp_path / "m")), csv(tmp_path, rows), "NQ", "contract", res="5m", contract="NQZ2026")
+
+
+def test_an_instrument_the_user_added_keeps_its_prices_below_zero(tmp_path):
+    # crude oil traded below 0 on 20 April 2020; an index future cannot
+    fs = FuturesStore(MarketStore(tmp_path / "m"))
+    oil = T.InstrumentSpec(root="CL", name="Crude oil", exchange="NYMEX", multiplier=1000.0, tick_size=0.01, months="FGHJKMNQUVXZ", expiration="none", source="user")
+    rows = ["2020-04-20 14:00,1.5,2,-2,-1.5,5", "2020-04-20 14:05,-1.5,-1,-3.5,-3,5", "2020-04-20 14:10,-3,-2,-40,-37.63,5"]
+    got = importers.import_file(fs, csv(tmp_path, rows), "CL", "contract", res="5m", contract="CLK2020", tz="America/New_York", spec=oil)
+    assert fs.load(T.SeriesRef("import", "CLK2020"), "5m")[0]["close"].to_list() == [-1.5, -3.0, -37.63] and "bad_bars" not in found(got["quality"])
+
+
+def test_a_time_the_clocks_skipped_is_refused_by_name(tmp_path):
+    # on Sunday 8 March 2026 New York's clocks went from 02:00 to 03:00: 02:30 was never (bitcoin trades on Sundays)
+    rows = ["2026-03-08 01:30,100,101,99,100,5", "2026-03-08 02:00,100,101,99,100,5", "2026-03-08 02:30,100,101,99,100,5", "2026-03-08 03:00,100,101,99,100,5"]
+    got = importers.import_file(FuturesStore(MarketStore(tmp_path / "m")), csv(tmp_path, rows), "BTC", "spot", res="30m", tz="America/New_York")
+    assert got["bars"] == 2 and "the time does not exist in America/New_York, where the clocks went forward over it" in found(got["quality"])["no_such_time"][1]
+
+
+def test_a_daily_close_outside_the_days_range_is_kept_and_said(tmp_path):
+    rows = ["2026-11-02,100,101,99,102,5", "2026-11-03,100,101,99,100,5"]  # a settlement of 102 above the day's high of 101
+    fs = FuturesStore(MarketStore(tmp_path / "m"))
+    got = importers.import_file(fs, csv(tmp_path, rows), "ES", "provider_continuous", res="1d", tz="America/Chicago", label="x")
+    assert got["bars"] == 2 and found(got["quality"])["bad_bars"][0] == 1
+
+
+def test_a_doubted_price_leads_the_findings_and_a_lasting_step_is_told_apart(tmp_path):
+    fs = FuturesStore(MarketStore(tmp_path / "m"))
+
+    def read(rows, name):
+        return found(importers.import_file(fs, csv(tmp_path, rows), "NQ", "provider_continuous", res="5m", tz="America/New_York", label=name)["quality"])
+    rows = minutes_of(n=60, price=21000.0)
+    rows[20] = "2026-11-03 11:10,2100,2101,2099,2100,5"  # a digit lost
+    rows[30] = "2026-11-03 12:00,21000,210001,20999,21000,5"  # a digit too many, in the high alone
+    q = read(rows + rows[5:8] + ["2026-11-03 09:35,,,,,"], "one")
+    assert list(q)[:3] == ["price_jumps", "unreadable", "duplicates"]  # what can make a false trade comes first: a result shows three
+    assert q["price_jumps"][0] == 2 and "the first at 2026-11-03 16:10 UTC: close 2,100 beside 21,000 and 21,000" in q["price_jumps"][1] and "price_steps" not in q
+    q = read(minutes_of(n=30, price=21000.0) + minutes_of(n=30, price=6000.0, first="12:00"), "two")
+    assert q["price_steps"][0] == 1 and "2026-11-03 17:00 UTC: from 21,000 to 6,000" in q["price_steps"][1] and "price_jumps" not in q
+    # months apart the same move is a market's, not a mistake
+    q = read(minutes_of("2026-03-03", n=30, price=21000.0) + minutes_of("2026-11-03", n=30, price=26000.0), "three")
+    assert "price_steps" not in q and "price_jumps" not in q
+
+
+@pytest.fixture
+def client(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from strata import config
+    from strata.api.futures_api import router
+    from strata.futures import web
+    before = config.get_settings().data_dir
+    config.override_settings(data_dir=tmp_path)
+    web._quality_cache.clear()
+    app = FastAPI()
+    app.include_router(router)
+    yield TestClient(app)
+    config.override_settings(data_dir=before)
+    web._quality_cache.clear()
+
+
+def previewed(client, path, **form) -> dict:
+    form = {"root": "NQ", "kind": "contract", "contract": "NQZ2026", "tz": "America/New_York", **form}
+    with open(path, "rb") as f:
+        r = client.post("/api/futures/import/preview", data=form, files={"file": (path.rsplit("/", 1)[-1], f.read(), "text/csv")})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_preview_names_what_is_dropped_missing_and_doubted_and_exactly_what_would_be_merged(client, tmp_path):
+    first = previewed(client, csv(tmp_path, minutes_of(n=60), "first.csv"))
+    assert first["existing"] is None and first["will_store"] == "Nothing is stored for NQZ2026 (5-minute bars) from an earlier import: storing this file makes a new series of 60 bars."
+    assert client.post("/api/futures/import/commit", json={"token": first["token"]}).json()["bars"] == 60
+    # a second file from 12:30 to 17:00 on: 24 of its times are stored; four of them hold other prices, 20 bars from 14:55 are missing, one row is
+    # unreadable, two repeat a time (one of them at another price)
+    rows = minutes_of(n=54, first="12:30")
+    for k in (3, 4, 5):
+        rows[k] = rows[k].replace(",100.0,5", ",100.5,5")
+    rows = rows[:29] + rows[49:] + [rows[0], rows[1].replace(",100.0,5", ",99.5,5"), "2026-11-03 14:00,100,101,99,,5"]
+    pre = previewed(client, csv(tmp_path, rows, "second.csv"))
+    q, ex = found(pre["quality"]), pre["existing"]
+    assert pre["bars"] == 34 and (q["duplicates"], q["unreadable"][0], q["missing_bars"][0]) == (
+        (2, "2 rows repeat a time the file already has, and the last copy was kept; at 1 of those times the copies have other prices"), 1, 20)
+    assert "in 1 gap of more than five bars" in q["missing_bars"][1] and "the longest, 20 bars, begins after 2026-11-03 19:50 UTC" in q["missing_bars"][1]
+    assert {k: ex[k] for k in ("stored_bars", "replaced_bars", "same_prices", "other_prices", "added_bars", "kept_bars")} == {
+        "stored_bars": 60, "replaced_bars": 24, "same_prices": 20, "other_prices": 4, "added_bars": 10, "kept_bars": 36}
+    assert ex["other_prices_examples"][0] == {"time": "2026-11-03T17:35:00+00:00", "stored": [100.0, 101.0, 99.0, 100.0], "file": [100.0, 101.0, 99.0, 99.5]}
+    assert pre["will_store"] == (
+        "NQZ2026 (5m) is already stored from an earlier import: 60 bars, last from the file " + ex["source_file"] + "; storing this file would replace 24 of them with the file's bars "
+        "at the same times (20 with the same prices and 4 at other prices), from 2026-11-03 17:30 to 2026-11-03 19:25 UTC, and add 10; 36 stored bars stay as they are. "
+        "The series would then be described as coming from this file.")
+    # and that is what the confirmed import then does
+    done = client.post("/api/futures/import/commit", json={"token": pre["token"], "replace": True}).json()
+    assert done["merged"]["replaced_bars"] == 24 and done["merged"]["added_bars"] == 10 and done["merged"]["bars_now"] == 70
+
+
+def test_this_evenings_bars_are_no_future_ones_in_the_quality_check():
+    # after 18:00 New York a bar belongs to tomorrow's trade date (Friday's evening bars, in a file, to Monday's): it is still in the past
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    rows = [{"ts": now + timedelta(minutes=5 * k), "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1.0} for k in (-3, -2, 2)]
+    f = pl.DataFrame(rows, schema_overrides={"ts": pl.Datetime("us", "UTC")}).with_columns(pl.lit(now.date() + timedelta(days=1)).alias("trade_date"))
+    rep = quality.report(f, info(5), NQ)
+    assert rep["future_dated"] == 1 and "or later than now" in found(rep)["future"][1]
+
+
+def test_the_command_line_does_not_change_stored_bars_without_being_told(tmp_path, capsys):
+    from strata import config
+    from strata.futures import providers
+    before = config.get_settings().data_dir
+    config.override_settings(data_dir=tmp_path / "data")
+    try:
+        rows = minutes_of(n=60)
+        args = ["NQ", "--contract", "NQZ2026", "--tz", "America/New_York"]
+        closes = lambda: FuturesStore().load(T.SeriesRef("import", "NQZ2026"), "5m")[0]["close"].to_list()  # noqa: E731
+        assert providers.cli(["import", csv(tmp_path, rows, "a.csv"), *args]) == 0 and closes() == [100.0] * 60
+        # the same bars again, or only new ones, change nothing that is stored
+        assert providers.cli(["import", csv(tmp_path, rows + minutes_of("2026-11-04", n=10), "b.csv"), *args]) == 0 and closes() == [100.0] * 70
+        capsys.readouterr()
+        other = [r.replace(",100.0,5", ",100.5,5") if k in (3, 9, 10, 11) else r for k, r in enumerate(rows)]
+        assert providers.cli(["import", csv(tmp_path, other, "c.csv"), *args]) == 3 and closes() == [100.0] * 70
+        said = capsys.readouterr().out
+        assert said.startswith("Nothing was stored. NQZ2026 (5m) is already stored") and "56 with the same prices and 4 at other prices" in said and "--replace" in said
+        assert providers.cli(["import", csv(tmp_path, other, "c.csv"), *args, "--replace"]) == 0 and closes().count(100.5) == 4
+        assert providers.cli(["import", csv(tmp_path, rows, "a.csv"), "ZZZ"]) == 2 and "no specification for 'ZZZ'" in capsys.readouterr().out
+    finally:
+        config.override_settings(data_dir=before)

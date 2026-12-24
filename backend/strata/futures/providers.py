@@ -207,9 +207,22 @@ def ingest_scout_files(store, folder: Path) -> list:
     return keys
 
 
+def _would_change(fs, incoming) -> list[str]:
+    """What an import would do to stored bars it changes, in words, one sentence a series; empty when every bar it brings is new or the same as
+    the stored one. `incoming`: (dataset id, its bars), as an empty store took them."""
+    from strata.futures import importers
+    out = []
+    for dataset, bars in incoming:
+        ex = importers.merge(fs, dataset, bars)
+        if ex is not None and ex["changed_bars"]:
+            out.append(importers.merge_words(ex, ex["series_id"], ex["res"], bars.height))
+    return out
+
+
 def cli(argv: list[str]) -> int:
-    """`strata futures import|import-scout|quality|list|fetch`. `fetch` is BTC-USD from Coinbase's public market data only (a later
-    fetch merges; the last copy of a bar wins) and makes no request under STRATA_OFFLINE. CNBC is never fetched."""
+    """`strata futures import|import-scout|quality|list|fetch`. An import that would change stored bars stores nothing and answers 3, unless it is
+    given --replace. `fetch` is BTC-USD from Coinbase's public market data only (a later fetch merges; the last copy of a bar wins) and makes
+    no request under STRATA_OFFLINE. CNBC is never fetched."""
     import argparse
     import json
 
@@ -233,8 +246,10 @@ def cli(argv: list[str]) -> int:
     p.add_argument("--stamp", default="start", choices=["start", "end"])
     p.add_argument("--label")
     p.add_argument("--rolls")
+    p.add_argument("--replace", action="store_true", help="let the file's bars take the place of stored bars at the same times")
     p = sub.add_parser("import-scout", help="a folder of Parquet files in the V13 scout's layout")
     p.add_argument("folder")
+    p.add_argument("--replace", action="store_true", help="let the files' bars take the place of stored bars at the same times")
     p = sub.add_parser("quality", help="the data-quality report of every stored futures and spot dataset (JSON)")
     p.add_argument("--root")
     sub.add_parser("list", help="the stored futures and spot series")
@@ -253,9 +268,30 @@ def cli(argv: list[str]) -> int:
             return 2
         print(json.dumps([k.id for k in keys]))
     elif a.what == "import":
-        out = importers.import_file(fs, a.path, a.root, a.kind, res=a.res, contract=a.contract, tz=a.tz, stamp=a.stamp, label=a.label, rolls_path=a.rolls)
+        args = dict(res=a.res, contract=a.contract, tz=a.tz, stamp=a.stamp, label=a.label, rolls_path=a.rolls)
+        try:
+            own = specs.get(a.root, fs.m)
+            got, bars = importers.tried(a.path, a.root, a.kind, spec=own if own.source == "user" else None, **args)
+        except (ValueError, KeyError, OSError, pl.exceptions.PolarsError) as e:
+            print(f"Nothing was stored. The file could not be read: {e.args[0] if isinstance(e, KeyError) else e}")
+            return 2
+        if not a.replace and (said := _would_change(fs, [(got["dataset"], bars)])):
+            print(f"Nothing was stored. {said[0]} To do that, run the same command with --replace.")
+            return 3
+        out = importers.import_file(fs, a.path, a.root, a.kind, **args)
         print(json.dumps({k: v for k, v in out.items() if k != "quality"} | {"warnings": out["quality"]["warnings"]}, default=str))
     elif a.what == "import-scout":
+        if not a.replace:
+            import tempfile
+
+            from strata.data.store import MarketStore
+            with tempfile.TemporaryDirectory(prefix="strata-import-preview-") as tmp:
+                scratch = FuturesStore(MarketStore(Path(tmp) / "market"))
+                ingest_scout_files(scratch, Path(a.folder))
+                said = _would_change(fs, [(k.id, scratch._read_stored(k)) for k in scratch.keys()])
+            if said:
+                print("Nothing was stored. " + " ".join(said) + " To do that, run the same command with --replace.")
+                return 3
         print(json.dumps(sorted({k.id for k in ingest_scout_files(fs, Path(a.folder))})))
     elif a.what == "quality":
         print(json.dumps({k.id: quality.report_dataset(fs, k) for k in fs.keys(a.root)}, indent=1, default=str))
