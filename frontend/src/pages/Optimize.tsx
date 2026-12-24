@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Stat, StatusDot, SyntheticBadge, Warnings, type Col } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { Button, Field, NumInput, Segmented, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
 import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useMeta, useRun } from "@/lib/api";
@@ -187,7 +188,8 @@ function Study({ id }: { id: string }) {
   const run = useRun(id, true);
   const job = useJob(run.data && ["queued", "running"].includes(run.data.status) ? id : null);
   if (run.isLoading) return <Loading />;
-  const r = run.data!;
+  if (!run.data) return missing(run.error) ? <NoSuch what="set of runs" /> : <ErrorBox className="m-3" error={run.error} />;
+  const r = run.data;
   if (["queued", "running"].includes(r.status)) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">

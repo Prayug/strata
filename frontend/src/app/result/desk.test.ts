@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseDays, chooseTrades, dateMatches, flip, sortFrom, sortTo, type DayRow } from "./desk";
+import { among, chooseDays, chooseTrades, dateMatches, flip, sortFrom, sortTo, type DayRow } from "./desk";
 
 const trade = (n: number, date: string, pnl: number, more = {}) => ({ n, date, pnl, position: null, exit_kind: "time", exit_reason: null, ...more }) as any;
 const T = [trade(1, "2025-04-09", -310), trade(2, "2025-04-10", 45, { exit_kind: "target" }), trade(3, "2025-04-11", 0), trade(4, "2025-05-09", -20)];
@@ -56,4 +56,9 @@ test("a day without the value comes last in both orders: it is not the smallest,
   assert.deepEqual(order("-s0"), ["02", "06", "03"]);     // by size: 3 before 2, whichever way they went
   assert.deepEqual(order("-m0"), ["06", "02", "03"]);
   assert.deepEqual(order("date", "miss"), ["03"]);
+});
+
+test("a filter in an address that the list does not have is no filter", () => {
+  assert.equal(among("target", ["target", "stop"]), "target");
+  for (const x of ["nonsense", "", null, undefined]) assert.ok(!among(x as string | null, ["target", "stop"]), String(x));
 });

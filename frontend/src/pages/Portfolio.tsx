@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, StatusDot, SyntheticBadge, Warnings } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { DayInput } from "@/components/DayInput";
 import { Button, Field, NumInput, Select } from "@/components/ui";
 import { failureSentence } from "@/lib/failure";
@@ -124,7 +125,8 @@ function PortfolioRun({ id }: { id: string }) {
   const run = useRun(id, true);
   const job = useJob(run.data && ["queued", "running"].includes(run.data.status) ? id : null);
   if (run.isLoading) return <Loading />;
-  const r = run.data!;
+  if (!run.data) return missing(run.error) ? <NoSuch what="portfolio run" /> : <ErrorBox className="m-3" error={run.error} />;
+  const r = run.data;
   if (["queued", "running"].includes(r.status)) return <div className="flex h-full items-center justify-center"><JobBar job={job || { id, status: r.status, progress: r.progress, message: r.message }} onCancel={() => cancelJob(id)} /></div>;
   if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${failureSentence(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
   return <PortfolioResult run={r} />;

@@ -282,3 +282,12 @@ def test_a_split_is_told_with_how_often_chance_alone_gives_it():
     assert W.split_by_chance(0.0963) == " Chance alone splits them at least that unevenly about 10 times in 100, so neither is shown to be better."
     assert W.split_by_chance(0.72) == " A split that even is what chance alone would give, so neither is shown to be better."
     assert "I" not in W.LETTERS and len(set(W.LETTERS)) == 12
+
+
+def test_a_level_watched_only_later_is_not_called_a_break_in_the_title():
+    """The Asia range ends in the night; from 09:30 on the trade is also entered where the price already stands above its high."""
+    ny = lambda a: {"clock": a, "zone": "America/New_York"}  # noqa: E731
+    plan = {"kind": "futures_backtest", "symbol": "NQ", "bar_minutes": 1, "direction": "long", "exits": {"flat_at": ny("16:00")}, "size": {"contracts": 1}}
+    entry = lambda of, watch: W.title({**plan, "entry": {"type": "on_break", "of": of, "side": "high", "watch": watch}})  # noqa: E731
+    assert "once beyond the Asia high from 09:30 to 16:00" in entry({"session": "asia"}, {"start": ny("09:30"), "end": ny("16:00")})
+    assert "on a break of the 09:30 to 10:00 high from 10:00 to 16:00" in entry({"start": ny("09:30"), "end": ny("10:00")}, {"start": ny("10:00"), "end": ny("16:00")})

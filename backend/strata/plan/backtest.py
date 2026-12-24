@@ -740,10 +740,11 @@ def _conditions_reach(plan: S.Backtest) -> int:
     return back([c.model_dump(mode="json") for c in [*entry.where, *([entry.trigger] if entry.trigger else []), *(c for pos in plan.alternatives() for c in pos.when)]])
 
 
-def raw_across_a_split(plan: S.Backtest, store, first: date, last: date) -> tuple[str, str] | None:
+def raw_across_a_split(plan: S.Node, store, first: date, last: date, reach: tuple[int, int] | None = None) -> tuple[str, str] | None:
     """The split between `first` and `last` that the stored share prices were never adjusted for, and what that day looks like in them: ("the 2-for-1 split of 6 Mar
     2024", "a fall of 50%"). Such a plan is not tested (V14, round 3: to every condition the split was that fall, and the result confirmed). Told from the prices, not
-    from how they are described: the close before and the first price of the day stand as far apart as the split itself. Adjusted prices meet that day without such a step."""
+    from how they are described: the close before and the first price of the day stand as far apart as the split itself. Adjusted prices meet that day without such a step.
+    `reach`: how many sessions before the first and after the last are read too; a backtest's own conditions say how many before."""
     from fractions import Fraction
 
     import polars as pl
@@ -752,12 +753,13 @@ def raw_across_a_split(plan: S.Backtest, store, first: date, last: date) -> tupl
     sym = plan.symbol
     actions = store.read_corporate_actions(sym)
     splits = [(r["ex_date"], float(r["ratio"])) for r in actions.to_dicts() if r["action"] == "split" and r["ratio"] and abs(math.log(float(r["ratio"]))) >= math.log(RAW_SPLIT) - 1e-9]
-    if not any(ex <= last for ex, _ in splits):
+    back, ahead = reach if reach is not None else (_conditions_reach(plan), 0)
+    if not splits or not (ahead or any(ex <= last for ex, _ in splits)):
         return None
     daily = store.read_daily(sym).sort("date")
     days = daily["date"].to_list()
-    reach = _conditions_reach(plan)
-    first = days[max(bisect_right(days, first - timedelta(days=1)) - reach, 0)] if reach else first
+    first = days[max(bisect_right(days, first - timedelta(days=1)) - back, 0)] if back else first
+    last = days[min(max(bisect_right(days, last) - 1, 0) + ahead, len(days) - 1)] if ahead else last
     for ex, ratio in sorted(splits):
         if not first < ex <= last:
             continue

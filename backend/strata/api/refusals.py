@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import Callable
 
+from strata.futures.sessions import _CITY as CITY
 from strata.plan.insight import day_words as day
 
 UNSAID = "This cannot be calculated with these values together. Change one of them, or undo the changes."
@@ -29,6 +30,11 @@ def _outside(m: re.Match) -> str:
     east = (hh + 3) * 60 + mm
     pacific = f" If you meant Pacific time, write {east // 60:02d}:{mm:02d}." if hh * 60 + mm < 570 < east <= 960 else ""
     return f"{m[1]} New York time is outside the trading day, which runs from 09:30 to 16:00 New York time. Prices before and after it are not stored.{pacific}"
+
+
+def _cities(text: str) -> str:
+    """"America/Los_Angeles" is the program's name for a zone; the page names its city."""
+    return re.sub(r"\b(?:America|Europe|Asia|Australia)/(\w+)", lambda m: CITY.get(m[0], m[1].replace("_", " ")), text)
 
 
 def _unknown(m: re.Match) -> str:
@@ -61,6 +67,9 @@ def _number(low: str, strict: bool) -> str:
 # what the check says → what the page says; the first that fits counts
 SAID: list[tuple[str, Callable[[re.Match], str]]] = [
     (rf"^{_TIME} New York time is outside the regular session", _outside),
+    (rf"^{_TIME} in (\S+) is {_TIME} New York time, outside the regular session",
+     lambda m: f"{m[1]} {m[2]} time is {m[3]} New York time, which is outside the trading day. It runs from 09:30 to 16:00 New York time."),
+    (rf"^{_TIME} (\S+/\S+) is not on the (\d+)-minute bar grid", lambda m: f"{m[1]} {m[2]} time falls inside one of the {m[3]}-minute bars. Write a whole number of bars after the hour, or use shorter bars."),
     (r"^(.+?) (?:is|are) not known yet at (?:the entry at )?(.+?): ", _unknown),
     (rf"^the entry at (.+?) cannot be filled: no option has a recorded price at 09:30", lambda m: "At 09:30 no option has traded yet, so no trade can be entered then. The first minute with prices is 09:31."),
     (rf"^the exit at (.+?) cannot be filled: no option has a recorded price at 09:30", lambda m: "At 09:30 no option has traded yet, so no trade can be closed then. The first minute with prices is 09:31."),
@@ -88,7 +97,7 @@ SAID: list[tuple[str, Callable[[re.Match], str]]] = [
     (r"the stop is below the price paid: `multiple` ([\d.]+) would", lambda m: f"A bought option is stopped below what was paid, and {m[1]} times that is not below it. Write less than 1."),
     (r"the target buys it back below the credit: `multiple` ([\d.]+) would", lambda m: f"A sold option takes its profit below what was received, and {m[1]} times that is not below it. Write less than 1."),
     (r"the stop buys it back above the credit: `multiple` ([\d.]+) would", lambda m: f"A sold option is stopped above what was received, and {m[1]} times that is not above it. Write more than 1."),
-    (r"^(\S+) is not a futures root Strata knows", lambda m: f"Strata does not know a futures contract called {m[1]}."),
+    (r"^(\S+) is not a futures root Strata knows; the known roots are (.+?) \(", lambda m: f"Strata does not know a futures contract called {m[1]}. It knows {_list(m[2].split(', '))}."),
     (r"^(\S+) is not a future; ", lambda m: f"{m[1]} is not a futures contract."),
     (rf"^(\S+) at this bar size is stored from {_DATE} to {_DATE} \(trade dates\)[;,]? (?:and )?the period asked has no bars",
      lambda m: f"The stored prices of {_root(m[1])} run from {day(m[2])} to {day(m[3])}, and none of the chosen days are among them. Choose days inside those dates."),
@@ -105,7 +114,7 @@ SAID: list[tuple[str, Callable[[re.Match], str]]] = [
     (r"(?:^|: )[Ii]nput should be a valid date", lambda m: "Choose a day."),
     (r"^(.+?): input should be ", lambda m: f"{m[1]} cannot be read here."),
     (r"^Input should be ", lambda m: "What is written here cannot be read."),
-    (r"^(The entry at .+? leaves no bar before .+?)\. ", lambda m: f"{m[1]}. Enter earlier, or close later."),
+    (r"^(The entry at .+?) leaves no bar before (.+?)\. ", lambda m: f"{m[1]} leaves no time before the end at {m[2]}. Enter earlier, or close later."),
     # a plan edited as text
     (r"^`(\w+)` is required here", lambda m: f"Something the plan needs is missing from its text: {_spaced(m[1])}."),
     (r"^`(\w+)` is not a field here", lambda m: f"The text of the plan has something in it that a plan has no place for: {_spaced(m[1])}."),
@@ -140,8 +149,8 @@ def words(message: str) -> str:
     for pattern, say in SAID:
         m = re.search(pattern, str(message))
         if m:
-            return say(m)
-    return plain(message)
+            return _cities(say(m))
+    return _cities(plain(message))
 
 
 def page(out: dict) -> dict:

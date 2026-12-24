@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import type { ResultView } from "@/pages/v12/api";
 import { date as fmtDate, int, num, pct, plural } from "@/pages/v12/format";
-import { SESSION_WORD, unix, useOverview, type FResult } from "../api";
+import { partWord, SESSION_WORD, unix, useOverview, type FResult } from "../api";
 import { AllFigures } from "./AllFigures";
 import type { DayMark, DayPane } from "../../charts/DayChart";
 import { useChoice, useRested, type Change } from "../../choice";
@@ -26,7 +26,8 @@ const mins = (x: number | null | undefined) => (!ok(x) ? "—" : x < 90 ? `${Mat
 const hm = (iso: string | null | undefined) => (iso ? new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)) : "");
 const hmOf = (t: number) => hm(new Date(t * 1000).toISOString());
 const END: Record<string, string> = { high: "Its high", low: "Its low" };
-const NAME: Record<string, string> = { ...SESSION_WORD, high: "High broken", low: "Low broken", long: "Long", short: "Short" };
+const SIDE: Record<string, string> = { high: "High broken", low: "Low broken", long: "Long", short: "Short" };
+const nameOf = (k: string): string => SIDE[k] ?? partWord(k);
 
 export function StudyBody({ v, r }: { v: ResultView; r: FResult }) {
   const m = r.measure, outs = OUTCOMES[m ?? ""] ?? [];
@@ -53,7 +54,7 @@ function Top({ r, chance }: { r: FResult; chance: boolean }) {
 
   if (r.measure === "first_passage") {
     const sides = ["long", "short"].filter((s) => f[s]?.target_first_percent != null), base = r.baseline?.break_even_percent as number, drawn = chance && ok(base), one = sides.length < 2, all = f.all ?? f[sides[0]] ?? {};
-    const rows: Odd[] = sides.map((s) => odd(s, one ? "Target first" : `${NAME[s]}: target first`, f[s].target_first, f[s].target_first + f[s].stop_first, f[s].target_first_percent, "asked", iv(r, one ? "target_first_percent" : `target_first_percent:${s}`) ?? iv(r, "target_first_percent")));
+    const rows: Odd[] = sides.map((s) => odd(s, one ? "Target first" : `${nameOf(s)}: target first`, f[s].target_first, f[s].target_first + f[s].stop_first, f[s].target_first_percent, "asked", iv(r, one ? "target_first_percent" : `target_first_percent:${s}`) ?? iv(r, "target_first_percent")));
     return two(
       <><h2 className="pane-t">How often the target came first</h2>
         <Odds rows={rows} against={drawn ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note={`Of the entries where one level was clearly reached first. The line through a dot is its 95% range${drawn ? "; the dashed line is what a price without drift would do" : ""}.`} /></>,
@@ -67,7 +68,7 @@ function Top({ r, chance }: { r: FResult; chance: boolean }) {
     const rv = iv(r, "reversal_percent"), one = ends.length === 1;
     return two(
       <><h2 className="pane-t">How often it went on after the break</h2>
-        <Odds rows={[...ends.map((s) => odd(s, NAME[s], f[s].continuation_first, f[s].continuation_first + f[s].reversal_first, f[s].continuation_percent, one ? "asked" : "other", one && rv ? [100 - rv[1], 100 - rv[0]] : null)),
+        <Odds rows={[...ends.map((s) => odd(s, nameOf(s), f[s].continuation_first, f[s].continuation_first + f[s].reversal_first, f[s].continuation_percent, one ? "asked" : "other", one && rv ? [100 - rv[1], 100 - rv[0]] : null)),
           ...(one ? [] : [odd("all", "Either end", all.continuation_first, all.continuation_first + all.reversal_first, all.continuation_percent, "asked", rv ? [100 - rv[1], 100 - rv[0]] : null)])]}
           against={drawn ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note={`Of the breaks where one came clearly first.${drawn ? " The dashed line is what a price without drift would do from the same distances." : ""}`} /></>,
       <><h2 className="pane-t">How the days ended</h2><Counts r={r} n={all.dates ?? 0} what="chances" of={{ continuation: all.continuation_first, reversal: all.reversal_first, both_in_one_bar: all.both_in_one_bar, undecided_in_break_bar: all.undecided_in_break_bar, neither: all.neither, unbroken: (all.dates ?? 0) - (all.broken ?? 0) }} />
@@ -78,11 +79,11 @@ function Top({ r, chance }: { r: FResult; chance: boolean }) {
   if (r.measure === "sessions") {
     const rows = Object.entries(f).filter(([, x]) => x && ok((x as Raw).mean_range_points)) as [string, Raw][];
     return two(
-      <><h2 className="pane-t">How far it travelled, from high to low</h2><Sizes rows={rows.map(([k, x]) => ({ key: k, label: NAME[k] ?? k, value: x.mean_range_points, range: iv(r, `mean_range_points:${k}`), hint: `${plural(x.dates, "day")}; half of them under ${pts(x.median_range_points)} points` }))} unit="points" />
+      <><h2 className="pane-t">How far it travelled, from high to low</h2><Sizes rows={rows.map(([k, x]) => ({ key: k, label: nameOf(k), value: x.mean_range_points, range: iv(r, `mean_range_points:${k}`), hint: `${plural(x.dates, "day")}; half of them under ${pts(x.median_range_points)} points` }))} unit="points" />
         {!!r.turns?.length && <><h2 className="pane-t again">How often it went against the session before</h2>
-          <Odds testid="futures-turns" rows={r.turns.map((t) => odd(`${t.session}-turn`, `${NAME[t.session] ?? t.session} after ${NAME[t.before] ?? t.before}`, t.against, t.days, t.percent, "asked", t.range))} against={{ label: "a coin", percent: 50 }}
+          <Odds testid="futures-turns" rows={r.turns.map((t) => odd(`${t.session}-turn`, `${nameOf(t.session)} after ${nameOf(t.before)}`, t.against, t.days, t.percent, "asked", t.range))} against={{ label: "a coin", percent: 50 }}
             note="One ended higher than it began and the other lower, on the days both are stored." /></>}</>,
-      <><h2 className="pane-t">How often it ended higher than it began</h2><Odds rows={rows.map(([k, x]) => odd(k, NAME[k] ?? k, Math.round((x.up_days_percent * x.dates) / 100), x.dates, x.up_days_percent, "asked"))} against={{ label: "a coin", percent: 50 }} testid="futures-up" note="From each session’s first price to its last. Near the dashed line it leaned neither way." /></>,
+      <><h2 className="pane-t">How often it ended higher than it began</h2><Odds rows={rows.map(([k, x]) => odd(k, nameOf(k), Math.round((x.up_days_percent * x.dates) / 100), x.dates, x.up_days_percent, "asked"))} against={{ label: "a coin", percent: 50 }} testid="futures-up" note="From each session’s first price to its last. Near the dashed line it leaned neither way." /></>,
     );
   }
   if (r.measure === "opening_range") {
@@ -164,7 +165,7 @@ function Days({ r, outs }: { r: FResult; outs: Outcome[] }) {
   const { params, set, later, resting } = useChoice(), m = r.measure ?? "";
   const choose = (c: Change) => set({ day: null, ...c });
   const all = useMemo(() => studyRows(m, (r.rows ?? []) as Raw[]), [r, m]);
-  const list: Outcome[] = outs.length ? outs : m === "sessions" ? [...new Set(all.map((x) => x.out))].filter(Boolean).map((k) => ({ key: k!, label: NAME[k!] ?? k!, one: NAME[k!] ?? k! })) : [];
+  const list: Outcome[] = outs.length ? outs : m === "sessions" ? [...new Set(all.map((x) => x.out))].filter(Boolean).map((k) => ({ key: k!, label: nameOf(k!), one: nameOf(k!) })) : [];
   const sides = [...new Set(all.map((x) => x.raw.side as string | undefined))].filter(Boolean) as string[];
   const show = list.some((o) => o.key === params.get("show")) ? params.get("show")! : "all", side = sides.includes(params.get("side") ?? "") ? params.get("side") : null, find = params.get("find") ?? "";
   const sort = sortFrom(params.get("sort"), "-date"), val = VALUE[m];
@@ -189,7 +190,7 @@ function Days({ r, outs }: { r: FResult; outs: Outcome[] }) {
             {list.map((o) => ({ ...o, n: all.filter((x) => x.out === o.key).length })).filter((o) => o.n).slice(0, 4).map((o) => <button key={o.key} aria-pressed={show === o.key} onClick={() => choose({ show: o.key })} data-testid={`days-${o.key}`}>{o.label} <span>{int(o.n)}</span></button>)}
           </div>
         )}
-        {sides.length > 1 && <select value={side ?? ""} onChange={(e) => choose({ side: e.target.value })} aria-label={m === "level_break" ? "Which end" : "Which side"} data-testid="days-side"><option value="">{m === "level_break" ? "Either end" : "Both sides"}</option>{sides.map((s) => <option key={s} value={s}>{m === "level_break" ? END[s] ?? s : NAME[s] ?? s}</option>)}</select>}
+        {sides.length > 1 && <select value={side ?? ""} onChange={(e) => choose({ side: e.target.value })} aria-label={m === "level_break" ? "Which end" : "Which side"} data-testid="days-side"><option value="">{m === "level_break" ? "Either end" : "Both sides"}</option>{sides.map((s) => <option key={s} value={s}>{m === "level_break" ? END[s] ?? s : nameOf(s)}</option>)}</select>}
         <input type="search" value={find} onChange={(e) => later({ day: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2026-10 or 9 Oct" data-testid="days-search" />
         <span className="desk-count" data-testid="days-count">{rows.length === all.length ? (all.length < (r.rows_total ?? 0) ? `the first ${int(all.length)} of ${int(r.rows_total)}` : "") : `${int(rows.length)} of ${int(all.length)} shown`}</span>
         <ShownCsv id={r.result_id} file="sessions" shown={rows.map((x) => Number(x.id) + 1)} all={all.length} />
@@ -228,7 +229,7 @@ export function lookOf(m: string, x: Raw, when: [number, number] | null = null):
     if (x.down_break_time) marks.push({ t: unix(x.down_break_time), label: `Low passed ${hm(x.down_break_time)}` });
     facts.push(["Range", `${exact(x.range_points)} points`], ["Passed first", passedFirst(x)], ["Closed", String(x.close_vs_range ?? "—")]);
   } else if (m === "sessions") {
-    if (when) marks.push({ t: when[0], label: `${NAME[x.window] ?? "From"} ${hmOf(when[0])}` }, { t: when[1], label: `Ends ${hmOf(when[1])}` });
+    if (when) marks.push({ t: when[0], label: `${SESSION_WORD[x.window ?? ""] ?? "From"} ${hmOf(when[0])}` }, { t: when[1], label: `Ends ${hmOf(when[1])}` });
     lines.push({ price: x.high, label: "High" }, { price: x.low, label: "Low" });
     facts.push(["Range", `${exact(x.range_points)} points`], ["First price", level(x.open)], ["Last price", level(x.close)], ["Change", `${exact(x.change_points, true)} points`]);
   } else if (m === "session_conditional") {

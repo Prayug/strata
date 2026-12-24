@@ -2,10 +2,10 @@
 import { Fragment } from "react";
 import { num } from "@/pages/v12/format";
 import { Section, Table, type Column } from "@/pages/v12/ui";
-import { SESSION_WORD, type FResult } from "../api";
+import { partWord, SESSION_WORD, type FResult } from "../api";
 
 const words = (k: string) => k.replace(/_/g, " ").replace(/\bpercent\b/, "%").replace(/\bny\b/, "New York");
-const groupWord = (k: string) => SESSION_WORD[k] ?? (/^\d+(\.\d+)?$/.test(k) ? `${k} points` : k === "all" ? "All" : words(k).replace(/^./, (c) => c.toUpperCase()));
+const groupWord = (k: string) => (k in SESSION_WORD || / to /.test(k) ? partWord(k) : null) ?? (/^\d+(\.\d+)?$/.test(k) ? `${k} points` : k === "all" ? "All" : words(k).replace(/^./, (c) => c.toUpperCase()));
 
 function cell(v: unknown): string {
   if (typeof v === "number") return num(v, 2);

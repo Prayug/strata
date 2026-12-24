@@ -933,3 +933,43 @@ def test_bars_of_two_sizes_in_one_file_are_said_at_the_import(tmp_path):
     assert "bars start only every 5 minutes, such as those from 19:00 New York time on 2026-11-08" in later["two_sizes"]
     quiet = found("quiet", minute.filter(pl.Series([r.random() < .2 for _ in range(minute.height)])))   # a market with a trade in one minute of five
     assert "two_sizes" not in quiet and "two_sizes" not in found("whole", minute)
+
+
+# ----------------------------------------------------------------------------- a study in which nothing was decided still says what happened
+def _raced(entries: int, neither: int, both: int, finer: str | None = None, side: str = "long") -> dict:
+    g = {"entries": entries, "target_first": 0, "stop_first": 0, "both_in_one_bar": both, "neither": neither, "target_first_percent": None}
+    return {"kind": "study", "status": "confirmed", "finer_stored": finer, "plan": {"bar_minutes": 5, "measure": {"type": "first_passage", "side": side}}, "figures": {side: g} if side != "both" else {"long": g, "short": g}}
+
+
+@pytest.mark.parametrize("rec,lead,why", [
+    (_raced(1, 1, 0), "Neither level was reached in time after the one entry.", None),
+    (_raced(3, 3, 0), "Neither level was reached in time after any of the 3 entries.", None),
+    (_raced(1, 0, 1), "After the one entry one bar held both levels, and the bars do not say which came first.", None),
+    (_raced(4, 0, 4, "1m"), "After each of the 4 entries one bar held both levels, and 5-minute bars cannot say which came first.", "1-minute bars are stored: choose them to settle most of these."),
+    (_raced(5, 3, 2), "No entry was decided: 3 reached neither level in time, and in 2 one bar held both levels, where the bars do not say which came first.", None),
+    (_raced(2, 2, 0, side="both"), "Neither level was reached in time after any of the 4 entries.", None)])
+def test_a_race_that_decided_nothing_says_what_became_of_its_entries(rec, lead, why):
+    """The page led with "Target first on n/a of the 0 entries decided by one level first"."""
+    got = words.conclusion(rec)
+    assert (got["lead"], got["why"]) == (lead, why) and got["asked"] is got["benchmark"] is None
+
+
+def _broke(ends: tuple, **all_) -> dict:
+    return {"kind": "study", "status": "confirmed", "plan": {"bar_minutes": 5, "measure": {"type": "level_break", "of": {"session": "asia"}}},
+            "figures": {**{e: {"dates": 3, "broken": all_["broken"]} for e in ends}, "all": {"dates": 3 * len(ends), "continuation_percent": None, **all_}}}
+
+
+@pytest.mark.parametrize("rec,lead", [
+    (_broke(("high",), broken=0), "The high of Asia was not broken on any of the 3 days."),
+    (_broke(("high", "low"), broken=0), "Neither the high nor the low of Asia was broken on any of the 3 days."),
+    (_broke(("high",), broken=2, neither=2), "After none of the 2 breaks did the price go on or turn back far enough in time."),
+    (_broke(("high",), broken=1, both_in_one_bar=1), "The one break was not settled: one bar held both what goes on and what turns back.")])
+def test_a_level_that_was_never_broken_or_never_settled_is_told_in_words(rec, lead):
+    assert words.conclusion(rec)["lead"] == lead
+
+
+def test_a_race_both_ways_leads_with_its_counts():
+    """A share alone hides how many entries it rests on: "30.0% of the time for a long and 22.2% for a short"."""
+    g = lambda k, n: {"entries": 67, "target_first": k, "stop_first": n - k, "both_in_one_bar": 0, "neither": 67 - n, "target_first_percent": 100 * k / n}  # noqa: E731
+    got = words.conclusion({"kind": "study", "status": "confirmed", "plan": {"bar_minutes": 1, "measure": {"type": "first_passage", "side": "both"}}, "figures": {"long": g(15, 50), "short": g(12, 54)}})
+    assert got["lead"] == "The target came first in 15 of 50 longs (30.0%) and in 12 of 54 shorts (22.2%)."

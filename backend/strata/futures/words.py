@@ -108,6 +108,20 @@ def not_compared(r: dict) -> float | None:
     return base if said is not None and said["benchmark"] is None else None
 
 
+def _undecided(r: dict, entries: int, neither: int, both: int) -> dict | None:
+    """What is said of target or stop when not one entry was decided."""
+    if not entries or neither + both != entries:
+        return None
+    minutes, finer = (r.get("plan") or {}).get("bar_minutes"), r.get("finer_stored")
+    ask = f"{T.BAR_SIZES[finer] // 60}-minute bars are stored: choose them to settle {'it' if both == 1 else 'most of these'}." if finer and both else None
+    if not both:
+        return _said("Neither level was reached in time after " + ("the one entry." if entries == 1 else f"any of the {entries:,} entries."), None, None, None, None)
+    held = f"{minutes}-minute bars cannot say" if finer else "the bars do not say"
+    if not neither:
+        return _said(("After the one entry" if both == 1 else f"After each of the {both:,} entries") + f" one bar held both levels, and {held} which came first.", None, ask, None, None)
+    return _said(f"No entry was decided: {neither:,} reached neither level in time, and in {both:,} one bar held both levels, where {held} which came first.", None, ask, None, None)
+
+
 def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     side = m.get("side") or "long"
     g = f.get("all") or f.get(side) or {}
@@ -115,17 +129,18 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
         lo, sh = f["long"], f["short"]
         base, minutes = (r.get("baseline") or {}).get("break_even_percent"), (r.get("plan") or {}).get("bar_minutes")
         if lo.get("target_first_percent") is None or sh.get("target_first_percent") is None:
-            return None
+            return _undecided(r, *(lo.get(k, 0) + sh.get(k, 0) for k in ("entries", "neither", "both_in_one_bar")))
         ivs = [(x, _pair((r.get("intervals") or {}).get(f"target_first_percent:{side}"))) for side, x in (("long", lo), ("short", sh))]
         turns = base is not None and any(iv and _against(x["target_first_percent"], iv, base, x.get("target_first_percent_low"), x.get("target_first_percent_high")) is None for x, iv in ivs)
         why = _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None, minutes, r.get("finer_stored"), turns)
         base = None if turns else base
-        lead = f"The target came first {_pct(lo['target_first_percent'])} of the time for a long and {_pct(sh['target_first_percent'])} for a short."
+        of = lambda x: f"in {x.get('target_first') or 0:,} of {(x.get('target_first') or 0) + (x.get('stop_first') or 0):,}"  # noqa: E731
+        lead = f"The target came first {of(lo)} longs ({_pct(lo['target_first_percent'])}) and {of(sh)} shorts ({_pct(sh['target_first_percent'])})."
         second = f"A price without drift would reach it first {_pct(base)} of the time." if base is not None else None
         return _said(lead, second, why, None, base)
     p, k, stopped = g.get("target_first_percent"), g.get("target_first"), g.get("stop_first")
     if p is None or k is None:
-        return None
+        return _undecided(r, *(g.get(k) or 0 for k in ("entries", "neither", "both_in_one_bar")))
     base = (r.get("baseline") or {}).get("break_even_percent")
     iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
     n = k + (stopped or 0)
@@ -288,11 +303,32 @@ def already_beyond(r: dict) -> str | None:
             + (": not a break, so not counted." if one else ": not breaks, so not counted."))
 
 
+def _no_break(r: dict, f: dict, m: dict, g: dict) -> dict | None:
+    """What is said when a level was never broken, or what followed was settled after no break."""
+    ends = [(k, f[k]) for k in ("high", "low") if isinstance(f.get(k), dict) and f[k].get("dates")]
+    if not ends or not m.get("of"):
+        return None
+    days = ends[0][1]["dates"]
+    if not g.get("broken"):
+        lead = (f"The {ends[0][0]} of {_session(m['of'])} was not broken on" if len(ends) == 1 else f"Neither the high nor the low of {_session(m['of'])} was broken on") + (
+            " the one day." if days == 1 else f" any of the {days:,} days.")
+        return _said(lead, already_beyond(r), None, None, None)
+    broken, neither, held = g["broken"], g.get("neither") or 0, (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
+    if neither + held != broken:
+        return None
+    if held:
+        lead = f"None of the {broken:,} breaks was settled: " if broken > 1 else "The one break was not settled: "
+        lead += " and ".join(x for x in (f"after {neither:,} the price neither went on nor turned back far enough in time" if neither else "", f"{'one bar' if held == 1 else f'in {held:,} one bar'} held both what goes on and what turns back") if x) + "."
+    else:
+        lead = "After " + ("the one break" if broken == 1 else f"none of the {broken:,} breaks") + (" the price neither went on nor turned back far enough in time." if broken == 1 else " did the price go on or turn back far enough in time.")
+    return _said(lead, already_beyond(r), None, None, None)
+
+
 def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     g = f.get("all") or f.get("high") or f.get("low") or {}
     p, broken = g.get("continuation_percent"), g.get("broken")
     if p is None or not broken:
-        return None
+        return _no_break(r, f, m, g)
     k, n = g.get("continuation_first") or 0, (g.get("continuation_first") or 0) + (g.get("reversal_first") or 0)
     base = (r.get("baseline") or {}).get("driftless_continuation_percent")
     iv = _pair((r.get("intervals") or {}).get("continuation_percent"))

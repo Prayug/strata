@@ -1160,6 +1160,24 @@ def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
             "running it again; its trades and every figure can change.") if raw else False
 
 
+def _study_across_a_raw_split(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: the same for a question that looks from one day to another."""
+    reach, span = _reach(_plan(rec)), _covered(rec)
+    if not any(reach):
+        return False
+    if store is None or span is None:
+        return False if _never_split(rec, store) else None
+    from types import SimpleNamespace
+
+    from strata.plan.backtest import raw_across_a_split
+    try:
+        raw = raw_across_a_split(SimpleNamespace(symbol=str(rec["symbol"])), store, *(date.fromisoformat(str(d)[:10]) for d in span[:2]), reach)
+    except Exception:  # noqa: BLE001  (prices that are no longer stored)
+        return None
+    return (f"The stored prices of {rec['symbol']} were not adjusted for {raw[0]}, so in this answer that day looked like {raw[1]}. Import them again, adjusted for splits, before running it "
+            "again; its figures can change.") if raw else False
+
+
 def _dollars_before_a_split(rec: dict, store=None) -> bool | None | str:
     """V14, round 3: a dollar amount in an entry condition was one of today's shares on the days before a split. The entry moments of its period are worked out again."""
     entry = _plan(rec).get("entry") if isinstance(_plan(rec).get("entry"), dict) else {}
@@ -1486,6 +1504,8 @@ FIXES: tuple[Fix, ...] = (
         "and a new run can be confirmed.", changes="recheck"),
     Fix("options-prices-never-adjusted", "7.3.0", ("backtest",), _raw_across_a_split,
         "A test is now refused where its share prices were never adjusted for a split inside its period; to its conditions that day looked like a large fall or rise.", uses_store=True),
+    Fix("study-prices-never-adjusted", "7.3.0", ("study",), _study_across_a_raw_split,
+        "A question that looks from one day to another is now refused where its share prices were never adjusted for a split in between; that day looked like a large fall or rise.", uses_store=True),
     Fix("options-dollars-before-a-split", "7.3.0", ("backtest",), _dollars_before_a_split,
         "A dollar amount in an entry condition is now meant in the shares of the day it is looked at; before a split it was read in today's, so other days were entered.", uses_store=True),
 )

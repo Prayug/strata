@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { casesOf, chooseRows, chooseTrades, ended, enteredOn, onDay, outcomeOf, passedFirst, studyRows, wayOut } from "./rows";
 import { sortFrom } from "../../result/desk";
+import { partWord } from "../api";
 
 const trade = (id: number, pnl: number, more = {}) => ({ id, pnl, trade_date: `2026-10-${String(id).padStart(2, "0")}`, entry_time: `2026-10-${String(id).padStart(2, "0")}T13:30:00Z`, exit_reason: pnl > 0 ? "target" : "stop", session: "ny_morning", ambiguous: false, ...more }) as any;
 const T = [trade(1, 795.5), trade(2, -409.5), trade(5, -409.5, { ambiguous: true }), ...[6, 7, 8, 9, 12, 13, 14].map((i) => trade(i, i === 7 ? 795.5 : -409.5))];
@@ -64,4 +65,9 @@ test("a contract change that was only found by the size of a gap is called possi
   assert.equal(wayOut("roll_flat", false), "Contract change");
   assert.equal(wayOut("roll_flat", true), "Possible contract change");
   assert.equal(wayOut("stop", true), "Stop");
+});
+
+test("a part of the day is told by its name, or by its two times and their city", () => {
+  assert.deepEqual(["asia", "ny_morning", "10:00 America/New_York to 11:00 America/New_York", "15:00 Asia/Tokyo to 16:00 Asia/Tokyo", "08:00 Europe/London to 09:30 America/New_York", "all"].map(partWord),
+    ["Asia", "New York morning", "10:00 to 11:00", "15:00 to 16:00 Tokyo", "08:00 London to 09:30 New York", "all"]);
 });

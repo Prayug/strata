@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Pnl, Stat, SyntheticBadge, Warnings, type Col } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { Button, Field, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
 import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useRun } from "@/lib/api";
@@ -21,6 +22,7 @@ export function RunDetail({ id }: { id: string }) {
   const run = useRun(id, true);
   const job = useJob(run.data && ["queued", "running"].includes(run.data.status) ? id : null);
   if (run.isLoading) return <Loading />;
+  if (missing(run.error)) return <NoSuch what="run" />;
   if (run.error) return <ErrorBox className="m-3" error={run.error} />;
   const r = run.data!;
   if (r.status === "queued" || r.status === "running") {

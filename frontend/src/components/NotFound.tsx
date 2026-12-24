@@ -20,6 +20,21 @@ export function NotFound() {
   );
 }
 
+/** An address that names something Strata does not hold (any more): what is missing, and where everything that is saved can be found. */
+export function NoSuch({ what }: { what: string }) {
+  return (
+    <div className="v8 v12 v12-page" data-testid="no-such">
+      <div className="v12-narrow">
+        <h1 className="display">There is no {what} at this address.</h1>
+        <p className="lede mt-4">It may have been deleted, or made on another Mac. Everything saved here is in the Library.</p>
+        <p className="mt-6"><Link className="link" to="/library">Open the Library</Link></p>
+      </div>
+    </div>
+  );
+}
+/** A request that failed because the thing it asked for is not there, not because something went wrong. */
+export const missing = (error: unknown): boolean => (error as { status?: number } | null)?.status === 404;
+
 /** A page that threw: what happened in words, and what to do. A page whose file is gone (an update under an open window) is
     loaded again by itself, once. `alone`: the frame itself failed, so there is no sidebar beside this. */
 export function PageError({ alone }: { alone?: boolean }) {

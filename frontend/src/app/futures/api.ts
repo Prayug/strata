@@ -138,4 +138,12 @@ export const unix = (iso: string | null | undefined) => (iso ? Math.round(Date.p
 export const SESSION_WORD: Record<string, string> = {
   asia: "Asia", london: "London", ny_morning: "New York morning", ny_afternoon: "New York afternoon", rth: "Regular hours", eth: "Full session", other: "Outside the named sessions",
 };
+const cityOf = (zone: string) => zone.replace(/^.*\//, "").replace(/_/g, " ");
+/** A part of the day as it is told: a named session, or the two times of one's own ("10:00 America/New_York to 11:00 America/New_York" is the record's name for it). */
+export function partWord(key: string): string {
+  const own = /^(\d\d:\d\d) (\S+) to (\d\d:\d\d) (\S+)$/.exec(key);
+  if (!own) return SESSION_WORD[key] ?? key;
+  const [, from, a, to, b] = own;
+  return a === b ? `${from} to ${to}${a === "America/New_York" ? "" : ` ${cityOf(a)}`}` : `${from} ${cityOf(a)} to ${to} ${cityOf(b)}`;
+}
 export const WEEKDAY_WORD: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };

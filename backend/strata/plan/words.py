@@ -921,8 +921,17 @@ def _futures_entry(e: dict) -> str:
         return f"after a move of {_distance(e.get('move'))} within {e.get('within_minutes')} min{_during(e.get('window'))}"
     if kind == "on_break":
         side = {"high": "high", "low": "low"}.get(str(e.get("side")), "range")
-        return f"on a break of the {_window(e.get('of'))} {side}{_during(e.get('watch'))}"
+        return f"{'once beyond' if _watched_later(e) else 'on a break of'} the {_window(e.get('of'))} {side}{_during(e.get('watch'))}"
     return ""
+
+
+def _watched_later(e: dict) -> bool:
+    """Whether a break is looked for only some time after its range has ended: a price that is beyond the level by then is entered on too, without a break."""
+    from strata.futures import render, types
+    try:
+        return render._later(types.Window.model_validate(e.get("of")), types.Window.model_validate(e.get("watch")))
+    except ValueError:
+        return False
 
 
 def _futures_exits(x: dict) -> list[str]:

@@ -5,6 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { C } from "@/components/charts/EChart";
 import { LWChart, etChartTime, type LWSeries } from "@/components/charts/LWChart";
 import { DataTable, Empty, ErrorBox, Loading, PageHeader, Panel, Pnl, StatusDot, SyntheticBadge, type Col } from "@/components/common";
+import { missing, NoSuch } from "@/components/NotFound";
 import { Button, Select, Tip } from "@/components/ui";
 import { api, useRun } from "@/lib/api";
 import { cn, etTime, minutesLabel, money, num, pct, REASON_LABEL } from "@/lib/format";
@@ -22,6 +23,7 @@ function TradeReplay({ id, tid }: { id: string; tid: number }) {
   const nav = useNavigate();
   const run = useRun(id);
   if (run.isLoading) return <Loading />;
+  if (!run.data) return missing(run.error) ? <NoSuch what="trade" /> : <ErrorBox className="m-3" error={run.error} />;
   const r: any = run.data;
   const prints = r?.summary?.mode === "trades" || r?.config?.pricing?.mode === "trades";
   if (!prints) return <Workspace id={id} tid={tid} />;

@@ -1066,6 +1066,15 @@ class Toolkit:
                     out.append({"path": path + ".end", "message": f"This plan looks inside the trading day, and one-minute bars are stored from {m['first']}; the period ends before that. Only whole-session figures (open, high, low, close, volume) exist earlier."})
         if V.uses_vix(plan) and not me.get("volatility_index"):
             out.append({"path": "(the plan)", "message": f"No volatility index is stored for {plan.symbol}."})
+        if isinstance(plan, S.Study) and not out:   # a backtest is asked the same where its option prices are looked up (backtest.coverage)
+            from strata.plan.affected import _reach
+            from strata.plan.backtest import raw_across_a_split
+            reach = _reach(plan.model_dump(mode="json", by_alias=True, exclude_none=True))
+            for path, p in periods if any(reach) else []:   # what is read inside one day only is the same whether its prices were adjusted or not
+                if raw := raw_across_a_split(plan, self.store, max(p.start or first, first), min(p.end or last, last), reach):
+                    out.append({"path": path, "message": f"The stored prices of {plan.symbol} were not adjusted for {raw[0]}, so that day would look like {raw[1]}. Import them again, adjusted for "
+                                                         "splits, or ask about a period that does not reach across that day."})
+                    break
         if isinstance(plan, S.Backtest) and not out:
             out += [{"path": p.get("path") or "(the plan)", "message": p.get("message", "")} for p in _backtest().scope(plan, self.store)]
         return out

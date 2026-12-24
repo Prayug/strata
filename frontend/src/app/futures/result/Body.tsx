@@ -9,7 +9,7 @@ export function FuturesBody({ v }: { v: ResultView }) {
   const q = useFuturesResult(v.id), r = q.data;
   if (q.isError) return <p className="note warn" role="alert" data-testid="futures-result-problem">The days behind this result could not be read: {(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>;
   if (!r) return <p className="note" aria-busy>Reading the days behind it…</p>;
-  if (r.empty) return <p className="note" data-testid="futures-empty">{r.empty_lead || "Nothing qualified, so there is no figure to report."}</p>;
+  if (r.empty) return <p className="note" data-testid="futures-empty">Change the dates, the times or the rule, and run it again.</p>;
   return <><Cautions r={r} />{r.kind === "backtest" ? <TradesBody v={v} r={r} /> : <StudyBody v={v} r={r} />}</>;
 }
 

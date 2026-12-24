@@ -362,7 +362,7 @@ def _headline(rec: dict) -> str:
             return "No trade was entered in the period."
         # net is after commission and slippage; the slippage is already inside the fill prices, so it is named apart (F9)
         biv = (rec.get("intervals") or {}).get("net_pnl")
-        s = (f"{f['trades']} trades, net {_usd(f['net_pnl'])}" + (f" (95% interval {_usd(biv[0])} to {_usd(biv[1])})" if biv else "")
+        s = (f"{f['trades']} trade{'' if f['trades'] == 1 else 's'}, net {_usd(f['net_pnl'])}" + (f" (95% interval {_usd(biv[0])} to {_usd(biv[1])})" if biv else "")
              + f" after {_usd(f.get('commission') or 0)} of commission and {_usd(f.get('slippage') or 0)} of slippage (inside the fill prices), "
              f"{f['win_rate_percent']:.1f}% winners, average {_usd(f['average_trade'])} a trade")
         if f.get("ambiguous_trades"):

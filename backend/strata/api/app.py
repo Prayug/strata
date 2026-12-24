@@ -726,10 +726,10 @@ def storage():
         parts["underlying" if k.dtype == "underlying" else "option trades" if k.obs == "trade" else "option quotes"] += size
     ref = s.root / "reference"
     parts["reference"] = sum(f.stat().st_size for f in ref.rglob("*") if f.is_file()) if ref.exists() else 0
-    res = get_settings().results_dir
-    cache = get_settings().cache_dir
-    return {"market": parts, "results": sum(f.stat().st_size for f in res.rglob("*") if f.is_file()) if res.exists() else 0,
-            "cache": sum(f.stat().st_size for f in cache.rglob("*") if f.is_file()) if cache.exists() else 0, "data_dir": str(get_settings().data_dir)}
+    here = get_settings()
+    size = lambda d: sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.exists() else 0  # noqa: E731
+    saved = {here.results_dir, *(here.data_dir / name for name in ("plan_results", "practice", "lab-own"))}  # answers, runs of the older tools, practice sets, one's own research
+    return {"market": parts, "results": sum(map(size, saved)), "cache": size(here.cache_dir), "data_dir": str(here.data_dir)}
 
 
 # ======================================================================= free data sources

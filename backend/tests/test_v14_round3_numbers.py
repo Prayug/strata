@@ -595,6 +595,31 @@ def test_adjusted_prices_are_never_refused_for_a_split(tmp_path, step, described
     assert B.raw_across_a_split(fx.plan(symbol="TQQQ", period={"start": "2024-03-04", "end": "2024-03-07"}, legs=[R2.leg()], entry={"at": ["10:00"], "where": GAP}, exits={"time": "15:00"}), st, R2.MON, R2.THU) is None
 
 
+UP = {"type": "frequency", "outcome": {"type": "compare", "left": "close", "op": ">", "right": "open"}}
+FELL = {"type": "frequency", "outcome": {"type": "compare", "left": "gap_percent", "op": "<=", "right": -5}}
+NEXT = {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "price", "at": "close", "day": 1}, "op": "<", "right": "close"}}
+
+
+@pytest.mark.parametrize("first, last, measure, where, refused", [
+    (R2.MON, R2.THU, UP, [], False), (R2.MON, R2.THU, UP, GAP, True), (R2.MON, R2.THU, FELL, [], True), (R2.WED, R2.THU, FELL, [], True), (R2.THU, R2.THU, FELL, [], False),
+    (R2.MON, R2.TUE, NEXT, [], True), (R2.MON, R2.MON, NEXT, [], False), (R2.WED, R2.WED, NEXT, [], False)],
+    ids=["inside each day only", "a condition from day to day", "from day to day", "from that day, looking back", "after it", "up to the day before, looking ahead", "looking ahead, ends in time", "from that day, looking ahead"])
+def test_a_question_across_a_split_its_prices_were_not_adjusted_for_is_refused_too(tmp_path, first, last, measure, where, refused):
+    from strata.plan.toolkit import Toolkit
+    from strata.plan.worker import Inline
+    plan = {"kind": "study", "symbol": "TQQQ", "period": {"start": first.isoformat(), "end": last.isoformat()}, "where": where, "measure": measure}
+    for adjusted in (False, True):
+        st = four_days(tmp_path / str(adjusted), adjusted)
+        out = Toolkit(st, tmp_path / str(adjusted) / "plan_results", Inline(st.root, check_code=False)).call("run_study", {"plan": plan, "question": "q"})
+        said = " ".join(p["message"] for p in (out.get("error") or {}).get("problems") or [])
+        assert ("were not adjusted for the 2-for-1 split of 6 Mar 2024, so that day would look like a fall of 50%. Import them again" in said) is (refused and not adjusted), out
+        # an answer Strata 13 gave on them is marked, and only there
+        old = {"kind": "study", "symbol": "TQQQ", "engine_version": "7.2.4", "plan": Sch.Study.model_validate(plan).model_dump(mode="json", by_alias=True, exclude_none=True),
+               "sessions": {"first": first.isoformat(), "last": last.isoformat()}}
+        assert bool(A._study_across_a_raw_split(old, st)) is (refused and not adjusted)
+    assert A._study_across_a_raw_split(old) is (None if measure is not UP or where else False)
+
+
 # ----------------------------------------------------------------------------- 11: a dollar in a condition, before a split
 ABOVE = {"type": "compare", "left": {"type": "price", "at": "entry"}, "op": ">", "right": {"type": "level", "base": {"type": "open"}, "points": 0.05}}
 

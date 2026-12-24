@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, Stat, Warnings } from "@/components/common";
+import { NoSuch } from "@/components/NotFound";
 import { Button, Dialog, Select, Tip } from "@/components/ui";
 import { api, queryClient } from "@/lib/api";
 import { ago, cn, money } from "@/lib/format";
@@ -254,7 +255,7 @@ function Detail({ id }: { id: string }) {
         <pre className="max-h-[60vh] overflow-auto rounded-sm border border-line bg-bg-0 p-2 font-mono text-[11.5px] leading-[1.45] text-fg-2">{JSON.stringify(ex.config, null, 2)}</pre>
         <div className="mt-2 text-xs text-muted">Hash {ex.config_hash}. Execution assumptions frozen with it: {JSON.stringify(ex.assumptions?.execution || ex.assumptions || {})}</div>
       </Dialog>
-      {versioning && <VersionDialog ex={ex} onClose={() => setVersioning(false)} onCreated={(nid) => { setVersioning(false); refresh(); nav(`/forward/${nid}`); }} />}
+      {versioning && <VersionDialog ex={ex} onClose={() => setVersioning(false)} onCreated={async (nid) => { setVersioning(false); await refresh(); nav(`/forward/${nid}`); }} />}
     </div>
   );
 }
@@ -283,10 +284,11 @@ export default function Forward() {
   const q = useQuery({ queryKey: ["forward", "list"], queryFn: () => api.get<{ experiments: any[]; min_forward: number }>("/api/forward"), refetchInterval: 60_000 });
   const list = (q.data?.experiments || []).filter((e) => e.kind !== "plan");   // an answer followed forward has a page of its own (src/app/follow)
   const cur = id || list[0]?.id;
+  if (id && q.data && !list.some((e) => e.id === id)) return <NoSuch what="forward test" />;
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="forward">
       <PageHeader title={<span className="flex items-center gap-2"><Snowflake className="size-3.5 text-info" />Forward validation</span>} sub={<span className="text-xs text-muted">Paper only. Frozen configurations judged on sessions that did not exist when they were frozen.</span>}>
-        <Freeze onCreated={(nid) => { queryClient.invalidateQueries({ queryKey: ["forward"] }); nav(`/forward/${nid}`); }} />
+        <Freeze onCreated={async (nid) => { await queryClient.invalidateQueries({ queryKey: ["forward"] }); nav(`/forward/${nid}`); }} />
       </PageHeader>
       {q.isLoading ? <Loading /> : list.length === 0 ? (
         <Empty title="No frozen experiment yet" icon={Snowflake}>

@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Kbd, Tip } from "@/components/ui";
 import { api, queryClient } from "@/lib/api";
+import { missing, NoSuch } from "@/components/NotFound";
 import { cn } from "@/lib/format";
 import { MODE_NAME, useAiMeta, type AiMessage, type AiPayload } from "@/lib/lab";
 import { Empty, Skeleton, useHotkeys } from "./bits";
@@ -208,6 +209,7 @@ export function Workspace({ sid }: { sid: string }) {
   }, [runView?.runId, results.length, lastPlan?.id]);
 
   if (q.isLoading) return <div className="lab flex h-full flex-col gap-3 p-6"><Skeleton className="h-8 w-1/3" /><Skeleton className="h-40" /></div>;
+  if (missing(q.error)) return <NoSuch what="notebook" />;
   if (q.isError || !data) return <div className="lab h-full"><Empty title="This notebook could not be opened">{String((q.error as any)?.message || "")}<div className="mt-3"><button className="btn sm" onClick={() => nav("/")}>Back to the lab</button></div></Empty></div>;
 
   const lastRes = results[results.length - 1];
