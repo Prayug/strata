@@ -320,7 +320,7 @@ strata init [--fetch]            # database (+ free real data)
 strata fetch [SYMBOLS…] [--options] [--years 2020-2025] [--no-intraday]
 strata serve --port 8765
 strata backtest config.json --save
-strata import file.csv --kind option_quotes --symbol SPY
+strata import file.csv --kind option_quotes --symbol SPY   # --dates month-first|day-first when 01/05/2026 can be both
 strata ingest polygon SPY 2024-01-02 2024-03-28      # paid providers: only when you run it
 strata sandbox                   # SIMULATED developer symbols
 strata validate [--keep]         # prove the whole chain on real observations (see below)

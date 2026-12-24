@@ -52,7 +52,7 @@ export function useNotebook(sid: string) {
 }
 
 export async function startNotebook(text: string): Promise<string> {
-  const s = await api.post<any>("/api/ai/sessions", { title: text.slice(0, 70) });
+  const s = await api.post<any>("/api/ai/sessions", { title: text });
   sessionStorage.setItem(`v8-first-${s.id}`, text);
   return `/ask/${s.id}`;
 }

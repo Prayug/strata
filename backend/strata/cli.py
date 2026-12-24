@@ -178,9 +178,21 @@ def cmd_backtest(a):
     print(f"done in {time.time() - t:.1f}s")
 
 
+WAYS = {"month-first": "mdy", "day-first": "dmy"}  # --dates: how the dates of a file are written when the file itself does not tell
+
+
+def _which_way(e: Exception):
+    """A file whose dates can be read two ways is stored only after somebody said which way is right."""
+    sys.exit(f"NOT RUN. {str(e)[:1].upper()}{str(e)[1:]}. Run this again with --dates month-first or --dates day-first. Nothing was stored.")
+
+
 def cmd_import(a):
     from strata.data.importers import import_file
-    print(import_file(a.file, a.kind, a.symbol, tz=a.tz))
+    from strata.data.rows import TwoReadings
+    try:
+        print(import_file(a.file, a.kind, a.symbol, tz=a.tz, order=WAYS.get(a.dates)))
+    except TwoReadings as e:
+        _which_way(e)
 
 
 def cmd_bulk_import(a):
@@ -192,7 +204,12 @@ def cmd_bulk_import(a):
         print(f"  not recognised: {f['path']}  columns: {', '.join(f['columns'][:8])}")
     if a.inspect or not info["files"]:
         return
-    rep = bulk.import_path(a.path, symbol=a.symbol, fmt=a.format, tz=a.tz, provider=a.provider, progress=lambda f, m: print(f"\r  {f:5.1%} {m[:70]:70s}", end="", flush=True))
+    from strata.data.rows import TwoReadings
+    try:
+        rep = bulk.import_path(a.path, symbol=a.symbol, fmt=a.format, tz=a.tz, provider=a.provider, order=WAYS.get(a.dates),
+                               progress=lambda f, m: print(f"\r  {f:5.1%} {m[:70]:70s}", end="", flush=True))
+    except TwoReadings as e:
+        _which_way(e)
     print(f"\n{rep['rows_written']:,} rows written in {rep['sessions']} option sessions for {', '.join(rep['symbols'])}; at most {rep['peak_rows_in_memory']:,} rows were held in memory")
     for k, v in rep["rejected"].items():
         print(f"  rejected {v:,}: {k}")
@@ -663,6 +680,7 @@ def main(argv=None):
     p.add_argument("--kind", required=True, choices=["underlying_minutes", "underlying_daily", "option_quotes", "events", "corporate_actions"])
     p.add_argument("--symbol")
     p.add_argument("--tz", default="America/New_York")
+    p.add_argument("--dates", choices=list(WAYS), help="how the file's dates are written, when the file itself does not tell (01/05/2026)")
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("bulk-import", help="import historical files of any size: CSV, ZIP or Parquet, a file or a whole folder; vendor layouts are recognised")
     p.add_argument("path")
@@ -670,6 +688,7 @@ def main(argv=None):
     p.add_argument("--format", help="force a layout id instead of detecting it")
     p.add_argument("--tz", default="America/New_York", help="timezone of timestamps that carry none")
     p.add_argument("--provider", default="import", help="name of the dataset the files form (default: import)")
+    p.add_argument("--dates", choices=list(WAYS), help="how the files' dates are written, when they do not tell (01/05/2026)")
     p.add_argument("--inspect", action="store_true", help="only report what would be imported")
     p.set_defaults(fn=cmd_bulk_import)
     p = sub.add_parser("collect", help="run the market-data collector: one cycle now, or stay running (it never trades)")

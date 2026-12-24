@@ -375,8 +375,16 @@ def _run_headline(kind: str, summary: str | None) -> str:
         return text + "."
     if kind == "study" and _num(s.get("probability")) is not None:
         n = _num(s.get("qualifying_sessions"))
-        return (f"{int(n):,} qualifying sessions; " if n is not None else "") + f"it happened on {I.pct(100 * float(s['probability']))} of them."
+        share = float(s["probability"])
+        return (f"{int(n):,} qualifying sessions; " if n is not None else "") + (f"it happened on {I.pct(100 * share)} of them." if share else "it happened on none of them.")
     return ""
+
+
+def _whole(title: Any) -> str:
+    """An older notebook's or run's title as it can be read: V13 cut it at 70, 80 or 90 characters, in the middle of a word, and put the number of the
+    notebook's draft before it."""
+    said = re.sub(r"^v\d+ - ", "", str(title or ""))
+    return said.rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026" if (len(said) in (70, 80) or len(str(title or "")) == 90) and " " in said and said[-1] not in ".?!\u2026" else said
 
 
 def _db_entries() -> list[dict]:
@@ -398,7 +406,7 @@ def _db_entries() -> list[dict]:
                 continue
             sid = str(r["id"])
             out.append({"ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
-                        "title": str(r["title"] or ""), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
+                        "title": _whole(r["title"]), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
                         "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
                         "href": f"/c/{sid}" if claude else f"/ask/{sid}", "group": "", "seq": None, "uses": [], "consulted": [],
                         "_reading": "", "_id": sid, "_origin": None})
@@ -409,7 +417,7 @@ def _db_entries() -> list[dict]:
             except (ValueError, AttributeError):
                 syms = None
             out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"]), r["engine_version"]),
-                        "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
+                        "title": _whole(r["name"]) or f"{r['kind']} run", "headline": _run_headline(r["kind"], r["summary"]),
                         "symbol": syms[0] if isinstance(syms, list) and syms and isinstance(syms[0], str) else None, "status": None,
                         "created": r["created_at"] or "", "source": "older_run", "source_label": SOURCE_LABELS["older_run"], "href": f"/results/{r['id']}",
                         "group": "", "seq": None, "uses": [], "consulted": [], "_reading": "", "_id": str(r["id"]), "_origin": None})

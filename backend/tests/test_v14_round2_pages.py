@@ -45,7 +45,7 @@ def test_a_filter_of_the_library_looks_through_everything_that_is_saved(shelf):
     assert old["total"] == 2 and all(e["ref"].startswith("result:b") for e in old["entries"])
     assert newest["offers"]["makers"] == ["website", "claude_code"]
     assert L.entries(limit=10, by="claude_code")["total"] == 4 and L.entries(limit=10, by="claude_code", symbol="ES", state="data")["total"] == 1
-    assert L.entries(symbol="IWM") == {"entries": [], "total": 0, "found": 40, "offers": newest["offers"], "groups": []}
+    assert L.entries(symbol="IWM") == {"entries": [], "total": 0, "found": 40, "offers": newest["offers"], "groups": [], "earlier_looks": 0}
     # the groups are those of what was found
     assert {g["id"] for g in es["groups"]} == {e["group"] for e in es["entries"]}
 
@@ -60,7 +60,7 @@ def test_the_route_takes_the_filters(api, monkeypatch):  # noqa: F811
     asked = {}
     monkeypatch.setattr(L, "entries", lambda *a, **k: asked.update(k) or {"entries": []})
     assert api.get("/api/lib/entries", params={"q": "x", "symbol": "ES", "by": "page", "state": "data", "limit": 5000}).status_code == 200
-    assert asked == {"symbol": "ES", "by": "page", "state": "data", "recent": False}
+    assert asked == {"symbol": "ES", "by": "page", "state": "data", "recent": False, "beside": None}
 
 
 def test_option_ideas_are_told_the_years_they_were_really_tried_on(monkeypatch, lab):  # noqa: F811

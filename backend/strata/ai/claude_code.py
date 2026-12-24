@@ -281,8 +281,8 @@ def status() -> dict:
     else:
         cc["found"] = True
         if _offline():  # offline, the program is not started at all: not even to ask its version
-            cc["problem"] = "The assistant is switched off in this copy of Strata: it was started in offline mode, so typed questions are not answered."
-            cc["what_to_do"] = ("The Library, Data, Futures, Account rules and the lab's findings still work. Starting Strata the usual way (from the "
+            cc["problem"] = "The assistant is switched off: Strata was started in offline mode. Strata's own reader still answers the ready questions and many plain ones."
+            cc["what_to_do"] = ("The Library, Data, Futures, Account rules and the lab's findings work as always. Starting Strata the usual way (from the "
                                 "Strata app, not in offline mode) turns the assistant back on.")
         else:
             cc["version"] = version(program)

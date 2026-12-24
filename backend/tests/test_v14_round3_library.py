@@ -1,6 +1,7 @@
 """V14, second review, the Library: a figure is found as it is shown, a second line says only what the name does not, and the price of a position that
 holds shares is a price a share. Hand-made records only."""
 import copy
+import json
 
 import pytest
 
@@ -217,3 +218,17 @@ def test_three_runs_of_one_plan_say_so_and_a_part_told_on_another_clock_says_wha
     pool = [a, b, c, d]
     said = [L.subtitle_between(x, L._sibling(x, pool)) for x in pool]
     assert said == ["followed until 13:00 New York time", "followed until 16:00 New York time", "the same plan as b, run again", "the same plan as c, run again"]
+
+
+def test_an_older_notebook_or_run_is_named_by_words_that_were_not_cut_in_the_middle():
+    """Strata 13 cut its titles at 70, 80 or 90 characters and wrote the number of the notebook's draft before a run's."""
+    assert L._whole("v3 - Backtest buying a 0DTE SPY call at the money at 10:00 and selling it at 15:30.") == "Backtest buying a 0DTE SPY call at the money at 10:00 and selling it at 15:30."
+    stored = "v2 - On SPY, when it opened 0.5% or more below the previous close: how often it closed higher"[:90]
+    assert len(stored) == 90 and stored.endswith("closed hig")
+    assert L._whole(stored) == "On SPY, when it opened 0.5% or more below the previous close: how often it closed\u2026"
+    assert L._whole("v1 first 5 min up: close is above the 09:35 price") == "v1 first 5 min up: close is above the 09:35 price" and L._whole(None) == ""
+
+
+def test_a_study_whose_outcome_never_happened_says_so_in_words():
+    assert L._run_headline("study", json.dumps({"probability": 0.0, "qualifying_sessions": 979})) == "979 qualifying sessions; it happened on none of them."
+    assert L._run_headline("study", json.dumps({"probability": 0.518, "qualifying_sessions": 139})) == "139 qualifying sessions; it happened on 51.8% of them."
