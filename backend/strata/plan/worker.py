@@ -30,8 +30,10 @@ from pathlib import Path
 MEMORY_EXIT = 86
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 KEEP = frozenset({"STRATA_SECRET_STORE"})  # where credentials are KEPT (a word, not a credential): see scrub_environment
+LOOK_SECONDS = 0.1  # how often a waiting caller looks whether it was asked to stop
+STOPPED = "Stopped. The calculation that was running was ended and nothing of it was saved."
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
-NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py"})  # read-time only
+NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py"})  # read-time only
 
 
 def calculation_code() -> str:
@@ -75,7 +77,7 @@ def code_refusal(expected: str | None) -> str:
 
 class JobError(Exception):
     """A calculation that did not produce a result. `kind`: busy | timeout | memory | invalid_plan | unsupported | internal |
-    code_changed (the worker's code is not the server's: `code_refusal`)."""
+    code_changed (the worker's code is not the server's: `code_refusal`) | stopped (the owner pressed Stop: `strata.plan.work`)."""
 
     def __init__(self, kind: str, message: str, problems: list | None = None):
         super().__init__(message)
@@ -254,8 +256,33 @@ class Pool:
             p.join(0.5)
         return p.exitcode
 
+    def _worker_free(self, task) -> bool:
+        """Wait for a free worker, at most `wait_seconds`. A stop asked for meanwhile is noticed within a tenth of a second."""
+        until = time.monotonic() + self.wait_seconds
+        while not self._free.acquire(timeout=max(0.0, min(LOOK_SECONDS, until - time.monotonic()))):
+            if task is not None and task.stopping():
+                raise JobError("stopped", STOPPED)
+            if time.monotonic() >= until:
+                return False
+        return True
+
+    @staticmethod
+    def _answered(conn, seconds: float, task) -> str:
+        """"ready" when the worker has answered (or has gone), "timeout" after `seconds`, "stopped" when a stop was asked for."""
+        until = time.monotonic() + seconds
+        while True:
+            left = until - time.monotonic()
+            if left <= 0:
+                return "timeout"
+            if conn.poll(min(LOOK_SECONDS, left)):
+                return "ready"
+            if task is not None and task.stopping():
+                return "stopped"
+
     def run(self, name: str, payload: dict, seconds: float = 60.0) -> object:
-        if not self._free.acquire(timeout=self.wait_seconds):
+        from strata.plan import work
+        task = work.current()  # what this calculation is part of, when it is shown in the list of running work: it can be stopped
+        if not self._worker_free(task):
             raise JobError("busy", f"All {self.workers} calculation workers are busy. Wait for a running calculation to finish, then ask again.")
         slot = None
         try:
@@ -264,10 +291,13 @@ class Pool:
             p, conn = self._worker(slot)
             try:
                 conn.send((name, payload, self._server_code()))  # the worker refuses the job when its code is not this one
-                ready = conn.poll(seconds)
+                got = self._answered(conn, seconds, task)
             except (BrokenPipeError, OSError):
-                ready = True  # the worker is gone: the read below finds out why
-            if not ready:
+                got = "ready"  # the worker is gone: the read below finds out why
+            if got == "stopped":  # the calculation ends with its process; the next one is given a new process
+                self._drop(slot)
+                raise JobError("stopped", STOPPED)
+            if got == "timeout":
                 self._drop(slot)
                 self.killed += 1
                 raise JobError("timeout", f"The calculation was stopped after {seconds:.0f} seconds, the limit for one request. Narrow it: a shorter period, fewer positions a day, or fewer conditions that look far back.")

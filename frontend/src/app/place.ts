@@ -1,0 +1,60 @@
+/* Coming back to where you were. Two things are kept in this browser's own storage, and nothing is sent anywhere:
+     - the last place (its path, question mark part included) so that Strata opens there after it was quit
+     - how far each place was scrolled, so that Back, and reopening, return to the same line
+   What a page shows (filters, the chosen day, the chosen strategy) is in its address, so it comes back with the path. */
+import { useEffect, useLayoutEffect } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
+
+const LAST = "strata.last-place", SCROLL = "strata.scroll", OPENED = "strata.opened";
+const KEEP_DAYS = 30, KEEP_PLACES = 60;
+
+type Last = { path: string; at: number };
+const read = <T,>(s: Storage, k: string): T | null => { try { return JSON.parse(s.getItem(k) || "null"); } catch { return null; } };
+const write = (s: Storage, k: string, v: unknown) => { try { s.setItem(k, JSON.stringify(v)); } catch { /* storage full or switched off: the place is simply not remembered */ } };
+
+/** Where to open: the last place, when Strata was just started and opened at its first page. Null otherwise. */
+export function placeToRestore(path: string, now = Date.now(), local: Storage = localStorage, session: Storage = sessionStorage): string | null {
+  const first = session.getItem(OPENED) === null;
+  session.setItem(OPENED, "1");
+  if (!first || path !== "/") return null;
+  const last = read<Last>(local, LAST);
+  if (!last || typeof last.path !== "string" || !last.path.startsWith("/") || last.path.startsWith("//") || last.path === "/") return null;
+  return now - last.at < KEEP_DAYS * 86_400_000 ? last.path : null;
+}
+
+/** Remember this place and its scrolling; go back to the remembered line when the place is returned to. */
+export function usePlace(scroller: () => HTMLElement | null) {
+  const loc = useLocation();
+  const how = useNavigationType();
+  const key = loc.pathname + loc.search;
+  useEffect(() => { write(localStorage, LAST, { path: key + loc.hash, at: Date.now() } satisfies Last); }, [key, loc.hash]);
+  useLayoutEffect(() => {
+    const el = scroller();
+    if (!el) return;
+    const kept = read<Record<string, number>>(localStorage, SCROLL) ?? {};
+    const want = how === "POP" ? kept[loc.pathname] ?? 0 : 0;
+    // the page draws its data a moment after it opens: keep trying until it is tall enough, or until the reader scrolls
+    let live = true, tries = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => { live = false; };
+    const go = () => {
+      if (!live) return;
+      el.scrollTop = want;
+      if (want && Math.abs(el.scrollTop - want) > 2 && ++tries < 40) timer = setTimeout(go, 100);
+    };
+    if (how === "POP") go();
+    let saved: ReturnType<typeof setTimeout> | undefined;
+    const save = () => {
+      clearTimeout(saved);
+      saved = setTimeout(() => {
+        const all = read<Record<string, number>>(localStorage, SCROLL) ?? {};
+        delete all[loc.pathname];
+        const next = { ...all, [loc.pathname]: Math.round(el.scrollTop) };
+        write(localStorage, SCROLL, Object.fromEntries(Object.entries(next).slice(-KEEP_PLACES)));
+      }, 150);
+    };
+    el.addEventListener("scroll", save, { passive: true });
+    for (const e of ["wheel", "keydown", "pointerdown"]) el.addEventListener(e, stop, { passive: true, once: true });
+    return () => { live = false; clearTimeout(timer); el.removeEventListener("scroll", save); for (const e of ["wheel", "keydown", "pointerdown"]) el.removeEventListener(e, stop); };
+    // a place is its path: changing a filter on it must not move the page
+  }, [loc.pathname]);
+}

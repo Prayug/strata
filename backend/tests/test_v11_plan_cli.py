@@ -49,7 +49,8 @@ def test_a_plan_from_a_file_is_checked_run_verified_and_kept(tmp_path):
     assert j["status"] == "confirmed" and j["figures"]["measure"]["k"] == 7 and j["figures"]["measure"]["n"] == 14
     shown = run(tmp_path, "show", j["result_id"])
     assert shown.returncode == 0 and "7 of 14" in shown.stdout
-    assert {p.name for p in tmp_path.iterdir()} - before == {"plan_results"}  # the only thing written is its own results folder
+    # the only things written are its own results folder and (V14) the list of what is running
+    assert {p.name for p in tmp_path.iterdir()} - before == {"plan_results", "work"}
 
 
 def test_a_plan_on_standard_input_and_several_measures(tmp_path):

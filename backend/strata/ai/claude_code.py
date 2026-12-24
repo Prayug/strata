@@ -283,7 +283,25 @@ def status() -> dict:
         cc["what_to_do"] = ("In the Strata application: Strata menu, Check for Updates, Install the Research Tools. In a terminal, in the Strata "
                             "folder: uv pip install -p backend/.venv/bin/python -e 'backend[mcp,ml]'")
     # sign_in_here (V12.1): the page may offer a button that opens Claude Code's own sign-in (POST /api/ask/sign-in)
-    return {"engine": eng, "claude_code": cc, "chosen": eng == ENGINE, "sign_in_here": here}
+    return {"engine": eng, "claude_code": cc, "chosen": eng == ENGINE, "sign_in_here": here, "otherwise": None if eng == ENGINE else otherwise()}
+
+
+def otherwise() -> dict:
+    """Who reads a typed question when Claude Code is not the chosen assistant (V14: the page says it before anything is
+    sent): Strata's own reader, a model on this computer, or a provider that bills the owner's key."""
+    built_in = {"kind": "built_in", "name": "Strata's own reader", "paid": False}
+    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules" or _offline():
+        return built_in
+    from strata.ai import llm
+    try:
+        m = llm.active()
+    except llm.LLMError as e:
+        return {**built_in, "problem": str(e)}
+    if m is None:
+        return built_in
+    provider = str(getattr(m, "name", "") or "a language model")
+    local = isinstance(m, llm.Ollama)
+    return {"kind": "local" if local else "provider", "name": provider, "paid": not local}
 
 
 # ----------------------------------------------------------------------------- signing in again (V12.1)
@@ -783,6 +801,26 @@ def _running(run: dict | None) -> bool:
 def running_count() -> int:
     with _LOCK:
         return sum(1 for r in _RUNS.values() if _running(r))
+
+
+def running() -> list[dict]:
+    """The questions being answered now, for the one list of running work: {"conversation", "text", "started" (seconds), "now" (the
+    step under way, in words), "results"}."""
+    out = []
+    with _LOCK:
+        runs = [(sid, r) for sid, r in _RUNS.items() if _running(r)]
+    for sid, r in runs:
+        with r["lock"]:
+            t = r["turn"]
+            step = next((x for x in reversed(t.get("steps") or []) if x.get("status") == "running"), None)
+            now = ""
+            if step is not None:
+                now = str(step.get("label") or step.get("tool") or "")
+                if step.get("total"):
+                    now += f" ({int(step.get('done') or 0):,} of {int(step['total']):,})"
+            out.append({"conversation": sid, "text": t.get("question") or "", "started": r["since"].timestamp() if r.get("since") else time.time(),
+                        "now": now, "results": list(t.get("results") or [])})
+    return out
 
 
 def _emit(run: dict, ev: dict) -> None:

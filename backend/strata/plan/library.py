@@ -34,6 +34,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 
 from strata.plan import compare as CP
 from strata.plan import insight as I
+from strata.plan import words as W
 from strata.plan.toolkit import RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
 
 NY = I.NY
@@ -275,11 +276,21 @@ def _result_entry(h: dict) -> dict:
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
-            "title": str(h.get("question") or h.get("reading") or rid), "headline": public_head(h).get("headline") or "",
+            "title": _title_of(rid, h), "question": str(h.get("question") or ""), "headline": public_head(h).get("headline") or "",
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
             "_plan_kind": str(h.get("kind") or "")}
+
+
+def _title_of(rid: str, h: dict) -> str:
+    """A result's name, from the plan that was executed (strata.plan.words): the facts kept of its record. What somebody typed is
+    kept as `question` and never names it (a plan changed to $1 a contract was still called "... no commission"). The words
+    typed are used only when the record itself cannot be read."""
+    p = results_dir() / f"{rid}.json"
+    sig = _stat(p)
+    f = _record_facts(p, sig) if sig is not None else None
+    return (f or {}).get("title") or str(h.get("question") or h.get("reading") or rid)
 
 
 def _db():
@@ -444,7 +455,8 @@ def _group_words(how: str, es: list[dict], source: str, started: str, ended: str
         return time_title(started, ended), note
     head = next((e for e in es if e["kind"] in ("conversation", "notebook")), None)
     asked = [e for e in es if e["kind"] in ("study", "backtest")]
-    first_q = (head["title"] if head and head["title"].strip() else "") or next((e["title"] for e in asked if e["title"].strip()), "")
+    said = lambda e: (e.get("question") or e["title"]).strip()  # noqa: E731  (a group is what was asked; its results are named by their plans)
+    first_q = (head["title"] if head and head["title"].strip() else "") or next((said(e) for e in asked if said(e)), "")
     if head is not None and head["kind"] == "notebook":
         note = "A notebook of this website."
     elif head is not None or how == "conversation":
@@ -536,7 +548,8 @@ def _group_all(items: list[dict]) -> list[dict]:
                 kind_words = "One Claude Code session" if source == "claude_code" else ("One run of the command line" if source == "command_line"
                                                                                         else "Made by you, from a page of this website" if by_page
                                                                                         else "One session of the website's research assistant")
-            title = first["title"][:90] + ("..." if len(first["title"]) > 90 else "")
+            asked = first.get("question") or first["title"]
+            title = asked[:90] + ("..." if len(asked) > 90 else "")
             label = f"{kind_words}: {title}" if title else kind_words
         title, note = _group_words(how[gid], es, source, started, ended)
         groups.append({"id": gid, "label": label, "title": title, "note": note, "started": started, "ended": ended, "count": n,
@@ -573,7 +586,7 @@ def _record_facts(p: Path, sig) -> dict | None:
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
     f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None}
     _facts_of_file[str(p)] = (*sig, f)
@@ -710,7 +723,7 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] == kind]
     needle = (q or "").strip().lower()[:200]
     if needle:
-        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e.get("question"), e["headline"], e["symbol"], e["_id"], e["_reading"]))]
     keep = {e["group"] for e in items}
     return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "groups": [g for g in groups if g["id"] in keep]}
 
@@ -792,8 +805,8 @@ def _base_view(rec: dict) -> dict:
     rid = rec.get("result_id")
     origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else None
     source, label = _source_of(origin)
-    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "", "symbol": rec.get("symbol"),
-            "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": rec.get("question") or "", "created": rec.get("created") or "",
+            "symbol": rec.get("symbol"), "conclusion": None, "origin": origin, "engine_version": rec.get("engine_version"), "source": source, "source_label": label, "plan": rec.get("plan") or {},
             "asset_class": rec.get("asset_class")}
     if rec.get("asset_class") == "future":
         # a futures record has its own layout (series, entries, intervals; no option trades): the futures module's view of it
@@ -836,8 +849,30 @@ def _base_view(rec: dict) -> dict:
                            "coverage": _contract_days_of(rec), "early_closes": rec.get("early_closes") if isinstance(rec.get("early_closes"), dict) else None,
                            "unresolved": [unresolved_row(t) for t in rec.get("_unresolved") or [] if isinstance(t, dict)],
                            "insight": I.backtest(rec), "recost": {"ok": ok, "why": why},
-                           "drawdown_dates": drawdown_dates(rec)}
+                           "drawdown_dates": drawdown_dates(rec), "what_if": _what_if(rec)}
+    out["conclusion"] = W.conclusion({**out, "_raw": rec.get("_raw")})
     return out
+
+
+def _what_if(rec: dict) -> dict | None:
+    """The same trades with fewer of them, or at other costs (strata.plan.whatif), with the one sentence they support."""
+    from strata.plan import whatif
+    try:
+        w = whatif.rows(rec)
+    except (KeyError, TypeError, ValueError):  # a record of another version: its page shows the figures without this strip
+        return None
+    return {**w, "sentence": whatif.sentence(w)} if w else None
+
+
+def session_moves(rid: str, kit) -> dict:
+    """GET /api/lib/results/{id}/moves: how far the price went on each day between the moments the study is about."""
+    from strata.plan import moves
+    rec, _ = _cached(rid)
+    if not I.confirmed(rec):
+        raise LibraryError("withheld", "This result is withheld as unconfirmed, so its days are not shown as results.")
+    if rec.get("kind") != "study":
+        raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
+    return moves.moves(rec, kit)
 
 
 def drawdown_dates(rec: dict) -> dict | None:
@@ -1267,7 +1302,7 @@ def card_of(rec: dict) -> dict:
     picture, for a withheld result only why it is withheld, and for a backtest that made no trade (status "empty", every
     check passed) its own headline, which says why there was none."""
     rid = rec.get("result_id")
-    base = {"id": rid, "kind": rec.get("kind"), "question": rec.get("question") or "", "created": rec.get("created") or "",
+    base = {"id": rid, "kind": rec.get("kind"), "title": W.title(rec.get("plan")), "question": rec.get("question") or "", "created": rec.get("created") or "",
             "symbol": rec.get("symbol"), "status": "confirmed" if I.confirmed(rec) else "withheld",
             "answer": {"lead": "", "short": [], "figure": None}, "line": None, "picture": None, "why": None,
             "batch": _batch_of(rec), "row": None}

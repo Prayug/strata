@@ -1,6 +1,7 @@
 import "./index.css";
 import "./pages/v8/v8.css";
 import "./pages/v12/v12.css";
+import "./app/app.css";
 import { QueryClientProvider, notifyManager } from "@tanstack/react-query";
 import { type ComponentType, StrictMode, Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,12 +9,13 @@ import { NotFound, PageError } from "@/components/NotFound";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Loading } from "@/components/common";
-import { Shell } from "@/components/Shell";
+import { Frame } from "@/app/Frame";
 import { TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib/api";
 
+const Tools = page(() => import("@/app/ToolsPage"));
 const Lab = page(() => import("@/pages/lab/Lab"));
-const Home = page(() => import("@/pages/v12/Home"));
+const Home = page(() => import("@/app/Home"));
 const Library = page(() => import("@/pages/v12/Library"));
 const Result = page(() => import("@/pages/v12/Result"));
 const Conversation = page(() => import("@/pages/v12/Conversation"));
@@ -113,7 +115,7 @@ const S = (P: Page) => <Lazy page={P} />;
 const router = createBrowserRouter([
   {
     path: "/",
-    element: <Shell />,
+    element: <Frame />,
     errorElement: <PageError />,
     children: [
       { index: true, element: S(Home) },
@@ -154,6 +156,7 @@ const router = createBrowserRouter([
       { path: "forward/:id", element: S(Forward) },
       { path: "registry", element: S(Registry) },
       { path: "status", element: S(Status) },
+      { path: "tools", element: S(Tools) },
       { path: "*", element: <NotFound /> },
     ],
   },

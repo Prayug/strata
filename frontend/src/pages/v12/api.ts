@@ -329,6 +329,8 @@ export interface AskStatus {
   chosen: boolean;
   /** V12.1: Strata can open Claude Code's own sign-in on this computer (POST /api/ask/sign-in) */
   sign_in_here?: boolean;
+  /** V14: who reads a typed question while Claude Code is not the chosen assistant (null when it is chosen) */
+  otherwise?: { kind: "built_in" | "local" | "provider"; name: string; paid: boolean; problem?: string } | null;
 }
 export interface Step {
   id: string; tool: string; label: string; status: "running" | "done" | "failed"; seconds: number | null; result_id: string | null;

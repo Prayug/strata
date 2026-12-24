@@ -31,7 +31,8 @@ async function req<T>(method: string, path: string, body?: unknown, isForm = fal
     data = text;
   }
   if (!res.ok) {
-    let msg = typeof data === "object" && data?.detail ? data.detail : typeof data === "string" ? data : res.statusText;
+    // a route's own words, wherever it puts them: {"detail"} (most), {"error": {"message"}} (the plan tools)
+    let msg = typeof data === "object" && data ? data.detail ?? data.error?.message ?? res.statusText : typeof data === "string" && data ? data : res.statusText;
     if (Array.isArray(msg)) msg = msg.map((e: any) => `${(e.loc || []).slice(1).join(".")}: ${e.msg}`).join("; ");
     throw new ApiError(res.status, String(msg).slice(0, 600));
   }

@@ -111,6 +111,11 @@ async def lifespan(app: FastAPI):
         pass
     shutdown.mark()  # every stream that never ends by itself ends now
     try:
+        from strata.plan import work as _work
+        _work.stop_all_mine()  # V14: a calculation asked from a page ends as "stopped", not as a process that vanished
+    except Exception:  # noqa: BLE001  (stopping must go on)
+        pass
+    try:
         from strata.ai import claude_code
         claude_code.stop_all()  # V12: a turn being answered by Claude Code is ended and stored as stopped
     except Exception as e:  # noqa: BLE001  (stopping must go on)
@@ -272,6 +277,10 @@ app.include_router(lib_router)  # V12: the research library (every saved result,
 from strata.api.ask_api import router as ask_router  # noqa: E402
 
 app.include_router(ask_router)  # V12: a research conversation answered by the user's own Claude Code
+
+from strata.api.work_api import router as work_router  # noqa: E402
+
+app.include_router(work_router)  # V14: everything Strata is doing, in one list, each stoppable
 
 from strata.api.desktop_api import router as desktop_router  # noqa: E402
 

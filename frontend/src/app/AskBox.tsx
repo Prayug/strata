@@ -1,0 +1,112 @@
+/* The box a question is typed in, with who answers named under it. The text is kept (also when Strata is quit) until the
+   question has really been sent. */
+import { ArrowUp, Loader2 } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { toast } from "sonner";
+import { useChooseClaudeCode } from "@/pages/v12/api";
+import { SignInClaude } from "@/pages/v12/SignIn";
+import { useAskStatus } from "@/pages/v12/api";
+import { routeOf, useWho, type Who } from "./who";
+
+export interface AskBoxHandle { fill: (text: string) => void }
+
+const saved = (key: string) => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
+const keep = (key: string, text: string) => { try { if (text.trim()) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* private mode: the text lives as long as the page */ } };
+
+export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = false, autoFocus = false, testid, ref }: {
+  /** the name the unsent text is kept under */
+  draft: string;
+  placeholder: string;
+  /** sends the question to the chosen assistant; the promise ends when it has been accepted */
+  onClaude: (text: string) => Promise<void>;
+  /** gives it to whoever reads questions when no assistant is chosen; left out: such a question cannot be asked here */
+  onOther?: (text: string) => Promise<void>;
+  rows?: number; big?: boolean; autoFocus?: boolean; testid: string; ref?: Ref<AskBoxHandle>;
+}) {
+  const key = `strata.draft.${draft}`;
+  const [text, setText] = useState(() => saved(key));
+  const [state, setState] = useState<"idle" | "waiting" | "sending">("idle");
+  const [note, setNote] = useState<string | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const busy = useRef(false);
+  const { who, again } = useWho();
+  useImperativeHandle(ref, () => ({
+    fill: (t) => { setText(t); setNote(null); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
+  }), []);
+  useEffect(() => { const t = setTimeout(() => keep(key, text), 200); return () => clearTimeout(t); }, [key, text]);
+
+  const send = async (to: "claude" | "other") => {
+    if (busy.current) return;      // Enter twice asks once
+    busy.current = true;
+    setState("sending"); setNote(null);
+    try {
+      await (to === "claude" ? onClaude : onOther!)(text.trim());
+      keep(key, "");
+      setText("");
+    } catch (e) {
+      setNote(`${(e as Error)?.message || e} Your question is still here.`);
+    } finally {
+      busy.current = false;
+      setState("idle");
+    }
+  };
+  const submit = () => {
+    if (!text.trim() || state !== "idle") return;
+    if (who.state === "checking") { setState("waiting"); return; }
+    const to = routeOf(who);
+    if (to === "claude" || (to === "other" && onOther)) void send(to);
+  };
+  // a question sent before the answerer was known: only the chosen assistant gets it by itself, anything else is said first
+  useEffect(() => {
+    if (state !== "waiting" || who.state === "checking") return;
+    setState("idle");
+    if (routeOf(who, true) === "claude") void send("claude");
+    else if (who.state === "other") setNote(`Nothing was sent yet: ${who.name} would answer this. Press Enter again to ask it.`);
+  }, [state, who]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const can = who.state === "checking" || who.state === "claude" || (who.state === "other" && !!onOther);
+  return (
+    <div className={big ? "askbox big" : "askbox"}>
+      <div className="askbox-in">
+        <textarea ref={box} autoFocus={autoFocus} rows={rows} value={text} placeholder={placeholder} aria-label="Your question" data-testid={testid}
+          onChange={(e) => { setText(e.target.value); setNote(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+        <button className="askbox-go" onClick={submit} disabled={!text.trim() || state !== "idle" || !can} aria-label="Ask">
+          {state === "idle" ? <ArrowUp size={16} aria-hidden /> : <Loader2 size={16} className="animate-spin" aria-hidden />}
+        </button>
+      </div>
+      <WhoAnswers who={who} again={again} waiting={state === "waiting"} asks={!!onOther} />
+      {note && <p className="askbox-note" role="alert" data-testid="ask-note">{note}</p>}
+    </div>
+  );
+}
+
+/** One line: who answers what is typed above, and the one thing to do when nobody can. */
+export function WhoAnswers({ who, again, waiting = false, asks = true }: { who: Who; again: () => void; waiting?: boolean; asks?: boolean }) {
+  const choose = useChooseClaudeCode();
+  const status = useAskStatus();
+  const pick = (
+    <button className="lnk" onClick={() => choose.mutate(undefined, { onError: (e: any) => toast.error(e?.message ?? String(e)) })} disabled={choose.isPending} data-testid="choose-claude-code">
+      {choose.isPending ? "Choosing…" : "Answer with Claude Code"}
+    </button>
+  );
+  if (who.state === "checking") return <p className="who" data-testid="who-checking">{waiting ? "Checking who answers, then sending…" : "Checking who answers…"}</p>;
+  if (who.state === "unknown") {
+    return <p className="who warn" role="alert" data-testid="who-unknown">{who.why} Nothing was sent. <button className="lnk" onClick={again} data-testid="who-again">Try again</button></p>;
+  }
+  if (who.state === "claude") return <p className="who" data-testid="answered-by">Answered by {who.name} on this Mac, with your own login. It counts toward your Claude plan.</p>;
+  if (who.state === "blocked") {
+    return (
+      <div className="who warn" data-testid="ask-problem">
+        <span>{[who.why, who.next].filter(Boolean).join(" ")}</span>
+        {who.signIn ? <SignInClaude status={status.data} /> : <> <button className="lnk" onClick={again} data-testid="check-claude-again">Check again</button></>}
+      </div>
+    );
+  }
+  const by = who.kind === "provider"
+    ? <>Answered by {who.name} through your own key, which that provider bills.</>
+    : who.kind === "local" ? <>Answered by {who.name}, a model on this Mac.</>
+    : asks ? <>No assistant is chosen, so Strata's own reader answers. It knows the ready questions and many plain ones, and says so when it cannot read one.</>
+    : <>No assistant is chosen, so a question cannot be asked here.</>;
+  return <p className="who" data-testid={who.claudeFound ? "claude-code-offer" : "answered-by-reader"}>{by}{who.claudeFound && <> {pick} <span className="q">It uses your own login and counts toward your Claude plan.</span></>}</p>;
+}

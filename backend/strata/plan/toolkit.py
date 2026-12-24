@@ -45,7 +45,8 @@ from strata.plan import result as RS
 from strata.plan import schema as S
 from strata.plan import stats as ST
 from strata.plan import validate as V
-from strata.plan.worker import CODE_PACKAGES, NOT_CALCULATION, Inline, JobError, calculation_code  # noqa: F401  (the names are this module's too)
+from strata.plan import words, work
+from strata.plan.worker import CODE_PACKAGES, NOT_CALCULATION, STOPPED, Inline, JobError, calculation_code  # noqa: F401  (the names are this module's too)
 
 PLAN = TypeAdapter(S.Plan)
 RESULT_ID = re.compile(r"^[0-9a-f]{12}$")
@@ -340,6 +341,9 @@ DATA_CHANGED_NOTE = ("The stored data of {symbol} changed while this was being c
                      "identical request: run it again once nothing is being stored.")
 
 
+NOT_BEGUN = "Not begun: the batch was stopped before this one's turn. Nothing of it was calculated or saved."
+
+
 def code_fingerprint() -> str:
     """In a development tree (the package runs from a git checkout, as the installed application does) a hash of the calculation
     sources; "" outside a checkout (ENGINE_VERSION alone). ENGINE_VERSION is not moved for every change to them, and a stored
@@ -544,7 +548,7 @@ class Toolkit:
     application and the MCP server (limits enforced), `worker.Inline` in tests."""
 
     def __init__(self, store=None, results: Path | None = None, runner=None, limits: Limits | None = None, db_path: Path | None = None,
-                 runs_dir: Path | None = None, origin: dict | None = None):
+                 runs_dir: Path | None = None, origin: dict | None = None, listed: bool = True):
         from strata.config import get_settings
         from strata.data.store import MarketStore
         settings = get_settings()
@@ -564,6 +568,7 @@ class Toolkit:
         self._seq = 0
         self._consulted: list[str] = []
         self._by = threading.local()  # who asked, when it is not the assistant this toolkit serves: see `made_by`
+        self.listed = listed  # whether its runs appear in the list of what Strata is doing: no for a folder that is a record of its own (the lab)
 
     @contextlib.contextmanager
     def made_by(self, who: str):
@@ -576,6 +581,29 @@ class Toolkit:
             yield self
         finally:
             self._by.who = before
+
+    @contextlib.contextmanager
+    def working(self, kind: str, title: str, total: int = 1):
+        """One line in the list of what Strata is doing (strata.plan.work), from the start of the block to its end; stopping that
+        line stops the calculations of the block. Inside other work (a batch, a job of the application) it is that work's."""
+        held = work.current()
+        if held is not None:
+            yield held
+            return
+        o = self.origin or {}
+        by = getattr(self._by, "who", None) or ("claude" if o.get("via") == "mcp" else o.get("via") or "")
+        w = work.begin(kind, title, by=by, total=total, root=self.results.root.parent, listed=self.listed, href=f"/c/{o['conversation']}" if o.get("conversation") else None)
+        try:
+            with work.doing(w):
+                yield w
+        except (JobError, ToolError) as e:
+            w.end("stopped" if e.kind == "stopped" else "failed", e.message)
+            raise
+        except BaseException as e:
+            w.end("failed", type(e).__name__)
+            raise
+        else:
+            w.end("stopped" if w.stopping() else "finished")
 
     # ------------------------------------------------------------------ dispatch
     def call(self, name: str, args: dict | None = None) -> dict:
@@ -1183,6 +1211,13 @@ class Toolkit:
             if old is not None:
                 return self._linked(self._reused(old, question, uses, batch, again), not_linked)
         self._room_for_a_result()
+        with self.working(kind, words.title(RS.plan_json(node))) as w:
+            rec = self._calculate(node, kind, question, uses, batch, again, reuse, key)
+            w.step(add=0 if batch else 1, result=rec["result_id"])
+        return self._linked(rec, not_linked)
+
+    def _calculate(self, node, kind: str, question: Any, uses: list[str], batch: dict | None, again: str | None, reuse: bool, key: str) -> dict:
+        """The calculation of `_run`, from an empty desk: run in a worker, again when the data changed under it, stored."""
         seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         changed = False
         for tries in range(1, DATA_CHANGE_TRIES + 1):
@@ -1196,7 +1231,7 @@ class Toolkit:
             elif reuse:  # the data as it is now may have been calculated meanwhile by another request
                 old = self._stored_identical(node, key)
                 if old is not None:
-                    return self._linked(self._reused(old, question, uses, batch, again), not_linked)
+                    return self._reused(old, question, uses, batch, again)
         raw.update({k: v for k, v in self.describe_plan(node).items() if k in ("reading", "parts")})  # the same words as check_plan gave, dates included
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
@@ -1209,7 +1244,7 @@ class Toolkit:
             key = f"{key}|data changed during the run"  # never an id a request is looked up under (`_stored_identical`)
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
-        return self._linked(self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse), not_linked)
+        return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse)
 
     def _again_source(self, source: str, kind: str) -> tuple[str | None, str]:
         """(source, "") when `source` names a stored result of this kind ("study" or "backtest") with a plan, the only thing a
@@ -1249,14 +1284,17 @@ class Toolkit:
         self._room_for_a_result()
         seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
-        raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
-        key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
-        rid = RS.plan_id(node, key)
-        # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
-        # one already stored is returned in place of the new calculation (never written over)
-        rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-               "code_fingerprint": code}
-        return self._store(rec, uses, batch, node=node, key=key, question=question)
+        with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w:
+            raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+            key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+            rid = RS.plan_id(node, key)
+            # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
+            # one already stored is returned in place of the new calculation (never written over)
+            rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
+                   "code_fingerprint": code}
+            rec = self._store(rec, uses, batch, node=node, key=key, question=question)
+            w.step(add=0 if batch else 1, result=rec["result_id"])
+        return rec
 
     def run_again(self, record: dict) -> dict:
         """Run a stored backtest's plan again with its stored question, as run_backtest would (used after the prices it was
@@ -1321,23 +1359,31 @@ class Toolkit:
             same[i] = key
             todo.setdefault(key, (i, node))
 
-        def one(i: int, node) -> dict:
+        def one(i: int, node, w: work.Work) -> dict:
+            if w.stopping():  # what had finished before the stop is kept; what had not begun is not begun
+                return {"error": {"kind": "stopped", "message": NOT_BEGUN}}
             batch = {"id": batch_id, "index": i, "of": len(plans), "label": names[i]}
-            if _futures_node(node):
-                return self._safely(lambda: self._run_futures(node, question, _uses_of(plans[i]), batch))
-            return self._safely(lambda: self._run(node, "backtest", question, _uses_of(plans[i]), batch))
+            with work.doing(w):
+                w.step(now=names[i])
+                if _futures_node(node):
+                    got = self._safely(lambda: self._run_futures(node, question, _uses_of(plans[i]), batch))
+                else:
+                    got = self._safely(lambda: self._run(node, "backtest", question, _uses_of(plans[i]), batch))
+                w.step(add=1, result=(got.get("record") or {}).get("result_id"))
+            return got
 
         runs = list(todo.values())
         workers = max(1, min(len(runs), int(getattr(self.runner, "workers", 1) or 1))) if runs else 1
         done: dict[int, dict] = {}
-        if workers == 1:
-            for i, node in runs:
-                done[i] = one(i, node)
-        else:
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="strata-batch") as ex:
-                futures = {i: ex.submit(one, i, node) for i, node in runs}
-            done = {i: f.result() for i, f in futures.items()}
+        with self.working("batch", _text(question, 160) or f"{len(runs)} backtests", total=len(runs)) if runs else contextlib.nullcontext() as w:
+            if workers == 1:
+                for i, node in runs:
+                    done[i] = one(i, node, w)
+            else:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="strata-batch") as ex:
+                    futures = {i: ex.submit(one, i, node, w) for i, node in runs}
+                done = {i: f.result() for i, f in futures.items()}
         first_of = {key: i for key, (i, _) in todo.items()}
         recs: list[dict] = []
         for i, key in same.items():

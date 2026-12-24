@@ -134,6 +134,13 @@ def lib_sessions(rid: str, measure: int = 0, outcome: str = "all", offset: int =
     return _answer(lambda: L.session_rows(rid, measure, outcome, offset, limit))
 
 
+@router.get("/api/lib/results/{rid}/moves")
+def lib_moves(rid: str):
+    from strata.api.plan_api import _kit
+    _no_futures(rid)
+    return _answer(lambda: L.session_moves(rid, _kit()))
+
+
 @router.get("/api/lib/bars")
 def lib_bars(symbol: str, date: str):
     return _answer(lambda: L.bars(symbol, date))

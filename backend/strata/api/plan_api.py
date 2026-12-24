@@ -19,7 +19,7 @@ from strata.api.research_api import J
 router = APIRouter()
 
 STATUS = {"not_found": 404, "invalid_plan": 422, "invalid_arguments": 422, "unknown_tool": 422, "unsupported": 422, "unconfirmed": 409, "busy": 503,
-          "timeout": 504, "memory": 507, "limit": 422, "code_changed": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
+          "timeout": 504, "memory": 507, "limit": 422, "code_changed": 409, "stopped": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
 
 
 def _store():
@@ -155,6 +155,70 @@ def plan_run(req: RunReq):
     kit = _kit()
     with kit.made_by("page"):  # a person's button on a page, not the website's assistant (users r2 A9)
         return _tool(_page_answer(kit.call(name, args)))
+
+
+# ----------------------------------------------------------------------------- V14: ready questions, without an assistant
+_STORED: dict = {}  # the last answer of `starters.stored` and the state of the store it was worked out from
+
+
+def _have() -> dict:
+    from strata.plan import starters as ST
+    store = _store()
+    symbols = store.symbols()
+    key = tuple((s, store.dataset_version(s)) for s in symbols)
+    if _STORED.get("key") != key:
+        _STORED.update(key=key, have=ST.stored(store))
+    return _STORED["have"]
+
+
+class ValuesReq(BaseModel):
+    values: dict = {}
+
+
+class QuestionReq(BaseModel):
+    question: str
+
+
+class BatchReq(BaseModel):
+    plans: list
+    labels: Optional[list[str]] = None
+    question: Optional[str] = None
+
+
+@router.get("/api/plan/starters")
+def plan_starters():
+    """The questions that can be answered as they are, from what is stored here, without any assistant."""
+    from strata.plan import starters as ST
+    have = _have()
+    return J({"groups": ST.listing(have), "stored": have["symbols"]})
+
+
+@router.post("/api/plan/starters/{starter}")
+def plan_starter(starter: str, req: ValuesReq):
+    """The plan (or plans) of one ready question with these fields, and the question they answer. Nothing is run."""
+    from strata.plan import starters as ST
+    try:
+        return J(ST.build(starter, req.values, _have()))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ST.BadField as e:
+        raise HTTPException(422, str(e))
+
+
+@router.post("/api/plan/read")
+def plan_read(req: QuestionReq):
+    """The ready question a typed text is, or {"id": null}: nothing is guessed, and no assistant is asked."""
+    from strata.plan import starters as ST
+    return J(ST.read(req.question, _have()) or {"id": None})
+
+
+@router.post("/api/plan/batch")
+def plan_batch(req: BatchReq):
+    """Several backtests at once (what the assistant's run_backtests does), asked from a page."""
+    args: dict = {"plans": req.plans, **({"labels": req.labels} if req.labels else {}), **({"question": req.question} if req.question else {})}
+    kit = _kit()
+    with kit.made_by("page"):
+        return _tool(kit.call("run_backtests", args))
 
 
 @router.get("/api/plan/guide")

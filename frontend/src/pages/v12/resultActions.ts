@@ -37,7 +37,8 @@ const UNREACHABLE = "Strata's engine could not be reached, so nothing was sent. 
 const problemsOf = (x: any): Problem[] =>
   Array.isArray(x) ? x.map((p) => ({ path: String(p?.path ?? "(the plan)"), message: String(p?.message ?? p) })) : [];
 
-async function post(path: string, body: unknown): Promise<any> {
+/** A plan route's answer; a refusal is thrown with its kind and its list of problems. */
+export async function post(path: string, body: unknown): Promise<any> {
   let res: Response;
   try {
     res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

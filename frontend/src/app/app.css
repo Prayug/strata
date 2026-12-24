@@ -1,0 +1,76 @@
+/* The frame of the whole application: the sidebar, the page beside it, and the palette of colours every page uses.
+   One set of colours: the older tools' names (index.css @theme) are given the same values there. */
+:root {
+  --ink-0: #0c0d10; --ink-1: #121419; --ink-2: #191c22; --ink-3: #22262e;
+  --rule: #262a32; --rule-2: #353a44;
+  --paper: #ece8e0; --paper-2: #c4beb3; --mute: #969085; --faint: #827c72;
+  --amber: #e8a33d; --amber-2: #f2bd6b; --up: #45b58f; --down: #e8705b;
+  --serif: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
+  --side: 212px;
+}
+.app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); height: 100%; background: var(--ink-0); color: var(--paper); font-size: 14px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.app[data-side="rail"] { --side: 56px; }
+.app-page { position: relative; min-width: 0; min-height: 0; overflow: auto; outline: none; }
+.app-page[data-tool] { display: flex; flex-direction: column; overflow: hidden; background: var(--ink-0); }
+
+.side { display: flex; flex-direction: column; min-height: 0; background: var(--ink-1); border-right: 1px solid var(--rule); padding: 14px 0 10px; }
+.side-top { display: flex; align-items: center; gap: 10px; padding: 0 16px 14px 18px; text-decoration: none; color: var(--paper); }
+.side-top b { font-size: 13px; font-weight: 600; letter-spacing: 0.14em; }
+.side a.go, .side button.go { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 31px; padding: 4px 14px 4px 18px; border: 0; background: none; color: var(--paper-2); font-size: 13.5px; text-align: left; text-decoration: none; cursor: pointer; }
+.side .go svg { width: 15px; height: 15px; flex: none; color: var(--mute); }
+.side .go:hover { color: var(--paper); background: color-mix(in srgb, var(--paper) 4%, transparent); }
+.side .go[aria-current="page"] { color: var(--paper); background: var(--ink-3); box-shadow: inset 2px 0 0 var(--amber); }
+.side .go[aria-current="page"] svg { color: var(--amber); }
+.side .go > span:first-of-type { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 14px 4px 18px; font-size: 11.5px; font-weight: 600; color: var(--mute); }
+.side h2 a { font-weight: 400; color: var(--mute); text-decoration: none; }
+.side h2 a:hover { color: var(--paper); }
+.side-recent { min-height: 0; overflow: auto; scrollbar-width: none; }
+.side-recent a { display: block; padding: 4px 14px 4px 18px; font-size: 12.5px; line-height: 1.4; color: var(--mute); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-recent a:hover, .side-recent a[aria-current="page"] { color: var(--paper); }
+.side-fill { flex: 1 1 0; min-height: 8px; }
+.side-foot { border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 8px; }
+.side kbd { font: 11px var(--font-mono); color: var(--faint); }
+
+/* what is running: one row each, with its own Stop */
+.work { border-top: 1px solid var(--rule); padding: 10px 14px 4px 18px; font-size: 12.5px; }
+.work-row + .work-row { margin-top: 10px; }
+.work-row .t { display: flex; gap: 8px; align-items: baseline; }
+.work-row .t > a, .work-row .t > span { flex: 1; min-width: 0; color: var(--paper); text-decoration: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+.work-row .m { color: var(--mute); font-size: 12px; margin-top: 2px; }
+.work-row button { flex: none; border: 1px solid var(--rule-2); border-radius: 3px; background: none; color: var(--paper-2); font-size: 12px; padding: 1px 8px; cursor: pointer; }
+.work-row button:hover { border-color: var(--paper-2); color: var(--paper); }
+.work-row button:disabled { opacity: 0.55; cursor: default; }
+.work-bar { height: 2px; margin-top: 5px; background: var(--rule); }
+.work-bar i { display: block; height: 100%; background: var(--amber); transition: width 200ms linear; }
+
+.app[data-side="rail"] .side-top { padding: 0 0 14px; justify-content: center; }
+.app[data-side="rail"] .side :is(b, h2, .side-recent, .go > span, kbd) { display: none; }
+.app[data-side="rail"] .side .go { justify-content: center; padding: 7px 0; }
+.app[data-side="rail"] .side .go svg { width: 17px; height: 17px; }
+.app[data-side="rail"] .work { padding: 8px 0; text-align: center; }
+.app[data-side="rail"] .work-row { display: none; }
+.app[data-side="rail"] .work-count { display: block; }
+.work-count { display: none; color: var(--amber); font-size: 12px; background: none; border: 0; width: 100%; cursor: pointer; }
+
+/* a very narrow or strongly zoomed window: the names go along the top and wrap, nothing is cut off */
+.app[data-side="top"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.app[data-side="top"] .side { flex-flow: row wrap; align-items: center; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
+.app[data-side="top"] .side-top { padding: 0 8px 0 4px; }
+.app[data-side="top"] .side .go { width: auto; padding: 3px 8px; min-height: 28px; }
+.app[data-side="top"] .side .go svg, .app[data-side="top"] :is(.side-recent, .side h2, .side-fill, .side kbd) { display: none; }
+.app[data-side="top"] .side-foot { display: flex; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
+.app[data-side="top"] .work { border: 0; padding: 4px 8px; }
+
+/* a page: one measure, one set of headings */
+.pg { padding: 26px 34px 60px; max-width: 1240px; }
+.pg-h { font-family: var(--serif); font-size: 25px; line-height: 1.25; font-weight: 500; margin: 0; text-wrap: balance; }
+.pg-sub { color: var(--paper-2); max-width: 720px; margin: 6px 0 0; }
+.tools-group { margin-top: 28px; }
+.tools-group h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.tools-group p { margin: 1px 0 8px; color: var(--mute); font-size: 13px; }
+.tools-group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.tools-group li a { display: grid; grid-template-columns: 210px minmax(0, 1fr) auto; gap: 18px; padding: 9px 0; border-bottom: 1px solid var(--rule); color: var(--paper-2); text-decoration: none; }
+.tools-group li a b { color: var(--paper); font-weight: 500; }
+.tools-group li a:hover b { color: var(--amber-2); }
+@media (prefers-reduced-motion: reduce) { .work-bar i { transition: none; } }

@@ -81,7 +81,8 @@ def test_an_assistant_can_discover_the_tools_run_a_study_and_inspect_it(tmp_path
     assert seen and not any(PLANTED in s or name in s for s in seen for name in SECRETS)
     made = sorted(p.name for p in (tmp_path / "plan_results").iterdir())
     assert len(made) == 6 and all(len(n.split(".")[0]) == 12 for n in made)  # three results, two files each, nothing else
-    assert sorted(p.name for p in tmp_path.iterdir() if p.name not in ("market", "plan_results")) == [".env"]  # no database, no cache, no lock made
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name not in ("market", "plan_results", "work")) == [".env"]  # no database, no cache, no lock made
+    assert all(p.name[0] == "w" and p.suffix == ".json" for p in (tmp_path / "work").iterdir())  # V14: what is running, one small file each, for the application's Stop
 
 
 def test_the_time_limit_of_a_calculation_reaches_the_assistant_as_a_reason(tmp_path):

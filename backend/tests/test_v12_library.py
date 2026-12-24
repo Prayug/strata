@@ -260,7 +260,7 @@ def test_a_withheld_backtest_shows_the_toolkits_withheld_brief_and_no_figure_els
     # checks are the brief's own words (a count of failures, as the toolkit gives it)
     # V13 staleness contract: `stale` names engine versions and a count of sessions stored since, never a figure of the result
     assert digits_outside(v, ("id", "created", "question", "plan", "reading", "parts", "unconfirmed", "headline", "neighbours", "check", "stale",
-                              "subtitle")) == []   # the subtitle is the plan's own words (an exit time), like `parts`
+                              "subtitle", "title")) == []   # the subtitle and the title are the plan's own words (an exit time), like `parts`
     for call in (lambda: L.trade_rows("ccccccccccc1"), lambda: L.trade_view("ccccccccccc1", 1), lambda: L.session_rows("ccccccccccc1"),
                  lambda: L.compare_view(["ccccccccccc1", "aaaaaaaaaaa1"])):
         with pytest.raises(L.LibraryError) as e:
